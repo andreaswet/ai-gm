@@ -210,3 +210,9 @@ def test_mutating_delta_value_after_apply_does_not_change_state(op, path):
     snapshot = after.to_json()
     value.append("b")
     assert after.to_json() == snapshot
+
+
+@pytest.mark.parametrize("kind", [[], "", 3])
+def test_whole_entity_create_rejects_bad_kind(kind: object) -> None:
+    with pytest.raises(DeltaError, match="kind"):
+        apply_delta(GameState(), StateDelta("create", "x", "", {"kind": kind}))

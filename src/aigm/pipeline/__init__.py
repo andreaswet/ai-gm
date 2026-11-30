@@ -3,7 +3,6 @@
 from aigm.pipeline.turn import (
     DroppedDelta,
     Memory,
-    PromptTemplate,
     Providers,
     TurnError,
     TurnPipeline,
@@ -16,7 +15,6 @@ from aigm.pipeline.turn import (
 __all__ = [
     "DroppedDelta",
     "Memory",
-    "PromptTemplate",
     "Providers",
     "TurnError",
     "TurnPipeline",

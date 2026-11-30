@@ -5,8 +5,10 @@ See docs/design/01-architecture.md and docs/decisions/D-008-turn-pipeline.md.
 Only two things change state here (golden rule 4): the ruleset's resolution
 deltas and the extractor's proposed deltas, and both must pass
 ``ruleset.validate_delta`` and :func:`aigm.core.apply_delta` before they touch
-the state. Entities are saved to memory only from the resulting state, never
-straight from model output.
+the state. A whole-entity ``create`` or ``set`` is also validated attribute by
+attribute, so a model can't slip stats in inside a new entity. Entities are
+saved to memory only from the resulting state, never straight from model
+output, and the whole turn is saved in one transaction.
 """
 
 from __future__ import annotations
@@ -14,14 +16,14 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
-from string import Template
 from typing import Any, Protocol
 
 from aigm.core import DeltaError, Entity, Event, GameState, LLMCall, Scene, apply_delta
+from aigm.core.state import KIND_KEY
 from aigm.dice import Dice
-from aigm.llm import Completion, FakeProvider, Message, Provider, Usage
+from aigm.llm import Completion, FakeProvider, Message, PromptTemplate, Provider, Usage, load_prompt
 from aigm.memory import EntityRecord, EventRecord, RetrievedMemory
 from aigm.ruleset import JSON, Action, Resolution, Ruleset, StateDelta
 
@@ -61,30 +63,23 @@ class TurnError(RuntimeError):
 class Memory(Protocol):
     """The part of :class:`aigm.memory.MemoryStore` the pipeline uses."""
 
-    def save_event(self, event: Event, *, tokens: int = 0, cost: float = 0.0) -> None: ...
-
-    def save_entity(self, entity: Entity, *, last_seen_turn: int) -> None: ...
+    def save_turn(
+        self,
+        event: Event,
+        entities: Iterable[Entity],
+        *,
+        tokens: int = 0,
+        cost: float = 0.0,
+    ) -> None:
+        """Save the changed entities and the event atomically: all or nothing."""
+        ...
 
     def retrieve(self, scene: Scene, query: str, k: int) -> RetrievedMemory: ...
 
 
 @dataclass(frozen=True)
-class PromptTemplate:
-    """A system and a user message with ``$slot`` placeholders (``string.Template``)."""
-
-    system: str
-    user: str
-
-    def render(self, **slots: str) -> list[Message]:
-        return [
-            {"role": "system", "content": Template(self.system).substitute(slots)},
-            {"role": "user", "content": Template(self.user).substitute(slots)},
-        ]
-
-
-@dataclass(frozen=True)
 class TurnPrompts:
-    """Templates for the three model roles. Slots are listed in D-008.
+    """Templates for the three model roles. Slots are listed in prompts/README.md.
 
     intent:    $player_input $actor $scene $action_schema
     narrator:  $player_input $scene $brief $memory
@@ -94,6 +89,11 @@ class TurnPrompts:
     intent: PromptTemplate
     narrator: PromptTemplate
     extractor: PromptTemplate
+
+    @classmethod
+    def load(cls, version: int = 1) -> TurnPrompts:
+        """Load one revision of all three prompts from ``prompts/``."""
+        return cls(*(load_prompt(role, version) for role in ROLES))
 
 
 @dataclass(frozen=True)
@@ -183,7 +183,9 @@ class TurnPipeline:
         # 4. Retrieve memory for this scene
         brief = self.ruleset.narration_brief(resolution) if resolution else NO_MECHANICS
         query = " ".join([player_input, resolution.summary if resolution else ""])
-        memory = self.memory.retrieve(new_state.scene, query, self.retrieve_k)
+        memory = _overlay(
+            self.memory.retrieve(new_state.scene, query, self.retrieve_k), state, new_state
+        )
 
         # 5. Narrate (prose only; cannot change state)
         narration = self._call(
@@ -233,9 +235,12 @@ class TurnPipeline:
             extracted=extracted,
         )
         usage = _total_usage(calls)
-        for entity in _changed_entities(state, new_state):
-            self.memory.save_entity(entity, last_seen_turn=turn)
-        self.memory.save_event(event, tokens=usage.total_tokens, cost=usage.cost_usd)
+        self.memory.save_turn(
+            event,
+            _changed_entities(state, new_state),
+            tokens=usage.total_tokens,
+            cost=usage.cost_usd,
+        )
         return TurnResult(new_state, event, usage, dropped)
 
     def _call(
@@ -289,9 +294,19 @@ class TurnPipeline:
         return Action(kind=data["kind"], actor=actor, params=params)
 
     def _apply_checked(self, state: GameState, delta: StateDelta) -> tuple[GameState, str | None]:
-        """Validate then apply. Returns the new state, or the old one and a reason."""
-        if not self.ruleset.validate_delta(delta, state.to_json()):
+        """Validate then apply. Returns the new state, or the old one and a reason.
+
+        A whole-entity ``create``/``set`` is validated as a whole and then once
+        per attribute in its value (nested ones by dotted path), each as its own
+        delta with the same op, so rulesets that check attributes by path also see the
+        ones inside a new or replaced entity.
+        """
+        current = state.to_json()
+        if not self.ruleset.validate_delta(delta, current):
             return state, "rejected by ruleset.validate_delta"
+        for part in _attribute_deltas(delta):
+            if not self.ruleset.validate_delta(part, current):
+                return state, f"attribute {part.path!r} rejected by ruleset.validate_delta"
         try:
             return apply_delta(state, delta), None
         except DeltaError as exc:
@@ -320,6 +335,55 @@ def replay(
     providers = Providers(*(FakeProvider(scripted[role]) for role in ROLES))
     pipeline = TurnPipeline(ruleset, providers, memory, prompts, player_id, retrieve_k)
     return pipeline.run(event.player_input, state, event.seed)
+
+
+def _attribute_deltas(delta: StateDelta) -> list[StateDelta]:
+    """Split a whole-entity create/set into one delta per attribute path."""
+    if delta.path != "" or delta.op not in ("create", "set") or not isinstance(delta.value, dict):
+        return []
+    parts: list[StateDelta] = []
+
+    def walk(prefix: str, node: dict[Any, Any]) -> None:
+        for key, value in node.items():
+            path = f"{prefix}{key}"
+            parts.append(StateDelta(delta.op, delta.target, path, value))
+            if isinstance(value, dict):
+                walk(f"{path}.", value)
+
+    walk("", {k: v for k, v in delta.value.items() if k != KIND_KEY})
+    return parts
+
+
+def _overlay(memory: RetrievedMemory, before: GameState, after: GameState) -> RetrievedMemory:
+    """Show the narrator this turn's resolved entities instead of their stored copies.
+
+    Memory is only written at the end of the turn, so retrieved records are
+    pre-turn. Entities the turn changed are replaced with their current state,
+    removed ones are dropped, and present ones missing from memory are added.
+    """
+    turn = after.turn
+
+    def current(record: EntityRecord) -> EntityRecord | None:
+        eid = record.entity.id
+        if eid not in after.entities:
+            return None if eid in before.entities else record
+        entity = after.entities[eid]
+        if eid in before.entities and before.entities[eid] == entity:
+            return record
+        return EntityRecord(entity, turn)
+
+    scene = [r for r in map(current, memory.scene_entities) if r is not None]
+    seen = {r.entity.id for r in scene}
+    wanted = [*after.scene.present, *([after.scene.location] if after.scene.location else [])]
+    for eid in sorted(set(wanted) - seen):
+        if eid in after.entities:
+            scene.append(EntityRecord(after.entities[eid], turn))
+    hits: list[EventRecord | EntityRecord] = []
+    for hit in memory.hits:
+        updated = hit if isinstance(hit, EventRecord) else current(hit)
+        if updated is not None:
+            hits.append(updated)
+    return RetrievedMemory(tuple(scene), tuple(hits), memory.open_threads)
 
 
 def _proposals(text: str, dropped: list[DroppedDelta]) -> list[Any]:

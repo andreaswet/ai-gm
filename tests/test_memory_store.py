@@ -7,7 +7,7 @@ import pytest
 
 from aigm.core import Entity, Event, LLMCall, Scene
 from aigm.dice import Dice
-from aigm.memory import EntityRecord, EventRecord, MemoryStore, ThreadRecord
+from aigm.memory import EntityRecord, EventRecord, MemoryStore, RetrievedMemory, ThreadRecord
 from aigm.memory.schema import _MIGRATIONS
 from aigm.ruleset import Action, Resolution, StateDelta
 
@@ -115,3 +115,22 @@ def test_schema_rejects_future_versions(tmp_path: Path) -> None:
         connection.execute("PRAGMA user_version = 999")
     with pytest.raises(ValueError, match="Unsupported campaign memory schema version: 999"):
         MemoryStore(path)
+
+
+def test_save_turn_is_all_or_nothing(tmp_path: Path) -> None:
+    keeper = Entity("keeper", "npc", {"name": "Keeper", "hp": 3})
+    hurt = Entity("keeper", "npc", {"name": "Keeper", "hp": 1})
+    broken = Entity("bad", "npc", {"name": "Bad", "unstorable": {1, 2}})
+    event = Event(turn=2, seed=1, narration="The keeper staggers")
+    with MemoryStore(tmp_path / "campaign.sqlite") as store:
+        store.save_entity(keeper, last_seen_turn=1)
+        with pytest.raises(TypeError):
+            store.save_turn(event, [hurt, broken])
+        assert store.retrieve(Scene(present=["keeper", "bad"]), "staggers", 5) == RetrievedMemory(
+            (EntityRecord(keeper, 1),), (), ()
+        )
+
+        store.save_turn(event, [hurt], tokens=7, cost=0.5)
+        result = store.retrieve(Scene(present=["keeper"]), "staggers", 5)
+        assert result.scene_entities == (EntityRecord(hurt, 2),)
+        assert result.hits == (EventRecord(event, 7, 0.5),)

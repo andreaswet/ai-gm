@@ -1,5 +1,6 @@
 import json
 import logging
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -7,10 +8,9 @@ import pytest
 
 from aigm import registry
 from aigm.core import Entity, Event, GameState, LLMCall, Scene
-from aigm.llm import Completion, FakeProvider, Pricing
+from aigm.llm import Completion, FakeProvider, Pricing, PromptTemplate
 from aigm.memory import MemoryStore, RetrievedMemory, ThreadRecord
 from aigm.pipeline import (
-    PromptTemplate,
     Providers,
     TurnError,
     TurnPipeline,
@@ -23,11 +23,13 @@ from aigm.ruleset import StateDelta
 RS = registry.load("simple_d6")
 PRICE = Pricing(1, 2)
 
-# Test-only templates; the real ones live in prompts/ (issue #5).
+# Short test templates so assertions stay readable; test_real_prompts covers prompts/.
 PROMPTS = TurnPrompts(
-    intent=PromptTemplate("Schema: $action_schema", "[$actor @ $scene] $player_input"),
-    narrator=PromptTemplate("Facts: $brief", "Memory:\n$memory\nScene: $scene\n$player_input"),
-    extractor=PromptTemplate("Entities: $entities", "Scene: $scene\n$narration"),
+    intent=PromptTemplate("Intent.", "$action_schema\n[$actor @ $scene] $player_input"),
+    narrator=PromptTemplate(
+        "Narrate.", "Facts: $brief\nMemory:\n$memory\nScene: $scene\n$player_input"
+    ),
+    extractor=PromptTemplate("Extract.", "Entities: $entities\nScene: $scene\n$narration"),
 )
 
 
@@ -79,11 +81,11 @@ class SpyMemory:
     entities: list[Entity] = field(default_factory=list)
     events: list[Event] = field(default_factory=list)
 
-    def save_event(self, event: Event, *, tokens: int = 0, cost: float = 0.0) -> None:
+    def save_turn(
+        self, event: Event, entities: Iterable[Entity], *, tokens: int = 0, cost: float = 0.0
+    ) -> None:
+        self.entities.extend(entities)
         self.events.append(event)
-
-    def save_entity(self, entity: Entity, *, last_seen_turn: int) -> None:
-        self.entities.append(entity)
 
     def retrieve(self, scene: Scene, query: str, k: int) -> RetrievedMemory:
         return RetrievedMemory((), (), ())
@@ -115,9 +117,15 @@ def test_full_turn_end_to_end(tmp_path: Path) -> None:
 
         # The narrator got the ruleset's facts and the retrieved memory.
         narrator_msgs = providers.narrator.calls[0].messages
-        assert RS.narration_brief(res) in narrator_msgs[0]["content"]
+        assert RS.narration_brief(res) in narrator_msgs[1]["content"]
         assert "Ash owes the guard money." in narrator_msgs[1]["content"]
         assert "Drafty stone hall." in narrator_msgs[1]["content"]
+        # Memory shows the guard after the hit, not the stored pre-turn copy.
+        new_hp = result.state.entities["npc"].attrs["hp"]
+        guard_lines = [
+            ln for ln in narrator_msgs[1]["content"].splitlines() if ln.startswith("- npc")
+        ]
+        assert guard_lines and all(f'"hp": {new_hp}' in ln for ln in guard_lines)
         # The intent model was given the ruleset's action schema and the player.
         assert providers.intent.calls[0].json_schema["anyOf"][0] == RS.action_schema()
         assert "[pc @" in providers.intent.calls[0].messages[1]["content"]
@@ -137,7 +145,7 @@ def test_freeform_turn_rolls_nothing() -> None:
     result = TurnPipeline(RS, providers, memory, PROMPTS, "pc").run("look", _state(), 1)
     assert result.event.action is None and result.event.resolution is None
     assert result.event.rolls == []
-    assert "No mechanics apply" in providers.narrator.calls[0].messages[0]["content"]
+    assert "No mechanics apply" in providers.narrator.calls[0].messages[1]["content"]
     assert memory.entities == []  # nothing changed, nothing saved
     assert memory.events == [result.event]
 
@@ -263,3 +271,80 @@ def test_llm_call_round_trips_through_event_json() -> None:
         extracted=[StateDelta("create", "x", "", {"name": "X"})],
     )
     assert Event.from_json(json.loads(json.dumps(event.to_json()))) == event
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        {"kind": "npc", "name": "X", "hp": -100},  # hp must be >= 0
+        {"kind": "npc", "name": "X", "reflex": 999},  # attribute must be 1-5
+        {"kind": [], "name": "X"},  # not a valid kind
+    ],
+)
+def test_whole_entity_create_validates_every_attribute(value: dict) -> None:
+    proposal = {"op": "create", "target": "x", "path": "", "value": value}
+    memory = SpyMemory()
+    providers = _providers({"kind": "freeform"}, "X appears.", {"deltas": [proposal]})
+    result = TurnPipeline(RS, providers, memory, PROMPTS, "pc").run("hi", _state(), 1)
+    assert "x" not in result.state.entities
+    assert [d.proposal for d in result.dropped] == [proposal]
+    assert memory.entities == []
+
+
+def test_whole_entity_attributes_are_validated_by_dotted_path() -> None:
+    seen: list[StateDelta] = []
+
+    class Recording:
+        def __getattr__(self, name: str) -> object:
+            return getattr(RS, name)
+
+        def validate_delta(self, delta: StateDelta, state: dict) -> bool:
+            seen.append(delta)
+            return True
+
+    value = {"kind": "npc", "name": "X", "gear": {"blade": {"edge": 2}}}
+    proposal = {"op": "create", "target": "x", "path": "", "value": value}
+    providers = _providers({"kind": "freeform"}, "X.", {"deltas": [proposal]})
+    pipeline = TurnPipeline(Recording(), providers, SpyMemory(), PROMPTS, "pc")  # type: ignore[arg-type]
+    pipeline.run("hi", _state(), 1)
+    assert [(d.op, d.path, d.value) for d in seen] == [
+        ("create", "", value),
+        ("create", "name", "X"),
+        ("create", "gear", {"blade": {"edge": 2}}),
+        ("create", "gear.blade", {"edge": 2}),
+        ("create", "gear.blade.edge", 2),
+    ]
+
+
+def test_narrator_memory_drops_entities_removed_this_turn(tmp_path: Path) -> None:
+    class Removing:
+        """simple_d6 whose every test removes the guard."""
+
+        def __getattr__(self, name: str) -> object:
+            return getattr(RS, name)
+
+        def resolve(self, action, state, dice):  # type: ignore[no-untyped-def]
+            res = RS.resolve(action, state, dice)
+            res.deltas.append(StateDelta("remove", "npc", ""))
+            return res
+
+    intent = {"kind": "test", "params": {"attribute": "mind", "difficulty": 1}}
+    providers = _providers(intent, "The guard is gone.", {"deltas": []})
+    with MemoryStore(tmp_path / "c.sqlite") as store:
+        for e in _state().entities.values():
+            store.save_entity(e, last_seen_turn=0)
+        pipeline = TurnPipeline(Removing(), providers, store, PROMPTS, "pc")  # type: ignore[arg-type]
+        pipeline.run("Guard", _state(), 1)
+    memory_text = providers.narrator.calls[0].messages[1]["content"]
+    assert "Guard" not in memory_text.split("Scene:")[0]
+
+
+def test_full_turn_with_real_prompts(tmp_path: Path) -> None:
+    providers = _providers(ATTACK, "Steel rings.", {"deltas": [NEW_NPC]})
+    with MemoryStore(tmp_path / "c.sqlite") as store:
+        pipeline = TurnPipeline(RS, providers, store, TurnPrompts.load(1), "pc")
+        result = pipeline.run("I attack the guard", _state(), 1)
+    assert result.event.narration == "Steel rings."
+    user = providers.narrator.calls[0].messages[1]["content"]
+    assert result.event.resolution and RS.narration_brief(result.event.resolution) in user
+    assert "I attack the guard" in providers.intent.calls[0].messages[1]["content"]

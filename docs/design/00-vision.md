@@ -17,8 +17,10 @@ A text-first AI game master that runs a campaign for one player over hundreds or
 - Rolls and their results are always visible on request (`/rolls`).
 - Save, quit, resume later with full continuity.
 
+## Web play (milestone 2)
+Play from a phone browser against a password-protected, cloud-hosted server. See D-012.
+
 ## Out of scope for MVP
-- Web or mobile UI (CLI first; UI is a later milestone).
 - Image generation, voice, multiplayer.
 - Combat maps / grid tactics.
 

@@ -128,7 +128,11 @@ def test_full_turn_end_to_end(tmp_path: Path) -> None:
         ]
         assert guard_lines and all(f'"hp": {new_hp}' in ln for ln in guard_lines)
         # The intent model was given the ruleset's action schema and the player.
-        assert providers.intent.calls[0].json_schema["anyOf"][0] == RS.action_schema()
+        intent_call = providers.intent.calls[0]
+        assert json.dumps(RS.action_schema(), sort_keys=True) in intent_call.messages[1]["content"]
+        # Provider tool schemas reject top-level combinators (Anthropic 400s on them).
+        assert not {"oneOf", "anyOf", "allOf"} & intent_call.json_schema.keys()
+        assert intent_call.json_schema["type"] == "object"
         assert "[pc @" in providers.intent.calls[0].messages[1]["content"]
 
         stored = store.retrieve(Scene(present=["npc", "innkeeper"]), "Lantern", 5)

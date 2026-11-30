@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 SRC = Path(__file__).resolve().parents[1] / "src" / "aigm"
-ENGINE = ["core", "memory", "llm", "pipeline"]
+ENGINE = ["core", "memory", "llm", "pipeline", "session"]
 
 
 def _imports(path: Path) -> list[str]:
@@ -25,3 +25,14 @@ def test_engine_does_not_import_rulesets(pkg):
     for py in (SRC / pkg).rglob("*.py"):
         for name in _imports(py):
             assert not name.startswith("aigm.rulesets"), f"{py} imports {name}"
+
+
+FRONT_ENDS = ("aigm.cli", "aigm.web", "fastapi", "starlette", "uvicorn")
+
+
+def test_session_does_not_import_front_ends():
+    for py in (SRC / "session").rglob("*.py"):
+        for name in _imports(py):
+            assert not any(name == front or name.startswith(front + ".") for front in FRONT_ENDS), (
+                f"{py} imports {name}"
+            )

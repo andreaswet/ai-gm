@@ -7,10 +7,9 @@ import sqlite3
 import sys
 from pathlib import Path
 
-from aigm import registry
-from aigm.core import DeltaError, Entity, GameState, Scene
+from aigm import registry, session
+from aigm.core import DeltaError
 from aigm.llm import CompletionError
-from aigm.memory import MemoryStore
 from aigm.pipeline import TurnError
 
 from . import play
@@ -29,7 +28,9 @@ def main() -> int:
     resume = commands.add_parser("play", help="play or resume a campaign")
     resume.add_argument("campaign", type=Path)
     resume.add_argument("--fake", action="store_true", help="play offline using scripted responses")
-    resume.add_argument("--config", type=Path, default=Path("aigm.toml"))
+    resume.add_argument(
+        "--config", type=Path, help="model config (default: $AIGM_CONFIG or aigm.toml)"
+    )
     resume.add_argument("--verbose", action="store_true", help="show pipeline diagnostics")
 
     args = parser.parse_args()
@@ -62,17 +63,6 @@ def main() -> int:
 
 
 def create_campaign(path: Path, ruleset_id: str, name: str, seed: int) -> None:
-    ruleset = registry.load(ruleset_id)
-    player = Entity("player", "character", ruleset.new_character({"name": name}))
-    scene = Scene(present=[player.id], summary="Your adventure begins. What do you do?")
-    state = GameState(entities={player.id: player}, scene=scene)
-    # Reserve the path exclusively so new can never overwrite a campaign.
-    path.touch(exist_ok=False)
-    try:
-        with MemoryStore(path) as store:
-            store.initialize_campaign(ruleset.id, seed, player.id, state)
-    except BaseException:
-        path.unlink()
-        raise
+    ruleset = session.create_campaign(path, ruleset_id, name, seed)
     print(f"Created {path} ({ruleset.name}).")
     print(f"Play offline with: aigm play --fake -- {shlex.quote(str(path))}")

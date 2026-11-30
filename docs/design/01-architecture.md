@@ -10,12 +10,14 @@ src/aigm/
   memory/           # SQLite store + retrieval
   llm/              # provider interface, adapters, fake provider
   pipeline/         # the turn loop
-  cli/              # play loop
+  session/          # game API for front ends: open/create, play turns, history (D-012)
+  cli/              # terminal front end over session/
   rulesets/<id>/    # one package per game system
 prompts/            # versioned prompt templates
 ```
 
 Dependency direction: `rulesets → ruleset.py ← core/memory/llm/pipeline`. Nothing outside `rulesets/` imports a specific ruleset; it goes through `registry`.
+Front ends (`cli/`, later the web app) depend on `session/` and hold no game logic; `session/` never imports a front end.
 
 ## The turn pipeline
 ```

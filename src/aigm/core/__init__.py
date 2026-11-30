@@ -1,1 +1,7 @@
-"""core — see docs/design/01-architecture.md."""
+"""core — ruleset-agnostic game state. See docs/design/01-architecture.md."""
+
+from aigm.core.delta import DeltaError, apply_delta, apply_deltas
+from aigm.core.events import Event
+from aigm.core.state import Entity, GameState, Scene
+
+__all__ = ["DeltaError", "Entity", "Event", "GameState", "Scene", "apply_delta", "apply_deltas"]

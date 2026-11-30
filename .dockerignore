@@ -8,9 +8,15 @@
 
 # Keep local state and caches out even under a source directory.
 **/.git
+**/.git/**
 **/.venv
+**/.venv/**
 **/data
+**/data/**
 **/*.sqlite3
 **/__pycache__
+**/__pycache__/**
 **/.pytest_cache
+**/.pytest_cache/**
 **/.ruff_cache
+**/.ruff_cache/**

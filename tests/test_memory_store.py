@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from aigm.core import Entity, Event, LLMCall, Scene
+from aigm.core import Entity, Event, GameState, LLMCall, Scene
 from aigm.dice import Dice
 from aigm.memory import EntityRecord, EventRecord, MemoryStore, RetrievedMemory, ThreadRecord
 from aigm.memory.schema import _MIGRATIONS
@@ -84,7 +84,7 @@ def test_search_by_entity_name_tracks_renames(tmp_path: Path) -> None:
 def test_schema_is_at_latest_version(tmp_path: Path) -> None:
     path = tmp_path / "campaign.sqlite"
     with MemoryStore(path), closing(sqlite3.connect(path)) as connection:
-        assert connection.execute("PRAGMA user_version").fetchone() == (2,)
+        assert connection.execute("PRAGMA user_version").fetchone() == (3,)
 
 
 def test_version_one_database_upgrades_and_keeps_events(tmp_path: Path) -> None:
@@ -134,3 +134,20 @@ def test_save_turn_is_all_or_nothing(tmp_path: Path) -> None:
         result = store.retrieve(Scene(present=["keeper"]), "staggers", 5)
         assert result.scene_entities == (EntityRecord(hurt, 2),)
         assert result.hits == (EventRecord(event, 7, 0.5),)
+
+
+def test_campaign_rejects_a_stale_turn_and_rolls_back_entities(tmp_path: Path) -> None:
+    path = tmp_path / "campaign.sqlite"
+    player = Entity("player", "character", {"hp": 10})
+    scene = Scene(present=["player"])
+    state = GameState(entities={"player": player}, scene=scene)
+    with MemoryStore(path) as first, MemoryStore(path) as second:
+        first.initialize_campaign("simple_d6", 2, player.id, state)
+        first.save_turn(Event(turn=1, seed=1), [])
+        with pytest.raises(sqlite3.IntegrityError, match="Campaign turn is out of date"):
+            second.save_turn(
+                Event(turn=1, seed=2),
+                [Entity("player", "character", {"hp": 1})],
+            )
+        assert list(second.iter_events()) == [Event(turn=1, seed=1)]
+        assert second.retrieve(scene, "", 0).scene_entities == (EntityRecord(player, 0),)

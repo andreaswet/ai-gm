@@ -5,6 +5,9 @@ description = "Rules-agnostic AI game master"
 requires-python = ">=3.12"
 dependencies = []
 
+[project.scripts]
+aigm = "aigm.cli:main"
+
 [project.optional-dependencies]
 dev = ["pytest>=8", "ruff>=0.6"]
 openai = ["openai>=1.66"]

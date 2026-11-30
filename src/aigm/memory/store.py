@@ -79,9 +79,12 @@ class MemoryStore:
             GameState.from_json(json.loads(row["initial_state"])),
         )
 
-    def iter_events(self) -> Iterator[Event]:
-        """Read recorded turns in order from a single database snapshot."""
-        for row in self._connection.execute("SELECT * FROM events ORDER BY turn"):
+    def iter_events(self, after_turn: int = 0) -> Iterator[Event]:
+        """Read recorded turns after ``after_turn`` in order, from a single database snapshot."""
+        rows = self._connection.execute(
+            "SELECT * FROM events WHERE turn > ? ORDER BY turn", (after_turn,)
+        )
+        for row in rows:
             yield _read_event(row).event
 
     def save_event(self, event: Event, *, tokens: int = 0, cost: float = 0.0) -> None:

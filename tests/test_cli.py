@@ -122,7 +122,7 @@ def test_play_recovers_from_a_failed_turn(
         ScriptedNarrator([Completion(text, usage) for text in ("First", "truncated", "Retried")]),
         FakeProvider([Completion('{"deltas":[]}', usage)] * 2),
     )
-    monkeypatch.setattr("aigm.cli.play._live_providers", lambda _: providers)
+    monkeypatch.setattr("aigm.cli.play.live_providers", lambda _: providers)
     inputs = iter(("attack", "attack again", "/rolls", "retry attack", "/quit"))
     monkeypatch.setattr("builtins.input", lambda _: next(inputs))
 

@@ -1,0 +1,233 @@
+"""One campaign as a game session: create, open, play turns and read history.
+
+Front ends (the CLI, the web app) only do input and output; everything else
+goes through :class:`CampaignSession` (D-012). Results come back as plain,
+UI-agnostic views so a front end never needs to read events or rulesets.
+
+The session opens the campaign database only for the length of each call, so
+it can be used from any thread. Turns on one campaign file are serialized by a
+process-wide lock (SQLite has one writer), and every call first catches up
+with turns another session may have committed to the same file.
+"""
+
+from __future__ import annotations
+
+import copy
+import threading
+from collections import deque
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass, replace
+from pathlib import Path
+
+from aigm import registry
+from aigm.core import Entity, Event, GameState, Scene, apply_delta
+from aigm.memory import MemoryStore
+from aigm.pipeline import Providers, TurnPipeline, TurnPrompts, turn_seed
+from aigm.ruleset import JSON, Ruleset
+
+INTENT_ERROR_MESSAGE = "I couldn't resolve that action. Try rephrasing or naming your target."
+OPENING_SCENE = "Your adventure begins. What do you do?"
+
+ProvidersFactory = Callable[[str], Providers]
+"""Returns the providers for one turn, given the player's input for that turn."""
+
+
+@dataclass(frozen=True)
+class RollView:
+    label: str
+    sides: int
+    results: tuple[int, ...]
+
+
+@dataclass(frozen=True)
+class TurnView:
+    """What a player sees for one turn."""
+
+    turn: int
+    player_input: str
+    narration: str
+    outcome: str | None
+    """The ruleset's plain summary of the mechanical result, if anything was resolved."""
+    rolls: tuple[RollView, ...]
+    intent_error: str | None
+    """A player-facing message when the action couldn't be resolved (live turns only)."""
+    cost_usd: float
+
+
+@dataclass(frozen=True)
+class TurnRolls:
+    turn: int
+    rolls: tuple[RollView, ...]
+
+
+@dataclass(frozen=True)
+class SessionSummary:
+    ruleset_id: str
+    ruleset_name: str
+    turn: int
+    scene: str
+    player_name: str
+    sheet: JSON
+    """The player character's attributes, for display."""
+
+
+def create_campaign(path: Path, ruleset_id: str, name: str, seed: int) -> Ruleset:
+    """Create a new campaign file with one player character. Never overwrites a file."""
+    ruleset = registry.load(ruleset_id)
+    player = Entity("player", "character", ruleset.new_character({"name": name}))
+    scene = Scene(present=[player.id], summary=OPENING_SCENE)
+    state = GameState(entities={player.id: player}, scene=scene)
+    # Reserve the path exclusively so creating can never overwrite a campaign.
+    path.touch(exist_ok=False)
+    try:
+        with MemoryStore(path) as store:
+            store.initialize_campaign(ruleset.id, seed, player.id, state)
+    except BaseException:
+        path.unlink()
+        raise
+    return ruleset
+
+
+_locks: dict[Path, threading.Lock] = {}
+_locks_guard = threading.Lock()
+
+
+def _campaign_lock(path: Path) -> threading.Lock:
+    key = path.resolve()
+    with _locks_guard:
+        return _locks.setdefault(key, threading.Lock())
+
+
+class CampaignSession:
+    """A campaign that is open for play. Use :meth:`open` or :meth:`create`."""
+
+    def __init__(
+        self,
+        path: Path,
+        ruleset: Ruleset,
+        campaign_seed: int,
+        player_id: str,
+        state: GameState,
+        providers_factory: ProvidersFactory,
+    ) -> None:
+        self.path = path
+        self.ruleset = ruleset
+        self._campaign_seed = campaign_seed
+        self._player_id = player_id
+        self._state = state
+        self._latest: Event | None = None
+        self._providers_factory = providers_factory
+        self._prompts = TurnPrompts.load()
+        self._lock = _campaign_lock(path)
+
+    @classmethod
+    def open(cls, path: Path, *, providers_factory: ProvidersFactory) -> CampaignSession:
+        """Load a campaign and replay its logged turns without calling any model."""
+        if not path.is_file():
+            raise FileNotFoundError(f"Campaign not found: {path}")
+        with MemoryStore(path, require_campaign=True) as store:
+            ruleset_id, campaign_seed, player_id, state = store.load_campaign()
+            if ruleset_id not in registry.available():
+                raise ValueError(f"Campaign ruleset is unavailable: {ruleset_id}")
+            ruleset = registry.load(ruleset_id)
+            session = cls(path, ruleset, campaign_seed, player_id, state, providers_factory)
+            session._catch_up(store)
+        return session
+
+    @classmethod
+    def create(
+        cls,
+        path: Path,
+        ruleset_id: str,
+        name: str,
+        seed: int,
+        *,
+        providers_factory: ProvidersFactory,
+    ) -> CampaignSession:
+        """Create a new campaign file and open it."""
+        create_campaign(path, ruleset_id, name, seed)
+        return cls.open(path, providers_factory=providers_factory)
+
+    def play_turn(self, text: str) -> TurnView:
+        """Run one turn and commit it.
+
+        Raises ``CompletionError`` or ``TurnError`` if the turn can't be
+        completed; nothing is saved then and the player can try again.
+        """
+        with self._open() as store:
+            providers = self._providers_factory(text)
+            pipeline = TurnPipeline(self.ruleset, providers, store, self._prompts, self._player_id)
+            seed = turn_seed(self._campaign_seed, self._state.turn + 1)
+            result = pipeline.run(text, self._state, seed)
+            self._state, self._latest = result.state, result.event
+        view = self._view(result.event)
+        if result.intent_error is not None:
+            view = replace(view, intent_error=INTENT_ERROR_MESSAGE)
+        return view
+
+    def latest(self) -> TurnView | None:
+        """The most recent turn, or None before the first turn."""
+        with self._open():
+            latest = self._latest
+        return None if latest is None else self._view(latest)
+
+    def latest_rolls(self) -> TurnRolls | None:
+        """The dice rolled on the most recent turn, or None before the first turn."""
+        view = self.latest()
+        return None if view is None else TurnRolls(view.turn, view.rolls)
+
+    def history(self, limit: int | None = None) -> list[TurnView]:
+        """Played turns, oldest first; only the last ``limit`` if given."""
+        if limit is not None and limit <= 0:
+            return []
+        with self._open() as store:
+            events = deque(store.iter_events(), maxlen=limit)
+        return [self._view(event) for event in events]
+
+    def summary(self) -> SessionSummary:
+        with self._open():
+            state = self._state
+        player = state.entities.get(self._player_id)
+        sheet = copy.deepcopy(player.attrs) if player else {}
+        return SessionSummary(
+            ruleset_id=self.ruleset.id,
+            ruleset_name=self.ruleset.name,
+            turn=state.turn,
+            scene=state.scene.summary,
+            player_name=str(sheet.get("name", self._player_id)),
+            sheet=sheet,
+        )
+
+    @contextmanager
+    def _open(self) -> Iterator[MemoryStore]:
+        """Hold the campaign lock with the store open and the state up to date."""
+        with self._lock, MemoryStore(self.path, require_campaign=True) as store:
+            self._catch_up(store)
+            yield store
+
+    def _catch_up(self, store: MemoryStore) -> None:
+        """Apply turns committed since this session last looked, in order."""
+        state = self._state
+        for event in store.iter_events(after_turn=state.turn):
+            for delta in event.resolution.deltas if event.resolution else ():
+                state = apply_delta(state, delta)
+            for delta in event.extracted:
+                state = apply_delta(state, delta)
+            state.turn = event.turn
+            self._latest = event
+        self._state = state
+
+    def _view(self, event: Event) -> TurnView:
+        return TurnView(
+            turn=event.turn,
+            player_input=event.player_input,
+            narration=event.narration,
+            outcome=self.ruleset.narration_brief(event.resolution) if event.resolution else None,
+            rolls=tuple(
+                RollView(roll.label or "Roll", roll.sides, tuple(roll.results))
+                for roll in event.rolls
+            ),
+            intent_error=None,
+            cost_usd=sum(call.cost_usd for call in event.llm_calls),
+        )

@@ -4,6 +4,7 @@ WORKDIR /app
 COPY pyproject.toml setup.py ./
 COPY src/ ./src/
 COPY prompts/ ./prompts/
+COPY --chmod=0755 deploy/docker-entrypoint.sh /usr/local/bin/aigm-entrypoint
 RUN pip install --no-cache-dir ".[openai,anthropic,web]" \
     && groupadd --gid 10001 aigm \
     && useradd --uid 10001 --gid aigm --no-create-home aigm \
@@ -13,5 +14,5 @@ ENV AIGM_DATA_DIR=/data \
     PORT=8000 \
     PYTHONUNBUFFERED=1
 EXPOSE 8000
-USER aigm
+ENTRYPOINT ["aigm-entrypoint"]
 CMD ["aigm-web"]

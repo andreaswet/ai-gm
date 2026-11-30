@@ -3,7 +3,7 @@
 The container can build now. Starting it requires the web app from [#23](https://github.com/andreaswet/ai-gm/issues/23).
 
 1. In your hosting dashboard, connect this GitHub repository and choose `main` as the branch to deploy. Choose the `Dockerfile` in the repository root as the build method.
-2. Attach a **persistent volume** at `/data`. This is the disk that keeps campaigns when the app restarts or redeploys. Make sure the app can write to it. If the host asks for an owner, use user ID and group ID `10001`.
+2. Attach a writable **persistent volume** at `/data`. This is the disk that keeps campaigns when the app restarts or redeploys. On startup, the container gives the app user ownership of the volume folder if needed, then runs the app as user ID and group ID `10001`. If your host blocks that ownership change or requires a non-root startup user, use the host's settings to grant `10001` access to the volume. The app stops with a message in the host's logs if it still cannot write to the folder. If you copy in existing campaigns, make sure the app user can write to those files too.
 3. Copy [`deploy/aigm.example.toml`](../deploy/aigm.example.toml) to `/data/aigm.toml` on that volume using your host's file tools. Replace the placeholder model IDs and enter the current input and output prices in US dollars per million tokens. Keep credentials in the host's secret settings.
 4. Set the environment variables below in the hosting dashboard, then deploy. Enable HTTPS for the public URL. If the host asks for a health check path, enter `/healthz`.
 

@@ -2,6 +2,7 @@
 **
 !pyproject.toml
 !setup.py
+!deploy/docker-entrypoint.sh
 !src/aigm/**/*.py
 !prompts/__init__.py
 !prompts/*.v*.md

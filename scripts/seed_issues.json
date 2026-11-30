@@ -1,0 +1,37 @@
+[
+  {
+    "title": "Core data model: GameState, Entity, Event",
+    "labels": ["agent:claude"],
+    "body": "## Goal\nRuleset-agnostic `GameState` (entities dict, scene, turn counter), `Entity`, `Event` dataclasses in `src/aigm/core/`, with JSON round-trip and `apply_delta(state, StateDelta)`.\n\n## Acceptance\n- [ ] `apply_delta` handles set/add/remove/create on dotted paths\n- [ ] JSON round-trip tests\n- [ ] No ruleset imports in `core/`\n\nRefs: docs/design/01-architecture.md"
+  },
+  {
+    "title": "Memory store: SQLite schema + FTS5 retrieval",
+    "labels": ["agent:codex"],
+    "body": "## Goal\n`src/aigm/memory/` with a `MemoryStore` class: tables `events`, `entities`, `threads` as in the architecture doc; FTS5 over narration and entity descriptions; `retrieve(scene, query, k)` returning relevant records.\n\n## Acceptance\n- [ ] Schema migrations versioned\n- [ ] Tests using a temp DB, no network\n- [ ] `retrieve` returns entities present in scene + top-k FTS hits + open threads\n\nDepends on: Core data model (types only — stub if needed)"
+  },
+  {
+    "title": "LLM provider interface + fake provider + OpenAI/Anthropic adapters",
+    "labels": ["agent:codex"],
+    "body": "## Goal\n`src/aigm/llm/`: `Provider` protocol (`complete(messages, *, json_schema=None) -> Completion` with token/cost usage), `FakeProvider` for tests, adapters for OpenAI and Anthropic as optional extras. Role→model mapping from `aigm.toml`.\n\n## Acceptance\n- [ ] Tests use only FakeProvider\n- [ ] Vendor SDKs are optional dependencies\n- [ ] Usage (tokens, $) returned on every call"
+  },
+  {
+    "title": "Turn pipeline orchestrator",
+    "labels": ["agent:claude", "blocked"],
+    "body": "## Goal\n`src/aigm/pipeline/turn.py` implementing intent → resolve → apply → persist → retrieve → narrate → extract, as in the architecture doc, injected with providers and a MemoryStore.\n\n## Acceptance\n- [ ] Full turn runs end-to-end with FakeProvider and simple_d6\n- [ ] Extracted deltas pass `validate_delta` or are dropped and logged\n- [ ] Turn is replayable from stored seed\n\nDepends on: core data model, memory store, LLM providers"
+  },
+  {
+    "title": "Prompt templates v1: intent, narrator, extractor",
+    "labels": ["agent:any"],
+    "body": "## Goal\n`prompts/intent.v1.md`, `narrator.v1.md`, `extractor.v1.md` with clear slots (ruleset action schema, resolution brief, retrieved memory). Narrator prompt must forbid inventing mechanical outcomes.\n\n## Acceptance\n- [ ] Loader in `aigm.llm` picks template by name+version\n- [ ] Snapshot test of rendered prompts"
+  },
+  {
+    "title": "CLI play loop",
+    "labels": ["agent:codex", "blocked"],
+    "body": "## Goal\n`aigm new --ruleset simple_d6`, `aigm play <campaign>`, `/rolls`, `/save`, `/quit`. One SQLite file per campaign.\n\n## Acceptance\n- [ ] Playable with FakeProvider (`--fake`) offline\n- [ ] Shows per-turn cost\n\nDepends on: Turn pipeline"
+  },
+  {
+    "title": "Expand simple_d6 and harden the ruleset contract tests",
+    "labels": ["agent:claude"],
+    "body": "## Goal\nAdd `defend`, `heal`, and a freeform/no-mechanics action to simple_d6; extend `tests/test_ruleset_contract.py` with property tests (random seeds never produce deltas that fail `validate_delta`).\n\n## Acceptance\n- [ ] Contract tests generic — no simple_d6 specifics\n- [ ] Docs: `docs/design/02-writing-a-ruleset.md`"
+  }
+]

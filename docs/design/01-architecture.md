@@ -1,0 +1,68 @@
+# 01 — Architecture
+
+## Layout
+```
+src/aigm/
+  ruleset.py        # Ruleset protocol + shared data types (the plug-in contract)
+  dice.py           # seeded, logged dice
+  registry.py       # discover/load rulesets by id
+  core/             # GameState, entities, events (ruleset-agnostic)
+  memory/           # SQLite store + retrieval
+  llm/              # provider interface, adapters, fake provider
+  pipeline/         # the turn loop
+  cli/              # play loop
+  rulesets/<id>/    # one package per game system
+prompts/            # versioned prompt templates
+```
+
+Dependency direction: `rulesets → ruleset.py ← core/memory/llm/pipeline`. Nothing outside `rulesets/` imports a specific ruleset; it goes through `registry`.
+
+## The turn pipeline
+```
+player text
+  │
+  ▼
+1. Intent parser (cheap model) ── outputs JSON matching ruleset.action_schema()
+  │                                (or "freeform" if no mechanics apply)
+  ▼
+2. Ruleset.resolve(action, state, dice) ── deterministic, seeded
+  │      returns Resolution: outcome facts + StateDeltas + roll log
+  ▼
+3. Apply deltas → GameState; write Event to memory
+  ▼
+4. Retrieve memory relevant to this scene (entities present, open threads, FTS hits)
+  ▼
+5. Narrator (strong model) ── gets resolution facts + retrieved memory + scene;
+  │                           writes prose. Cannot change state.
+  ▼
+6. State extractor (cheap model) ── reads narration, proposes new facts
+                                    (new NPC, location detail); validated by
+                                    ruleset.validate_delta() before storing
+```
+
+## The ruleset contract (`src/aigm/ruleset.py`)
+A ruleset provides:
+- `id`, `name`, `version`
+- `character_schema()` / `new_character(spec)` — what a character sheet is
+- `action_schema()` — JSON schema of actions the intent parser may emit
+- `resolve(action, state, dice) -> Resolution` — the mechanics
+- `validate_delta(delta, state)` — reject impossible state changes
+- `narration_brief(resolution) -> str` — plain-language facts for the narrator
+
+`tests/test_ruleset_contract.py` runs against every registered ruleset.
+
+## Memory
+SQLite, one file per campaign.
+- `events` — every turn: input, action, resolution, narration, seed, tokens, cost
+- `entities` — NPCs, places, items, factions; JSON attributes; last-seen turn
+- `threads` — open plot hooks with status
+- FTS5 index over event narration and entity descriptions; embeddings can be added later behind the same `retrieve()` interface.
+
+## Model roles
+Configured in `aigm.toml`, any provider per role:
+```toml
+[models]
+narrator  = "openai:<strong-model>"
+intent    = "anthropic:<cheap-model>"
+extractor = "anthropic:<cheap-model>"
+```

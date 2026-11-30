@@ -1,0 +1,40 @@
+# AGENTS.md — shared rules for every coding agent
+
+This file is the single source of truth for how agents work in this repo.
+Codex reads it directly; Claude Code reads it through `CLAUDE.md`.
+
+## What we are building
+An AI game master that runs long, coherent tabletop-style campaigns.
+The engine is **rules-agnostic**: game systems plug in as *rulesets*.
+Read `docs/design/00-vision.md` and `docs/design/01-architecture.md` before your first task.
+
+## Golden rules
+1. **Rules live in code, never in prompts.** Dice, tests, damage and stats are resolved by a ruleset in Python. The LLM narrates outcomes; it never decides them.
+2. **The core never imports a ruleset.** `src/aigm/core`, `memory`, `llm` and `pipeline` know only the `Ruleset` protocol in `src/aigm/ruleset.py`. Anything system-specific goes in `src/aigm/rulesets/<id>/`.
+3. **All randomness is seeded and logged** through `aigm.dice.Dice`. A turn must be replayable from its seed.
+4. **The narrator cannot change state.** State changes come from ruleset resolutions or validated state deltas only.
+5. **No copyrighted rulebook text in the repo.** Implement mechanics in code with your own wording. Commercial rulesets stay in private forks or local `rulesets_private/` (gitignored).
+6. **LLM calls go through `aigm.llm` providers.** Never call a vendor SDK directly from game code. Tests use the fake provider — no network in tests.
+
+## How we collaborate (see `docs/workflow.md` for detail)
+- Work only on issues labelled for you: `agent:claude` or `agent:codex`. Unlabelled or `agent:any` — comment to claim it first.
+- Stay inside your issue's scope. If you must touch another lane's files, say why in the PR.
+- Branch name: `<agent>/<issue-number>-<slug>`, e.g. `codex/4-llm-providers`.
+- One issue → one PR. PR body uses the template and links `Closes #N`.
+- The *other* agent reviews every PR. The human merges.
+- Record any design decision a future agent could undo by accident in `docs/decisions.md`.
+- Questions for the human: open an issue labelled `needs:human` and stop work on that point.
+
+## Code conventions
+- Python 3.12+, type hints everywhere, `dataclasses` for data, `typing.Protocol` for interfaces.
+- Format and lint: `ruff format` and `ruff check`. Tests: `pytest`. All must pass before you open a PR.
+- Every ruleset must pass `tests/test_ruleset_contract.py`.
+- Keep modules small. Prefer pure functions; side effects at the edges (DB, network).
+- Prompts live in `prompts/` as versioned text files, not inline strings.
+
+## Commands
+```bash
+pip install -e ".[dev]"
+ruff format . && ruff check .
+pytest
+```

@@ -1,0 +1,35 @@
+name: Agent task
+description: A unit of work for Claude Code or Codex
+labels: ["agent:any"]
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal
+      description: What should exist when this is done?
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope
+      description: Files/paths in scope. Anything explicitly out of scope.
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: Checklist the reviewer will verify.
+      value: |
+        - [ ]
+    validations:
+      required: true
+  - type: textarea
+    id: refs
+    attributes:
+      label: Design references
+      description: Links to docs/design sections or decisions.
+  - type: input
+    id: depends
+    attributes:
+      label: Depends on
+      placeholder: "#3"

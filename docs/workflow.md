@@ -13,7 +13,7 @@ Pull request  ── "Closes #N", template filled in
    ▼
 CI (ruff + pytest)  must be green
    ▼
-Other agent reviews  (@codex review  /  @claude review)
+Other agent reviews  (Codex: automatic / @codex review;  Claude: requested in Claude Code)
    ▼
 Human merges
 ```
@@ -39,5 +39,5 @@ Lanes keep the two agents from editing the same files at the same time. Interfac
 - Disagreement in review: state the AGENTS.md rule or design doc section it touches. If unresolved after one round, label `needs:human`.
 
 ## Triggering the agents
-- **Claude Code:** comment `@claude` on an issue or PR (needs `.github/workflows/claude.yml` and the `ANTHROPIC_API_KEY` repo secret), or run Claude Code locally/on the web against the repo.
+- **Claude Code:** start a session at claude.ai/code (or locally) against the repo. This uses the Claude subscription, not API credit. There is deliberately no `@claude` GitHub Action. For reviews, ask it to post the review as a PR comment.
 - **Codex:** connect the repo in Codex, then comment `@codex` on an issue or PR, or start a task from Codex pointing at the issue.

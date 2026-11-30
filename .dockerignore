@@ -1,0 +1,15 @@
+# Allow only the inputs needed to build the Python package.
+**
+!pyproject.toml
+!src/aigm/**/*.py
+!prompts/__init__.py
+!prompts/*.v*.md
+
+# Keep local state and caches out even under a source directory.
+**/.git
+**/.venv
+**/data
+**/*.sqlite3
+**/__pycache__
+**/.pytest_cache
+**/.ruff_cache

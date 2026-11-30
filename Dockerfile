@@ -1,0 +1,17 @@
+FROM python:3.12-slim
+
+WORKDIR /app
+COPY pyproject.toml ./
+COPY src/ ./src/
+COPY prompts/ ./prompts/
+RUN pip install --no-cache-dir ".[openai,anthropic,web]" \
+    && groupadd --gid 10001 aigm \
+    && useradd --uid 10001 --gid aigm --no-create-home aigm \
+    && install -d -o aigm -g aigm /data
+
+ENV AIGM_DATA_DIR=/data \
+    PORT=8000 \
+    PYTHONUNBUFFERED=1
+EXPOSE 8000
+USER aigm
+CMD ["aigm-web"]

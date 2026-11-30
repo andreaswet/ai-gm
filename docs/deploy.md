@@ -23,7 +23,7 @@ Get these ready and save them in your password manager:
 
 1. Sign up at fly.io, choose the Free plan and add a payment card. Fly requires a card even for usage covered by the credit.
 2. In the dashboard, choose **Launch an App** and connect GitHub when asked. Give Fly access to the `ai-gm` repository only.
-3. Choose the `ai-gm` repository and the `main` branch. Fly reads `fly.toml` from the repository. If it shows settings, check that the region is **Stockholm (arn)** and the machine is **shared-cpu-1x, 512 MB**. If the name `ai-gm` is taken, pick another name. Your app's address will use the name you pick.
+3. Choose the `ai-gm` repository and the `main` branch. Fly reads `fly.toml` from the repository. If it shows settings, check that the region is **Stockholm (arn)** and the machine is **shared-cpu-1x, 512 MB**. If the name `ai-gm` is taken, pick another name. Your app's address will use the name you pick. **If you pick another name**, have an agent change `app = "ai-gm"` in `fly.toml` to that name and merge it before you rely on automatic deploys, so later deploys go to your app and not to one called `ai-gm`.
 4. Before you deploy, find **Secrets** (sometimes called *Environment variables*) on the launch page. Add the three secrets from *Before you start*: `AIGM_PASSWORD`, `AIGM_SECRET_KEY` and `ANTHROPIC_API_KEY`. If the launch page has no secrets section, deploy anyway. The first start fails with "Set AIGM_PASSWORD" in the logs. Then open the app in the dashboard, go to **Secrets**, add the three secrets and choose **Deploy** (or **Restart**).
 5. Deploy. The first build takes a few minutes. Fly creates the `aigm_data` volume from `fly.toml` on the first deploy.
 6. Open the app's **Machines** page. There should be **one** machine with the `aigm_data` volume attached. If Fly made two, destroy the one without a volume. Two machines would cost more, and each would keep different campaigns.
@@ -43,7 +43,7 @@ Fly changes its dashboard often. If a step above isn't available, run that step 
 
 | Step | Command |
 | --- | --- |
-| Create the app (use your app name) | `fly apps create ai-gm` |
+| Create the app (replace `ai-gm` if you chose another name). `--save` writes the name into your local `fly.toml`, so the commands below target this app. If the name differs from `ai-gm`, also get that `fly.toml` change merged into the repository (step 3 above). | `fly apps create ai-gm --save` |
 | Set the secrets (it asks for each value, so they never appear in your shell history) | `fly secrets import`, then type `AIGM_PASSWORD=...`, `AIGM_SECRET_KEY=...` and `ANTHROPIC_API_KEY=...` on separate lines, then press Ctrl-D |
 | Create the volume, if the deploy didn't | `fly volumes create aigm_data --region arn --size 1` |
 | Deploy | `fly deploy --ha=false` |

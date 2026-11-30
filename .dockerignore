@@ -4,6 +4,9 @@
 !setup.py
 !deploy/docker-entrypoint.sh
 !src/aigm/**/*.py
+!src/aigm/web/templates/*.html
+!src/aigm/web/templates/*.css
+!src/aigm/web/static/*.js
 !prompts/__init__.py
 !prompts/*.v*.md
 

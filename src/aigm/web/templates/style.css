@@ -1,0 +1,38 @@
+:root {
+  color-scheme: dark;
+  background: #141519;
+  color: #efebe1;
+  font: 1rem/1.55 system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+main { width: min(100% - 2rem, 44rem); margin: 1.5rem auto 3rem; }
+h1, h2 { font-family: Georgia, serif; line-height: 1.15; overflow-wrap: anywhere; }
+h1 { font-size: clamp(2rem, 6vw, 3rem); margin: 0.65em 0; }
+h2 { font-size: 1.5rem; }
+a { color: #f2c982; }
+.panel, .campaigns a, .player {
+  background: #21232a;
+  border: 1px solid #3b3e48;
+  border-radius: 0.7rem;
+  padding: 1rem;
+}
+.bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.6rem; }
+.fields { display: grid; gap: 0.65rem; }
+.fields h2, .fields p { margin: 0; }
+.campaigns { list-style: none; padding: 0; display: grid; gap: 0.5rem; }
+.campaigns a { display: block; overflow-wrap: anywhere; }
+input, select, textarea, button { font: inherit; border-radius: 0.4rem; padding: 0.6rem 0.8rem; }
+input, select, textarea { width: 100%; color: inherit; background: #141519; border: 1px solid #777986; }
+textarea { resize: vertical; }
+button { min-height: 44px; cursor: pointer; border: 0; background: #f2c982; color: #251b0c; font-weight: 650; }
+button.secondary { background: #343640; color: inherit; }
+button:disabled { opacity: 0.6; cursor: wait; }
+:focus-visible { outline: 2px solid #f2c982; outline-offset: 3px; }
+.notice { color: #ffcbac; }
+.muted { color: #cbc6bd; }
+summary { cursor: pointer; padding: 0.4rem 0; }
+dl { display: grid; grid-template-columns: auto 1fr; gap: 0.25rem 1rem; }
+dd { margin: 0; overflow-wrap: anywhere; }
+article { margin: 1.2rem 0; }
+.prose { white-space: pre-wrap; overflow-wrap: anywhere; }

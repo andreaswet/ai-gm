@@ -32,7 +32,11 @@ def live_providers(path: Path | None = None) -> Providers:
             raise ValueError(
                 f"Set input_per_million and output_per_million in [pricing.{role}] in {path}"
             ) from exc
-        providers[role] = models[role].create_provider(pricing)
+        model = models[role]
+        api_key_var = f"{model.provider.upper()}_API_KEY"
+        if not (os.environ.get(api_key_var) or "").strip():
+            raise ValueError(f"Set {api_key_var} for [models].{role} in {path}")
+        providers[role] = model.create_provider(pricing)
     return Providers(**providers)
 
 

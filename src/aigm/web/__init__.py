@@ -1,0 +1,259 @@
+"""Password-protected browser front end over the campaign session API."""
+
+import hmac
+import logging
+import os
+import re
+import secrets
+import sqlite3
+from collections.abc import Awaitable, Callable
+from pathlib import Path
+from typing import Annotated
+
+import uvicorn
+from fastapi import FastAPI, Form, HTTPException, Request, Response
+from fastapi.responses import RedirectResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+from starlette.middleware.sessions import SessionMiddleware
+
+from aigm.registry import available
+from aigm.session import (
+    INTENT_ERROR_MESSAGE,
+    CampaignSession,
+    ProvidersFactory,
+    live_providers,
+)
+
+from .auth import COOKIE_NAME, SESSION_SECONDS, Auth
+
+ASSETS = Path(__file__).parent
+CAMPAIGN_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
+HISTORY_LIMIT = 30
+LOG = logging.getLogger(__name__)
+Field = Annotated[str, Form()]
+
+
+def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
+    password = os.environ.get("AIGM_PASSWORD")
+    secret_key = os.environ.get("AIGM_SECRET_KEY")
+    if not password or not secret_key:
+        raise RuntimeError("Set both AIGM_PASSWORD and AIGM_SECRET_KEY before starting aigm-web.")
+    auth = Auth(password)
+    data_dir = Path(os.environ.get("AIGM_DATA_DIR") or "./data").resolve()
+    data_dir.mkdir(parents=True, exist_ok=True)
+    factory = providers_factory
+    if factory is None:
+        providers = live_providers()
+        factory = lambda _text: providers  # noqa: E731
+
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    templates = Jinja2Templates(directory=ASSETS / "templates")
+    app.mount("/static", StaticFiles(directory=ASSETS / "static"), name="static")
+
+    @app.middleware("http")
+    async def require_login(
+        request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        if request.scope["path"] not in ("/login", "/healthz") and not request.session.get(
+            "authenticated"
+        ):
+            return RedirectResponse(request.url_for("login").path, status_code=303)
+        response = await call_next(request)
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+    app.add_middleware(
+        SessionMiddleware,
+        secret_key=secret_key,
+        session_cookie=COOKIE_NAME,
+        max_age=SESSION_SECONDS,
+        same_site="lax",
+        https_only=True,
+    )
+
+    def campaign_path(name: str) -> Path:
+        if CAMPAIGN_NAME.fullmatch(name) is None:
+            raise HTTPException(400, "Use 1–64 letters, numbers, hyphens or underscores.")
+        path = data_dir / f"{name}.sqlite3"
+        if path.is_symlink():
+            raise HTTPException(404, "Campaign not found.")
+        return path
+
+    def render(
+        request: Request, template: str, *, status_code: int = 200, **context: object
+    ) -> Response:
+        return templates.TemplateResponse(
+            request,
+            template,
+            {"session": request.session, **context},
+            status_code=status_code,
+        )
+
+    def verify_form(request: Request, csrf: str) -> None:
+        expected = request.session.get("csrf")
+        if not expected or not hmac.compare_digest(expected.encode(), csrf.encode()):
+            raise HTTPException(403, "Invalid form token. Reload the page and try again.")
+
+    @app.get("/healthz")
+    def health() -> dict[str, str]:
+        return {"status": "ok"}
+
+    @app.get("/login")
+    def login(request: Request) -> Response:
+        if request.session.get("authenticated"):
+            return RedirectResponse(request.url_for("campaigns").path, status_code=303)
+        if "csrf" not in request.session:
+            request.session["csrf"] = secrets.token_urlsafe(32)
+        return render(request, "login.html")
+
+    @app.post("/login")
+    def sign_in(request: Request, password: Field = "", csrf: Field = "") -> Response:
+        verify_form(request, csrf)
+        try:
+            valid = auth.check_password(password)
+        except HTTPException as exc:
+            response = render(request, "login.html", error=exc.detail, status_code=429)
+            response.headers.update(exc.headers or {})
+            return response
+        if not valid:
+            return render(request, "login.html", error="Incorrect password.", status_code=401)
+        request.session.update(authenticated=True, csrf=secrets.token_urlsafe(32))
+        return RedirectResponse(request.url_for("campaigns").path, status_code=303)
+
+    @app.post("/logout")
+    def logout(request: Request, csrf: Field = "") -> Response:
+        verify_form(request, csrf)
+        request.session.clear()
+        return RedirectResponse(request.url_for("login").path, status_code=303)
+
+    @app.get("/")
+    def campaigns(request: Request) -> Response:
+        return campaign_list(request)
+
+    def campaign_list(request: Request, *, error: str = "", status_code: int = 200) -> Response:
+        names = sorted(
+            path.stem
+            for path in data_dir.glob("*.sqlite3")
+            if CAMPAIGN_NAME.fullmatch(path.stem) and not path.is_symlink() and path.is_file()
+        )
+        return render(
+            request,
+            "campaigns.html",
+            names=names,
+            rulesets=available(),
+            error=error,
+            status_code=status_code,
+        )
+
+    @app.post("/campaigns")
+    def create(
+        request: Request,
+        name: Field = "",
+        ruleset: Field = "",
+        character: Field = "",
+        csrf: Field = "",
+    ) -> Response:
+        verify_form(request, csrf)
+        try:
+            path = campaign_path(name)
+        except HTTPException as exc:
+            return campaign_list(request, error=exc.detail, status_code=exc.status_code)
+        character = character.strip()
+        if ruleset not in available() or not 1 <= len(character) <= 100:
+            return campaign_list(
+                request, error="Choose a ruleset and enter a character name.", status_code=400
+            )
+        try:
+            CampaignSession.create(path, ruleset, character, providers_factory=factory)
+        except FileExistsError:
+            return campaign_list(request, error="That campaign already exists.", status_code=409)
+        except (OSError, sqlite3.Error):
+            LOG.exception("Could not create campaign %s", name)
+            return campaign_list(request, error="Could not create the campaign.", status_code=500)
+        return RedirectResponse(request.url_for("play", name=name).path, status_code=303)
+
+    def open_campaign(name: str) -> CampaignSession:
+        path = campaign_path(name)
+        if not path.is_file():
+            raise HTTPException(404, "Campaign not found.")
+        try:
+            return CampaignSession.open(path, providers_factory=factory)
+        except FileNotFoundError as exc:
+            raise HTTPException(404, "Campaign not found.") from exc
+        except (OSError, sqlite3.Error, ValueError) as exc:
+            raise HTTPException(409, "Could not open this campaign.") from exc
+
+    def play_page(
+        request: Request,
+        name: str,
+        session: CampaignSession,
+        *,
+        status_code: int = 200,
+        error: str = "",
+        action: str = "",
+        intent_turn: int | None = None,
+    ) -> Response:
+        summary = session.summary()
+        history = session.history(limit=HISTORY_LIMIT)
+        latest = history[-1] if history else None
+        return render(
+            request,
+            "play.html",
+            name=name,
+            summary=summary,
+            history=history,
+            latest=latest,
+            error=error,
+            action=action,
+            status_code=status_code,
+            intent_error=INTENT_ERROR_MESSAGE if latest and latest.turn == intent_turn else "",
+        )
+
+    @app.get("/campaigns/{name}")
+    def play(request: Request, name: str, intent_turn: int | None = None) -> Response:
+        return play_page(request, name, open_campaign(name), intent_turn=intent_turn)
+
+    @app.post("/campaigns/{name}/turn")
+    def turn(request: Request, name: str, action: Field = "", csrf: Field = "") -> Response:
+        verify_form(request, csrf)
+        session = open_campaign(name)
+        text = action.strip()
+        if not 1 <= len(text) <= 8000:
+            return play_page(
+                request,
+                name,
+                session,
+                action=action,
+                status_code=400,
+                error="Enter an action of up to 8,000 characters.",
+            )
+        try:
+            result = session.play_turn(text)
+        except Exception as exc:
+            # Provider SDK failures can also cross this request boundary.
+            LOG.warning("Turn failed for campaign %s: %s", name, exc)
+            return play_page(
+                request,
+                name,
+                session,
+                action=action,
+                status_code=503,
+                error="The turn could not be completed. Try again.",
+            )
+        location = request.url_for("play", name=name).path
+        if result.intent_error:
+            location += f"?intent_turn={result.turn}"
+        return RedirectResponse(f"{location}#latest-turn", status_code=303)
+
+    return app
+
+
+def main() -> None:
+    try:
+        app = create_app()
+        port = int(os.environ.get("PORT") or "8000")
+    except Exception as exc:
+        raise SystemExit(str(exc)) from exc
+    # The session's campaign locks coordinate threads within this process.
+    uvicorn.run(app, host="0.0.0.0", port=port, workers=1)

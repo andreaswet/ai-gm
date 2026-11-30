@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}Campaigns · AI Game Master{% endblock %}
+{% block content %}
+  <header class="bar">
+    <h1>Campaigns</h1>
+    <form method="post" action="{{ url_for('logout').path }}">
+      <input type="hidden" name="csrf" value="{{ session.csrf }}">
+      <button class="secondary">Sign out</button>
+    </form>
+  </header>
+  {% if names %}
+    <ul class="campaigns">
+      {% for name in names %}
+        <li><a href="{{ url_for('play', name=name).path }}">{{ name }}</a></li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p>No saved campaigns yet.</p>
+  {% endif %}
+  {% if error %}<p role="alert" class="notice">{{ error }}</p>{% endif %}
+  <form method="post" action="{{ url_for('create').path }}" class="panel fields">
+    <h2>New campaign</h2>
+    <input type="hidden" name="csrf" value="{{ session.csrf }}">
+    <label for="name">Campaign name</label>
+    <input id="name" name="name" pattern="[A-Za-z0-9][A-Za-z0-9_\-]{0,63}"
+           title="Use 1–64 letters, numbers, hyphens or underscores."
+           maxlength="64" required>
+    <label for="character">Character name</label>
+    <input id="character" name="character" maxlength="100" required>
+    <label for="ruleset">Ruleset</label>
+    <select id="ruleset" name="ruleset" required>
+      {% for ruleset in rulesets %}<option value="{{ ruleset }}">{{ ruleset }}</option>{% endfor %}
+    </select>
+    <button>Create campaign</button>
+  </form>
+{% endblock %}

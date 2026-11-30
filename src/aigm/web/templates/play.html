@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block title %}{{ name }} · AI Game Master{% endblock %}
+{% block content %}
+  <nav><a href="{{ url_for('campaigns').path }}">All campaigns</a></nav>
+  <h1>{{ name }}</h1>
+  <section class="panel" aria-label="Campaign status">
+    <div class="bar">
+      <strong>{{ summary.player_name }} · {{ summary.ruleset_name }}</strong>
+      <span class="muted">Turn {{ summary.turn }}</span>
+    </div>
+    {% if latest %}
+      <p class="muted">Turn {{ latest.turn }} cost {{ "$%.6f"|format(latest.cost_usd) }}</p>
+    {% endif %}
+    <details>
+      <summary>Character sheet</summary>
+      <dl>
+        {% for key, value in summary.sheet.items() %}
+          <dt>{{ key }}</dt><dd>{{ value }}</dd>
+        {% endfor %}
+      </dl>
+    </details>
+    <details>
+      <summary>Dice</summary>
+      {% if latest and latest.rolls %}
+        <ul>
+          {% for roll in latest.rolls %}
+            <li>{{ roll.label }} ({{ roll.results|length }}d{{ roll.sides }})
+                · {{ roll.results|join(", ") }}</li>
+          {% endfor %}
+        </ul>
+      {% elif latest %}
+        <p>No rolls on turn {{ latest.turn }}.</p>
+      {% else %}
+        <p>No turns played yet.</p>
+      {% endif %}
+    </details>
+  </section>
+  <section aria-labelledby="story-heading">
+    <h2 id="story-heading">Story so far</h2>
+    {% for turn in history %}
+      <article{% if loop.last %} id="latest-turn"{% endif %}>
+        <p class="player prose"><strong>You</strong><br>{{ turn.player_input }}</p>
+        <p class="prose">{{ turn.narration }}</p>
+      </article>
+    {% else %}
+      <p class="prose">{{ summary.scene }}</p>
+    {% endfor %}
+  </section>
+  <form id="composer" class="panel fields" method="post" action="{{ url_for('turn', name=name).path }}">
+    {% if error or intent_error %}<p class="notice" role="alert">{{ error or intent_error }}</p>{% endif %}
+    <input type="hidden" name="csrf" value="{{ session.csrf }}">
+    <label for="action">What do you do?</label>
+    <textarea id="action" name="action" rows="3" maxlength="8000" required>{{ action }}</textarea>
+    <div class="bar">
+      <button>Send turn</button>
+      <span id="thinking" role="status"></span>
+    </div>
+  </form>
+{% endblock %}
+{% block scripts %}
+  <script src="{{ url_for('static', path='/play.js').path }}" defer></script>
+{% endblock %}

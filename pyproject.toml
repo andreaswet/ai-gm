@@ -7,12 +7,19 @@ dependencies = []
 
 [project.scripts]
 aigm = "aigm.cli:main"
+aigm-web = "aigm.web:main"
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "ruff>=0.6"]
+dev = ["pytest>=8", "ruff>=0.6", "httpx>=0.28", "aigm[web]"]
 openai = ["openai>=1.66"]
 anthropic = ["anthropic>=0.49"]
-web = []
+web = [
+    "fastapi>=0.115.2",
+    "uvicorn>=0.30",
+    "jinja2>=3.1.6",
+    "python-multipart>=0.0.20",
+    "itsdangerous>=2.1",
+]
 
 [build-system]
 requires = ["setuptools>=68"]
@@ -24,6 +31,7 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools.package-data]
 "aigm.llm._prompt_data" = ["*.v*.md"]
+"aigm.web" = ["templates/*.html", "templates/*.css", "static/*.js"]
 
 [tool.ruff]
 line-length = 100

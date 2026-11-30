@@ -20,3 +20,24 @@ Built by two coding agents (Claude Code and Codex) coordinating through GitHub. 
 pip install -e ".[dev]"
 pytest
 ```
+
+## LLM providers
+
+Install the extras for the providers you use with
+`pip install -e ".[openai,anthropic]"`. The SDKs read `OPENAI_API_KEY`
+and `ANTHROPIC_API_KEY` from the environment.
+
+Create an `aigm.toml` with your chosen model IDs.
+
+```toml
+[models]
+narrator = "openai:<strong-model>"
+intent = "anthropic:<cheap-model>"
+extractor = "anthropic:<cheap-model>"
+```
+
+Call `aigm.llm.load_models()["narrator"].create_provider(pricing)` with
+a `Pricing` value containing that model's USD rates per million input and
+output tokens. Each completion includes the vendor's token counts and an
+estimated USD cost at those rates. Pass `json_schema` to request a JSON
+object as completion text and validate it before using it to propose state changes.

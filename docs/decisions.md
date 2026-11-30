@@ -21,3 +21,8 @@ Newest at the bottom. Format: number, date, decision, why, status. Don't delete 
 **Decision:** Ship a tiny original d6 ruleset to prove the contract and drive tests.
 **Why:** Gives both agents something real to build against before choosing a full system.
 **Status:** accepted
+
+### D-005 · 2026-11-30 · Explicit per-model token pricing
+**Decision:** Live providers take caller-supplied USD rates per million input and output tokens. Usage combines vendor token counts with the supplied standard rates to estimate cost.
+**Why:** The engine can select arbitrary models without maintaining a vendor price catalogue. Standard rates give comparable per-turn estimates even when vendor discounts or surcharges affect invoices.
+**Status:** proposed

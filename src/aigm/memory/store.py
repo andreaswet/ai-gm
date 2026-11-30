@@ -8,7 +8,7 @@ from pathlib import Path
 from types import TracebackType
 from typing import Self
 
-from aigm.core import Entity, Event, Scene
+from aigm.core import Entity, Event, GameState, Scene
 from aigm.memory.records import EntityRecord, EventRecord, RetrievedMemory, ThreadRecord
 from aigm.memory.schema import migrate
 
@@ -38,6 +38,34 @@ class MemoryStore:
 
     def close(self) -> None:
         self._connection.close()
+
+    def initialize_campaign(
+        self, ruleset: str, seed: int, player_id: str, state: GameState
+    ) -> None:
+        """Save the starting state and index its entities in one transaction."""
+        with self._connection:
+            self._connection.execute(
+                "INSERT INTO campaign VALUES (1, ?, ?, ?, ?)",
+                (ruleset, str(seed), player_id, json.dumps(state.to_json())),
+            )
+            for entity in state.entities.values():
+                self._write_entity(entity, state.turn)
+
+    def load_campaign(self) -> tuple[str, int, str, GameState]:
+        row = self._connection.execute("SELECT * FROM campaign WHERE id = 1").fetchone()
+        if row is None:
+            raise ValueError("File does not contain an initialized aigm campaign")
+        return (
+            row["ruleset"],
+            int(row["seed"]),
+            row["player_id"],
+            GameState.from_json(json.loads(row["initial_state"])),
+        )
+
+    def iter_events(self) -> Iterable[Event]:
+        """Read recorded turns in order from a single database snapshot."""
+        for row in self._connection.execute("SELECT * FROM events ORDER BY turn"):
+            yield _read_event(row).event
 
     def save_event(self, event: Event, *, tokens: int = 0, cost: float = 0.0) -> None:
         """Write or update the event and its usage for a turn."""

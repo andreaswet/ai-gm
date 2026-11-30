@@ -21,6 +21,24 @@ pip install -e ".[dev]"
 pytest
 ```
 
+## Play a campaign
+
+```bash
+aigm new --ruleset simple_d6
+aigm play campaign.sqlite3 --fake
+```
+
+Pass a file path to `aigm new` to choose a different campaign file.
+You can also set the character's `--name` and the campaign's `--seed`.
+
+In offline mode, enter prose for a scripted response or paste an action as JSON
+to try the ruleset. For example, Simple d6 accepts
+`{"kind":"test","params":{"attribute":"body","difficulty":1}}`.
+
+Each completed turn displays its estimated USD cost and is saved automatically.
+Use `/rolls` to see the latest turn's dice, `/save` to confirm the save, and
+`/quit` to leave. Run `aigm play` with the same file to resume.
+
 ## LLM providers
 
 Install the extras for the providers you use with
@@ -41,3 +59,9 @@ a `Pricing` value containing that model's USD rates per million input and
 output tokens. Each completion includes the vendor's token counts and an
 estimated USD cost at those rates. Pass `json_schema` to request a JSON
 object as completion text and validate it before using it to propose state changes.
+
+To play with live providers, use `aigm play campaign.sqlite3`. It loads
+`aigm.toml` from the current directory unless you pass `--config PATH`.
+Add `[pricing.intent]`, `[pricing.narrator]`, and `[pricing.extractor]` tables
+to that file, each with `input_per_million` and `output_per_million` set to
+the configured model's USD rates per million tokens.

@@ -75,6 +75,25 @@ _MIGRATIONS = (
         "ALTER TABLE events ADD COLUMN llm_calls TEXT NOT NULL DEFAULT '[]'",
         "ALTER TABLE events ADD COLUMN extracted TEXT NOT NULL DEFAULT '[]'",
     ),
+    (
+        """
+        CREATE TABLE campaign (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            ruleset TEXT NOT NULL,
+            seed TEXT NOT NULL,
+            player_id TEXT NOT NULL,
+            initial_state TEXT NOT NULL
+        )
+        """,
+        """
+        CREATE TRIGGER campaign_event_append BEFORE INSERT ON events
+        WHEN EXISTS (SELECT 1 FROM campaign)
+            AND NEW.turn != COALESCE((SELECT MAX(turn) FROM events), 0) + 1
+        BEGIN
+            SELECT RAISE(ABORT, 'Campaign turn is out of date. Reopen the campaign.');
+        END
+        """,
+    ),
 )
 
 

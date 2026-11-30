@@ -9,6 +9,10 @@ SNAPSHOTS = Path(__file__).with_name("snapshots")
 SCENE = "Mira stands at the toll gate."
 PLAYER_INPUT = "I offer Rowan ${amount} in silver."
 MEMORY = "The gatekeeper is called Rowan."
+INTENT_ENTITIES = json.dumps(
+    [{"id": "rowan", "kind": "npc", "name": "Rowan", "description": "Keeps the toll gate."}],
+    indent=1,
+)
 RENDER_CASES = {
     "intent": {
         "scene": SCENE,
@@ -33,18 +37,32 @@ RENDER_CASES = {
 }
 
 
-@pytest.mark.parametrize("name", RENDER_CASES)
-def test_rendered_prompt_snapshot(name: str) -> None:
-    system, user = load_prompt(name, 1).render(**RENDER_CASES[name])
+SNAPSHOT_CASES = [
+    ("intent", 1, RENDER_CASES["intent"]),
+    ("intent", 2, {**RENDER_CASES["intent"], "entities": INTENT_ENTITIES}),
+    ("narrator", 1, RENDER_CASES["narrator"]),
+    ("extractor", 1, RENDER_CASES["extractor"]),
+]
+
+
+@pytest.mark.parametrize(("name", "version", "slots"), SNAPSHOT_CASES)
+def test_rendered_prompt_snapshot(name: str, version: int, slots: dict[str, str]) -> None:
+    system, user = load_prompt(name, version).render(**slots)
     assert (system["role"], user["role"]) == ("system", "user")
     rendered = f"{system['content']}\n\n---\n\n{user['content']}\n"
-    assert rendered == (SNAPSHOTS / f"{name}.v1.md").read_text(encoding="utf-8")
+    assert rendered == (SNAPSHOTS / f"{name}.v{version}.md").read_text(encoding="utf-8")
 
 
 def test_load_prompt_requires_known_revision() -> None:
     assert "$player_input" in load_prompt("intent", 1).user
-    with pytest.raises(FileNotFoundError, match=r"intent\.v2\.md"):
-        load_prompt("intent", 2)
+    assert "$entities" in load_prompt("intent", 2).user
+    with pytest.raises(FileNotFoundError, match=r"intent\.v99\.md"):
+        load_prompt("intent", 99)
+
+
+def test_intent_v2_requires_entities() -> None:
+    with pytest.raises(KeyError, match="entities"):
+        load_prompt("intent", 2).render(**RENDER_CASES["intent"])
 
 
 def test_render_prompt_requires_all_slots() -> None:

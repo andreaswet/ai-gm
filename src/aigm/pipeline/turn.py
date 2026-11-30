@@ -81,7 +81,7 @@ class Memory(Protocol):
 class TurnPrompts:
     """Templates for the three model roles. Slots are listed in prompts/README.md.
 
-    intent:    $player_input $actor $scene $action_schema
+    intent:    $player_input $actor $scene $action_schema $entities (v2+)
     narrator:  $player_input $scene $brief $memory
     extractor: $narration $scene $entities
     """
@@ -91,9 +91,13 @@ class TurnPrompts:
     extractor: PromptTemplate
 
     @classmethod
-    def load(cls, version: int = 1) -> TurnPrompts:
-        """Load one revision of all three prompts from ``prompts/``."""
-        return cls(*(load_prompt(role, version) for role in ROLES))
+    def load(cls, *, intent: int = 2, narrator: int = 1, extractor: int = 1) -> TurnPrompts:
+        """Load the given revision of each prompt from ``prompts/``; defaults are the latest."""
+        return cls(
+            load_prompt("intent", intent),
+            load_prompt("narrator", narrator),
+            load_prompt("extractor", extractor),
+        )
 
 
 @dataclass(frozen=True)
@@ -117,6 +121,8 @@ class TurnResult:
     event: Event
     usage: Usage
     dropped: list[DroppedDelta] = field(default_factory=list)
+    intent_error: str | None = None
+    """Why the intent model's action could not be used, if it named one. See D-010."""
 
 
 def turn_seed(campaign_seed: int, turn: int) -> int:
@@ -145,7 +151,8 @@ class TurnPipeline:
         calls: list[LLMCall] = []
         scene_text = _render_scene(state)
 
-        # 1. Intent
+        # 1. Intent, with the IDs and names of the entities the player may mean
+        known = self.memory.retrieve(state.scene, player_input, self.retrieve_k)
         intent = self._call(
             "intent",
             self.prompts.intent.render(
@@ -153,6 +160,7 @@ class TurnPipeline:
                 actor=self.player_id,
                 scene=scene_text,
                 action_schema=json.dumps(self.ruleset.action_schema(), sort_keys=True),
+                entities=_render_intent_entities(state, known),
             ),
             calls,
             json_schema=self._intent_schema(),
@@ -161,16 +169,21 @@ class TurnPipeline:
 
         # 2. Resolve (deterministic, seeded)
         resolution: Resolution | None = None
-        if action is not None:
+        intent_error: str | None = None
+        if action is not None and action.actor not in state.entities:
+            intent_error = f"unknown actor {action.actor!r}"
+        elif action is not None:
             try:
                 resolution = self.ruleset.resolve(action, state.to_json(), dice)
-            except (KeyError, ValueError, TypeError) as exc:
-                # The model named an action the rules can't resolve (unknown
-                # kind, missing target...). Narrate it as freeform instead.
-                log.warning(
-                    "turn %d: cannot resolve %r (%r); treating as freeform", turn, action, exc
-                )
-                action, dice = None, Dice(seed)
+            except KeyError as exc:
+                # Almost always an entity ID the model made up. See D-010.
+                intent_error = f"unknown entity ID {exc.args[0]!r}" if exc.args else repr(exc)
+            except (ValueError, TypeError) as exc:
+                intent_error = f"rules cannot resolve it: {exc}"
+        if intent_error is not None:
+            # Intent-parse failure: logged and returned, narrated with no mechanics.
+            log.warning("turn %d: intent failure, %s, in %r", turn, intent_error, action)
+            action, dice = None, Dice(seed)
 
         # 3. Apply resolution deltas
         new_state = state.copy()
@@ -241,7 +254,7 @@ class TurnPipeline:
             tokens=usage.total_tokens,
             cost=usage.cost_usd,
         )
-        return TurnResult(new_state, event, usage, dropped)
+        return TurnResult(new_state, event, usage, dropped, intent_error)
 
     def _call(
         self,
@@ -442,6 +455,32 @@ def _render_scene(state: GameState) -> str:
         },
         sort_keys=True,
     )
+
+
+def _render_intent_entities(state: GameState, memory: RetrievedMemory) -> str:
+    """List the entities a player may refer to, for the intent model.
+
+    Present entities and the location come first, then retrieved ones. Only
+    entities in ``state`` are listed, since only those can be resolved. Each
+    shows its ID, kind and text attributes (name, description...); numbers such
+    as stats are left out because they don't help name a target. Core can't
+    know a ruleset's fields, so "text-valued" is the rule. See D-010.
+    """
+    scene = state.scene
+    ids = [*scene.present, *([scene.location] if scene.location else [])]
+    ids += [r.entity.id for r in memory.scene_entities]
+    ids += [h.entity.id for h in memory.hits if isinstance(h, EntityRecord)]
+    listed: list[JSON] = []
+    for eid in dict.fromkeys(ids):
+        entity = state.entities.get(eid)
+        if entity is None:
+            continue
+        line: JSON = {"id": eid, KIND_KEY: entity.kind}
+        for key, value in sorted(entity.attrs.items()):
+            if isinstance(value, str) and key not in line:
+                line[key] = value
+        listed.append(line)
+    return json.dumps(listed, indent=1)
 
 
 def _render_memory(memory: RetrievedMemory) -> str:

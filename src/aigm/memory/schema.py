@@ -1,0 +1,85 @@
+"""Versioned SQLite migrations for campaign memory."""
+
+import sqlite3
+
+
+def _search_triggers(table: str, kind: str, key: str, *columns: str) -> tuple[str, ...]:
+    # Identifiers come from the fixed migration definitions below.
+    watched_columns = ", ".join((key, *columns))
+    old_body = " || ' ' || ".join(f"OLD.{column}" for column in columns)
+    new_body = " || ' ' || ".join(f"NEW.{column}" for column in columns)
+    return (
+        f"""
+        CREATE TRIGGER {table}_search_insert AFTER INSERT ON {table} BEGIN
+            INSERT INTO memory_search VALUES ('{kind}', NEW.{key}, {new_body});
+        END
+        """,
+        f"""
+        CREATE TRIGGER {table}_search_update AFTER UPDATE OF {watched_columns} ON {table}
+        WHEN OLD.{key} IS NOT NEW.{key} OR ({old_body}) IS NOT ({new_body}) BEGIN
+            DELETE FROM memory_search WHERE kind = '{kind}' AND source_id = OLD.{key};
+            INSERT INTO memory_search VALUES ('{kind}', NEW.{key}, {new_body});
+        END
+        """,
+        f"""
+        CREATE TRIGGER {table}_search_delete AFTER DELETE ON {table} BEGIN
+            DELETE FROM memory_search WHERE kind = '{kind}' AND source_id = OLD.{key};
+        END
+        """,
+    )
+
+
+# Each entry upgrades the database from its index to index + 1.
+_MIGRATIONS = (
+    (
+        """
+        CREATE TABLE events (
+            turn INTEGER PRIMARY KEY,
+            player_input TEXT NOT NULL,
+            action TEXT NOT NULL,
+            resolution TEXT NOT NULL,
+            narration TEXT NOT NULL,
+            seed INTEGER NOT NULL,
+            tokens INTEGER NOT NULL,
+            cost REAL NOT NULL,
+            rolls TEXT NOT NULL
+        )
+        """,
+        """
+        CREATE TABLE entities (
+            id TEXT PRIMARY KEY NOT NULL,
+            kind TEXT NOT NULL,
+            name TEXT NOT NULL,
+            description TEXT NOT NULL,
+            attributes TEXT NOT NULL,
+            last_seen_turn INTEGER NOT NULL
+        )
+        """,
+        """
+        CREATE TABLE threads (
+            id TEXT PRIMARY KEY NOT NULL,
+            description TEXT NOT NULL,
+            status TEXT NOT NULL
+        )
+        """,
+        """
+        CREATE VIRTUAL TABLE memory_search USING fts5(
+            kind UNINDEXED, source_id UNINDEXED, body
+        )
+        """,
+        *_search_triggers("events", "event", "turn", "narration"),
+        *_search_triggers("entities", "entity", "id", "name", "description"),
+    ),
+)
+
+
+def migrate(connection: sqlite3.Connection) -> None:
+    with connection:
+        connection.execute("BEGIN IMMEDIATE")
+        version = connection.execute("PRAGMA user_version").fetchone()[0]
+        if not 0 <= version <= len(_MIGRATIONS):
+            raise ValueError(f"Unsupported campaign memory schema version: {version}")
+        for next_version, statements in enumerate(_MIGRATIONS[version:], start=version + 1):
+            for statement in statements:
+                connection.execute(statement)
+            connection.execute(f"PRAGMA user_version = {next_version}")

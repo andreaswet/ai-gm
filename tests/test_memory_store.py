@@ -5,9 +5,10 @@ from pathlib import Path
 
 import pytest
 
-from aigm.core import Entity, Event, Scene
+from aigm.core import Entity, Event, LLMCall, Scene
 from aigm.dice import Dice
 from aigm.memory import EntityRecord, EventRecord, MemoryStore, ThreadRecord
+from aigm.memory.schema import _MIGRATIONS
 from aigm.ruleset import Action, Resolution, StateDelta
 
 
@@ -80,10 +81,32 @@ def test_search_by_entity_name_tracks_renames(tmp_path: Path) -> None:
         assert store.retrieve(Scene(), "sleepy", 5).hits == (EntityRecord(renamed, 2),)
 
 
-def test_schema_starts_at_version_one(tmp_path: Path) -> None:
+def test_schema_is_at_latest_version(tmp_path: Path) -> None:
     path = tmp_path / "campaign.sqlite"
     with MemoryStore(path), closing(sqlite3.connect(path)) as connection:
-        assert connection.execute("PRAGMA user_version").fetchone() == (1,)
+        assert connection.execute("PRAGMA user_version").fetchone() == (2,)
+
+
+def test_version_one_database_upgrades_and_keeps_events(tmp_path: Path) -> None:
+    path = tmp_path / "campaign.sqlite"
+    old = Event(turn=1, seed=7, player_input="Look", narration="Dust motes")
+    with closing(sqlite3.connect(path)) as connection:
+        with connection:
+            for statement in _MIGRATIONS[0]:
+                connection.execute(statement)
+            connection.execute("PRAGMA user_version = 1")
+            connection.execute(
+                "INSERT INTO events VALUES (1, 'Look', 'null', 'null', 'Dust motes', 7, 0, 0, '[]')"
+            )
+    with MemoryStore(path) as store:
+        assert store.retrieve(Scene(), "dust", 1).hits == (EventRecord(old),)
+        replayable = replace(
+            old,
+            llm_calls=[LLMCall("narrator", "Dust motes", 5, 2, 0.01)],
+            extracted=[StateDelta("create", "mote", "", {"name": "Mote"})],
+        )
+        store.save_event(replayable)
+        assert store.retrieve(Scene(), "dust", 1).hits == (EventRecord(replayable),)
 
 
 def test_schema_rejects_future_versions(tmp_path: Path) -> None:

@@ -48,8 +48,9 @@ class MemoryStore:
             self._connection.execute(
                 """
                 INSERT INTO events
-                    (turn, player_input, action, resolution, narration, seed, tokens, cost, rolls)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    (turn, player_input, action, resolution, narration, seed, tokens, cost, rolls,
+                     llm_calls, extracted)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(turn) DO UPDATE SET
                     player_input = excluded.player_input,
                     action = excluded.action,
@@ -58,7 +59,9 @@ class MemoryStore:
                     seed = excluded.seed,
                     tokens = excluded.tokens,
                     cost = excluded.cost,
-                    rolls = excluded.rolls
+                    rolls = excluded.rolls,
+                    llm_calls = excluded.llm_calls,
+                    extracted = excluded.extracted
                 """,
                 (
                     event.turn,
@@ -70,6 +73,8 @@ class MemoryStore:
                     tokens,
                     cost,
                     json.dumps(data["rolls"]),
+                    json.dumps(data["llm_calls"]),
+                    json.dumps(data["extracted"]),
                 ),
             )
 
@@ -173,7 +178,7 @@ class MemoryStore:
 
 def _read_event(row: sqlite3.Row) -> EventRecord:
     data = dict(row)
-    for field in ("action", "resolution", "rolls"):
+    for field in ("action", "resolution", "rolls", "llm_calls", "extracted"):
         data[field] = json.loads(data[field])
     return EventRecord(Event.from_json(data), tokens=row["tokens"], cost=row["cost"])
 

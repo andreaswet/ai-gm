@@ -8,7 +8,7 @@ Closes #
 - [ ] Core does not import a specific ruleset
 - [ ] Randomness goes through `aigm.dice.Dice`
 - [ ] No network calls in tests
-- [ ] `docs/decisions.md` updated if I made a design decision
+- [ ] Added a file in `docs/decisions/` if I made a design decision
 
 ## How I tested it
 

@@ -1,22 +1,67 @@
 # Deploy AI Game Master
 
-The container can build now. Starting it requires the web app from [#23](https://github.com/andreaswet/ai-gm/issues/23).
+The app runs on [Fly.io](https://fly.io) in Stockholm (see [D-013](decisions/D-013-host-fly-io.md)). Everything Fly needs is already in the repository:
 
-1. In your hosting dashboard, connect this GitHub repository and choose `main` as the branch to deploy. Choose the `Dockerfile` in the repository root as the build method.
-2. Attach a writable **persistent volume** at `/data`. This is the disk that keeps campaigns when the app restarts or redeploys. On startup, the container gives the app user ownership of the volume folder if needed, then runs the app as user ID and group ID `10001`. If your host blocks that ownership change or requires a non-root startup user, use the host's settings to grant `10001` access to the volume. The app stops with a message in the host's logs if it still cannot write to the folder. If you copy in existing campaigns, make sure the app user can write to those files too.
-3. Copy [`deploy/aigm.example.toml`](../deploy/aigm.example.toml) to `/data/aigm.toml` on that volume using your host's file tools. Replace the placeholder model IDs and enter the current input and output prices in US dollars per million tokens. Keep credentials in the host's secret settings.
-4. Set the environment variables below in the hosting dashboard, then deploy. Enable HTTPS for the public URL. If the host asks for a health check path, enter `/healthz`.
+- [`fly.toml`](../fly.toml) runs one always-on machine (`shared-cpu-1x`, 512 MB) in `arn`, builds the `Dockerfile`, mounts a 1 GB volume at `/data` for campaigns, forces HTTPS and checks `/healthz`.
+- [`deploy/aigm.toml`](../deploy/aigm.toml) picks the models and their prices. It is built into the image, and `fly.toml` points `AIGM_CONFIG` at it. To change a model or a price, edit that file and push to `main`.
 
-| Variable | What to set |
+You only add the secrets: the password and the API key.
+
+## Cost
+
+Choose the **Free** plan (pay as you go). Fly gives a **$5 monthly usage credit**. One small machine plus a 1 GB volume should fit inside it, but **usage above $5 is charged to your card**. Check *Billing* in the Fly dashboard after the first month. The model provider (Anthropic) bills separately for each turn you play.
+
+## Before you start
+
+Get these ready and save them in your password manager:
+
+1. **Login password** (`AIGM_PASSWORD`): the password you will type to play. Let the password manager generate it.
+2. **Signing key** (`AIGM_SECRET_KEY`): a separate, long random value from the password manager, at least 32 characters. You never type it. The app uses it to sign login sessions.
+3. **Anthropic API key** (`ANTHROPIC_API_KEY`): create one at console.anthropic.com under *API keys*. Every role in `deploy/aigm.toml` uses Anthropic, so you don't need an OpenAI key.
+
+## First deploy from the Fly dashboard
+
+1. Sign up at fly.io, choose the Free plan and add a payment card. Fly requires a card even for usage covered by the credit.
+2. In the dashboard, choose **Launch an App** and connect GitHub when asked. Give Fly access to the `ai-gm` repository only.
+3. Choose the `ai-gm` repository and the `main` branch. Fly reads `fly.toml` from the repository. If it shows settings, check that the region is **Stockholm (arn)** and the machine is **shared-cpu-1x, 512 MB**. If the name `ai-gm` is taken, pick another name. Your app's address will use the name you pick.
+4. Before you deploy, find **Secrets** (sometimes called *Environment variables*) on the launch page. Add the three secrets from *Before you start*: `AIGM_PASSWORD`, `AIGM_SECRET_KEY` and `ANTHROPIC_API_KEY`. If the launch page has no secrets section, deploy anyway. The first start fails with "Set AIGM_PASSWORD" in the logs. Then open the app in the dashboard, go to **Secrets**, add the three secrets and choose **Deploy** (or **Restart**).
+5. Deploy. The first build takes a few minutes. Fly creates the `aigm_data` volume from `fly.toml` on the first deploy.
+6. Open the app's **Machines** page. There should be **one** machine with the `aigm_data` volume attached. If Fly made two, destroy the one without a volume. Two machines would cost more, and each would keep different campaigns.
+7. Open `https://<your-app-name>.fly.dev`, sign in with your password and start a campaign.
+8. Turn on **automatic deploys** in the app's GitHub or deploy settings if the launch didn't turn them on. After that, every merge to `main` redeploys. Campaigns on the volume are kept.
+
+### Check that the volume works
+
+Open **Logs** (in the app's *Monitoring* section) after the first deploy:
+
+- If you see `AI Game Master cannot write to /data as uid 10001`, the volume isn't writable. Check step 6: the machine must have the `aigm_data` volume attached at `/data`. Then restart the machine. If the message stays, open an issue labelled `needs:human` and paste the log lines.
+- If campaigns disappear after a redeploy, the machine has no volume. Check step 6.
+
+## If the dashboard doesn't offer a step
+
+Fly changes its dashboard often. If a step above isn't available, run that step once from a terminal on your own computer. Install `flyctl` from fly.io/docs/flyctl/install, sign in with `fly auth login`, then run these commands in a folder holding a checkout of this repository:
+
+| Step | Command |
 | --- | --- |
-| `AIGM_DATA_DIR` | `/data` on the host. The app defaults to `./data` outside the container. |
-| `AIGM_CONFIG` | `/data/aigm.toml` if you followed step 3. The app defaults to `aigm.toml` in its working directory. |
-| `AIGM_PASSWORD` | The password you will type to play. Generate and save it with a password manager. Set it as a secret. |
-| `AIGM_SECRET_KEY` | A separate long, random value generated with a password manager. The app uses it to sign login sessions. Set it as a secret. |
-| `OPENAI_API_KEY` | Your OpenAI key if any role uses an OpenAI model. Set it as a secret. |
-| `ANTHROPIC_API_KEY` | Your Anthropic key if any role uses an Anthropic model. Set it as a secret. |
-| `PORT` | Use the port assigned by your host if it supplies one. The default is `8000`. |
+| Create the app (use your app name) | `fly apps create ai-gm` |
+| Set the secrets (it asks for each value, so they never appear in your shell history) | `fly secrets import`, then type `AIGM_PASSWORD=...`, `AIGM_SECRET_KEY=...` and `ANTHROPIC_API_KEY=...` on separate lines, then press Ctrl-D |
+| Create the volume, if the deploy didn't | `fly volumes create aigm_data --region arn --size 1` |
+| Deploy | `fly deploy --ha=false` |
+| Keep only one machine | `fly scale count 1` |
 
 ## Change the login password
 
-In the hosting dashboard, replace `AIGM_PASSWORD` with a new password and replace `AIGM_SECRET_KEY` with a fresh random value. Save both changes and restart or redeploy the app. Changing the secret key signs out existing sessions. Open the app over HTTPS and sign in with the new password. Keep the same `/data` volume to retain your campaigns.
+In the Fly dashboard, open the app's **Secrets**. Replace `AIGM_PASSWORD` with a new password and `AIGM_SECRET_KEY` with a fresh random value, then deploy or restart. Changing the signing key signs out existing sessions. Sign in again with the new password. Campaigns stay on the volume.
+
+## Other hosts
+
+The `Dockerfile` works on other container hosts too. Mount a persistent volume at `/data`. The container gives the app user (uid and gid `10001`) ownership of that folder at startup, then drops root. Set the variables below. If you copy in existing campaigns, the app user must be able to write those files too.
+
+| Variable | What to set |
+| --- | --- |
+| `AIGM_DATA_DIR` | `/data`. The app defaults to `./data` outside the container. |
+| `AIGM_CONFIG` | `/app/deploy/aigm.toml` to use the committed models. Or copy [`deploy/aigm.example.toml`](../deploy/aigm.example.toml) to the volume and point this at that copy. |
+| `AIGM_PASSWORD` | The login password. Set it as a secret. |
+| `AIGM_SECRET_KEY` | A separate long random value that signs login sessions. Set it as a secret. |
+| `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` | The key for each provider your config uses. Set them as secrets. |
+| `PORT` | The port your host assigns, if it assigns one. The default is `8000`. |

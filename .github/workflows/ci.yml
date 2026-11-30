@@ -15,3 +15,17 @@ jobs:
       - run: ruff format --check .
       - run: ruff check .
       - run: pytest -q
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t aigm-ci .
+      - name: Play an offline turn on a mounted data directory
+        run: |
+          docker run --rm --network none --tmpfs /data:rw,uid=0,gid=0,mode=0755 \
+            aigm-ci sh -ec '
+              test "$(id -u)" -eq 10001
+              aigm new "$AIGM_DATA_DIR/campaign.sqlite3" --ruleset simple_d6
+              output=$(printf "%s\n" "I look around" /quit | aigm play "$AIGM_DATA_DIR/campaign.sqlite3" --fake)
+              printf "%s\n" "$output" | grep -F "You act: I look around"
+            '

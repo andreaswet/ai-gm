@@ -1,0 +1,23 @@
+# Allow only the inputs needed to build the Python package.
+**
+!pyproject.toml
+!setup.py
+!deploy/docker-entrypoint.sh
+!src/aigm/**/*.py
+!prompts/__init__.py
+!prompts/*.v*.md
+
+# Keep local state and caches out even under a source directory.
+**/.git
+**/.git/**
+**/.venv
+**/.venv/**
+**/data
+**/data/**
+**/*.sqlite3
+**/__pycache__
+**/__pycache__/**
+**/.pytest_cache
+**/.pytest_cache/**
+**/.ruff_cache
+**/.ruff_cache/**

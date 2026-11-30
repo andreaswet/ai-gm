@@ -1,0 +1,20 @@
+# Replace each placeholder with the model ID from its provider's dashboard.
+# Update both rates for each role using the provider's current USD prices per
+# million tokens for that model. The zeroes below are placeholders.
+
+[models]
+intent = "anthropic:<intent-model-id>"
+narrator = "openai:<narrator-model-id>"
+extractor = "anthropic:<extractor-model-id>"
+
+[pricing.intent]
+input_per_million = 0.0
+output_per_million = 0.0
+
+[pricing.narrator]
+input_per_million = 0.0
+output_per_million = 0.0
+
+[pricing.extractor]
+input_per_million = 0.0
+output_per_million = 0.0

@@ -19,4 +19,5 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: docker build .
+      - run: docker build -t aigm-ci .
+      - run: docker run --rm --network none --entrypoint aigm aigm-ci --help

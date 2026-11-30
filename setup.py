@@ -1,5 +1,4 @@
-"""Include root-level prompts alongside packages discovered under src."""
+from setuptools import find_packages, setup
 
-from setuptools import find_namespace_packages, setup
-
-setup(packages=[*find_namespace_packages("src"), "aigm.llm._prompt_data"])
+# Discover the source packages and include the prompt package mapped in pyproject.toml.
+setup(packages=[*find_packages(where="src"), "aigm.llm._prompt_data"])

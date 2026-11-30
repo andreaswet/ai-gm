@@ -1,6 +1,6 @@
 import json
 import logging
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -8,8 +8,9 @@ import pytest
 
 from aigm import registry
 from aigm.core import Entity, Event, GameState, LLMCall, Scene
-from aigm.llm import Completion, FakeProvider, Pricing, PromptTemplate
-from aigm.memory import MemoryStore, RetrievedMemory, ThreadRecord
+from aigm.llm import Completion, FakeProvider, Message, Pricing, PromptTemplate
+from aigm.llm.fake import Request
+from aigm.memory import EntityRecord, MemoryStore, RetrievedMemory, ThreadRecord
 from aigm.pipeline import (
     Providers,
     TurnError,
@@ -342,9 +343,99 @@ def test_narrator_memory_drops_entities_removed_this_turn(tmp_path: Path) -> Non
 def test_full_turn_with_real_prompts(tmp_path: Path) -> None:
     providers = _providers(ATTACK, "Steel rings.", {"deltas": [NEW_NPC]})
     with MemoryStore(tmp_path / "c.sqlite") as store:
-        pipeline = TurnPipeline(RS, providers, store, TurnPrompts.load(1), "pc")
+        pipeline = TurnPipeline(RS, providers, store, TurnPrompts.load(), "pc")
         result = pipeline.run("I attack the guard", _state(), 1)
     assert result.event.narration == "Steel rings."
     user = providers.narrator.calls[0].messages[1]["content"]
     assert result.event.resolution and RS.narration_brief(result.event.resolution) in user
     assert "I attack the guard" in providers.intent.calls[0].messages[1]["content"]
+
+
+class NameMatchingIntent(FakeProvider):
+    """Stands in for the intent model: attacks the listed entity the player names.
+
+    It only sees the rendered prompt, so it can only succeed if the prompt maps
+    names to IDs.
+    """
+
+    def complete(
+        self, messages: Sequence[Message], *, json_schema: dict | None = None
+    ) -> Completion:
+        self.calls.append(Request(tuple(messages), json_schema))
+        user = messages[1]["content"]
+        listed = user.split("## Known entities\n")[1].split("\n\n## ")[0]
+        words = user.split("## Player input\n")[1].lower().split()
+        target = next(e["id"] for e in json.loads(listed) if e.get("name", "").lower() in words)
+        return _completion({"kind": "attack", "actor": "pc", "params": {"target": target}})
+
+
+def test_player_names_target_and_intent_resolves_its_id() -> None:
+    intent = NameMatchingIntent()
+    providers = Providers(
+        intent=intent,
+        narrator=FakeProvider([_completion("Steel rings.")]),
+        extractor=FakeProvider([_completion({"deltas": []})]),
+    )
+    pipeline = TurnPipeline(RS, providers, SpyMemory(), TurnPrompts.load(), "pc")
+    result = pipeline.run("I attack the guard", _state(), 1)
+
+    assert result.intent_error is None
+    assert result.event.action is not None
+    assert (result.event.action.kind, result.event.action.params) == ("attack", {"target": "npc"})
+    assert (
+        result.event.resolution is not None and "attacks Guard" in result.event.resolution.summary
+    )
+    listed = intent.calls[0].messages[1]["content"].split("## Known entities\n")[1]
+    entities = json.loads(listed.split("\n\n## ")[0])
+    assert {"id": "npc", "kind": "npc", "name": "Guard"} in entities
+    assert all("hp" not in e for e in entities)  # stats are not names
+
+
+def test_intent_entities_include_retrieved_ones_present_first() -> None:
+    state = _state()
+    state.add(Entity("rowan", "npc", {"name": "Rowan", "description": "Owes Ash.", "hp": 3}))
+    state.add(Entity("far", "npc", {"name": "Far"}))
+
+    class Retrieving(SpyMemory):
+        def retrieve(self, scene: Scene, query: str, k: int) -> RetrievedMemory:
+            ghost = EntityRecord(Entity("ghost", "npc", {"name": "Not in state"}), 0)
+            return RetrievedMemory((), (EntityRecord(state.entities["rowan"], 0), ghost), ())
+
+    providers = _providers({"kind": "freeform"}, "Hm.", {"deltas": []})
+    intent_prompt = PromptTemplate("Intent.", "$entities")
+    prompts = TurnPrompts(intent_prompt, PROMPTS.narrator, PROMPTS.extractor)
+    TurnPipeline(RS, providers, Retrieving(), prompts, "pc").run("Rowan?", state, 1)
+    listed = json.loads(providers.intent.calls[0].messages[1]["content"])
+    assert [e["id"] for e in listed] == ["pc", "npc", "hall", "rowan"]
+    assert listed[3] == {"id": "rowan", "kind": "npc", "name": "Rowan", "description": "Owes Ash."}
+
+
+@pytest.mark.parametrize(
+    ("intent", "error"),
+    [
+        ({"kind": "attack", "actor": "pc", "params": {"target": "guard"}}, "'guard'"),
+        ({"kind": "attack", "actor": "guard", "params": {"target": "npc"}}, "actor 'guard'"),
+    ],
+)
+def test_unknown_entity_id_is_a_logged_intent_failure(
+    intent: dict, error: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    memory = SpyMemory()
+    providers = _providers(intent, "Ash swings at shadows.", {"deltas": []})
+    with caplog.at_level(logging.WARNING, logger="aigm.pipeline.turn"):
+        result = TurnPipeline(RS, providers, memory, PROMPTS, "pc").run("attack", _state(), 1)
+
+    assert result.intent_error is not None and error in result.intent_error
+    failures = [r.getMessage() for r in caplog.records if "intent failure" in r.getMessage()]
+    assert len(failures) == 1 and error in failures[0]
+    # No crash: the turn is narrated without mechanics and saved.
+    assert result.event.action is None and result.event.resolution is None
+    assert result.event.rolls == []
+    assert "No mechanics apply" in providers.narrator.calls[0].messages[1]["content"]
+    assert memory.events == [result.event]
+
+
+def test_freeform_intent_is_not_an_intent_failure() -> None:
+    providers = _providers({"kind": "freeform"}, "You look around.", {"deltas": []})
+    result = TurnPipeline(RS, providers, SpyMemory(), PROMPTS, "pc").run("look", _state(), 1)
+    assert result.intent_error is None

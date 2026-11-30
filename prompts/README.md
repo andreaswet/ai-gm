@@ -14,6 +14,7 @@ and the user message. Use `$slot` for substitutions in the user message and
 
 | Prompt | Required slots |
 | --- | --- |
-| `intent` | `action_schema`, `actor`, `scene`, `player_input` |
+| `intent` v1 | `action_schema`, `actor`, `scene`, `player_input` |
+| `intent` v2 | `action_schema`, `actor`, `scene`, `entities` (known entities: IDs, kinds, text attributes), `player_input` |
 | `narrator` | `player_input`, `scene`, `brief` (resolution brief), `memory` (retrieved memory) |
 | `extractor` | `scene`, `entities`, `narration` |

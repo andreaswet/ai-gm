@@ -13,6 +13,7 @@ with turns another session may have committed to the same file.
 from __future__ import annotations
 
 import copy
+import secrets
 import threading
 from collections import deque
 from collections.abc import Callable, Iterator
@@ -141,12 +142,12 @@ class CampaignSession:
         path: Path,
         ruleset_id: str,
         name: str,
-        seed: int,
+        seed: int | None = None,
         *,
         providers_factory: ProvidersFactory,
     ) -> CampaignSession:
-        """Create a new campaign file and open it."""
-        create_campaign(path, ruleset_id, name, seed)
+        """Create and open a campaign, generating a seed when none is supplied."""
+        create_campaign(path, ruleset_id, name, secrets.randbits(63) if seed is None else seed)
         return cls.open(path, providers_factory=providers_factory)
 
     def play_turn(self, text: str) -> TurnView:

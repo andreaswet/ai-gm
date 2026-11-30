@@ -1,5 +1,8 @@
 # Versioned prompts
 
+From the repository root, run `pip install -e .` to make the prompt files
+available to the loader when working from source.
+
 Load a template with `aigm.llm.load_prompt(name, version)`, then call
 `.render(**slots)` for a list of system and user messages. Pass the version
 as an integer, such as `1` for `narrator.v1.md`. Pass slot values as text and

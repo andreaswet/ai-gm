@@ -1,9 +1,10 @@
 import threading
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 
 import pytest
 
+from aigm.core import Event
 from aigm.llm import Completion, FakeProvider, Message, Usage
 from aigm.memory import MemoryStore
 from aigm.pipeline import Providers
@@ -203,3 +204,27 @@ def test_live_providers_use_aigm_config(tmp_path: Path, monkeypatch: pytest.Monk
 
     with pytest.raises(ValueError, match=str(config)):
         live_providers()
+
+
+def test_catch_up_reads_only_unseen_turns(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    session = new_session(tmp_path)
+    for _ in range(3):
+        session.play_turn(ATTACK)
+    other = CampaignSession.open(session.path, providers_factory=fake_providers)
+    other.play_turn(ATTACK)
+
+    read: list[int] = []
+    original = MemoryStore.iter_events
+
+    def spy(self: MemoryStore, after_turn: int = 0) -> Iterator[Event]:
+        for event in original(self, after_turn):
+            read.append(event.turn)
+            yield event
+
+    monkeypatch.setattr(MemoryStore, "iter_events", spy)
+
+    assert session.summary().turn == 4
+    assert read == [4]
+    read.clear()
+    assert session.latest_rolls() is not None
+    assert read == []

@@ -209,9 +209,7 @@ class CampaignSession:
     def _catch_up(self, store: MemoryStore) -> None:
         """Apply turns committed since this session last looked, in order."""
         state = self._state
-        for event in store.iter_events():
-            if event.turn <= state.turn:
-                continue
+        for event in store.iter_events(after_turn=state.turn):
             for delta in event.resolution.deltas if event.resolution else ():
                 state = apply_delta(state, delta)
             for delta in event.extracted:

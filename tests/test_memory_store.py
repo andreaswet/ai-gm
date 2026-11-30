@@ -151,3 +151,13 @@ def test_campaign_rejects_a_stale_turn_and_rolls_back_entities(tmp_path: Path) -
             )
         assert list(second.iter_events()) == [Event(turn=1, seed=1)]
         assert second.retrieve(scene, "", 0).scene_entities == (EntityRecord(player, 0),)
+
+
+def test_iter_events_after_turn_skips_earlier_turns(tmp_path: Path) -> None:
+    with MemoryStore(tmp_path / "events.sqlite") as store:
+        for turn in (1, 2, 3):
+            store.save_event(Event(turn=turn, seed=turn))
+
+        assert [event.turn for event in store.iter_events()] == [1, 2, 3]
+        assert [event.turn for event in store.iter_events(after_turn=1)] == [2, 3]
+        assert list(store.iter_events(after_turn=3)) == []

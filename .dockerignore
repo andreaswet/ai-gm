@@ -3,6 +3,7 @@
 !pyproject.toml
 !setup.py
 !deploy/docker-entrypoint.sh
+!deploy/aigm.toml
 !src/aigm/**/*.py
 !src/aigm/web/templates/*.html
 !src/aigm/web/templates/*.css

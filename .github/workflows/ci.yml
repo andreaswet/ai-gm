@@ -29,3 +29,8 @@ jobs:
               output=$(printf "%s\n" "I look around" /quit | aigm play "$AIGM_DATA_DIR/campaign.sqlite3" --fake)
               printf "%s\n" "$output" | grep -F "You act: I look around"
             '
+      - name: Load the baked-in Fly model config
+        run: |
+          docker run --rm --network none \
+            -e AIGM_CONFIG=/app/deploy/aigm.toml -e ANTHROPIC_API_KEY=placeholder-not-a-key \
+            aigm-ci python -c 'from aigm.session.providers import live_providers; live_providers()'

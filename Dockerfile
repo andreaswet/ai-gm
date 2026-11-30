@@ -4,6 +4,7 @@ WORKDIR /app
 COPY pyproject.toml setup.py ./
 COPY src/ ./src/
 COPY prompts/ ./prompts/
+COPY deploy/aigm.toml ./deploy/aigm.toml
 COPY --chmod=0755 deploy/docker-entrypoint.sh /usr/local/bin/aigm-entrypoint
 RUN pip install --no-cache-dir ".[openai,anthropic,web]" \
     && groupadd --gid 10001 aigm \

@@ -1,6 +1,6 @@
 """Persistent, ruleset-agnostic campaign memory."""
 
-from aigm.memory.records import EntityRecord, EventRecord, RetrievedMemory, Scene, ThreadRecord
+from aigm.memory.records import EntityRecord, EventRecord, RetrievedMemory, ThreadRecord
 from aigm.memory.store import MemoryStore
 
 __all__ = [
@@ -8,6 +8,5 @@ __all__ = [
     "EventRecord",
     "MemoryStore",
     "RetrievedMemory",
-    "Scene",
     "ThreadRecord",
 ]

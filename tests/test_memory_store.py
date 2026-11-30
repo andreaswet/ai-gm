@@ -1,80 +1,102 @@
 import sqlite3
-from dataclasses import dataclass, replace
+from contextlib import closing
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
+from aigm.core import Entity, Event, Scene
+from aigm.dice import Dice
 from aigm.memory import EntityRecord, EventRecord, MemoryStore, ThreadRecord
-
-
-@dataclass(frozen=True)
-class Scene:
-    entity_ids: tuple[str, ...] = ()
+from aigm.memory.schema import _MIGRATIONS
+from aigm.ruleset import Action, Resolution, StateDelta
 
 
 def test_retrieve_persisted_campaign_memory(tmp_path: Path) -> None:
     path = tmp_path / "campaign.sqlite"
-    present = EntityRecord("keeper", "npc", "Keeper", "Guards the gate.", {"awake": True}, 3)
-    distant = EntityRecord("crypt", "place", "Crypt", "Moonstone vault.", {}, 1)
-    event = EventRecord(
-        3,
-        "Open the gate",
-        {"kind": "open"},
-        {"success": True},
-        "Moonstone moonstone.",
-        seed=123,
-        tokens=40,
-        cost=0.001,
+    present = Entity("keeper", "npc", {"description": "Guards the gate.", "awake": True})
+    location = Entity("gate", "place", {"name": "Gate"})
+    distant = Entity("crypt", "place", {"description": "Moonstone vault."})
+    dice = Dice(seed=2**80 + 123)
+    dice.roll(1, 6, "open gate")
+    event = Event(
+        turn=3,
+        seed=dice.seed,
+        player_input="Open the gate",
+        action=Action("open", "player"),
+        resolution=Resolution(True, "Opened", deltas=[StateDelta("set", "gate", "open", True)]),
+        narration="Moonstone moonstone.",
+        rolls=dice.log,
     )
     hook = ThreadRecord("debt", "The keeper is owed a favor.")
     with MemoryStore(path) as store:
-        store.save_entity(present)
-        store.save_entity(distant)
-        store.save_event(event)
+        store.save_entity(present, last_seen_turn=3)
+        store.save_entity(location, last_seen_turn=3)
+        store.save_entity(distant, last_seen_turn=1)
+        store.save_event(event, tokens=40, cost=0.001)
         store.save_thread(hook)
         store.save_thread(ThreadRecord("gate", "Open the gate."))
         store.save_thread(ThreadRecord("gate", "The gate is open.", status="closed"))
 
     with MemoryStore(path) as store:
-        scene = Scene(("keeper", "missing", "keeper"))
+        scene = Scene(location="gate", present=["keeper", "missing", "keeper"])
         result = store.retrieve(scene, "moonstone", 2)
-        assert result.scene_entities == (present,)
-        assert result.hits == (event, distant)
+        assert result.scene_entities == (EntityRecord(location, 3), EntityRecord(present, 3))
+        assert result.hits == (EventRecord(event, 40, 0.001), EntityRecord(distant, 1))
         assert result.open_threads == (hook,)
-        assert store.retrieve(scene, "moonstone", 1).hits == (event,)
+        assert store.retrieve(scene, "moonstone", 1).hits == (EventRecord(event, 40, 0.001),)
         assert store.retrieve(scene, "moonstone", 0).hits == ()
         with pytest.raises(ValueError, match="non-negative"):
             store.retrieve(scene, "moonstone", -1)
 
 
 def test_search_tracks_edits_and_treats_query_as_text(tmp_path: Path) -> None:
-    entity = EntityRecord("archive", "place", "Archive", "Hidden map", {}, 1)
-    event = EventRecord(1, "Find the archive", None, None, "Ancient scroll", seed=42)
+    entity = Entity("archive", "place", {"description": "Hidden map"})
+    event = Event(turn=1, seed=42, player_input="Find the archive", narration="Ancient scroll")
     with MemoryStore(tmp_path / "campaign.sqlite") as store:
-        store.save_entity(entity)
+        store.save_entity(entity, last_seen_turn=1)
         store.save_event(event)
-        updated_entity = replace(entity, description="Silver map")
+        updated_entity = replace(entity, attrs={"description": "Silver map"})
         updated_event = replace(event, narration="Silver key")
-        store.save_entity(updated_entity)
+        store.save_entity(updated_entity, last_seen_turn=2)
         store.save_event(updated_event)
         assert store.retrieve(Scene(), "hidden ancient", 10).hits == ()
         assert store.retrieve(Scene(), 'body:("silver" - *)', 10).hits == (
-            updated_entity,
-            updated_event,
+            EntityRecord(updated_entity, 2),
+            EventRecord(updated_event),
         )
         assert store.retrieve(Scene(), '"(*)"', 10).hits == ()
 
 
-def test_schema_is_versioned_and_rejects_future_versions(tmp_path: Path) -> None:
+def test_schema_upgrades_existing_memory(tmp_path: Path) -> None:
     path = tmp_path / "campaign.sqlite"
-    with MemoryStore(path) as store:
-        assert store.retrieve(Scene(), "", 5).hits == ()
+    with closing(sqlite3.connect(path)) as connection, connection:
+        for statement in _MIGRATIONS[0]:
+            connection.execute(statement)
+        connection.execute("PRAGMA user_version = 1")
+        connection.execute(
+            """
+            INSERT INTO events VALUES (1, '', 'null', 'null', 'Quiet arrival', 42, 3, 0.01)
+            """
+        )
+        connection.execute(
+            "INSERT INTO entities VALUES ('inn', 'place', 'Inn', 'Quiet room', '{}', 1)"
+        )
 
-    connection = sqlite3.connect(path)
-    try:
-        assert connection.execute("PRAGMA user_version").fetchone() == (1,)
+    with MemoryStore(path) as store:
+        result = store.retrieve(Scene(location="inn"), "arrival", 1)
+        assert result.hits == (EventRecord(Event(1, 42, narration="Quiet arrival"), 3, 0.01),)
+        assert result.scene_entities == (
+            EntityRecord(Entity("inn", "place", {"name": "Inn", "description": "Quiet room"}), 1),
+        )
+
+    with closing(sqlite3.connect(path)) as connection:
+        assert connection.execute("PRAGMA user_version").fetchone() == (2,)
+
+
+def test_schema_rejects_future_versions(tmp_path: Path) -> None:
+    path = tmp_path / "campaign.sqlite"
+    with closing(sqlite3.connect(path)) as connection:
         connection.execute("PRAGMA user_version = 999")
-    finally:
-        connection.close()
     with pytest.raises(ValueError, match="Unsupported campaign memory schema version: 999"):
         MemoryStore(path)

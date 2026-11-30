@@ -7,7 +7,8 @@ from pathlib import Path
 from types import TracebackType
 from typing import Self
 
-from aigm.memory.records import EntityRecord, EventRecord, RetrievedMemory, Scene, ThreadRecord
+from aigm.core import Entity, Event, Scene
+from aigm.memory.records import EntityRecord, EventRecord, RetrievedMemory, ThreadRecord
 from aigm.memory.schema import migrate
 
 
@@ -37,14 +38,18 @@ class MemoryStore:
     def close(self) -> None:
         self._connection.close()
 
-    def save_event(self, event: EventRecord) -> None:
-        """Write or update the event for a turn."""
+    def save_event(self, event: Event, *, tokens: int = 0, cost: float = 0.0) -> None:
+        """Write or update the event and its usage for a turn."""
+        data = event.to_json()
+        seed = event.seed
+        # Use bytes outside SQLite's signed integer range to preserve every digit.
+        stored_seed = seed if -(2**63) <= seed < 2**63 else str(seed).encode("ascii")
         with self._connection:
             self._connection.execute(
                 """
                 INSERT INTO events
-                    (turn, player_input, action, resolution, narration, seed, tokens, cost)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    (turn, player_input, action, resolution, narration, seed, tokens, cost, rolls)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(turn) DO UPDATE SET
                     player_input = excluded.player_input,
                     action = excluded.action,
@@ -52,21 +57,26 @@ class MemoryStore:
                     narration = excluded.narration,
                     seed = excluded.seed,
                     tokens = excluded.tokens,
-                    cost = excluded.cost
+                    cost = excluded.cost,
+                    rolls = excluded.rolls
                 """,
                 (
                     event.turn,
                     event.player_input,
-                    json.dumps(event.action),
-                    json.dumps(event.resolution),
+                    json.dumps(data["action"]),
+                    json.dumps(data["resolution"]),
                     event.narration,
-                    event.seed,
-                    event.tokens,
-                    event.cost,
+                    stored_seed,
+                    tokens,
+                    cost,
+                    json.dumps(data["rolls"]),
                 ),
             )
 
-    def save_entity(self, entity: EntityRecord) -> None:
+    def save_entity(self, entity: Entity, *, last_seen_turn: int) -> None:
+        """Store an entity and index its text description attribute."""
+        name = entity.attrs.get("name")
+        description = entity.attrs.get("description")
         with self._connection:
             self._connection.execute(
                 """
@@ -82,10 +92,10 @@ class MemoryStore:
                 (
                     entity.id,
                     entity.kind,
-                    entity.name,
-                    entity.description,
-                    json.dumps(entity.attributes),
-                    entity.last_seen_turn,
+                    name if isinstance(name, str) else "",
+                    description if isinstance(description, str) else "",
+                    json.dumps(entity.attrs),
+                    last_seen_turn,
                 ),
             )
 
@@ -113,10 +123,14 @@ class MemoryStore:
         terms = dict.fromkeys(re.findall(r"[^\W_]+", query))
         match = " OR ".join(f'"{term}"' for term in terms)
 
+        entity_ids = set(scene.present)
+        if scene.location is not None:
+            entity_ids.add(scene.location)
+
         with self._connection:
             self._connection.execute("BEGIN")
             scene_entities = []
-            for entity_id in sorted(set(scene.entity_ids)):
+            for entity_id in sorted(entity_ids):
                 row = self._connection.execute(
                     "SELECT * FROM entities WHERE id = ?", (entity_id,)
                 ).fetchone()
@@ -148,10 +162,7 @@ class MemoryStore:
                 row = self._connection.execute(
                     "SELECT * FROM events WHERE turn = ?", (source_id,)
                 ).fetchone()
-                values = dict(row)
-                values["action"] = json.loads(values["action"])
-                values["resolution"] = json.loads(values["resolution"])
-                hits.append(EventRecord(**values))
+                hits.append(_read_event(row))
             else:
                 row = self._connection.execute(
                     "SELECT * FROM entities WHERE id = ?", (source_id,)
@@ -160,7 +171,18 @@ class MemoryStore:
         return tuple(hits)
 
 
+def _read_event(row: sqlite3.Row) -> EventRecord:
+    data = dict(row)
+    for field in ("action", "resolution", "rolls"):
+        data[field] = json.loads(data[field])
+    return EventRecord(Event.from_json(data), tokens=row["tokens"], cost=row["cost"])
+
+
 def _read_entity(row: sqlite3.Row) -> EntityRecord:
-    values = dict(row)
-    values["attributes"] = json.loads(values["attributes"])
-    return EntityRecord(**values)
+    attrs = json.loads(row["attributes"])
+    # Version 1 stored the name and description outside the attribute object.
+    for field in ("name", "description"):
+        if row[field]:
+            attrs.setdefault(field, row[field])
+    entity = Entity(id=row["id"], kind=row["kind"], attrs=attrs)
+    return EntityRecord(entity, last_seen_turn=row["last_seen_turn"])

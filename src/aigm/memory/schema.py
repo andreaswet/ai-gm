@@ -66,6 +66,7 @@ _MIGRATIONS = (
             )
         ),
     ),
+    ("ALTER TABLE events ADD COLUMN rolls TEXT NOT NULL DEFAULT '[]'",),
 )
 
 

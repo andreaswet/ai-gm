@@ -5,7 +5,7 @@ from collections.abc import Sequence
 
 from aigm.ruleset import JSON
 
-from .provider import Completion, CompletionError, Message, Pricing
+from .provider import Completion, CompletionError, Message, Pricing, Usage
 
 
 class OpenAIProvider:
@@ -45,7 +45,7 @@ class OpenAIProvider:
             )
 
         if response.usage is None:
-            raise RuntimeError("OpenAI response did not include token usage")
+            raise CompletionError("OpenAI response did not include token usage", Usage(0, 0, 0.0))
         usage = self._pricing.usage(response.usage.prompt_tokens, response.usage.completion_tokens)
         if not response.choices:
             raise CompletionError("OpenAI response did not include a choice", usage)

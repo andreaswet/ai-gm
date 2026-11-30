@@ -40,22 +40,21 @@ class AnthropicProvider:
             else:
                 conversation.append({"role": role, "content": message["content"]})
 
-        if json_schema is None:
-            response = self._client.messages.create(
-                model=self._model,
-                max_tokens=self._max_tokens,
-                messages=conversation,
-                system="\n\n".join(system),
-            )
-        else:
-            response = self._client.messages.create(
-                model=self._model,
-                max_tokens=self._max_tokens,
-                messages=conversation,
-                system="\n\n".join(system),
-                tools=[{"name": "respond", "input_schema": {"type": "object", **json_schema}}],
-                tool_choice={"type": "tool", "name": "respond", "disable_parallel_tool_use": True},
-            )
+        options: JSON = {}
+        if system:
+            options["system"] = "\n\n".join(system)
+        if json_schema is not None:
+            options["tools"] = [
+                {"name": "respond", "input_schema": {"type": "object", **json_schema}}
+            ]
+            options["tool_choice"] = {
+                "type": "tool",
+                "name": "respond",
+                "disable_parallel_tool_use": True,
+            }
+        response = self._client.messages.create(
+            model=self._model, max_tokens=self._max_tokens, messages=conversation, **options
+        )
 
         tokens = response.usage
         usage = self._pricing.usage(

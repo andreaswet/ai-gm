@@ -22,7 +22,7 @@ Newest at the bottom. Format: number, date, decision, why, status. Don't delete 
 **Why:** Gives both agents something real to build against before choosing a full system.
 **Status:** accepted
 
-### D-005 · 2026-11-30 · Explicit per-model token pricing
-**Decision:** Live providers take caller-supplied USD rates per million input and output tokens. Usage combines vendor token counts with the supplied standard rates to estimate cost.
-**Why:** The engine can select arbitrary models without maintaining a vendor price catalogue. Standard rates give comparable per-turn estimates even when vendor discounts or surcharges affect invoices.
+### D-007 · 2026-11-30 · LLM token pricing and truncated responses
+**Decision:** Live providers take caller-supplied USD rates per million input and output tokens. Usage combines vendor token counts with the supplied standard rates to estimate cost. Cache reads and writes count as input tokens at the base input rate. Both adapters raise `CompletionError` with reported usage when a text or JSON response is truncated.
+**Why:** The engine can select arbitrary models without maintaining a vendor price catalogue. Base rates give comparable per-turn estimates even when vendors charge different rates for cache reads and writes. Treating truncation as a failure lets callers account for the attempt and decide whether to retry before using incomplete narration or structured output.
 **Status:** proposed

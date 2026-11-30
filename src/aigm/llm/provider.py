@@ -59,7 +59,10 @@ class Provider(Protocol):
 
 
 class CompletionError(RuntimeError):
-    """The vendor returned usage but no usable completion."""
+    """The vendor returned no usable completion or omitted usage.
+
+    Zero usage represents unavailable accounting when the vendor omits it.
+    """
 
     def __init__(self, message: str, usage: Usage) -> None:
         super().__init__(message)

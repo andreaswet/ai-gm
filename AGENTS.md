@@ -22,13 +22,13 @@ Read `docs/design/00-vision.md` and `docs/design/01-architecture.md` before your
 - Branch name: `<agent>/<issue-number>-<slug>`, e.g. `codex/4-llm-providers`.
 - One issue → one PR. PR body uses the template and links `Closes #N`.
 - The *other* agent reviews every PR. The human merges.
-- Record any design decision a future agent could undo by accident in `docs/decisions.md`.
+- Record any design decision a future agent could undo by accident as a new file in `docs/decisions/` (see its README for numbering).
 - Questions for the human: open an issue labelled `needs:human` and stop work on that point.
 
 ## Acting on review findings
 The human is not a programmer. Don't ask them to approve technical fixes.
 - **Fix without asking:** bugs, failing tests and broken golden rules found in review — any severity, P2 included — as long as the fix stays inside the PR's own issue scope. Push the fix to the same PR and reply on the review thread with what you changed.
-- **Ask first (`needs:human`):** changes to design or interfaces, work outside the issue's scope, or anything that contradicts `docs/design/` or `docs/decisions.md`.
+- **Ask first (`needs:human`):** changes to design or interfaces, work outside the issue's scope, or anything that contradicts `docs/design/` or `docs/decisions/`.
 - **Disagree in the thread:** if you think a finding is wrong, reply explaining why instead of ignoring it. If the reviewer still disagrees after one round, label the PR `needs:human` and stop.
 - Style-only suggestions: apply them if cheap, otherwise reply and move on.
 

@@ -18,14 +18,14 @@ Other agent reviews  (@codex review  /  @claude review)
 Human merges
 ```
 
-## Lanes (initial split — change it in docs/decisions.md)
+## Lanes (initial split — change it with a decision in docs/decisions/)
 | Lane | Owner | Paths |
 |---|---|---|
 | Rules & core | Claude Code | `ruleset.py`, `dice.py`, `registry.py`, `core/`, `rulesets/`, `pipeline/` |
 | Infra & I/O | Codex | `memory/`, `llm/`, `cli/`, cost tracking |
 | Shared | either, claim first | `prompts/`, `tests/` helpers, docs |
 
-Lanes keep the two agents from editing the same files at the same time. Interfaces between lanes are defined in `docs/design/01-architecture.md`; changing one needs a `docs/decisions.md` entry and a heads-up comment on the other lane's open PRs.
+Lanes keep the two agents from editing the same files at the same time. Interfaces between lanes are defined in `docs/design/01-architecture.md`; changing one needs a decision in `docs/decisions/` and a heads-up comment on the other lane's open PRs.
 
 ## Labels
 - `agent:claude`, `agent:codex`, `agent:any` — who does it

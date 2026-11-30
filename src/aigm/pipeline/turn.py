@@ -270,18 +270,24 @@ class TurnPipeline:
         return completion
 
     def _intent_schema(self) -> JSON:
+        """The shape every intent answer must have, whatever the ruleset.
+
+        The ruleset's own ``action_schema()`` goes into the prompt text, not
+        here: provider tool schemas (Anthropic, OpenAI) reject ``oneOf``,
+        ``anyOf`` and ``allOf`` at the top level, and rulesets commonly use them.
+        Whether an action is legal is still decided by ``ruleset.resolve``.
+        """
         return {
             "type": "object",
             "required": ["kind"],
             "properties": {
-                "kind": {"type": "string"},
+                "kind": {
+                    "type": "string",
+                    "description": f"An action kind from the ruleset, or {FREEFORM!r}.",
+                },
                 "actor": {"type": "string"},
                 "params": {"type": "object"},
             },
-            "anyOf": [
-                self.ruleset.action_schema(),
-                {"properties": {"kind": {"const": FREEFORM}}},
-            ],
         }
 
     def _parse_action(self, text: str) -> Action | None:

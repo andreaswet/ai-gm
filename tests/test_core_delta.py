@@ -190,3 +190,23 @@ def test_ruleset_resolution_applies_to_state():
         assert all(rs.validate_delta(x, s.to_json()) for x in res.deltas)
         s = apply_deltas(s, res.deltas)
     assert s.entities["npc"].attrs["hp"] >= 0
+
+
+def test_value_from_old_state_is_not_shared():
+    before = _state()
+    inv = before.entities["pc"].attrs["inv"]
+    after = apply_delta(before, d("set", "pc", "bag", inv))
+    after.entities["pc"].attrs["bag"].append("knife")
+    assert before.entities["pc"].attrs["inv"] == ["rope"]
+
+
+@pytest.mark.parametrize(
+    "op,path",
+    [("set", "bag"), ("create", "bag"), ("add", "bag"), ("add", "inv")],
+)
+def test_mutating_delta_value_after_apply_does_not_change_state(op, path):
+    value = ["a"]
+    after = apply_delta(_state(), d(op, "pc", path, value))
+    snapshot = after.to_json()
+    value.append("b")
+    assert after.to_json() == snapshot

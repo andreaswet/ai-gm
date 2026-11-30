@@ -27,6 +27,7 @@ the whole entity):
 
 from __future__ import annotations
 
+import copy
 from typing import Any
 
 from aigm.core.state import KIND_KEY, Entity, GameState
@@ -126,6 +127,8 @@ def _apply_attr(attrs: JSON, parts: list[str], delta: StateDelta) -> None:
             del parent[key]
         return
 
+    # Never share mutable data with the delta or the state it came from.
+    value = copy.deepcopy(value)
     parent = _parent(attrs, parts, make=True)
     if op == "create":
         if key in parent:

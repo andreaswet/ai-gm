@@ -8,7 +8,6 @@ import pytest
 from aigm.core import Entity, Event, Scene
 from aigm.dice import Dice
 from aigm.memory import EntityRecord, EventRecord, MemoryStore, ThreadRecord
-from aigm.memory.schema import _MIGRATIONS
 from aigm.ruleset import Action, Resolution, StateDelta
 
 
@@ -68,30 +67,23 @@ def test_search_tracks_edits_and_treats_query_as_text(tmp_path: Path) -> None:
         assert store.retrieve(Scene(), '"(*)"', 10).hits == ()
 
 
-def test_schema_upgrades_existing_memory(tmp_path: Path) -> None:
+def test_search_by_entity_name_tracks_renames(tmp_path: Path) -> None:
+    guard = Entity("guard", "npc", {"name": "Bram the Guard", "description": "Sleepy sentry."})
+    renamed = replace(guard, attrs={**guard.attrs, "name": "Ari the Guard"})
+    with MemoryStore(tmp_path / "campaign.sqlite") as store:
+        store.save_entity(guard, last_seen_turn=1)
+        assert store.retrieve(Scene(), "Bram", 5).hits == (EntityRecord(guard, 1),)
+
+        store.save_entity(renamed, last_seen_turn=2)
+        assert store.retrieve(Scene(), "Bram", 5).hits == ()
+        assert store.retrieve(Scene(), "Ari", 5).hits == (EntityRecord(renamed, 2),)
+        assert store.retrieve(Scene(), "sleepy", 5).hits == (EntityRecord(renamed, 2),)
+
+
+def test_schema_starts_at_version_one(tmp_path: Path) -> None:
     path = tmp_path / "campaign.sqlite"
-    with closing(sqlite3.connect(path)) as connection, connection:
-        for statement in _MIGRATIONS[0]:
-            connection.execute(statement)
-        connection.execute("PRAGMA user_version = 1")
-        connection.execute(
-            """
-            INSERT INTO events VALUES (1, '', 'null', 'null', 'Quiet arrival', 42, 3, 0.01)
-            """
-        )
-        connection.execute(
-            "INSERT INTO entities VALUES ('inn', 'place', 'Inn', 'Quiet room', '{}', 1)"
-        )
-
-    with MemoryStore(path) as store:
-        result = store.retrieve(Scene(location="inn"), "arrival", 1)
-        assert result.hits == (EventRecord(Event(1, 42, narration="Quiet arrival"), 3, 0.01),)
-        assert result.scene_entities == (
-            EntityRecord(Entity("inn", "place", {"name": "Inn", "description": "Quiet room"}), 1),
-        )
-
-    with closing(sqlite3.connect(path)) as connection:
-        assert connection.execute("PRAGMA user_version").fetchone() == (2,)
+    with MemoryStore(path), closing(sqlite3.connect(path)) as connection:
+        assert connection.execute("PRAGMA user_version").fetchone() == (1,)
 
 
 def test_schema_rejects_future_versions(tmp_path: Path) -> None:

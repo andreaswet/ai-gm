@@ -2,6 +2,33 @@
 
 import sqlite3
 
+
+def _search_triggers(table: str, kind: str, key: str, *columns: str) -> tuple[str, ...]:
+    # Identifiers come from the fixed migration definitions below.
+    watched_columns = ", ".join((key, *columns))
+    old_body = " || ' ' || ".join(f"OLD.{column}" for column in columns)
+    new_body = " || ' ' || ".join(f"NEW.{column}" for column in columns)
+    return (
+        f"""
+        CREATE TRIGGER {table}_search_insert AFTER INSERT ON {table} BEGIN
+            INSERT INTO memory_search VALUES ('{kind}', NEW.{key}, {new_body});
+        END
+        """,
+        f"""
+        CREATE TRIGGER {table}_search_update AFTER UPDATE OF {watched_columns} ON {table}
+        WHEN OLD.{key} IS NOT NEW.{key} OR ({old_body}) IS NOT ({new_body}) BEGIN
+            DELETE FROM memory_search WHERE kind = '{kind}' AND source_id = OLD.{key};
+            INSERT INTO memory_search VALUES ('{kind}', NEW.{key}, {new_body});
+        END
+        """,
+        f"""
+        CREATE TRIGGER {table}_search_delete AFTER DELETE ON {table} BEGIN
+            DELETE FROM memory_search WHERE kind = '{kind}' AND source_id = OLD.{key};
+        END
+        """,
+    )
+
+
 # Each entry upgrades the database from its index to index + 1.
 _MIGRATIONS = (
     (
@@ -14,7 +41,8 @@ _MIGRATIONS = (
             narration TEXT NOT NULL,
             seed INTEGER NOT NULL,
             tokens INTEGER NOT NULL,
-            cost REAL NOT NULL
+            cost REAL NOT NULL,
+            rolls TEXT NOT NULL
         )
         """,
         """
@@ -39,34 +67,9 @@ _MIGRATIONS = (
             kind UNINDEXED, source_id UNINDEXED, body
         )
         """,
-        *(
-            statement
-            for table, kind, key, body in (
-                ("events", "event", "turn", "narration"),
-                ("entities", "entity", "id", "description"),
-            )
-            for statement in (
-                f"""
-                CREATE TRIGGER {table}_search_insert AFTER INSERT ON {table} BEGIN
-                    INSERT INTO memory_search VALUES ('{kind}', NEW.{key}, NEW.{body});
-                END
-                """,
-                f"""
-                CREATE TRIGGER {table}_search_update AFTER UPDATE OF {key}, {body} ON {table}
-                WHEN OLD.{key} IS NOT NEW.{key} OR OLD.{body} IS NOT NEW.{body} BEGIN
-                    DELETE FROM memory_search WHERE kind = '{kind}' AND source_id = OLD.{key};
-                    INSERT INTO memory_search VALUES ('{kind}', NEW.{key}, NEW.{body});
-                END
-                """,
-                f"""
-                CREATE TRIGGER {table}_search_delete AFTER DELETE ON {table} BEGIN
-                    DELETE FROM memory_search WHERE kind = '{kind}' AND source_id = OLD.{key};
-                END
-                """,
-            )
-        ),
+        *_search_triggers("events", "event", "turn", "narration"),
+        *_search_triggers("entities", "entity", "id", "name", "description"),
     ),
-    ("ALTER TABLE events ADD COLUMN rolls TEXT NOT NULL DEFAULT '[]'",),
 )
 
 

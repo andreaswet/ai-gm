@@ -74,7 +74,7 @@ class MemoryStore:
             )
 
     def save_entity(self, entity: Entity, *, last_seen_turn: int) -> None:
-        """Store an entity and index its text description attribute."""
+        """Store an entity and index its text name and description."""
         name = entity.attrs.get("name")
         description = entity.attrs.get("description")
         with self._connection:
@@ -180,9 +180,5 @@ def _read_event(row: sqlite3.Row) -> EventRecord:
 
 def _read_entity(row: sqlite3.Row) -> EntityRecord:
     attrs = json.loads(row["attributes"])
-    # Version 1 stored the name and description outside the attribute object.
-    for field in ("name", "description"):
-        if row[field]:
-            attrs.setdefault(field, row[field])
     entity = Entity(id=row["id"], kind=row["kind"], attrs=attrs)
     return EntityRecord(entity, last_seen_turn=row["last_seen_turn"])

@@ -42,7 +42,10 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
     auth = Auth(password)
     data_dir = Path(os.environ.get("AIGM_DATA_DIR") or "./data").resolve()
     data_dir.mkdir(parents=True, exist_ok=True)
-    factory: ProvidersFactory = providers_factory or (lambda _text: live_providers())
+    factory = providers_factory
+    if factory is None:
+        providers = live_providers()
+        factory = lambda _text: providers  # noqa: E731
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     templates = Jinja2Templates(directory=ASSETS / "templates")
@@ -229,7 +232,7 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
             result = session.play_turn(text)
         except Exception as exc:
             # Provider SDK failures can also cross this request boundary.
-            LOG.warning("Turn failed for campaign %s (%s)", name, type(exc).__name__)
+            LOG.warning("Turn failed for campaign %s: %s", name, exc)
             return play_page(
                 request,
                 name,
@@ -250,7 +253,7 @@ def main() -> None:
     try:
         app = create_app()
         port = int(os.environ.get("PORT") or "8000")
-    except (RuntimeError, ValueError, OSError) as exc:
+    except Exception as exc:
         raise SystemExit(str(exc)) from exc
     # The session's campaign locks coordinate threads within this process.
     uvicorn.run(app, host="0.0.0.0", port=port, workers=1)

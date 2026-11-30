@@ -71,6 +71,31 @@ def test_startup_requires_both_secrets(
         create_app(providers_factory=fake_providers)
 
 
+@pytest.mark.parametrize(
+    ("pricing", "message"),
+    [
+        ("", r"\[pricing\.intent\]"),
+        (
+            "[pricing.intent]\ninput_per_million = 1\noutput_per_million = 2\n",
+            "Set ANTHROPIC_API_KEY",
+        ),
+    ],
+)
+def test_live_startup_rejects_unusable_config(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pricing: str, message: str
+) -> None:
+    monkeypatch.setenv("AIGM_PASSWORD", PASSWORD)
+    monkeypatch.setenv("AIGM_SECRET_KEY", "a-test-signing-key")
+    monkeypatch.setenv("AIGM_DATA_DIR", str(tmp_path / "campaigns"))
+    config = tmp_path / "aigm.toml"
+    config.write_text('[models]\nintent = "anthropic:test-model"\n' + pricing)
+    monkeypatch.setenv("AIGM_CONFIG", str(config))
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+
+    with pytest.raises(ValueError, match=message):
+        create_app()
+
+
 def test_health_and_login_required(client: TestClient) -> None:
     assert client.get("/healthz").status_code == 200
     for path in ("/", "/campaigns/first", "/static/play.js", "/docs"):
@@ -151,7 +176,9 @@ def test_create_play_rolls_and_resume(client: TestClient) -> None:
     assert 'href="/campaigns/first"' in client.get("/").text
 
 
-def test_failed_turn_preserves_action_and_allows_retry(client: TestClient) -> None:
+def test_failed_turn_preserves_action_and_allows_retry(
+    client: TestClient, caplog: pytest.LogCaptureFixture
+) -> None:
     token = login(client)
     create_campaign(client, token)
     url = "/campaigns/first/turn"
@@ -159,6 +186,7 @@ def test_failed_turn_preserves_action_and_allows_retry(client: TestClient) -> No
     assert failed.status_code == 503
     assert "The turn could not be completed. Try again." in failed.text
     assert "private provider details" not in failed.text
+    assert "Turn failed for campaign first: private provider details" in caplog.text
     assert ">Fail this turn</textarea>" in failed.text
     assert "Turn 0" in failed.text
 

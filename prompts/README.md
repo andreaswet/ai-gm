@@ -1,1 +1,19 @@
-Versioned prompt templates live here (narrator.v1.md, intent.v1.md, extractor.v1.md).
+# Versioned prompts
+
+From the repository root, run `pip install -e .` to make the prompt files
+available to the loader when working from source.
+
+Load a template with `aigm.llm.load_prompt(name, version)`, then call
+`.render(**slots)` for a list of system and user messages. Pass the version
+as an integer, such as `1` for `narrator.v1.md`. Pass slot values as text and
+serialize structured values such as the action schema to JSON first.
+
+The first standalone `---` line divides the Markdown into system instructions
+and the user message. Use `$slot` for substitutions in the user message and
+`$$` for a literal dollar sign in the user message.
+
+| Prompt | Required slots |
+| --- | --- |
+| `intent` | `action_schema`, `actor`, `scene`, `player_input` |
+| `narrator` | `player_input`, `scene`, `brief` (resolution brief), `memory` (retrieved memory) |
+| `extractor` | `scene`, `entities`, `narration` |

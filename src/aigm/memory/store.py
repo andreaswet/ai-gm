@@ -3,7 +3,7 @@
 import json
 import re
 import sqlite3
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from pathlib import Path
 from types import TracebackType
 from typing import Self
@@ -16,14 +16,31 @@ from aigm.memory.schema import migrate
 class MemoryStore:
     """Open a campaign database. Use as a context manager to close it automatically."""
 
-    def __init__(self, path: str | Path) -> None:
-        self._connection = sqlite3.connect(path, autocommit=sqlite3.LEGACY_TRANSACTION_CONTROL)
+    def __init__(self, path: str | Path, *, require_campaign: bool = False) -> None:
+        # Open without creating a file when resuming a campaign.
+        database = Path(path).absolute().as_uri() + "?mode=rw" if require_campaign else path
+        self._connection = sqlite3.connect(
+            database, uri=require_campaign, autocommit=sqlite3.LEGACY_TRANSACTION_CONTROL
+        )
         self._connection.row_factory = sqlite3.Row
         try:
+            if require_campaign:
+                self._check_campaign()
             migrate(self._connection)
         except BaseException:
             self._connection.close()
             raise
+
+    def _check_campaign(self) -> None:
+        # Validate before migration can write to a database supplied by the player.
+        table = self._connection.execute(
+            "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'campaign'"
+        ).fetchone()
+        if (
+            table is None
+            or self._connection.execute("SELECT 1 FROM campaign WHERE id = 1").fetchone() is None
+        ):
+            raise ValueError("File does not contain an initialized aigm campaign")
 
     def __enter__(self) -> Self:
         return self
@@ -62,13 +79,17 @@ class MemoryStore:
             GameState.from_json(json.loads(row["initial_state"])),
         )
 
-    def iter_events(self) -> Iterable[Event]:
+    def iter_events(self) -> Iterator[Event]:
         """Read recorded turns in order from a single database snapshot."""
         for row in self._connection.execute("SELECT * FROM events ORDER BY turn"):
             yield _read_event(row).event
 
     def save_event(self, event: Event, *, tokens: int = 0, cost: float = 0.0) -> None:
-        """Write or update the event and its usage for a turn."""
+        """Write the event and its usage for a turn.
+
+        Initialized campaigns only accept the next turn. Event updates are
+        available in stores without campaign metadata.
+        """
         with self._connection:
             self._write_event(event, tokens, cost)
 

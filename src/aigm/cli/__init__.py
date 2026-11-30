@@ -1,6 +1,7 @@
 """Command-line entry point for creating and playing a campaign."""
 
 import argparse
+import logging
 import shlex
 import sqlite3
 import sys
@@ -12,7 +13,7 @@ from aigm.llm import CompletionError
 from aigm.memory import MemoryStore
 from aigm.pipeline import TurnError
 
-from .play import play
+from . import play
 
 
 def main() -> int:
@@ -29,6 +30,7 @@ def main() -> int:
     resume.add_argument("campaign", type=Path)
     resume.add_argument("--fake", action="store_true", help="play offline using scripted responses")
     resume.add_argument("--config", type=Path, default=Path("aigm.toml"))
+    resume.add_argument("--verbose", action="store_true", help="show pipeline diagnostics")
 
     args = parser.parse_args()
     try:
@@ -37,7 +39,11 @@ def main() -> int:
         else:
             if not args.campaign.is_file():
                 raise FileNotFoundError(f"Campaign not found: {args.campaign}")
-            play(args.campaign, fake=args.fake, config=args.config)
+            logging.basicConfig(
+                level=logging.WARNING if args.verbose else logging.ERROR,
+                format="%(levelname)s: %(message)s",
+            )
+            play.play(args.campaign, fake=args.fake, config=args.config)
     except KeyboardInterrupt:
         print()
         return 130

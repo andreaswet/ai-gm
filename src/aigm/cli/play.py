@@ -1,18 +1,27 @@
 """Interactive play backed by the turn pipeline and campaign event log."""
 
+import sys
 import tomllib
 from pathlib import Path
 
 from aigm import registry
 from aigm.core import Event, apply_delta
-from aigm.llm import Completion, FakeProvider, Pricing, Provider, Usage, load_models
+from aigm.llm import (
+    Completion,
+    CompletionError,
+    FakeProvider,
+    Pricing,
+    Provider,
+    Usage,
+    load_models,
+)
 from aigm.memory import MemoryStore
-from aigm.pipeline import Providers, TurnPipeline, TurnPrompts, turn_seed
+from aigm.pipeline import Providers, TurnError, TurnPipeline, TurnPrompts, turn_seed
 from aigm.ruleset import Ruleset
 
 
 def play(path: Path, *, fake: bool, config: Path) -> None:
-    with MemoryStore(path) as store:
+    with MemoryStore(path, require_campaign=True) as store:
         ruleset_id, campaign_seed, player_id, state = store.load_campaign()
         if ruleset_id not in registry.available():
             raise ValueError(f"Campaign ruleset is unavailable: {ruleset_id}")
@@ -56,8 +65,15 @@ def play(path: Path, *, fake: bool, config: Path) -> None:
             else:
                 turn_providers = providers or _fake_providers(line)
                 pipeline = TurnPipeline(ruleset, turn_providers, store, prompts, player_id)
-                result = pipeline.run(line, state, turn_seed(campaign_seed, state.turn + 1))
+                seed = turn_seed(campaign_seed, state.turn + 1)
+                try:
+                    result = pipeline.run(line, state, seed)
+                except (CompletionError, TurnError) as exc:
+                    print(f"Turn could not be completed. Try again. ({exc})", file=sys.stderr)
+                    continue
                 state, latest = result.state, result.event
+                if result.intent_error is not None:
+                    print("I couldn't resolve that action. Try rephrasing or naming your target.")
                 _print_narration(latest, ruleset, fake=fake)
                 print(f"Turn {state.turn} cost: ${result.usage.cost_usd:.6f} USD")
 

@@ -1,8 +1,18 @@
+import sqlite3
 import subprocess
 import sys
+from collections.abc import Sequence
+from contextlib import closing
 from pathlib import Path
 
+import pytest
+
+from aigm.cli import create_campaign
+from aigm.cli.play import play
+from aigm.llm import Completion, CompletionError, FakeProvider, Message, Usage
 from aigm.memory import MemoryStore
+from aigm.pipeline import Providers, turn_seed
+from aigm.ruleset import JSON
 
 
 def run_cli(cwd: Path, *args: str, script: str = "") -> subprocess.CompletedProcess[str]:
@@ -56,3 +66,78 @@ def test_play_missing_campaign_does_not_create_a_file(tmp_path: Path) -> None:
     assert result.returncode == 1
     assert "Campaign not found" in result.stderr
     assert list(tmp_path.iterdir()) == []
+
+
+def test_play_does_not_modify_an_unrelated_database(tmp_path: Path) -> None:
+    path = tmp_path / "other.sqlite3"
+    with closing(sqlite3.connect(path)) as connection, connection:
+        connection.execute("CREATE TABLE notes (text TEXT)")
+        connection.execute("INSERT INTO notes VALUES ('keep me')")
+    original = path.read_bytes()
+
+    result = run_cli(tmp_path, "play", path.name, "--fake")
+
+    assert result.returncode == 1
+    assert "File does not contain an initialized aigm campaign" in result.stderr
+    assert path.read_bytes() == original
+    assert list(tmp_path.iterdir()) == [path]
+
+
+def test_play_explains_intent_error_without_raw_log(tmp_path: Path) -> None:
+    path = tmp_path / "quiet.sqlite3"
+    create_campaign(path, "simple_d6", "Adventurer", 2)
+
+    result = run_cli(
+        tmp_path,
+        "play",
+        path.name,
+        "--fake",
+        script='{"kind":"attack","params":{"target":"missing"}}\n/rolls\n/quit\n',
+    )
+
+    assert result.returncode == 0
+    assert "I couldn't resolve that action. Try rephrasing or naming your target." in result.stdout
+    assert "No rolls on turn 1." in result.stdout
+    assert result.stderr == ""
+
+
+def test_play_recovers_from_a_failed_turn(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    class ScriptedNarrator(FakeProvider):
+        def complete(
+            self, messages: Sequence[Message], *, json_schema: JSON | None = None
+        ) -> Completion:
+            completion = super().complete(messages, json_schema=json_schema)
+            if completion.text == "truncated":
+                raise CompletionError("Narrator response was truncated", completion.usage)
+            return completion
+
+    path = tmp_path / "campaign.sqlite3"
+    create_campaign(path, "simple_d6", "Adventurer", 2)
+    usage = Usage(0, 0, 0.0)
+    action = Completion('{"kind":"attack","params":{"target":"player"}}', usage)
+    providers = Providers(
+        FakeProvider([action] * 3),
+        ScriptedNarrator([Completion(text, usage) for text in ("First", "truncated", "Retried")]),
+        FakeProvider([Completion('{"deltas":[]}', usage)] * 2),
+    )
+    monkeypatch.setattr("aigm.cli.play._live_providers", lambda _: providers)
+    inputs = iter(("attack", "attack again", "/rolls", "retry attack", "/quit"))
+    monkeypatch.setattr("builtins.input", lambda _: next(inputs))
+
+    play(path, fake=False, config=tmp_path / "unused.toml")
+
+    output = capsys.readouterr()
+    assert "Narrator response was truncated" in output.err
+    assert "Rolls for turn 1:" in output.out
+    assert "Turn 2 cost:" in output.out
+    assert "Saved" in output.out
+    with MemoryStore(path) as store:
+        first, retried = store.iter_events()
+    assert first.turn == 1
+    assert retried.turn == 2
+    assert retried.player_input == "retry attack"
+    assert retried.seed == turn_seed(2, 2)
+    assert retried.resolution is not None
+    assert retried.resolution.deltas[0].value == 8

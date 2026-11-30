@@ -21,3 +21,8 @@ Newest at the bottom. Format: number, date, decision, why, status. Don't delete 
 **Decision:** Ship a tiny original d6 ruleset to prove the contract and drive tests.
 **Why:** Gives both agents something real to build against before choosing a full system.
 **Status:** accepted
+
+### D-005 · 2026-11-30 · Campaign memory retrieval
+**Decision:** Use SQLite's `user_version` for per-campaign migrations and one FTS5 index for event narration and entity descriptions. Apply `k` to the combined ranked search results. Return scene entities and open threads independently of the search limit.
+**Why:** A shared index ranks both record types together, while scene context and unresolved hooks stay available even for empty queries.
+**Status:** implemented for issue #2

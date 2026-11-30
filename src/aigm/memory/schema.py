@@ -70,6 +70,11 @@ _MIGRATIONS = (
         *_search_triggers("events", "event", "turn", "narration"),
         *_search_triggers("entities", "entity", "id", "name", "description"),
     ),
+    (
+        # Replay data: LLM outputs and applied extractor deltas (JSON lists).
+        "ALTER TABLE events ADD COLUMN llm_calls TEXT NOT NULL DEFAULT '[]'",
+        "ALTER TABLE events ADD COLUMN extracted TEXT NOT NULL DEFAULT '[]'",
+    ),
 )
 
 

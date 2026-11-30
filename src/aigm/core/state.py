@@ -32,6 +32,8 @@ class Entity:
     def __post_init__(self) -> None:
         if not self.id:
             raise ValueError("entity id must be non-empty")
+        if not isinstance(self.kind, str) or not self.kind:
+            raise ValueError(f"entity kind must be a non-empty string, got {self.kind!r}")
         if KIND_KEY in self.attrs:
             raise ValueError(f"attribute name {KIND_KEY!r} is reserved")
 

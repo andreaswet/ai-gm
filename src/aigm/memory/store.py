@@ -3,6 +3,7 @@
 import json
 import re
 import sqlite3
+from collections.abc import Iterable
 from pathlib import Path
 from types import TracebackType
 from typing import Self
@@ -40,64 +41,92 @@ class MemoryStore:
 
     def save_event(self, event: Event, *, tokens: int = 0, cost: float = 0.0) -> None:
         """Write or update the event and its usage for a turn."""
+        with self._connection:
+            self._write_event(event, tokens, cost)
+
+    def save_entity(self, entity: Entity, *, last_seen_turn: int) -> None:
+        """Store an entity and index its text name and description."""
+        with self._connection:
+            self._write_entity(entity, last_seen_turn)
+
+    def save_turn(
+        self,
+        event: Event,
+        entities: Iterable[Entity],
+        *,
+        tokens: int = 0,
+        cost: float = 0.0,
+    ) -> None:
+        """Save a turn's changed entities and its event in one transaction.
+
+        If any write fails, none of them is kept.
+        """
+        with self._connection:
+            for entity in entities:
+                self._write_entity(entity, event.turn)
+            self._write_event(event, tokens, cost)
+
+    def _write_event(self, event: Event, tokens: int, cost: float) -> None:
         data = event.to_json()
         seed = event.seed
         # Use bytes outside SQLite's signed integer range to preserve every digit.
         stored_seed = seed if -(2**63) <= seed < 2**63 else str(seed).encode("ascii")
-        with self._connection:
-            self._connection.execute(
-                """
-                INSERT INTO events
-                    (turn, player_input, action, resolution, narration, seed, tokens, cost, rolls)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(turn) DO UPDATE SET
-                    player_input = excluded.player_input,
-                    action = excluded.action,
-                    resolution = excluded.resolution,
-                    narration = excluded.narration,
-                    seed = excluded.seed,
-                    tokens = excluded.tokens,
-                    cost = excluded.cost,
-                    rolls = excluded.rolls
-                """,
-                (
-                    event.turn,
-                    event.player_input,
-                    json.dumps(data["action"]),
-                    json.dumps(data["resolution"]),
-                    event.narration,
-                    stored_seed,
-                    tokens,
-                    cost,
-                    json.dumps(data["rolls"]),
-                ),
-            )
+        self._connection.execute(
+            """
+            INSERT INTO events
+                (turn, player_input, action, resolution, narration, seed, tokens, cost, rolls,
+                 llm_calls, extracted)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(turn) DO UPDATE SET
+                player_input = excluded.player_input,
+                action = excluded.action,
+                resolution = excluded.resolution,
+                narration = excluded.narration,
+                seed = excluded.seed,
+                tokens = excluded.tokens,
+                cost = excluded.cost,
+                rolls = excluded.rolls,
+                llm_calls = excluded.llm_calls,
+                extracted = excluded.extracted
+            """,
+            (
+                event.turn,
+                event.player_input,
+                json.dumps(data["action"]),
+                json.dumps(data["resolution"]),
+                event.narration,
+                stored_seed,
+                tokens,
+                cost,
+                json.dumps(data["rolls"]),
+                json.dumps(data["llm_calls"]),
+                json.dumps(data["extracted"]),
+            ),
+        )
 
-    def save_entity(self, entity: Entity, *, last_seen_turn: int) -> None:
-        """Store an entity and index its text name and description."""
+    def _write_entity(self, entity: Entity, last_seen_turn: int) -> None:
         name = entity.attrs.get("name")
         description = entity.attrs.get("description")
-        with self._connection:
-            self._connection.execute(
-                """
-                INSERT INTO entities (id, kind, name, description, attributes, last_seen_turn)
-                VALUES (?, ?, ?, ?, ?, ?)
-                ON CONFLICT(id) DO UPDATE SET
-                    kind = excluded.kind,
-                    name = excluded.name,
-                    description = excluded.description,
-                    attributes = excluded.attributes,
-                    last_seen_turn = excluded.last_seen_turn
-                """,
-                (
-                    entity.id,
-                    entity.kind,
-                    name if isinstance(name, str) else "",
-                    description if isinstance(description, str) else "",
-                    json.dumps(entity.attrs),
-                    last_seen_turn,
-                ),
-            )
+        self._connection.execute(
+            """
+            INSERT INTO entities (id, kind, name, description, attributes, last_seen_turn)
+            VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+                kind = excluded.kind,
+                name = excluded.name,
+                description = excluded.description,
+                attributes = excluded.attributes,
+                last_seen_turn = excluded.last_seen_turn
+            """,
+            (
+                entity.id,
+                entity.kind,
+                name if isinstance(name, str) else "",
+                description if isinstance(description, str) else "",
+                json.dumps(entity.attrs),
+                last_seen_turn,
+            ),
+        )
 
     def save_thread(self, thread: ThreadRecord) -> None:
         with self._connection:
@@ -173,7 +202,7 @@ class MemoryStore:
 
 def _read_event(row: sqlite3.Row) -> EventRecord:
     data = dict(row)
-    for field in ("action", "resolution", "rolls"):
+    for field in ("action", "resolution", "rolls", "llm_calls", "extracted"):
         data[field] = json.loads(data[field])
     return EventRecord(Event.from_json(data), tokens=row["tokens"], cost=row["cost"])
 

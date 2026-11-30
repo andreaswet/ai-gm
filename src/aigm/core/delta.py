@@ -72,7 +72,10 @@ def _split(path: str) -> list[str]:
 def _entity_from_value(entity_id: str, value: Any, kind: str | None = None) -> Entity:
     if not isinstance(value, dict):
         raise DeltaError("whole-entity value must be a dict")
-    ent = Entity.from_json(entity_id, value)
+    try:
+        ent = Entity.from_json(entity_id, value)
+    except ValueError as exc:
+        raise DeltaError(str(exc)) from exc
     if kind is not None and KIND_KEY not in value:
         ent.kind = kind
     return ent

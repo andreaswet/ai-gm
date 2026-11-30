@@ -5,9 +5,10 @@ from pathlib import Path
 
 import pytest
 
-from aigm.core import Entity, Event, Scene
+from aigm.core import Entity, Event, LLMCall, Scene
 from aigm.dice import Dice
-from aigm.memory import EntityRecord, EventRecord, MemoryStore, ThreadRecord
+from aigm.memory import EntityRecord, EventRecord, MemoryStore, RetrievedMemory, ThreadRecord
+from aigm.memory.schema import _MIGRATIONS
 from aigm.ruleset import Action, Resolution, StateDelta
 
 
@@ -80,10 +81,32 @@ def test_search_by_entity_name_tracks_renames(tmp_path: Path) -> None:
         assert store.retrieve(Scene(), "sleepy", 5).hits == (EntityRecord(renamed, 2),)
 
 
-def test_schema_starts_at_version_one(tmp_path: Path) -> None:
+def test_schema_is_at_latest_version(tmp_path: Path) -> None:
     path = tmp_path / "campaign.sqlite"
     with MemoryStore(path), closing(sqlite3.connect(path)) as connection:
-        assert connection.execute("PRAGMA user_version").fetchone() == (1,)
+        assert connection.execute("PRAGMA user_version").fetchone() == (2,)
+
+
+def test_version_one_database_upgrades_and_keeps_events(tmp_path: Path) -> None:
+    path = tmp_path / "campaign.sqlite"
+    old = Event(turn=1, seed=7, player_input="Look", narration="Dust motes")
+    with closing(sqlite3.connect(path)) as connection:
+        with connection:
+            for statement in _MIGRATIONS[0]:
+                connection.execute(statement)
+            connection.execute("PRAGMA user_version = 1")
+            connection.execute(
+                "INSERT INTO events VALUES (1, 'Look', 'null', 'null', 'Dust motes', 7, 0, 0, '[]')"
+            )
+    with MemoryStore(path) as store:
+        assert store.retrieve(Scene(), "dust", 1).hits == (EventRecord(old),)
+        replayable = replace(
+            old,
+            llm_calls=[LLMCall("narrator", "Dust motes", 5, 2, 0.01)],
+            extracted=[StateDelta("create", "mote", "", {"name": "Mote"})],
+        )
+        store.save_event(replayable)
+        assert store.retrieve(Scene(), "dust", 1).hits == (EventRecord(replayable),)
 
 
 def test_schema_rejects_future_versions(tmp_path: Path) -> None:
@@ -92,3 +115,22 @@ def test_schema_rejects_future_versions(tmp_path: Path) -> None:
         connection.execute("PRAGMA user_version = 999")
     with pytest.raises(ValueError, match="Unsupported campaign memory schema version: 999"):
         MemoryStore(path)
+
+
+def test_save_turn_is_all_or_nothing(tmp_path: Path) -> None:
+    keeper = Entity("keeper", "npc", {"name": "Keeper", "hp": 3})
+    hurt = Entity("keeper", "npc", {"name": "Keeper", "hp": 1})
+    broken = Entity("bad", "npc", {"name": "Bad", "unstorable": {1, 2}})
+    event = Event(turn=2, seed=1, narration="The keeper staggers")
+    with MemoryStore(tmp_path / "campaign.sqlite") as store:
+        store.save_entity(keeper, last_seen_turn=1)
+        with pytest.raises(TypeError):
+            store.save_turn(event, [hurt, broken])
+        assert store.retrieve(Scene(present=["keeper", "bad"]), "staggers", 5) == RetrievedMemory(
+            (EntityRecord(keeper, 1),), (), ()
+        )
+
+        store.save_turn(event, [hurt], tokens=7, cost=0.5)
+        result = store.retrieve(Scene(present=["keeper"]), "staggers", 5)
+        assert result.scene_entities == (EntityRecord(hurt, 2),)
+        assert result.hits == (EventRecord(event, 7, 0.5),)

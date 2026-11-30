@@ -26,3 +26,8 @@ Newest at the bottom. Format: number, date, decision, why, status. Don't delete 
 **Decision:** `GameState.to_json()` is exactly the `state` passed to `Ruleset.resolve`/`validate_delta`: `{"turn", "scene", "entities": {id: {"kind", ...attrs}}}`. Entity attributes are flat beside a reserved `kind` key, so rulesets read `state["entities"][id]["hp"]`. `apply_delta` is pure (returns a new state) and only checks structure; legality is `validate_delta`'s job. Ops on dotted paths: `set` (makes intermediate dicts), `add` (number += / list append / create if missing), `remove` (delete key, or a list element when `value` is given), `create` (fails if present). `path == ""` targets the whole entity; removing an entity also drops it from `scene.present`. `kind` changes only via a whole-entity `set`.
 **Why:** One state format for storage and rulesets avoids a translation layer; pure deltas keep turns replayable.
 **Status:** accepted
+
+### D-007 · 2026-11-30 · LLM token pricing and truncated responses
+**Decision:** Live providers take caller-supplied USD rates per million input and output tokens. Usage combines vendor token counts with the supplied standard rates to estimate cost. Cache reads and writes count as input tokens at the base input rate. Both adapters raise `CompletionError` with reported usage when a text or JSON response is truncated.
+**Why:** The engine can select arbitrary models without maintaining a vendor price catalogue. Base rates give comparable per-turn estimates even when vendors charge different rates for cache reads and writes. Treating truncation as a failure lets callers account for the attempt and decide whether to retry before using incomplete narration or structured output.
+**Status:** accepted

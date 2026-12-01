@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 
 from aigm.llm import load_prompt
+from aigm.pipeline import TurnPrompts
 
 SNAPSHOTS = Path(__file__).with_name("snapshots")
 SCENE = "Mira stands at the toll gate."
@@ -41,6 +42,7 @@ SNAPSHOT_CASES = [
     ("intent", 1, RENDER_CASES["intent"]),
     ("intent", 2, {**RENDER_CASES["intent"], "entities": INTENT_ENTITIES}),
     ("narrator", 1, RENDER_CASES["narrator"]),
+    ("narrator", 2, RENDER_CASES["narrator"]),
     ("extractor", 1, RENDER_CASES["extractor"]),
     ("extractor", 2, RENDER_CASES["extractor"]),
 ]
@@ -52,6 +54,14 @@ def test_rendered_prompt_snapshot(name: str, version: int, slots: dict[str, str]
     assert (system["role"], user["role"]) == ("system", "user")
     rendered = f"{system['content']}\n\n---\n\n{user['content']}\n"
     assert rendered == (SNAPSHOTS / f"{name}.v{version}.md").read_text(encoding="utf-8")
+
+
+def test_default_narrator_prompt_forbids_a_closing_question() -> None:
+    narrator = TurnPrompts.load().narrator
+    assert narrator == load_prompt("narrator", 2)
+    assert "Do not end the narration with a question to the player." in " ".join(
+        narrator.system.split()
+    )
 
 
 def test_load_prompt_requires_known_revision() -> None:

@@ -16,7 +16,8 @@ and the user message. Use `$slot` for substitutions in the user message and
 | --- | --- |
 | `intent` v1 | `action_schema`, `actor`, `scene`, `player_input` |
 | `intent` v2 | `action_schema`, `actor`, `scene`, `entities` (known entities: IDs, kinds, text attributes), `player_input` |
-| `narrator` | `player_input`, `scene`, `brief` (resolution brief), `memory` (retrieved memory) |
+| `narrator` | `player_input`, `scene`, `brief` (resolution brief), `memory` (retrieved memory); v3 marks `name` and `label` in memory, see D-025 |
 | `extractor` v1 | `scene`, `entities`, `narration` |
 | `extractor` v2 | same as v1; output adds a `scene` object (`location`, `arrived`, `left`), see D-019 |
 | `extractor` v3 | same as v1; `scene` must include `came_along` (present characters who move with the player); new entities need a `name`, see D-021 |
+| `extractor` v4 | same as v1; new characters and places need a `label`, and a `name` only when the narration gives one, see D-025 |

@@ -145,7 +145,8 @@ class NarratorInput:
     Kept beside the event, not in it: it describes retrieval, which depends on
     the memory store, so it is not part of the replay record (D-008).
     ``sections`` maps a prompt section to its estimated size in tokens
-    (:func:`estimate_tokens`). ``names`` maps entity IDs to display names.
+    (:func:`estimate_tokens`). ``names`` maps entity IDs to display titles:
+    the proper name, else the label (D-025).
     """
 
     sections: dict[str, int]

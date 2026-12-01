@@ -21,6 +21,8 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 from aigm.core import (
+    LABEL_KEY,
+    NAME_KEY,
     SCENE_TARGET,
     DeltaError,
     Entity,
@@ -30,6 +32,9 @@ from aigm.core import (
     NarratorInput,
     Scene,
     apply_delta,
+    entity_label,
+    entity_name,
+    entity_title,
     estimate_tokens,
 )
 from aigm.core.events import delta_to_json
@@ -117,7 +122,7 @@ class TurnPrompts:
     extractor: PromptTemplate
 
     @classmethod
-    def load(cls, *, intent: int = 2, narrator: int = 2, extractor: int = 3) -> TurnPrompts:
+    def load(cls, *, intent: int = 2, narrator: int = 3, extractor: int = 4) -> TurnPrompts:
         """Load the given revision of each prompt from ``prompts/``; defaults are the latest."""
         return cls(
             load_prompt("intent", intent),
@@ -688,16 +693,17 @@ def _narrator_input(
     total = estimate_tokens("".join(m["content"] for m in messages))
     sections = {SECTION_INSTRUCTIONS: max(total - sum(sizes.values()), 0), **sizes}
 
+    # Display titles: the proper name, else the label (D-025).
     names: dict[str, str] = {}
     for record in (*memory.scene_entities, *memory.hits):
         if isinstance(record, EntityRecord):
-            name = record.entity.attrs.get("name")
-            if isinstance(name, str) and name:
-                names[record.entity.id] = name
+            title = entity_title(record.entity.attrs)
+            if title:
+                names[record.entity.id] = title
     for eid in [*state.scene.present, *([state.scene.location] if state.scene.location else [])]:
-        name = state.entities[eid].attrs.get("name") if eid in state.entities else None
-        if isinstance(name, str) and name:
-            names[eid] = name
+        title = entity_title(state.entities[eid].attrs) if eid in state.entities else None
+        if title:
+            names[eid] = title
     return NarratorInput(
         sections=sections,
         location=state.scene.location,
@@ -710,6 +716,20 @@ def _narrator_input(
 
 
 def _entity_line(record: EntityRecord) -> str:
-    return f"{record.entity.id} ({record.entity.kind}): " + json.dumps(
-        record.entity.attrs, sort_keys=True
-    )
+    """One entity for the narrator, with its proper name and label marked (D-025).
+
+    ``name: none yet`` tells the narrator that the label is only a description,
+    so a character asked for their name can give one. Entities without a label
+    (older records, player characters) keep only their ``name`` marking.
+    """
+    entity = record.entity
+    name, label = entity_name(entity.attrs), entity_label(entity.attrs)
+    marked = (NAME_KEY, LABEL_KEY) if name or label else ()
+    attrs = {k: v for k, v in entity.attrs.items() if k not in marked}
+    marks = []
+    if name or label:
+        marks.append(f"name: {name}" if name else "name: none yet")
+    if label:
+        marks.append(f"label: {label}")
+    head = f"{entity.id} ({entity.kind})" + (f" [{'; '.join(marks)}]" if marks else "")
+    return f"{head}: " + json.dumps(attrs, sort_keys=True)

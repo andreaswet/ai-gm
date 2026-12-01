@@ -174,7 +174,7 @@ def test_extractor_must_report_came_along() -> None:
     assert EXTRACTOR_SCHEMA["properties"]["scene"]["required"] == ["came_along"]
     system = TurnPrompts.load().extractor.system
     assert "`came_along`: always include this list" in system
-    assert "must have a short `name`" in system
+    assert "must have a `label`" in system
 
 
 def test_moving_with_empty_came_along_leaves_everyone_behind() -> None:

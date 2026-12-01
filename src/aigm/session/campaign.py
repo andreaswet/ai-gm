@@ -21,7 +21,16 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from aigm import registry
-from aigm.core import Entity, Event, GameState, NarratorInput, Scene, apply_delta
+from aigm.core import (
+    Entity,
+    Event,
+    GameState,
+    NarratorInput,
+    Scene,
+    apply_delta,
+    display_name,
+    entity_title,
+)
 from aigm.memory import MemoryStore
 from aigm.pipeline import Providers, TurnPipeline, TurnPrompts, turn_seed
 from aigm.ruleset import JSON, Ruleset
@@ -286,14 +295,16 @@ class CampaignSession:
         return None if recorded is None else _narrator_view(turn, recorded)
 
     def scene_now(self) -> SceneView:
-        """Where the player is and who is present now, labelled "Name (id)" like D-018."""
+        """Where the player is and who is present now, shown "Name (id)" or "label (id)".
+
+        See D-018 and D-025.
+        """
         with self._open():
             state = self._state
 
         def label(entity_id: str) -> str:
             entity = state.entities.get(entity_id)
-            name = entity.attrs.get("name") if entity else None
-            return _label(entity_id, name if isinstance(name, str) else None)
+            return display_name(entity_id, entity_title(entity.attrs) if entity else None)
 
         location = state.scene.location
         return SceneView(
@@ -312,7 +323,7 @@ class CampaignSession:
             ruleset_name=self.ruleset.name,
             turn=state.turn,
             scene=state.scene.summary,
-            player_name=str(sheet.get("name", self._player_id)),
+            player_name=entity_title(sheet) or self._player_id,
             sheet=sheet,
         )
 
@@ -364,14 +375,9 @@ def _cost_by_role(event: Event) -> tuple[RoleCost, ...]:
     return tuple(totals.values())
 
 
-def _label(entity_id: str, name: str | None) -> str:
-    """An entity as "Name (id)", or just its ID when it has no other name."""
-    return f"{name} ({entity_id})" if name and name != entity_id else entity_id
-
-
 def _narrator_view(turn: int, recorded: NarratorInput) -> NarratorView:
     def label(entity_id: str) -> str:
-        return _label(entity_id, recorded.names.get(entity_id))
+        return display_name(entity_id, recorded.names.get(entity_id))
 
     memories = [f"turn {t}" for t in recorded.memory_turns]
     memories += [label(eid) for eid in recorded.memory_entities]

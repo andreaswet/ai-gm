@@ -21,7 +21,9 @@ a { color: #f2c982; }
 .fields { display: grid; gap: 0.65rem; }
 .fields h2, .fields p { margin: 0; }
 .campaigns { list-style: none; padding: 0; display: grid; gap: 0.5rem; }
-.campaigns a { display: block; overflow-wrap: anywhere; }
+.campaigns a { overflow-wrap: anywhere; }
+.storage-folders { grid-template-columns: minmax(0, 1fr) auto; overflow-wrap: anywhere; }
+.storage-warning { position: sticky; top: 0.5rem; z-index: 1; }
 input, select, textarea, button { font: inherit; border-radius: 0.4rem; padding: 0.6rem 0.8rem; }
 input, select, textarea { width: 100%; color: inherit; background: #141519; border: 1px solid #777986; }
 textarea { resize: vertical; }

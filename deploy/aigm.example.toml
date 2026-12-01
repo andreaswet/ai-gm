@@ -18,3 +18,8 @@ output_per_million = 0.0
 [pricing.extractor]
 input_per_million = 0.0
 output_per_million = 0.0
+
+# Optional storage thresholds for the web app, as percentages.
+[storage]
+storage_warn_percent = 80
+storage_min_free_percent = 5

@@ -12,18 +12,28 @@ from aigm.llm import CompletionError, Usage
 from aigm.pipeline import Providers
 from aigm.session import fake_providers
 from aigm.web import create_app
+from aigm.web import storage as web_storage
 
 PASSWORD = "test-password"
 COOKIE = "aigm_session"
 ACTION = '{"kind":"test","params":{"attribute":"body","difficulty":1}}'
+MB = 1_000_000
+STORAGE_WARNING = "Server storage is nearly full."
 
 
 @pytest.fixture
-def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
+def web_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("AIGM_PASSWORD", PASSWORD)
     monkeypatch.setenv("AIGM_SECRET_KEY", "a-test-signing-key")
     monkeypatch.setenv("AIGM_DATA_DIR", str(tmp_path / "campaigns"))
+    config = tmp_path / "aigm.toml"
+    monkeypatch.setenv("AIGM_CONFIG", str(config))
+    monkeypatch.setattr(web_storage, "disk_usage", lambda _: (100 * MB, 30 * MB, 70 * MB))
+    return config
 
+
+@pytest.fixture
+def client(web_config: Path) -> Iterator[TestClient]:
     def providers(text: str) -> Providers:
         if text == "Fail this turn":
             raise CompletionError("private provider details", Usage(0, 0, 0))
@@ -203,3 +213,127 @@ def test_intent_error_is_friendly(client: TestClient) -> None:
     )
     assert response.status_code == 200
     assert "Try rephrasing or naming your target." in response.text
+
+
+def test_campaign_page_shows_volume_and_entry_sizes(client: TestClient, tmp_path: Path) -> None:
+    data_dir = tmp_path / "campaigns"
+    (data_dir / "first.sqlite3").write_bytes(b"x" * 1500)
+    (data_dir / "second.sqlite3").write_bytes(b"x" * 2000)
+    pack = data_dir / "lore <packs>"
+    entries = pack / "entries"
+    entries.mkdir(parents=True)
+    (pack / "index").write_bytes(b"x" * 500)
+    (entries / "intro").write_bytes(b"x" * 2000)
+    (data_dir / "empty").mkdir()
+    (entries / "loop").symlink_to(pack, target_is_directory=True)
+    (entries / "linked-file").symlink_to(data_dir / "first.sqlite3")
+    (data_dir / "linked-folder").symlink_to(pack, target_is_directory=True)
+
+    login(client)
+    page = client.get("/").text
+    assert "30.0 MB" in page and "(30.0%)" in page
+    assert "70.0 MB" in page and "(70.0%)" in page
+    assert re.search(r'href="/campaigns/first"[^<]*<span>first</span>\s*[^>]*>1\.5 kB', page)
+    assert re.search(r'href="/campaigns/second"[^<]*<span>second</span>\s*[^>]*>2\.0 kB', page)
+    assert re.search(r"<dt>lore &lt;packs&gt;</dt>\s*<dd>2\.5 kB</dd>", page)
+    assert re.search(r"<dt>empty</dt>\s*<dd>0 Bytes</dd>", page)
+    assert "linked-folder" not in page
+
+
+def test_storage_warning_is_private_and_logs_once_per_crossing(
+    client: TestClient,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    used = 81
+
+    def disk_usage(path: Path) -> tuple[int, int, int]:
+        assert path == tmp_path / "campaigns"
+        # 10 MB is reserved by the filesystem and unavailable to the app.
+        return 110 * MB, used * MB, (100 - used) * MB
+
+    monkeypatch.setattr(web_storage, "disk_usage", disk_usage)
+    assert STORAGE_WARNING not in client.get("/login").text
+    assert "Server storage" not in client.get("/").text
+    assert client.get("/healthz").json() == {"status": "ok"}
+    assert not caplog.records
+
+    token = login(client)
+    create_campaign(client, token)
+    assert STORAGE_WARNING in client.get("/").text
+    assert STORAGE_WARNING in client.get("/campaigns/first").text
+    assert caplog.text.count("Storage is 81.0% used") == 1
+
+    used = 80
+    assert STORAGE_WARNING not in client.get("/campaigns/first").text
+    used = 81
+    assert STORAGE_WARNING in client.get("/campaigns/first").text
+    assert caplog.text.count("Storage is 81.0% used") == 2
+
+
+def test_minimum_storage_refuses_turn_and_preserves_input(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    token = login(client)
+    create_campaign(client, token)
+    campaign = tmp_path / "campaigns" / "first.sqlite3"
+    original = campaign.read_bytes()
+    url = "/campaigns/first/turn"
+    monkeypatch.setattr(web_storage, "disk_usage", lambda _: (100, 96, 4))
+
+    action = "Look around <outside>"
+    refused = client.post(url, data={"action": action, "csrf": token})
+    assert refused.status_code == 507
+    assert "Server storage is too full to save a new turn." in refused.text
+    assert STORAGE_WARNING in refused.text
+    assert ">Look around &lt;outside&gt;</textarea>" in refused.text
+    assert campaign.read_bytes() == original
+
+    monkeypatch.setattr(web_storage, "disk_usage", lambda _: (100, 95, 5))
+    retried = client.post(url, data={"action": action, "csrf": token})
+    assert "Turn 1" in retried.text
+    assert "You act: Look around &lt;outside&gt;" in retried.text
+
+
+def test_storage_thresholds_are_loaded_from_config(
+    web_config: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    web_config.write_text("[storage]\nstorage_warn_percent = 60.5\nstorage_min_free_percent = 20\n")
+    with TestClient(
+        create_app(providers_factory=fake_providers), base_url="https://testserver"
+    ) as custom:
+        token = login(custom)
+        create_campaign(custom, token)
+        monkeypatch.setattr(web_storage, "disk_usage", lambda _: (1000, 605, 395))
+        assert STORAGE_WARNING not in custom.get("/").text
+        monkeypatch.setattr(web_storage, "disk_usage", lambda _: (1000, 606, 394))
+        assert STORAGE_WARNING in custom.get("/").text
+        monkeypatch.setattr(web_storage, "disk_usage", lambda _: (100, 81, 19))
+        response = custom.post("/campaigns/first/turn", data={"action": ACTION, "csrf": token})
+        assert response.status_code == 507
+
+
+@pytest.mark.parametrize("value", ["-1", "101", "true", '"80"', "nan"])
+def test_invalid_storage_threshold_is_rejected(web_config: Path, value: str) -> None:
+    web_config.write_text(f"[storage]\nstorage_warn_percent = {value}\n")
+    with pytest.raises(ValueError, match=r"\[storage\]\.storage_warn_percent"):
+        create_app(providers_factory=fake_providers)
+
+
+def test_storage_read_failure_keeps_pages_available_and_refuses_turn(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    token = login(client)
+    create_campaign(client, token)
+
+    def unavailable(_: Path) -> tuple[int, int, int]:
+        raise OSError("private filesystem error")
+
+    monkeypatch.setattr(web_storage, "disk_usage", unavailable)
+    assert "Server storage information is unavailable." in client.get("/").text
+    assert client.get("/campaigns/first").status_code == 200
+    response = client.post("/campaigns/first/turn", data={"action": ACTION, "csrf": token})
+    assert response.status_code == 503
+    assert "The server could not check its free storage." in response.text
+    assert "private filesystem error" not in response.text

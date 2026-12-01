@@ -53,6 +53,18 @@ Fly changes its dashboard often. If a step above isn't available, run that step 
 
 In the Fly dashboard, open the app's **Secrets**. Replace `AIGM_PASSWORD` with a new password and `AIGM_SECRET_KEY` with a fresh random value, then deploy or restart. Changing the signing key signs out existing sessions. Sign in again with the new password. Campaigns stay on the volume.
 
+## Increase storage when the app warns
+
+After you sign in, the campaigns page shows used and available space on the volume. By default, the app warns above 80% used and pauses new turns below 5% free. To change either threshold, add the optional `[storage]` settings from [the example config](../deploy/aigm.example.toml) to `deploy/aigm.toml` and redeploy.
+
+To make the existing volume bigger, run these commands after `fly auth login`. Replace `YOUR_APP` with the app's name and `VOL_ID` with the ID of the attached `aigm_data` volume.
+
+1. Run `fly volumes list -a YOUR_APP` to find the volume ID and current size.
+2. Run `fly volumes extend VOL_ID --size 2 -a YOUR_APP` to grow a 1 GB volume to 2 GB. Set `--size` to the new total in GB. Fly bills for the larger volume and only allows increases.
+3. If Fly asks for a restart, restart the attached Machine from the app's **Machines** page. Reload the campaigns page to check the available space and retry any paused turn.
+
+[Fly.io volume management guide](https://docs.fly.io/volumes/volume-manage#extend-a-volume)
+
 ## Other hosts
 
 The `Dockerfile` works on other container hosts too. Mount a persistent volume at `/data`. The container gives the app user (uid and gid `10001`) ownership of that folder at startup, then drops root. Set the variables below. If you copy in existing campaigns, the app user must be able to write those files too.

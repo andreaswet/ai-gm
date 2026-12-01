@@ -1,0 +1,105 @@
+name: Play-test
+on:
+  workflow_dispatch:
+    inputs:
+      scenario:
+        description: TOML file name in playtests/, or all
+        type: string
+        required: true
+        default: smoke.toml
+      runs:
+        description: Runs per scenario
+        type: number
+        required: true
+        default: 1
+      extractor:
+        description: Extractor model (default uses deploy/aigm.toml)
+        type: choice
+        options:
+          - default
+          - haiku
+          - sonnet
+        default: default
+
+permissions:
+  contents: read
+
+jobs:
+  playtest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[anthropic]"
+      - name: Prepare temporary model config
+        env:
+          EXTRACTOR: ${{ inputs.extractor }}
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          import tomllib
+          from pathlib import Path
+
+          source = Path("deploy/aigm.toml")
+          target = Path(os.environ["RUNNER_TEMP"]) / "aigm-playtest.toml"
+          extractor = os.environ["EXTRACTOR"]
+          if extractor == "default":
+              target.write_bytes(source.read_bytes())
+          else:
+              config = tomllib.loads(source.read_text(encoding="utf-8"))
+              models, pricing = config["models"], config["pricing"]
+              role = {"haiku": "intent", "sonnet": "narrator"}[extractor]
+              model = models[role]
+              if not model.startswith(f"anthropic:claude-{extractor}-"):
+                  raise SystemExit(f"deploy/aigm.toml has no {extractor} model for the {role} role")
+              models["extractor"] = model
+              pricing["extractor"] = pricing[role]
+              lines = ["[models]"]
+              lines.extend(f"{role} = {json.dumps(model)}" for role, model in models.items())
+              for role, rates in pricing.items():
+                  lines.extend(("", f"[pricing.{role}]"))
+                  lines.extend(f"{key} = {value}" for key, value in rates.items())
+              target.write_text("\n".join(lines) + "\n", encoding="utf-8")
+          PY
+      - name: Run play-test
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          SCENARIO: ${{ inputs.scenario }}
+          RUNS: ${{ inputs.runs }}
+        shell: bash
+        run: |
+          if [[ "$SCENARIO" == all ]]; then
+            scenario_path=playtests
+          elif [[ "$SCENARIO" == *.toml && "$SCENARIO" != */* && -f "playtests/$SCENARIO" ]]; then
+            scenario_path="playtests/$SCENARIO"
+          else
+            echo "Enter a TOML file name in playtests/, or all." >&2
+            exit 1
+          fi
+          aigm playtest "$scenario_path" --runs "$RUNS" \
+            --config "$RUNNER_TEMP/aigm-playtest.toml" --out playtest-report --max-turns 150
+      - name: Add report to job summary
+        run: |
+          python - <<'PY'
+          import os
+          from pathlib import Path
+
+          report = Path("playtest-report/report.md").read_bytes()
+          with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("ab") as summary:
+              if len(report) < 1024 * 1024:
+                  summary.write(report)
+              else:
+                  excerpt = report[:900_000].rsplit(b"\n", 1)[0]
+                  summary.write(excerpt)
+                  summary.write(b"\n\nDownload the playtest-report artifact for the full report.\n")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: playtest-report
+          if-no-files-found: error
+          path: |
+            playtest-report/report.md
+            playtest-report/report.json

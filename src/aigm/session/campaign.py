@@ -29,6 +29,8 @@ from aigm.core import (
     Scene,
     apply_delta,
     display_name,
+    entity_label,
+    entity_name,
     entity_title,
 )
 from aigm.memory import MemoryStore
@@ -102,6 +104,36 @@ class SceneView:
     turn: int
     location: str | None
     present: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class EntityView:
+    """Entity identity and text used to refer to it in scene checks."""
+
+    id: str
+    name: str | None = None
+    label: str | None = None
+
+    @property
+    def display_name(self) -> str:
+        return display_name(self.id, self.name or self.label)
+
+
+@dataclass(frozen=True)
+class SceneSnapshot:
+    """Scene and known entities captured from the same committed turn."""
+
+    turn: int
+    location: EntityView | None
+    present: tuple[EntityView, ...]
+    entities: tuple[EntityView, ...]
+
+    def display(self) -> SceneView:
+        return SceneView(
+            turn=self.turn,
+            location=self.location.display_name if self.location else None,
+            present=tuple(entity.display_name for entity in self.present),
+        )
 
 
 @dataclass(frozen=True)
@@ -302,15 +334,23 @@ class CampaignSession:
         with self._open():
             state = self._state
 
-        def label(entity_id: str) -> str:
-            entity = state.entities.get(entity_id)
-            return display_name(entity_id, entity_title(entity.attrs) if entity else None)
-
         location = state.scene.location
         return SceneView(
             turn=state.turn,
-            location=None if location is None else label(location),
-            present=tuple(label(eid) for eid in state.scene.present),
+            location=None if location is None else _entity_view(state, location).display_name,
+            present=tuple(_entity_view(state, eid).display_name for eid in state.scene.present),
+        )
+
+    def scene_snapshot(self) -> SceneSnapshot:
+        """Read the scene and entity identities for scripted play-test checks."""
+        with self._open():
+            state = self._state
+        location = state.scene.location
+        return SceneSnapshot(
+            turn=state.turn,
+            location=None if location is None else _entity_view(state, location),
+            present=tuple(_entity_view(state, eid) for eid in state.scene.present),
+            entities=tuple(_entity_view(state, eid) for eid in state.entities),
         )
 
     def summary(self) -> SessionSummary:
@@ -373,6 +413,12 @@ def _cost_by_role(event: Event) -> tuple[RoleCost, ...]:
             old.output_tokens + call.output_tokens,
         )
     return tuple(totals.values())
+
+
+def _entity_view(state: GameState, entity_id: str) -> EntityView:
+    entity = state.entities.get(entity_id)
+    attrs = entity.attrs if entity else {}
+    return EntityView(entity_id, entity_name(attrs), entity_label(attrs))
 
 
 def _narrator_view(turn: int, recorded: NarratorInput) -> NarratorView:

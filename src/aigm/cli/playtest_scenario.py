@@ -1,0 +1,130 @@
+"""Load scripted play-test turns and check the committed scene."""
+
+import tomllib
+from dataclasses import dataclass
+from pathlib import Path
+
+from aigm import registry
+from aigm.session import EntityView, SceneSnapshot
+
+CHECK_KINDS = ("location", "present", "absent", "exists")
+
+
+@dataclass(frozen=True)
+class Check:
+    kind: str
+    text: str
+
+
+@dataclass(frozen=True)
+class CheckResult:
+    kind: str
+    text: str
+    passed: bool
+
+
+@dataclass(frozen=True)
+class ScenarioTurn:
+    say: str
+    checks: tuple[Check, ...]
+
+
+@dataclass(frozen=True)
+class Scenario:
+    path: Path
+    name: str
+    ruleset: str
+    player: str
+    seed: int
+    turns: tuple[ScenarioTurn, ...]
+
+
+def load_scenarios(path: Path) -> tuple[Scenario, ...]:
+    if not path.is_dir():
+        return (load_scenario(path),)
+    files = sorted(file for file in path.glob("*.toml") if file.is_file())
+    if not files:
+        raise ValueError(f"{path}: no TOML scenarios found")
+    return tuple(load_scenario(file) for file in files)
+
+
+def load_scenario(path: Path) -> Scenario:
+    try:
+        with path.open("rb") as source:
+            data = tomllib.load(source)
+        _only_keys(data, ("name", "ruleset", "player", "seed", "turns"))
+        name = _text(data.get("name"), "name")
+        ruleset = _text(data.get("ruleset"), "ruleset")
+        if ruleset not in registry.available():
+            raise ValueError(f"unknown ruleset {ruleset!r}")
+        player = _text(data.get("player"), "player")
+        seed = data.get("seed")
+        if type(seed) is not int:
+            raise ValueError("seed must be an integer")
+        turns = data.get("turns")
+        if not isinstance(turns, list) or not turns:
+            raise ValueError("expected at least one [[turns]] table")
+        return Scenario(
+            path,
+            name,
+            ruleset,
+            player,
+            seed,
+            tuple(_load_turn(i, turn) for i, turn in enumerate(turns, 1)),
+        )
+    except ValueError as exc:
+        raise ValueError(f"{path}: {exc}") from exc
+
+
+def _load_turn(number: int, data: object) -> ScenarioTurn:
+    try:
+        if not isinstance(data, dict):
+            raise ValueError("expected a turn table")
+        _only_keys(data, ("say", *CHECK_KINDS))
+        say = _text(data.get("say"), "say")
+        checks = []
+        for kind in CHECK_KINDS:
+            if kind not in data:
+                continue
+            value = data[kind]
+            phrases = value if isinstance(value, list) else [value]
+            checks.extend(Check(kind, _text(phrase, kind).strip()) for phrase in phrases)
+        return ScenarioTurn(say, tuple(checks))
+    except ValueError as exc:
+        raise ValueError(f"turn {number}: {exc}") from exc
+
+
+def _only_keys(data: dict[str, object], keys: tuple[str, ...]) -> None:
+    unknown = sorted(data.keys() - set(keys))
+    if unknown:
+        raise ValueError(f"unexpected field(s): {', '.join(unknown)}")
+
+
+def _text(value: object, field: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{field} must be a non-empty string")
+    return value
+
+
+def evaluate_checks(checks: tuple[Check, ...], scene: SceneSnapshot) -> tuple[CheckResult, ...]:
+    location = () if scene.location is None else (scene.location,)
+    candidates = {
+        "location": location,
+        "present": scene.present,
+        "absent": scene.present,
+        "exists": scene.entities,
+    }
+    results = []
+    for check in checks:
+        matched = any(_matches(entity, check.text) for entity in candidates[check.kind])
+        results.append(
+            CheckResult(check.kind, check.text, not matched if check.kind == "absent" else matched)
+        )
+    return tuple(results)
+
+
+def _matches(entity: EntityView, phrase: str) -> bool:
+    needle = phrase.casefold()
+    return any(
+        needle in value.casefold() for value in (entity.id, entity.name, entity.label) if value
+    )

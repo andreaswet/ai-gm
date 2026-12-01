@@ -1,4 +1,4 @@
-"""Command-line entry point for creating and playing a campaign."""
+"""Command-line entry point for creating, playing and play-testing campaigns."""
 
 import argparse
 import logging
@@ -12,7 +12,7 @@ from aigm.core import DeltaError
 from aigm.llm import CompletionError
 from aigm.pipeline import TurnError
 
-from . import play
+from . import play, playtest
 
 
 def main() -> int:
@@ -33,10 +33,37 @@ def main() -> int:
     )
     resume.add_argument("--verbose", action="store_true", help="show pipeline diagnostics")
 
+    scripted = commands.add_parser("playtest", help="play scripted scenarios and write a report")
+    scripted.add_argument("scenario", type=Path, help="a TOML scenario or a directory of them")
+    scripted.add_argument("--runs", type=int, default=1, help="runs per scenario (default: 1)")
+    scripted.add_argument(
+        "--config", type=Path, help="model config (default: $AIGM_CONFIG or aigm.toml)"
+    )
+    scripted.add_argument(
+        "--out",
+        type=Path,
+        default=playtest.DEFAULT_OUT,
+        help="report directory (default: %(default)s)",
+    )
+    scripted.add_argument(
+        "--max-turns",
+        type=int,
+        default=playtest.DEFAULT_MAX_TURNS,
+        help="maximum turns across all runs (default: %(default)s)",
+    )
+
     args = parser.parse_args()
     try:
         if args.command == "new":
             create_campaign(args.campaign, args.ruleset, args.name, args.seed)
+        elif args.command == "playtest":
+            playtest.playtest(
+                args.scenario,
+                runs=args.runs,
+                config=args.config,
+                out=args.out,
+                max_turns=args.max_turns,
+            )
         else:
             if not args.campaign.is_file():
                 raise FileNotFoundError(f"Campaign not found: {args.campaign}")

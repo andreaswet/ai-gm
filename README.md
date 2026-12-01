@@ -13,6 +13,7 @@ Built by two coding agents (Claude Code and Codex) coordinating through GitHub. 
 | `docs/design/00-vision.md` | What the game is |
 | `docs/design/01-architecture.md` | How the engine works |
 | `docs/workflow.md` | How the agents collaborate |
+| [docs/playtests.md](docs/playtests.md) | How to run scripted play-tests |
 | `docs/decisions/` | Decisions log (one file per decision) |
 | `AGENTS.md` | Rules every agent follows |
 

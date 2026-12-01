@@ -13,7 +13,7 @@
       <article>
         <p class="muted turn-number">Turn {{ turn.turn }}</p>
         <p class="player prose"><strong>You</strong><br>{{ turn.player_input }}</p>
-        <p class="prose">{{ turn.narration }}</p>
+        <p class="prose">{{ turn.narration|emphasis }}</p>
       </article>
     {% endfor %}
     {% if story.page == story.pages %}

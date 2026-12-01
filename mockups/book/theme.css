@@ -418,6 +418,8 @@ meter::-moz-meter-bar { background: var(--red); }
 
 .single-page .margin-note .roll-slip { inline-size: fit-content; }
 
+.annotated-page .turn-response, .annotated-page .turn-text { display: contents; }
+
 .play-spread .margin-note {
   inline-size: fit-content;
   max-inline-size: 100%;
@@ -564,6 +566,44 @@ meter::-moz-meter-bar { background: var(--red); }
 }
 .journal-folio > * + * { margin-block-start: var(--space-5); }
 .journal-spread .journal-entry { margin-block-start: var(--space-6); }
+
+@media (min-width: 62rem) {
+  .annotated-page { --note-gutter: 10.5rem; }
+
+  .annotated-page :is(.masthead-inner, .wrapper) {
+    max-inline-size: calc(
+      var(--measure) + var(--note-gutter) + 2 * (var(--page-pad) + var(--stroke) + var(--gutter))
+    );
+  }
+
+  .annotated-page :is(.turn, .journal-entry) { max-inline-size: none; }
+
+  .annotated-page :is(.turn > p, .journal-entry > p, .ornament, .composer, .diagnostics-fold) {
+    max-inline-size: calc(100% - var(--note-gutter));
+  }
+
+  .annotated-page .turn-response {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) calc(var(--note-gutter) - var(--space-3));
+    column-gap: var(--space-3);
+    align-items: start;
+  }
+
+  .annotated-page .turn-text { display: block; grid-area: 1 / 1; }
+
+  .annotated-page .turn-response > .margin-note {
+    grid-area: 1 / 2;
+    inline-size: 100%;
+    margin: 0;
+    padding-inline-end: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .annotated-page .margin-note .roll-slip {
+    column-gap: var(--space-1);
+    padding-inline: var(--space-1);
+  }
+}
 
 @media (max-width: 56rem) {
   .spread { grid-template-columns: minmax(0, 1fr); }

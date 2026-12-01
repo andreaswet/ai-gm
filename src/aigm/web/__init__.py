@@ -31,7 +31,9 @@ from .storage import StorageLimits, StorageMonitor, storage_entries
 
 ASSETS = Path(__file__).parent
 CAMPAIGN_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
-HISTORY_LIMIT = 30
+RECENT_TURNS = 3
+"""Turns shown on the play page; the rest are on the story page."""
+STORY_PAGE_SIZE = 50
 LOG = logging.getLogger(__name__)
 Field = Annotated[str, Form()]
 
@@ -206,7 +208,7 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
         intent_turn: int | None = None,
     ) -> Response:
         summary = session.summary()
-        history = session.history(limit=HISTORY_LIMIT)
+        history = session.history(limit=RECENT_TURNS)
         latest = history[-1] if history else None
         return render(
             request,
@@ -227,6 +229,16 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
     def play(request: Request, name: str, intent_turn: int | None = None) -> Response:
         session = open_campaign(existing_campaign_path(name))
         return play_page(request, name, session, intent_turn=intent_turn)
+
+    @app.get("/campaigns/{name}/story")
+    def story(request: Request, name: str, page: int = 1) -> Response:
+        session = open_campaign(existing_campaign_path(name))
+        story = session.story(max(page, 1), STORY_PAGE_SIZE)
+        if story.page > story.pages:
+            story = session.story(story.pages, STORY_PAGE_SIZE)
+        return render(
+            request, "story.html", name=name, story=story, opening=session.summary().scene
+        )
 
     @app.post("/campaigns/{name}/turn")
     def turn(request: Request, name: str, action: Field = "", csrf: Field = "") -> Response:

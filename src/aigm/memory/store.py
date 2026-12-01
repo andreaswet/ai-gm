@@ -93,6 +93,15 @@ class MemoryStore:
         for row in rows:
             yield _read_event(row).event
 
+    def recent_events(self, limit: int, offset: int = 0) -> list[Event]:
+        """Up to ``limit`` recorded turns, newest first, skipping the newest ``offset``."""
+        if limit < 0 or offset < 0:
+            raise ValueError("limit and offset must be non-negative")
+        rows = self._connection.execute(
+            "SELECT * FROM events ORDER BY turn DESC LIMIT ? OFFSET ?", (limit, offset)
+        )
+        return [_read_event(row).event for row in rows]
+
     def save_event(self, event: Event, *, tokens: int = 0, cost: float = 0.0) -> None:
         """Write the event and its usage for a turn.
 

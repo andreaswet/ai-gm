@@ -283,3 +283,19 @@ def test_older_turns_without_breakdown_still_open_with_totals(tmp_path: Path) ->
     reopened = CampaignSession.open(session.path, providers_factory=priced_providers)
     assert reopened.narrator_input() is None
     assert reopened.usage().total_cost_usd == pytest.approx(0.013)
+
+
+def test_story_pages_are_newest_first(tmp_path: Path) -> None:
+    session = new_session(tmp_path)
+    empty = session.story()
+    assert empty.turns == () and empty.pages == 1 and empty.total_turns == 0
+    for text in ("one", "two", "three", "four", "five"):
+        session.play_turn(text)
+
+    first = session.story(1, per_page=2)
+    assert [v.player_input for v in first.turns] == ["five", "four"]
+    assert (first.page, first.pages, first.total_turns) == (1, 3, 5)
+    assert [v.player_input for v in session.story(3, per_page=2).turns] == ["one"]
+    assert session.story(4, per_page=2).turns == ()
+    with pytest.raises(ValueError):
+        session.story(0)

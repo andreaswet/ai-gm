@@ -26,4 +26,10 @@ window.addEventListener("pageshow", () => {
 });
 
 const alert = form.querySelector('[role="alert"]');
-if (alert) alert.scrollIntoView({ block: "nearest" });
+if (alert) {
+  alert.scrollIntoView({ block: "nearest" });
+} else if (!window.location.hash) {
+  // Open where the player left off: the latest turn, or the text box before any turn.
+  const latest = document.querySelector("#latest-turn") || form;
+  latest.scrollIntoView({ block: "start" });
+}

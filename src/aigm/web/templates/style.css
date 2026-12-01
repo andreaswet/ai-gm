@@ -45,3 +45,5 @@ article { margin: 1.2rem 0; }
 .meter { display: block; height: 0.4rem; border-radius: 0.2rem; background: #343640; }
 .meter::before { content: ""; display: block; height: 100%; width: var(--share); border-radius: inherit; background: #f2c982; }
 dd ul { margin: 0; padding-left: 1.1rem; }
+.turn-number { margin: 0 0 0.3rem; font-size: 0.9rem; }
+.pager a { display: inline-block; min-height: 44px; padding: 0.6rem 0; }

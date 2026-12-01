@@ -112,7 +112,7 @@ class MemoryStore:
             self._write_event(event, tokens, cost, None)
 
     def save_entity(self, entity: Entity, *, last_seen_turn: int) -> None:
-        """Store an entity and index its text name and description."""
+        """Store an entity and index its text name, label and description."""
         with self._connection:
             self._write_entity(entity, last_seen_turn)
 
@@ -195,14 +195,16 @@ class MemoryStore:
 
     def _write_entity(self, entity: Entity, last_seen_turn: int) -> None:
         name = entity.attrs.get("name")
+        label = entity.attrs.get("label")
         description = entity.attrs.get("description")
         self._connection.execute(
             """
-            INSERT INTO entities (id, kind, name, description, attributes, last_seen_turn)
-            VALUES (?, ?, ?, ?, ?, ?)
+            INSERT INTO entities (id, kind, name, label, description, attributes, last_seen_turn)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
                 kind = excluded.kind,
                 name = excluded.name,
+                label = excluded.label,
                 description = excluded.description,
                 attributes = excluded.attributes,
                 last_seen_turn = excluded.last_seen_turn
@@ -211,6 +213,7 @@ class MemoryStore:
                 entity.id,
                 entity.kind,
                 name if isinstance(name, str) else "",
+                label if isinstance(label, str) else "",
                 description if isinstance(description, str) else "",
                 json.dumps(entity.attrs),
                 last_seen_turn,

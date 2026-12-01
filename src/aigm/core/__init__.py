@@ -2,6 +2,14 @@
 
 from aigm.core.delta import SCENE_TARGET, DeltaError, apply_delta, apply_deltas
 from aigm.core.events import Event, LLMCall, NarratorInput, estimate_tokens
+from aigm.core.names import (
+    LABEL_KEY,
+    NAME_KEY,
+    display_name,
+    entity_label,
+    entity_name,
+    entity_title,
+)
 from aigm.core.state import Entity, GameState, Scene
 
 __all__ = [
@@ -9,11 +17,17 @@ __all__ = [
     "DeltaError",
     "Entity",
     "Event",
+    "LABEL_KEY",
     "GameState",
     "LLMCall",
+    "NAME_KEY",
     "NarratorInput",
     "Scene",
     "apply_delta",
     "apply_deltas",
+    "display_name",
+    "entity_label",
+    "entity_name",
+    "entity_title",
     "estimate_tokens",
 ]

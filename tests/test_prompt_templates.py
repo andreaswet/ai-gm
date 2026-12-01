@@ -46,6 +46,8 @@ SNAPSHOT_CASES = [
     ("extractor", 1, RENDER_CASES["extractor"]),
     ("extractor", 2, RENDER_CASES["extractor"]),
     ("extractor", 3, RENDER_CASES["extractor"]),
+    ("extractor", 4, RENDER_CASES["extractor"]),
+    ("narrator", 3, RENDER_CASES["narrator"]),
 ]
 
 
@@ -59,7 +61,7 @@ def test_rendered_prompt_snapshot(name: str, version: int, slots: dict[str, str]
 
 def test_default_narrator_prompt_forbids_a_closing_question() -> None:
     narrator = TurnPrompts.load().narrator
-    assert narrator == load_prompt("narrator", 2)
+    assert narrator == load_prompt("narrator", 3)
     assert "Do not end the narration with a question to the player." in " ".join(
         narrator.system.split()
     )

@@ -1,0 +1,22 @@
+# Tests that an NPC's real name and a place's name, once spoken, are saved as
+# entities (#67, name vs label). The player's lines state the answers, so the
+# checks know which names to look for. From the hand play-tests of 2026-12-01.
+name = "Names"
+ruleset = "simple_d6"
+player = "Ash"
+seed = 5
+
+[[turns]]
+say = "I walk into the village smithy and nod to the smith working at the forge."
+location = "smithy"
+present = ["smith"]
+
+[[turns]]
+say = "I ask the smith for her name. She tells me it is Brenna."
+present = ["smith"]
+exists = ["brenna"]
+
+[[turns]]
+say = "I ask Brenna what her smithy is called. She says it is the Cold Anvil."
+present = ["brenna"]
+exists = ["cold anvil"]

@@ -1,0 +1,20 @@
+name = "A quick look around"
+ruleset = "simple_d6"
+player = "Ash"
+seed = 3
+
+[[turns]]
+say = "I enter the cellar under the inn and greet the innkeeper at the foot of the stairs."
+location = "cellar"
+present = ["ash", "innkeeper"]
+
+[[turns]]
+say = "I inspect the shelves without leaving the cellar."
+location = "cellar"
+exists = ["cellar"]
+
+[[turns]]
+say = "I leave the innkeeper in the cellar and return to the inn's common room."
+location = "common room"
+present = ["player"]
+absent = ["innkeeper"]

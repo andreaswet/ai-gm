@@ -96,6 +96,36 @@ class SceneView:
 
 
 @dataclass(frozen=True)
+class EntityView:
+    """Entity identity and text used to refer to it in scene checks."""
+
+    id: str
+    name: str | None = None
+    label: str | None = None
+
+    @property
+    def display_name(self) -> str:
+        return _label(self.id, self.name)
+
+
+@dataclass(frozen=True)
+class SceneSnapshot:
+    """Scene and known entities captured from the same committed turn."""
+
+    turn: int
+    location: EntityView | None
+    present: tuple[EntityView, ...]
+    entities: tuple[EntityView, ...]
+
+    def display(self) -> SceneView:
+        return SceneView(
+            turn=self.turn,
+            location=self.location.display_name if self.location else None,
+            present=tuple(entity.display_name for entity in self.present),
+        )
+
+
+@dataclass(frozen=True)
 class NarratorView:
     """What the narrator was sent on one turn, as display labels."""
 
@@ -290,16 +320,23 @@ class CampaignSession:
         with self._open():
             state = self._state
 
-        def label(entity_id: str) -> str:
-            entity = state.entities.get(entity_id)
-            name = entity.attrs.get("name") if entity else None
-            return _label(entity_id, name if isinstance(name, str) else None)
-
         location = state.scene.location
         return SceneView(
             turn=state.turn,
-            location=None if location is None else label(location),
-            present=tuple(label(eid) for eid in state.scene.present),
+            location=None if location is None else _entity_view(state, location).display_name,
+            present=tuple(_entity_view(state, eid).display_name for eid in state.scene.present),
+        )
+
+    def scene_snapshot(self) -> SceneSnapshot:
+        """Read the scene and entity identities for scripted play-test checks."""
+        with self._open():
+            state = self._state
+        location = state.scene.location
+        return SceneSnapshot(
+            turn=state.turn,
+            location=None if location is None else _entity_view(state, location),
+            present=tuple(_entity_view(state, eid) for eid in state.scene.present),
+            entities=tuple(_entity_view(state, eid) for eid in state.entities),
         )
 
     def summary(self) -> SessionSummary:
@@ -367,6 +404,18 @@ def _cost_by_role(event: Event) -> tuple[RoleCost, ...]:
 def _label(entity_id: str, name: str | None) -> str:
     """An entity as "Name (id)", or just its ID when it has no other name."""
     return f"{name} ({entity_id})" if name and name != entity_id else entity_id
+
+
+def _entity_view(state: GameState, entity_id: str) -> EntityView:
+    entity = state.entities.get(entity_id)
+    if entity is None:
+        return EntityView(entity_id)
+    name, label = entity.attrs.get("name"), entity.attrs.get("label")
+    return EntityView(
+        entity_id,
+        name if isinstance(name, str) else None,
+        label if isinstance(label, str) else None,
+    )
 
 
 def _narrator_view(turn: int, recorded: NarratorInput) -> NarratorView:

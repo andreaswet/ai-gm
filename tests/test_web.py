@@ -438,3 +438,17 @@ def test_story_page_lists_every_turn_newest_first_and_pages(
     beyond = client.get("/campaigns/first/story?page=99").text
     assert "Page 3 of 3" in beyond
     assert client.get("/campaigns/missing/story").status_code == 404
+
+
+def test_narration_shows_emphasis_and_escapes_html(client: TestClient) -> None:
+    token = login(client)
+    create_campaign(client, token)
+    action = "She *whispers* the name. **Stop!** 5 * 3 <script>alert(1)</script>"
+    page = client.post("/campaigns/first/turn", data={"action": action, "csrf": token}).text
+    narration = (
+        "You act: She <em>whispers</em> the name. <strong>Stop!</strong> 5 * 3 "
+        "&lt;script&gt;alert(1)&lt;/script&gt;</p>"
+    )
+    assert narration in page
+    assert "<script>alert(1)" not in page
+    assert narration in client.get("/campaigns/first/story").text

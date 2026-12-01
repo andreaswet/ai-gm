@@ -27,6 +27,7 @@ from aigm.session import (
 )
 
 from .auth import COOKIE_NAME, SESSION_SECONDS, Auth
+from .markup import emphasis
 from .storage import StorageLimits, StorageMonitor, storage_entries
 
 ASSETS = Path(__file__).parent
@@ -55,6 +56,7 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     templates = Jinja2Templates(directory=ASSETS / "templates")
+    templates.env.filters["emphasis"] = emphasis
     app.mount("/static", StaticFiles(directory=ASSETS / "static"), name="static")
 
     @app.middleware("http")

@@ -10,6 +10,7 @@ main { width: min(100% - 2rem, 44rem); margin: 1.5rem auto 3rem; }
 h1, h2 { font-family: Georgia, serif; line-height: 1.15; overflow-wrap: anywhere; }
 h1 { font-size: clamp(2rem, 6vw, 3rem); margin: 0.65em 0; }
 h2 { font-size: 1.5rem; }
+h3 { font-size: 1rem; margin: 0.8rem 0 0.3rem; }
 a { color: #f2c982; }
 .panel, .campaigns a, .player {
   background: #21232a;
@@ -38,3 +39,9 @@ dl { display: grid; grid-template-columns: auto 1fr; gap: 0.25rem 1rem; }
 dd { margin: 0; overflow-wrap: anywhere; }
 article { margin: 1.2rem 0; }
 .prose { white-space: pre-wrap; overflow-wrap: anywhere; }
+.usage { display: flex; flex-wrap: wrap; gap: 0.2rem 1rem; }
+.breakdown { list-style: none; padding: 0; margin: 0.5rem 0; display: grid; gap: 0.45rem; }
+.breakdown .bar { gap: 0.2rem 0.6rem; }
+.meter { display: block; height: 0.4rem; border-radius: 0.2rem; background: #343640; }
+.meter::before { content: ""; display: block; height: 100%; width: var(--share); border-radius: inherit; background: #f2c982; }
+dd ul { margin: 0; padding-left: 1.1rem; }

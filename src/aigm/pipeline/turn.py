@@ -20,7 +20,17 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
-from aigm.core import DeltaError, Entity, Event, GameState, LLMCall, Scene, apply_delta
+from aigm.core import (
+    DeltaError,
+    Entity,
+    Event,
+    GameState,
+    LLMCall,
+    NarratorInput,
+    Scene,
+    apply_delta,
+    estimate_tokens,
+)
 from aigm.core.state import KIND_KEY
 from aigm.dice import Dice
 from aigm.llm import Completion, FakeProvider, Message, PromptTemplate, Provider, Usage, load_prompt
@@ -70,6 +80,7 @@ class Memory(Protocol):
         *,
         tokens: int = 0,
         cost: float = 0.0,
+        narrator_input: NarratorInput | None = None,
     ) -> None:
         """Save the changed entities and the event atomically: all or nothing."""
         ...
@@ -123,6 +134,8 @@ class TurnResult:
     dropped: list[DroppedDelta] = field(default_factory=list)
     intent_error: str | None = None
     """Why the intent model's action could not be used, if it named one. See D-010."""
+    narrator_input: NarratorInput | None = None
+    """What the narrator was sent. Saved beside the event, not part of replay."""
 
 
 def turn_seed(campaign_seed: int, turn: int) -> int:
@@ -201,16 +214,15 @@ class TurnPipeline:
         )
 
         # 5. Narrate (prose only; cannot change state)
-        narration = self._call(
-            "narrator",
-            self.prompts.narrator.render(
-                player_input=player_input,
-                scene=_render_scene(new_state),
-                brief=brief,
-                memory=_render_memory(memory),
-            ),
-            calls,
-        ).text
+        narrator_slots = {
+            "player_input": player_input,
+            "scene": _render_scene(new_state),
+            "brief": brief,
+            "memory": _render_memory(memory),
+        }
+        narrator_messages = self.prompts.narrator.render(**narrator_slots)
+        narrator_input = _narrator_input(narrator_messages, narrator_slots, memory, new_state)
+        narration = self._call("narrator", narrator_messages, calls).text
 
         # 6. Extract new facts; each must validate and apply or it is dropped
         extraction = self._call(
@@ -253,8 +265,9 @@ class TurnPipeline:
             _changed_entities(state, new_state),
             tokens=usage.total_tokens,
             cost=usage.cost_usd,
+            narrator_input=narrator_input,
         )
-        return TurnResult(new_state, event, usage, dropped, intent_error)
+        return TurnResult(new_state, event, usage, dropped, intent_error, narrator_input)
 
     def _call(
         self,
@@ -495,14 +508,72 @@ def _render_memory(memory: RetrievedMemory) -> str:
     lines.append("Open threads:")
     lines += [f"- {t.id}: {t.description}" for t in memory.open_threads] or ["- (none)"]
     lines.append("Related memories:")
-    for hit in memory.hits:
-        if isinstance(hit, EventRecord):
-            lines.append(f"- turn {hit.event.turn}: {hit.event.narration}")
-        else:
-            lines.append(f"- {_entity_line(hit)}")
-    if not memory.hits:
-        lines.append("- (none)")
+    lines += [_hit_line(hit) for hit in memory.hits] or ["- (none)"]
     return "\n".join(lines)
+
+
+def _hit_line(hit: EventRecord | EntityRecord) -> str:
+    if isinstance(hit, EventRecord):
+        return f"- turn {hit.event.turn}: {hit.event.narration}"
+    return f"- {_entity_line(hit)}"
+
+
+# Display names for the narrator input breakdown, in display order.
+SECTION_INSTRUCTIONS = "instructions"
+SECTION_PLAYER = "player input"
+SECTION_SCENE = "scene"
+SECTION_RULES = "rules result"
+SECTION_ENTITIES = "entities"
+SECTION_EVENTS = "retrieved events"
+SECTION_THREADS = "open threads"
+
+
+def _narrator_input(
+    messages: Sequence[Message],
+    slots: dict[str, str],
+    memory: RetrievedMemory,
+    state: GameState,
+) -> NarratorInput:
+    """Estimate the size of each part of the narrator's input and list what it saw.
+
+    Sizes use :func:`aigm.core.estimate_tokens` (characters ÷ 4). "Entities"
+    covers present entities and entity search hits; "instructions" is
+    everything that isn't a slot value (system prompt, headings, labels).
+    """
+    entity_text = [_entity_line(r) for r in memory.scene_entities]
+    entity_text += [_hit_line(h) for h in memory.hits if isinstance(h, EntityRecord)]
+    event_text = [_hit_line(h) for h in memory.hits if isinstance(h, EventRecord)]
+    thread_text = [f"{t.id}: {t.description}" for t in memory.open_threads]
+    sizes = {
+        SECTION_PLAYER: estimate_tokens(slots["player_input"]),
+        SECTION_SCENE: estimate_tokens(slots["scene"]),
+        SECTION_RULES: estimate_tokens(slots["brief"]),
+        SECTION_ENTITIES: estimate_tokens("\n".join(entity_text)),
+        SECTION_EVENTS: estimate_tokens("\n".join(event_text)),
+        SECTION_THREADS: estimate_tokens("\n".join(thread_text)),
+    }
+    total = estimate_tokens("".join(m["content"] for m in messages))
+    sections = {SECTION_INSTRUCTIONS: max(total - sum(sizes.values()), 0), **sizes}
+
+    names: dict[str, str] = {}
+    for record in (*memory.scene_entities, *memory.hits):
+        if isinstance(record, EntityRecord):
+            name = record.entity.attrs.get("name")
+            if isinstance(name, str) and name:
+                names[record.entity.id] = name
+    for eid in [*state.scene.present, *([state.scene.location] if state.scene.location else [])]:
+        name = state.entities[eid].attrs.get("name") if eid in state.entities else None
+        if isinstance(name, str) and name:
+            names[eid] = name
+    return NarratorInput(
+        sections=sections,
+        location=state.scene.location,
+        present=tuple(state.scene.present),
+        memory_turns=tuple(h.event.turn for h in memory.hits if isinstance(h, EventRecord)),
+        memory_entities=tuple(h.entity.id for h in memory.hits if isinstance(h, EntityRecord)),
+        open_threads=tuple(t.description or t.id for t in memory.open_threads),
+        names=names,
+    )
 
 
 def _entity_line(record: EntityRecord) -> str:

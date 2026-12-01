@@ -22,7 +22,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from aigm import registry
-from aigm.core import Entity, Event, GameState, Scene, apply_delta
+from aigm.core import Entity, Event, GameState, NarratorInput, Scene, apply_delta
 from aigm.memory import MemoryStore
 from aigm.pipeline import Providers, TurnPipeline, TurnPrompts, turn_seed
 from aigm.ruleset import JSON, Ruleset
@@ -42,6 +42,15 @@ class RollView:
 
 
 @dataclass(frozen=True)
+class RoleCost:
+    role: str
+    """The model role: intent, narrator or extractor."""
+    cost_usd: float
+    input_tokens: int
+    output_tokens: int
+
+
+@dataclass(frozen=True)
 class TurnView:
     """What a player sees for one turn."""
 
@@ -54,6 +63,45 @@ class TurnView:
     intent_error: str | None
     """A player-facing message when the action couldn't be resolved (live turns only)."""
     cost_usd: float
+    cost_by_role: tuple[RoleCost, ...] = ()
+    """This turn's model cost per role, in call order; a role called twice is summed."""
+
+
+@dataclass(frozen=True)
+class UsageView:
+    """Model usage over the whole campaign."""
+
+    turns: int
+    total_cost_usd: float
+    total_tokens: int
+
+    @property
+    def average_cost_usd(self) -> float:
+        return self.total_cost_usd / self.turns if self.turns else 0.0
+
+
+@dataclass(frozen=True)
+class InputSection:
+    name: str
+    tokens: int
+    """Estimated: characters ÷ 4."""
+
+
+@dataclass(frozen=True)
+class NarratorView:
+    """What the narrator was sent on one turn, as display labels."""
+
+    turn: int
+    sections: tuple[InputSection, ...]
+    location: str | None
+    present: tuple[str, ...]
+    memories: tuple[str, ...]
+    """Retrieved memories: "turn N" for events, entity labels for entities."""
+    open_threads: tuple[str, ...]
+
+    @property
+    def total_tokens(self) -> int:
+        return sum(section.tokens for section in self.sections)
 
 
 @dataclass(frozen=True)
@@ -186,6 +234,22 @@ class CampaignSession:
             events = deque(store.iter_events(), maxlen=limit)
         return [self._view(event) for event in events]
 
+    def usage(self) -> UsageView:
+        """Turns played and model cost and tokens summed over the campaign."""
+        with self._open() as store:
+            totals = store.usage_totals()
+        return UsageView(totals.turns, totals.cost, totals.tokens)
+
+    def narrator_input(self, turn: int | None = None) -> NarratorView | None:
+        """What the narrator saw on ``turn`` (default: the latest).
+
+        None before the first turn, and for turns recorded before this was stored.
+        """
+        with self._open() as store:
+            turn = self._state.turn if turn is None else turn
+            recorded = store.narrator_input(turn) if turn > 0 else None
+        return None if recorded is None else _narrator_view(turn, recorded)
+
     def summary(self) -> SessionSummary:
         with self._open():
             state = self._state
@@ -231,4 +295,35 @@ class CampaignSession:
             ),
             intent_error=None,
             cost_usd=sum(call.cost_usd for call in event.llm_calls),
+            cost_by_role=_cost_by_role(event),
         )
+
+
+def _cost_by_role(event: Event) -> tuple[RoleCost, ...]:
+    totals: dict[str, RoleCost] = {}
+    for call in event.llm_calls:
+        old = totals.get(call.role, RoleCost(call.role, 0.0, 0, 0))
+        totals[call.role] = RoleCost(
+            call.role,
+            old.cost_usd + call.cost_usd,
+            old.input_tokens + call.input_tokens,
+            old.output_tokens + call.output_tokens,
+        )
+    return tuple(totals.values())
+
+
+def _narrator_view(turn: int, recorded: NarratorInput) -> NarratorView:
+    def label(entity_id: str) -> str:
+        name = recorded.names.get(entity_id)
+        return f"{name} ({entity_id})" if name and name != entity_id else entity_id
+
+    memories = [f"turn {t}" for t in recorded.memory_turns]
+    memories += [label(eid) for eid in recorded.memory_entities]
+    return NarratorView(
+        turn=turn,
+        sections=tuple(InputSection(n, t) for n, t in recorded.sections.items()),
+        location=None if recorded.location is None else label(recorded.location),
+        present=tuple(label(eid) for eid in recorded.present),
+        memories=tuple(memories),
+        open_threads=recorded.open_threads,
+    )

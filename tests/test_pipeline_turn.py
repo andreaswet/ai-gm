@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from aigm import registry
-from aigm.core import Entity, Event, GameState, LLMCall, Scene
+from aigm.core import Entity, Event, GameState, LLMCall, NarratorInput, Scene
 from aigm.llm import Completion, FakeProvider, Message, Pricing, PromptTemplate
 from aigm.llm.fake import Request
 from aigm.memory import EntityRecord, MemoryStore, RetrievedMemory, ThreadRecord
@@ -81,12 +81,20 @@ class SpyMemory:
 
     entities: list[Entity] = field(default_factory=list)
     events: list[Event] = field(default_factory=list)
+    narrator_inputs: list[NarratorInput | None] = field(default_factory=list)
 
     def save_turn(
-        self, event: Event, entities: Iterable[Entity], *, tokens: int = 0, cost: float = 0.0
+        self,
+        event: Event,
+        entities: Iterable[Entity],
+        *,
+        tokens: int = 0,
+        cost: float = 0.0,
+        narrator_input: NarratorInput | None = None,
     ) -> None:
         self.entities.extend(entities)
         self.events.append(event)
+        self.narrator_inputs.append(narrator_input)
 
     def retrieve(self, scene: Scene, query: str, k: int) -> RetrievedMemory:
         return RetrievedMemory((), (), ())
@@ -443,3 +451,46 @@ def test_freeform_intent_is_not_an_intent_failure() -> None:
     providers = _providers({"kind": "freeform"}, "You look around.", {"deltas": []})
     result = TurnPipeline(RS, providers, SpyMemory(), PROMPTS, "pc").run("look", _state(), 1)
     assert result.intent_error is None
+
+
+def test_narrator_input_is_recorded_beside_the_event_and_not_replayed(tmp_path: Path) -> None:
+    before = _state()
+    seed = _hit_seed()
+    providers = _providers(ATTACK, "Steel rings in the hall.", {"deltas": []})
+    with MemoryStore(tmp_path / "c.sqlite") as store:
+        for e in before.entities.values():
+            store.save_entity(e, last_seen_turn=0)
+        store.save_event(Event(turn=0, seed=0, narration="The guard eyes the hall."))
+        store.save_thread(ThreadRecord("debt", "Ash owes the guard money."))
+        result = TurnPipeline(RS, providers, store, PROMPTS, "pc").run("attack guard", before, seed)
+        recorded = store.narrator_input(1)
+        stored_event = store.retrieve(Scene(), "rings", 1).hits[0].event
+
+    seen = result.narrator_input
+    assert seen is not None and recorded == seen
+    assert seen.location == "hall" and seen.present == ("pc", "npc")
+    assert seen.names == {"pc": "Ash", "npc": "Guard", "hall": "Hall"}
+    assert seen.memory_turns == (0,)
+    assert seen.open_threads == ("Ash owes the guard money.",)
+    # Every section is estimated as characters ÷ 4 and they add up to the whole prompt.
+    sent = "".join(m["content"] for m in providers.narrator.calls[0].messages)
+    assert sum(seen.sections.values()) == -(-len(sent) // 4)
+    assert list(seen.sections) == [
+        "instructions",
+        "player input",
+        "scene",
+        "rules result",
+        "entities",
+        "retrieved events",
+        "open threads",
+    ]
+    assert seen.sections["player input"] == 3  # "attack guard": 12 chars
+    assert all(size > 0 for size in seen.sections.values())
+
+    # The replay record is unchanged: no breakdown in the event, same replay result.
+    assert "narrator_input" not in stored_event.to_json()
+    with MemoryStore(":memory:") as scratch:
+        again = replay(
+            stored_event, before, ruleset=RS, memory=scratch, prompts=PROMPTS, player_id="pc"
+        )
+    assert again.event == result.event and again.state == result.state

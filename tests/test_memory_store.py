@@ -5,9 +5,16 @@ from pathlib import Path
 
 import pytest
 
-from aigm.core import Entity, Event, GameState, LLMCall, Scene
+from aigm.core import Entity, Event, GameState, LLMCall, NarratorInput, Scene
 from aigm.dice import Dice
-from aigm.memory import EntityRecord, EventRecord, MemoryStore, RetrievedMemory, ThreadRecord
+from aigm.memory import (
+    EntityRecord,
+    EventRecord,
+    MemoryStore,
+    RetrievedMemory,
+    ThreadRecord,
+    UsageTotals,
+)
 from aigm.memory.schema import _MIGRATIONS
 from aigm.ruleset import Action, Resolution, StateDelta
 
@@ -84,7 +91,7 @@ def test_search_by_entity_name_tracks_renames(tmp_path: Path) -> None:
 def test_schema_is_at_latest_version(tmp_path: Path) -> None:
     path = tmp_path / "campaign.sqlite"
     with MemoryStore(path), closing(sqlite3.connect(path)) as connection:
-        assert connection.execute("PRAGMA user_version").fetchone() == (3,)
+        assert connection.execute("PRAGMA user_version").fetchone() == (4,)
 
 
 def test_version_one_database_upgrades_and_keeps_events(tmp_path: Path) -> None:
@@ -161,3 +168,31 @@ def test_iter_events_after_turn_skips_earlier_turns(tmp_path: Path) -> None:
         assert [event.turn for event in store.iter_events()] == [1, 2, 3]
         assert [event.turn for event in store.iter_events(after_turn=1)] == [2, 3]
         assert list(store.iter_events(after_turn=3)) == []
+
+
+def test_version_three_database_upgrades_without_narrator_input(tmp_path: Path) -> None:
+    path = tmp_path / "campaign.sqlite"
+    with closing(sqlite3.connect(path)) as connection:
+        with connection:
+            for statements in _MIGRATIONS[:3]:
+                for statement in statements:
+                    connection.execute(statement)
+            connection.execute("PRAGMA user_version = 3")
+            connection.execute(
+                "INSERT INTO events (turn, player_input, action, resolution, narration,"
+                " seed, tokens, cost, rolls)"
+                " VALUES (1, 'Look', 'null', 'null', 'Dust', 7, 30, 0.25, '[]')"
+            )
+    with MemoryStore(path) as store:
+        assert store.narrator_input(1) is None
+        assert store.usage_totals() == UsageTotals(turns=1, tokens=30, cost=0.25)
+        seen = NarratorInput({"scene": 4}, location="gate", present=("keeper",))
+        store.save_turn(Event(turn=2, seed=1), [], tokens=10, cost=0.5, narrator_input=seen)
+        assert store.narrator_input(2) == seen
+        assert store.narrator_input(3) is None
+        assert store.usage_totals() == UsageTotals(turns=2, tokens=40, cost=0.75)
+
+
+def test_usage_totals_of_an_empty_store(tmp_path: Path) -> None:
+    with MemoryStore(tmp_path / "campaign.sqlite") as store:
+        assert store.usage_totals() == UsageTotals()

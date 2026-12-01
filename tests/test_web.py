@@ -1,14 +1,16 @@
 """Browser flows over real campaigns with offline model providers."""
 
 import re
+import sqlite3
 from collections.abc import Iterator
+from contextlib import closing
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 from httpx import Response
 
-from aigm.llm import CompletionError, Usage
+from aigm.llm import Completion, CompletionError, FakeProvider, Usage
 from aigm.pipeline import Providers
 from aigm.session import fake_providers
 from aigm.web import create_app
@@ -175,7 +177,7 @@ def test_create_play_rolls_and_resume(client: TestClient) -> None:
     played = client.post(f"{play_url}/turn", data={"action": ACTION, "csrf": token})
     assert played.status_code == 200
     assert played.history[0].status_code == 303
-    assert "Turn 1 cost $0.000000" in played.text
+    assert "Turn 1 cost $0.0000" in played.text
     assert "<summary>Dice</summary>" in played.text
     assert "body test (2d6)" in played.text
     assert "You make your move." in played.text
@@ -337,3 +339,43 @@ def test_storage_read_failure_keeps_pages_available_and_refuses_turn(
     assert response.status_code == 503
     assert "The server could not check its free storage." in response.text
     assert "private filesystem error" not in response.text
+
+
+def test_play_page_shows_costs_and_what_the_narrator_saw(web_config: Path, tmp_path: Path) -> None:
+    def priced(text: str) -> Providers:
+        return Providers(
+            FakeProvider([Completion('{"kind":"freeform"}', Usage(100, 10, 0.001))]),
+            FakeProvider([Completion(f"You act: {text}", Usage(400, 50, 0.01))]),
+            FakeProvider([Completion('{"deltas":[]}', Usage(200, 5, 0.002))]),
+        )
+
+    with TestClient(create_app(providers_factory=priced), base_url="https://testserver") as client:
+        token = login(client)
+        create_campaign(client, token)
+        fresh = client.get("/campaigns/first").text
+        assert "Total $0.0000" in fresh and "What the narrator saw" not in fresh
+
+        client.post("/campaigns/first/turn", data={"action": "Look", "csrf": token})
+        page = client.post("/campaigns/first/turn", data={"action": "Wait", "csrf": token}).text
+
+    assert "Turn 2 cost $0.0130" in page
+    assert "Total $0.0260" in page
+    assert "Average $0.0130 per turn" in page
+    assert "<dt>narrator</dt>" in page and "$0.0100" in page
+    assert "400 in / 50 out tokens" in page
+    assert "estimated as characters ÷ 4" in page
+    assert "rules result" in page and "retrieved events" in page
+    # The narrator view is collapsed by default and names who was in the scene.
+    assert '<details id="narrator-saw">' in page
+    assert "&lt;Rowan&gt; (player)" in page
+
+    # A campaign saved before breakdowns were recorded still opens with its totals.
+    path = tmp_path / "campaigns" / "first.sqlite3"
+    with closing(sqlite3.connect(path)) as connection, connection:
+        connection.execute("UPDATE events SET narrator_input = NULL")
+    with TestClient(create_app(providers_factory=priced), base_url="https://testserver") as client:
+        login(client)
+        old = client.get("/campaigns/first")
+    assert old.status_code == 200
+    assert "Total $0.0260" in old.text
+    assert "No breakdown was recorded for this turn." in old.text

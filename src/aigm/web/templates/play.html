@@ -12,6 +12,13 @@
       <strong>{{ summary.player_name }} · {{ summary.ruleset_name }}</strong>
       <span class="muted">Turn {{ summary.turn }}</span>
     </div>
+    <form class="bar" method="post" action="{{ url_for('testing_mode').path }}">
+      <input type="hidden" name="csrf" value="{{ session.csrf }}">
+      <input type="hidden" name="name" value="{{ name }}">
+      <input type="hidden" name="enabled" value="{{ 'off' if testing else 'on' }}">
+      <button class="secondary" aria-pressed="{{ 'true' if testing else 'false' }}">Testing mode: {{ "on" if testing else "off" }}</button>
+    </form>
+    {% if testing %}
     {% if usage %}
       <p class="muted usage">
         {% if latest %}<span>Turn {{ latest.turn }} cost {{ "$%.4f"|format(latest.cost_usd) }}</span>{% endif %}
@@ -51,7 +58,7 @@
       {% endif %}
     </details>
     <details id="narrator-saw">
-      <summary>What the narrator saw</summary>
+      <summary>What the narrator saw{% if narrator %} (start of turn {{ narrator.turn }}){% endif %}</summary>
       {% if narrator %}
         <dl>
           <dt>Location</dt><dd>{{ narrator.location or "(none)" }}</dd>
@@ -69,6 +76,16 @@
       {% endif %}
     </details>
     {% endif %}
+    {% if scene_now %}
+    <details id="scene-now">
+      <summary>Scene now ({% if scene_now.turn %}after turn {{ scene_now.turn }}{% else %}before the first turn{% endif %})</summary>
+      <dl>
+        <dt>Location</dt><dd>{{ scene_now.location or "(none)" }}</dd>
+        <dt>In the scene</dt><dd>{{ scene_now.present|join(", ") or "(none)" }}</dd>
+      </dl>
+    </details>
+    {% endif %}
+    {% endif %}
     <details>
       <summary>Character sheet</summary>
       <dl>
@@ -77,6 +94,7 @@
         {% endfor %}
       </dl>
     </details>
+    {% if testing %}
     <details>
       <summary>Dice</summary>
       {% if latest and latest.rolls %}
@@ -92,6 +110,7 @@
         <p>No turns played yet.</p>
       {% endif %}
     </details>
+    {% endif %}
   </section>
   <section aria-labelledby="story-heading">
     <h2 id="story-heading">Latest turns</h2>
@@ -103,7 +122,7 @@
     {% for turn in history %}
       <article{% if loop.last %} id="latest-turn"{% endif %}>
         <p class="player prose"><strong>You</strong><br>{{ turn.player_input }}</p>
-        <p class="prose">{{ turn.narration }}</p>
+        <p class="prose">{{ turn.narration|emphasis }}</p>
       </article>
     {% endfor %}
   </section>

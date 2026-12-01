@@ -12,4 +12,4 @@
 - Removed characters keep their entity record; they are just no longer sent to the narrator as present.
 
 **Why:** Play tests showed the narrator only saw an NPC when the player's words matched her by search, and lost the player's location whenever the input didn't name it (#49). Nothing ever updated the scene. Reporting changes (rather than the full list of who is present) makes staying the default, so a turn whose narration names no one keeps the scene. Deriving "left behind" in code keeps the rule consistent instead of trusting the model to list everyone. It rules out the narrator changing the scene directly (D-003) and scene changes that skip validation.
-**Status:** proposed
+**Status:** superseded in part by D-021 (who comes along on a move)

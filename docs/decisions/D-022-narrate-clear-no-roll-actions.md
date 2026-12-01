@@ -1,4 +1,4 @@
-# D-021 · Narrate clear no-roll actions through completion
+# D-022 · Narrate clear no-roll actions through completion
 
 **Date:** 2026-12-01
 

@@ -17,4 +17,5 @@ and the user message. Use `$slot` for substitutions in the user message and
 | `intent` v1 | `action_schema`, `actor`, `scene`, `player_input` |
 | `intent` v2 | `action_schema`, `actor`, `scene`, `entities` (known entities: IDs, kinds, text attributes), `player_input` |
 | `narrator` | `player_input`, `scene`, `brief` (resolution brief), `memory` (retrieved memory) |
-| `extractor` | `scene`, `entities`, `narration` |
+| `extractor` v1 | `scene`, `entities`, `narration` |
+| `extractor` v2 | same as v1; output adds a `scene` object (`location`, `arrived`, `left`), see D-019 |

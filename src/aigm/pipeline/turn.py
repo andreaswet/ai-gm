@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 from aigm.core import (
+    SCENE_TARGET,
     DeltaError,
     Entity,
     Event,
@@ -31,6 +32,7 @@ from aigm.core import (
     apply_delta,
     estimate_tokens,
 )
+from aigm.core.events import delta_to_json
 from aigm.core.state import KIND_KEY
 from aigm.dice import Dice
 from aigm.llm import Completion, FakeProvider, Message, PromptTemplate, Provider, Usage, load_prompt
@@ -44,11 +46,21 @@ ROLES = ("intent", "narrator", "extractor")
 NO_MECHANICS = "No mechanics apply; nothing was rolled and nothing changed."
 
 # Extractor output: proposed new facts only. See D-008 for why only "create".
+# Scene changes come separately, as a "scene" report the pipeline turns into
+# validated scene deltas. See D-019.
 EXTRACTOR_OPS = ("create",)
 EXTRACTOR_SCHEMA: JSON = {
     "type": "object",
     "required": ["deltas"],
     "properties": {
+        "scene": {
+            "type": "object",
+            "properties": {
+                "location": {"type": "string"},
+                "arrived": {"type": "array", "items": {"type": "string"}},
+                "left": {"type": "array", "items": {"type": "string"}},
+            },
+        },
         "deltas": {
             "type": "array",
             "items": {
@@ -61,7 +73,7 @@ EXTRACTOR_SCHEMA: JSON = {
                     "value": {},
                 },
             },
-        }
+        },
     },
 }
 
@@ -102,7 +114,7 @@ class TurnPrompts:
     extractor: PromptTemplate
 
     @classmethod
-    def load(cls, *, intent: int = 2, narrator: int = 1, extractor: int = 1) -> TurnPrompts:
+    def load(cls, *, intent: int = 2, narrator: int = 1, extractor: int = 2) -> TurnPrompts:
         """Load the given revision of each prompt from ``prompts/``; defaults are the latest."""
         return cls(
             load_prompt("intent", intent),
@@ -237,7 +249,8 @@ class TurnPipeline:
         )
         extracted: list[StateDelta] = []
         dropped: list[DroppedDelta] = []
-        for proposal in _proposals(extraction.text, dropped):
+        output = _extractor_output(extraction.text, dropped)
+        for proposal in _proposals(output, dropped):
             delta, reason = _parse_delta(proposal)
             if delta is not None:
                 new_state, reason = self._apply_checked(new_state, delta)
@@ -246,6 +259,18 @@ class TurnPipeline:
                     continue
             log.warning("turn %d: dropped extracted delta %r: %s", turn, proposal, reason)
             dropped.append(DroppedDelta(proposal, reason or "invalid"))
+
+        # 6b. Scene changes, after new entities exist; each is validated like any delta
+        report = _scene_report(output.get("scene") if isinstance(output, dict) else None, dropped)
+        if report is not None:
+            location, arrived, left = report
+            # The move goes first: who is left behind depends on whether it applied.
+            moves = []
+            if location and location != new_state.scene.location:
+                moves.append(StateDelta("set", SCENE_TARGET, "location", location))
+            new_state = self._apply_scene(new_state, moves, turn, extracted, dropped)
+            presence = _presence_deltas(state.scene, new_state.scene, arrived, left, self.player_id)
+            new_state = self._apply_scene(new_state, presence, turn, extracted, dropped)
 
         # 7. Persist: entities from the validated state only, then the event
         event = Event(
@@ -268,6 +293,24 @@ class TurnPipeline:
             narrator_input=narrator_input,
         )
         return TurnResult(new_state, event, usage, dropped, intent_error, narrator_input)
+
+    def _apply_scene(
+        self,
+        state: GameState,
+        deltas: list[StateDelta],
+        turn: int,
+        extracted: list[StateDelta],
+        dropped: list[DroppedDelta],
+    ) -> GameState:
+        """Apply scene deltas one by one; keep those that pass, drop and log the rest."""
+        for delta in deltas:
+            state, reason = self._apply_checked(state, delta)
+            if reason is None:
+                extracted.append(delta)
+            else:
+                log.warning("turn %d: dropped scene change %r: %s", turn, delta, reason)
+                dropped.append(DroppedDelta(delta_to_json(delta), reason))
+        return state
 
     def _call(
         self,
@@ -418,13 +461,21 @@ def _overlay(memory: RetrievedMemory, before: GameState, after: GameState) -> Re
     return RetrievedMemory(tuple(scene), tuple(hits), memory.open_threads)
 
 
-def _proposals(text: str, dropped: list[DroppedDelta]) -> list[Any]:
+_NOT_JSON = object()
+
+
+def _extractor_output(text: str, dropped: list[DroppedDelta]) -> Any:
     try:
-        data = json.loads(text)
+        return json.loads(text)
     except json.JSONDecodeError:
         log.warning("extractor output is not JSON; no facts extracted: %r", text)
         dropped.append(DroppedDelta(text, "extractor output is not JSON"))
-        return []
+        return _NOT_JSON
+
+
+def _proposals(data: Any, dropped: list[DroppedDelta]) -> list[Any]:
+    if data is _NOT_JSON:
+        return []  # already reported
     if not isinstance(data, dict) or not isinstance(data.get("deltas"), list):
         log.warning("extractor output has no deltas list: %r", data)
         dropped.append(DroppedDelta(data, "extractor output has no deltas list"))
@@ -441,6 +492,57 @@ def _parse_delta(proposal: Any) -> tuple[StateDelta | None, str | None]:
     if not isinstance(target, str) or not target or not isinstance(path, str):
         return None, "target and path must be strings"
     return StateDelta(op, target, path, proposal.get("value")), None
+
+
+SceneReport = tuple[str | None, list[str], list[str]]
+"""The extractor's scene report: new location (or None), arrived IDs, left IDs."""
+
+
+def _scene_report(report: Any, dropped: list[DroppedDelta]) -> SceneReport | None:
+    """Check the shape of the extractor's ``scene`` object. See D-019."""
+    if report is None:
+        return None
+    if not isinstance(report, dict):
+        dropped.append(DroppedDelta(report, "scene report is not an object"))
+        return None
+    location = report.get("location") or None
+    if location is not None and not isinstance(location, str):
+        dropped.append(DroppedDelta(report, "scene 'location' is not an ID"))
+        location = None
+    lists: list[list[str]] = []
+    for key in ("arrived", "left"):
+        value = report.get(key) or []
+        if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+            dropped.append(DroppedDelta(report, f"scene {key!r} is not a list of IDs"))
+            value = []
+        lists.append(list(dict.fromkeys(v for v in value if v)))
+    return location, lists[0], lists[1]
+
+
+def _presence_deltas(
+    before: Scene, now: Scene, arrived: list[str], left: list[str], player_id: str
+) -> list[StateDelta]:
+    """Who joins and leaves the scene, given the scene ``now`` (after any move).
+
+    People stay until they leave (``left``) or the location changes, which
+    leaves behind everyone except the player and those who ``arrived`` with
+    them. The player never arrives or leaves. IDs that aren't entities are
+    rejected when the delta is applied. See D-019.
+    """
+    moved = now.location != before.location
+    present = list(now.present)
+    deltas: list[StateDelta] = []
+    for eid in now.present:
+        if eid == player_id:
+            continue
+        if eid in left or (moved and eid not in arrived):
+            deltas.append(StateDelta("remove", SCENE_TARGET, "present", eid))
+            present.remove(eid)
+    for eid in arrived:
+        if eid not in present and eid not in left and eid not in (now.location, player_id):
+            deltas.append(StateDelta("add", SCENE_TARGET, "present", eid))
+            present.append(eid)
+    return deltas
 
 
 def _changed_entities(before: GameState, after: GameState) -> list[Entity]:

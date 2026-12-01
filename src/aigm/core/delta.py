@@ -23,6 +23,17 @@ the whole entity):
     ``path == ""``: remove the entity (and drop it from the scene). On a list
     with a non-``None`` ``value``: remove that element. Otherwise delete the
     attribute.
+
+Scene deltas target the reserved ID :data:`SCENE_TARGET` (``"@scene"``); entity
+IDs may not start with ``@``. See D-019.
+
+``set`` ``location``
+    Move the scene to entity ``value`` (which must exist), or to nowhere with
+    ``None``.
+``add`` ``present``
+    Entity ``value`` (which must exist and not be present yet) joins the scene.
+``remove`` ``present``
+    Entity ``value`` (which must be present) leaves the scene. Its record stays.
 """
 
 from __future__ import annotations
@@ -34,6 +45,9 @@ from aigm.core.state import KIND_KEY, Entity, GameState
 from aigm.ruleset import JSON, StateDelta
 
 OPS = ("set", "add", "remove", "create")
+SCENE_TARGET = "@scene"
+"""Reserved delta target for the scene's location and who is present."""
+RESERVED_PREFIX = "@"
 
 
 class DeltaError(ValueError):
@@ -44,7 +58,9 @@ def apply_delta(state: GameState, delta: StateDelta) -> GameState:
     if delta.op not in OPS:
         raise DeltaError(f"unknown op {delta.op!r}")
     new = state.copy()
-    if delta.path == "":
+    if delta.target == SCENE_TARGET:
+        _apply_scene(new, delta)
+    elif delta.path == "":
         _apply_whole(new, delta)
     else:
         if delta.target not in new.entities:
@@ -87,6 +103,8 @@ def _apply_whole(state: GameState, delta: StateDelta) -> None:
     if delta.op == "create":
         if exists:
             raise DeltaError(f"entity {eid!r} already exists")
+        if eid.startswith(RESERVED_PREFIX):
+            raise DeltaError(f"entity IDs starting with {RESERVED_PREFIX!r} are reserved")
         state.entities[eid] = _entity_from_value(eid, delta.value)
     elif delta.op == "set":
         if not exists:
@@ -97,8 +115,30 @@ def _apply_whole(state: GameState, delta: StateDelta) -> None:
             raise DeltaError(f"no entity {eid!r}")
         del state.entities[eid]
         state.scene.present = [p for p in state.scene.present if p != eid]
+        if state.scene.location == eid:
+            state.scene.location = None
     else:
         raise DeltaError(f"op {delta.op!r} needs a path")
+
+
+def _apply_scene(state: GameState, delta: StateDelta) -> None:
+    scene, op, path, value = state.scene, delta.op, delta.path, delta.value
+    if (op, path) == ("set", "location"):
+        if value is not None and value not in state.entities:
+            raise DeltaError(f"no entity {value!r} for the location")
+        scene.location = value
+    elif (op, path) == ("add", "present"):
+        if value not in state.entities:
+            raise DeltaError(f"no entity {value!r} to add to the scene")
+        if value in scene.present:
+            raise DeltaError(f"{value!r} is already present")
+        scene.present.append(value)
+    elif (op, path) == ("remove", "present"):
+        if value not in scene.present:
+            raise DeltaError(f"{value!r} is not present")
+        scene.present.remove(value)
+    else:
+        raise DeltaError(f"scene delta {op!r} on {path!r} is not supported")
 
 
 def _parent(attrs: JSON, parts: list[str], make: bool) -> JSON:

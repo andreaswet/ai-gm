@@ -1,0 +1,21 @@
+# Tests that someone the player addresses before they have appeared is added to
+# the scene and stays there for the next question (#49, #62).
+# From the hand play-tests of 2026-12-01.
+name = "Arrival"
+ruleset = "simple_d6"
+player = "Ash"
+seed = 11
+
+[[turns]]
+say = "I step into the tavern's common room and look around."
+location = "common room"
+
+[[turns]]
+say = "I go to the bar and ask the barkeep what news there is from the road."
+location = "common room"
+present = ["barkeep"]
+
+[[turns]]
+say = "And what does a room for the night cost?"
+location = "common room"
+present = ["barkeep"]

@@ -10,7 +10,8 @@ from aigm.cli.playtest_scenario import Check, load_scenario, load_scenarios
 from aigm.llm import Completion, FakeProvider, Usage
 from aigm.pipeline import Providers
 
-SMOKE = Path(__file__).resolve().parents[1] / "playtests" / "smoke.toml"
+PLAYTESTS = Path(__file__).resolve().parents[1] / "playtests"
+SMOKE = PLAYTESTS / "smoke.toml"
 HEADER = 'name = "Cellar"\nruleset = "simple_d6"\nplayer = "Ash"\nseed = 3\n'
 
 
@@ -78,6 +79,21 @@ def test_rejects_bad_scenario_files(tmp_path: Path, source: str, message: str) -
     with pytest.raises(ValueError, match=message) as error:
         load_scenario(bad)
     assert str(error.value).startswith(f"{bad}:")
+
+
+@pytest.mark.parametrize("scenario", sorted(PLAYTESTS.glob("*.toml")), ids=lambda path: path.name)
+def test_committed_scenarios_run_offline(tmp_path: Path, scenario: Path) -> None:
+    config = tmp_path / "fake.toml"
+    config.write_text("[playtest]\nfake = true\n", encoding="utf-8")
+    loaded = load_scenario(scenario)
+    assert all(turn.checks for turn in loaded.turns)
+
+    out = tmp_path / "report"
+    playtest(scenario, runs=1, config=config, out=out, max_turns=len(loaded.turns))
+
+    report = json.loads((out / "report.json").read_text(encoding="utf-8"))
+    assert report["totals"]["turns"] == len(loaded.turns)
+    assert report["totals"]["checks_total"] == sum(len(turn.checks) for turn in loaded.turns)
 
 
 def test_smoke_cli_offline_writes_both_reports_when_checks_fail(tmp_path: Path) -> None:

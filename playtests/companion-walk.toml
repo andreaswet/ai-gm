@@ -1,0 +1,37 @@
+# Tests that the scene keeps track of a companion: someone met stays present for
+# questions that don't name them (#49), comes along on a move (#62), stays behind
+# when left, and is found again on return. From the hand play-tests of 2026-12-01.
+name = "Companion walk"
+ruleset = "simple_d6"
+player = "Ash"
+seed = 7
+
+[[turns]]
+say = "I walk into the tavern's common room and greet the barmaid at the counter."
+location = "common room"
+present = ["barmaid"]
+
+[[turns]]
+say = "What is good to drink here?"
+location = "common room"
+present = ["barmaid"]
+
+[[turns]]
+say = "I ask the barmaid to show me the cellar, and we walk down to the cellar together."
+location = "cellar"
+present = ["barmaid"]
+
+[[turns]]
+say = "I leave the barmaid in the cellar and climb back up to the common room alone."
+location = "common room"
+absent = ["barmaid"]
+
+[[turns]]
+say = "I sit down at a table by the fire."
+location = "common room"
+absent = ["barmaid"]
+
+[[turns]]
+say = "I go back down to the cellar where I left the barmaid."
+location = "cellar"
+present = ["barmaid"]

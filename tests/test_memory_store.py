@@ -91,7 +91,7 @@ def test_search_by_entity_name_tracks_renames(tmp_path: Path) -> None:
 def test_schema_is_at_latest_version(tmp_path: Path) -> None:
     path = tmp_path / "campaign.sqlite"
     with MemoryStore(path), closing(sqlite3.connect(path)) as connection:
-        assert connection.execute("PRAGMA user_version").fetchone() == (4,)
+        assert connection.execute("PRAGMA user_version").fetchone() == (len(_MIGRATIONS),)
 
 
 def test_version_one_database_upgrades_and_keeps_events(tmp_path: Path) -> None:

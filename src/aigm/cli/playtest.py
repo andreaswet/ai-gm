@@ -130,44 +130,37 @@ def _totals(turns: tuple[TurnReport, ...]) -> Totals:
 
 
 def _markdown(report: Report) -> str:
-    lines = ["# Play-test report"]
+    sections = ["# Play-test report"]
     for run in report.runs:
-        lines.extend(
-            ("", f"## {run.scenario} · Run {run.run}", "", f"Scenario file: {run.scenario_file}")
-        )
-        for turn in run.turns:
-            scene = turn.scene_now
-            present = ", ".join(scene.present) or "Nobody"
-            roles = ", ".join(f"{role.role} ${role.cost_usd:.6f}" for role in turn.cost_by_role)
-            lines.extend(
-                (
-                    "",
-                    f"### Turn {turn.turn}",
-                    "",
-                    "**Player**",
-                    "",
-                    _quote(turn.player_input),
-                    "",
-                    "**Narration**",
-                    "",
-                    _quote(turn.narration),
-                    "",
-                    "**Scene now**",
-                    "",
-                    f"- Location: {scene.location or 'Unknown'}",
-                    f"- Present: {present}",
-                    "",
-                    f"**Cost (USD)**: ${turn.cost_usd:.6f} ({roles or 'no model calls'})",
-                )
+        sections.extend(
+            (
+                f"## {run.scenario} · Run {run.run}\n\nScenario file: {run.scenario_file}",
+                *(_turn_markdown(turn) for turn in run.turns),
+                f"**Run totals** · {_totals_line(run.totals)}",
             )
-            if turn.checks:
-                lines.extend(("", "**Checks**", ""))
-                for check in turn.checks:
-                    status = "PASS" if check.passed else "FAIL"
-                    lines.append(f"- {status} · {check.kind}: {check.text}")
-        lines.extend(("", f"**Run totals** · {_totals_line(run.totals)}"))
-    lines.extend(("", "## Totals", "", _totals_line(report.totals), ""))
-    return "\n".join(lines)
+        )
+    sections.append(f"## Totals\n\n{_totals_line(report.totals)}")
+    return "\n\n".join(sections) + "\n"
+
+
+def _turn_markdown(turn: TurnReport) -> str:
+    scene = turn.scene_now
+    present = ", ".join(scene.present) or "Nobody"
+    roles = ", ".join(f"{role.role} ${role.cost_usd:.6f}" for role in turn.cost_by_role)
+    text = (
+        f"### Turn {turn.turn}\n\n"
+        f"**Player**\n\n{_quote(turn.player_input)}\n\n"
+        f"**Narration**\n\n{_quote(turn.narration)}\n\n"
+        f"**Scene now**\n\n- Location: {scene.location or 'Unknown'}\n- Present: {present}\n\n"
+        f"**Cost (USD)**: ${turn.cost_usd:.6f} ({roles or 'no model calls'})"
+    )
+    if not turn.checks:
+        return text
+    checks = [
+        f"- {'PASS' if check.passed else 'FAIL'} · {check.kind}: {check.text}"
+        for check in turn.checks
+    ]
+    return text + "\n\n**Checks**\n\n" + "\n".join(checks)
 
 
 def _quote(text: str) -> str:

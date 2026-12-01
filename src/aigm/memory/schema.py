@@ -98,6 +98,23 @@ _MIGRATIONS = (
         # What the narrator was sent (JSON NarratorInput). NULL for older turns.
         "ALTER TABLE events ADD COLUMN narrator_input TEXT",
     ),
+    (
+        # Entity labels ("the smith") are searchable like names (D-025).
+        "ALTER TABLE entities ADD COLUMN label TEXT NOT NULL DEFAULT ''",
+        """
+        UPDATE entities SET label = json_extract(attributes, '$.label')
+        WHERE json_type(attributes, '$.label') = 'text'
+        """,
+        "DROP TRIGGER entities_search_insert",
+        "DROP TRIGGER entities_search_update",
+        "DROP TRIGGER entities_search_delete",
+        *_search_triggers("entities", "entity", "id", "name", "label", "description"),
+        "DELETE FROM memory_search WHERE kind = 'entity'",
+        """
+        INSERT INTO memory_search
+        SELECT 'entity', id, name || ' ' || label || ' ' || description FROM entities
+        """,
+    ),
 )
 
 

@@ -133,7 +133,7 @@ exists = "npc_2"
             {
                 "op": "create",
                 "target": "room_1",
-                "value": {"kind": "place", "name": "Wine Cellar"},
+                "value": {"kind": "place", "label": "Wine Cellar"},
             },
             {
                 "op": "create",

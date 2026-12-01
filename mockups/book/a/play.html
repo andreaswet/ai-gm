@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+  <title>Play · Single page mockup</title>
+  <link rel="stylesheet" href="../theme.css">
+  <script src="../sheet.js" defer></script>
+</head>
+<body class="single-page reading-page pinned-play">
+  <header class="masthead">
+    <div class="masthead-inner">
+      <a class="brand" href="campaigns.html"><span class="imprint" aria-hidden="true"></span>Ashes in the Vale</a>
+      <nav aria-label="Campaign navigation">
+        <a href="journal.html">Journal</a>
+        <details class="settings">
+          <summary>Settings</summary>
+          <ul>
+            <li>Testing mode off</li>
+            <li><a href="play-testing.html">Turn testing mode on</a></li>
+          </ul>
+        </details>
+      </nav>
+    </div>
+  </header>
+  <div class="wrapper">
+    <div class="folio single-play">
+      <main class="play-scroll">
+        <header class="scene-overview">
+          <div>
+            <p class="kicker">Chapter I</p>
+            <h1>The Cold Anvil</h1>
+          </div>
+          <section class="cast" aria-labelledby="cast-heading">
+            <h2 class="kicker" id="cast-heading">In this scene</h2>
+            <ul class="cast-list">
+              <li class="name-plate">
+                <strong>Coral</strong>
+                <span class="plate-role">Adventurer</span>
+                <div class="health">
+                  <meter aria-label="Coral HP" min="0" max="14" value="11">11 of 14</meter>
+                  <span>HP 11/14</span>
+                </div>
+              </li>
+              <li class="name-plate">
+                <strong>Orsolya</strong>
+                <span class="plate-role">Barkeep</span>
+                <div class="health">
+                  <meter aria-label="Orsolya HP" min="0" max="10" value="10">10 of 10</meter>
+                  <span>HP 10/10</span>
+                </div>
+              </li>
+              <li class="name-plate">
+                <strong>The smith</strong>
+                <span class="plate-role">Villager</span>
+                <div class="health">
+                  <meter aria-label="The smith HP" min="0" max="12" value="12">12 of 12</meter>
+                  <span>HP 12/12</span>
+                </div>
+              </li>
+            </ul>
+          </section>
+        </header>
+        <section class="story" aria-label="Story">
+          <article class="turn" aria-label="Turn 1">
+            <p class="drop-cap">Rain follows you into the tavern. By the hearth, the village smith warms his hands over the coals.</p>
+            <figure class="margin-note">
+              <figcaption class="kicker">Coral · Turn 1</figcaption>
+              <blockquote>I ask the barkeep what this place is called.</blockquote>
+            </figure>
+            <p>Orsolya sets down her cup.</p>
+            <figure class="dialogue">
+              <figcaption><span class="speaker">Orsolya</span> – <em>quietly</em></figcaption>
+              <blockquote><p>“The Cold Anvil.”</p></blockquote>
+            </figure>
+          </article>
+          <div class="ornament" aria-hidden="true"><span class="imprint"></span></div>
+          <article class="turn" aria-label="Turn 2">
+            <figure class="margin-note">
+              <figcaption class="kicker">Coral · Turn 2</figcaption>
+              <blockquote>“What is your name?” I watch his face as he answers.</blockquote>
+              <dl class="roll-slip" aria-label="Roll result">
+                <dt>Skill</dt><dd>Awareness</dd>
+                <dt>Conditions</dt><dd>One boon</dd>
+                <dt>Result</dt><dd><strong>Success</strong></dd>
+              </dl>
+            </figure>
+            <p>The smith glances up at the question. His eyes flick toward the door before he answers. He makes room along the bench with the heel of his boot.</p>
+            <figure class="dialogue">
+              <figcaption><span class="speaker">The smith</span> – <em>dryly</em></figcaption>
+              <blockquote><p>“Folk here call me Smith.”</p></blockquote>
+            </figure>
+          </article>
+        </section>
+        <footer class="edition-links">
+          <span>Variant A · Single page</span>
+          <a href="../b/play.html">View variant B · Open book</a>
+        </footer>
+      </main>
+      <section class="composer" aria-label="Player input">
+        <label class="field-label" for="action">What do you do?</label>
+        <textarea id="action" rows="2" placeholder="Write Coral’s next action"></textarea>
+        <div class="composer-controls">
+          <div class="sheet-tools" aria-label="Character sheet shortcuts" role="group">
+            <button class="button secondary" type="button" data-sheet-tab="tab-skills" aria-controls="character-sheet" aria-haspopup="dialog">Skills</button>
+            <button class="button secondary" type="button" data-sheet-tab="tab-inventory" aria-controls="character-sheet" aria-haspopup="dialog">Items</button>
+            <button class="button secondary" type="button" data-sheet-tab="tab-abilities" aria-controls="character-sheet" aria-haspopup="dialog">Abilities</button>
+          </div>
+          <button class="button" type="button" disabled title="Static mockup">Send turn</button>
+        </div>
+      </section>
+      <dialog class="drawer" id="character-sheet" aria-labelledby="sheet-label character-name">
+        <header class="sheet-heading">
+          <div>
+            <p class="kicker" id="sheet-label">Character sheet</p>
+            <h2 id="character-name">Coral</h2>
+          </div>
+          <form method="dialog"><button class="button secondary" type="submit">Close</button></form>
+        </header>
+        <div class="tab-list" role="tablist" aria-label="Character sheet sections">
+          <button id="tab-stats" type="button" role="tab" aria-selected="true" aria-controls="sheet-stats" tabindex="0">Stats</button>
+          <button id="tab-skills" type="button" role="tab" aria-selected="false" aria-controls="sheet-skills" tabindex="-1">Skills</button>
+          <button id="tab-inventory" type="button" role="tab" aria-selected="false" aria-controls="sheet-inventory" tabindex="-1">Inventory</button>
+          <button id="tab-abilities" type="button" role="tab" aria-selected="false" aria-controls="sheet-abilities" tabindex="-1">Abilities</button>
+        </div>
+        <div id="sheet-stats" role="tabpanel" aria-labelledby="tab-stats" tabindex="0">
+          <div class="vitals">
+            <div class="health">
+              <meter aria-label="Coral HP" min="0" max="14" value="11">11 of 14</meter>
+              <span>HP 11/14</span>
+            </div>
+            <div class="health">
+              <meter aria-label="Coral WP" min="0" max="12" value="8">8 of 12</meter>
+              <span>WP 8/12</span>
+            </div>
+          </div>
+          <dl class="attributes">
+            <div><dt>Strength</dt><dd>12</dd></div>
+            <div><dt>Constitution</dt><dd>14</dd></div>
+            <div><dt>Agility</dt><dd>13</dd></div>
+            <div><dt>Intelligence</dt><dd>11</dd></div>
+            <div><dt>Willpower</dt><dd>12</dd></div>
+            <div><dt>Charisma</dt><dd>10</dd></div>
+          </dl>
+        </div>
+        <div id="sheet-skills" role="tabpanel" aria-labelledby="tab-skills" tabindex="0" hidden>
+          <dl class="ledger">
+            <div><dt>Awareness</dt><dd>12</dd></div>
+            <div><dt>Persuasion</dt><dd>10</dd></div>
+            <div><dt>Smithing</dt><dd>8</dd></div>
+            <div><dt>Sneaking</dt><dd>11</dd></div>
+          </dl>
+        </div>
+        <div id="sheet-inventory" role="tabpanel" aria-labelledby="tab-inventory" tabindex="0" hidden>
+          <dl class="ledger">
+            <div><dt>Travel cloak</dt><dd>Worn</dd></div>
+            <div><dt>Iron lantern</dt><dd>1</dd></div>
+            <div><dt>Flask of oil</dt><dd>2</dd></div>
+            <div><dt>Silver pieces</dt><dd>7</dd></div>
+          </dl>
+        </div>
+        <div id="sheet-abilities" role="tabpanel" aria-labelledby="tab-abilities" tabindex="0" hidden>
+          <dl class="ledger">
+            <div><dt>Steady Hand</dt><dd>3 WP</dd></div>
+            <div><dt>Rallying Word</dt><dd>2 WP</dd></div>
+          </dl>
+        </div>
+      </dialog>
+    </div>
+  </div>
+</body>
+</html>

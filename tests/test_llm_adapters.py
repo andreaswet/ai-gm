@@ -2,7 +2,7 @@
 
 import json
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, call, patch
 
 import pytest
 
@@ -21,6 +21,13 @@ MESSAGES: tuple[Message, ...] = ({"role": "user", "content": "Roll the dice"},)
 SCHEMA = {"type": "object", "properties": {"kind": {"type": "string"}}}
 PRICING = Pricing(2, 8)
 USAGE = Usage(20, 5, 0.00008)
+FORCED_TOOL_CHOICE_ERROR = 'tool_choice: type "tool" and "any" are not supported for this model'
+
+
+class AnthropicBadRequestError(Exception):
+    def __init__(self, message: str) -> None:
+        super().__init__(message)
+        self.message = message
 
 
 def anthropic_stub(stop_reason: str, *blocks: SimpleNamespace) -> tuple[AnthropicProvider, Mock]:
@@ -36,11 +43,10 @@ def anthropic_stub(stop_reason: str, *blocks: SimpleNamespace) -> tuple[Anthropi
             ),
         )
     )
-    provider = object.__new__(AnthropicProvider)
-    provider._client = SimpleNamespace(messages=SimpleNamespace(create=create))
-    provider._model = "test-model"
-    provider._pricing = PRICING
-    provider._max_tokens = 128
+    client = SimpleNamespace(messages=SimpleNamespace(create=create))
+    sdk = SimpleNamespace(Anthropic=lambda: client, BadRequestError=AnthropicBadRequestError)
+    with patch.dict("sys.modules", anthropic=sdk):
+        provider = AnthropicProvider("test-model", PRICING, max_tokens=128)
     return provider, create
 
 
@@ -118,6 +124,74 @@ def test_anthropic_returns_structured_tool_input_without_system() -> None:
         tools=[{"name": "respond", "input_schema": SCHEMA}],
         tool_choice={"type": "tool", "name": "respond", "disable_parallel_tool_use": True},
     )
+
+
+def test_anthropic_retries_unsupported_forced_tool_choice_and_remembers_it() -> None:
+    provider, create = anthropic_stub(
+        "tool_use", SimpleNamespace(type="tool_use", name="respond", input={"kind": "test"})
+    )
+    response = create.return_value
+    create.side_effect = [
+        AnthropicBadRequestError(FORCED_TOOL_CHOICE_ERROR),
+        response,
+        response,
+    ]
+    messages = [{"role": "system", "content": "Return JSON only."}, *MESSAGES]
+
+    for _ in range(2):
+        result = provider.complete(messages, json_schema=SCHEMA)
+        assert json.loads(result.text) == {"kind": "test"}
+        assert result.usage == USAGE
+
+    request = {
+        "model": "test-model",
+        "max_tokens": 128,
+        "messages": list(MESSAGES),
+        "tools": [{"name": "respond", "input_schema": SCHEMA}],
+    }
+    auto_call = call(
+        **request,
+        system=(
+            "Return JSON only.\n\n"
+            "Call the `respond` tool exactly once with the JSON object for your final response.\n"
+            "Return the object as tool input only."
+        ),
+        tool_choice={"type": "auto", "disable_parallel_tool_use": True},
+    )
+    assert create.call_args_list == [
+        call(
+            **request,
+            system="Return JSON only.",
+            tool_choice={"type": "tool", "name": "respond", "disable_parallel_tool_use": True},
+        ),
+        auto_call,
+        auto_call,
+    ]
+
+
+def test_anthropic_reports_usage_when_auto_tool_choice_returns_plain_text() -> None:
+    provider, create = anthropic_stub(
+        "end_turn", SimpleNamespace(type="text", text='{"kind":"test"}')
+    )
+    create.side_effect = [AnthropicBadRequestError(FORCED_TOOL_CHOICE_ERROR), create.return_value]
+
+    with pytest.raises(CompletionError, match="end_turn") as error:
+        provider.complete(MESSAGES, json_schema=SCHEMA)
+
+    assert error.value.usage == USAGE
+    assert create.call_count == 2
+    assert create.call_args.kwargs["tool_choice"]["type"] == "auto"
+    assert create.call_args.kwargs["system"].startswith("Call the `respond` tool")
+
+
+def test_anthropic_does_not_retry_other_bad_requests() -> None:
+    provider, create = anthropic_stub("tool_use")
+    create.side_effect = AnthropicBadRequestError("tools: invalid schema")
+
+    with pytest.raises(AnthropicBadRequestError, match="invalid schema"):
+        provider.complete(MESSAGES, json_schema=SCHEMA)
+
+    assert create.call_count == 1
 
 
 def test_anthropic_rejects_late_system_message_before_call() -> None:

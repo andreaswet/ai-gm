@@ -9,7 +9,7 @@
 [models]
 intent = "anthropic:claude-haiku-5-5"
 narrator = "anthropic:claude-sonnet-5-5"
-extractor = "anthropic:claude-sonnet-5-5"  # trial: was claude-haiku-5-5
+extractor = "anthropic:claude-haiku-5-5"  # trial: Haiku with extractor.v2 (was Sonnet, #51)
 
 # Haiku 5.5 list price for prompts up to 100K tokens; turn prompts stay below that.
 [pricing.intent]
@@ -20,6 +20,7 @@ output_per_million = 0.50
 input_per_million = 2.00
 output_per_million = 10.00
 
+# Haiku 5.5 list price, as for intent.
 [pricing.extractor]
-input_per_million = 2.00
-output_per_million = 10.00
+input_per_million = 0.10
+output_per_million = 0.50

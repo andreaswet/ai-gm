@@ -42,6 +42,7 @@ SNAPSHOT_CASES = [
     ("intent", 2, {**RENDER_CASES["intent"], "entities": INTENT_ENTITIES}),
     ("narrator", 1, RENDER_CASES["narrator"]),
     ("extractor", 1, RENDER_CASES["extractor"]),
+    ("extractor", 2, RENDER_CASES["extractor"]),
 ]
 
 

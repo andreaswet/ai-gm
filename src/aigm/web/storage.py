@@ -82,7 +82,7 @@ class StorageMonitor:
 
 
 def storage_entries(path: Path) -> tuple[dict[Path, int], dict[str, int | None]]:
-    """Return top-level file sizes and recursive totals for top-level folders."""
+    """Return top-level file sizes and folder totals, skipping lost+found and dot folders."""
     files: dict[Path, int] = {}
     folders: dict[str, int | None] = {}
     try:
@@ -96,7 +96,9 @@ def storage_entries(path: Path) -> tuple[dict[Path, int], dict[str, int | None]]
             continue
         if S_ISREG(info.st_mode):
             files[entry] = info.st_size
-        elif S_ISDIR(info.st_mode):
+        elif (
+            S_ISDIR(info.st_mode) and entry.name != "lost+found" and not entry.name.startswith(".")
+        ):
             folders[entry.name] = _folder_size(entry)
     return files, folders
 

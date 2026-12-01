@@ -15,6 +15,8 @@ Read `docs/design/00-vision.md` and `docs/design/01-architecture.md` before your
 4. **The narrator cannot change state.** State changes come from ruleset resolutions or validated state deltas only.
 5. **No copyrighted rulebook text in the repo.** Implement mechanics in code with your own wording. Commercial rulesets stay in private forks or local `rulesets_private/` (gitignored).
 6. **LLM calls go through `aigm.llm` providers.** Never call a vendor SDK directly from game code. Tests use the fake provider — no network in tests.
+7. **Game state is kept in code.** Where the player is, who is present, names, stats and items are tracked and changed by code. A model may *propose* a change, and code checks and applies it. When a model keeps getting something wrong, fix it with a code rule or a required field, not another sentence in a prompt.
+8. **Keep the code small.** Solve today's problem, not imagined future ones. Prefer changing or deleting code to adding new layers. No new dependency, setting or module unless the issue needs it, and say why in the PR. If a PR adds more than about 300 lines of non-test code, explain why it can't be smaller.
 
 ## How we collaborate (see `docs/workflow.md` for detail)
 - Work only on issues labelled for you: `agent:claude` or `agent:codex`. Unlabelled or `agent:any` — comment to claim it first.

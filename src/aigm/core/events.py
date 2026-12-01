@@ -127,3 +127,54 @@ def llm_call_from_json(d: JSON) -> LLMCall:
         output_tokens=int(d.get("output_tokens", 0)),
         cost_usd=float(d.get("cost_usd", 0.0)),
     )
+
+
+CHARS_PER_TOKEN = 4
+"""Rough size estimate used for the narrator input breakdown: characters ÷ 4."""
+
+
+def estimate_tokens(text: str) -> int:
+    """Approximate token count of ``text`` (characters ÷ 4, rounded up)."""
+    return -(-len(text) // CHARS_PER_TOKEN)
+
+
+@dataclass(frozen=True)
+class NarratorInput:
+    """What the narrator was sent on one turn, for the human to inspect.
+
+    Kept beside the event, not in it: it describes retrieval, which depends on
+    the memory store, so it is not part of the replay record (D-008).
+    ``sections`` maps a prompt section to its estimated size in tokens
+    (:func:`estimate_tokens`). ``names`` maps entity IDs to display names.
+    """
+
+    sections: dict[str, int]
+    location: str | None = None
+    present: tuple[str, ...] = ()
+    memory_turns: tuple[int, ...] = ()
+    memory_entities: tuple[str, ...] = ()
+    open_threads: tuple[str, ...] = ()
+    names: dict[str, str] = field(default_factory=dict)
+
+    def to_json(self) -> JSON:
+        return {
+            "sections": dict(self.sections),
+            "location": self.location,
+            "present": list(self.present),
+            "memory_turns": list(self.memory_turns),
+            "memory_entities": list(self.memory_entities),
+            "open_threads": list(self.open_threads),
+            "names": dict(self.names),
+        }
+
+    @classmethod
+    def from_json(cls, data: JSON) -> NarratorInput:
+        return cls(
+            sections={str(k): int(v) for k, v in data.get("sections", {}).items()},
+            location=data.get("location"),
+            present=tuple(data.get("present", [])),
+            memory_turns=tuple(int(t) for t in data.get("memory_turns", [])),
+            memory_entities=tuple(data.get("memory_entities", [])),
+            open_threads=tuple(data.get("open_threads", [])),
+            names={str(k): str(v) for k, v in data.get("names", {}).items()},
+        )

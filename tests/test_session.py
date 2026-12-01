@@ -1,5 +1,7 @@
+import sqlite3
 import threading
 from collections.abc import Iterator, Sequence
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -228,3 +230,56 @@ def test_catch_up_reads_only_unseen_turns(tmp_path: Path, monkeypatch: pytest.Mo
     read.clear()
     assert session.latest_rolls() is not None
     assert read == []
+
+
+def priced_providers(text: str) -> Providers:
+    def completion(body: str, cost: float) -> Completion:
+        return Completion(body, Usage(100, 10, cost))
+
+    return Providers(
+        FakeProvider([completion('{"kind":"freeform"}', 0.001)]),
+        FakeProvider([completion(f"You act: {text}", 0.01)]),
+        FakeProvider([completion('{"deltas":[]}', 0.002)]),
+    )
+
+
+def test_usage_and_cost_by_role(tmp_path: Path) -> None:
+    session = CampaignSession.create(
+        tmp_path / "c.sqlite3", "simple_d6", "Ash", 2, providers_factory=priced_providers
+    )
+    assert session.usage().turns == 0 and session.usage().average_cost_usd == 0.0
+    assert session.narrator_input() is None
+
+    session.play_turn("look")
+    view = session.play_turn("wait")
+
+    assert [(r.role, r.cost_usd, r.input_tokens) for r in view.cost_by_role] == [
+        ("intent", 0.001, 100),
+        ("narrator", 0.01, 100),
+        ("extractor", 0.002, 100),
+    ]
+    usage = session.usage()
+    assert usage.turns == 2 and usage.total_tokens == 660
+    assert usage.total_cost_usd == pytest.approx(0.026)
+    assert usage.average_cost_usd == pytest.approx(0.013)
+
+    seen = session.narrator_input()
+    assert seen is not None and seen.turn == 2
+    assert seen.present == ("Ash (player)",) and seen.location is None
+    assert seen.memories == () and seen.open_threads == ()
+    assert seen.total_tokens > 0 and seen.sections[0].name == "instructions"
+    first = session.narrator_input(1)
+    assert first is not None and first.turn == 1
+
+
+def test_older_turns_without_breakdown_still_open_with_totals(tmp_path: Path) -> None:
+    session = CampaignSession.create(
+        tmp_path / "c.sqlite3", "simple_d6", "Ash", 2, providers_factory=priced_providers
+    )
+    session.play_turn("look")
+    with closing(sqlite3.connect(session.path)) as connection, connection:
+        connection.execute("UPDATE events SET narrator_input = NULL")
+
+    reopened = CampaignSession.open(session.path, providers_factory=priced_providers)
+    assert reopened.narrator_input() is None
+    assert reopened.usage().total_cost_usd == pytest.approx(0.013)

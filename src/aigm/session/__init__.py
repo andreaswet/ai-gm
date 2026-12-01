@@ -7,11 +7,15 @@ Front ends handle input and output only. This package must never import
 from aigm.session.campaign import (
     INTENT_ERROR_MESSAGE,
     CampaignSession,
+    InputSection,
+    NarratorView,
     ProvidersFactory,
+    RoleCost,
     RollView,
     SessionSummary,
     TurnRolls,
     TurnView,
+    UsageView,
     create_campaign,
 )
 from aigm.session.providers import config_path, fake_providers, live_providers
@@ -19,11 +23,15 @@ from aigm.session.providers import config_path, fake_providers, live_providers
 __all__ = [
     "INTENT_ERROR_MESSAGE",
     "CampaignSession",
+    "InputSection",
+    "NarratorView",
     "ProvidersFactory",
+    "RoleCost",
     "RollView",
     "SessionSummary",
     "TurnRolls",
     "TurnView",
+    "UsageView",
     "config_path",
     "create_campaign",
     "fake_providers",

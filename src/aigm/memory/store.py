@@ -8,8 +8,14 @@ from pathlib import Path
 from types import TracebackType
 from typing import Self
 
-from aigm.core import Entity, Event, GameState, Scene
-from aigm.memory.records import EntityRecord, EventRecord, RetrievedMemory, ThreadRecord
+from aigm.core import Entity, Event, GameState, NarratorInput, Scene
+from aigm.memory.records import (
+    EntityRecord,
+    EventRecord,
+    RetrievedMemory,
+    ThreadRecord,
+    UsageTotals,
+)
 from aigm.memory.schema import migrate
 
 
@@ -94,7 +100,7 @@ class MemoryStore:
         available in stores without campaign metadata.
         """
         with self._connection:
-            self._write_event(event, tokens, cost)
+            self._write_event(event, tokens, cost, None)
 
     def save_entity(self, entity: Entity, *, last_seen_turn: int) -> None:
         """Store an entity and index its text name and description."""
@@ -108,17 +114,37 @@ class MemoryStore:
         *,
         tokens: int = 0,
         cost: float = 0.0,
+        narrator_input: NarratorInput | None = None,
     ) -> None:
         """Save a turn's changed entities and its event in one transaction.
 
-        If any write fails, none of them is kept.
+        ``narrator_input`` is stored beside the event for display only; it is
+        not part of the replay record. If any write fails, none of them is kept.
         """
         with self._connection:
             for entity in entities:
                 self._write_entity(entity, event.turn)
-            self._write_event(event, tokens, cost)
+            self._write_event(event, tokens, cost, narrator_input)
 
-    def _write_event(self, event: Event, tokens: int, cost: float) -> None:
+    def narrator_input(self, turn: int) -> NarratorInput | None:
+        """What the narrator was sent on ``turn``, or None if it wasn't recorded."""
+        row = self._connection.execute(
+            "SELECT narrator_input FROM events WHERE turn = ?", (turn,)
+        ).fetchone()
+        if row is None or row["narrator_input"] is None:
+            return None
+        return NarratorInput.from_json(json.loads(row["narrator_input"]))
+
+    def usage_totals(self) -> UsageTotals:
+        """Turn count, tokens and cost summed over every recorded turn."""
+        row = self._connection.execute(
+            "SELECT COUNT(*), COALESCE(SUM(tokens), 0), COALESCE(SUM(cost), 0.0) FROM events"
+        ).fetchone()
+        return UsageTotals(turns=row[0], tokens=row[1], cost=row[2])
+
+    def _write_event(
+        self, event: Event, tokens: int, cost: float, narrator_input: NarratorInput | None
+    ) -> None:
         data = event.to_json()
         seed = event.seed
         # Use bytes outside SQLite's signed integer range to preserve every digit.
@@ -127,8 +153,8 @@ class MemoryStore:
             """
             INSERT INTO events
                 (turn, player_input, action, resolution, narration, seed, tokens, cost, rolls,
-                 llm_calls, extracted)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 llm_calls, extracted, narrator_input)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(turn) DO UPDATE SET
                 player_input = excluded.player_input,
                 action = excluded.action,
@@ -139,7 +165,8 @@ class MemoryStore:
                 cost = excluded.cost,
                 rolls = excluded.rolls,
                 llm_calls = excluded.llm_calls,
-                extracted = excluded.extracted
+                extracted = excluded.extracted,
+                narrator_input = excluded.narrator_input
             """,
             (
                 event.turn,
@@ -153,6 +180,7 @@ class MemoryStore:
                 json.dumps(data["rolls"]),
                 json.dumps(data["llm_calls"]),
                 json.dumps(data["extracted"]),
+                None if narrator_input is None else json.dumps(narrator_input.to_json()),
             ),
         )
 

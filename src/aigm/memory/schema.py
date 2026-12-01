@@ -94,6 +94,10 @@ _MIGRATIONS = (
         END
         """,
     ),
+    (
+        # What the narrator was sent (JSON NarratorInput). NULL for older turns.
+        "ALTER TABLE events ADD COLUMN narrator_input TEXT",
+    ),
 )
 
 

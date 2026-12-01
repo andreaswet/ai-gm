@@ -426,33 +426,6 @@ def test_play_page_shows_only_the_last_three_turns(client: TestClient) -> None:
     assert page.index("You act: step 5") < page.index('id="composer"')
 
 
-def test_story_page_lists_every_turn_newest_first_and_pages(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    assert client.get("/campaigns/first/story", follow_redirects=False).status_code == 303
-    token = login(client)
-    create_campaign(client, token)
-    actions = [f"step {n}" for n in range(1, 6)]
-    for action in actions:
-        client.post("/campaigns/first/turn", data={"action": action, "csrf": token})
-
-    story = client.get("/campaigns/first/story").text
-    assert _turn_order(story, actions) == actions[::-1]
-    assert story.index("You act: step 1") < story.index("Your adventure begins")
-    assert "Page 1 of" not in story
-
-    monkeypatch.setattr(web, "STORY_PAGE_SIZE", 2)
-    first = client.get("/campaigns/first/story").text
-    assert _turn_order(first, actions) == ["step 5", "step 4"]
-    assert "Page 1 of 3" in first and 'href="/campaigns/first/story?page=2"' in first
-    assert "Your adventure begins" not in first
-    last = client.get("/campaigns/first/story?page=3").text
-    assert _turn_order(last, actions) == ["step 1"] and "Your adventure begins" in last
-    beyond = client.get("/campaigns/first/story?page=99").text
-    assert "Page 3 of 3" in beyond
-    assert client.get("/campaigns/missing/story").status_code == 404
-
-
 DIAGNOSTICS = (
     "Turn 1 cost",
     "Total $",
@@ -570,3 +543,30 @@ def test_scene_now_shows_the_scene_after_a_move(web_config: Path) -> None:
     assert "<dd>Cellar (cellar)</dd>" in saw and "Mara (mara)" in saw
     assert "<dd>yard</dd>" in now and "Mara" not in now
     assert "<dd>&lt;Rowan&gt; (player)</dd>" in now
+
+
+def test_story_page_lists_every_turn_newest_first_and_pages(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert client.get("/campaigns/first/story", follow_redirects=False).status_code == 303
+    token = login(client)
+    create_campaign(client, token)
+    actions = [f"step {n}" for n in range(1, 6)]
+    for action in actions:
+        client.post("/campaigns/first/turn", data={"action": action, "csrf": token})
+
+    story = client.get("/campaigns/first/story").text
+    assert _turn_order(story, actions) == actions[::-1]
+    assert story.index("You act: step 1") < story.index("Your adventure begins")
+    assert "Page 1 of" not in story
+
+    monkeypatch.setattr(web, "STORY_PAGE_SIZE", 2)
+    first = client.get("/campaigns/first/story").text
+    assert _turn_order(first, actions) == ["step 5", "step 4"]
+    assert "Page 1 of 3" in first and 'href="/campaigns/first/story?page=2"' in first
+    assert "Your adventure begins" not in first
+    last = client.get("/campaigns/first/story?page=3").text
+    assert _turn_order(last, actions) == ["step 1"] and "Your adventure begins" in last
+    beyond = client.get("/campaigns/first/story?page=99").text
+    assert "Page 3 of 3" in beyond
+    assert client.get("/campaigns/missing/story").status_code == 404

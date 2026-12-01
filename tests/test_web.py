@@ -225,6 +225,8 @@ def test_campaign_page_shows_volume_and_entry_sizes(client: TestClient, tmp_path
     (pack / "index").write_bytes(b"x" * 500)
     (entries / "intro").write_bytes(b"x" * 2000)
     (data_dir / "empty").mkdir()
+    (data_dir / "lost+found").mkdir()
+    (data_dir / ".hidden").mkdir()
     (entries / "loop").symlink_to(pack, target_is_directory=True)
     (entries / "linked-file").symlink_to(data_dir / "first.sqlite3")
     (data_dir / "linked-folder").symlink_to(pack, target_is_directory=True)
@@ -238,6 +240,8 @@ def test_campaign_page_shows_volume_and_entry_sizes(client: TestClient, tmp_path
     assert re.search(r"<dt>lore &lt;packs&gt;</dt>\s*<dd>2\.5 kB</dd>", page)
     assert re.search(r"<dt>empty</dt>\s*<dd>0 Bytes</dd>", page)
     assert "linked-folder" not in page
+    assert "lost+found" not in page
+    assert ".hidden" not in page
 
 
 def test_storage_warning_is_private_and_logs_once_per_crossing(

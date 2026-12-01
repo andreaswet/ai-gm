@@ -1,7 +1,10 @@
 {% extends "base.html" %}
 {% block title %}{{ name }} · AI Game Master{% endblock %}
 {% block content %}
-  <nav><a href="{{ url_for('campaigns').path }}">All campaigns</a></nav>
+  <nav class="bar">
+    <a href="{{ url_for('campaigns').path }}">All campaigns</a>
+    {% if summary %}<a href="{{ url_for('story', name=name).path }}">Story so far</a>{% endif %}
+  </nav>
   <h1>{{ name }}</h1>
   {% if summary %}
   <section class="panel" aria-label="Campaign status">
@@ -91,14 +94,17 @@
     </details>
   </section>
   <section aria-labelledby="story-heading">
-    <h2 id="story-heading">Story so far</h2>
+    <h2 id="story-heading">Latest turns</h2>
+    {% if not history or history[0].turn == 1 %}
+      <p class="prose">{{ summary.scene }}</p>
+    {% else %}
+      <p class="muted">Earlier turns are in the <a href="{{ url_for('story', name=name).path }}">story so far</a>.</p>
+    {% endif %}
     {% for turn in history %}
       <article{% if loop.last %} id="latest-turn"{% endif %}>
         <p class="player prose"><strong>You</strong><br>{{ turn.player_input }}</p>
         <p class="prose">{{ turn.narration }}</p>
       </article>
-    {% else %}
-      <p class="prose">{{ summary.scene }}</p>
     {% endfor %}
   </section>
   {% endif %}

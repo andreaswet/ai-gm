@@ -15,7 +15,6 @@ from __future__ import annotations
 import copy
 import secrets
 import threading
-from collections import deque
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
@@ -102,6 +101,16 @@ class NarratorView:
     @property
     def total_tokens(self) -> int:
         return sum(section.tokens for section in self.sections)
+
+
+@dataclass(frozen=True)
+class StoryPage:
+    """A page of the full story, newest turn first."""
+
+    turns: tuple[TurnView, ...]
+    page: int
+    pages: int
+    total_turns: int
 
 
 @dataclass(frozen=True)
@@ -231,8 +240,25 @@ class CampaignSession:
         if limit is not None and limit <= 0:
             return []
         with self._open() as store:
-            events = deque(store.iter_events(), maxlen=limit)
+            if limit is None:
+                events = list(store.iter_events())
+            else:
+                events = store.recent_events(limit)[::-1]
         return [self._view(event) for event in events]
+
+    def story(self, page: int = 1, per_page: int = 50) -> StoryPage:
+        """One page of every played turn, newest first. Pages are numbered from 1."""
+        if page < 1 or per_page < 1:
+            raise ValueError("page and per_page must be positive")
+        with self._open() as store:
+            total = store.usage_totals().turns
+            events = store.recent_events(per_page, (page - 1) * per_page)
+        return StoryPage(
+            turns=tuple(self._view(event) for event in events),
+            page=page,
+            pages=max(1, -(-total // per_page)),
+            total_turns=total,
+        )
 
     def usage(self) -> UsageView:
         """Turns played and model cost and tokens summed over the campaign."""

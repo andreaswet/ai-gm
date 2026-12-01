@@ -6,6 +6,14 @@
 }
 
 @font-face {
+  font-family: "Cormorant Garamond";
+  src: url("fonts/CormorantGaramond-Italic.woff2") format("woff2");
+  font-style: italic;
+  font-weight: 300 700;
+  font-display: swap;
+}
+
+@font-face {
   font-family: "Source Serif 4";
   src: url("fonts/SourceSerif4.woff2") format("woff2");
   font-weight: 200 900;
@@ -323,6 +331,8 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 
 .reading-page .folio { flex: 1; }
 
+.reading-page h1 { font-size: clamp(2.25rem, 4vw, 3.333rem); }
+
 .pinned-play {
   block-size: 100vh;
   block-size: 100dvh;
@@ -460,6 +470,8 @@ meter::-moz-meter-bar { background: var(--red); }
   max-inline-size: 100%;
   margin: var(--space-3) 0 var(--space-3) auto;
 }
+
+.single-page .margin-note blockquote { font: italic 600 1.29rem/1.2 var(--display); }
 
 .single-page .margin-note .roll-slip { inline-size: fit-content; }
 
@@ -624,6 +636,7 @@ meter::-moz-meter-bar { background: var(--red); }
 @media (max-width: 43rem) {
   .wrapper { padding-block-start: var(--space-4); }
   .edition-links { font-size: .8rem; }
+  .reading-page h1 { font-size: 2rem; }
 
   .pinned-play .composer {
     padding: var(--space-2) var(--space-3);

@@ -5,7 +5,7 @@ the other variant. In Play, the Settings menu links between the two testing
 states. Both variants use the local fonts and shared design tokens in
 [`theme.css`](theme.css).
 
-- **A · Single page** puts the scene and cast above one reading column, with handwritten actions between paragraphs and a slide-in character sheet. Play and Testing mode keep the action input at the bottom of the window as the story scrolls.
+- **A · Single page** puts the scene and cast above one reading column, with italic player actions between paragraphs and a slide-in character sheet. Play and Testing mode keep the action input at the bottom of the window as the story scrolls.
 - **B · Open book** puts the story on the left leaf and the scene, cast and sheet on the right, folding into one column on narrow screens.
 
 | Page | A · Single page | B · Open book |
@@ -34,5 +34,6 @@ All files are bundled under the SIL Open Font License 1.1.
 | Family | Use | Bundled licence | Fontsource release |
 | --- | --- | --- | --- |
 | Cormorant Garamond | Display headings | [OFL 1.1](fonts/cormorantgaramond-OFL.txt) | [5.3.0](https://www.npmjs.com/package/@fontsource-variable/cormorant-garamond/v/5.3.0) |
+| [Cormorant Garamond Italic](fonts/CormorantGaramond-Italic.woff2) | Variant A player actions | [OFL 1.1](fonts/cormorantgaramond-OFL.txt) | [5.3.0](https://www.npmjs.com/package/@fontsource-variable/cormorant-garamond/v/5.3.0) |
 | Source Serif 4 | Prose, controls and italic dialogue cues | [OFL 1.1](fonts/sourceserif4-OFL.txt) | [5.3.1](https://www.npmjs.com/package/@fontsource-variable/source-serif-4/v/5.3.1) |
-| Caveat | Handwritten player actions | [OFL 1.1](fonts/caveat-OFL.txt) | [5.3.0](https://www.npmjs.com/package/@fontsource-variable/caveat/v/5.3.0) |
+| Caveat | Variant B player actions | [OFL 1.1](fonts/caveat-OFL.txt) | [5.3.0](https://www.npmjs.com/package/@fontsource-variable/caveat/v/5.3.0) |

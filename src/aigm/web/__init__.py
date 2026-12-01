@@ -22,10 +22,12 @@ from aigm.session import (
     INTENT_ERROR_MESSAGE,
     CampaignSession,
     ProvidersFactory,
+    config_path,
     live_providers,
 )
 
 from .auth import COOKIE_NAME, SESSION_SECONDS, Auth
+from .storage import StorageLimits, StorageMonitor, storage_entries
 
 ASSETS = Path(__file__).parent
 CAMPAIGN_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
@@ -42,9 +44,11 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
     auth = Auth(password)
     data_dir = Path(os.environ.get("AIGM_DATA_DIR") or "./data").resolve()
     data_dir.mkdir(parents=True, exist_ok=True)
+    config = config_path()
+    storage_monitor = StorageMonitor(data_dir, StorageLimits.load(config))
     factory = providers_factory
     if factory is None:
-        providers = live_providers()
+        providers = live_providers(config)
         factory = lambda _text: providers  # noqa: E731
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
@@ -83,6 +87,8 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
     def render(
         request: Request, template: str, *, status_code: int = 200, **context: object
     ) -> Response:
+        if request.session.get("authenticated") and "storage" not in context:
+            context["storage"] = storage_monitor.read()
         return templates.TemplateResponse(
             request,
             template,
@@ -132,15 +138,17 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
         return campaign_list(request)
 
     def campaign_list(request: Request, *, error: str = "", status_code: int = 200) -> Response:
-        names = sorted(
-            path.stem
-            for path in data_dir.glob("*.sqlite3")
-            if CAMPAIGN_NAME.fullmatch(path.stem) and not path.is_symlink() and path.is_file()
-        )
+        files, folders = storage_entries(data_dir)
+        sizes = {
+            path.stem: size
+            for path, size in files.items()
+            if path.suffix == ".sqlite3" and CAMPAIGN_NAME.fullmatch(path.stem)
+        }
         return render(
             request,
             "campaigns.html",
-            names=names,
+            campaign_sizes=dict(sorted(sizes.items())),
+            folder_sizes=folders,
             rulesets=available(),
             error=error,
             status_code=status_code,
@@ -173,10 +181,13 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
             return campaign_list(request, error="Could not create the campaign.", status_code=500)
         return RedirectResponse(request.url_for("play", name=name).path, status_code=303)
 
-    def open_campaign(name: str) -> CampaignSession:
+    def existing_campaign_path(name: str) -> Path:
         path = campaign_path(name)
         if not path.is_file():
             raise HTTPException(404, "Campaign not found.")
+        return path
+
+    def open_campaign(path: Path) -> CampaignSession:
         try:
             return CampaignSession.open(path, providers_factory=factory)
         except FileNotFoundError as exc:
@@ -212,12 +223,31 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
 
     @app.get("/campaigns/{name}")
     def play(request: Request, name: str, intent_turn: int | None = None) -> Response:
-        return play_page(request, name, open_campaign(name), intent_turn=intent_turn)
+        session = open_campaign(existing_campaign_path(name))
+        return play_page(request, name, session, intent_turn=intent_turn)
 
     @app.post("/campaigns/{name}/turn")
     def turn(request: Request, name: str, action: Field = "", csrf: Field = "") -> Response:
         verify_form(request, csrf)
-        session = open_campaign(name)
+        path = existing_campaign_path(name)
+        storage = storage_monitor.read()
+        if storage is None or storage.free_percent < storage_monitor.limits.min_free_percent:
+            error = (
+                "The server could not check its free storage. Try again later."
+                if storage is None
+                else "Server storage is too full to save a new turn. Free up space or "
+                "increase the server's storage, then try again."
+            )
+            return render(
+                request,
+                "play.html",
+                name=name,
+                action=action,
+                error=error,
+                storage=storage,
+                status_code=503 if storage is None else 507,
+            )
+        session = open_campaign(path)
         text = action.strip()
         if not 1 <= len(text) <= 8000:
             return play_page(

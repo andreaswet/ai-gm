@@ -8,6 +8,13 @@
 </head>
 <body>
   <main>
+    {% if session.authenticated and storage and storage.warning %}
+      <p class="panel notice storage-warning" role="alert">
+        <strong>Server storage is nearly full.</strong>
+        {{ "%.1f"|format(storage.used_percent) }}% is used.
+        Free up space or increase the server’s storage.
+      </p>
+    {% endif %}
     {% block content %}{% endblock %}
   </main>
   {% block scripts %}{% endblock %}

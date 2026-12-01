@@ -47,16 +47,19 @@ NO_MECHANICS = "No mechanics apply; nothing was rolled and nothing changed."
 
 # Extractor output: proposed new facts only. See D-008 for why only "create".
 # Scene changes come separately, as a "scene" report the pipeline turns into
-# validated scene deltas. See D-019.
+# validated scene deltas. See D-019 and D-021: ``came_along`` is required so
+# the model decides who comes along on every turn.
 EXTRACTOR_OPS = ("create",)
 EXTRACTOR_SCHEMA: JSON = {
     "type": "object",
-    "required": ["deltas"],
+    "required": ["deltas", "scene"],
     "properties": {
         "scene": {
             "type": "object",
+            "required": ["came_along"],
             "properties": {
                 "location": {"type": "string"},
+                "came_along": {"type": "array", "items": {"type": "string"}},
                 "arrived": {"type": "array", "items": {"type": "string"}},
                 "left": {"type": "array", "items": {"type": "string"}},
             },
@@ -114,7 +117,7 @@ class TurnPrompts:
     extractor: PromptTemplate
 
     @classmethod
-    def load(cls, *, intent: int = 2, narrator: int = 1, extractor: int = 2) -> TurnPrompts:
+    def load(cls, *, intent: int = 2, narrator: int = 1, extractor: int = 3) -> TurnPrompts:
         """Load the given revision of each prompt from ``prompts/``; defaults are the latest."""
         return cls(
             load_prompt("intent", intent),
@@ -263,13 +266,16 @@ class TurnPipeline:
         # 6b. Scene changes, after new entities exist; each is validated like any delta
         report = _scene_report(output.get("scene") if isinstance(output, dict) else None, dropped)
         if report is not None:
-            location, arrived, left = report
             # The move goes first: who is left behind depends on whether it applied.
             moves = []
-            if location and location != new_state.scene.location:
-                moves.append(StateDelta("set", SCENE_TARGET, "location", location))
+            if report.location and report.location != new_state.scene.location:
+                moves.append(StateDelta("set", SCENE_TARGET, "location", report.location))
             new_state = self._apply_scene(new_state, moves, turn, extracted, dropped)
-            presence = _presence_deltas(state.scene, new_state.scene, arrived, left, self.player_id)
+            if new_state.scene.location != state.scene.location and report.came_along is None:
+                # Missing or invalid on a move: fall back to D-019's rule. See D-021.
+                log.warning("turn %d: move without a valid came_along list", turn)
+                dropped.append(DroppedDelta(report.raw, MISSING_CAME_ALONG))
+            presence = _presence_deltas(state.scene, new_state.scene, report, self.player_id)
             new_state = self._apply_scene(new_state, presence, turn, extracted, dropped)
 
         # 7. Persist: entities from the validated state only, then the event
@@ -494,12 +500,27 @@ def _parse_delta(proposal: Any) -> tuple[StateDelta | None, str | None]:
     return StateDelta(op, target, path, proposal.get("value")), None
 
 
-SceneReport = tuple[str | None, list[str], list[str]]
-"""The extractor's scene report: new location (or None), arrived IDs, left IDs."""
+MISSING_CAME_ALONG = "scene 'came_along' missing or invalid on a move"
+
+
+@dataclass(frozen=True)
+class SceneReport:
+    """The extractor's checked ``scene`` object. See D-019 and D-021."""
+
+    raw: Any
+    location: str | None
+    arrived: list[str]
+    left: list[str]
+    came_along: list[str] | None
+    """Present characters who move with the player; ``None`` if missing or invalid."""
 
 
 def _scene_report(report: Any, dropped: list[DroppedDelta]) -> SceneReport | None:
-    """Check the shape of the extractor's ``scene`` object. See D-019."""
+    """Check the shape of the extractor's ``scene`` object. See D-019 and D-021.
+
+    A missing or invalid ``came_along`` becomes ``None``; the caller reports it
+    only when the player moved, since it changes nothing otherwise.
+    """
     if report is None:
         return None
     if not isinstance(report, dict):
@@ -512,30 +533,40 @@ def _scene_report(report: Any, dropped: list[DroppedDelta]) -> SceneReport | Non
     lists: list[list[str]] = []
     for key in ("arrived", "left"):
         value = report.get(key) or []
-        if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+        if not _is_id_list(value):
             dropped.append(DroppedDelta(report, f"scene {key!r} is not a list of IDs"))
             value = []
         lists.append(list(dict.fromkeys(v for v in value if v)))
-    return location, lists[0], lists[1]
+    came_along = report.get("came_along")
+    came = list(dict.fromkeys(v for v in came_along if v)) if _is_id_list(came_along) else None
+    return SceneReport(report, location, lists[0], lists[1], came)
+
+
+def _is_id_list(value: Any) -> bool:
+    return isinstance(value, list) and all(isinstance(v, str) for v in value)
 
 
 def _presence_deltas(
-    before: Scene, now: Scene, arrived: list[str], left: list[str], player_id: str
+    before: Scene, now: Scene, report: SceneReport, player_id: str
 ) -> list[StateDelta]:
     """Who joins and leaves the scene, given the scene ``now`` (after any move).
 
-    People stay until they leave (``left``) or the location changes, which
-    leaves behind everyone except the player and those who ``arrived`` with
-    them. The player never arrives or leaves. IDs that aren't entities are
-    rejected when the delta is applied. See D-019.
+    People stay until they leave (``left``) or the location changes. A move
+    keeps the player, those in ``came_along`` and anyone present who is also
+    listed in ``arrived``; everyone else is left behind. If ``came_along`` is
+    missing or invalid, only ``arrived`` counts, as in D-019. The player never
+    arrives or leaves. IDs that aren't entities are rejected when the delta is
+    applied. See D-019 and D-021.
     """
+    arrived, left = report.arrived, report.left
     moved = now.location != before.location
+    coming = set(arrived) | set(report.came_along or [])
     present = list(now.present)
     deltas: list[StateDelta] = []
     for eid in now.present:
         if eid == player_id:
             continue
-        if eid in left or (moved and eid not in arrived):
+        if eid in left or (moved and eid not in coming):
             deltas.append(StateDelta("remove", SCENE_TARGET, "present", eid))
             present.remove(eid)
     for eid in arrived:

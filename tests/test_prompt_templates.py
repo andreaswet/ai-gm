@@ -43,6 +43,7 @@ SNAPSHOT_CASES = [
     ("narrator", 1, RENDER_CASES["narrator"]),
     ("extractor", 1, RENDER_CASES["extractor"]),
     ("extractor", 2, RENDER_CASES["extractor"]),
+    ("extractor", 3, RENDER_CASES["extractor"]),
 ]
 
 

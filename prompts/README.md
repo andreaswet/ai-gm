@@ -19,3 +19,4 @@ and the user message. Use `$slot` for substitutions in the user message and
 | `narrator` | `player_input`, `scene`, `brief` (resolution brief), `memory` (retrieved memory) |
 | `extractor` v1 | `scene`, `entities`, `narration` |
 | `extractor` v2 | same as v1; output adds a `scene` object (`location`, `arrived`, `left`), see D-019 |
+| `extractor` v3 | same as v1; `scene` must include `came_along` (present characters who move with the player); new entities need a `name`, see D-021 |

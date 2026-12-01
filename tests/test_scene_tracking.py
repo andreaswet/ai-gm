@@ -10,6 +10,7 @@ from aigm.core import SCENE_TARGET, DeltaError, Entity, GameState, Scene, apply_
 from aigm.llm import Completion, FakeProvider, Usage
 from aigm.memory import MemoryStore
 from aigm.pipeline import Providers, TurnPipeline, TurnPrompts, replay
+from aigm.pipeline.turn import EXTRACTOR_SCHEMA, MISSING_CAME_ALONG
 from aigm.ruleset import StateDelta
 from aigm.session import CampaignSession
 
@@ -33,7 +34,7 @@ SCRIPT: dict[str, tuple[str, dict]] = {
                 create("library", {"kind": "place", "name": "Library"}),
                 create("ines", INES),
             ],
-            "scene": {"location": "library", "arrived": ["ines"]},
+            "scene": {"location": "library", "came_along": [], "arrived": ["ines"]},
         },
     ),
     "What is your favourite food?": ("Pears, she answers.", {"deltas": [], "scene": {}}),
@@ -41,7 +42,7 @@ SCRIPT: dict[str, tuple[str, dict]] = {
         "Gulls wheel over the planks.",
         {
             "deltas": [create("pier", {"kind": "place", "name": "Pier"})],
-            "scene": {"location": "pier"},
+            "scene": {"location": "pier", "came_along": []},
         },
     ),
     "I sit down": ("You rest on a bollard.", {"deltas": []}),
@@ -49,7 +50,7 @@ SCRIPT: dict[str, tuple[str, dict]] = {
         "Gulls cry as Ines joins you.",
         {
             "deltas": [create("pier", {"kind": "place", "name": "Pier"})],
-            "scene": {"location": "pier", "arrived": ["ines"]},
+            "scene": {"location": "pier", "came_along": ["ines"]},
         },
     ),
     "Ines walks off": ("She heads back.", {"deltas": [], "scene": {"left": ["ines"]}}),
@@ -160,27 +161,39 @@ def _run(extracted: object, state: GameState | None = None):
         return pipeline.run("go", state or _state(), 1)
 
 
-def test_moving_leaves_everyone_behind_but_the_player() -> None:
-    result = _run({"deltas": [], "scene": {"location": "dock"}})
+def _with_stranger() -> GameState:
+    state = _state()
+    state.add(Entity("stranger", "npc", {"name": "Stranger"}))
+    state.scene.present.append("stranger")
+    return state
+
+
+def test_extractor_must_report_came_along() -> None:
+    # D-021: the schema forces the model to decide who comes along every turn.
+    assert EXTRACTOR_SCHEMA["required"] == ["deltas", "scene"]
+    assert EXTRACTOR_SCHEMA["properties"]["scene"]["required"] == ["came_along"]
+    system = TurnPrompts.load().extractor.system
+    assert "`came_along`: always include this list" in system
+    assert "must have a short `name`" in system
+
+
+def test_moving_with_empty_came_along_leaves_everyone_behind() -> None:
+    result = _run({"deltas": [], "scene": {"location": "dock", "came_along": []}})
     assert result.state.scene.location == "dock"
     assert result.state.scene.present == ["pc"]
+    assert result.dropped == []
     assert result.event.extracted == [
         StateDelta("set", SCENE_TARGET, "location", "dock"),
         StateDelta("remove", SCENE_TARGET, "present", "barkeep"),
     ]
 
 
-def test_present_companion_listed_in_arrived_comes_along() -> None:
-    # What extractor.v2 asks for on a move: a companion who is already present
-    # is listed in `arrived`, so the move doesn't leave them behind.
-    assert (
-        "also list every\n  present character who comes along"
-        in TurnPrompts.load().extractor.system
+def test_companion_in_came_along_comes_along() -> None:
+    # The play-test regression (#62): the barmaid goes down to the cellar too.
+    result = _run(
+        {"deltas": [], "scene": {"location": "dock", "came_along": ["barkeep"]}},
+        _with_stranger(),
     )
-    state = _state()
-    state.add(Entity("stranger", "npc", {"name": "Stranger"}))
-    state.scene.present.append("stranger")
-    result = _run({"deltas": [], "scene": {"location": "dock", "arrived": ["barkeep"]}}, state)
     assert result.state.scene.location == "dock"
     assert result.state.scene.present == ["pc", "barkeep"]
     assert result.dropped == []
@@ -191,6 +204,52 @@ def test_present_companion_listed_in_arrived_comes_along() -> None:
     ]
 
 
+def test_came_along_with_arrivals_and_leavers() -> None:
+    state = _with_stranger()
+    state.add(Entity("sailor", "npc", {"name": "Sailor"}))
+    result = _run(
+        {
+            "deltas": [],
+            "scene": {
+                "location": "dock",
+                # The player is ignored; someone not present is not added by came_along.
+                "came_along": ["barkeep", "stranger", "pc", "sailor"],
+                "arrived": ["sailor"],
+                "left": ["stranger"],
+            },
+        },
+        state,
+    )
+    assert result.state.scene.present == ["pc", "barkeep", "sailor"]
+    assert result.dropped == []
+
+
+@pytest.mark.parametrize("came_along", [None, "barkeep", [3]])
+def test_move_without_valid_came_along_falls_back_to_arrived(came_along: object) -> None:
+    # D-021: dropped and logged; present characters listed in `arrived` come
+    # along (D-019's rule), everyone else is left behind.
+    scene: dict = {"location": "dock", "arrived": ["barkeep"]}
+    if came_along is not None:
+        scene["came_along"] = came_along
+    result = _run({"deltas": [], "scene": scene}, _with_stranger())
+    assert result.state.scene.location == "dock"
+    assert result.state.scene.present == ["pc", "barkeep"]
+    assert [d.reason for d in result.dropped] == [MISSING_CAME_ALONG]
+
+    alone = _run({"deltas": [], "scene": {"location": "dock"}})
+    assert alone.state.scene.present == ["pc"]
+    assert [d.reason for d in alone.dropped] == [MISSING_CAME_ALONG]
+
+
+def test_no_move_with_came_along_changes_nothing() -> None:
+    for came_along in ([], ["barkeep"], None, "x"):
+        result = _run({"deltas": [], "scene": {"came_along": came_along}})
+        assert result.state.scene == _state().scene
+        assert result.event.extracted == []
+        # Only a move needs came_along, so nothing is reported without one.
+        assert result.dropped == []
+
+
 def test_new_location_and_character_are_created_then_entered() -> None:
     result = _run(
         {
@@ -198,7 +257,12 @@ def test_new_location_and_character_are_created_then_entered() -> None:
                 create("pier", {"kind": "place", "name": "Pier"}),
                 create("orsolya", ORSOLYA),
             ],
-            "scene": {"location": "pier", "arrived": ["orsolya", "pc"], "left": ["pc"]},
+            "scene": {
+                "location": "pier",
+                "came_along": [],
+                "arrived": ["orsolya", "pc"],
+                "left": ["pc"],
+            },
         }
     )
     assert result.state.scene.location == "pier"

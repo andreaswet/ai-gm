@@ -1,5 +1,6 @@
 """Browser flows over real campaigns with offline model providers."""
 
+import json
 import re
 import sqlite3
 from collections.abc import Iterator
@@ -65,6 +66,16 @@ def login(client: TestClient) -> str:
     signed_in_token = csrf(client.get("/").text)
     assert token != signed_in_token
     return signed_in_token
+
+
+def set_testing_mode(
+    client: TestClient, token: str, enabled: bool, name: str = "first"
+) -> Response:
+    return client.post(
+        "/testing-mode",
+        data={"csrf": token, "name": name, "enabled": "on" if enabled else "off"},
+        follow_redirects=False,
+    )
 
 
 def create_campaign(client: TestClient, token: str, name: str = "first") -> Response:
@@ -175,6 +186,7 @@ def test_create_play_rolls_and_resume(client: TestClient) -> None:
     assert "&lt;Rowan&gt;" in page.text
     assert client.post(f"{play_url}/turn", data={"action": ACTION}).status_code == 403
 
+    set_testing_mode(client, token, True)
     played = client.post(f"{play_url}/turn", data={"action": ACTION, "csrf": token})
     assert played.status_code == 200
     assert played.history[0].status_code == 303
@@ -357,6 +369,7 @@ def test_play_page_shows_costs_and_what_the_narrator_saw(web_config: Path, tmp_p
     with TestClient(create_app(providers_factory=priced), base_url="https://testserver") as client:
         token = login(client)
         create_campaign(client, token)
+        set_testing_mode(client, token, True)
         fresh = client.get("/campaigns/first").text
         assert "Total $0.0000" in fresh and "What the narrator saw" not in fresh
 
@@ -379,7 +392,7 @@ def test_play_page_shows_costs_and_what_the_narrator_saw(web_config: Path, tmp_p
     with closing(sqlite3.connect(path)) as connection, connection:
         connection.execute("UPDATE events SET narrator_input = NULL")
     with TestClient(create_app(providers_factory=priced), base_url="https://testserver") as client:
-        login(client)
+        set_testing_mode(client, login(client), True)
         old = client.get("/campaigns/first")
     assert old.status_code == 200
     assert "Total $0.0260" in old.text
@@ -438,3 +451,122 @@ def test_story_page_lists_every_turn_newest_first_and_pages(
     beyond = client.get("/campaigns/first/story?page=99").text
     assert "Page 3 of 3" in beyond
     assert client.get("/campaigns/missing/story").status_code == 404
+
+
+DIAGNOSTICS = (
+    "Turn 1 cost",
+    "Total $",
+    "Average $",
+    "Cost and input",
+    "What the narrator saw",
+    'id="scene-now"',
+    "<summary>Dice</summary>",
+)
+
+
+def test_testing_mode_shows_diagnostics_and_is_remembered(client: TestClient) -> None:
+    token = login(client)
+    create_campaign(client, token)
+    create_campaign(client, token, "second")
+    for name in ("first", "second"):
+        client.post(f"/campaigns/{name}/turn", data={"action": ACTION, "csrf": token})
+
+    # Off by default: the story, sheet and story link only.
+    normal = client.get("/campaigns/first").text
+    assert not [d for d in DIAGNOSTICS if d in normal]
+    assert "<summary>Character sheet</summary>" in normal
+    assert 'href="/campaigns/first/story"' in normal and "You make your move." in normal
+    assert 'aria-pressed="false">Testing mode: off' in normal
+
+    # The toggle needs the form token and changes nothing but a browser cookie.
+    assert client.post("/testing-mode", data={"enabled": "on"}).status_code == 403
+    turned_on = set_testing_mode(client, token, True)
+    assert turned_on.status_code == 303
+    assert turned_on.headers["location"] == "/campaigns/first"
+    cookie = turned_on.headers["set-cookie"].lower()
+    assert all(flag in cookie for flag in ("httponly", "secure", "samesite=lax", "max-age"))
+
+    # On: every diagnostic, after a reload and on another campaign too.
+    for name in ("first", "second"):
+        page = client.get(f"/campaigns/{name}").text
+        assert [d for d in DIAGNOSTICS if d not in page] == []
+        assert 'aria-pressed="true">Testing mode: on' in page
+    assert client.get("/campaigns/first/turn").status_code == 405  # nothing else changed
+
+    # Off again; a bad campaign name just goes back to the list.
+    set_testing_mode(client, token, False)
+    assert not [d for d in DIAGNOSTICS if d in client.get("/campaigns/first").text]
+    assert set_testing_mode(client, token, True, "../x").headers["location"] == "/"
+
+    # Testing mode is not an access control: signed out, nothing is shown.
+    client.post("/logout", data={"csrf": token})
+    assert client.get("/campaigns/first", follow_redirects=False).status_code == 303
+    assert client.post("/testing-mode", follow_redirects=False).status_code == 303
+
+
+def test_scene_now_shows_the_scene_after_a_move(web_config: Path) -> None:
+    usage = Usage(0, 0, 0.0)
+    moves = {
+        "I go to the cellar": (
+            "You climb down; Mara follows with a lamp.",
+            {
+                "deltas": [
+                    {
+                        "op": "create",
+                        "target": "cellar",
+                        "path": "",
+                        "value": {"kind": "place", "name": "Cellar"},
+                    },
+                    {
+                        "op": "create",
+                        "target": "mara",
+                        "path": "",
+                        "value": {"kind": "npc", "name": "Mara"},
+                    },
+                ],
+                "scene": {"location": "cellar", "came_along": [], "arrived": ["mara"]},
+            },
+        ),
+        "I go to the yard": (
+            "You step into the yard alone.",
+            {
+                "deltas": [
+                    {"op": "create", "target": "yard", "path": "", "value": {"kind": "place"}},
+                ],
+                "scene": {"location": "yard", "came_along": []},
+            },
+        ),
+    }
+
+    def scripted(text: str) -> Providers:
+        narration, extracted = moves[text]
+        return Providers(
+            FakeProvider([Completion('{"kind":"freeform"}', usage)]),
+            FakeProvider([Completion(narration, usage)]),
+            FakeProvider([Completion(json.dumps(extracted), usage)]),
+        )
+
+    def scene_panels(page: str) -> tuple[str, str]:
+        saw = page[page.index('id="narrator-saw"') : page.index('id="scene-now"')]
+        now = page[page.index('id="scene-now"') : page.index("Character sheet")]
+        return saw, now
+
+    with TestClient(
+        create_app(providers_factory=scripted), base_url="https://testserver"
+    ) as client:
+        token = login(client)
+        create_campaign(client, token)
+        set_testing_mode(client, token, True)
+        fresh = client.get("/campaigns/first").text
+        assert "Scene now (before the first turn)" in fresh
+
+        for action in moves:
+            page = client.post("/campaigns/first/turn", data={"action": action, "csrf": token}).text
+
+    saw, now = scene_panels(page)
+    assert "What the narrator saw (start of turn 2)" in saw
+    assert "Scene now (after turn 2)" in now
+    # The narrator saw the old location at the start of turn 2; Scene now has the new one.
+    assert "<dd>Cellar (cellar)</dd>" in saw and "Mara (mara)" in saw
+    assert "<dd>yard</dd>" in now and "Mara" not in now
+    assert "<dd>&lt;Rowan&gt; (player)</dd>" in now

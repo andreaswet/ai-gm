@@ -34,6 +34,9 @@ CAMPAIGN_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
 RECENT_TURNS = 3
 """Turns shown on the play page; the rest are on the story page."""
 STORY_PAGE_SIZE = 50
+TESTING_COOKIE = "aigm_testing"
+"""Browser cookie for testing mode (D-020): display only, for every campaign."""
+TESTING_SECONDS = 365 * 24 * 60 * 60
 LOG = logging.getLogger(__name__)
 Field = Annotated[str, Form()]
 
@@ -91,6 +94,7 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
     ) -> Response:
         if request.session.get("authenticated") and "storage" not in context:
             context["storage"] = storage_monitor.read()
+        context.setdefault("testing", request.cookies.get(TESTING_COOKIE) == "on")
         return templates.TemplateResponse(
             request,
             template,
@@ -219,11 +223,36 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
             latest=latest,
             usage=session.usage(),
             narrator=session.narrator_input(),
+            scene_now=session.scene_now(),
             error=error,
             action=action,
             status_code=status_code,
             intent_error=INTENT_ERROR_MESSAGE if latest and latest.turn == intent_turn else "",
         )
+
+    @app.post("/testing-mode")
+    def testing_mode(
+        request: Request, enabled: Field = "", name: Field = "", csrf: Field = ""
+    ) -> Response:
+        """Show or hide the play page's diagnostics. Changes nothing but display. See D-020."""
+        verify_form(request, csrf)
+        if CAMPAIGN_NAME.fullmatch(name):
+            location = request.url_for("play", name=name).path
+        else:
+            location = request.url_for("campaigns").path
+        response = RedirectResponse(location, status_code=303)
+        if enabled == "on":
+            response.set_cookie(
+                TESTING_COOKIE,
+                "on",
+                max_age=TESTING_SECONDS,
+                secure=True,
+                httponly=True,
+                samesite="lax",
+            )
+        else:
+            response.delete_cookie(TESTING_COOKIE, secure=True, httponly=True, samesite="lax")
+        return response
 
     @app.get("/campaigns/{name}")
     def play(request: Request, name: str, intent_turn: int | None = None) -> Response:

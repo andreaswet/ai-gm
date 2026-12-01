@@ -87,6 +87,15 @@ class InputSection:
 
 
 @dataclass(frozen=True)
+class SceneView:
+    """The scene in the current game state, after turn ``turn``, as display labels."""
+
+    turn: int
+    location: str | None
+    present: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class NarratorView:
     """What the narrator was sent on one turn, as display labels."""
 
@@ -276,6 +285,23 @@ class CampaignSession:
             recorded = store.narrator_input(turn) if turn > 0 else None
         return None if recorded is None else _narrator_view(turn, recorded)
 
+    def scene_now(self) -> SceneView:
+        """Where the player is and who is present now, labelled "Name (id)" like D-018."""
+        with self._open():
+            state = self._state
+
+        def label(entity_id: str) -> str:
+            entity = state.entities.get(entity_id)
+            name = entity.attrs.get("name") if entity else None
+            return _label(entity_id, name if isinstance(name, str) else None)
+
+        location = state.scene.location
+        return SceneView(
+            turn=state.turn,
+            location=None if location is None else label(location),
+            present=tuple(label(eid) for eid in state.scene.present),
+        )
+
     def summary(self) -> SessionSummary:
         with self._open():
             state = self._state
@@ -338,10 +364,14 @@ def _cost_by_role(event: Event) -> tuple[RoleCost, ...]:
     return tuple(totals.values())
 
 
+def _label(entity_id: str, name: str | None) -> str:
+    """An entity as "Name (id)", or just its ID when it has no other name."""
+    return f"{name} ({entity_id})" if name and name != entity_id else entity_id
+
+
 def _narrator_view(turn: int, recorded: NarratorInput) -> NarratorView:
     def label(entity_id: str) -> str:
-        name = recorded.names.get(entity_id)
-        return f"{name} ({entity_id})" if name and name != entity_id else entity_id
+        return _label(entity_id, recorded.names.get(entity_id))
 
     memories = [f"turn {t}" for t in recorded.memory_turns]
     memories += [label(eid) for eid in recorded.memory_entities]

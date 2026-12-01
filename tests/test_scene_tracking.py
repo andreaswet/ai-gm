@@ -170,6 +170,27 @@ def test_moving_leaves_everyone_behind_but_the_player() -> None:
     ]
 
 
+def test_present_companion_listed_in_arrived_comes_along() -> None:
+    # What extractor.v2 asks for on a move: a companion who is already present
+    # is listed in `arrived`, so the move doesn't leave them behind.
+    assert (
+        "also list every\n  present character who comes along"
+        in TurnPrompts.load().extractor.system
+    )
+    state = _state()
+    state.add(Entity("stranger", "npc", {"name": "Stranger"}))
+    state.scene.present.append("stranger")
+    result = _run({"deltas": [], "scene": {"location": "dock", "arrived": ["barkeep"]}}, state)
+    assert result.state.scene.location == "dock"
+    assert result.state.scene.present == ["pc", "barkeep"]
+    assert result.dropped == []
+    # No duplicate "add": the companion was already present.
+    assert result.event.extracted == [
+        StateDelta("set", SCENE_TARGET, "location", "dock"),
+        StateDelta("remove", SCENE_TARGET, "present", "stranger"),
+    ]
+
+
 def test_new_location_and_character_are_created_then_entered() -> None:
     result = _run(
         {

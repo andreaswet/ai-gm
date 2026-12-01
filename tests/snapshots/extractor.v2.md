@@ -29,12 +29,14 @@ report only changes:
   no entity yet, also create it in `deltas` with kind `place`. Leave it out
   if the player did not move.
 - `arrived`: IDs of characters who appear, speak, or are addressed and are not
-  already present. Use the existing ID when the character is in Existing
-  entities, even if the narration only describes them; create new characters
-  in `deltas` first.
+  already present. When the player moves to a new location, also list every
+  present character who comes along, even though they are already present;
+  anyone not listed is left behind. Use the existing ID when the character is
+  in Existing entities, even if the narration only describes them; create new
+  characters in `deltas` first.
 - `left`: IDs of present characters who leave the player's company. When the
-  player moves to a new location, everyone who does not come along is left
-  behind automatically; list them only if the narration is unclear.
+  player moves, present characters missing from `arrived` are left behind
+  automatically; list them here only if the narration is unclear.
 
 Never list the player character in `arrived` or `left`. If nothing changed,
 return `{"deltas": [], "scene": {}}`. The engine validates proposals before

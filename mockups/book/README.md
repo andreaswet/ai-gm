@@ -5,7 +5,7 @@ the other variant. In Play, the Settings menu links between the two testing
 states. Both variants use the local fonts and shared design tokens in
 [`theme.css`](theme.css).
 
-- **A · Single page** puts the scene and cast above one reading column, with handwritten actions between paragraphs and a slide-in character sheet.
+- **A · Single page** puts the scene and cast above one reading column, with handwritten actions between paragraphs and a slide-in character sheet. Play and Testing mode keep the action input at the bottom of the window as the story scrolls.
 - **B · Open book** puts the story on the left leaf and the scene, cast and sheet on the right, folding into one column on narrow screens.
 
 | Page | A · Single page | B · Open book |

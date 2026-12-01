@@ -185,20 +185,6 @@ summary { color: var(--red); }
 
 .folio { padding: var(--page-pad); }
 
-.reading-page {
-  display: flex;
-  flex-direction: column;
-  min-block-size: 100vh;
-  min-block-size: 100dvh;
-}
-
-.reading-page > .wrapper {
-  display: grid;
-  flex: 1;
-  inline-size: 100%;
-  padding-block-end: 0;
-}
-
 .spread {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -320,14 +306,52 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 }
 .campaign-preview { margin-block-start: var(--space-6); }
 
-.scene-overview { grid-area: scene; }
-
-.single-play {
+.reading-page {
   display: flex;
   flex-direction: column;
-  padding-block-end: 0;
-  border-block-end: 0;
+  min-block-size: 100vh;
+  min-block-size: 100dvh;
 }
+
+.reading-page .wrapper {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  inline-size: 100%;
+  padding-block-end: 0;
+}
+
+.reading-page .folio { flex: 1; }
+
+.pinned-play {
+  block-size: 100vh;
+  block-size: 100dvh;
+  overflow: hidden;
+}
+
+.pinned-play .wrapper { min-block-size: 0; }
+
+.pinned-play .single-play {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  min-block-size: 0;
+  padding: 0;
+}
+
+.play-scroll {
+  overflow: auto;
+  padding: var(--page-pad);
+}
+
+.pinned-play .composer {
+  margin: 0;
+  padding: var(--space-3) var(--page-pad);
+  padding-block-end: max(var(--space-3), env(safe-area-inset-bottom));
+}
+
+.pinned-play textarea { max-block-size: 22dvh; }
+
+.scene-overview { grid-area: scene; }
 
 .single-play .scene-overview {
   padding-block-end: var(--space-5);
@@ -475,18 +499,6 @@ meter::-moz-meter-bar { background: var(--red); }
 
 .composer-controls { justify-content: space-between; }
 
-/* Keep the composer's space in the folio so the last turn can clear it. */
-.single-play > .composer {
-  position: sticky;
-  inset-block-end: 0;
-  margin-block-start: auto;
-  margin-inline: calc(-1 * var(--page-pad));
-  padding: var(--space-3) var(--page-pad) max(var(--space-3), env(safe-area-inset-bottom));
-  background: var(--paper);
-}
-
-.single-play .composer textarea { max-block-size: 30dvh; }
-
 .sheet-heading {
   display: flex;
   justify-content: space-between;
@@ -613,22 +625,26 @@ meter::-moz-meter-bar { background: var(--red); }
   .wrapper { padding-block-start: var(--space-4); }
   .edition-links { font-size: .8rem; }
 
-  .single-play > .composer {
-    padding-block: var(--space-2) max(var(--space-2), env(safe-area-inset-bottom));
+  .pinned-play .composer {
+    padding: var(--space-2) var(--space-3);
+    padding-block-end: max(var(--space-2), env(safe-area-inset-bottom));
   }
 
-  .single-play .composer .field-label { font-size: .9rem; line-height: 1.25; }
-
-  .single-play .composer textarea {
-    block-size: 2rem;
+  .pinned-play .composer textarea {
+    block-size: 3rem;
     min-block-size: 0;
     margin-block: var(--space-1) var(--space-2);
     padding-block: var(--space-1);
-    line-height: 1.25;
   }
 
-  .single-play :is(.composer-controls, .sheet-tools) { gap: var(--space-1); }
-  .single-play .composer .button { padding-inline: .375rem; font-size: .8rem; }
+  .pinned-play :is(.composer-controls, .sheet-tools) {
+    flex-wrap: nowrap;
+    gap: var(--space-1);
+  }
+  .pinned-play .composer .button {
+    padding-inline: var(--space-1);
+    font-size: .85rem;
+  }
 }
 
 @media (max-width: 24rem) {

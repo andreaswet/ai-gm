@@ -7,7 +7,7 @@
   <link rel="stylesheet" href="../theme.css">
   <script src="../sheet.js" defer></script>
 </head>
-<body class="single-page reading-page">
+<body class="single-page reading-page pinned-play">
   <header class="masthead">
     <div class="masthead-inner">
       <a class="brand" href="campaigns.html"><span class="imprint" aria-hidden="true"></span>Ashes in the Vale</a>
@@ -24,77 +24,79 @@
     </div>
   </header>
   <div class="wrapper">
-    <main class="folio single-play">
-      <header class="scene-overview">
-        <div>
-          <p class="kicker">Chapter I</p>
-          <h1>The Cold Anvil</h1>
-        </div>
-        <section class="cast" aria-labelledby="cast-heading">
-          <h2 class="kicker" id="cast-heading">In this scene</h2>
-          <ul class="cast-list">
-            <li class="name-plate">
-              <strong>Coral</strong>
-              <span class="plate-role">Adventurer</span>
-              <div class="health">
-                <meter aria-label="Coral HP" min="0" max="14" value="11">11 of 14</meter>
-                <span>HP 11/14</span>
-              </div>
-            </li>
-            <li class="name-plate">
-              <strong>Orsolya</strong>
-              <span class="plate-role">Barkeep</span>
-              <div class="health">
-                <meter aria-label="Orsolya HP" min="0" max="10" value="10">10 of 10</meter>
-                <span>HP 10/10</span>
-              </div>
-            </li>
-            <li class="name-plate">
-              <strong>The smith</strong>
-              <span class="plate-role">Villager</span>
-              <div class="health">
-                <meter aria-label="The smith HP" min="0" max="12" value="12">12 of 12</meter>
-                <span>HP 12/12</span>
-              </div>
-            </li>
-          </ul>
+    <div class="folio single-play">
+      <main class="play-scroll">
+        <header class="scene-overview">
+          <div>
+            <p class="kicker">Chapter I</p>
+            <h1>The Cold Anvil</h1>
+          </div>
+          <section class="cast" aria-labelledby="cast-heading">
+            <h2 class="kicker" id="cast-heading">In this scene</h2>
+            <ul class="cast-list">
+              <li class="name-plate">
+                <strong>Coral</strong>
+                <span class="plate-role">Adventurer</span>
+                <div class="health">
+                  <meter aria-label="Coral HP" min="0" max="14" value="11">11 of 14</meter>
+                  <span>HP 11/14</span>
+                </div>
+              </li>
+              <li class="name-plate">
+                <strong>Orsolya</strong>
+                <span class="plate-role">Barkeep</span>
+                <div class="health">
+                  <meter aria-label="Orsolya HP" min="0" max="10" value="10">10 of 10</meter>
+                  <span>HP 10/10</span>
+                </div>
+              </li>
+              <li class="name-plate">
+                <strong>The smith</strong>
+                <span class="plate-role">Villager</span>
+                <div class="health">
+                  <meter aria-label="The smith HP" min="0" max="12" value="12">12 of 12</meter>
+                  <span>HP 12/12</span>
+                </div>
+              </li>
+            </ul>
+          </section>
+        </header>
+        <section class="story" aria-label="Story">
+          <article class="turn" aria-label="Turn 1">
+            <p class="drop-cap">Rain follows you into the tavern. By the hearth, the village smith warms his hands over the coals.</p>
+            <figure class="margin-note">
+              <figcaption class="kicker">Coral · Turn 1</figcaption>
+              <blockquote>I ask the barkeep what this place is called.</blockquote>
+            </figure>
+            <p>Orsolya sets down her cup.</p>
+            <figure class="dialogue">
+              <figcaption><span class="speaker">Orsolya</span> – <em>quietly</em></figcaption>
+              <blockquote><p>“The Cold Anvil.”</p></blockquote>
+            </figure>
+          </article>
+          <div class="ornament" aria-hidden="true"><span class="imprint"></span></div>
+          <article class="turn" aria-label="Turn 2">
+            <figure class="margin-note">
+              <figcaption class="kicker">Coral · Turn 2</figcaption>
+              <blockquote>“What is your name?” I watch his face as he answers.</blockquote>
+              <dl class="roll-slip" aria-label="Roll result">
+                <dt>Skill</dt><dd>Awareness</dd>
+                <dt>Conditions</dt><dd>One boon</dd>
+                <dt>Result</dt><dd><strong>Success</strong></dd>
+              </dl>
+            </figure>
+            <p>The smith glances up at the question. His eyes flick toward the door before he answers. He makes room along the bench with the heel of his boot.</p>
+            <figure class="dialogue">
+              <figcaption><span class="speaker">The smith</span> – <em>dryly</em></figcaption>
+              <blockquote><p>“Folk here call me Smith.”</p></blockquote>
+            </figure>
+          </article>
         </section>
-      </header>
-      <section class="story" aria-label="Story">
-        <article class="turn" aria-label="Turn 1">
-          <p class="drop-cap">Rain follows you into the tavern. By the hearth, the village smith warms his hands over the coals.</p>
-          <figure class="margin-note">
-            <figcaption class="kicker">Coral · Turn 1</figcaption>
-            <blockquote>I ask the barkeep what this place is called.</blockquote>
-          </figure>
-          <p>Orsolya sets down her cup.</p>
-          <figure class="dialogue">
-            <figcaption><span class="speaker">Orsolya</span> – <em>quietly</em></figcaption>
-            <blockquote><p>“The Cold Anvil.”</p></blockquote>
-          </figure>
-        </article>
-        <div class="ornament" aria-hidden="true"><span class="imprint"></span></div>
-        <article class="turn" aria-label="Turn 2">
-          <figure class="margin-note">
-            <figcaption class="kicker">Coral · Turn 2</figcaption>
-            <blockquote>“What is your name?” I watch his face as he answers.</blockquote>
-            <dl class="roll-slip" aria-label="Roll result">
-              <dt>Skill</dt><dd>Awareness</dd>
-              <dt>Conditions</dt><dd>One boon</dd>
-              <dt>Result</dt><dd><strong>Success</strong></dd>
-            </dl>
-          </figure>
-          <p>The smith glances up at the question. His eyes flick toward the door before he answers. He makes room along the bench with the heel of his boot.</p>
-          <figure class="dialogue">
-            <figcaption><span class="speaker">The smith</span> – <em>dryly</em></figcaption>
-            <blockquote><p>“Folk here call me Smith.”</p></blockquote>
-          </figure>
-        </article>
-      </section>
-      <footer class="edition-links">
-        <span>Variant A · Single page</span>
-        <a href="../b/play.html">View variant B · Open book</a>
-      </footer>
+        <footer class="edition-links">
+          <span>Variant A · Single page</span>
+          <a href="../b/play.html">View variant B · Open book</a>
+        </footer>
+      </main>
       <section class="composer" aria-label="Player input">
         <label class="field-label" for="action">What do you do?</label>
         <textarea id="action" rows="2" placeholder="Write Coral’s next action"></textarea>
@@ -164,7 +166,7 @@
           </dl>
         </div>
       </dialog>
-    </main>
+    </div>
   </div>
 </body>
 </html>

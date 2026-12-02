@@ -154,7 +154,7 @@ def test_point_of_view_checks_capitalised_name_outside_quotes(narration: str, pa
     assert check == CheckResult("point of view", "" if passed else "Corwin", passed)
 
 
-def test_repeated_phrases_count_distinct_turns_and_include_longer_matches() -> None:
+def test_repeated_phrases_keep_shorter_matches_with_more_turns() -> None:
     phrases = repeated_phrases(
         (
             'The old bellows wheezes, then falls silent. "Go now," says the smith.',
@@ -163,11 +163,20 @@ def test_repeated_phrases_count_distinct_turns_and_include_longer_matches() -> N
             "You wait. The old bellows wheezes. You wait. The old bellows wheezes.",
         )
     )
-    assert phrases["the old bellows wheezes"] == 4
-    assert phrases["the old bellows wheezes then falls silent"] == 3
-    assert phrases["bellows wheezes then falls"] == 3
-    assert "old bellows wheezes" not in phrases
+    assert phrases == {
+        "the old bellows wheezes": 4,
+        "the old bellows wheezes then falls silent": 3,
+    }
     assert repeated_phrases(("The old bellows wheezes. " * 4,)) == {}
+
+
+def test_repeated_phrases_drop_overlapping_slices_with_the_same_count() -> None:
+    narrations = (
+        "The bellows breathe in and out behind her. You wait.",
+        "Heat rises. The bellows breathe in and out behind her!",
+        "She pauses. The bellows breathe in and out behind her.",
+    )
+    assert repeated_phrases(narrations) == {"the bellows breathe in and out behind her": 3}
 
 
 def test_report_records_rolls_odds_and_repeat_seeds(
@@ -188,6 +197,10 @@ rolled = true
 [[turns]]
 say = "Try to sneak past the guard."
 rolled = true
+
+[[turns]]
+say = "Try to pick the lock."
+rolled = true
 """,
         encoding="utf-8",
     )
@@ -199,6 +212,7 @@ rolled = true
     sneak = Completion(
         '{"kind":"test","actor":"player","params":{"attribute":"reflex","odds":"easier"}}', usage
     )
+    pick_lock = Completion('{"kind":"test","actor":"player","params":{"attribute":"mind"}}', usage)
     guard = Completion(
         '{"deltas":[{"op":"create","target":"guard","value":{"kind":"npc","label":"guard"}}]}',
         usage,
@@ -206,31 +220,32 @@ rolled = true
     empty = Completion('{"deltas":[]}', usage)
     narration = Completion("The old bellows wheezes.", usage)
     providers = Providers(
-        intent=FakeProvider([freeform, attack, sneak] * 2),
-        narrator=FakeProvider([narration] * 6),
-        extractor=FakeProvider([guard, empty, empty] * 2),
+        intent=FakeProvider([freeform, attack, sneak, pick_lock] * 2),
+        narrator=FakeProvider([narration] * 8),
+        extractor=FakeProvider([guard, empty, empty, empty] * 2),
     )
     monkeypatch.setattr("aigm.cli.playtest.live_providers", lambda _: providers)
 
     out = tmp_path / "report"
-    playtest(scenario, runs=2, config=config, out=out, max_turns=6)
+    playtest(scenario, runs=2, config=config, out=out, max_turns=8)
 
     report = json.loads((out / "report.json").read_text(encoding="utf-8"))
     assert [run["seed"] for run in report["runs"]] == [3, 4]
     attack_dice = []
     for run in report["runs"]:
-        first, second, third = run["turns"]
+        first, second, third, fourth = run["turns"]
         assert first["dice"] is None
-        assert run["repeated_phrases"] == {"the old bellows wheezes": 3}
-        assert run["totals"]["checks_passed"] == 3
+        assert run["repeated_phrases"] == {"the old bellows wheezes": 4}
+        assert run["totals"]["checks_passed"] == 4
         assert run["totals"]["odds_counts"] == {"normal": 1, "easier": 1}
-        for turn, action, odds, pool in (
-            (second, "attack", "normal", 2),
-            (third, "test", "easier", 3),
+        for turn, action, attribute, odds, pool in (
+            (second, "attack", "reflex", "normal", 2),
+            (third, "test", "reflex", "easier", 3),
+            (fourth, "test", "mind", "normal", 2),
         ):
             expected_dice = Dice(turn_seed(run["seed"], turn["turn"])).roll(pool, 6)
             dice = turn["dice"]
-            assert (dice["action"], dice["attribute"], dice["odds"]) == (action, "reflex", odds)
+            assert (dice["action"], dice["attribute"], dice["odds"]) == (action, attribute, odds)
             assert dice["rolls"][0]["results"] == list(expected_dice)
             assert dice["result"]
         attack_dice.append(second["dice"]["rolls"][0]["results"])
@@ -242,8 +257,8 @@ rolled = true
     assert "Seed: 3" in markdown and "Seed: 4" in markdown
     assert "**Dice** · attack · reflex · normal · 2d6" in markdown
     assert "**Result** · Ash attacks guard" in markdown
-    assert "**Odds used** · easier 2, normal 2." in markdown
-    assert "- the old bellows wheezes (3 turns)" in markdown
+    assert "**Test odds used** · easier 2, normal 2." in markdown
+    assert "- the old bellows wheezes (4 turns)" in markdown
 
 
 @pytest.mark.parametrize("finished_turns", [0, 3])

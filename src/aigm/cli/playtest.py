@@ -237,7 +237,9 @@ def _totals(turns: tuple[TurnReport, ...]) -> Totals:
         checks_total=len(checks),
         total_cost_usd=cost,
         average_cost_usd=cost / len(turns) if turns else 0.0,
-        odds_counts=dict(Counter(turn.dice.odds for turn in turns if turn.dice)),
+        odds_counts=dict(
+            Counter(turn.dice.odds for turn in turns if turn.dice and turn.dice.action == "test")
+        ),
     )
 
 
@@ -343,7 +345,7 @@ def _totals_markdown(totals: Totals, style: StyleTotals) -> str:
         f"{totals.checks_passed}/{totals.checks_total} checks passed over {totals.turns} turns. "
         f"Total: ${totals.total_cost_usd:.6f} USD. "
         f"Average per turn: ${totals.average_cost_usd:.6f} USD.\n\n"
-        f"**Odds used** · {odds or 'No rolls'}.\n\n"
+        f"**Test odds used** · {odds or 'No tests rolled'}.\n\n"
         f"**Narrator style** · {style.length_runs_passed}/{style.length_runs_total} runs passed "
         f"length ({style.turns_in_range}/{totals.turns} turns at 80–200 words, "
         f"{style.turns_over_limit} over 350). Average: {style.average_words:.1f} words. "

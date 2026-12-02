@@ -93,7 +93,7 @@ def evaluate_style(
 
 
 def repeated_phrases(narrations: tuple[str, ...]) -> dict[str, int]:
-    """Count phrases of at least four words found in at least three distinct turns."""
+    """Report maximal phrases of at least four words found in three or more turns."""
     words_by_turn = [
         tuple(re.sub(r"['’\-]", "", word) for word in WORD.findall(narration.casefold()))
         for narration in narrations
@@ -104,21 +104,28 @@ def repeated_phrases(narrations: tuple[str, ...]) -> dict[str, int]:
         for end in range(minimum_words, len(words) + 1):
             occurrences[words[end - minimum_words : end]].append((turn, end))
 
-    counts = {}
+    counts: dict[tuple[str, ...], int] = {}
     while occurrences:
         extensions: dict[tuple[str, ...], list[tuple[int, int]]] = defaultdict(list)
         for phrase, positions in occurrences.items():
             count = len({turn for turn, _ in positions})
             if count < 3:
                 continue
-            counts[" ".join(phrase)] = count
+            # Drop a shorter phrase if extending it did not reduce its turn count.
+            for shorter in (phrase[:-1], phrase[1:]):
+                if counts.get(shorter) == count:
+                    del counts[shorter]
+            counts[phrase] = count
             # A longer phrase can only qualify if its prefix already qualifies.
             for turn, end in positions:
                 words = words_by_turn[turn]
                 if end < len(words):
                     extensions[(*phrase, words[end])].append((turn, end + 1))
         occurrences = extensions
-    return dict(sorted(counts.items(), key=lambda item: (-item[1], item[0])))
+    return {
+        " ".join(phrase): count
+        for phrase, count in sorted(counts.items(), key=lambda item: (-item[1], item[0]))
+    }
 
 
 def _speaker_name(text: str) -> str:

@@ -60,7 +60,7 @@ See [smoke.toml](../playtests/smoke.toml) for scene checks and
 [rolls.toml](../playtests/rolls.toml) for roll checks.
 
 For each turn with a roll, both reports show the resolved action, attribute, odds
-word, dice and result. The totals count turns that used each odds word, including
+word, dice and result. The totals count test actions that used each odds word, including
 `normal` when default odds apply.
 
 ## Narrator style checks
@@ -80,7 +80,8 @@ and across the report. The totals include the average and longest word counts.
 [smithy-stay.toml](../playtests/smithy-stay.toml) asks the narrator to supply a smith's
 name and the name of her smithy, then stays in that scene for four more turns to
 check for repetition. Each run also lists phrases of four or more words that recur
-in at least three distinct turns, ignoring case and punctuation. This list includes
-dialogue and speaker manner tags and does not affect check results. To compare
-narrator versions, run **Play-test** with the
+in at least three distinct turns, ignoring case and punctuation. The report keeps
+a shorter phrase contained in a longer one only if the shorter phrase appears in
+more turns. This list includes dialogue and speaker manner tags and does not affect
+check results. To compare narrator versions, run **Play-test** with the
 same inputs on `main` and on the branch with the new narrator version.

@@ -37,7 +37,8 @@ leaves the scene at its starting state, so some smoke checks will fail.
 Set `name`, `ruleset` (its registered ID), `player` (the character name) and an integer
 `seed`. Add one or more `[[turns]]` tables with a `say` line and any checks. The runner
 checks committed state after the turn. Use a string or a list of strings for each check
-type. Each string matches a case-insensitive substring in an entity's ID, name or label.
+type. Matching ignores case. The first four checks look for substrings in an
+entity's ID, name or label.
 
 | Check | What passes |
 | --- | --- |
@@ -45,5 +46,25 @@ type. Each string matches a case-insensitive substring in an entity's ID, name o
 | `present` | Each phrase matches someone in the scene. |
 | `absent` | Each phrase matches nobody in the scene. |
 | `exists` | Each phrase matches a known entity anywhere in the campaign. |
+| `named` | Each phrase matches whole words in a known entity's ID or label. That entity has a `name` without the same whole phrase. For example, `smith` can match `the village smith` named `Brenna`. |
 
 See [smoke.toml](../playtests/smoke.toml) for a three-turn example.
+
+## Narrator style checks
+
+The runner checks every turn automatically. The Markdown and JSON reports show
+style results alongside separate state checks, with totals by run and scenario
+and across the report. The totals include the average and longest word counts.
+
+| Check | What passes |
+| --- | --- |
+| Length | At least 80% of the turns in a run (4 out of 5) have 80–200 words, including dialogue. Each turn reports its word count, and turns over 350 words are flagged separately. |
+| Point of view | The player's name appears only in dialogue, if at all. The check matches the full name and ignores case. |
+| Ending | The last prose paragraph, if there is one, does not end with `?`. A dialogue question is allowed. |
+| Repetition | No sentence of six or more words repeats one from an earlier turn in the same run. Comparison ignores case and punctuation and includes the words spoken in dialogue. |
+| Speaker | A dialogue paragraph has the form `Speaker (manner): "Words."`, with an optional manner and straight or curly double quotes. The speaker starts with a capital letter and is at most four words. The speaker can match part of an NPC's name or label in the committed scene on whole-word boundaries, ignoring case and a leading `the`. The player cannot be the speaker, including as "You". Other paragraphs count as prose. |
+
+[smithy-stay.toml](../playtests/smithy-stay.toml) asks the narrator to supply a smith's
+name and the name of her smithy, then stays in that scene for four more turns to
+check for repetition. To compare narrator versions, run **Play-test** with the
+same inputs on `main` and on the branch with the new narrator version.

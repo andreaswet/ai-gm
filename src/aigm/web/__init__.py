@@ -20,6 +20,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from aigm.registry import available
 from aigm.session import (
     INTENT_ERROR_MESSAGE,
+    RULES_ERROR_MESSAGE,
     CampaignSession,
     ProvidersFactory,
     config_path,
@@ -212,10 +213,16 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
         error: str = "",
         action: str = "",
         intent_turn: int | None = None,
+        rules_turn: int | None = None,
     ) -> Response:
         summary = session.summary()
         history = session.history(limit=RECENT_TURNS)
         latest = history[-1] if history else None
+        notice = ""
+        if latest and latest.turn == rules_turn:
+            notice = RULES_ERROR_MESSAGE
+        elif latest and latest.turn == intent_turn:
+            notice = INTENT_ERROR_MESSAGE
         return render(
             request,
             "play.html",
@@ -229,7 +236,7 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
             error=error,
             action=action,
             status_code=status_code,
-            intent_error=INTENT_ERROR_MESSAGE if latest and latest.turn == intent_turn else "",
+            intent_error=notice,
         )
 
     @app.post("/testing-mode")
@@ -257,9 +264,11 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
         return response
 
     @app.get("/campaigns/{name}")
-    def play(request: Request, name: str, intent_turn: int | None = None) -> Response:
+    def play(
+        request: Request, name: str, intent_turn: int | None = None, rules_turn: int | None = None
+    ) -> Response:
         session = open_campaign(existing_campaign_path(name))
-        return play_page(request, name, session, intent_turn=intent_turn)
+        return play_page(request, name, session, intent_turn=intent_turn, rules_turn=rules_turn)
 
     @app.get("/campaigns/{name}/story")
     def story(request: Request, name: str, page: int = 1) -> Response:
@@ -317,7 +326,9 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
                 error="The turn could not be completed. Try again.",
             )
         location = request.url_for("play", name=name).path
-        if result.intent_error:
+        if result.intent_error == RULES_ERROR_MESSAGE:
+            location += f"?rules_turn={result.turn}"
+        elif result.intent_error:
             location += f"?intent_turn={result.turn}"
         return RedirectResponse(f"{location}#latest-turn", status_code=303)
 

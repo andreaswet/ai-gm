@@ -6,6 +6,7 @@ Front ends handle input and output only. This package must never import
 
 from aigm.session.campaign import (
     INTENT_ERROR_MESSAGE,
+    RULES_ERROR_MESSAGE,
     CampaignSession,
     EntityView,
     InputSection,
@@ -26,6 +27,7 @@ from aigm.session.providers import config_path, fake_providers, live_providers
 
 __all__ = [
     "INTENT_ERROR_MESSAGE",
+    "RULES_ERROR_MESSAGE",
     "CampaignSession",
     "EntityView",
     "InputSection",

@@ -36,8 +36,9 @@ leaves the scene at its starting state, so some smoke checks will fail.
 
 Set `name`, `ruleset` (its registered ID), `player` (the character name) and an integer
 `seed`. Add one or more `[[turns]]` tables with a `say` line and any checks. The runner
-checks committed state after the turn. Use a string or a list of strings for each check
-type. Matching ignores case. The first four checks look for substrings in an
+checks the committed scene and rolls after each turn. Set `rolled` to a TOML boolean
+(`true` or `false`). Use a string or a list of strings for the other checks. Text
+matching ignores case. The first four checks look for substrings in an
 entity's ID, name or label.
 
 | Check | What passes |
@@ -47,8 +48,10 @@ entity's ID, name or label.
 | `absent` | Each phrase matches nobody in the scene. |
 | `exists` | Each phrase matches a known entity anywhere in the campaign. |
 | `named` | Each phrase matches whole words in a known entity's ID or label. That entity has a `name` without the same whole phrase. For example, `smith` can match `the village smith` named `Brenna`. |
+| `rolled` | `true` when the turn rolled at least one die, `false` when it rolled none. |
 
-See [smoke.toml](../playtests/smoke.toml) for a three-turn example.
+See [smoke.toml](../playtests/smoke.toml) for scene checks and
+[rolls.toml](../playtests/rolls.toml) for roll checks.
 
 ## Narrator style checks
 

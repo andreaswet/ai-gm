@@ -6,9 +6,16 @@ from pathlib import Path
 import pytest
 
 from aigm.cli.playtest import playtest
-from aigm.cli.playtest_scenario import Check, load_scenario, load_scenarios
+from aigm.cli.playtest_scenario import (
+    Check,
+    CheckResult,
+    evaluate_checks,
+    load_scenario,
+    load_scenarios,
+)
 from aigm.llm import Completion, FakeProvider, Usage
 from aigm.pipeline import Providers
+from aigm.session import SceneSnapshot
 
 PLAYTESTS = Path(__file__).resolve().parents[1] / "playtests"
 SMOKE = PLAYTESTS / "smoke.toml"
@@ -67,6 +74,11 @@ say = "Wait."
         (HEADER, "at least one"),
         (HEADER + "[[turns]]\nsay = '  '\n", "turn 1: say"),
         (HEADER + "[[turns]]\nsay = 'Wait.'\npresent = [1]\n", "turn 1: present"),
+        (
+            HEADER + "[[turns]]\nsay = 'Wait.'\nrolled = 'false'\n",
+            "turn 1: rolled must be a boolean",
+        ),
+        (HEADER + "[[turns]]\nsay = 'Wait.'\nrolled = 1\n", "turn 1: rolled must be a boolean"),
         (HEADER + "[[turns]]\nsay = 'Wait.'\nlocaton = 'cellar'\n", "locaton"),
         (HEADER.replace('"simple_d6"', '"missing"'), "unknown ruleset"),
         (HEADER.replace("seed = 3", "seed = true"), "seed must be an integer"),
@@ -79,6 +91,24 @@ def test_rejects_bad_scenario_files(tmp_path: Path, source: str, message: str) -
     with pytest.raises(ValueError, match=message) as error:
         load_scenario(bad)
     assert str(error.value).startswith(f"{bad}:")
+
+
+def test_roll_checks_compare_the_actual_roll_to_the_expected_boolean() -> None:
+    scenario = load_scenario(PLAYTESTS / "rolls.toml")
+    _, attack, persuasion, sit = scenario.turns
+    assert attack.checks == persuasion.checks == (Check("rolled", True),)
+    assert sit.checks == (Check("rolled", False),)
+    scene = SceneSnapshot(turn=1, location=None, present=(), entities=())
+    checks = attack.checks + sit.checks
+
+    assert evaluate_checks(checks, scene, rolled=True) == (
+        CheckResult("rolled", "true", True),
+        CheckResult("rolled", "false", False),
+    )
+    assert evaluate_checks(checks, scene, rolled=False) == (
+        CheckResult("rolled", "true", False),
+        CheckResult("rolled", "false", True),
+    )
 
 
 @pytest.mark.parametrize("scenario", sorted(PLAYTESTS.glob("*.toml")), ids=lambda path: path.name)

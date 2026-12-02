@@ -14,6 +14,10 @@ from aigm.dice import Dice
 JSON = dict[str, Any]
 
 
+class UnknownTargetError(KeyError):
+    """The action names a target ID that is absent from the game state."""
+
+
 @dataclass(frozen=True)
 class Action:
     """A mechanical action the intent parser extracted from player text."""
@@ -62,7 +66,7 @@ class Ruleset(Protocol):
         ...
 
     def resolve(self, action: Action, state: JSON, dice: Dice) -> Resolution:
-        """Resolve an action deterministically given the seeded dice."""
+        """Resolve an action deterministically, raising UnknownTargetError for an absent target."""
         ...
 
     def validate_delta(self, delta: StateDelta, state: JSON) -> bool:

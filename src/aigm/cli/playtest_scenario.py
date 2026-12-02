@@ -8,7 +8,7 @@ from pathlib import Path
 from aigm import registry
 from aigm.session import EntityView, SceneSnapshot
 
-CHECK_KINDS = ("location", "present", "absent", "exists", "named", "rolled")
+CHECK_KINDS = ("location", "present", "absent", "exists", "missing", "inside", "named", "rolled")
 
 
 @dataclass(frozen=True)
@@ -93,6 +93,11 @@ def _load_turn(number: int, data: object) -> ScenarioTurn:
                     raise ValueError("rolled must be a boolean")
                 checks.append(Check(kind, value))
                 continue
+            if kind == "inside":
+                if not isinstance(value, list) or len(value) != 2:
+                    raise ValueError("inside must be a pair of phrases: [child, parent]")
+                checks.append(Check(kind, tuple(_text(phrase, kind).strip() for phrase in value)))
+                continue
             phrases = value if isinstance(value, list) else [value]
             checks.extend(Check(kind, _load_phrase(phrase, kind)) for phrase in phrases)
         return ScenarioTurn(say, tuple(checks))
@@ -139,18 +144,37 @@ def evaluate_checks(
             results.append(CheckResult(check.kind, str(value).lower(), rolled == value))
             continue
         phrases = (value,) if isinstance(value, str) else value
+        if check.kind == "inside":
+            child, parent = phrases
+            results.append(
+                CheckResult(check.kind, f"{child} → {parent}", _inside(scene, child, parent))
+            )
+            continue
         if check.kind == "named":
             matched = any(_matches_named(scene.entities, phrase) for phrase in phrases)
+        elif check.kind == "missing":
+            matched = any(_matches_whole_phrase(scene.entities, phrase) for phrase in phrases)
         else:
             matched = any(
                 _matches(entity, phrase) for phrase in phrases for entity in candidates[check.kind]
             )
         results.append(
             CheckResult(
-                check.kind, " or ".join(phrases), not matched if check.kind == "absent" else matched
+                check.kind,
+                " or ".join(phrases),
+                not matched if check.kind in ("absent", "missing") else matched,
             )
         )
     return tuple(results)
+
+
+def _inside(scene: SceneSnapshot, child: str, parent: str) -> bool:
+    parent_ids = {entity.id for entity in scene.entities if _matches(entity, parent)}
+    return any(
+        _matches(entity, child)
+        and parent_ids.intersection(scene.place_ancestors.get(entity.id, ()))
+        for entity in scene.entities
+    )
 
 
 def _matches(entity: EntityView, phrase: str) -> bool:
@@ -163,6 +187,16 @@ def _matches(entity: EntityView, phrase: str) -> bool:
 def whole_phrase_pattern(phrase: str) -> re.Pattern[str]:
     """Match a case-folded phrase with no letter immediately before or after it."""
     return re.compile(r"(?<![^\W\d_])" + re.escape(phrase.casefold()) + r"(?![^\W\d_])")
+
+
+def _matches_whole_phrase(entities: tuple[EntityView, ...], phrase: str) -> bool:
+    pattern = whole_phrase_pattern(phrase)
+    return any(
+        pattern.search(value.casefold())
+        for entity in entities
+        for value in (entity.id, entity.name, entity.label)
+        if value
+    )
 
 
 def _matches_named(entities: tuple[EntityView, ...], phrase: str) -> bool:

@@ -48,6 +48,7 @@ class TurnReport:
     checks: tuple[CheckResult, ...]
     style: TurnStyle
     dice: DiceReport | None
+    facts_saved: int
 
 
 @dataclass(frozen=True)
@@ -58,6 +59,7 @@ class Totals:
     total_cost_usd: float
     average_cost_usd: float
     odds_counts: dict[str, int]
+    facts_saved: int
 
 
 @dataclass(frozen=True)
@@ -183,6 +185,7 @@ def _run(
                     evaluate_checks(turn.checks, scene, rolled=rolled),
                     evaluate_style(result.narration, scenario.player, scene, earlier_sentences),
                     _dice_report(session.path, result) if rolled else None,
+                    result.facts_saved,
                 )
             )
     run_turns = tuple(turns)
@@ -240,6 +243,7 @@ def _totals(turns: tuple[TurnReport, ...]) -> Totals:
         odds_counts=dict(
             Counter(turn.dice.odds for turn in turns if turn.dice and turn.dice.action == "test")
         ),
+        facts_saved=sum(turn.facts_saved for turn in turns),
     )
 
 
@@ -300,7 +304,8 @@ def _turn_markdown(turn: TurnReport) -> str:
         f"**Player**\n\n{_quote(turn.player_input)}\n\n"
         f"**Narration**\n\n{_quote(turn.narration)}\n\n"
         f"**Scene now**\n\n- Location: {scene.location or 'Unknown'}\n- Present: {present}\n\n"
-        f"**Cost (USD)**: ${turn.cost_usd:.6f} ({roles or 'no model calls'})"
+        f"**Cost (USD)**: ${turn.cost_usd:.6f} ({roles or 'no model calls'})\n\n"
+        f"**Facts saved** · {turn.facts_saved}"
     )
     if turn.dice:
         dice = turn.dice
@@ -345,6 +350,7 @@ def _totals_markdown(totals: Totals, style: StyleTotals) -> str:
         f"{totals.checks_passed}/{totals.checks_total} checks passed over {totals.turns} turns. "
         f"Total: ${totals.total_cost_usd:.6f} USD. "
         f"Average per turn: ${totals.average_cost_usd:.6f} USD.\n\n"
+        f"**Facts saved** · {totals.facts_saved}\n\n"
         f"**Test odds used** · {odds or 'No tests rolled'}.\n\n"
         f"**Narrator style** · {style.length_runs_passed}/{style.length_runs_total} runs passed "
         f"length ({style.turns_in_range}/{totals.turns} turns at 80–200 words, "

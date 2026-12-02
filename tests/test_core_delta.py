@@ -128,9 +128,77 @@ def test_create_entity():
     assert s.entities["key"] == Entity("key", "item", {"name": "Brass key"})
 
 
-def test_create_entity_default_kind():
-    s = apply_delta(_state(), d("create", "rumor", "", {"text": "..."}))
-    assert s.entities["rumor"].kind == "thing"
+@pytest.mark.parametrize("value", [{"text": "..."}, {"kind": "scenery"}, {"kind": "npc"}])
+def test_create_entity_requires_an_allowed_kind(value: dict) -> None:
+    with pytest.raises(DeltaError, match="entity kind .* is not allowed"):
+        apply_delta(_state(), d("create", "rumor", "", value))
+
+
+def _places() -> GameState:
+    state = _state()
+    state.add(Entity("vale", "place", {"scale": "region"}))
+    state.add(Entity("town", "place", {"scale": "location", "inside": "vale"}))
+    state.add(Entity("crypt", "place", {"scale": "room", "inside": "town"}))
+    return state
+
+
+@pytest.mark.parametrize(
+    ("attrs", "error"),
+    [
+        ({"scale": "country"}, "invalid place scale"),
+        ({"scale": ["area"]}, "invalid place scale"),
+        ({"scale": "area", "inside": "missing"}, "existing place"),
+        ({"scale": "area", "inside": "pc"}, "existing place"),
+        ({"scale": "area", "inside": ["town"]}, "existing place"),
+        ({"scale": "location", "inside": "town"}, "strictly larger"),
+        ({"scale": "region", "inside": "town"}, "strictly larger"),
+        ({"scale": "room", "inside": "crypt"}, "strictly larger"),
+        ({"inside": "crypt"}, "room cannot contain"),
+        ({"scale": "area", "inside": "new"}, "loop"),
+    ],
+)
+def test_rejects_invalid_places(attrs: dict, error: str) -> None:
+    with pytest.raises(DeltaError, match=error):
+        apply_delta(_places(), d("create", "new", "", {"kind": "place", **attrs}))
+
+
+@pytest.mark.parametrize(
+    ("delta", "error"),
+    [
+        (d("create", "vale", "inside", "crypt"), "loop"),
+        (d("set", "town", "scale", "room"), "strictly larger"),
+        (d("remove", "town"), "existing place"),
+        (d("set", "town", "", {"kind": "item"}), "existing place"),
+        (d("remove", "vale", "scale"), "invalid place scale"),
+    ],
+)
+def test_place_updates_keep_existing_links_valid(delta: StateDelta, error: str) -> None:
+    with pytest.raises(DeltaError, match=error):
+        apply_delta(_places(), delta)
+
+
+@pytest.mark.parametrize(
+    ("current", "attrs", "expected"),
+    [
+        (None, {}, {"scale": "location"}),
+        ("town", {}, {"scale": "area", "inside": "town"}),
+        ("town", {"scale": "room"}, {"scale": "room", "inside": "town"}),
+        ("town", {"scale": "location"}, {"scale": "location"}),
+        ("crypt", {}, {"scale": "location"}),
+        ("town", {"inside": "vale"}, {"scale": "location", "inside": "vale"}),
+        ("town", {"scale": "region"}, {"scale": "region"}),
+        ("legacy", {}, {"scale": "location"}),
+    ],
+)
+def test_fills_missing_place_scale_and_parent(
+    current: str | None, attrs: dict, expected: dict
+) -> None:
+    state = _places()
+    state.add(Entity("legacy", "place", {"name": "Old Tower"}))
+    state.scene.location = current
+    result = apply_delta(state, d("create", "new", "", {"kind": "place", **attrs}))
+    assert result.entities["new"].attrs == expected
+    assert result.entities["legacy"].attrs == {"name": "Old Tower"}
 
 
 def test_create_existing_entity_fails():

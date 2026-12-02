@@ -519,7 +519,13 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 
 .journal-folio > * + * { margin-block-start: var(--space-5); }
 .journal-turns > .prose { display: flow-root; }
-.journal-turns > article + h2 { padding-block-start: var(--space-4); border-block-start: var(--double-rule); }
+.journal-turns > article + :is(h2, h3, h4) {
+  padding-block-start: var(--space-4);
+  border-block-start: var(--double-rule);
+}
+.journal-chapter { font-size: clamp(2.15rem, 4vw, 3rem); }
+.journal-location { font-size: clamp(1.75rem, 3vw, 2.25rem); }
+.journal-place { margin: 0; font: inherit; font-size: 1.15rem; font-weight: 600; }
 
 .pager {
   display: flex;

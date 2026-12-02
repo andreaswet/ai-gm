@@ -61,7 +61,7 @@ NEW_NPC = {
     "op": "create",
     "target": "innkeeper",
     "path": "",
-    "value": {"kind": "npc", "name": "Mora", "description": "Runs the Lantern inn."},
+    "value": {"kind": "character", "name": "Mora", "description": "Runs the Lantern inn."},
 }
 
 
@@ -237,6 +237,7 @@ def test_invalid_extracted_deltas_are_dropped_logged_and_never_saved(
         {"op": "set", "target": "pc", "path": "hp", "value": 99},  # extractor may only create
         {"op": "create", "target": "npc", "path": "", "value": {"name": "Dup"}},  # exists
         {"op": "create", "target": "ghost", "path": "mood", "value": "sad"},  # no entity
+        {"op": "create", "target": "door", "path": "", "value": {"kind": "scenery"}},
         "not an object",
     ]
     memory = SpyMemory()
@@ -247,7 +248,9 @@ def test_invalid_extracted_deltas_are_dropped_logged_and_never_saved(
     assert result.event.extracted == [StateDelta(**NEW_NPC)]
     assert [d.proposal for d in result.dropped] == proposals[1:]
     assert "rejected by ruleset.validate_delta" in result.dropped[0].reason
-    assert len([r for r in caplog.records if "dropped extracted delta" in r.message]) == 5
+    assert len([r for r in caplog.records if "dropped extracted delta" in r.message]) == 6
+    assert "entity kind 'scenery' is not allowed" in result.dropped[-2].reason
+    assert "entity kind 'scenery' is not allowed" in caplog.text
 
     assert [e.id for e in memory.entities] == ["innkeeper"]
     saved = memory.entities[0]
@@ -330,8 +333,8 @@ def test_llm_call_round_trips_through_event_json() -> None:
 @pytest.mark.parametrize(
     "value",
     [
-        {"kind": "npc", "name": "X", "hp": -100},  # hp must be >= 0
-        {"kind": "npc", "name": "X", "reflex": 999},  # attribute must be 1-5
+        {"kind": "character", "name": "X", "hp": -100},  # hp must be >= 0
+        {"kind": "character", "name": "X", "reflex": 999},  # attribute must be 1-5
         {"kind": [], "name": "X"},  # not a valid kind
     ],
 )
@@ -356,7 +359,7 @@ def test_whole_entity_attributes_are_validated_by_dotted_path() -> None:
             seen.append(delta)
             return True
 
-    value = {"kind": "npc", "name": "X", "gear": {"blade": {"edge": 2}}}
+    value = {"kind": "character", "name": "X", "gear": {"blade": {"edge": 2}}}
     proposal = {"op": "create", "target": "x", "path": "", "value": value}
     providers = _providers({"kind": "freeform"}, "X.", {"deltas": [proposal]})
     pipeline = TurnPipeline(Recording(), providers, SpyMemory(), PROMPTS, "pc")  # type: ignore[arg-type]
@@ -461,6 +464,47 @@ def test_intent_entities_include_retrieved_ones_present_first() -> None:
     listed = json.loads(providers.intent.calls[0].messages[1]["content"])
     assert [e["id"] for e in listed] == ["pc", "npc", "hall", "rowan"]
     assert listed[3] == {"id": "rowan", "kind": "npc", "name": "Rowan", "description": "Owes Ash."}
+
+
+def test_intent_and_narrator_see_the_place_chain_and_local_destinations() -> None:
+    state = _state()
+    state.scene.location = "cellar"
+    for eid, name, scale, parent in (
+        ("vale", "Misty Vale", "region", None),
+        ("city", "Greywick", "location", "vale"),
+        ("tavern", "The Salty Dog", "area", "city"),
+        ("cellar", "Wine Cellar", "room", "tavern"),
+        ("castle", "Greywick Castle", "area", "city"),
+        ("other_city", "Thornby", "location", "vale"),
+        ("other_castle", "Thornby Castle", "area", "other_city"),
+    ):
+        attrs = {"name": name, "scale": scale}
+        if parent:
+            attrs["inside"] = parent
+        state.add(Entity(eid, "place", attrs))
+
+    providers = _providers({"kind": "freeform"}, "You go to the castle.", {"deltas": []})
+    TurnPipeline(RS, providers, SpyMemory(), TurnPrompts.load(), "pc").run(
+        "I go to the castle", state, 1
+    )
+
+    for provider in (providers.intent, providers.narrator):
+        body = provider.calls[0].messages[1]["content"]
+        scene = json.loads(body.split("## Current scene\n")[1].split("\n\n## ")[0])
+        assert [place["id"] for place in scene["place_chain"]] == [
+            "cellar",
+            "tavern",
+            "city",
+            "vale",
+        ]
+        assert {place["title"] for place in scene["places_inside_location"]} == {
+            "The Salty Dog",
+            "Greywick Castle",
+        }
+    intent_body = providers.intent.calls[0].messages[1]["content"]
+    known = json.loads(intent_body.split("## Known entities\n")[1].split("\n\n## ")[0])
+    assert "castle" in {entity["id"] for entity in known}
+    assert "other_castle" not in {entity["id"] for entity in known}
 
 
 @pytest.mark.parametrize(

@@ -89,6 +89,7 @@ say = "Wait."
             "turn 1: rolled must be a boolean",
         ),
         (HEADER + "[[turns]]\nsay = 'Wait.'\nrolled = 1\n", "turn 1: rolled must be a boolean"),
+        (HEADER + "[[turns]]\nsay = 'Wait.'\ninside = ['cellar']\n", "inside must be a pair"),
         (HEADER + "[[turns]]\nsay = 'Wait.'\nlocaton = 'cellar'\n", "locaton"),
         (HEADER.replace('"simple_d6"', '"missing"'), "unknown ruleset"),
         (HEADER.replace("seed = 3", "seed = true"), "seed must be an integer"),
@@ -214,7 +215,7 @@ rolled = true
     )
     pick_lock = Completion('{"kind":"test","actor":"player","params":{"attribute":"mind"}}', usage)
     guard = Completion(
-        '{"deltas":[{"op":"create","target":"guard","value":{"kind":"npc","label":"guard"}}]}',
+        '{"deltas":[{"op":"create","target":"guard","value":{"kind":"character","label":"guard"}}]}',
         usage,
     )
     empty = Completion('{"deltas":[]}', usage)
@@ -334,6 +335,7 @@ def test_smoke_cli_offline_writes_both_reports_when_checks_fail(tmp_path: Path) 
         "total_cost_usd": 0.0,
         "average_cost_usd": 0.0,
         "odds_counts": {},
+        "facts_saved": 0,
     }
     markdown = (out / "report.md").read_text(encoding="utf-8")
     assert "FAIL · location: cellar" in markdown
@@ -343,6 +345,81 @@ def test_smoke_cli_offline_writes_both_reports_when_checks_fail(tmp_path: Path) 
     (scenario,) = report["scenarios"]
     assert scenario["style_totals"] == report["style_totals"]
     assert scenario["style_totals"]["length_runs_total"] == 2
+
+
+def test_places_scenario_checks_hierarchy_and_counts_saved_facts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    usage = Usage(0, 0, 0)
+
+    def create(target: str, **attrs: str) -> dict:
+        return {"op": "create", "target": target, "value": {"kind": "place", **attrs}}
+
+    script = [
+        (
+            "thornby",
+            [
+                create("vale", name="Misty Vale", scale="region"),
+                create("thornby", name="Thornby", inside="vale"),
+            ],
+        ),
+        ("tavern", [create("tavern", label="the tavern")]),
+        ("cellar", [create("cellar", label="the cellar")]),
+        ("thornby", [{"op": "create", "target": "door", "value": {"kind": "scenery"}}]),
+    ]
+    providers = Providers(
+        intent=FakeProvider([Completion('{"kind":"freeform"}', usage)] * 4),
+        narrator=FakeProvider([Completion("You move on.", usage)] * 4),
+        extractor=FakeProvider(
+            [
+                Completion(
+                    json.dumps({"deltas": deltas, "scene": {"location": place, "came_along": []}}),
+                    usage,
+                )
+                for place, deltas in script
+            ]
+        ),
+    )
+    monkeypatch.setattr("aigm.cli.playtest.live_providers", lambda _: providers)
+    config = tmp_path / "models.toml"
+    config.touch()
+    playtest(PLAYTESTS / "places.toml", runs=1, config=config, out=tmp_path, max_turns=4)
+
+    report = json.loads((tmp_path / "report.json").read_text())
+    (run,) = report["runs"]
+    assert [turn["facts_saved"] for turn in run["turns"]] == [7, 4, 4, 0]
+    for totals in (run["totals"], report["scenarios"][0]["totals"], report["totals"]):
+        assert totals["facts_saved"] == 15
+        assert totals["checks_passed"] == totals["checks_total"] == 7
+    markdown = (tmp_path / "report.md").read_text()
+    assert "**Facts saved** · 7" in markdown and "**Facts saved** · 15" in markdown
+
+
+def test_inside_matches_indirect_ancestors_and_missing_checks_all_entities() -> None:
+    region, town, cellar, door, barkeep = map(
+        EntityView, ("vale", "thornby", "cellar", "front_door", "barkeep")
+    )
+    scene = SceneSnapshot(
+        3,
+        cellar,
+        (),
+        (region, town, cellar, door, barkeep),
+        place_ancestors={"thornby": ("vale",), "cellar": ("tavern", "thornby", "vale")},
+    )
+    checks = (
+        Check("inside", ("cellar", "VALE")),
+        Check("inside", ("vale", "cellar")),
+        Check("inside", ("door", "vale")),
+        Check("missing", "door"),
+        Check("missing", "bar"),
+    )
+    assert [result.passed for result in evaluate_checks(checks, scene, rolled=False)] == [
+        True,
+        False,
+        False,
+        False,
+        True,
+    ]
 
 
 def test_reports_checks_on_committed_entities_style_and_model_costs(
@@ -381,12 +458,12 @@ named = ["wine cellar"]
             {
                 "op": "create",
                 "target": "npc_2",
-                "value": {"kind": "npc", "name": "Ina Innkeeper", "label": "Straße Host"},
+                "value": {"kind": "character", "name": "Ina Innkeeper", "label": "Straße Host"},
             },
             {
                 "op": "create",
                 "target": "item_3",
-                "value": {"kind": "thing", "label": "Cold Anvil"},
+                "value": {"kind": "place", "label": "Cold Anvil"},
             },
         ],
         "scene": {"location": "room_1", "came_along": [], "arrived": ["npc_2"]},
@@ -509,7 +586,7 @@ named = ["SMITH", "smithy"]
     )
     config = tmp_path / "models.toml"
     config.touch()
-    smith = {"kind": "npc", "label": "the village smith"}
+    smith = {"kind": "character", "label": "the village smith"}
     if name is not None:
         smith["name"] = name
     extraction = {

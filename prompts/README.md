@@ -21,3 +21,4 @@ and the user message. Use `$slot` for substitutions in the user message and
 | `extractor` v2 | same as v1; output adds a `scene` object (`location`, `arrived`, `left`), see D-019 |
 | `extractor` v3 | same as v1; `scene` must include `came_along` (present characters who move with the player); new entities need a `name`, see D-021 |
 | `extractor` v4 | same as v1; new characters and places need a `label`, and a `name` only when the narration gives one, see D-025 |
+| `extractor` v5 | same as v4, with the four entity kinds, place hierarchy, and notable details from D-029 |

@@ -43,9 +43,10 @@ checks the committed scene and rolls after each turn. Set `rolled` to a TOML boo
 (`true` or `false`). A string adds one text check and a list adds a separate check
 for each entry. To accept alternatives as one check, use an inline table such as
 `present = { any = ["barkeep", "innkeeper", "bartender"] }`. A list can include
-strings and alternative groups. For `absent`, none of the alternatives may match.
-Text matching ignores case. The first four checks look for substrings in an entity's
-ID, name or label.
+strings and alternative groups. For `absent` and `missing`, none of the alternatives
+may match. The `inside` check takes one pair of phrases. Text matching ignores case.
+Entity searches look for substrings in the ID, name or label, with whole words for
+`named` and `missing`.
 
 | Check | What passes |
 | --- | --- |
@@ -53,11 +54,18 @@ ID, name or label.
 | `present` | Each phrase matches someone in the scene. |
 | `absent` | Each phrase matches nobody in the scene. |
 | `exists` | Each phrase matches a known entity anywhere in the campaign. |
+| `missing` | No known entity anywhere in the campaign matches the whole phrase. A `barkeep` does not match `bar`. |
+| `inside` | A place matching the first phrase is inside a place matching the second, directly or through other places. For example, `inside = ["cellar", "Thornby"]`. |
 | `named` | Each phrase matches whole words in a known entity's ID or label. That entity has a `name` without the same whole phrase. For example, `smith` can match `the village smith` named `Brenna`. |
 | `rolled` | `true` when the turn rolled at least one die, `false` when it rolled none. |
 
 See [smoke.toml](../playtests/smoke.toml) for scene checks and
-[rolls.toml](../playtests/rolls.toml) for roll checks.
+[rolls.toml](../playtests/rolls.toml) for roll checks. [places.toml](../playtests/places.toml)
+checks nested places and that ordinary scenery stays out of the entity list.
+
+Both reports count the narrative facts saved per turn and sum them by run, scenario
+and report. A newly saved entity counts once, plus once for each attribute it starts
+with. A new attribute on an existing entity counts once.
 
 For each turn with a roll, both reports show the resolved action, attribute, odds
 word, dice and result. The totals count test actions that used each odds word, including

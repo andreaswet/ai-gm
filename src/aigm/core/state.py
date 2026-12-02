@@ -15,6 +15,8 @@ from aigm.ruleset import JSON
 
 KIND_KEY = "kind"
 DEFAULT_KIND = "thing"
+ENTITY_KINDS = ("character", "faction", "place", "item")
+PLACE_SCALES = ("region", "location", "area", "room")
 
 
 @dataclass
@@ -22,7 +24,7 @@ class Entity:
     """Anything in the world: a character, NPC, place, item or faction.
 
     ``attrs`` is free-form and owned by the ruleset (character sheet) or by the
-    world (descriptions). Core never interprets it.
+    world (descriptions and place hierarchy).
     """
 
     id: str
@@ -39,6 +41,11 @@ class Entity:
 
     def to_json(self) -> JSON:
         return {KIND_KEY: self.kind, **copy.deepcopy(self.attrs)}
+
+    @property
+    def scale(self) -> str | None:
+        scale = self.attrs.get("scale")
+        return scale if self.kind == "place" and scale in PLACE_SCALES else None
 
     @classmethod
     def from_json(cls, entity_id: str, data: JSON) -> Entity:
@@ -84,6 +91,28 @@ class GameState:
         if entity.id in self.entities:
             raise ValueError(f"entity {entity.id!r} already exists")
         self.entities[entity.id] = entity
+
+    def place_chain(self, entity_id: str | None) -> tuple[Entity, ...]:
+        """A place and its ancestors, from the most specific to the broadest."""
+        chain: list[Entity] = []
+        seen: set[str] = set()
+        while isinstance(entity_id, str) and entity_id not in seen:
+            entity = self.entities.get(entity_id)
+            if entity is None or entity.kind != "place":
+                break
+            chain.append(entity)
+            seen.add(entity_id)
+            if entity.scale is None:
+                break
+            entity_id = entity.attrs.get("inside")
+        return tuple(chain)
+
+    def places_inside(self, entity_id: str) -> tuple[Entity, ...]:
+        return tuple(
+            entity
+            for entity in self.entities.values()
+            if entity.kind == "place" and entity.attrs.get("inside") == entity_id
+        )
 
     def to_json(self) -> JSON:
         return {

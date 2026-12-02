@@ -17,7 +17,7 @@ import hashlib
 import json
 import logging
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Protocol
 
 from aigm.core import (
@@ -126,7 +126,7 @@ class TurnPrompts:
     extractor: PromptTemplate
 
     @classmethod
-    def load(cls, *, intent: int = 3, narrator: int = 4, extractor: int = 4) -> TurnPrompts:
+    def load(cls, *, intent: int = 3, narrator: int = 4, extractor: int = 5) -> TurnPrompts:
         """Load the given revision of each prompt from ``prompts/``; defaults are the latest."""
         return cls(
             load_prompt("intent", intent),
@@ -231,10 +231,15 @@ class TurnPipeline:
         # 3. Apply resolution deltas
         new_state = state.copy()
         new_state.turn = turn
-        for delta in resolution.deltas if resolution else []:
-            new_state, reason = self._apply_checked(new_state, delta)
-            if reason is not None:
-                raise TurnError(f"ruleset {self.ruleset.id!r} produced a bad delta: {reason}")
+        if resolution is not None:
+            committed = []
+            for delta in resolution.deltas:
+                new_state, reason = self._apply_checked(new_state, delta)
+                if reason is not None:
+                    log.error("turn %d: rejected ruleset delta %r: %s", turn, delta, reason)
+                    raise TurnError(f"ruleset {self.ruleset.id!r} produced a bad delta: {reason}")
+                committed.append(_committed_delta(new_state, delta))
+            resolution = replace(resolution, deltas=committed)
 
         # 4. Retrieve memory for this scene
         brief = self.ruleset.narration_brief(resolution) if resolution else NO_MECHANICS
@@ -277,7 +282,7 @@ class TurnPipeline:
             if delta is not None:
                 new_state, reason = self._apply_checked(new_state, delta)
                 if reason is None:
-                    extracted.append(delta)
+                    extracted.append(_committed_delta(new_state, delta))
                     continue
             log.warning("turn %d: dropped extracted delta %r: %s", turn, proposal, reason)
             dropped.append(DroppedDelta(proposal, reason or "invalid"))
@@ -456,6 +461,13 @@ def _attribute_deltas(delta: StateDelta) -> list[StateDelta]:
     return parts
 
 
+def _committed_delta(state: GameState, delta: StateDelta) -> StateDelta:
+    """Include scale and parent filled in by core so the log replays as written."""
+    if delta.op == "create" and not delta.path and state.entities[delta.target].kind == "place":
+        return replace(delta, value=state.entities[delta.target].to_json())
+    return delta
+
+
 def _overlay(memory: RetrievedMemory, before: GameState, after: GameState) -> RetrievedMemory:
     """Show the narrator this turn's resolved entities instead of their stored copies.
 
@@ -617,11 +629,28 @@ def _total_usage(calls: list[LLMCall]) -> Usage:
     )
 
 
+def _scene_places(state: GameState) -> tuple[tuple[Entity, ...], tuple[Entity, ...]]:
+    chain = state.place_chain(state.scene.location)
+    location = next((place for place in chain if place.scale == "location"), None)
+    return chain, state.places_inside(location.id) if location else ()
+
+
 def _render_scene(state: GameState) -> str:
     scene = state.scene
+    chain, nearby = _scene_places(state)
+
+    def place_ref(place: Entity) -> JSON:
+        return {
+            "id": place.id,
+            "title": entity_title(place.attrs) or place.id,
+            "scale": place.scale,
+        }
+
     return json.dumps(
         {
             "location": scene.location,
+            "place_chain": [place_ref(place) for place in chain],
+            "places_inside_location": [place_ref(place) for place in nearby],
             "present": scene.present,
             "summary": scene.summary,
             "turn": state.turn,
@@ -633,7 +662,7 @@ def _render_scene(state: GameState) -> str:
 def _render_intent_entities(state: GameState, memory: RetrievedMemory) -> str:
     """List the entities a player may refer to, for the intent model.
 
-    Present entities and the location come first, then retrieved ones. Only
+    Present entities and local places come first, then retrieved ones. Only
     entities in ``state`` are listed, since only those can be resolved. Each
     shows its ID, kind and text attributes (name, description...); numbers such
     as stats are left out because they don't help name a target. Core can't
@@ -641,6 +670,8 @@ def _render_intent_entities(state: GameState, memory: RetrievedMemory) -> str:
     """
     scene = state.scene
     ids = [*scene.present, *([scene.location] if scene.location else [])]
+    chain, nearby = _scene_places(state)
+    ids += [place.id for place in (*chain, *nearby)]
     ids += [r.entity.id for r in memory.scene_entities]
     ids += [h.entity.id for h in memory.hits if isinstance(h, EntityRecord)]
     listed: list[JSON] = []

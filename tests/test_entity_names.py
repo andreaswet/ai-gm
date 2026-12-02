@@ -29,7 +29,7 @@ SCRIPT: dict[str, tuple[str, dict]] = {
         {
             "deltas": [
                 create("blacksmith_tavern", {"kind": "place", "label": "the tavern"}),
-                create("village_smith", {"kind": "npc", "label": "the smith"}),
+                create("village_smith", {"kind": "character", "label": "the smith"}),
             ],
             "scene": {
                 "location": "blacksmith_tavern",

@@ -129,7 +129,7 @@ def test_reports_checks_on_committed_entities_style_and_model_costs(
 ) -> None:
     scenario = tmp_path / "cellar.toml"
     scenario.write_text(
-        HEADER
+        HEADER.replace('"Ash"', '"Ash Grey"')
         + """
 [[turns]]
 say = "Enter the cellar and greet the innkeeper."
@@ -160,7 +160,7 @@ named = ["wine cellar"]
             {
                 "op": "create",
                 "target": "npc_2",
-                "value": {"kind": "npc", "name": "Innkeeper", "label": "Straße Host"},
+                "value": {"kind": "npc", "name": "Ina Innkeeper", "label": "Straße Host"},
             },
             {
                 "op": "create",
@@ -177,13 +177,17 @@ named = ["wine cellar"]
     first_narration = (
         "Ashen bricks frame the steps. You hear the bell ring.\n\n"
         "The forge burns hot beneath the chimney. The forge burns hot beneath the chimney.\n\n"
-        "Straße Host (softly): “Welcome, Ash!”\n\n"
+        'She says only one thing: "Welcome."\n\n'
+        "The Straße Host (softly): “Welcome, Ash Grey!”\n\n"
         'Innkeeper: "Would you care for a drink?"'
     )
     second_narration = (
         "THE FORGE burns hot, beneath the chimney! You hear the bell ring.\n\n"
-        "Where does aSH look next?\n\n\n\n"
+        'aSH Grey says only one thing: "Leave."\n\n'
+        "Where do you look next?\n\n\n\n"
         'You (shouting): "Come back!"\n\n'
+        'you: "Wait!"\n\n'
+        'Ash: "Come back!"\n\n'
         'Innkeeper: "One moment!"'
     )
     providers = Providers(
@@ -214,9 +218,9 @@ named = ["wine cellar"]
     assert first["scene_now"] == {
         "turn": 1,
         "location": "Wine Cellar (room_1)",
-        "present": ["Ash (player)", "Innkeeper (npc_2)"],
+        "present": ["Ash Grey (player)", "Ina Innkeeper (npc_2)"],
     }
-    assert second["scene_now"]["present"] == ["Ash (player)"]
+    assert second["scene_now"]["present"] == ["Ash Grey (player)"]
     assert [check["passed"] for check in first["checks"]] == [
         True,
         True,
@@ -231,10 +235,10 @@ named = ["wine cellar"]
     assert [check["passed"] for check in second["checks"]] == [False, True, True, True]
     assert all(check["passed"] for check in first["style"]["checks"])
     assert {check["kind"]: check["text"] for check in second["style"]["checks"]} == {
-        "point of view": "Ash",
+        "point of view": "Ash Grey",
         "ending": "",
         "repetition": "the forge burns hot beneath the chimney",
-        "speaker": "You, Innkeeper",
+        "speaker": "You, you, Ash, Innkeeper",
     }
     assert all(not check["passed"] for check in second["style"]["checks"])
     assert {item["role"]: item["cost_usd"] for item in first["cost_by_role"]} == {
@@ -255,7 +259,7 @@ named = ["wine cellar"]
         "**Scene now**",
         "**State checks**",
         "**Narrator style**",
-        "FAIL · speaker: You, Innkeeper",
+        "FAIL · speaker: You, you, Ash, Innkeeper",
         "Wine Cellar (room_1)",
         "narrator $0.020000",
         "9/13 checks passed",
@@ -263,6 +267,53 @@ named = ["wine cellar"]
         "Average per turn: $0.029500 USD",
     ):
         assert line in markdown
+
+
+@pytest.mark.parametrize(
+    ("name", "smith_passed"),
+    [(None, False), ("Smith", False), ("Master Smith", False), ("Brenna Goldsmith", True)],
+)
+def test_named_distinguishes_the_smith_from_the_smithy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str | None, smith_passed: bool
+) -> None:
+    scenario = tmp_path / "smithy.toml"
+    scenario.write_text(
+        HEADER
+        + """
+[[turns]]
+say = "Ask the smith what she and her smithy are called."
+named = ["SMITH", "smithy"]
+""",
+        encoding="utf-8",
+    )
+    config = tmp_path / "models.toml"
+    config.touch()
+    smith = {"kind": "npc", "label": "the village smith"}
+    if name is not None:
+        smith["name"] = name
+    extraction = {
+        "deltas": [
+            {
+                "op": "create",
+                "target": "village_smithy",
+                "value": {"kind": "place", "label": "workshop", "name": "The Cold Anvil"},
+            },
+            {"op": "create", "target": "npc_1", "value": smith},
+        ],
+    }
+    usage = Usage(0, 0, 0.0)
+    providers = Providers(
+        intent=FakeProvider([Completion('{"kind":"freeform"}', usage)]),
+        narrator=FakeProvider([Completion("The smith points to the sign.", usage)]),
+        extractor=FakeProvider([Completion(json.dumps(extraction), usage)]),
+    )
+    monkeypatch.setattr("aigm.cli.playtest.live_providers", lambda _: providers)
+
+    playtest(scenario, runs=1, config=config, out=tmp_path, max_turns=1)
+
+    report = json.loads((tmp_path / "report.json").read_text(encoding="utf-8"))
+    checks = report["runs"][0]["turns"][0]["checks"]
+    assert [check["passed"] for check in checks] == [smith_passed, True]
 
 
 @pytest.mark.parametrize(

@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 from aigm.session import SceneSnapshot
 
-from .playtest_scenario import CheckResult
+from .playtest_scenario import CheckResult, whole_phrase_pattern
 
 WORD = re.compile(r"[^\W_]+(?:['’\-][^\W_]+)*")
 PARAGRAPH_BREAK = re.compile(r"\n\s*\n")
@@ -31,9 +31,11 @@ def evaluate_style(
     """Check narration and record its sentences for subsequent turns in this run."""
     player_name = " ".join(player.casefold().split())
     player_pattern = r"(?<!\w)" + r"\s+".join(map(re.escape, player_name.split())) + r"(?!\w)"
+    player_speaker = _speaker_name(player)
     present_names = {
-        " ".join(value.casefold().split())
+        _speaker_name(value)
         for entity in scene.present
+        if entity.id != "player"
         for value in (entity.name, entity.label)
         if value
     }
@@ -43,12 +45,18 @@ def evaluate_style(
     for paragraph in PARAGRAPH_BREAK.split(narration.replace("\r\n", "\n").strip()):
         paragraph = paragraph.strip()
         dialogue = DIALOGUE.fullmatch(paragraph)
-        if dialogue is None:
+        speaker = dialogue["speaker"].strip() if dialogue else ""
+        speaker_key = _speaker_name(speaker)
+        quotes_player = speaker_key in ("you", player_speaker)
+        if (
+            dialogue is None
+            or len(speaker.split()) > 4
+            or (not quotes_player and not speaker[:1].isupper())
+        ):
             prose.append(paragraph)
             continue
-        speaker = dialogue["speaker"].strip()
-        speaker_key = " ".join(speaker.casefold().split())
-        if speaker_key in ("you", player_name) or speaker_key not in present_names:
+        pattern = whole_phrase_pattern(speaker_key)
+        if quotes_player or not any(pattern.search(name) for name in present_names):
             invalid_speakers.append(speaker)
         spoken.append(dialogue["straight"] or dialogue["curly"])
 
@@ -77,3 +85,7 @@ def evaluate_style(
             ),
         ),
     )
+
+
+def _speaker_name(text: str) -> str:
+    return " ".join(text.casefold().split()).removeprefix("the ")

@@ -1,5 +1,6 @@
 """Load scripted play-test turns and check the committed scene."""
 
+import re
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
@@ -113,11 +114,13 @@ def evaluate_checks(checks: tuple[Check, ...], scene: SceneSnapshot) -> tuple[Ch
         "present": scene.present,
         "absent": scene.present,
         "exists": scene.entities,
-        "named": tuple(entity for entity in scene.entities if entity.name),
     }
     results = []
     for check in checks:
-        matched = any(_matches(entity, check.text) for entity in candidates[check.kind])
+        if check.kind == "named":
+            matched = _matches_named(scene.entities, check.text)
+        else:
+            matched = any(_matches(entity, check.text) for entity in candidates[check.kind])
         results.append(
             CheckResult(check.kind, check.text, not matched if check.kind == "absent" else matched)
         )
@@ -128,4 +131,22 @@ def _matches(entity: EntityView, phrase: str) -> bool:
     needle = phrase.casefold()
     return any(
         needle in value.casefold() for value in (entity.id, entity.name, entity.label) if value
+    )
+
+
+def whole_phrase_pattern(phrase: str) -> re.Pattern[str]:
+    """Match a case-folded phrase with no letter immediately before or after it."""
+    return re.compile(r"(?<![^\W\d_])" + re.escape(phrase.casefold()) + r"(?![^\W\d_])")
+
+
+def _matches_named(entities: tuple[EntityView, ...], phrase: str) -> bool:
+    pattern = whole_phrase_pattern(phrase)
+    return any(
+        entity.name
+        and not pattern.search(entity.name.casefold())
+        and (
+            pattern.search(entity.id.casefold())
+            or (entity.label and pattern.search(entity.label.casefold()))
+        )
+        for entity in entities
     )

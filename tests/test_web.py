@@ -146,6 +146,26 @@ def test_login_loads_the_shared_theme_before_authentication(client: TestClient) 
         assert client.get(f"/static/{font}").status_code == 200
 
 
+def test_static_assets_are_cached_by_browsers_and_pages_are_not(client: TestClient) -> None:
+    asset_cache = "private, max-age=86400"
+    assert client.get("/login").headers["cache-control"] == "no-store"
+    stylesheet = client.get("/static/theme.css")
+    assert stylesheet.headers["cache-control"] == asset_cache
+    font = client.get("/static/fonts/SourceSerif4.woff2")
+    assert font.headers["cache-control"] == asset_cache
+    unchanged = client.get(
+        "/static/theme.css", headers={"If-None-Match": stylesheet.headers["etag"]}
+    )
+    assert unchanged.status_code == 304 and unchanged.headers["cache-control"] == asset_cache
+
+    protected = client.get("/static/play.js", follow_redirects=False)
+    assert protected.status_code == 303 and protected.headers["cache-control"] == "no-store"
+    login(client)
+    assert client.get("/static/play.js").headers["cache-control"] == asset_cache
+    assert client.get("/static/missing.css").headers["cache-control"] == "no-store"
+    assert client.get("/").headers["cache-control"] == "no-store"
+
+
 def test_wrong_password_and_rate_limit(client: TestClient) -> None:
     token = csrf(client.get("/login").text)
     for _ in range(5):

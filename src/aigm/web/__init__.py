@@ -78,10 +78,19 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
     async def require_login(
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
-        if request.scope["path"] not in PUBLIC_PATHS and not request.session.get("authenticated"):
-            return RedirectResponse(request.url_for("login").path, status_code=303)
+        path = request.scope["path"]
+        if path not in PUBLIC_PATHS and not request.session.get("authenticated"):
+            return RedirectResponse(
+                request.url_for("login").path,
+                status_code=303,
+                headers={"Cache-Control": "no-store"},
+            )
         response = await call_next(request)
-        response.headers["Cache-Control"] = "no-store"
+        if path.startswith("/static/") and response.status_code in (200, 206, 304):
+            # SessionMiddleware can attach a session cookie even to an asset response.
+            response.headers["Cache-Control"] = "private, max-age=86400"
+        else:
+            response.headers["Cache-Control"] = "no-store"
         return response
 
     app.add_middleware(

@@ -76,6 +76,8 @@ class TurnView:
     cost_usd: float
     cost_by_role: tuple[RoleCost, ...] = ()
     """This turn's model cost per role, in call order; a role called twice is summed."""
+    roll_odds: str | None = None
+    roll_success: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -114,10 +116,15 @@ class EntityView:
     id: str
     name: str | None = None
     label: str | None = None
+    role: str | None = None
+
+    @property
+    def title(self) -> str:
+        return self.name or self.label or self.id
 
     @property
     def display_name(self) -> str:
-        return display_name(self.id, self.name or self.label)
+        return display_name(self.id, self.title)
 
 
 @dataclass(frozen=True)
@@ -345,7 +352,7 @@ class CampaignSession:
         )
 
     def scene_snapshot(self) -> SceneSnapshot:
-        """Read the scene and entity identities for scripted play-test checks."""
+        """Read the scene and entity identities together for display or checks."""
         with self._open():
             state = self._state
         location = state.scene.location
@@ -390,11 +397,22 @@ class CampaignSession:
         self._state = state
 
     def _view(self, event: Event) -> TurnView:
+        resolution = event.resolution
+        roll_odds = None
+        roll_success = None
+        if event.rolls and resolution:
+            roll_success = resolution.success
+            odds = resolution.details.get("odds")
+            if odds in ("easier", "normal", "harder"):
+                roll_odds = odds
+            elif "difficulty" not in resolution.details:
+                # D-027 defaults to normal. Older numeric tests had no odds word.
+                roll_odds = "normal"
         return TurnView(
             turn=event.turn,
             player_input=event.player_input,
             narration=event.narration,
-            outcome=self.ruleset.narration_brief(event.resolution) if event.resolution else None,
+            outcome=self.ruleset.narration_brief(resolution) if resolution else None,
             rolls=tuple(
                 RollView(roll.label or "Roll", roll.sides, tuple(roll.results))
                 for roll in event.rolls
@@ -402,6 +420,8 @@ class CampaignSession:
             intent_error=None,
             cost_usd=sum(call.cost_usd for call in event.llm_calls),
             cost_by_role=_cost_by_role(event),
+            roll_odds=roll_odds,
+            roll_success=roll_success,
         )
 
 
@@ -421,7 +441,13 @@ def _cost_by_role(event: Event) -> tuple[RoleCost, ...]:
 def _entity_view(state: GameState, entity_id: str) -> EntityView:
     entity = state.entities.get(entity_id)
     attrs = entity.attrs if entity else {}
-    return EntityView(entity_id, entity_name(attrs), entity_label(attrs))
+    role = attrs.get("role")
+    return EntityView(
+        entity_id,
+        entity_name(attrs),
+        entity_label(attrs),
+        role.strip() if isinstance(role, str) and role.strip() else None,
+    )
 
 
 def _narrator_view(turn: int, recorded: NarratorInput) -> NarratorView:

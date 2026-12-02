@@ -2,12 +2,13 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1{% block viewport %}{% endblock %}">
   <title>{% block title %}AI Game Master{% endblock %}</title>
-  <style>{% include "style.css" %}</style>
+  {% block styles %}<style>{% include "style.css" %}</style>{% endblock %}
 </head>
-<body>
-  <main>
+<body{% block body_attributes %}{% endblock %}>
+  {% block layout %}<main>
+    {% block storage_notice %}
     {% if session.authenticated and storage and storage.warning %}
       <p class="panel notice storage-warning" role="alert">
         <strong>Server storage is nearly full.</strong>
@@ -15,8 +16,9 @@
         Free up space or increase the server’s storage.
       </p>
     {% endif %}
+    {% endblock %}
     {% block content %}{% endblock %}
-  </main>
+  </main>{% endblock %}
   {% block scripts %}{% endblock %}
 </body>
 </html>

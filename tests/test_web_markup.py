@@ -3,7 +3,7 @@
 import pytest
 from markupsafe import Markup
 
-from aigm.web.markup import emphasis
+from aigm.web.markup import emphasis, narration_blocks
 
 
 @pytest.mark.parametrize(
@@ -37,3 +37,46 @@ def test_html_in_narration_is_escaped_before_emphasis() -> None:
         "&lt;script&gt;alert(&#34;x&#34;)&lt;/script&gt; <em>&lt;b&gt;hi&lt;/b&gt;</em>"
         " &amp; <strong>&lt;i onclick=x&gt;</strong>"
     )
+
+
+def test_dialogue_with_manner_escapes_all_fields() -> None:
+    html = narration_blocks('The <smith> (with <care>): "Keep the **light** & wait."')
+    assert html == Markup(
+        '<figure class="dialogue"><figcaption><span class="speaker">The &lt;smith&gt;</span>'
+        " – <em>with &lt;care&gt;</em></figcaption>"
+        "<blockquote><p>&#34;Keep the <strong>light</strong> &amp; wait.&#34;</p>"
+        "</blockquote></figure>"
+    )
+
+
+@pytest.mark.parametrize("speech", ['"Mind the step."', "“Mind the step.”"])
+def test_dialogue_without_manner(speech: str) -> None:
+    html = narration_blocks(f"Mara: {speech}")
+    assert '<span class="speaker">Mara</span></figcaption>' in html
+    assert "<blockquote><p>" in html
+    assert "<em>" not in html
+
+
+def test_narration_keeps_nonmatching_paragraphs_as_prose() -> None:
+    html = narration_blocks('You hear a *knock*.\r\n\r\nMara: "Wait," she says.\nYou stop.')
+    assert html == Markup(
+        '<p class="prose">You hear a <em>knock</em>.</p>\n'
+        '<p class="prose">Mara: &#34;Wait,&#34; she says.\nYou stop.</p>'
+    )
+
+
+@pytest.mark.parametrize(
+    ("paragraph", "escaped"),
+    [
+        ('At last he answers: "Fine."', "At last he answers: &#34;Fine.&#34;"),
+        ('She says only one thing: "Leave."', "She says only one thing: &#34;Leave.&#34;"),
+        ('the smith: "Leave."', "the smith: &#34;Leave.&#34;"),
+    ],
+)
+def test_quoted_prose_stays_prose(paragraph: str, escaped: str) -> None:
+    assert narration_blocks(paragraph) == Markup(f'<p class="prose">{escaped}</p>')
+
+
+def test_dialogue_accepts_a_four_word_label() -> None:
+    html = narration_blocks('Émile of the Watch: "Come in."')
+    assert '<span class="speaker">Émile of the Watch</span>' in html

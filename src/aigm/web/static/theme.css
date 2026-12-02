@@ -28,13 +28,6 @@
   font-display: swap;
 }
 
-@font-face {
-  font-family: Caveat;
-  src: url("fonts/Caveat.woff2") format("woff2");
-  font-weight: 400 700;
-  font-display: swap;
-}
-
 :root {
   color-scheme: light;
   --canvas: #e8dfce;
@@ -50,7 +43,7 @@
   --red-dark: #5c1f23;
   --display: "Cormorant Garamond", Georgia, serif;
   --serif: "Source Serif 4", Georgia, serif;
-  --script: Caveat, cursive;
+  --script: cursive;
   --space-1: .25rem;
   --space-2: .5rem;
   --space-3: .75rem;
@@ -668,4 +661,57 @@ meter::-moz-meter-bar { background: var(--red); }
 
 @media (prefers-reduced-motion: reduce) {
   .drawer[open] { animation: none; }
+}
+
+/* Live Play uses the same folio with a visual viewport override for iOS keyboards. */
+.web-play {
+  position: fixed;
+  inset: var(--viewport-top, 0px) 0 auto;
+  min-block-size: 0;
+  block-size: 100vh;
+  block-size: var(--viewport-height, 100dvh);
+  overflow-wrap: anywhere;
+}
+
+.web-play .masthead-inner {
+  padding-block-start: max(var(--space-3), env(safe-area-inset-top));
+  padding-inline: max(var(--gutter), env(safe-area-inset-left))
+                  max(var(--gutter), env(safe-area-inset-right));
+}
+
+.web-play .brand { min-inline-size: 0; }
+.web-play .play-scroll { overscroll-behavior: contain; }
+.web-play .play-scroll:focus-visible { outline-offset: -3px; }
+.web-play .cast-list { grid-template-columns: repeat(auto-fill, minmax(min(100%, 7rem), 1fr)); }
+.web-play .prose { white-space: pre-wrap; }
+.web-play .story > .prose { display: flow-root; }
+.web-play .turn > .prose + .prose,
+.web-play .dialogue + p { margin-block-start: var(--space-3); }
+
+.web-play .diagnostics dl:not(.ledger) {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-1) var(--space-4);
+}
+
+.web-play .diagnostics dd { margin: 0; }
+.web-play .diagnostics .usage { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); }
+.web-play .diagnostics dl ul { padding-inline-start: var(--space-4); }
+.web-play .diagnostics h3 { margin-block-start: var(--space-3); }
+.web-play .breakdown { padding: 0; list-style: none; }
+.web-play .breakdown .bar { display: flex; justify-content: space-between; gap: var(--space-2); }
+.web-play .meter { display: block; block-size: .25rem; background: var(--paper-edge); }
+.web-play .meter::before { content: ""; display: block; width: var(--share); height: 100%; background: var(--red); }
+.web-play .notice { color: var(--red-dark); }
+.web-play .storage-warning { margin-block-end: var(--space-4); }
+.web-play .drawer .attributes { margin-block-start: var(--space-5); }
+.web-play #thinking { flex: 1; text-align: end; color: var(--muted); font-size: .86rem; }
+.web-play #composer button:disabled { opacity: .6; cursor: wait; }
+
+@media (max-width: 43rem), (max-height: 34rem) {
+  .web-play .wrapper { padding: 0 max(env(safe-area-inset-left), env(safe-area-inset-right)); }
+  .web-play .folio { border-inline: 0; }
+  .web-play .composer { padding-inline: var(--space-3); }
+  .web-play .composer .button { padding-inline: var(--space-2); }
+  .web-play .composer textarea { min-block-size: 0; }
 }

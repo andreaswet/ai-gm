@@ -8,6 +8,9 @@
 !src/aigm/web/templates/*.html
 !src/aigm/web/templates/*.css
 !src/aigm/web/static/*.js
+!src/aigm/web/static/*.css
+!src/aigm/web/static/fonts/*.woff2
+!src/aigm/web/static/fonts/*-OFL.txt
 !prompts/__init__.py
 !prompts/*.v*.md
 

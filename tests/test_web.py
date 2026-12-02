@@ -5,6 +5,7 @@ import re
 import sqlite3
 from collections.abc import Iterator
 from contextlib import closing
+from html import unescape
 from pathlib import Path
 
 import pytest
@@ -14,13 +15,13 @@ from httpx import Response
 from aigm import web
 from aigm.llm import Completion, CompletionError, FakeProvider, Usage
 from aigm.pipeline import Providers
-from aigm.session import fake_providers
+from aigm.session import INTENT_ERROR_MESSAGE, RULES_ERROR_MESSAGE, fake_providers
 from aigm.web import create_app
 from aigm.web import storage as web_storage
 
 PASSWORD = "test-password"
 COOKIE = "aigm_session"
-ACTION = '{"kind":"test","params":{"attribute":"body","difficulty":1}}'
+ACTION = '{"kind":"test","params":{"attribute":"body"}}'
 MB = 1_000_000
 STORAGE_WARNING = "Server storage is nearly full."
 
@@ -220,14 +221,19 @@ def test_failed_turn_preserves_action_and_allows_retry(
     assert "You act: Look around &lt;script&gt;" in retried.text
 
 
-def test_intent_error_is_friendly(client: TestClient) -> None:
+@pytest.mark.parametrize(
+    ("action", "message"),
+    [
+        ('{"kind":"attack","params":{"target":"missing"}}', INTENT_ERROR_MESSAGE),
+        ('{"kind":"unknown"}', RULES_ERROR_MESSAGE),
+    ],
+)
+def test_action_failure_is_friendly(client: TestClient, action: str, message: str) -> None:
     token = login(client)
     create_campaign(client, token)
-    response = client.post(
-        "/campaigns/first/turn", data={"action": '{"kind":"unknown"}', "csrf": token}
-    )
+    response = client.post("/campaigns/first/turn", data={"action": action, "csrf": token})
     assert response.status_code == 200
-    assert "Try rephrasing or naming your target." in response.text
+    assert message in unescape(response.text)
 
 
 def test_campaign_page_shows_volume_and_entry_sizes(client: TestClient, tmp_path: Path) -> None:

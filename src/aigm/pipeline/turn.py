@@ -42,7 +42,7 @@ from aigm.core.state import KIND_KEY
 from aigm.dice import Dice
 from aigm.llm import Completion, FakeProvider, Message, PromptTemplate, Provider, Usage, load_prompt
 from aigm.memory import EntityRecord, EventRecord, RetrievedMemory
-from aigm.ruleset import JSON, Action, Resolution, Ruleset, StateDelta
+from aigm.ruleset import JSON, Action, Resolution, Ruleset, StateDelta, UnknownTargetError
 
 log = logging.getLogger(__name__)
 
@@ -126,7 +126,7 @@ class TurnPrompts:
     extractor: PromptTemplate
 
     @classmethod
-    def load(cls, *, intent: int = 2, narrator: int = 4, extractor: int = 4) -> TurnPrompts:
+    def load(cls, *, intent: int = 3, narrator: int = 4, extractor: int = 4) -> TurnPrompts:
         """Load the given revision of each prompt from ``prompts/``; defaults are the latest."""
         return cls(
             load_prompt("intent", intent),
@@ -157,9 +157,11 @@ class TurnResult:
     usage: Usage
     dropped: list[DroppedDelta] = field(default_factory=list)
     intent_error: str | None = None
-    """Why the intent model's action could not be used, if it named one. See D-010."""
+    """An unknown actor or target ID from the intent model. See D-010 and D-027."""
     narrator_input: NarratorInput | None = None
     """What the narrator was sent. Saved beside the event, not part of replay."""
+    resolution_failed: bool = False
+    """Whether the ruleset raised an error other than an unknown target (D-027)."""
 
 
 def turn_seed(campaign_seed: int, turn: int) -> int:
@@ -207,19 +209,23 @@ class TurnPipeline:
         # 2. Resolve (deterministic, seeded)
         resolution: Resolution | None = None
         intent_error: str | None = None
+        resolution_failed = False
         if action is not None and action.actor not in state.entities:
             intent_error = f"unknown actor {action.actor!r}"
         elif action is not None:
+            state_json = state.to_json()
             try:
-                resolution = self.ruleset.resolve(action, state.to_json(), dice)
-            except KeyError as exc:
-                # Almost always an entity ID the model made up. See D-010.
-                intent_error = f"unknown entity ID {exc.args[0]!r}" if exc.args else repr(exc)
-            except (ValueError, TypeError) as exc:
-                intent_error = f"rules cannot resolve it: {exc}"
+                resolution = self.ruleset.resolve(action, state_json, dice)
+            except UnknownTargetError as exc:
+                intent_error = f"unknown target ID {exc}"
+            except Exception:
+                log.exception(
+                    "turn %d: ruleset %s failed to resolve %r", turn, self.ruleset.id, action
+                )
+                resolution_failed = True
         if intent_error is not None:
-            # Intent-parse failure: logged and returned, narrated with no mechanics.
             log.warning("turn %d: intent failure, %s, in %r", turn, intent_error, action)
+        if intent_error is not None or resolution_failed:
             action, dice = None, Dice(seed)
 
         # 3. Apply resolution deltas
@@ -311,7 +317,9 @@ class TurnPipeline:
             cost=usage.cost_usd,
             narrator_input=narrator_input,
         )
-        return TurnResult(new_state, event, usage, dropped, intent_error, narrator_input)
+        return TurnResult(
+            new_state, event, usage, dropped, intent_error, narrator_input, resolution_failed
+        )
 
     def _apply_scene(
         self,

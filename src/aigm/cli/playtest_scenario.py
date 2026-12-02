@@ -8,13 +8,13 @@ from pathlib import Path
 from aigm import registry
 from aigm.session import EntityView, SceneSnapshot
 
-CHECK_KINDS = ("location", "present", "absent", "exists", "named")
+CHECK_KINDS = ("location", "present", "absent", "exists", "named", "rolled")
 
 
 @dataclass(frozen=True)
 class Check:
     kind: str
-    text: str
+    value: str | bool
 
 
 @dataclass(frozen=True)
@@ -88,6 +88,11 @@ def _load_turn(number: int, data: object) -> ScenarioTurn:
             if kind not in data:
                 continue
             value = data[kind]
+            if kind == "rolled":
+                if not isinstance(value, bool):
+                    raise ValueError("rolled must be a boolean")
+                checks.append(Check(kind, value))
+                continue
             phrases = value if isinstance(value, list) else [value]
             checks.extend(Check(kind, _text(phrase, kind).strip()) for phrase in phrases)
         return ScenarioTurn(say, tuple(checks))
@@ -107,7 +112,9 @@ def _text(value: object, field: str) -> str:
     return value
 
 
-def evaluate_checks(checks: tuple[Check, ...], scene: SceneSnapshot) -> tuple[CheckResult, ...]:
+def evaluate_checks(
+    checks: tuple[Check, ...], scene: SceneSnapshot, *, rolled: bool
+) -> tuple[CheckResult, ...]:
     location = () if scene.location is None else (scene.location,)
     candidates = {
         "location": location,
@@ -117,12 +124,16 @@ def evaluate_checks(checks: tuple[Check, ...], scene: SceneSnapshot) -> tuple[Ch
     }
     results = []
     for check in checks:
+        value = check.value
+        if isinstance(value, bool):
+            results.append(CheckResult(check.kind, str(value).lower(), rolled == value))
+            continue
         if check.kind == "named":
-            matched = _matches_named(scene.entities, check.text)
+            matched = _matches_named(scene.entities, value)
         else:
-            matched = any(_matches(entity, check.text) for entity in candidates[check.kind])
+            matched = any(_matches(entity, value) for entity in candidates[check.kind])
         results.append(
-            CheckResult(check.kind, check.text, not matched if check.kind == "absent" else matched)
+            CheckResult(check.kind, value, not matched if check.kind == "absent" else matched)
         )
     return tuple(results)
 

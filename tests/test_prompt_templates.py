@@ -67,6 +67,21 @@ def test_default_narrator_prompt_forbids_a_closing_question() -> None:
     assert load_prompt("narrator", 3).user == narrator.user  # same slots as v3
 
 
+def test_default_intent_prompt_requests_tests_for_risky_attempts() -> None:
+    intent = TurnPrompts.load().intent
+    v2 = load_prompt("intent", 2)
+    assert intent == load_prompt("intent", 3)
+    assert intent.user == v2.user
+    for instruction in (
+        "risky or uncertain attempt whose outcome matters",
+        "Use `normal` when unsure.",
+        'are `{"kind": "freeform"}`.',
+        "never its name or a description",
+        "Never choose numeric difficulties or modifiers.",
+    ):
+        assert instruction in intent.system
+
+
 def test_load_prompt_requires_known_revision() -> None:
     assert "$player_input" in load_prompt("intent", 1).user
     assert "$entities" in load_prompt("intent", 2).user

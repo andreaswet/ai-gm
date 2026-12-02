@@ -1,16 +1,23 @@
 """simple_d6 — a tiny original reference ruleset.
 
 Characters have four attributes (body, mind, reflex, charm) rated 1-5 and
-`hp`. A test rolls (attribute) d6; each 5 or 6 is a hit. Hits >= difficulty
-succeeds. An `attack` that succeeds deals (hits) damage to the target's hp.
+`hp`. A test rolls d6 equal to the attribute adjusted by the odds. A 5 or 6
+is a hit, and one hit is enough to succeed. An `attack` deals one damage per hit.
 """
 
 from __future__ import annotations
 
+from aigm.core.names import entity_title
 from aigm.dice import Dice
-from aigm.ruleset import JSON, Action, Resolution, StateDelta
+from aigm.ruleset import JSON, Action, Resolution, StateDelta, UnknownTargetError
 
 ATTRIBUTES = ("body", "mind", "reflex", "charm")
+DEFAULT_ATTRIBUTE = 2
+ODDS_DICE = {"easier": 1, "normal": 0, "harder": -1}
+
+
+def _starting_hp(body: int) -> int:
+    return 6 + body * 2
 
 
 class SimpleD6:
@@ -33,8 +40,8 @@ class SimpleD6:
     def new_character(self, spec: JSON) -> JSON:
         char: JSON = {"name": spec.get("name", "Nameless")}
         for a in ATTRIBUTES:
-            char[a] = max(1, min(5, int(spec.get(a, 2))))
-        char["hp"] = 6 + char["body"] * 2
+            char[a] = max(1, min(5, int(spec.get(a, DEFAULT_ATTRIBUTE))))
+        char["hp"] = _starting_hp(char["body"])
         return char
 
     def action_schema(self) -> JSON:
@@ -44,10 +51,10 @@ class SimpleD6:
                     "properties": {
                         "kind": {"const": "test"},
                         "params": {
-                            "required": ["attribute", "difficulty"],
+                            "required": ["attribute"],
                             "properties": {
                                 "attribute": {"enum": list(ATTRIBUTES)},
-                                "difficulty": {"type": "integer", "minimum": 1},
+                                "odds": {"enum": list(ODDS_DICE), "default": "normal"},
                             },
                         },
                     }
@@ -64,32 +71,48 @@ class SimpleD6:
             ]
         }
 
-    def _test(self, actor: JSON, attribute: str, difficulty: int, dice: Dice) -> tuple[bool, int]:
-        rolls = dice.roll(actor[attribute], 6, label=f"{attribute} test")
+    def _test(self, actor: JSON, attribute: str, odds: str, dice: Dice) -> tuple[bool, int]:
+        if attribute not in ATTRIBUTES:
+            raise ValueError(f"unknown attribute {attribute!r}")
+        pool = max(1, actor.get(attribute, DEFAULT_ATTRIBUTE) + ODDS_DICE[odds])
+        rolls = dice.roll(pool, 6, label=f"{attribute} test")
         hits = sum(1 for r in rolls if r >= 5)
-        return hits >= difficulty, hits
+        return hits > 0, hits
 
     def resolve(self, action: Action, state: JSON, dice: Dice) -> Resolution:
         actor = state["entities"][action.actor]
+        actor_name = entity_title(actor) or action.actor
         if action.kind == "test":
-            attr, diff = action.params["attribute"], int(action.params["difficulty"])
-            ok, hits = self._test(actor, attr, diff, dice)
+            attr = action.params["attribute"]
+            odds = action.params.get("odds")
+            if not isinstance(odds, str) or odds not in ODDS_DICE:
+                odds = "normal"
+            ok, hits = self._test(actor, attr, odds, dice)
+            hit_label = "hit" if hits == 1 else "hits"
             return Resolution(
                 success=ok,
-                summary=f"{actor['name']} {'passes' if ok else 'fails'} a {attr} test "
-                f"({hits}/{diff} hits)",
-                details={"hits": hits, "difficulty": diff},
+                summary=f"{actor_name} {'passes' if ok else 'fails'} a {attr} test "
+                f"({odds} odds, {hits} {hit_label})",
+                details={"hits": hits, "odds": odds},
             )
         if action.kind == "attack":
             target_id = action.params["target"]
+            if not isinstance(target_id, str):
+                raise ValueError("attack target must be an entity ID")
+            if target_id not in state["entities"]:
+                raise UnknownTargetError(target_id)
             target = state["entities"][target_id]
-            ok, hits = self._test(actor, "reflex", 1, dice)
+            target_name = entity_title(target) or target_id
+            ok, hits = self._test(actor, "reflex", "normal", dice)
             deltas = []
             if ok:
-                deltas.append(StateDelta("set", target_id, "hp", max(0, target["hp"] - hits)))
+                hp = target.get("hp")
+                if hp is None:
+                    hp = _starting_hp(target.get("body", DEFAULT_ATTRIBUTE))
+                deltas.append(StateDelta("set", target_id, "hp", max(0, hp - hits)))
             return Resolution(
                 success=ok,
-                summary=f"{actor['name']} attacks {target['name']}: "
+                summary=f"{actor_name} attacks {target_name}: "
                 + (f"hit for {hits} damage" if ok else "miss"),
                 deltas=deltas,
                 details={"hits": hits, "damage": hits if ok else 0},

@@ -38,6 +38,7 @@ from aigm.pipeline import Providers, TurnPipeline, TurnPrompts, turn_seed
 from aigm.ruleset import JSON, Ruleset
 
 INTENT_ERROR_MESSAGE = "I couldn't resolve that action. Try rephrasing or naming your target."
+RULES_ERROR_MESSAGE = "The rules couldn't resolve that action, so it was narrated without dice."
 OPENING_SCENE = "Your adventure begins. What do you do?"
 
 ProvidersFactory = Callable[[str], Providers]
@@ -272,6 +273,8 @@ class CampaignSession:
         view = self._view(result.event)
         if result.intent_error is not None:
             view = replace(view, intent_error=INTENT_ERROR_MESSAGE)
+        elif result.resolution_failed:
+            view = replace(view, intent_error=RULES_ERROR_MESSAGE)
         return view
 
     def latest(self) -> TurnView | None:

@@ -8,6 +8,7 @@ import pytest
 
 from aigm import registry
 from aigm.core import Entity, Event, GameState, LLMCall, NarratorInput, Scene
+from aigm.dice import Dice
 from aigm.llm import Completion, FakeProvider, Message, Pricing, PromptTemplate
 from aigm.llm.fake import Request
 from aigm.memory import EntityRecord, MemoryStore, RetrievedMemory, ThreadRecord
@@ -19,7 +20,7 @@ from aigm.pipeline import (
     replay,
     turn_seed,
 )
-from aigm.ruleset import StateDelta
+from aigm.ruleset import JSON, Action, Resolution, StateDelta
 
 RS = registry.load("simple_d6")
 PRICE = Pricing(1, 2)
@@ -155,6 +156,39 @@ def test_full_turn_end_to_end(tmp_path: Path) -> None:
         assert store.retrieve(Scene(), "bites", 5).hits[0].event == result.event
 
 
+@pytest.mark.parametrize(
+    ("attrs", "title"),
+    [
+        ({"label": "the sentry"}, "the sentry"),
+        ({"label": "the sentry", "name": "Grik"}, "Grik"),
+        ({}, "npc"),
+    ],
+)
+def test_attack_on_story_npc_applies_and_saves_default_hp(
+    tmp_path: Path, attrs: JSON, title: str
+) -> None:
+    state = _state()
+    state.entities["npc"] = Entity("npc", "npc", attrs)
+    providers = _providers(ATTACK, "You land a hit.", {"deltas": []})
+    with MemoryStore(tmp_path / "c.sqlite") as store:
+        store.save_entity(state.entities["npc"], last_seen_turn=0)
+        result = TurnPipeline(RS, providers, store, TurnPrompts.load(), "pc").run(
+            "I punch the sentry.", state, 1
+        )
+
+        resolution = result.event.resolution
+        assert result.event.rolls and resolution is not None and resolution.success
+        assert resolution.summary.startswith(f"Ash attacks {title}: hit")
+        hp = RS.new_character({})["hp"] - resolution.details["damage"]
+        assert resolution.deltas == [StateDelta("set", "npc", "hp", hp)]
+        assert result.state.entities["npc"].attrs == {**attrs, "hp": hp}
+        assert store.retrieve(Scene(present=["npc"]), "", 1).scene_entities[0].entity.attrs == {
+            **attrs,
+            "hp": hp,
+        }
+        assert "hp" not in state.entities["npc"].attrs
+
+
 def test_freeform_turn_rolls_nothing() -> None:
     memory = SpyMemory()
     providers = _providers({"kind": "freeform"}, "You look around.", {"deltas": []})
@@ -184,10 +218,14 @@ def test_unusable_intent_becomes_freeform(intent: object) -> None:
 
 
 def test_intent_actor_defaults_to_player() -> None:
-    intent = {"kind": "test", "params": {"attribute": "mind", "difficulty": 1}}
-    providers = _providers(intent, "You think.", {"deltas": []})
-    result = TurnPipeline(RS, providers, SpyMemory(), PROMPTS, "pc").run("think", _state(), 3)
-    assert result.event.action.actor == "pc"
+    intent = {"kind": "test", "params": {"attribute": "charm"}}
+    providers = _providers(intent, "The guard keeps quiet.", {"deltas": []})
+    pipeline = TurnPipeline(RS, providers, SpyMemory(), TurnPrompts.load(), "pc")
+    result = pipeline.run("I try to talk the guard into keeping quiet.", _state(), 1)
+    assert result.event.action is not None and result.event.action.actor == "pc"
+    assert result.event.rolls[0].results == (2, 5)
+    assert result.event.resolution is not None and result.event.resolution.success
+    assert "charm test (normal odds" in result.event.resolution.summary
 
 
 def test_invalid_extracted_deltas_are_dropped_logged_and_never_saved(
@@ -344,7 +382,7 @@ def test_narrator_memory_drops_entities_removed_this_turn(tmp_path: Path) -> Non
             res.deltas.append(StateDelta("remove", "npc", ""))
             return res
 
-    intent = {"kind": "test", "params": {"attribute": "mind", "difficulty": 1}}
+    intent = {"kind": "test", "params": {"attribute": "mind"}}
     providers = _providers(intent, "The guard is gone.", {"deltas": []})
     with MemoryStore(tmp_path / "c.sqlite") as store:
         for e in _state().entities.values():
@@ -441,6 +479,7 @@ def test_unknown_entity_id_is_a_logged_intent_failure(
         result = TurnPipeline(RS, providers, memory, PROMPTS, "pc").run("attack", _state(), 1)
 
     assert result.intent_error is not None and error in result.intent_error
+    assert not result.resolution_failed
     failures = [r.getMessage() for r in caplog.records if "intent failure" in r.getMessage()]
     assert len(failures) == 1 and error in failures[0]
     # No crash: the turn is narrated without mechanics and saved.
@@ -448,6 +487,27 @@ def test_unknown_entity_id_is_a_logged_intent_failure(
     assert result.event.rolls == []
     assert "No mechanics apply" in providers.narrator.calls[0].messages[1]["content"]
     assert memory.events == [result.event]
+
+
+@pytest.mark.parametrize("cause", [KeyError("hp"), RuntimeError("broken mechanic")])
+def test_resolve_errors_log_the_cause_and_discard_partial_rolls(
+    cause: Exception, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    def broken_resolve(action: Action, state: JSON, dice: Dice) -> Resolution:
+        dice.roll(1, 6)
+        raise cause
+
+    monkeypatch.setattr(RS, "resolve", broken_resolve)
+    providers = _providers(ATTACK, "You swing.", {"deltas": []})
+    memory = SpyMemory()
+    result = TurnPipeline(RS, providers, memory, PROMPTS, "pc").run("attack", _state(), 1)
+
+    assert result.intent_error is None and result.resolution_failed
+    assert result.event.action is None and result.event.resolution is None
+    assert result.event.rolls == [] and memory.events == [result.event]
+    assert "No mechanics apply" in providers.narrator.calls[0].messages[1]["content"]
+    (error,) = [record for record in caplog.records if record.levelno == logging.ERROR]
+    assert error.exc_info is not None and error.exc_info[1] is cause
 
 
 def test_freeform_intent_is_not_an_intent_failure() -> None:

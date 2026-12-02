@@ -143,7 +143,9 @@ def _run(scenario: Scenario, run: int, factory: ProvidersFactory) -> RunReport:
                     scene.display(),
                     result.cost_usd,
                     result.cost_by_role,
-                    evaluate_checks(turn.checks, scene),
+                    evaluate_checks(
+                        turn.checks, scene, rolled=any(r.results for r in result.rolls)
+                    ),
                     evaluate_style(result.narration, scenario.player, scene, earlier_sentences),
                 )
             )

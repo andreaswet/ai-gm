@@ -1,0 +1,21 @@
+name = "Rolls at the goblin camp"
+ruleset = "simple_d6"
+player = "Ash"
+seed = 3
+
+[[turns]]
+say = "I walk into the goblin camp and greet the goblin sentry on the barrel by the fire."
+location = "camp"
+present = "sentry"
+
+[[turns]]
+say = "I punch the sentry on the barrel."
+rolled = true
+
+[[turns]]
+say = "I try to sneak past the sentry on the barrel without being seen."
+rolled = true
+
+[[turns]]
+say = "I sit down by the fire."
+rolled = false

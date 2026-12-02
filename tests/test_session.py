@@ -79,12 +79,23 @@ def test_freeform_turn_has_no_outcome_or_rolls(tmp_path: Path) -> None:
     assert view.rolls == ()
 
 
-def test_intent_error_is_player_facing(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("intent", "message"),
+    [
+        ('{"kind":"attack","params":{"target":"missing"}}', INTENT_ERROR_MESSAGE),
+        (
+            '{"kind":"attack"}',
+            "The rules couldn't resolve that action, so it was narrated without dice.",
+        ),
+    ],
+)
+def test_action_failure_is_player_facing(tmp_path: Path, intent: str, message: str) -> None:
     session = new_session(tmp_path)
 
-    view = session.play_turn('{"kind":"attack","params":{"target":"missing"}}')
+    view = session.play_turn(intent)
 
-    assert view.intent_error == INTENT_ERROR_MESSAGE
+    assert view.intent_error == message
+    assert view.outcome is None and view.narration == "You make your move."
     assert view.rolls == ()
     rolls = session.latest_rolls()
     assert rolls is not None and rolls.rolls == ()

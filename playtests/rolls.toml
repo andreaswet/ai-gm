@@ -1,6 +1,6 @@
 name = "Rolls at the goblin camp"
 ruleset = "simple_d6"
-player = "Ash"
+player = "Corwin"
 seed = 3
 
 [[turns]]

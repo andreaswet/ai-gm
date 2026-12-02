@@ -14,7 +14,7 @@ CHECK_KINDS = ("location", "present", "absent", "exists", "named", "rolled")
 @dataclass(frozen=True)
 class Check:
     kind: str
-    value: str | bool
+    value: str | bool | tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -94,10 +94,20 @@ def _load_turn(number: int, data: object) -> ScenarioTurn:
                 checks.append(Check(kind, value))
                 continue
             phrases = value if isinstance(value, list) else [value]
-            checks.extend(Check(kind, _text(phrase, kind).strip()) for phrase in phrases)
+            checks.extend(Check(kind, _load_phrase(phrase, kind)) for phrase in phrases)
         return ScenarioTurn(say, tuple(checks))
     except ValueError as exc:
         raise ValueError(f"turn {number}: {exc}") from exc
+
+
+def _load_phrase(value: object, kind: str) -> str | tuple[str, ...]:
+    if isinstance(value, dict):
+        _only_keys(value, ("any",))
+        options = value.get("any")
+        if not isinstance(options, list) or not options:
+            raise ValueError(f"{kind}.any must be a non-empty list of phrases")
+        return tuple(_text(option, f"{kind}.any").strip() for option in options)
+    return _text(value, kind).strip()
 
 
 def _only_keys(data: dict[str, object], keys: tuple[str, ...]) -> None:
@@ -128,12 +138,17 @@ def evaluate_checks(
         if isinstance(value, bool):
             results.append(CheckResult(check.kind, str(value).lower(), rolled == value))
             continue
+        phrases = (value,) if isinstance(value, str) else value
         if check.kind == "named":
-            matched = _matches_named(scene.entities, value)
+            matched = any(_matches_named(scene.entities, phrase) for phrase in phrases)
         else:
-            matched = any(_matches(entity, value) for entity in candidates[check.kind])
+            matched = any(
+                _matches(entity, phrase) for phrase in phrases for entity in candidates[check.kind]
+            )
         results.append(
-            CheckResult(check.kind, value, not matched if check.kind == "absent" else matched)
+            CheckResult(
+                check.kind, " or ".join(phrases), not matched if check.kind == "absent" else matched
+            )
         )
     return tuple(results)
 

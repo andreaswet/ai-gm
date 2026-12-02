@@ -1,6 +1,7 @@
 """Measure narrator style within a single play-test run."""
 
 import re
+from collections import defaultdict
 from dataclasses import dataclass
 
 from aigm.session import SceneSnapshot
@@ -10,6 +11,9 @@ from .playtest_scenario import CheckResult, whole_phrase_pattern
 WORD = re.compile(r"[^\W_]+(?:['’\-][^\W_]+)*")
 PARAGRAPH_BREAK = re.compile(r"\n\s*\n")
 SENTENCE_BREAK = re.compile(r"""[.!?]+["”’')\]]*(?:\s+|$)""")
+QUOTED_TEXT = re.compile(
+    r""""[^"]*"|“[^”]*”|(?<!\w)'(?:[^']|'(?=\w))*'(?!\w)|‘(?:[^’]|’(?=\w))*’(?!\w)"""
+)
 DIALOGUE = re.compile(
     r"""(?P<speaker>[^:"“”()\n]+?)(?:[ \t]+\([^()\n]+\))?:[ \t]+"""
     r"""(?:"(?P<straight>.+)"|“(?P<curly>.+)”)"""
@@ -29,7 +33,8 @@ def evaluate_style(
     narration: str, player: str, scene: SceneSnapshot, earlier_sentences: set[str]
 ) -> TurnStyle:
     """Check narration and record its sentences for subsequent turns in this run."""
-    player_name = " ".join(player.casefold().split())
+    player_name = player.strip()
+    player_name = player_name[:1].upper() + player_name[1:]
     player_pattern = r"(?<!\w)" + r"\s+".join(map(re.escape, player_name.split())) + r"(?!\w)"
     player_speaker = _speaker_name(player)
     present_names = {
@@ -60,7 +65,7 @@ def evaluate_style(
             invalid_speakers.append(speaker)
         spoken.append(dialogue["straight"] or dialogue["curly"])
 
-    mentions_player = any(re.search(player_pattern, paragraph.casefold()) for paragraph in prose)
+    mentions_player = bool(re.search(player_pattern, QUOTED_TEXT.sub(" ", narration)))
     ends_in_question = bool(prose and prose[-1].endswith("?"))
     sentences = set()
     for paragraph in (*prose, *spoken):
@@ -85,6 +90,42 @@ def evaluate_style(
             ),
         ),
     )
+
+
+def repeated_phrases(narrations: tuple[str, ...]) -> dict[str, int]:
+    """Report maximal phrases of at least four words found in three or more turns."""
+    words_by_turn = [
+        tuple(re.sub(r"['’\-]", "", word) for word in WORD.findall(narration.casefold()))
+        for narration in narrations
+    ]
+    occurrences: dict[tuple[str, ...], list[tuple[int, int]]] = defaultdict(list)
+    minimum_words = 4
+    for turn, words in enumerate(words_by_turn):
+        for end in range(minimum_words, len(words) + 1):
+            occurrences[words[end - minimum_words : end]].append((turn, end))
+
+    counts: dict[tuple[str, ...], int] = {}
+    while occurrences:
+        extensions: dict[tuple[str, ...], list[tuple[int, int]]] = defaultdict(list)
+        for phrase, positions in occurrences.items():
+            count = len({turn for turn, _ in positions})
+            if count < 3:
+                continue
+            # Drop a shorter phrase if extending it did not reduce its turn count.
+            for shorter in (phrase[:-1], phrase[1:]):
+                if counts.get(shorter) == count:
+                    del counts[shorter]
+            counts[phrase] = count
+            # A longer phrase can only qualify if its prefix already qualifies.
+            for turn, end in positions:
+                words = words_by_turn[turn]
+                if end < len(words):
+                    extensions[(*phrase, words[end])].append((turn, end + 1))
+        occurrences = extensions
+    return {
+        " ".join(phrase): count
+        for phrase, count in sorted(counts.items(), key=lambda item: (-item[1], item[0]))
+    }
 
 
 def _speaker_name(text: str) -> str:

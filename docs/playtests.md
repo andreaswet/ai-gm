@@ -10,6 +10,8 @@ turns across all scenarios and repeats.
 Open the completed workflow run to see the Markdown report in the job summary. The
 **playtest-report** artifact contains the full `report.md` and `report.json`. Read
 failed checks as findings to investigate. The workflow can succeed with failed checks.
+If a model call stops a run, the job fails and both reports still show the error and
+the turns that finished before it. The runner stops before starting any further runs.
 
 ## Run locally
 
@@ -20,7 +22,8 @@ aigm playtest playtests/smoke.toml --config deploy/aigm.toml --runs 2 --out play
 For live models, install the provider extras for your config and set the matching API
 keys. You can pass a scenario directory to run all its top-level TOML files. The default
 output directory is `playtest-report`. Use `--max-turns` to change the local 150-turn cap.
-Each repeat starts a fresh temporary campaign with the scenario seed.
+Each repeat starts a fresh temporary campaign. The seed shown in the report is the
+scenario seed plus the repeat number minus one.
 
 For an offline run, point `--config` at a TOML file with these settings.
 
@@ -37,9 +40,12 @@ leaves the scene at its starting state, so some smoke checks will fail.
 Set `name`, `ruleset` (its registered ID), `player` (the character name) and an integer
 `seed`. Add one or more `[[turns]]` tables with a `say` line and any checks. The runner
 checks the committed scene and rolls after each turn. Set `rolled` to a TOML boolean
-(`true` or `false`). Use a string or a list of strings for the other checks. Text
-matching ignores case. The first four checks look for substrings in an
-entity's ID, name or label.
+(`true` or `false`). A string adds one text check and a list adds a separate check
+for each entry. To accept alternatives as one check, use an inline table such as
+`present = { any = ["barkeep", "innkeeper", "bartender"] }`. A list can include
+strings and alternative groups. For `absent`, none of the alternatives may match.
+Text matching ignores case. The first four checks look for substrings in an entity's
+ID, name or label.
 
 | Check | What passes |
 | --- | --- |
@@ -53,6 +59,10 @@ entity's ID, name or label.
 See [smoke.toml](../playtests/smoke.toml) for scene checks and
 [rolls.toml](../playtests/rolls.toml) for roll checks.
 
+For each turn with a roll, both reports show the resolved action, attribute, odds
+word, dice and result. The totals count test actions that used each odds word, including
+`normal` when default odds apply.
+
 ## Narrator style checks
 
 The runner checks every turn automatically. The Markdown and JSON reports show
@@ -62,12 +72,16 @@ and across the report. The totals include the average and longest word counts.
 | Check | What passes |
 | --- | --- |
 | Length | At least 80% of the turns in a run (4 out of 5) have 80–200 words, including dialogue. Each turn reports its word count, and turns over 350 words are flagged separately. |
-| Point of view | The player's name appears only in dialogue, if at all. The check matches the full name and ignores case. |
+| Point of view | The player's capitalised name appears only inside quotation marks, if at all. The check matches the full name on word boundaries. |
 | Ending | The last prose paragraph, if there is one, does not end with `?`. A dialogue question is allowed. |
 | Repetition | No sentence of six or more words repeats one from an earlier turn in the same run. Comparison ignores case and punctuation and includes the words spoken in dialogue. |
 | Speaker | A dialogue paragraph has the form `Speaker (manner): "Words."`, with an optional manner and straight or curly double quotes. The speaker starts with a capital letter and is at most four words. The speaker can match part of an NPC's name or label in the committed scene on whole-word boundaries, ignoring case and a leading `the`. The player cannot be the speaker, including as "You". Other paragraphs count as prose. |
 
 [smithy-stay.toml](../playtests/smithy-stay.toml) asks the narrator to supply a smith's
 name and the name of her smithy, then stays in that scene for four more turns to
-check for repetition. To compare narrator versions, run **Play-test** with the
+check for repetition. Each run also lists phrases of four or more words that recur
+in at least three distinct turns, ignoring case and punctuation. The report keeps
+a shorter phrase contained in a longer one only if the shorter phrase appears in
+more turns. This list includes dialogue and speaker manner tags and does not affect
+check results. To compare narrator versions, run **Play-test** with the
 same inputs on `main` and on the branch with the new narrator version.

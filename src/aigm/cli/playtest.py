@@ -2,25 +2,39 @@
 
 import json
 import tomllib
+from collections import Counter
 from dataclasses import asdict, dataclass
+from itertools import groupby, product
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from aigm.memory import MemoryStore
 from aigm.session import (
     CampaignSession,
     ProvidersFactory,
     RoleCost,
+    RollView,
     SceneView,
+    TurnView,
     config_path,
     fake_providers,
     live_providers,
 )
 
 from .playtest_scenario import CheckResult, Scenario, evaluate_checks, load_scenarios
-from .playtest_style import STYLE_KINDS, TurnStyle, evaluate_style
+from .playtest_style import STYLE_KINDS, TurnStyle, evaluate_style, repeated_phrases
 
 DEFAULT_MAX_TURNS = 150
 DEFAULT_OUT = Path("playtest-report")
+
+
+@dataclass(frozen=True)
+class DiceReport:
+    action: str | None
+    attribute: str | None
+    odds: str
+    rolls: tuple[RollView, ...]
+    result: str | None
 
 
 @dataclass(frozen=True)
@@ -33,6 +47,7 @@ class TurnReport:
     cost_by_role: tuple[RoleCost, ...]
     checks: tuple[CheckResult, ...]
     style: TurnStyle
+    dice: DiceReport | None
 
 
 @dataclass(frozen=True)
@@ -42,6 +57,7 @@ class Totals:
     checks_total: int
     total_cost_usd: float
     average_cost_usd: float
+    odds_counts: dict[str, int]
 
 
 @dataclass(frozen=True)
@@ -60,9 +76,12 @@ class RunReport:
     scenario: str
     scenario_file: str
     run: int
+    seed: int
     turns: tuple[TurnReport, ...]
     totals: Totals
     style_totals: StyleTotals
+    repeated_phrases: dict[str, int]
+    error: str | None
 
 
 @dataclass(frozen=True)
@@ -92,15 +111,21 @@ def playtest(path: Path, *, runs: int, config: Path | None, out: Path, max_turns
         )
 
     factory = _provider_factory(config if config is not None else config_path())
-    scenario_runs = tuple(
-        tuple(_run(scenario, run, factory) for run in range(1, runs + 1)) for scenario in scenarios
-    )
-    completed_runs = tuple(run for group in scenario_runs for run in group)
+    attempted_runs = []
+    error = None
+    for scenario, repeat in product(scenarios, range(1, runs + 1)):
+        run, error = _run(scenario, repeat, factory)
+        attempted_runs.append(run)
+        if error is not None:
+            break
+    scenario_runs = groupby(attempted_runs, key=lambda run: run.scenario_file)
     report = Report(
-        runs=completed_runs,
-        scenarios=tuple(_scenario_totals(group) for group in scenario_runs),
-        totals=_totals(tuple(turn for run in completed_runs for turn in run.turns)),
-        style_totals=_style_totals(tuple(run.turns for run in completed_runs)),
+        runs=tuple(attempted_runs),
+        scenarios=tuple(_scenario_totals(tuple(group)) for _, group in scenario_runs),
+        totals=_totals(tuple(turn for run in attempted_runs for turn in run.turns)),
+        style_totals=_style_totals(
+            tuple(run.turns for run in attempted_runs), stopped=error is not None
+        ),
     )
     out.mkdir(parents=True, exist_ok=True)
     (out / "report.json").write_text(
@@ -108,6 +133,8 @@ def playtest(path: Path, *, runs: int, config: Path | None, out: Path, max_turns
     )
     (out / "report.md").write_text(_markdown(report), encoding="utf-8")
     print(f"Play-test reports written to {out}")
+    if error is not None:
+        raise error
 
 
 def _provider_factory(config: Path) -> ProvidersFactory:
@@ -121,20 +148,30 @@ def _provider_factory(config: Path) -> ProvidersFactory:
     return lambda _line: providers
 
 
-def _run(scenario: Scenario, run: int, factory: ProvidersFactory) -> RunReport:
+def _run(
+    scenario: Scenario, run: int, factory: ProvidersFactory
+) -> tuple[RunReport, Exception | None]:
+    seed = scenario.seed + run - 1
+    error = None
     with TemporaryDirectory(prefix="aigm-playtest-") as directory:
         session = CampaignSession.create(
             Path(directory) / "campaign.sqlite3",
             scenario.ruleset,
             scenario.player,
-            scenario.seed,
+            seed,
             providers_factory=factory,
         )
         turns = []
         earlier_sentences: set[str] = set()
         for turn in scenario.turns:
-            result = session.play_turn(turn.say)
+            try:
+                result = session.play_turn(turn.say)
+            except Exception as exc:
+                # Provider SDK errors can propagate without a CompletionError wrapper.
+                error = exc
+                break
             scene = session.scene_snapshot()
+            rolled = any(roll.results for roll in result.rolls)
             turns.append(
                 TurnReport(
                     result.turn,
@@ -143,20 +180,42 @@ def _run(scenario: Scenario, run: int, factory: ProvidersFactory) -> RunReport:
                     scene.display(),
                     result.cost_usd,
                     result.cost_by_role,
-                    evaluate_checks(
-                        turn.checks, scene, rolled=any(r.results for r in result.rolls)
-                    ),
+                    evaluate_checks(turn.checks, scene, rolled=rolled),
                     evaluate_style(result.narration, scenario.player, scene, earlier_sentences),
+                    _dice_report(session.path, result) if rolled else None,
                 )
             )
     run_turns = tuple(turns)
-    return RunReport(
-        scenario.name,
-        scenario.path.name,
-        run,
-        run_turns,
-        _totals(run_turns),
-        _style_totals((run_turns,)),
+    report = RunReport(
+        scenario=scenario.name,
+        scenario_file=scenario.path.name,
+        run=run,
+        seed=seed,
+        turns=run_turns,
+        totals=_totals(run_turns),
+        style_totals=_style_totals((run_turns,), stopped=error is not None),
+        repeated_phrases=repeated_phrases(tuple(turn.narration for turn in run_turns)),
+        error=f"{type(error).__name__}: {error}" if error is not None else None,
+    )
+    return report, error
+
+
+def _dice_report(campaign: Path, turn: TurnView) -> DiceReport:
+    # The session view exposes the dice and outcome. The committed event also has
+    # the action and the effective odds used by the ruleset.
+    with MemoryStore(campaign, require_campaign=True) as store:
+        (event,) = store.recent_events(1)
+    attribute = event.action.params.get("attribute") if event.action else None
+    label = turn.rolls[0].label
+    if label.endswith(" test"):
+        attribute = label.removesuffix(" test")
+    odds = event.resolution.details.get("odds", "normal") if event.resolution else "normal"
+    return DiceReport(
+        event.action.kind if event.action else None,
+        attribute if isinstance(attribute, str) else None,
+        odds,
+        turn.rolls,
+        turn.outcome,
     )
 
 
@@ -165,7 +224,7 @@ def _scenario_totals(runs: tuple[RunReport, ...]) -> ScenarioTotals:
         runs[0].scenario,
         runs[0].scenario_file,
         _totals(tuple(turn for run in runs for turn in run.turns)),
-        _style_totals(tuple(run.turns for run in runs)),
+        _style_totals(tuple(run.turns for run in runs), stopped=runs[-1].error is not None),
     )
 
 
@@ -173,39 +232,56 @@ def _totals(turns: tuple[TurnReport, ...]) -> Totals:
     checks = tuple(check for turn in turns for check in turn.checks)
     cost = sum(turn.cost_usd for turn in turns)
     return Totals(
-        len(turns), sum(check.passed for check in checks), len(checks), cost, cost / len(turns)
+        turns=len(turns),
+        checks_passed=sum(check.passed for check in checks),
+        checks_total=len(checks),
+        total_cost_usd=cost,
+        average_cost_usd=cost / len(turns) if turns else 0.0,
+        odds_counts=dict(
+            Counter(turn.dice.odds for turn in turns if turn.dice and turn.dice.action == "test")
+        ),
     )
 
 
-def _style_totals(runs: tuple[tuple[TurnReport, ...], ...]) -> StyleTotals:
+def _style_totals(runs: tuple[tuple[TurnReport, ...], ...], *, stopped: bool) -> StyleTotals:
     styles = tuple(turn.style for run in runs for turn in run)
+    completed_runs = runs[:-1] if stopped else runs
     checks_passed = dict.fromkeys(STYLE_KINDS, 0)
     for style in styles:
         for check in style.checks:
             checks_passed[check.kind] += check.passed
     return StyleTotals(
-        average_words=sum(style.words for style in styles) / len(styles),
-        longest_words=max(style.words for style in styles),
+        average_words=sum(style.words for style in styles) / len(styles) if styles else 0.0,
+        longest_words=max((style.words for style in styles), default=0),
         turns_in_range=sum(style.in_range for style in styles),
         turns_over_limit=sum(style.over_limit for style in styles),
         length_runs_passed=sum(
-            5 * sum(turn.style.in_range for turn in run) >= 4 * len(run) for run in runs
+            5 * sum(turn.style.in_range for turn in run) >= 4 * len(run) for run in completed_runs
         ),
-        length_runs_total=len(runs),
+        length_runs_total=len(completed_runs),
         checks_passed=checks_passed,
     )
 
 
 def _markdown(report: Report) -> str:
     sections = ["# Play-test report"]
-    for run in report.runs:
-        sections.extend(
-            (
-                f"## {run.scenario} · Run {run.run}\n\nScenario file: {run.scenario_file}",
-                *(_turn_markdown(turn) for turn in run.turns),
-                f"**Run totals**\n\n{_totals_markdown(run.totals, run.style_totals)}",
-            )
+    stopped = report.runs[-1]
+    if stopped.error is not None:
+        sections.append(
+            f"**Stopped** · {stopped.scenario} · Run {stopped.run}\n\n{_quote(stopped.error)}"
         )
+    for run in report.runs:
+        sections.append(
+            f"## {run.scenario} · Run {run.run}\n\nScenario file: {run.scenario_file}  \n"
+            f"Seed: {run.seed}"
+        )
+        sections.extend(_turn_markdown(turn) for turn in run.turns)
+        if run.repeated_phrases:
+            phrases = "\n".join(
+                f"- {phrase} ({count} turns)" for phrase, count in run.repeated_phrases.items()
+            )
+            sections.append("**Repeated phrases**\n\n" + phrases)
+        sections.append(f"**Run totals**\n\n{_totals_markdown(run.totals, run.style_totals)}")
     for scenario in report.scenarios:
         sections.append(
             f"## {scenario.scenario} · Scenario totals\n\n"
@@ -226,6 +302,17 @@ def _turn_markdown(turn: TurnReport) -> str:
         f"**Scene now**\n\n- Location: {scene.location or 'Unknown'}\n- Present: {present}\n\n"
         f"**Cost (USD)**: ${turn.cost_usd:.6f} ({roles or 'no model calls'})"
     )
+    if turn.dice:
+        dice = turn.dice
+        rolls = "; ".join(
+            f"{len(roll.results)}d{roll.sides} [{', '.join(map(str, roll.results))}]"
+            for roll in dice.rolls
+        )
+        text += (
+            f"\n\n**Dice** · {dice.action or 'Unknown action'} · "
+            f"{dice.attribute or 'Unknown attribute'} · {dice.odds} · {rolls}"
+            f"\n\n**Result** · {dice.result or 'No recorded result'}"
+        )
     if turn.checks:
         text += "\n\n**State checks**\n\n" + "\n".join(map(_check_line, turn.checks))
     style = turn.style
@@ -252,11 +339,13 @@ def _totals_markdown(totals: Totals, style: StyleTotals) -> str:
     rates = ", ".join(
         f"{kind} {passed}/{totals.turns}" for kind, passed in style.checks_passed.items()
     )
+    odds = ", ".join(f"{word} {count}" for word, count in sorted(totals.odds_counts.items()))
     return (
         f"**State and cost** · "
         f"{totals.checks_passed}/{totals.checks_total} checks passed over {totals.turns} turns. "
         f"Total: ${totals.total_cost_usd:.6f} USD. "
         f"Average per turn: ${totals.average_cost_usd:.6f} USD.\n\n"
+        f"**Test odds used** · {odds or 'No tests rolled'}.\n\n"
         f"**Narrator style** · {style.length_runs_passed}/{style.length_runs_total} runs passed "
         f"length ({style.turns_in_range}/{totals.turns} turns at 80–200 words, "
         f"{style.turns_over_limit} over 350). Average: {style.average_words:.1f} words. "

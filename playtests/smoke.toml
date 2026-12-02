@@ -1,12 +1,12 @@
 name = "A quick look around"
 ruleset = "simple_d6"
-player = "Ash"
+player = "Corwin"
 seed = 3
 
 [[turns]]
 say = "I enter the cellar under the inn and greet the innkeeper at the foot of the stairs."
 location = "cellar"
-present = ["ash", "innkeeper"]
+present = ["corwin", "innkeeper"]
 
 [[turns]]
 say = "I inspect the shelves without leaving the cellar."

@@ -1,0 +1,14 @@
+{% macro story_turn(turn, player_name) %}
+  <figure class="margin-note">
+    <figcaption class="kicker">{{ player_name }} · Turn {{ turn.turn }}</figcaption>
+    <blockquote class="prose">{{ turn.player_input }}</blockquote>
+    {% if turn.rolls %}
+    <dl class="roll-slip" aria-label="Roll result">
+      <dt>Test</dt><dd>{{ turn.rolls|map(attribute="label")|unique|join(", ")|capitalize }}</dd>
+      <dt>Odds</dt><dd>{{ turn.roll_odds|capitalize if turn.roll_odds else "Not recorded" }}</dd>
+      <dt>Result</dt><dd><strong>{{ "Success" if turn.roll_success else "Failure" if turn.roll_success is not none else "Not recorded" }}</strong></dd>
+    </dl>
+    {% endif %}
+  </figure>
+  {{ turn.narration|narration_blocks }}
+{% endmacro %}

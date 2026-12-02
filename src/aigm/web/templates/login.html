@@ -1,11 +1,20 @@
 {% extends "base.html" %}
+{% block folio_class %} login-folio{% endblock %}
+{% block brand %}
+  <a class="brand" href="{{ url_for('login').path }}">
+    <span class="imprint" aria-hidden="true"></span>AI Game Master
+  </a>
+{% endblock %}
 {% block content %}
-  <h1>AI Game Master</h1>
-  {% if error %}<p role="alert" class="notice">{{ error }}</p>{% endif %}
-  <form method="post" action="{{ url_for('sign_in').path }}" class="panel fields">
+  <div class="title-page flow">
+    <h1>AI Game Master</h1>
+    <div class="ornament" aria-hidden="true"><span class="imprint"></span></div>
+  </div>
+  <form method="post" action="{{ url_for('sign_in').path }}" class="login-form">
+    {% if error %}<p role="alert" class="notice">{{ error }}</p>{% endif %}
     <input type="hidden" name="csrf" value="{{ session.csrf }}">
-    <label for="password">Campaign password</label>
+    <label class="field-label" for="password">Campaign password</label>
     <input id="password" name="password" type="password" autocomplete="current-password" required>
-    <button>Sign in</button>
+    <button class="button" type="submit">Open campaigns</button>
   </form>
 {% endblock %}

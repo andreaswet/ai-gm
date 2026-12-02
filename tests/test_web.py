@@ -13,8 +13,11 @@ from fastapi.testclient import TestClient
 from httpx import Response
 
 from aigm import web
+from aigm.core import SCENE_TARGET, Event
 from aigm.llm import Completion, CompletionError, FakeProvider, Usage
+from aigm.memory import MemoryStore
 from aigm.pipeline import Providers
+from aigm.ruleset import StateDelta
 from aigm.session import INTENT_ERROR_MESSAGE, RULES_ERROR_MESSAGE, fake_providers
 from aigm.web import create_app
 from aigm.web import storage as web_storage
@@ -123,13 +126,44 @@ def test_live_startup_rejects_unusable_config(
 
 def test_health_and_login_required(client: TestClient) -> None:
     assert client.get("/healthz").status_code == 200
-    for path in ("/", "/campaigns/first", "/static/play.js", "/docs"):
+    for path in ("/", "/campaigns/first", "/campaigns/first/story", "/static/play.js", "/docs"):
         response = client.get(path, follow_redirects=False)
         assert response.status_code == 303
         assert response.headers["location"].endswith("/login")
     assert create_campaign(client, "").status_code == 303
     login(client)
     assert client.get("/static/play.js").status_code == 200
+
+
+def test_login_loads_the_shared_theme_before_authentication(client: TestClient) -> None:
+    page = client.get("/login")
+    assert 'href="/static/theme.css"' in page.text
+    stylesheet = client.get("/static/theme.css")
+    assert stylesheet.status_code == 200
+    fonts = re.findall(r'url\("(fonts/[^"]+\.woff2)"\)', stylesheet.text)
+    assert len(fonts) == 4
+    for font in fonts:
+        assert client.get(f"/static/{font}").status_code == 200
+
+
+def test_static_assets_are_cached_by_browsers_and_pages_are_not(client: TestClient) -> None:
+    asset_cache = "private, max-age=86400"
+    assert client.get("/login").headers["cache-control"] == "no-store"
+    stylesheet = client.get("/static/theme.css")
+    assert stylesheet.headers["cache-control"] == asset_cache
+    font = client.get("/static/fonts/SourceSerif4.woff2")
+    assert font.headers["cache-control"] == asset_cache
+    unchanged = client.get(
+        "/static/theme.css", headers={"If-None-Match": stylesheet.headers["etag"]}
+    )
+    assert unchanged.status_code == 304 and unchanged.headers["cache-control"] == asset_cache
+
+    protected = client.get("/static/play.js", follow_redirects=False)
+    assert protected.status_code == 303 and protected.headers["cache-control"] == "no-store"
+    login(client)
+    assert client.get("/static/play.js").headers["cache-control"] == asset_cache
+    assert client.get("/static/missing.css").headers["cache-control"] == "no-store"
+    assert client.get("/").headers["cache-control"] == "no-store"
 
 
 def test_wrong_password_and_rate_limit(client: TestClient) -> None:
@@ -204,6 +238,10 @@ def test_create_play_rolls_and_resume(client: TestClient) -> None:
     assert "<dt>Odds</dt><dd>Harder</dd>" in resumed.text
     assert "You make your move." in resumed.text
     assert 'href="/campaigns/first"' in client.get("/").text
+    journal = client.get(f"{play_url}/story").text
+    assert "&lt;Rowan&gt; · Turn 1</figcaption>" in journal
+    assert 'aria-label="Roll result"' in journal and "<dt>Odds</dt><dd>Harder</dd>" in journal
+    assert "body test (1d6)" not in journal
 
 
 def test_play_masthead_uses_spaces_in_campaign_name(client: TestClient) -> None:
@@ -278,8 +316,10 @@ def test_campaign_page_shows_volume_and_entry_sizes(client: TestClient, tmp_path
     page = client.get("/").text
     assert "30.0 MB" in page and "(30.0%)" in page
     assert "70.0 MB" in page and "(70.0%)" in page
-    assert re.search(r'href="/campaigns/first"[^<]*<span>first</span>\s*[^>]*>1\.5 kB', page)
-    assert re.search(r'href="/campaigns/second"[^<]*<span>second</span>\s*[^>]*>2\.0 kB', page)
+    for name, size in (("first", "1.5 kB"), ("second", "2.0 kB")):
+        assert f"<h2>{name}</h2>" in page
+        assert f'<p class="section-note">{size}</p>' in page
+        assert f'href="/campaigns/{name}"' in page
     assert re.search(r"<dt>lore &lt;packs&gt;</dt>\s*<dd>2\.5 kB</dd>", page)
     assert re.search(r"<dt>empty</dt>\s*<dd>0 Bytes</dd>", page)
     assert "linked-folder" not in page
@@ -614,9 +654,73 @@ def test_story_page_lists_every_turn_newest_first_and_pages(
     assert "Your adventure begins" not in first
     last = client.get("/campaigns/first/story?page=3").text
     assert _turn_order(last, actions) == ["step 1"] and "Your adventure begins" in last
+    assert 'href="/campaigns/first/story?page=2">Newer turns' in last
     beyond = client.get("/campaigns/first/story?page=99").text
     assert "Page 3 of 3" in beyond
     assert client.get("/campaigns/missing/story").status_code == 404
+
+
+def test_journal_groups_consecutive_turns_by_their_recorded_location(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    token = login(client)
+    create_campaign(client, token)
+    path = tmp_path / "campaigns" / "first.sqlite3"
+    with MemoryStore(path) as store:
+        store.save_event(Event(1, 1, narration="You set out."))
+        store.save_event(
+            Event(
+                2,
+                2,
+                narration='The porter (quietly): "Come in."',
+                extracted=[
+                    StateDelta("create", "gate", "", {"kind": "place", "label": "the gate"}),
+                    StateDelta("set", SCENE_TARGET, "location", "gate"),
+                ],
+            )
+        )
+        store.save_event(Event(3, 3, narration="The porter waits."))
+        store.save_event(
+            Event(
+                4,
+                4,
+                narration="You cross the yard.",
+                extracted=[
+                    StateDelta("create", "yard", "", {"kind": "place", "name": "Courtyard"}),
+                    StateDelta("set", SCENE_TARGET, "location", "yard"),
+                ],
+            )
+        )
+        store.save_event(
+            Event(
+                5,
+                5,
+                narration="You return through the gate.",
+                extracted=[
+                    StateDelta("create", "gate", "name", "Gate of <Ash>"),
+                    StateDelta("set", SCENE_TARGET, "location", "gate"),
+                ],
+            )
+        )
+
+    url = "/campaigns/first/story"
+    page = client.get(url).text
+    headings = re.findall(r"<h2>(.*?)</h2>", page)
+    assert headings == [
+        "Gate of &lt;Ash&gt;",
+        "Courtyard",
+        "the gate",
+        "Location unknown",
+        "Opening",
+    ]
+    assert '<span class="speaker">The porter</span> – <em>quietly</em>' in page
+    assert page.index("<h2>the gate</h2>") < page.index('aria-label="Turn 3"')
+    assert page.index('aria-label="Turn 2"') < page.index("<h2>Location unknown</h2>")
+
+    monkeypatch.setattr(web, "STORY_PAGE_SIZE", 3)
+    second = client.get(f"{url}?page=2").text
+    assert re.findall(r"<h2>(.*?)</h2>", second) == ["the gate", "Location unknown", "Opening"]
+    assert '<article class="turn journal-entry" aria-label="Turn 2">' in second
 
 
 def test_narration_shows_emphasis_and_escapes_html(client: TestClient) -> None:

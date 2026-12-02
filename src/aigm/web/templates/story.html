@@ -1,34 +1,46 @@
 {% extends "base.html" %}
-{% block title %}Story so far · {{ name }} · AI Game Master{% endblock %}
-{% block content %}
-  <nav class="bar">
-    <a href="{{ url_for('campaigns').path }}">All campaigns</a>
-    <a href="{{ url_for('play', name=name).path }}#latest-turn">Back to play</a>
+{% from "_story_turn.html" import story_turn %}
+{% set campaign_title = name|replace("-", " ") %}
+{% block title %}Journal · {{ campaign_title }} · AI Game Master{% endblock %}
+{% block body_attributes %} class="single-page reading-page"{% endblock %}
+{% block folio_class %} journal-folio{% endblock %}
+{% block brand %}
+  <a class="brand" href="{{ url_for('campaigns').path }}" aria-label="{{ campaign_title }} · All campaigns">
+    <span class="imprint" aria-hidden="true"></span>{{ campaign_title }}
+  </a>
+{% endblock %}
+{% block navigation %}
+  <nav aria-label="Campaign navigation">
+    <a href="{{ url_for('play', name=name).path }}#latest-turn">Return to play</a>
   </nav>
-  <h1>{{ name }}</h1>
-  <section aria-labelledby="story-heading">
-    <h2 id="story-heading">Story so far</h2>
-    <p class="muted">Newest first · {{ story.total_turns }} turn{{ "" if story.total_turns == 1 else "s" }}</p>
+{% endblock %}
+{% block content %}
+  <header class="listing-header flow">
+    <h1>Journal</h1>
+    <p class="section-note">Newest first · {{ story.total_turns }} turn{{ "" if story.total_turns == 1 else "s" }}</p>
+  </header>
+  <div class="journal-turns flow">
     {% for turn in story.turns %}
-      <article>
-        <p class="muted turn-number">Turn {{ turn.turn }}</p>
-        <p class="player prose"><strong>You</strong><br>{{ turn.player_input }}</p>
-        <p class="prose">{{ turn.narration|emphasis }}</p>
+      {% if loop.changed(turn.location.id if turn.location else none) %}
+        <h2>{{ turn.location.title if turn.location else "Location unknown" }}</h2>
+      {% elif not loop.first %}
+        <div class="ornament" aria-hidden="true"><span class="imprint"></span></div>
+      {% endif %}
+      <article class="turn journal-entry" aria-label="Turn {{ turn.turn }}">
+        {{ story_turn(turn, summary.player_name) }}
       </article>
     {% endfor %}
     {% if story.page == story.pages %}
-      <article>
-        <p class="muted turn-number">Opening</p>
-        <p class="prose">{{ opening }}</p>
-      </article>
+      <h2>Opening</h2>
+      <p class="drop-cap prose">{{ summary.scene }}</p>
     {% endif %}
-  </section>
+  </div>
   {% if story.pages > 1 %}
-    <nav class="bar pager" aria-label="Story pages">
+    <nav class="pager" aria-label="Story pages">
       {% if story.page > 1 %}
         <a href="{{ url_for('story', name=name).path }}?page={{ story.page - 1 }}">Newer turns</a>
       {% else %}<span></span>{% endif %}
-      <span class="muted">Page {{ story.page }} of {{ story.pages }}</span>
+      <span class="section-note">Page {{ story.page }} of {{ story.pages }}</span>
       {% if story.page < story.pages %}
         <a href="{{ url_for('story', name=name).path }}?page={{ story.page + 1 }}">Older turns</a>
       {% else %}<span></span>{% endif %}

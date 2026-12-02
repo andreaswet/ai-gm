@@ -28,10 +28,21 @@ from aigm.session import (
 )
 
 from .auth import COOKIE_NAME, SESSION_SECONDS, Auth
-from .markup import emphasis, narration_blocks
+from .markup import narration_blocks
 from .storage import StorageLimits, StorageMonitor, storage_entries
 
 ASSETS = Path(__file__).parent
+PUBLIC_PATHS = frozenset(
+    {
+        "/login",
+        "/healthz",
+        "/static/theme.css",
+        "/static/fonts/CormorantGaramond.woff2",
+        "/static/fonts/CormorantGaramond-Italic.woff2",
+        "/static/fonts/SourceSerif4.woff2",
+        "/static/fonts/SourceSerif4-Italic.woff2",
+    }
+)
 CAMPAIGN_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
 RECENT_TURNS = 3
 """Turns shown on the play page; the rest are on the story page."""
@@ -60,7 +71,6 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     templates = Jinja2Templates(directory=ASSETS / "templates")
-    templates.env.filters["emphasis"] = emphasis
     templates.env.filters["narration_blocks"] = narration_blocks
     app.mount("/static", StaticFiles(directory=ASSETS / "static"), name="static")
 
@@ -68,12 +78,19 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
     async def require_login(
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
-        if request.scope["path"] not in ("/login", "/healthz") and not request.session.get(
-            "authenticated"
-        ):
-            return RedirectResponse(request.url_for("login").path, status_code=303)
+        path = request.scope["path"]
+        if path not in PUBLIC_PATHS and not request.session.get("authenticated"):
+            return RedirectResponse(
+                request.url_for("login").path,
+                status_code=303,
+                headers={"Cache-Control": "no-store"},
+            )
         response = await call_next(request)
-        response.headers["Cache-Control"] = "no-store"
+        if path.startswith("/static/") and response.status_code in (200, 206, 304):
+            # SessionMiddleware can attach a session cookie even to an asset response.
+            response.headers["Cache-Control"] = "private, max-age=86400"
+        else:
+            response.headers["Cache-Control"] = "no-store"
         return response
 
     app.add_middleware(
@@ -279,9 +296,7 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
         story = session.story(max(page, 1), STORY_PAGE_SIZE)
         if story.page > story.pages:
             story = session.story(story.pages, STORY_PAGE_SIZE)
-        return render(
-            request, "story.html", name=name, story=story, opening=session.summary().scene
-        )
+        return render(request, "story.html", name=name, story=story, summary=session.summary())
 
     @app.post("/campaigns/{name}/turn")
     def turn(request: Request, name: str, action: Field = "", csrf: Field = "") -> Response:

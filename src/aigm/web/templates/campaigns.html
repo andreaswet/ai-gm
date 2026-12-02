@@ -1,65 +1,66 @@
 {% extends "base.html" %}
 {% block title %}Campaigns · AI Game Master{% endblock %}
-{% block content %}
-  <header class="bar">
-    <h1>Campaigns</h1>
+{% block navigation %}
+  <nav aria-label="Campaign navigation">
     <form method="post" action="{{ url_for('logout').path }}">
       <input type="hidden" name="csrf" value="{{ session.csrf }}">
-      <button class="secondary">Sign out</button>
+      <button class="masthead-action" type="submit">Sign out</button>
     </form>
+  </nav>
+{% endblock %}
+{% block content %}
+  <header class="listing-header">
+    <h1>Campaigns</h1>
   </header>
-  <section class="panel" aria-labelledby="storage-heading">
+  {% if campaign_sizes %}
+    {% for name, size in campaign_sizes.items() %}
+      {% set campaign_title = name|replace("-", " ") %}
+      <article class="campaign-entry">
+        <div>
+          <h2>{{ campaign_title }}</h2>
+          <p class="section-note">{{ size|filesizeformat }}</p>
+        </div>
+        <a class="button" href="{{ url_for('play', name=name).path }}" aria-label="Continue {{ campaign_title }}">Continue campaign</a>
+      </article>
+    {% endfor %}
+  {% else %}
+    <p class="section-note campaign-section">No saved campaigns yet.</p>
+  {% endif %}
+  <form method="post" action="{{ url_for('create').path }}" class="campaign-section">
+    <h2>New campaign</h2>
+    {% if error %}<p role="alert" class="notice">{{ error }}</p>{% endif %}
+    <input type="hidden" name="csrf" value="{{ session.csrf }}">
+    <label class="field-label" for="name">Campaign name</label>
+    <input id="name" name="name" pattern="[A-Za-z0-9][A-Za-z0-9_\-]{0,63}"
+           title="Use 1–64 letters, numbers, hyphens or underscores."
+           maxlength="64" required>
+    <label class="field-label" for="character">Character name</label>
+    <input id="character" name="character" maxlength="100" required>
+    <label class="field-label" for="ruleset">Ruleset</label>
+    <select id="ruleset" name="ruleset" required>
+      {% for ruleset in rulesets %}<option value="{{ ruleset }}">{{ ruleset }}</option>{% endfor %}
+    </select>
+    <button class="button" type="submit">Create campaign</button>
+  </form>
+  <section class="campaign-section flow" aria-labelledby="storage-heading">
     <h2 id="storage-heading">Server storage</h2>
     {% if storage %}
-      <dl>
-        <dt>Used</dt>
-        <dd>{{ "%.1f"|format(storage.used_bytes / 1000000) }} MB
-            ({{ "%.1f"|format(storage.used_percent) }}%)</dd>
-        <dt>Free</dt>
-        <dd>{{ "%.1f"|format(storage.free_bytes / 1000000) }} MB
-            ({{ "%.1f"|format(storage.free_percent) }}%)</dd>
+      <dl class="ledger">
+        <div><dt>Used</dt><dd>{{ "%.1f"|format(storage.used_bytes / 1000000) }} MB
+            ({{ "%.1f"|format(storage.used_percent) }}%)</dd></div>
+        <div><dt>Free</dt><dd>{{ "%.1f"|format(storage.free_bytes / 1000000) }} MB
+            ({{ "%.1f"|format(storage.free_percent) }}%)</dd></div>
       </dl>
     {% else %}
       <p>Server storage information is unavailable.</p>
     {% endif %}
     {% if folder_sizes %}
       <h3>Other folders</h3>
-      <dl class="storage-folders">
+      <dl class="ledger">
         {% for name, size in folder_sizes.items() %}
-          <dt>{{ name }}</dt>
-          <dd>{{ size|filesizeformat if size is not none else "Unavailable" }}</dd>
+          <div><dt>{{ name }}</dt><dd>{{ size|filesizeformat if size is not none else "Unavailable" }}</dd></div>
         {% endfor %}
       </dl>
     {% endif %}
   </section>
-  {% if campaign_sizes %}
-    <ul class="campaigns">
-      {% for name, size in campaign_sizes.items() %}
-        <li>
-          <a class="bar" href="{{ url_for('play', name=name).path }}">
-            <span>{{ name }}</span>
-            <span class="muted">{{ size|filesizeformat }}</span>
-          </a>
-        </li>
-      {% endfor %}
-    </ul>
-  {% else %}
-    <p>No saved campaigns yet.</p>
-  {% endif %}
-  {% if error %}<p role="alert" class="notice">{{ error }}</p>{% endif %}
-  <form method="post" action="{{ url_for('create').path }}" class="panel fields">
-    <h2>New campaign</h2>
-    <input type="hidden" name="csrf" value="{{ session.csrf }}">
-    <label for="name">Campaign name</label>
-    <input id="name" name="name" pattern="[A-Za-z0-9][A-Za-z0-9_\-]{0,63}"
-           title="Use 1–64 letters, numbers, hyphens or underscores."
-           maxlength="64" required>
-    <label for="character">Character name</label>
-    <input id="character" name="character" maxlength="100" required>
-    <label for="ruleset">Ruleset</label>
-    <select id="ruleset" name="ruleset" required>
-      {% for ruleset in rulesets %}<option value="{{ ruleset }}">{{ ruleset }}</option>{% endfor %}
-    </select>
-    <button>Create campaign</button>
-  </form>
 {% endblock %}

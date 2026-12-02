@@ -266,7 +266,8 @@ def test_usage_and_cost_by_role(tmp_path: Path) -> None:
     seen = session.narrator_input()
     assert seen is not None and seen.turn == 2
     assert seen.present == ("Ash (player)",) and seen.location is None
-    assert seen.memories == () and seen.open_threads == ()
+    # The previous turn is always shown as a recent turn (D-026).
+    assert seen.memories == ("turn 1",) and seen.open_threads == ()
     assert seen.total_tokens > 0 and seen.sections[0].name == "instructions"
     first = session.narrator_input(1)
     assert first is not None and first.turn == 1

@@ -8,7 +8,7 @@ from aigm.session import SceneSnapshot
 from .playtest_scenario import CheckResult
 
 WORD = re.compile(r"[^\W_]+(?:['’\-][^\W_]+)*")
-PARAGRAPH_BREAK = re.compile(r"\n[^\S\n]*\n")
+PARAGRAPH_BREAK = re.compile(r"\n\s*\n")
 SENTENCE_BREAK = re.compile(r"""[.!?]+["”’')\]]*(?:\s+|$)""")
 DIALOGUE = re.compile(
     r"""(?P<speaker>[^:"“”()\n]+?)(?:[ \t]+\([^()\n]+\))?:[ \t]+"""

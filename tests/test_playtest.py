@@ -182,7 +182,7 @@ named = ["wine cellar"]
     )
     second_narration = (
         "THE FORGE burns hot, beneath the chimney! You hear the bell ring.\n\n"
-        "Where does aSH look next?\n\n"
+        "Where does aSH look next?\n\n\n\n"
         'You (shouting): "Come back!"\n\n'
         'Innkeeper: "One moment!"'
     )

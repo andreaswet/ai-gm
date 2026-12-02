@@ -13,9 +13,11 @@ from aigm.cli.playtest_scenario import (
     load_scenario,
     load_scenarios,
 )
+from aigm.cli.playtest_style import evaluate_style, repeated_phrases
+from aigm.dice import Dice
 from aigm.llm import Completion, FakeProvider, Usage
-from aigm.pipeline import Providers
-from aigm.session import SceneSnapshot
+from aigm.pipeline import Providers, turn_seed
+from aigm.session import EntityView, SceneSnapshot
 
 PLAYTESTS = Path(__file__).resolve().parents[1] / "playtests"
 SMOKE = PLAYTESTS / "smoke.toml"
@@ -37,7 +39,7 @@ def test_loads_scenarios_in_filename_order(tmp_path: Path) -> None:
 [[turns]]
 say = "Speak to Ines."
 location = "Cellar"
-present = ["Ines", "Ash"]
+present = ["Ines", { any = ["Ash", "the player"] }]
 absent = "Guard"
 exists = ["Cellar", "Door"]
 
@@ -59,7 +61,7 @@ say = "Wait."
     assert first.turns[0].checks == (
         Check("location", "Cellar"),
         Check("present", "Ines"),
-        Check("present", "Ash"),
+        Check("present", ("Ash", "the player")),
         Check("absent", "Guard"),
         Check("exists", "Cellar"),
         Check("exists", "Door"),
@@ -74,6 +76,14 @@ say = "Wait."
         (HEADER, "at least one"),
         (HEADER + "[[turns]]\nsay = '  '\n", "turn 1: say"),
         (HEADER + "[[turns]]\nsay = 'Wait.'\npresent = [1]\n", "turn 1: present"),
+        (
+            HEADER + "[[turns]]\nsay = 'Wait.'\npresent = { any = [] }\n",
+            "turn 1: present.any",
+        ),
+        (
+            HEADER + "[[turns]]\nsay = 'Wait.'\npresent = { any = ['waiter', true] }\n",
+            "turn 1: present.any",
+        ),
         (
             HEADER + "[[turns]]\nsay = 'Wait.'\nrolled = 'false'\n",
             "turn 1: rolled must be a boolean",
@@ -111,6 +121,168 @@ def test_roll_checks_compare_the_actual_roll_to_the_expected_boolean() -> None:
     )
 
 
+@pytest.mark.parametrize("role", ["barkeep", "innkeeper", "bartender", "guest"])
+def test_arrival_accepts_any_role_behind_the_bar(role: str) -> None:
+    scenario = load_scenario(PLAYTESTS / "arrival.toml")
+    npc = EntityView("npc_1", label=f"the {role}")
+    room = EntityView("room", label="common room")
+    scene = SceneSnapshot(2, room, (npc,), (npc, room))
+    for turn in scenario.turns[1:]:
+        assert evaluate_checks(turn.checks, scene, rolled=False) == (
+            CheckResult("location", "common room", True),
+            CheckResult("present", "barkeep or innkeeper or bartender", role != "guest"),
+        )
+
+
+@pytest.mark.parametrize(
+    ("narration", "passed"),
+    [
+        ("A brow streaked with ash dips.", True),
+        ("Corwin's cloak catches on a hook.", False),
+        ("The Corwinson family waits.", True),
+        ("Someone wrote corwin on the wall.", True),
+        ('She says, "Corwin, wait!" and reaches for you.', True),
+        ("“Corwin, wait!” she says and reaches for you.", True),
+        ("A voice says ‘Corwin’s here.’ You look back.", True),
+        ('The smith says "Wait!" as Corwin turns away.', False),
+        ("You see the smith's hand as Corwin walks away.", False),
+    ],
+)
+def test_point_of_view_checks_capitalised_name_outside_quotes(narration: str, passed: bool) -> None:
+    scene = SceneSnapshot(1, None, (), ())
+    check = evaluate_style(narration, "Corwin", scene, set()).checks[0]
+    assert check == CheckResult("point of view", "" if passed else "Corwin", passed)
+
+
+def test_repeated_phrases_count_distinct_turns_and_include_longer_matches() -> None:
+    phrases = repeated_phrases(
+        (
+            'The old bellows wheezes, then falls silent. "Go now," says the smith.',
+            "THE OLD BELLOWS WHEEZES — then falls silent! You wait.",
+            "The old bellows wheezes then falls silent amid smoke.",
+            "You wait. The old bellows wheezes. You wait. The old bellows wheezes.",
+        )
+    )
+    assert phrases["the old bellows wheezes"] == 4
+    assert phrases["the old bellows wheezes then falls silent"] == 3
+    assert phrases["bellows wheezes then falls"] == 3
+    assert "old bellows wheezes" not in phrases
+    assert repeated_phrases(("The old bellows wheezes. " * 4,)) == {}
+
+
+def test_report_records_rolls_odds_and_repeat_seeds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    scenario = tmp_path / "cellar.toml"
+    scenario.write_text(
+        HEADER
+        + """
+[[turns]]
+say = "Look around."
+rolled = false
+
+[[turns]]
+say = "Swing at the guard."
+rolled = true
+
+[[turns]]
+say = "Try to sneak past the guard."
+rolled = true
+""",
+        encoding="utf-8",
+    )
+    config = tmp_path / "models.toml"
+    config.touch()
+    usage = Usage(1, 1, 0)
+    freeform = Completion('{"kind":"freeform"}', usage)
+    attack = Completion('{"kind":"attack","actor":"player","params":{"target":"guard"}}', usage)
+    sneak = Completion(
+        '{"kind":"test","actor":"player","params":{"attribute":"reflex","odds":"easier"}}', usage
+    )
+    guard = Completion(
+        '{"deltas":[{"op":"create","target":"guard","value":{"kind":"npc","label":"guard"}}]}',
+        usage,
+    )
+    empty = Completion('{"deltas":[]}', usage)
+    narration = Completion("The old bellows wheezes.", usage)
+    providers = Providers(
+        intent=FakeProvider([freeform, attack, sneak] * 2),
+        narrator=FakeProvider([narration] * 6),
+        extractor=FakeProvider([guard, empty, empty] * 2),
+    )
+    monkeypatch.setattr("aigm.cli.playtest.live_providers", lambda _: providers)
+
+    out = tmp_path / "report"
+    playtest(scenario, runs=2, config=config, out=out, max_turns=6)
+
+    report = json.loads((out / "report.json").read_text(encoding="utf-8"))
+    assert [run["seed"] for run in report["runs"]] == [3, 4]
+    attack_dice = []
+    for run in report["runs"]:
+        first, second, third = run["turns"]
+        assert first["dice"] is None
+        assert run["repeated_phrases"] == {"the old bellows wheezes": 3}
+        assert run["totals"]["checks_passed"] == 3
+        assert run["totals"]["odds_counts"] == {"normal": 1, "easier": 1}
+        for turn, action, odds, pool in (
+            (second, "attack", "normal", 2),
+            (third, "test", "easier", 3),
+        ):
+            expected_dice = Dice(turn_seed(run["seed"], turn["turn"])).roll(pool, 6)
+            dice = turn["dice"]
+            assert (dice["action"], dice["attribute"], dice["odds"]) == (action, "reflex", odds)
+            assert dice["rolls"][0]["results"] == list(expected_dice)
+            assert dice["result"]
+        attack_dice.append(second["dice"]["rolls"][0]["results"])
+    assert attack_dice[0] != attack_dice[1]
+    assert report["totals"]["odds_counts"] == {"normal": 2, "easier": 2}
+    assert report["scenarios"][0]["totals"] == report["totals"]
+
+    markdown = (out / "report.md").read_text(encoding="utf-8")
+    assert "Seed: 3" in markdown and "Seed: 4" in markdown
+    assert "**Dice** · attack · reflex · normal · 2d6" in markdown
+    assert "**Result** · Ash attacks guard" in markdown
+    assert "**Odds used** · easier 2, normal 2." in markdown
+    assert "- the old bellows wheezes (3 turns)" in markdown
+
+
+@pytest.mark.parametrize("finished_turns", [0, 3])
+def test_model_failure_leaves_partial_report(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, finished_turns: int
+) -> None:
+    scenario = tmp_path / "cellar.toml"
+    scenario.write_text(HEADER + "\n[[turns]]\nsay = 'Wait.'\n" * 2, encoding="utf-8")
+    config = tmp_path / "models.toml"
+    config.touch()
+    usage = Usage(1, 1, 0.01)
+    providers = Providers(
+        intent=FakeProvider([Completion('{"kind":"freeform"}', usage)] * 6),
+        narrator=FakeProvider([Completion("The door opens.", usage)] * finished_turns),
+        extractor=FakeProvider([Completion('{"deltas":[]}', usage)] * finished_turns),
+    )
+    monkeypatch.setattr("aigm.cli.playtest.live_providers", lambda _: providers)
+
+    out = tmp_path / "report"
+    error = "FakeProvider has no scripted completion left"
+    with pytest.raises(RuntimeError, match=error):
+        playtest(scenario, runs=3, config=config, out=out, max_turns=6)
+
+    report = json.loads((out / "report.json").read_text(encoding="utf-8"))
+    completed_runs, remaining_turns = divmod(finished_turns, 2)
+    assert [len(run["turns"]) for run in report["runs"]] == [2] * completed_runs + [remaining_turns]
+    assert [run["error"] for run in report["runs"]] == [None] * completed_runs + [
+        f"RuntimeError: {error}"
+    ]
+    assert report["totals"]["turns"] == finished_turns
+    assert report["totals"]["total_cost_usd"] == pytest.approx(0.03 * finished_turns)
+    assert report["style_totals"]["length_runs_total"] == completed_runs
+    assert len(providers.narrator.calls) == finished_turns + 1
+    markdown = (out / "report.md").read_text(encoding="utf-8")
+    assert f"**Stopped** · Cellar · Run {completed_runs + 1}" in markdown
+    assert error in markdown
+    assert markdown.count("### Turn ") == finished_turns
+
+
 @pytest.mark.parametrize("scenario", sorted(PLAYTESTS.glob("*.toml")), ids=lambda path: path.name)
 def test_committed_scenarios_run_offline(tmp_path: Path, scenario: Path) -> None:
     config = tmp_path / "fake.toml"
@@ -136,6 +308,9 @@ def test_smoke_cli_offline_writes_both_reports_when_checks_fail(tmp_path: Path) 
     out = tmp_path / "playtest-report"
     report = json.loads((out / "report.json").read_text(encoding="utf-8"))
     assert [run["run"] for run in report["runs"]] == [1, 2]
+    assert [run["seed"] for run in report["runs"]] == [
+        load_scenario(SMOKE).seed + i for i in range(2)
+    ]
     assert report["runs"][0]["turns"] == report["runs"][1]["turns"]
     assert report["totals"] == {
         "turns": 6,
@@ -143,10 +318,11 @@ def test_smoke_cli_offline_writes_both_reports_when_checks_fail(tmp_path: Path) 
         "checks_total": 16,
         "total_cost_usd": 0.0,
         "average_cost_usd": 0.0,
+        "odds_counts": {},
     }
     markdown = (out / "report.md").read_text(encoding="utf-8")
     assert "FAIL · location: cellar" in markdown
-    assert "PASS · present: ash" in markdown
+    assert "PASS · present: corwin" in markdown
     assert "3/8 checks passed over 3 turns" in markdown
     assert "6/16 checks passed over 6 turns" in markdown
     (scenario,) = report["scenarios"]
@@ -213,7 +389,7 @@ named = ["wine cellar"]
     )
     second_narration = (
         "THE FORGE burns hot, beneath the chimney! You hear the bell ring.\n\n"
-        'aSH Grey says only one thing: "Leave."\n\n'
+        'Ash Grey says only one thing: "Leave."\n\n'
         "Where do you look next?\n\n\n\n"
         'You (shouting): "Come back!"\n\n'
         'you: "Wait!"\n\n'

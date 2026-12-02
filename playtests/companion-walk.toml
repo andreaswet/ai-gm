@@ -3,7 +3,7 @@
 # when left, and is found again on return. From the hand play-tests of 2026-12-01.
 name = "Companion walk"
 ruleset = "simple_d6"
-player = "Ash"
+player = "Corwin"
 seed = 7
 
 [[turns]]

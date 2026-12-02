@@ -1,6 +1,6 @@
 name = "Stay at the smithy"
 ruleset = "simple_d6"
-player = "Ash"
+player = "Corwin"
 seed = 13
 
 [[turns]]

@@ -3,7 +3,7 @@
 # checks know which names to look for. From the hand play-tests of 2026-12-01.
 name = "Names"
 ruleset = "simple_d6"
-player = "Ash"
+player = "Corwin"
 seed = 5
 
 [[turns]]

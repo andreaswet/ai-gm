@@ -17,6 +17,7 @@ from aigm.session import (
 )
 
 from .playtest_scenario import CheckResult, Scenario, evaluate_checks, load_scenarios
+from .playtest_style import STYLE_KINDS, TurnStyle, evaluate_style
 
 DEFAULT_MAX_TURNS = 150
 DEFAULT_OUT = Path("playtest-report")
@@ -31,6 +32,7 @@ class TurnReport:
     cost_usd: float
     cost_by_role: tuple[RoleCost, ...]
     checks: tuple[CheckResult, ...]
+    style: TurnStyle
 
 
 @dataclass(frozen=True)
@@ -43,18 +45,40 @@ class Totals:
 
 
 @dataclass(frozen=True)
+class StyleTotals:
+    average_words: float
+    longest_words: int
+    turns_in_range: int
+    turns_over_limit: int
+    length_runs_passed: int
+    length_runs_total: int
+    checks_passed: dict[str, int]
+
+
+@dataclass(frozen=True)
 class RunReport:
     scenario: str
     scenario_file: str
     run: int
     turns: tuple[TurnReport, ...]
     totals: Totals
+    style_totals: StyleTotals
+
+
+@dataclass(frozen=True)
+class ScenarioTotals:
+    scenario: str
+    scenario_file: str
+    totals: Totals
+    style_totals: StyleTotals
 
 
 @dataclass(frozen=True)
 class Report:
     runs: tuple[RunReport, ...]
+    scenarios: tuple[ScenarioTotals, ...]
     totals: Totals
+    style_totals: StyleTotals
 
 
 def playtest(path: Path, *, runs: int, config: Path | None, out: Path, max_turns: int) -> None:
@@ -68,12 +92,15 @@ def playtest(path: Path, *, runs: int, config: Path | None, out: Path, max_turns
         )
 
     factory = _provider_factory(config if config is not None else config_path())
-    completed_runs = tuple(
-        _run(scenario, run, factory) for scenario in scenarios for run in range(1, runs + 1)
+    scenario_runs = tuple(
+        tuple(_run(scenario, run, factory) for run in range(1, runs + 1)) for scenario in scenarios
     )
+    completed_runs = tuple(run for group in scenario_runs for run in group)
     report = Report(
         runs=completed_runs,
+        scenarios=tuple(_scenario_totals(group) for group in scenario_runs),
         totals=_totals(tuple(turn for run in completed_runs for turn in run.turns)),
+        style_totals=_style_totals(tuple(run.turns for run in completed_runs)),
     )
     out.mkdir(parents=True, exist_ok=True)
     (out / "report.json").write_text(
@@ -104,6 +131,7 @@ def _run(scenario: Scenario, run: int, factory: ProvidersFactory) -> RunReport:
             providers_factory=factory,
         )
         turns = []
+        earlier_sentences: set[str] = set()
         for turn in scenario.turns:
             result = session.play_turn(turn.say)
             scene = session.scene_snapshot()
@@ -116,9 +144,27 @@ def _run(scenario: Scenario, run: int, factory: ProvidersFactory) -> RunReport:
                     result.cost_usd,
                     result.cost_by_role,
                     evaluate_checks(turn.checks, scene),
+                    evaluate_style(result.narration, scenario.player, scene, earlier_sentences),
                 )
             )
-    return RunReport(scenario.name, scenario.path.name, run, tuple(turns), _totals(tuple(turns)))
+    run_turns = tuple(turns)
+    return RunReport(
+        scenario.name,
+        scenario.path.name,
+        run,
+        run_turns,
+        _totals(run_turns),
+        _style_totals((run_turns,)),
+    )
+
+
+def _scenario_totals(runs: tuple[RunReport, ...]) -> ScenarioTotals:
+    return ScenarioTotals(
+        runs[0].scenario,
+        runs[0].scenario_file,
+        _totals(tuple(turn for run in runs for turn in run.turns)),
+        _style_totals(tuple(run.turns for run in runs)),
+    )
 
 
 def _totals(turns: tuple[TurnReport, ...]) -> Totals:
@@ -129,6 +175,25 @@ def _totals(turns: tuple[TurnReport, ...]) -> Totals:
     )
 
 
+def _style_totals(runs: tuple[tuple[TurnReport, ...], ...]) -> StyleTotals:
+    styles = tuple(turn.style for run in runs for turn in run)
+    checks_passed = dict.fromkeys(STYLE_KINDS, 0)
+    for style in styles:
+        for check in style.checks:
+            checks_passed[check.kind] += check.passed
+    return StyleTotals(
+        average_words=sum(style.words for style in styles) / len(styles),
+        longest_words=max(style.words for style in styles),
+        turns_in_range=sum(style.in_range for style in styles),
+        turns_over_limit=sum(style.over_limit for style in styles),
+        length_runs_passed=sum(
+            5 * sum(turn.style.in_range for turn in run) >= 4 * len(run) for run in runs
+        ),
+        length_runs_total=len(runs),
+        checks_passed=checks_passed,
+    )
+
+
 def _markdown(report: Report) -> str:
     sections = ["# Play-test report"]
     for run in report.runs:
@@ -136,10 +201,15 @@ def _markdown(report: Report) -> str:
             (
                 f"## {run.scenario} · Run {run.run}\n\nScenario file: {run.scenario_file}",
                 *(_turn_markdown(turn) for turn in run.turns),
-                f"**Run totals** · {_totals_line(run.totals)}",
+                f"**Run totals**\n\n{_totals_markdown(run.totals, run.style_totals)}",
             )
         )
-    sections.append(f"## Totals\n\n{_totals_line(report.totals)}")
+    for scenario in report.scenarios:
+        sections.append(
+            f"## {scenario.scenario} · Scenario totals\n\n"
+            f"{_totals_markdown(scenario.totals, scenario.style_totals)}"
+        )
+    sections.append(f"## Totals\n\n{_totals_markdown(report.totals, report.style_totals)}")
     return "\n\n".join(sections) + "\n"
 
 
@@ -154,22 +224,39 @@ def _turn_markdown(turn: TurnReport) -> str:
         f"**Scene now**\n\n- Location: {scene.location or 'Unknown'}\n- Present: {present}\n\n"
         f"**Cost (USD)**: ${turn.cost_usd:.6f} ({roles or 'no model calls'})"
     )
-    if not turn.checks:
-        return text
-    checks = [
-        f"- {'PASS' if check.passed else 'FAIL'} · {check.kind}: {check.text}"
-        for check in turn.checks
-    ]
-    return text + "\n\n**Checks**\n\n" + "\n".join(checks)
+    if turn.checks:
+        text += "\n\n**State checks**\n\n" + "\n".join(map(_check_line, turn.checks))
+    style = turn.style
+    length_status = "in range" if style.in_range else "outside 80–200"
+    if style.over_limit:
+        length_status = "over 350"
+    return (
+        text
+        + f"\n\n**Narrator style**\n\n- Length: {style.words} words ({length_status})\n"
+        + "\n".join(map(_check_line, style.checks))
+    )
+
+
+def _check_line(check: CheckResult) -> str:
+    detail = f": {check.text}" if check.text else ""
+    return f"- {'PASS' if check.passed else 'FAIL'} · {check.kind}{detail}"
 
 
 def _quote(text: str) -> str:
     return "\n".join(f"> {line}" for line in text.split("\n"))
 
 
-def _totals_line(totals: Totals) -> str:
+def _totals_markdown(totals: Totals, style: StyleTotals) -> str:
+    rates = ", ".join(
+        f"{kind} {passed}/{totals.turns}" for kind, passed in style.checks_passed.items()
+    )
     return (
+        f"**State and cost** · "
         f"{totals.checks_passed}/{totals.checks_total} checks passed over {totals.turns} turns. "
         f"Total: ${totals.total_cost_usd:.6f} USD. "
-        f"Average per turn: ${totals.average_cost_usd:.6f} USD."
+        f"Average per turn: ${totals.average_cost_usd:.6f} USD.\n\n"
+        f"**Narrator style** · {style.length_runs_passed}/{style.length_runs_total} runs passed "
+        f"length ({style.turns_in_range}/{totals.turns} turns at 80–200 words, "
+        f"{style.turns_over_limit} over 350). Average: {style.average_words:.1f} words. "
+        f"Longest: {style.longest_words} words. Checks passed: {rates}."
     )

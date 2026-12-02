@@ -94,6 +94,7 @@ def test_committed_scenarios_run_offline(tmp_path: Path, scenario: Path) -> None
     report = json.loads((out / "report.json").read_text(encoding="utf-8"))
     assert report["totals"]["turns"] == len(loaded.turns)
     assert report["totals"]["checks_total"] == sum(len(turn.checks) for turn in loaded.turns)
+    assert all(len(turn["style"]["checks"]) == 4 for turn in report["runs"][0]["turns"])
 
 
 def test_smoke_cli_offline_writes_both_reports_when_checks_fail(tmp_path: Path) -> None:
@@ -118,9 +119,12 @@ def test_smoke_cli_offline_writes_both_reports_when_checks_fail(tmp_path: Path) 
     assert "PASS · present: ash" in markdown
     assert "3/8 checks passed over 3 turns" in markdown
     assert "6/16 checks passed over 6 turns" in markdown
+    (scenario,) = report["scenarios"]
+    assert scenario["style_totals"] == report["style_totals"]
+    assert scenario["style_totals"]["length_runs_total"] == 2
 
 
-def test_reports_checks_on_committed_entities_and_model_costs(
+def test_reports_checks_on_committed_entities_style_and_model_costs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     scenario = tmp_path / "cellar.toml"
@@ -133,12 +137,14 @@ location = "wine CELLAR"
 present = ["NPC_2", "inNKEEPER", "sTraSSE host"]
 absent = "npc_2"
 exists = "cold anvil"
+named = ["strasse host", "wine cellar", "cold anvil"]
 
 [[turns]]
 say = "Say goodbye to the innkeeper."
 present = "innkeeper"
 absent = "Straße host"
 exists = "npc_2"
+named = ["wine cellar"]
 """,
         encoding="utf-8",
     )
@@ -164,13 +170,28 @@ exists = "npc_2"
         ],
         "scene": {"location": "room_1", "came_along": [], "arrived": ["npc_2"]},
     }
-    leave = {"deltas": [], "scene": {"left": ["npc_2"]}}
+    leave = {
+        "deltas": [{"op": "create", "target": "room_1", "path": "name", "value": "The Cellar"}],
+        "scene": {"left": ["npc_2"]},
+    }
+    first_narration = (
+        "Ashen bricks frame the steps. You hear the bell ring.\n\n"
+        "The forge burns hot beneath the chimney. The forge burns hot beneath the chimney.\n\n"
+        "Straße Host (softly): “Welcome, Ash!”\n\n"
+        'Innkeeper: "Would you care for a drink?"'
+    )
+    second_narration = (
+        "THE FORGE burns hot, beneath the chimney! You hear the bell ring.\n\n"
+        "Where does aSH look next?\n\n"
+        'You (shouting): "Come back!"\n\n'
+        'Innkeeper: "One moment!"'
+    )
     providers = Providers(
         intent=FakeProvider([Completion('{"kind":"freeform"}', Usage(1, 2, 0.001))] * 2),
         narrator=FakeProvider(
             [
-                Completion("The innkeeper waves.", Usage(3, 4, 0.02)),
-                Completion("The innkeeper leaves.", Usage(5, 6, 0.03)),
+                Completion(first_narration, Usage(3, 4, 0.02)),
+                Completion(second_narration, Usage(5, 6, 0.03)),
             ]
         ),
         extractor=FakeProvider(
@@ -189,15 +210,33 @@ exists = "npc_2"
     (run,) = report["runs"]
     first, second = run["turns"]
     assert first["player_input"] == "Enter the cellar and greet the innkeeper."
-    assert first["narration"] == "The innkeeper waves."
+    assert first["narration"] == first_narration
     assert first["scene_now"] == {
         "turn": 1,
         "location": "Wine Cellar (room_1)",
         "present": ["Ash (player)", "Innkeeper (npc_2)"],
     }
     assert second["scene_now"]["present"] == ["Ash (player)"]
-    assert [check["passed"] for check in first["checks"]] == [True, True, True, True, False, True]
-    assert [check["passed"] for check in second["checks"]] == [False, True, True]
+    assert [check["passed"] for check in first["checks"]] == [
+        True,
+        True,
+        True,
+        True,
+        False,
+        True,
+        True,
+        False,
+        False,
+    ]
+    assert [check["passed"] for check in second["checks"]] == [False, True, True, True]
+    assert all(check["passed"] for check in first["style"]["checks"])
+    assert {check["kind"]: check["text"] for check in second["style"]["checks"]} == {
+        "point of view": "Ash",
+        "ending": "",
+        "repetition": "the forge burns hot beneath the chimney",
+        "speaker": "You, Innkeeper",
+    }
+    assert all(not check["passed"] for check in second["style"]["checks"])
     assert {item["role"]: item["cost_usd"] for item in first["cost_by_role"]} == {
         "intent": 0.001,
         "narrator": 0.02,
@@ -205,22 +244,64 @@ exists = "npc_2"
     }
     assert first["cost_usd"] == pytest.approx(0.024)
     assert run["totals"] == report["totals"]
-    assert report["totals"]["checks_passed"] == 7
+    assert report["totals"]["checks_passed"] == 9
     assert report["totals"]["total_cost_usd"] == pytest.approx(0.059)
     assert report["totals"]["average_cost_usd"] == pytest.approx(0.0295)
 
     markdown = (out / "report.md").read_text(encoding="utf-8")
     for line in (
         "> Enter the cellar and greet the innkeeper.",
-        "> The innkeeper waves.",
+        "> Ashen bricks frame the steps.",
         "**Scene now**",
+        "**State checks**",
+        "**Narrator style**",
+        "FAIL · speaker: You, Innkeeper",
         "Wine Cellar (room_1)",
         "narrator $0.020000",
-        "7/9 checks passed",
+        "9/13 checks passed",
         "Total: $0.059000 USD",
         "Average per turn: $0.029500 USD",
     ):
         assert line in markdown
+
+
+@pytest.mark.parametrize(
+    ("counts", "expected_length_passes"),
+    [
+        ([80, 200, 80, 200, 351], 1),
+        ([80, 200, 79, 201, 350], 0),
+        ([80] * 6 + [79], 1),
+        ([80] * 5 + [79] * 2, 0),
+    ],
+)
+def test_style_length_summary(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, counts: list[int], expected_length_passes: int
+) -> None:
+    scenario = tmp_path / "length.toml"
+    scenario.write_text(HEADER + ("\n[[turns]]\nsay = 'Wait.'\n" * len(counts)), encoding="utf-8")
+    config = tmp_path / "models.toml"
+    config.touch()
+    usage = Usage(0, 0, 0.0)
+    providers = Providers(
+        intent=FakeProvider([Completion('{"kind":"freeform"}', usage)] * len(counts)),
+        narrator=FakeProvider(
+            Completion(" ".join(["word"] * count) + ".", usage) for count in counts
+        ),
+        extractor=FakeProvider([Completion('{"deltas": []}', usage)] * len(counts)),
+    )
+    monkeypatch.setattr("aigm.cli.playtest.live_providers", lambda _: providers)
+
+    playtest(scenario, runs=1, config=config, out=tmp_path, max_turns=len(counts))
+
+    report = json.loads((tmp_path / "report.json").read_text(encoding="utf-8"))
+    (run,) = report["runs"]
+    styles = [turn["style"] for turn in run["turns"]]
+    assert [style["words"] for style in styles] == counts
+    assert [style["over_limit"] for style in styles] == [count > 350 for count in counts]
+    assert run["style_totals"]["length_runs_passed"] == expected_length_passes
+    assert run["style_totals"]["average_words"] == pytest.approx(sum(counts) / len(counts))
+    assert run["style_totals"]["longest_words"] == max(counts)
+    assert report["totals"]["checks_total"] == 0
 
 
 def test_default_turn_cap_refuses_to_start_before_loading_config(tmp_path: Path) -> None:
@@ -250,3 +331,6 @@ def test_turn_cap_counts_all_scenarios_and_repeats(tmp_path: Path) -> None:
     report = json.loads((tmp_path / "custom" / "report.json").read_text(encoding="utf-8"))
     assert [len(run["turns"]) for run in report["runs"]] == [1, 1, 2, 2]
     assert report["totals"]["turns"] == 6
+    assert [
+        (scenario["scenario_file"], scenario["totals"]["turns"]) for scenario in report["scenarios"]
+    ] == [("one.toml", 2), ("two.toml", 4)]

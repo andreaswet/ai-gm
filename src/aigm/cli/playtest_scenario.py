@@ -7,7 +7,7 @@ from pathlib import Path
 from aigm import registry
 from aigm.session import EntityView, SceneSnapshot
 
-CHECK_KINDS = ("location", "present", "absent", "exists")
+CHECK_KINDS = ("location", "present", "absent", "exists", "named")
 
 
 @dataclass(frozen=True)
@@ -113,6 +113,7 @@ def evaluate_checks(checks: tuple[Check, ...], scene: SceneSnapshot) -> tuple[Ch
         "present": scene.present,
         "absent": scene.present,
         "exists": scene.entities,
+        "named": tuple(entity for entity in scene.entities if entity.name),
     }
     results = []
     for check in checks:

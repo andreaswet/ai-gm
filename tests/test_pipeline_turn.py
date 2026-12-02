@@ -201,6 +201,58 @@ def test_freeform_turn_rolls_nothing() -> None:
 
 
 @pytest.mark.parametrize(
+    ("attrs", "expected", "reason"),
+    [
+        (
+            {"scale": "room", "inside": "missing"},
+            {"scale": "room", "inside": "hall"},
+            "existing place",
+        ),
+        (
+            {"scale": "location", "inside": "hall"},
+            {"scale": "location"},
+            "strictly larger",
+        ),
+        (
+            {"inside": "pc"},
+            {"scale": "area", "inside": "hall"},
+            "existing place",
+        ),
+        (
+            {"inside": "next_place"},
+            {"scale": "area", "inside": "hall"},
+            "loop",
+        ),
+    ],
+)
+def test_invalid_place_link_keeps_place_and_move(
+    attrs: JSON, expected: JSON, reason: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    state = _state()
+    state.entities["hall"].attrs["scale"] = "location"
+    providers = _providers(
+        {"kind": "freeform"},
+        "You arrive at your destination.",
+        {
+            "deltas": [
+                {"op": "create", "target": "next_place", "value": {"kind": "place", **attrs}},
+                {"op": "create", "target": "next_place", "path": "name", "value": "Bell Tower"},
+            ],
+            "scene": {"location": "next_place", "came_along": []},
+        },
+    )
+    result = TurnPipeline(RS, providers, SpyMemory(), TurnPrompts.load(), "pc").run("go", state, 1)
+
+    assert result.state.scene.location == "next_place"
+    assert result.state.entities["next_place"].attrs == {**expected, "name": "Bell Tower"}
+    assert result.event.extracted[0].value == {"kind": "place", **expected}
+    assert result.facts_saved == 2 + int("scale" in attrs)
+    (dropped,) = result.dropped
+    assert dropped.proposal["path"] == "inside"
+    assert reason in dropped.reason and reason in caplog.text
+
+
+@pytest.mark.parametrize(
     "intent",
     [
         "not json",

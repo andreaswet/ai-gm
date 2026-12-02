@@ -28,8 +28,7 @@ they are likely to matter again. Keep details the player interacted with or
 asked about, unusual or story-relevant details (locked, hidden, broken, magical,
 written on, or guarded), and details that identify a place (a sign, landmark,
 or name). Leave out ordinary scenery and passing atmosphere such as fires,
-smells, weather, furniture, plain doors, and walls. Knocking on an ordinary
-tavern bar or walking through a plain front door does not make it noteworthy.
+smells, weather, furniture, plain doors, and walls.
 
 Give every new place a `scale`:
 - `region`: a large stretch of land, such as a kingdom, forest, or valley.

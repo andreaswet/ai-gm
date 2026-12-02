@@ -359,8 +359,8 @@ def test_places_scenario_checks_hierarchy_and_counts_saved_facts(
         (
             "thornby",
             [
-                create("vale", name="Misty Vale", scale="region"),
                 create("thornby", name="Thornby", inside="vale"),
+                create("vale", name="Misty Vale", scale="region"),
             ],
         ),
         ("tavern", [create("tavern", label="the tavern")]),
@@ -387,12 +387,12 @@ def test_places_scenario_checks_hierarchy_and_counts_saved_facts(
 
     report = json.loads((tmp_path / "report.json").read_text())
     (run,) = report["runs"]
-    assert [turn["facts_saved"] for turn in run["turns"]] == [7, 4, 4, 0]
+    assert [turn["facts_saved"] for turn in run["turns"]] == [6, 2, 2, 0]
     for totals in (run["totals"], report["scenarios"][0]["totals"], report["totals"]):
-        assert totals["facts_saved"] == 15
+        assert totals["facts_saved"] == 10
         assert totals["checks_passed"] == totals["checks_total"] == 7
     markdown = (tmp_path / "report.md").read_text()
-    assert "**Facts saved** · 7" in markdown and "**Facts saved** · 15" in markdown
+    assert "**Facts saved** · 6" in markdown and "**Facts saved** · 10" in markdown
 
 
 def test_inside_matches_indirect_ancestors_and_missing_checks_all_entities() -> None:

@@ -754,6 +754,46 @@ def test_journal_groups_consecutive_turns_by_their_recorded_location(
     assert '<article class="turn journal-entry" aria-label="Turn 2">' in second
 
 
+def test_journal_labels_each_place_on_the_way_down_and_back_up(
+    client: TestClient, tmp_path: Path
+) -> None:
+    token = login(client)
+    create_campaign(client, token)
+    places = (
+        ("vale", "Misty Vale", "region", None),
+        ("town", "Thornby", "location", "vale"),
+        ("tavern", "The Salty Dog", "area", "town"),
+        ("cellar", "Wine Cellar", "room", "tavern"),
+    )
+    creations = []
+    for eid, name, scale, parent in places:
+        attrs = {"kind": "place", "name": name, "scale": scale}
+        if parent:
+            attrs["inside"] = parent
+        creations.append(StateDelta("create", eid, "", attrs))
+
+    path = tmp_path / "campaigns" / "first.sqlite3"
+    with MemoryStore(path) as store:
+        for turn, eid in enumerate(("town", "tavern", "cellar", "tavern", "town"), 1):
+            move = StateDelta("set", SCENE_TARGET, "location", eid)
+            store.save_event(Event(turn, turn, extracted=[*(creations if turn == 1 else []), move]))
+
+    story = client.get("/campaigns/first/story").text
+    assert story.count('<h2 class="journal-chapter">Misty Vale</h2>') == 1
+    headings_and_turns = re.findall(
+        r'<h[34] class="journal-(?:location|place)">(.*?)</h[34]>\s*'
+        r'<article class="turn journal-entry" aria-label="Turn (\d+)">',
+        story,
+    )
+    assert headings_and_turns == [
+        ("Thornby", "5"),
+        ("The Salty Dog", "4"),
+        ("Wine Cellar", "3"),
+        ("The Salty Dog", "2"),
+        ("Thornby", "1"),
+    ]
+
+
 def test_narration_shows_emphasis_and_escapes_html(client: TestClient) -> None:
     token = login(client)
     create_campaign(client, token)

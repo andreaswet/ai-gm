@@ -16,7 +16,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any, Protocol
 
@@ -37,6 +37,7 @@ from aigm.core import (
     entity_title,
     estimate_tokens,
 )
+from aigm.core.delta import PlaceLinkError
 from aigm.core.events import delta_to_json
 from aigm.core.state import KIND_KEY
 from aigm.dice import Dice
@@ -162,6 +163,8 @@ class TurnResult:
     """What the narrator was sent. Saved beside the event, not part of replay."""
     resolution_failed: bool = False
     """Whether the ruleset raised an error other than an unknown target (D-027)."""
+    facts_saved: int = 0
+    """Accepted model-proposed facts, before filling gaps in place records."""
 
 
 def turn_seed(campaign_seed: int, turn: int) -> int:
@@ -234,10 +237,13 @@ class TurnPipeline:
         if resolution is not None:
             committed = []
             for delta in resolution.deltas:
-                new_state, reason = self._apply_checked(new_state, delta)
-                if reason is not None:
-                    log.error("turn %d: rejected ruleset delta %r: %s", turn, delta, reason)
-                    raise TurnError(f"ruleset {self.ruleset.id!r} produced a bad delta: {reason}")
+                try:
+                    new_state = self._apply_checked(new_state, delta)
+                except DeltaError as exc:
+                    log.error("turn %d: rejected ruleset delta %r: %s", turn, delta, exc)
+                    raise TurnError(
+                        f"ruleset {self.ruleset.id!r} produced a bad delta: {exc}"
+                    ) from exc
                 committed.append(_committed_delta(new_state, delta))
             resolution = replace(resolution, deltas=committed)
 
@@ -277,12 +283,17 @@ class TurnPipeline:
         extracted: list[StateDelta] = []
         dropped: list[DroppedDelta] = []
         output = _extractor_output(extraction.text, dropped)
-        for proposal in _proposals(output, dropped):
-            delta, reason = _parse_delta(proposal)
+        facts_saved = 0
+        parsed = [(proposal, *_parse_delta(proposal)) for proposal in _proposals(output, dropped)]
+        for proposal, delta, reason in _parents_first(parsed, new_state):
             if delta is not None:
-                new_state, reason = self._apply_checked(new_state, delta)
-                if reason is None:
+                try:
+                    new_state, delta = self._apply_extracted(new_state, delta, dropped)
+                except DeltaError as exc:
+                    reason = str(exc)
+                else:
                     extracted.append(_committed_delta(new_state, delta))
+                    facts_saved += 1 if delta.path else len(delta.value)
                     continue
             log.warning("turn %d: dropped extracted delta %r: %s", turn, proposal, reason)
             dropped.append(DroppedDelta(proposal, reason or "invalid"))
@@ -323,8 +334,31 @@ class TurnPipeline:
             narrator_input=narrator_input,
         )
         return TurnResult(
-            new_state, event, usage, dropped, intent_error, narrator_input, resolution_failed
+            new_state,
+            event,
+            usage,
+            dropped,
+            intent_error,
+            narrator_input,
+            resolution_failed,
+            facts_saved,
         )
+
+    def _apply_extracted(
+        self, state: GameState, delta: StateDelta, dropped: list[DroppedDelta]
+    ) -> tuple[GameState, StateDelta]:
+        try:
+            return self._apply_checked(state, delta), delta
+        except PlaceLinkError as exc:
+            if not _is_place_create(delta) or "inside" not in delta.value:
+                raise
+            # Keep the new place and apply the usual defaults without the bad link.
+            value = dict(delta.value)
+            link = StateDelta("create", delta.target, "inside", value.pop("inside"))
+            log.warning("turn %d: dropped extracted place link %r: %s", state.turn, link, exc)
+            dropped.append(DroppedDelta(delta_to_json(link), str(exc)))
+            repaired = replace(delta, value=value)
+            return self._apply_checked(state, repaired), repaired
 
     def _apply_scene(
         self,
@@ -336,12 +370,13 @@ class TurnPipeline:
     ) -> GameState:
         """Apply scene deltas one by one; keep those that pass, drop and log the rest."""
         for delta in deltas:
-            state, reason = self._apply_checked(state, delta)
-            if reason is None:
-                extracted.append(delta)
+            try:
+                state = self._apply_checked(state, delta)
+            except DeltaError as exc:
+                log.warning("turn %d: dropped scene change %r: %s", turn, delta, exc)
+                dropped.append(DroppedDelta(delta_to_json(delta), str(exc)))
             else:
-                log.warning("turn %d: dropped scene change %r: %s", turn, delta, reason)
-                dropped.append(DroppedDelta(delta_to_json(delta), reason))
+                extracted.append(delta)
         return state
 
     def _call(
@@ -400,8 +435,8 @@ class TurnPipeline:
             return None
         return Action(kind=data["kind"], actor=actor, params=params)
 
-    def _apply_checked(self, state: GameState, delta: StateDelta) -> tuple[GameState, str | None]:
-        """Validate then apply. Returns the new state, or the old one and a reason.
+    def _apply_checked(self, state: GameState, delta: StateDelta) -> GameState:
+        """Validate then apply. Returns the new state or raises DeltaError.
 
         A whole-entity ``create``/``set`` is validated as a whole and then once
         per attribute in its value (nested ones by dotted path), each as its own
@@ -410,14 +445,16 @@ class TurnPipeline:
         """
         current = state.to_json()
         if not self.ruleset.validate_delta(delta, current):
-            return state, "rejected by ruleset.validate_delta"
+            raise DeltaError("rejected by ruleset.validate_delta")
         for part in _attribute_deltas(delta):
             if not self.ruleset.validate_delta(part, current):
-                return state, f"attribute {part.path!r} rejected by ruleset.validate_delta"
+                raise DeltaError(f"attribute {part.path!r} rejected by ruleset.validate_delta")
         try:
-            return apply_delta(state, delta), None
+            return apply_delta(state, delta)
+        except PlaceLinkError:
+            raise
         except DeltaError as exc:
-            return state, f"cannot apply: {exc}"
+            raise DeltaError(f"cannot apply: {exc}") from exc
 
 
 def replay(
@@ -431,6 +468,10 @@ def replay(
     retrieve_k: int = 8,
 ) -> TurnResult:
     """Re-run a stored turn from the state before it, its seed and its logged LLM output.
+
+    This diagnostic re-run uses current validation and defaults. Turns recorded
+    before D-029 can produce different deltas. Reopening a campaign restores
+    its state from the committed deltas.
 
     ``memory`` receives the replayed writes; pass a scratch store to leave the
     campaign untouched.
@@ -463,7 +504,7 @@ def _attribute_deltas(delta: StateDelta) -> list[StateDelta]:
 
 def _committed_delta(state: GameState, delta: StateDelta) -> StateDelta:
     """Include scale and parent filled in by core so the log replays as written."""
-    if delta.op == "create" and not delta.path and state.entities[delta.target].kind == "place":
+    if _is_place_create(delta):
         return replace(delta, value=state.entities[delta.target].to_json())
     return delta
 
@@ -531,6 +572,45 @@ def _parse_delta(proposal: Any) -> tuple[StateDelta | None, str | None]:
     if not isinstance(target, str) or not target or not isinstance(path, str):
         return None, "target and path must be strings"
     return StateDelta(op, target, path, proposal.get("value")), None
+
+
+def _is_place_create(delta: StateDelta) -> bool:
+    return (
+        delta.op == "create"
+        and not delta.path
+        and isinstance(delta.value, dict)
+        and delta.value.get(KIND_KEY) == "place"
+    )
+
+
+def _parents_first(
+    parsed: list[tuple[Any, StateDelta | None, str | None]], state: GameState
+) -> Iterator[tuple[Any, StateDelta | None, str | None]]:
+    """Pull proposed parents ahead of their children and preserve other proposal order."""
+    creates: dict[str, int] = {}
+    for index, (_, delta, _) in enumerate(parsed):
+        if delta is not None and _is_place_create(delta) and delta.target not in state.entities:
+            creates.setdefault(delta.target, index)
+    remaining = set(range(len(parsed)))
+    for start in range(len(parsed)):
+        chain = []
+        seen = set()
+        index = start
+        while index in remaining and index not in seen:
+            chain.append(index)
+            seen.add(index)
+            _, delta, _ = parsed[index]
+            parent = (
+                delta.value.get("inside") if delta is not None and _is_place_create(delta) else None
+            )
+            if not isinstance(parent, str) or parent not in creates:
+                break
+            index = creates[parent]
+        # A cycle leaves a link to a parent that hasn't been created. Core rejects
+        # that link, so extraction can retry the place with the normal defaults.
+        for index in reversed(chain):
+            remaining.remove(index)
+            yield parsed[index]
 
 
 MISSING_CAME_ALONG = "scene 'came_along' missing or invalid on a move"

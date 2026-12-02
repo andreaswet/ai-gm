@@ -64,8 +64,9 @@ See [smoke.toml](../playtests/smoke.toml) for scene checks and
 checks nested places and that ordinary scenery stays out of the entity list.
 
 Both reports count the narrative facts saved per turn and sum them by run, scenario
-and report. A newly saved entity counts once, plus once for each attribute it starts
-with. A new attribute on an existing entity counts once.
+and report. A newly saved entity counts once, plus once for each attribute proposed
+by the extractor and accepted. A new attribute on an existing entity counts once.
+Scale and containment filled in by the engine do not count.
 
 For each turn with a roll, both reports show the resolved action, attribute, odds
 word, dice and result. The totals count test actions that used each odds word, including

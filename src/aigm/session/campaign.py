@@ -22,7 +22,6 @@ from pathlib import Path
 
 from aigm import registry
 from aigm.core import (
-    SCENE_TARGET,
     Entity,
     Event,
     GameState,
@@ -34,7 +33,6 @@ from aigm.core import (
     entity_title,
 )
 from aigm.core.delta import apply_recorded_delta
-from aigm.core.state import KIND_KEY
 from aigm.memory import MemoryStore
 from aigm.pipeline import Providers, TurnPipeline, TurnPrompts, turn_seed
 from aigm.ruleset import JSON, Ruleset
@@ -83,8 +81,8 @@ class TurnView:
     location: EntityView | None = None
     """Location after this turn, with the title known at that point in the story."""
     place_chain: tuple[EntityView, ...] = ()
-    facts_saved: int = 0
-    """New narrative entities and attributes committed by the extractor."""
+    facts_saved: int | None = field(default=None, compare=False)
+    """Model-proposed facts saved on a live turn, for play-test reports."""
 
 
 @dataclass(frozen=True)
@@ -289,7 +287,7 @@ class CampaignSession:
             result = pipeline.run(text, self._state, seed)
             self._state, self._latest = result.state, result.event
             self._record_location(result.state)
-        view = self._view(result.event)
+        view = replace(self._view(result.event), facts_saved=result.facts_saved)
         if result.intent_error is not None:
             view = replace(view, intent_error=INTENT_ERROR_MESSAGE)
         elif result.resolution_failed:
@@ -448,11 +446,6 @@ class CampaignSession:
             roll_success=roll_success,
             location=chain[0] if chain else None,
             place_chain=chain,
-            facts_saved=sum(
-                1 if delta.path else 1 + len(delta.value.keys() - {KIND_KEY})
-                for delta in event.extracted
-                if delta.target != SCENE_TARGET and delta.op == "create"
-            ),
         )
 
 

@@ -53,6 +53,10 @@ class DeltaError(ValueError):
     """A delta that cannot be applied to the given state."""
 
 
+class PlaceLinkError(DeltaError):
+    """A place's proposed `inside` relationship is invalid."""
+
+
 def apply_delta(state: GameState, delta: StateDelta) -> GameState:
     new = apply_recorded_delta(state, delta)
     if delta.target == SCENE_TARGET:
@@ -111,7 +115,7 @@ def _fill_place(state: GameState, place: Entity) -> None:
         inside = attrs.get("inside")
         parent = state.entities.get(inside) if isinstance(inside, str) else None
         if parent is not None and parent.scale == "room":
-            raise DeltaError("a room cannot contain places")
+            raise PlaceLinkError("a room cannot contain places")
         attrs["scale"] = (
             PLACE_SCALES[PLACE_SCALES.index(parent.scale) + 1]
             if parent is not None and parent.scale is not None
@@ -128,11 +132,11 @@ def _validate_place(state: GameState, place: Entity) -> None:
     inside = place.attrs["inside"]
     parent = state.entities.get(inside) if isinstance(inside, str) else None
     if parent is None or parent.kind != "place":
-        raise DeltaError(f"inside must reference an existing place, got {inside!r}")
+        raise PlaceLinkError(f"inside must reference an existing place, got {inside!r}")
     if place.id in {ancestor.id for ancestor in state.place_chain(parent.id)}:
-        raise DeltaError(f"inside would form a loop for {place.id!r}")
+        raise PlaceLinkError(f"inside would form a loop for {place.id!r}")
     if parent.scale is None or PLACE_SCALES.index(parent.scale) >= PLACE_SCALES.index(scale):
-        raise DeltaError(
+        raise PlaceLinkError(
             f"inside must reference a place of strictly larger scale than {place.id!r}"
         )
 

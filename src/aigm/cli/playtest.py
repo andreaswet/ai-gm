@@ -185,7 +185,7 @@ def _run(
                     evaluate_checks(turn.checks, scene, rolled=rolled),
                     evaluate_style(result.narration, scenario.player, scene, earlier_sentences),
                     _dice_report(session.path, result) if rolled else None,
-                    result.facts_saved,
+                    result.facts_saved or 0,
                 )
             )
     run_turns = tuple(turns)

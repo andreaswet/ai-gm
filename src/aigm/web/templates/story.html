@@ -24,14 +24,13 @@
     {% for turn in story.turns %}
       {% set chain = turn.place_chain|reverse|list %}
       {% set ids = chain|map(attribute="id")|list %}
-      {% set back_to_parent = ids and journal.previous and ids == journal.previous[:ids|length] %}
-      {% if ids == journal.previous or back_to_parent %}
+      {% if ids == journal.previous %}
         <div class="ornament" aria-hidden="true"><span class="imprint"></span></div>
       {% elif not chain %}
         <h2>Location unknown</h2>
       {% else %}
         {% for place in chain %}
-          {% if not journal.previous or place.id != journal.previous[loop.index0] %}
+          {% if loop.last or not journal.previous or place.id != journal.previous[loop.index0] %}
             {% if place.scale == "region" %}
               <h2 class="journal-chapter">{{ place.title }}</h2>
             {% elif place.scale == "location" %}

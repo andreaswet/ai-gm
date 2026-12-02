@@ -2,7 +2,7 @@ import pytest
 
 from aigm import registry
 from aigm.dice import Dice
-from aigm.ruleset import Action
+from aigm.ruleset import JSON, Action
 
 RS = registry.load("simple_d6")
 
@@ -65,6 +65,28 @@ def test_odds_change_pool_and_one_hit_succeeds(
     assert result.success == (hits > 0)
     assert result.details["hits"] == hits
     assert f"{odds or 'normal'} odds" in result.summary
+
+
+@pytest.mark.parametrize("odds", ["hard", None, 2, ["harder"], {"value": "easier"}])
+def test_unknown_odds_resolve_like_normal(odds: object) -> None:
+    state = _state()
+    dice = Dice(1)
+    normal_dice = Dice(1)
+    params: JSON = {"attribute": "charm"}
+    result = RS.resolve(Action("test", "pc", {**params, "odds": odds}), state, dice)
+    normal = RS.resolve(Action("test", "pc", {**params, "odds": "normal"}), state, normal_dice)
+
+    assert result == normal
+    assert dice.log == normal_dice.log
+    assert result.details["odds"] == "normal"
+
+
+def test_summary_reports_the_number_of_hits() -> None:
+    action = Action("test", "pc", {"attribute": "reflex"})
+    result = RS.resolve(action, _state(), Dice(5))
+
+    assert result.details["hits"] == 3
+    assert result.summary == "Ash passes a reflex test (normal odds, 3 hits)"
 
 
 def test_invalid_delta_rejected():

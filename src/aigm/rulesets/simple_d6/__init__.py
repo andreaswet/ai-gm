@@ -84,12 +84,15 @@ class SimpleD6:
         actor_name = entity_title(actor) or action.actor
         if action.kind == "test":
             attr = action.params["attribute"]
-            odds = action.params.get("odds", "normal")
+            odds = action.params.get("odds")
+            if not isinstance(odds, str) or odds not in ODDS_DICE:
+                odds = "normal"
             ok, hits = self._test(actor, attr, odds, dice)
+            hit_label = "hit" if hits == 1 else "hits"
             return Resolution(
                 success=ok,
                 summary=f"{actor_name} {'passes' if ok else 'fails'} a {attr} test "
-                f"({odds} odds, {hits}/1 hits)",
+                f"({odds} odds, {hits} {hit_label})",
                 details={"hits": hits, "odds": odds},
             )
         if action.kind == "attack":

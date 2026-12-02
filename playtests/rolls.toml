@@ -13,7 +13,7 @@ say = "I punch the sentry on the barrel."
 rolled = true
 
 [[turns]]
-say = "I try to talk the goblin sentry into keeping quiet about what just happened."
+say = "I try to sneak past the sentry on the barrel without being seen."
 rolled = true
 
 [[turns]]

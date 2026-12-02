@@ -95,8 +95,8 @@ def test_rejects_bad_scenario_files(tmp_path: Path, source: str, message: str) -
 
 def test_roll_checks_compare_the_actual_roll_to_the_expected_boolean() -> None:
     scenario = load_scenario(PLAYTESTS / "rolls.toml")
-    _, attack, persuasion, sit = scenario.turns
-    assert attack.checks == persuasion.checks == (Check("rolled", True),)
+    _, attack, sneak, sit = scenario.turns
+    assert attack.checks == sneak.checks == (Check("rolled", True),)
     assert sit.checks == (Check("rolled", False),)
     scene = SceneSnapshot(turn=1, location=None, present=(), entities=())
     checks = attack.checks + sit.checks

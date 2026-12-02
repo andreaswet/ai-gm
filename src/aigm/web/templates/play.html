@@ -1,142 +1,194 @@
 {% extends "base.html" %}
 {% block title %}{{ name }} · AI Game Master{% endblock %}
-{% block content %}
-  <nav class="bar">
-    <a href="{{ url_for('campaigns').path }}">All campaigns</a>
-    {% if summary %}<a href="{{ url_for('story', name=name).path }}">Story so far</a>{% endif %}
-  </nav>
-  <h1>{{ name }}</h1>
-  {% if summary %}
-  <section class="panel" aria-label="Campaign status">
-    <div class="bar">
-      <strong>{{ summary.player_name }} · {{ summary.ruleset_name }}</strong>
-      <span class="muted">Turn {{ summary.turn }}</span>
+{% block viewport %}, viewport-fit=cover, interactive-widget=resizes-content{% endblock %}
+{% block body_attributes %} class="single-page reading-page pinned-play web-play"{% endblock %}
+{% block styles %}
+  <link rel="stylesheet" href="{{ url_for('static', path='/theme.css').path }}">
+{% endblock %}
+{% block layout %}
+  <header class="masthead">
+    <div class="masthead-inner">
+      <a class="brand" href="{{ url_for('campaigns').path }}" aria-label="{{ name }} · All campaigns">
+        <span class="imprint" aria-hidden="true"></span>{{ name }}
+      </a>
+      <nav aria-label="Campaign navigation">
+        {% if summary %}<a href="{{ url_for('story', name=name).path }}">Story so far</a>{% endif %}
+        <details class="settings">
+          <summary>Settings</summary>
+          <ul><li>
+            <form method="post" action="{{ url_for('testing_mode').path }}">
+              <input type="hidden" name="csrf" value="{{ session.csrf }}">
+              <input type="hidden" name="name" value="{{ name }}">
+              <input type="hidden" name="enabled" value="{{ 'off' if testing else 'on' }}">
+              <button class="button secondary" aria-pressed="{{ 'true' if testing else 'false' }}">Testing mode: {{ "on" if testing else "off" }}</button>
+            </form>
+          </li></ul>
+        </details>
+      </nav>
     </div>
-    <form class="bar" method="post" action="{{ url_for('testing_mode').path }}">
-      <input type="hidden" name="csrf" value="{{ session.csrf }}">
-      <input type="hidden" name="name" value="{{ name }}">
-      <input type="hidden" name="enabled" value="{{ 'off' if testing else 'on' }}">
-      <button class="secondary" aria-pressed="{{ 'true' if testing else 'false' }}">Testing mode: {{ "on" if testing else "off" }}</button>
-    </form>
-    {% if testing %}
-    {% if usage %}
-      <p class="muted usage">
-        {% if latest %}<span>Turn {{ latest.turn }} cost {{ "$%.4f"|format(latest.cost_usd) }}</span>{% endif %}
-        <span>Total {{ "$%.4f"|format(usage.total_cost_usd) }}</span>
-        <span>Average {{ "$%.4f"|format(usage.average_cost_usd) }} per turn</span>
-      </p>
-    {% endif %}
-    {% if latest %}
-    <details>
-      <summary>Cost and input, turn {{ latest.turn }}</summary>
-      <h3>Cost by model role</h3>
-      {% if latest.cost_by_role %}
-        <dl>
-          {% for role in latest.cost_by_role %}
-            <dt>{{ role.role }}</dt>
-            <dd>{{ "$%.4f"|format(role.cost_usd) }}
-              <span class="muted">· {{ role.input_tokens }} in / {{ role.output_tokens }} out tokens</span></dd>
+  </header>
+  <div class="wrapper">
+    <div class="folio single-play">
+      <main class="play-scroll" tabindex="0">
+        {{ self.storage_notice() }}
+        <header class="scene-overview">
+          <h1>{{ scene.location.title if scene and scene.location else name }}</h1>
+          {% if scene and scene.present %}
+          <section class="cast" aria-labelledby="cast-heading">
+            <h2 class="kicker" id="cast-heading">In this scene</h2>
+            <ul class="cast-list">
+              {% for entity in scene.present %}
+              <li class="name-plate">
+                <strong>{{ entity.title }}</strong>
+                {% if entity.role %}<span class="plate-role">{{ entity.role }}</span>{% endif %}
+              </li>
+              {% endfor %}
+            </ul>
+          </section>
+          {% endif %}
+        </header>
+        {% if summary %}
+        <section class="story" aria-label="Latest turns">
+          {% if not history or history[0].turn == 1 %}
+            <p class="drop-cap prose">{{ summary.scene }}</p>
+          {% else %}
+            <p class="section-note">Earlier turns are in the <a href="{{ url_for('story', name=name).path }}">story so far</a>.</p>
+          {% endif %}
+          {% for turn in history %}
+            {% if not loop.first %}<div class="ornament" aria-hidden="true"><span class="imprint"></span></div>{% endif %}
+            <article class="turn" aria-label="Turn {{ turn.turn }}"{% if loop.last %} id="latest-turn"{% endif %}>
+              <figure class="margin-note">
+                <figcaption class="kicker">{{ summary.player_name }} · Turn {{ turn.turn }}</figcaption>
+                <blockquote class="prose">{{ turn.player_input }}</blockquote>
+                {% if turn.rolls %}
+                <dl class="roll-slip" aria-label="Roll result">
+                  <dt>Test</dt><dd>{{ turn.rolls|map(attribute="label")|unique|join(", ")|capitalize }}</dd>
+                  <dt>Odds</dt><dd>{{ turn.roll_odds|capitalize if turn.roll_odds else "Not recorded" }}</dd>
+                  <dt>Result</dt><dd><strong>{{ "Success" if turn.roll_success else "Failure" if turn.roll_success is not none else "Not recorded" }}</strong></dd>
+                </dl>
+                {% endif %}
+              </figure>
+              {{ turn.narration|narration_blocks }}
+            </article>
+          {% endfor %}
+        </section>
+        {% if testing %}
+        <details class="diagnostics diagnostics-fold">
+          <summary>Turn diagnostics <span>· Testing mode on</span></summary>
+            {% if usage %}
+              <p class="muted usage">
+                {% if latest %}<span>Turn {{ latest.turn }} cost {{ "$%.4f"|format(latest.cost_usd) }}</span>{% endif %}
+                <span>Total {{ "$%.4f"|format(usage.total_cost_usd) }}</span>
+                <span>Average {{ "$%.4f"|format(usage.average_cost_usd) }} per turn</span>
+              </p>
+            {% endif %}
+            {% if latest %}
+            <details>
+              <summary>Cost and input, turn {{ latest.turn }}</summary>
+              <h3>Cost by model role</h3>
+              {% if latest.cost_by_role %}
+                <dl>
+                  {% for role in latest.cost_by_role %}
+                    <dt>{{ role.role }}</dt>
+                    <dd>{{ "$%.4f"|format(role.cost_usd) }}
+                      <span class="muted">· {{ role.input_tokens }} in / {{ role.output_tokens }} out tokens</span></dd>
+                  {% endfor %}
+                </dl>
+              {% else %}
+                <p class="muted">No model calls recorded.</p>
+              {% endif %}
+              <h3>What the narrator was sent</h3>
+              {% if narrator %}
+                <p class="muted">About {{ narrator.total_tokens }} tokens, estimated as characters ÷ 4.</p>
+                <ul class="breakdown">
+                  {% for section in narrator.sections %}
+                    {% set share = (100 * section.tokens / narrator.total_tokens) if narrator.total_tokens else 0 %}
+                    <li>
+                      <span class="bar"><span>{{ section.name }}</span><span>~{{ section.tokens }} ({{ "%.0f"|format(share) }}%)</span></span>
+                      <span class="meter" style="--share: {{ "%.1f"|format(share) }}%"></span>
+                    </li>
+                  {% endfor %}
+                </ul>
+              {% else %}
+                <p class="muted">No breakdown was recorded for this turn.</p>
+              {% endif %}
+            </details>
+            <details id="narrator-saw">
+              <summary>What the narrator saw{% if narrator %} (start of turn {{ narrator.turn }}){% endif %}</summary>
+              {% if narrator %}
+                <dl>
+                  <dt>Location</dt><dd>{{ narrator.location or "(none)" }}</dd>
+                  <dt>In the scene</dt><dd>{{ narrator.present|join(", ") or "(none)" }}</dd>
+                  <dt>Memories</dt><dd>{{ narrator.memories|join(", ") or "(none)" }}</dd>
+                  <dt>Open threads</dt>
+                  <dd>
+                    {% if narrator.open_threads %}
+                      <ul>{% for thread in narrator.open_threads %}<li>{{ thread }}</li>{% endfor %}</ul>
+                    {% else %}(none){% endif %}
+                  </dd>
+                </dl>
+              {% else %}
+                <p class="muted">Not recorded for this turn.</p>
+              {% endif %}
+            </details>
+            {% endif %}
+            {% if scene_now %}
+            <details id="scene-now">
+              <summary>Scene now ({% if scene_now.turn %}after turn {{ scene_now.turn }}{% else %}before the first turn{% endif %})</summary>
+              <dl>
+                <dt>Location</dt><dd>{{ scene_now.location or "(none)" }}</dd>
+                <dt>In the scene</dt><dd>{{ scene_now.present|join(", ") or "(none)" }}</dd>
+              </dl>
+            </details>
+            {% endif %}
+            <details>
+              <summary>Dice</summary>
+              {% if latest and latest.rolls %}
+                <ul>
+                  {% for roll in latest.rolls %}
+                    <li>{{ roll.label }} ({{ roll.results|length }}d{{ roll.sides }})
+                        · {{ roll.results|join(", ") }}</li>
+                  {% endfor %}
+                </ul>
+              {% elif latest %}
+                <p>No rolls on turn {{ latest.turn }}.</p>
+              {% else %}
+                <p>No turns played yet.</p>
+              {% endif %}
+            </details>
+        </details>
+        {% endif %}
+        {% endif %}
+      </main>
+      <form id="composer" class="composer" method="post" action="{{ url_for('turn', name=name).path }}">
+        {% if error or intent_error %}<p class="notice" role="alert">{{ error or intent_error }}</p>{% endif %}
+        <input type="hidden" name="csrf" value="{{ session.csrf }}">
+        <label class="field-label" for="action">What do you do?</label>
+        <textarea id="action" name="action" rows="2" maxlength="8000" required>{{ action }}</textarea>
+        <div class="composer-controls">
+          {% if summary %}<button class="button secondary" id="open-sheet" type="button" aria-controls="character-sheet" aria-haspopup="dialog">Character sheet</button>{% endif %}
+          <span id="thinking" role="status"></span>
+          <button class="button" type="submit">Send turn</button>
+        </div>
+      </form>
+      {% if summary %}
+      <dialog class="drawer" id="character-sheet" aria-labelledby="sheet-label character-name">
+        <header class="sheet-heading">
+          <div>
+            <p class="kicker" id="sheet-label">Character sheet</p>
+            <h2 id="character-name">{{ summary.player_name }}</h2>
+          </div>
+          <form method="dialog"><button class="button secondary">Close</button></form>
+        </header>
+        <dl class="attributes">
+          {% for key, value in summary.sheet.items() if key not in ("name", "label", "role") %}
+            <div><dt>{{ "HP" if key == "hp" else key|capitalize }}</dt><dd>{{ value }}</dd></div>
           {% endfor %}
         </dl>
-      {% else %}
-        <p class="muted">No model calls recorded.</p>
+      </dialog>
       {% endif %}
-      <h3>What the narrator was sent</h3>
-      {% if narrator %}
-        <p class="muted">About {{ narrator.total_tokens }} tokens, estimated as characters ÷ 4.</p>
-        <ul class="breakdown">
-          {% for section in narrator.sections %}
-            {% set share = (100 * section.tokens / narrator.total_tokens) if narrator.total_tokens else 0 %}
-            <li>
-              <span class="bar"><span>{{ section.name }}</span><span>~{{ section.tokens }} ({{ "%.0f"|format(share) }}%)</span></span>
-              <span class="meter" style="--share: {{ "%.1f"|format(share) }}%"></span>
-            </li>
-          {% endfor %}
-        </ul>
-      {% else %}
-        <p class="muted">No breakdown was recorded for this turn.</p>
-      {% endif %}
-    </details>
-    <details id="narrator-saw">
-      <summary>What the narrator saw{% if narrator %} (start of turn {{ narrator.turn }}){% endif %}</summary>
-      {% if narrator %}
-        <dl>
-          <dt>Location</dt><dd>{{ narrator.location or "(none)" }}</dd>
-          <dt>In the scene</dt><dd>{{ narrator.present|join(", ") or "(none)" }}</dd>
-          <dt>Memories</dt><dd>{{ narrator.memories|join(", ") or "(none)" }}</dd>
-          <dt>Open threads</dt>
-          <dd>
-            {% if narrator.open_threads %}
-              <ul>{% for thread in narrator.open_threads %}<li>{{ thread }}</li>{% endfor %}</ul>
-            {% else %}(none){% endif %}
-          </dd>
-        </dl>
-      {% else %}
-        <p class="muted">Not recorded for this turn.</p>
-      {% endif %}
-    </details>
-    {% endif %}
-    {% if scene_now %}
-    <details id="scene-now">
-      <summary>Scene now ({% if scene_now.turn %}after turn {{ scene_now.turn }}{% else %}before the first turn{% endif %})</summary>
-      <dl>
-        <dt>Location</dt><dd>{{ scene_now.location or "(none)" }}</dd>
-        <dt>In the scene</dt><dd>{{ scene_now.present|join(", ") or "(none)" }}</dd>
-      </dl>
-    </details>
-    {% endif %}
-    {% endif %}
-    <details>
-      <summary>Character sheet</summary>
-      <dl>
-        {% for key, value in summary.sheet.items() %}
-          <dt>{{ key }}</dt><dd>{{ value }}</dd>
-        {% endfor %}
-      </dl>
-    </details>
-    {% if testing %}
-    <details>
-      <summary>Dice</summary>
-      {% if latest and latest.rolls %}
-        <ul>
-          {% for roll in latest.rolls %}
-            <li>{{ roll.label }} ({{ roll.results|length }}d{{ roll.sides }})
-                · {{ roll.results|join(", ") }}</li>
-          {% endfor %}
-        </ul>
-      {% elif latest %}
-        <p>No rolls on turn {{ latest.turn }}.</p>
-      {% else %}
-        <p>No turns played yet.</p>
-      {% endif %}
-    </details>
-    {% endif %}
-  </section>
-  <section aria-labelledby="story-heading">
-    <h2 id="story-heading">Latest turns</h2>
-    {% if not history or history[0].turn == 1 %}
-      <p class="prose">{{ summary.scene }}</p>
-    {% else %}
-      <p class="muted">Earlier turns are in the <a href="{{ url_for('story', name=name).path }}">story so far</a>.</p>
-    {% endif %}
-    {% for turn in history %}
-      <article{% if loop.last %} id="latest-turn"{% endif %}>
-        <p class="player prose"><strong>You</strong><br>{{ turn.player_input }}</p>
-        <p class="prose">{{ turn.narration|emphasis }}</p>
-      </article>
-    {% endfor %}
-  </section>
-  {% endif %}
-  <form id="composer" class="panel fields" method="post" action="{{ url_for('turn', name=name).path }}">
-    {% if error or intent_error %}<p class="notice" role="alert">{{ error or intent_error }}</p>{% endif %}
-    <input type="hidden" name="csrf" value="{{ session.csrf }}">
-    <label for="action">What do you do?</label>
-    <textarea id="action" name="action" rows="3" maxlength="8000" required>{{ action }}</textarea>
-    <div class="bar">
-      <button>Send turn</button>
-      <span id="thinking" role="status"></span>
     </div>
-  </form>
+  </div>
 {% endblock %}
 {% block scripts %}
   <script src="{{ url_for('static', path='/play.js').path }}" defer></script>

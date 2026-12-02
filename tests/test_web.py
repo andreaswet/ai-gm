@@ -183,21 +183,25 @@ def test_create_play_rolls_and_resume(client: TestClient) -> None:
     assert create_campaign(client, token).status_code == 409
     play_url = created.headers["location"]
     page = client.get(play_url)
+    assert "<h1>first</h1>" in page.text
     assert "Your adventure begins" in page.text
     assert "&lt;Rowan&gt;" in page.text
     assert client.post(f"{play_url}/turn", data={"action": ACTION}).status_code == 403
 
     set_testing_mode(client, token, True)
-    played = client.post(f"{play_url}/turn", data={"action": ACTION, "csrf": token})
+    harder = '{"kind":"test","params":{"attribute":"body","odds":"harder"}}'
+    played = client.post(f"{play_url}/turn", data={"action": harder, "csrf": token})
     assert played.status_code == 200
     assert played.history[0].status_code == 303
     assert "Turn 1 cost $0.0000" in played.text
     assert "<summary>Dice</summary>" in played.text
-    assert "body test (2d6)" in played.text
+    assert "body test (1d6)" in played.text
+    assert "<dt>Odds</dt><dd>Harder</dd>" in played.text
     assert "You make your move." in played.text
 
     resumed = client.get(play_url)
-    assert "body test (2d6)" in resumed.text
+    assert "body test (1d6)" in resumed.text
+    assert "<dt>Odds</dt><dd>Harder</dd>" in resumed.text
     assert "You make your move." in resumed.text
     assert 'href="/campaigns/first"' in client.get("/").text
 
@@ -214,7 +218,7 @@ def test_failed_turn_preserves_action_and_allows_retry(
     assert "private provider details" not in failed.text
     assert "Turn failed for campaign first: private provider details" in caplog.text
     assert ">Fail this turn</textarea>" in failed.text
-    assert "Turn 0" in failed.text
+    assert 'id="latest-turn"' not in failed.text
 
     retried = client.post(url, data={"action": "Look around <script>", "csrf": token})
     assert "Turn 1" in retried.text
@@ -453,7 +457,12 @@ def test_testing_mode_shows_diagnostics_and_is_remembered(client: TestClient) ->
     # Off by default: the story, sheet and story link only.
     normal = client.get("/campaigns/first").text
     assert not [d for d in DIAGNOSTICS if d in normal]
-    assert "<summary>Character sheet</summary>" in normal
+    assert 'aria-controls="character-sheet"' in normal
+    assert "<dt>HP</dt><dd>10</dd>" in normal
+    assert "<dt>Odds</dt><dd>Normal</dd>" in normal
+    assert "<dt>Test</dt><dd>Body test</dd>" in normal
+    assert re.search(r"<dt>Result</dt><dd><strong>(Success|Failure)</strong>", normal)
+    assert "body test (2d6)" not in normal
     assert 'href="/campaigns/first/story"' in normal and "You make your move." in normal
     assert 'aria-pressed="false">Testing mode: off' in normal
 
@@ -487,7 +496,7 @@ def test_scene_now_shows_the_scene_after_a_move(web_config: Path) -> None:
     usage = Usage(0, 0, 0.0)
     moves = {
         "I go to the cellar": (
-            "You climb down; Mara follows with a lamp.",
+            'You climb down; Mara follows with a lamp.\n\nMara (quietly): "Mind the step."',
             {
                 "deltas": [
                     {
@@ -500,10 +509,16 @@ def test_scene_now_shows_the_scene_after_a_move(web_config: Path) -> None:
                         "op": "create",
                         "target": "mara",
                         "path": "",
-                        "value": {"kind": "npc", "name": "Mara"},
+                        "value": {"kind": "npc", "name": "Mara", "label": "the ferrier"},
+                    },
+                    {
+                        "op": "create",
+                        "target": "porter",
+                        "path": "",
+                        "value": {"kind": "npc", "label": "the porter", "role": "Watch"},
                     },
                 ],
-                "scene": {"location": "cellar", "came_along": [], "arrived": ["mara"]},
+                "scene": {"location": "cellar", "came_along": [], "arrived": ["mara", "porter"]},
             },
         ),
         "I go to the yard": (
@@ -525,11 +540,6 @@ def test_scene_now_shows_the_scene_after_a_move(web_config: Path) -> None:
             FakeProvider([Completion(json.dumps(extracted), usage)]),
         )
 
-    def scene_panels(page: str) -> tuple[str, str]:
-        saw = page[page.index('id="narrator-saw"') : page.index('id="scene-now"')]
-        now = page[page.index('id="scene-now"') : page.index("Character sheet")]
-        return saw, now
-
     with TestClient(
         create_app(providers_factory=scripted), base_url="https://testserver"
     ) as client:
@@ -539,10 +549,23 @@ def test_scene_now_shows_the_scene_after_a_move(web_config: Path) -> None:
         fresh = client.get("/campaigns/first").text
         assert "Scene now (before the first turn)" in fresh
 
-        for action in moves:
-            page = client.post("/campaigns/first/turn", data={"action": action, "csrf": token}).text
+        arrived = client.post(
+            "/campaigns/first/turn", data={"action": "I go to the cellar", "csrf": token}
+        ).text
+        assert "<h1>Cellar</h1>" in arrived
+        assert "&lt;Rowan&gt; · Turn 1</figcaption>" in arrived
+        assert '<span class="speaker">Mara</span> – <em>quietly</em>' in arrived
+        assert 'aria-label="Roll result"' not in arrived
+        cast = arrived.split('<ul class="cast-list">', 1)[1].split("</ul>", 1)[0]
+        assert "<strong>Mara</strong>" in cast and "the ferrier" not in cast
+        assert "<strong>the porter</strong>" in cast and "Watch" in cast
+        assert "<meter" not in cast
+        page = client.post(
+            "/campaigns/first/turn", data={"action": "I go to the yard", "csrf": token}
+        ).text
 
-    saw, now = scene_panels(page)
+    saw = page.split('id="narrator-saw"', 1)[1].split("</details>", 1)[0]
+    now = page.split('id="scene-now"', 1)[1].split("</details>", 1)[0]
     assert "What the narrator saw (start of turn 2)" in saw
     assert "Scene now (after turn 2)" in now
     # The narrator saw the old location at the start of turn 2; Scene now has the new one.

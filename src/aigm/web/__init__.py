@@ -28,7 +28,7 @@ from aigm.session import (
 )
 
 from .auth import COOKIE_NAME, SESSION_SECONDS, Auth
-from .markup import emphasis
+from .markup import emphasis, narration_blocks
 from .storage import StorageLimits, StorageMonitor, storage_entries
 
 ASSETS = Path(__file__).parent
@@ -61,6 +61,7 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     templates = Jinja2Templates(directory=ASSETS / "templates")
     templates.env.filters["emphasis"] = emphasis
+    templates.env.filters["narration_blocks"] = narration_blocks
     app.mount("/static", StaticFiles(directory=ASSETS / "static"), name="static")
 
     @app.middleware("http")
@@ -223,6 +224,7 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
             notice = RULES_ERROR_MESSAGE
         elif latest and latest.turn == intent_turn:
             notice = INTENT_ERROR_MESSAGE
+        scene = session.scene_snapshot()
         return render(
             request,
             "play.html",
@@ -232,7 +234,8 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
             latest=latest,
             usage=session.usage(),
             narrator=session.narrator_input(),
-            scene_now=session.scene_now(),
+            scene=scene,
+            scene_now=scene.display(),
             error=error,
             action=action,
             status_code=status_code,

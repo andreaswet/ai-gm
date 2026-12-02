@@ -1,8 +1,0 @@
-@font-face {
-  font-family: Caveat;
-  src: url("../fonts/Caveat.woff2") format("woff2");
-  font-weight: 400 700;
-  font-display: swap;
-}
-
-:root { --script: Caveat, cursive; }

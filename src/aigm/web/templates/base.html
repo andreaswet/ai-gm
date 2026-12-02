@@ -4,21 +4,35 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1{% block viewport %}{% endblock %}">
   <title>{% block title %}AI Game Master{% endblock %}</title>
-  {% block styles %}<style>{% include "style.css" %}</style>{% endblock %}
+  <link rel="stylesheet" href="{{ url_for('static', path='/theme.css').path }}">
 </head>
-<body{% block body_attributes %}{% endblock %}>
-  {% block layout %}<main>
-    {% block storage_notice %}
-    {% if session.authenticated and storage and storage.warning %}
-      <p class="panel notice storage-warning" role="alert">
-        <strong>Server storage is nearly full.</strong>
-        {{ "%.1f"|format(storage.used_percent) }}% is used.
-        Free up space or increase the server’s storage.
-      </p>
-    {% endif %}
-    {% endblock %}
-    {% block content %}{% endblock %}
-  </main>{% endblock %}
+<body{% block body_attributes %} class="single-page"{% endblock %}>
+  {% block layout %}
+  <header class="masthead">
+    <div class="masthead-inner">
+      {% block brand %}
+      <a class="brand" href="{{ url_for('campaigns').path }}">
+        <span class="imprint" aria-hidden="true"></span>AI Game Master
+      </a>
+      {% endblock %}
+      {% block navigation %}{% endblock %}
+    </div>
+  </header>
+  <div class="wrapper">
+    <main class="folio{% block folio_class %}{% endblock %}">
+      {% block storage_notice %}
+      {% if session.authenticated and storage and storage.warning %}
+        <p class="notice storage-warning" role="alert">
+          <strong>Server storage is nearly full.</strong>
+          {{ "%.1f"|format(storage.used_percent) }}% is used.
+          Free up space or increase the server’s storage.
+        </p>
+      {% endif %}
+      {% endblock %}
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+  {% endblock %}
   {% block scripts %}{% endblock %}
 </body>
 </html>

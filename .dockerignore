@@ -6,7 +6,6 @@
 !deploy/aigm.toml
 !src/aigm/**/*.py
 !src/aigm/web/templates/*.html
-!src/aigm/web/templates/*.css
 !src/aigm/web/static/*.js
 !src/aigm/web/static/*.css
 !src/aigm/web/static/fonts/*.woff2

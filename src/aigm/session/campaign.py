@@ -78,6 +78,8 @@ class TurnView:
     """This turn's model cost per role, in call order; a role called twice is summed."""
     roll_odds: str | None = None
     roll_success: bool | None = None
+    location: EntityView | None = None
+    """Location after this turn, with the title known at that point in the story."""
 
 
 @dataclass(frozen=True)
@@ -233,6 +235,7 @@ class CampaignSession:
         self._player_id = player_id
         self._state = state
         self._latest: Event | None = None
+        self._locations: dict[int, EntityView] = {}
         self._providers_factory = providers_factory
         self._prompts = TurnPrompts.load()
         self._lock = _campaign_lock(path)
@@ -277,6 +280,7 @@ class CampaignSession:
             seed = turn_seed(self._campaign_seed, self._state.turn + 1)
             result = pipeline.run(text, self._state, seed)
             self._state, self._latest = result.state, result.event
+            self._record_location(result.state)
         view = self._view(result.event)
         if result.intent_error is not None:
             view = replace(view, intent_error=INTENT_ERROR_MESSAGE)
@@ -394,7 +398,12 @@ class CampaignSession:
                 state = apply_delta(state, delta)
             state.turn = event.turn
             self._latest = event
+            self._record_location(state)
         self._state = state
+
+    def _record_location(self, state: GameState) -> None:
+        if state.scene.location is not None:
+            self._locations[state.turn] = _entity_view(state, state.scene.location)
 
     def _view(self, event: Event) -> TurnView:
         resolution = event.resolution
@@ -422,6 +431,7 @@ class CampaignSession:
             cost_by_role=_cost_by_role(event),
             roll_odds=roll_odds,
             roll_success=roll_success,
+            location=self._locations.get(event.turn),
         )
 
 

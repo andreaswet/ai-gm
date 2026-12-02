@@ -1,10 +1,8 @@
 {% extends "base.html" %}
+{% from "_story_turn.html" import story_turn %}
 {% block title %}{{ name }} · AI Game Master{% endblock %}
 {% block viewport %}, viewport-fit=cover, interactive-widget=resizes-content{% endblock %}
 {% block body_attributes %} class="single-page reading-page pinned-play web-play"{% endblock %}
-{% block styles %}
-  <link rel="stylesheet" href="{{ url_for('static', path='/theme.css').path }}">
-{% endblock %}
 {% block layout %}
   {% set campaign_title = name|replace("-", " ") %}
   <header class="masthead">
@@ -58,18 +56,7 @@
           {% for turn in history %}
             {% if not loop.first %}<div class="ornament" aria-hidden="true"><span class="imprint"></span></div>{% endif %}
             <article class="turn" aria-label="Turn {{ turn.turn }}"{% if loop.last %} id="latest-turn"{% endif %}>
-              <figure class="margin-note">
-                <figcaption class="kicker">{{ summary.player_name }} · Turn {{ turn.turn }}</figcaption>
-                <blockquote class="prose">{{ turn.player_input }}</blockquote>
-                {% if turn.rolls %}
-                <dl class="roll-slip" aria-label="Roll result">
-                  <dt>Test</dt><dd>{{ turn.rolls|map(attribute="label")|unique|join(", ")|capitalize }}</dd>
-                  <dt>Odds</dt><dd>{{ turn.roll_odds|capitalize if turn.roll_odds else "Not recorded" }}</dd>
-                  <dt>Result</dt><dd><strong>{{ "Success" if turn.roll_success else "Failure" if turn.roll_success is not none else "Not recorded" }}</strong></dd>
-                </dl>
-                {% endif %}
-              </figure>
-              {{ turn.narration|narration_blocks }}
+              {{ story_turn(turn, summary.player_name) }}
             </article>
           {% endfor %}
         </section>

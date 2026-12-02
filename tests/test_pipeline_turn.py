@@ -99,6 +99,9 @@ class SpyMemory:
     def retrieve(self, scene: Scene, query: str, k: int) -> RetrievedMemory:
         return RetrievedMemory((), (), ())
 
+    def recent_events(self, limit: int, offset: int = 0) -> list[Event]:
+        return []
+
 
 def test_full_turn_end_to_end(tmp_path: Path) -> None:
     seed = _hit_seed()
@@ -451,6 +454,37 @@ def test_freeform_intent_is_not_an_intent_failure() -> None:
     providers = _providers({"kind": "freeform"}, "You look around.", {"deltas": []})
     result = TurnPipeline(RS, providers, SpyMemory(), PROMPTS, "pc").run("look", _state(), 1)
     assert result.intent_error is None
+
+
+def test_narrator_always_sees_the_last_two_turns_once(tmp_path: Path) -> None:
+    state = _state()
+    state.turn = 3
+    narrations = ["A crow lands on the sill.", "Rain taps the shutters.", "The fire burns low."]
+    providers = _providers({"kind": "freeform"}, "You wait.", {"deltas": []})
+    with MemoryStore(tmp_path / "c.sqlite") as store:
+        for turn, text in enumerate(narrations, 1):
+            store.save_event(Event(turn=turn, seed=0, narration=text))
+        # Search finds turns 1 and 3; turn 2 is recent but not found.
+        result = TurnPipeline(RS, providers, store, PROMPTS, "pc").run("crow fire", state, 1)
+
+    memory = providers.narrator.calls[0].messages[1]["content"].split("Scene:")[0]
+    related, recent = memory.split("Recent turns:\n")
+    assert "- turn 1: A crow lands on the sill." in related
+    assert "turn 2" not in related and "turn 3" not in related
+    assert recent.splitlines() == [
+        "- turn 2: Rain taps the shutters.",
+        "- turn 3: The fire burns low.",
+    ]
+    assert memory.count("The fire burns low.") == 1
+    assert result.narrator_input is not None
+    assert sorted(result.narrator_input.memory_turns) == [1, 2, 3]
+
+
+def test_first_turn_has_no_recent_turns(tmp_path: Path) -> None:
+    providers = _providers({"kind": "freeform"}, "You wait.", {"deltas": []})
+    with MemoryStore(tmp_path / "c.sqlite") as store:
+        TurnPipeline(RS, providers, store, PROMPTS, "pc").run("wait", _state(), 1)
+    assert "Recent turns:\n- (none)" in providers.narrator.calls[0].messages[1]["content"]
 
 
 def test_narrator_input_is_recorded_beside_the_event_and_not_replayed(tmp_path: Path) -> None:

@@ -49,6 +49,8 @@ log = logging.getLogger(__name__)
 FREEFORM = "freeform"
 ROLES = ("intent", "narrator", "extractor")
 NO_MECHANICS = "No mechanics apply; nothing was rolled and nothing changed."
+RECENT_TURNS = 2
+"""How many of the latest turns' narration the narrator always sees (D-026)."""
 
 # Extractor output: proposed new facts only. See D-008 for why only "create".
 # Scene changes come separately, as a "scene" report the pipeline turns into
@@ -107,6 +109,8 @@ class Memory(Protocol):
 
     def retrieve(self, scene: Scene, query: str, k: int) -> RetrievedMemory: ...
 
+    def recent_events(self, limit: int, offset: int = 0) -> list[Event]: ...
+
 
 @dataclass(frozen=True)
 class TurnPrompts:
@@ -122,7 +126,7 @@ class TurnPrompts:
     extractor: PromptTemplate
 
     @classmethod
-    def load(cls, *, intent: int = 2, narrator: int = 3, extractor: int = 4) -> TurnPrompts:
+    def load(cls, *, intent: int = 2, narrator: int = 4, extractor: int = 4) -> TurnPrompts:
         """Load the given revision of each prompt from ``prompts/``; defaults are the latest."""
         return cls(
             load_prompt("intent", intent),
@@ -232,16 +236,20 @@ class TurnPipeline:
         memory = _overlay(
             self.memory.retrieve(new_state.scene, query, self.retrieve_k), state, new_state
         )
+        recent = self.memory.recent_events(RECENT_TURNS)[::-1]
+        memory = _without_turns(memory, {e.turn for e in recent})
 
         # 5. Narrate (prose only; cannot change state)
         narrator_slots = {
             "player_input": player_input,
             "scene": _render_scene(new_state),
             "brief": brief,
-            "memory": _render_memory(memory),
+            "memory": _render_memory(memory, recent),
         }
         narrator_messages = self.prompts.narrator.render(**narrator_slots)
-        narrator_input = _narrator_input(narrator_messages, narrator_slots, memory, new_state)
+        narrator_input = _narrator_input(
+            narrator_messages, narrator_slots, memory, recent, new_state
+        )
         narration = self._call("narrator", narrator_messages, calls).text
 
         # 6. Extract new facts; each must validate and apply or it is dropped
@@ -640,19 +648,33 @@ def _render_intent_entities(state: GameState, memory: RetrievedMemory) -> str:
     return json.dumps(listed, indent=1)
 
 
-def _render_memory(memory: RetrievedMemory) -> str:
+def _without_turns(memory: RetrievedMemory, turns: set[int]) -> RetrievedMemory:
+    """Drop event hits for ``turns``, which the narrator sees as recent turns instead."""
+    hits = tuple(
+        h for h in memory.hits if not (isinstance(h, EventRecord) and h.event.turn in turns)
+    )
+    return RetrievedMemory(memory.scene_entities, hits, memory.open_threads)
+
+
+def _render_memory(memory: RetrievedMemory, recent: Sequence[Event]) -> str:
     lines = ["Present:"]
     lines += [f"- {_entity_line(r)}" for r in memory.scene_entities] or ["- (none)"]
     lines.append("Open threads:")
     lines += [f"- {t.id}: {t.description}" for t in memory.open_threads] or ["- (none)"]
     lines.append("Related memories:")
     lines += [_hit_line(hit) for hit in memory.hits] or ["- (none)"]
+    lines.append("Recent turns:")
+    lines += [_turn_line(event) for event in recent] or ["- (none)"]
     return "\n".join(lines)
+
+
+def _turn_line(event: Event) -> str:
+    return f"- turn {event.turn}: {event.narration}"
 
 
 def _hit_line(hit: EventRecord | EntityRecord) -> str:
     if isinstance(hit, EventRecord):
-        return f"- turn {hit.event.turn}: {hit.event.narration}"
+        return _turn_line(hit.event)
     return f"- {_entity_line(hit)}"
 
 
@@ -670,6 +692,7 @@ def _narrator_input(
     messages: Sequence[Message],
     slots: dict[str, str],
     memory: RetrievedMemory,
+    recent: Sequence[Event],
     state: GameState,
 ) -> NarratorInput:
     """Estimate the size of each part of the narrator's input and list what it saw.
@@ -677,10 +700,12 @@ def _narrator_input(
     Sizes use :func:`aigm.core.estimate_tokens` (characters ÷ 4). "Entities"
     covers present entities and entity search hits; "instructions" is
     everything that isn't a slot value (system prompt, headings, labels).
+    "Retrieved events" covers search hits and the recent turns.
     """
     entity_text = [_entity_line(r) for r in memory.scene_entities]
     entity_text += [_hit_line(h) for h in memory.hits if isinstance(h, EntityRecord)]
-    event_text = [_hit_line(h) for h in memory.hits if isinstance(h, EventRecord)]
+    events = [h.event for h in memory.hits if isinstance(h, EventRecord)] + list(recent)
+    event_text = [_turn_line(e) for e in events]
     thread_text = [f"{t.id}: {t.description}" for t in memory.open_threads]
     sizes = {
         SECTION_PLAYER: estimate_tokens(slots["player_input"]),
@@ -708,7 +733,7 @@ def _narrator_input(
         sections=sections,
         location=state.scene.location,
         present=tuple(state.scene.present),
-        memory_turns=tuple(h.event.turn for h in memory.hits if isinstance(h, EventRecord)),
+        memory_turns=tuple(e.turn for e in events),
         memory_entities=tuple(h.entity.id for h in memory.hits if isinstance(h, EntityRecord)),
         open_threads=tuple(t.description or t.id for t in memory.open_threads),
         names=names,

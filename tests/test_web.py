@@ -206,6 +206,24 @@ def test_create_play_rolls_and_resume(client: TestClient) -> None:
     assert 'href="/campaigns/first"' in client.get("/").text
 
 
+def test_play_masthead_uses_spaces_in_campaign_name(client: TestClient) -> None:
+    token = login(client)
+    created = create_campaign(client, token, "The-Salt-Road")
+    assert created.headers["location"] == "/campaigns/The-Salt-Road"
+    page = client.get(created.headers["location"]).text
+    assert 'aria-label="The Salt Road · All campaigns"' in page
+    assert '<span class="imprint" aria-hidden="true"></span>The Salt Road' in page
+    assert 'action="/campaigns/The-Salt-Road/turn"' in page
+
+
+def test_play_serves_only_variant_a_fonts(client: TestClient) -> None:
+    login(client)
+    assert client.get("/static/fonts/CormorantGaramond-Italic.woff2").status_code == 200
+    assert client.get("/static/fonts/Caveat.woff2").status_code == 404
+    assert client.get("/static/fonts/caveat-OFL.txt").status_code == 404
+    assert "Caveat" not in client.get("/static/theme.css").text
+
+
 def test_failed_turn_preserves_action_and_allows_retry(
     client: TestClient, caplog: pytest.LogCaptureFixture
 ) -> None:

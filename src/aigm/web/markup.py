@@ -19,6 +19,7 @@ _DIALOGUE = re.compile(
     r"(?:[ \t]+\((?P<manner>[^()\n]+)\))?:[ \t]+"
     r'(?P<speech>"[^"\n]+"|“[^“”\n]+”)'
 )
+_SUBJECT_PRONOUNS = frozenset({"he", "she", "they", "it", "we", "you"})
 
 
 def emphasis(text: object) -> Markup:
@@ -29,6 +30,12 @@ def emphasis(text: object) -> Markup:
     return Markup(html)
 
 
+def _is_speaker_label(speaker: str) -> bool:
+    words = speaker.split()
+    # Short narration tags like "At last he answers" also have four words.
+    return speaker[0].isupper() and len(words) <= 4 and _SUBJECT_PRONOUNS.isdisjoint(words[1:])
+
+
 def narration_blocks(text: str) -> Markup:
     """Render D-026 dialogue and prose, allowing emphasis in spoken words."""
     paragraphs = _PARAGRAPH_BREAK.split(text.replace("\r\n", "\n"))
@@ -37,7 +44,7 @@ def narration_blocks(text: str) -> Markup:
         if not paragraph:
             continue
         dialogue = _DIALOGUE.fullmatch(paragraph)
-        if dialogue is None:
+        if dialogue is None or not _is_speaker_label(dialogue["speaker"]):
             blocks.append(Markup('<p class="prose">{}</p>').format(emphasis(paragraph)))
             continue
         speaker, manner, speech = dialogue.group("speaker", "manner", "speech")

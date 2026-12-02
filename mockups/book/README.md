@@ -36,4 +36,4 @@ All files are bundled under the SIL Open Font License 1.1.
 | Cormorant Garamond | Display headings | [OFL 1.1](../../src/aigm/web/static/fonts/cormorantgaramond-OFL.txt) | [5.3.0](https://www.npmjs.com/package/@fontsource-variable/cormorant-garamond/v/5.3.0) |
 | [Cormorant Garamond Italic](../../src/aigm/web/static/fonts/CormorantGaramond-Italic.woff2) | Variant A player actions | [OFL 1.1](../../src/aigm/web/static/fonts/cormorantgaramond-OFL.txt) | [5.3.0](https://www.npmjs.com/package/@fontsource-variable/cormorant-garamond/v/5.3.0) |
 | Source Serif 4 | Prose, controls and italic dialogue cues | [OFL 1.1](../../src/aigm/web/static/fonts/sourceserif4-OFL.txt) | [5.3.1](https://www.npmjs.com/package/@fontsource-variable/source-serif-4/v/5.3.1) |
-| Caveat | Variant B player actions | [OFL 1.1](../../src/aigm/web/static/fonts/caveat-OFL.txt) | [5.3.0](https://www.npmjs.com/package/@fontsource-variable/caveat/v/5.3.0) |
+| Caveat | Variant B player actions | [OFL 1.1](fonts/caveat-OFL.txt) | [5.3.0](https://www.npmjs.com/package/@fontsource-variable/caveat/v/5.3.0) |

@@ -6,10 +6,11 @@
   <link rel="stylesheet" href="{{ url_for('static', path='/theme.css').path }}">
 {% endblock %}
 {% block layout %}
+  {% set campaign_title = name|replace("-", " ") %}
   <header class="masthead">
     <div class="masthead-inner">
-      <a class="brand" href="{{ url_for('campaigns').path }}" aria-label="{{ name }} · All campaigns">
-        <span class="imprint" aria-hidden="true"></span>{{ name }}
+      <a class="brand" href="{{ url_for('campaigns').path }}" aria-label="{{ campaign_title }} · All campaigns">
+        <span class="imprint" aria-hidden="true"></span>{{ campaign_title }}
       </a>
       <nav aria-label="Campaign navigation">
         {% if summary %}<a href="{{ url_for('story', name=name).path }}">Story so far</a>{% endif %}

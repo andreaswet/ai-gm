@@ -28,13 +28,6 @@
   font-display: swap;
 }
 
-@font-face {
-  font-family: Caveat;
-  src: url("fonts/Caveat.woff2") format("woff2");
-  font-weight: 400 700;
-  font-display: swap;
-}
-
 :root {
   color-scheme: light;
   --canvas: #e8dfce;
@@ -50,7 +43,7 @@
   --red-dark: #5c1f23;
   --display: "Cormorant Garamond", Georgia, serif;
   --serif: "Source Serif 4", Georgia, serif;
-  --script: Caveat, cursive;
+  --script: cursive;
   --space-1: .25rem;
   --space-2: .5rem;
   --space-3: .75rem;

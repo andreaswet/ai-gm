@@ -12,7 +12,7 @@
   - `notes`: hidden. What they want once play has shown it (D-026), their secrets, and a few short traits ("nosy: opens things he shouldn't"). Only the AI reads it. At most 200 words.
 - **Only what play has shown.** The extractor records what the narration showed. It doesn't invent a past or hidden motives.
 - **Rewrites show how things are now.** The extractor may rewrite either text when play shows a lasting change: death, a lasting injury, a change of loyalty, role or home, or the loss of something important to them. Moods, passing remarks, rumours and plans are not recorded. A rewrite over its word limit is rejected and the old text stays.
-- **Relationship.** Each character has a relationship score with the player, from −100 to 100, starting at 0. When the player does something friendly or hostile toward a character, the extractor reports it as small (1–2 points) or large (3–5 points) and picks the number. Code rejects a number outside its range, allows at most one change per character per turn, and keeps the score between −100 and 100. The score falls into seven steps:
+- **Relationship.** Each character has a relationship score with the player, from −100 to 100, starting at 0. When the player does something friendly or hostile toward a character, the extractor reports it as small (1–2 points) or large (3–5 points) and picks the number. Neutral acts are not reported and change nothing. Code rejects a number outside its range, allows at most one change per character per turn, and keeps the score between −100 and 100. The score falls into seven steps:
   - Hostile: −100 to −70
   - Unfriendly: −69 to −40
   - Wary: −39 to −20

@@ -13,6 +13,7 @@
 7. **Stable:** no errors or crashes in 60 turns.
 8. **Looks:** the game uses the new book theme chosen from the mock pages (#72). The human signs this one off by eye.
 9. **Map:** the game starts in the setting's start place, the Map tab marks where I am, and I can read a short description of each place (D-030). The human signs off the Map tab by eye.
+10. **People:** a People tab shows everyone I've met: what I know about them, where I last saw them, how they feel about me, and their health when the rules track it. What they hide stays hidden (D-032). The human signs this one off by eye.
 
 **Not in this milestone:** lore packs (#42, #43), AI-generated images and portraits, multiplayer, and themes other than the book theme. A setting's own map picture is in (point 9).
 

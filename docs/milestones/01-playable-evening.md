@@ -12,8 +12,9 @@
 6. **Cost:** under 2 cents a turn at turn 60.
 7. **Stable:** no errors or crashes in 60 turns.
 8. **Looks:** the game uses the new book theme chosen from the mock pages (#72). The human signs this one off by eye.
+9. **Map:** the game starts in the setting's start place, the Map tab marks where I am, and I can read a short description of each place (D-030). The human signs off the Map tab by eye.
 
-**Not in this milestone:** lore packs (#42, #43), maps, images and portraits, multiplayer, and themes other than the book theme.
+**Not in this milestone:** lore packs (#42, #43), AI-generated images and portraits, multiplayer, and themes other than the book theme. A setting's own map picture is in (point 9).
 
 **Work in progress:** #67 (names), #69 and #70 (play-tests), #41 (keeper), #72 (UI mocks). Still to write: the d20 ruleset and the rules data pack (D-024), narrator style, and building the chosen theme.
 

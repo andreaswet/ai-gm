@@ -522,7 +522,7 @@ def test_intent_and_narrator_see_the_place_chain_and_local_destinations() -> Non
     state = _state()
     state.scene.location = "cellar"
     for eid, name, scale, parent in (
-        ("vale", "Misty Vale", "region", None),
+        ("vale", "Alderhush Valley", "region", None),
         ("city", "Greywick", "location", "vale"),
         ("tavern", "The Salty Dog", "area", "city"),
         ("cellar", "Wine Cellar", "room", "tavern"),

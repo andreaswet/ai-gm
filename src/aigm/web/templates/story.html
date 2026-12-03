@@ -20,12 +20,30 @@
     <p class="section-note">Newest first · {{ story.total_turns }} turn{{ "" if story.total_turns == 1 else "s" }}</p>
   </header>
   <div class="journal-turns flow">
+    {% set journal = namespace(previous=none) %}
     {% for turn in story.turns %}
-      {% if loop.changed(turn.location.id if turn.location else none) %}
-        <h2>{{ turn.location.title if turn.location else "Location unknown" }}</h2>
-      {% elif not loop.first %}
+      {% set chain = turn.place_chain|reverse|list %}
+      {% set ids = chain|map(attribute="id")|list %}
+      {% if ids == journal.previous %}
         <div class="ornament" aria-hidden="true"><span class="imprint"></span></div>
+      {% elif not chain %}
+        <h2>Location unknown</h2>
+      {% else %}
+        {% for place in chain %}
+          {% if loop.last or not journal.previous or place.id != journal.previous[loop.index0] %}
+            {% if place.scale == "region" %}
+              <h2 class="journal-chapter">{{ place.title }}</h2>
+            {% elif place.scale == "location" %}
+              <h3 class="journal-location">{{ place.title }}</h3>
+            {% elif place.scale %}
+              <h4 class="journal-place">{{ place.title }}</h4>
+            {% else %}
+              <h2>{{ place.title }}</h2>
+            {% endif %}
+          {% endif %}
+        {% endfor %}
       {% endif %}
+      {% set journal.previous = ids %}
       <article class="turn journal-entry" aria-label="Turn {{ turn.turn }}">
         {{ story_turn(turn, summary.player_name) }}
       </article>

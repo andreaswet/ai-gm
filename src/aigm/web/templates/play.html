@@ -31,7 +31,7 @@
       <main class="play-scroll" tabindex="0">
         {{ self.storage_notice() }}
         <header class="scene-overview">
-          <h1>{{ scene.location.title if scene and scene.location else name }}</h1>
+          <h1>{{ scene.place_chain|map(attribute="title")|join(" · ") if scene and scene.place_chain else name }}</h1>
           {% if scene and scene.present %}
           <section class="cast" aria-labelledby="cast-heading">
             <h2 class="kicker" id="cast-heading">In this scene</h2>

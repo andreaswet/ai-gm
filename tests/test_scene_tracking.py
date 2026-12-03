@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from aigm import registry
-from aigm.core import SCENE_TARGET, DeltaError, Entity, GameState, Scene, apply_delta
+from aigm.core import SCENE_TARGET, DeltaError, Entity, Event, GameState, Scene, apply_delta
 from aigm.llm import Completion, FakeProvider, Usage
 from aigm.memory import MemoryStore
 from aigm.pipeline import Providers, TurnPipeline, TurnPrompts, replay
@@ -16,8 +16,8 @@ from aigm.session import CampaignSession
 
 RS = registry.load("simple_d6")
 FREE = '{"kind":"freeform"}'
-INES = {"kind": "npc", "name": "Ines", "description": "A librarian with spectacles."}
-ORSOLYA = {"kind": "npc", "name": "Orsolya", "description": "Keeps the tavern bar."}
+INES = {"kind": "character", "name": "Ines", "description": "A librarian with spectacles."}
+ORSOLYA = {"kind": "character", "name": "Orsolya", "description": "Keeps the tavern bar."}
 
 
 def create(target: str, value: dict) -> dict:
@@ -31,7 +31,7 @@ SCRIPT: dict[str, tuple[str, dict]] = {
         "Shelves loom. A librarian named Ines peers over her spectacles.",
         {
             "deltas": [
-                create("library", {"kind": "place", "name": "Library"}),
+                create("library", {"kind": "place", "name": "Library", "scale": "location"}),
                 create("ines", INES),
             ],
             "scene": {"location": "library", "came_along": [], "arrived": ["ines"]},
@@ -41,7 +41,7 @@ SCRIPT: dict[str, tuple[str, dict]] = {
     "I walk to the pier": (
         "Gulls wheel over the planks.",
         {
-            "deltas": [create("pier", {"kind": "place", "name": "Pier"})],
+            "deltas": [create("pier", {"kind": "place", "name": "Pier", "scale": "location"})],
             "scene": {"location": "pier", "came_along": []},
         },
     ),
@@ -49,7 +49,7 @@ SCRIPT: dict[str, tuple[str, dict]] = {
     "Ines follows me to the pier": (
         "Gulls cry as Ines joins you.",
         {
-            "deltas": [create("pier", {"kind": "place", "name": "Pier"})],
+            "deltas": [create("pier", {"kind": "place", "name": "Pier", "scale": "location"})],
             "scene": {"location": "pier", "came_along": ["ines"]},
         },
     ),
@@ -136,6 +136,30 @@ def test_scene_survives_reopening_and_replay(tmp_path: Path) -> None:
             assert again.event == event
             state = again.state
     assert state.scene == scene_of(session)
+
+
+def test_legacy_entities_reopen_as_recorded_and_continue_playing(tmp_path: Path) -> None:
+    session = new_session(tmp_path)
+    with MemoryStore(session.path) as store:
+        store.save_event(
+            Event(
+                turn=1,
+                seed=1,
+                extracted=[
+                    StateDelta("create", "old_tower", "", {"kind": "place", "name": "Old Tower"}),
+                    StateDelta("create", "door", "", {"kind": "scenery", "name": "Front Door"}),
+                    StateDelta("set", SCENE_TARGET, "location", "old_tower"),
+                ],
+            )
+        )
+    reopened = CampaignSession.open(session.path, providers_factory=scripted)
+    assert reopened._state.entities["door"].kind == "scenery"
+    assert reopened._state.entities["old_tower"].attrs == {"name": "Old Tower"}
+    assert [place.title for place in reopened.scene_snapshot().place_chain] == ["Old Tower"]
+
+    view = reopened.play_turn("I enter the library")
+    assert view.location is not None and view.location.scale == "location"
+    assert reopened._state.entities["old_tower"].attrs == {"name": "Old Tower"}
 
 
 # --- unit level ---------------------------------------------------------------------

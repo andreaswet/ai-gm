@@ -1,16 +1,15 @@
 """Apply a :class:`~aigm.ruleset.StateDelta` to a :class:`GameState`.
 
 Deltas are the only way state changes (golden rule 4). ``apply_delta`` is pure:
-it returns a new state and never mutates its input. It checks structure only;
-whether a change is *allowed* is the ruleset's job (``validate_delta``), which the
-pipeline calls first.
+it returns a new state and never mutates its input. It checks structure and
+shared world rules. The pipeline also checks the ruleset's ``validate_delta``.
 
 Operations (``path`` is a dotted path into the entity's attributes; ``""`` means
 the whole entity):
 
 ``create``
-    ``path == ""``: create entity ``target`` from ``value`` (a dict; an optional
-    ``"kind"`` key sets its kind). Otherwise create the attribute at ``path``,
+    ``path == ""``: create entity ``target`` from ``value`` (a dict with an allowed
+    ``"kind"``). Otherwise create the attribute at ``path``,
     making intermediate dicts. Fails if it already exists.
 ``set``
     ``path == ""``: replace all attributes with ``value`` (kind is kept unless
@@ -41,7 +40,7 @@ from __future__ import annotations
 import copy
 from typing import Any
 
-from aigm.core.state import KIND_KEY, Entity, GameState
+from aigm.core.state import ENTITY_KINDS, KIND_KEY, PLACE_SCALES, Entity, GameState
 from aigm.ruleset import JSON, StateDelta
 
 OPS = ("set", "add", "remove", "create")
@@ -54,7 +53,35 @@ class DeltaError(ValueError):
     """A delta that cannot be applied to the given state."""
 
 
+class PlaceLinkError(DeltaError):
+    """A place's proposed `inside` relationship is invalid."""
+
+
 def apply_delta(state: GameState, delta: StateDelta) -> GameState:
+    new = apply_recorded_delta(state, delta)
+    if delta.target == SCENE_TARGET:
+        return new
+
+    entity = new.entities.get(delta.target)
+    if delta.op == "create" and not delta.path:
+        assert entity is not None
+        if entity.kind not in ENTITY_KINDS:
+            raise DeltaError(f"entity kind {entity.kind!r} is not allowed")
+        if entity.kind == "place":
+            _fill_place(new, entity)
+            _validate_place(new, entity)
+    elif not delta.path or delta.path.split(".", 1)[0] in ("scale", "inside"):
+        before = state.entities[delta.target]
+        if _place_fields(before) != _place_fields(entity):
+            if entity is not None and entity.kind == "place":
+                _validate_place(new, entity)
+            for child in new.places_inside(delta.target):
+                _validate_place(new, child)
+    return new
+
+
+def apply_recorded_delta(state: GameState, delta: StateDelta) -> GameState:
+    """Apply a committed delta as recorded, including deltas from older campaigns."""
     if delta.op not in OPS:
         raise DeltaError(f"unknown op {delta.op!r}")
     new = state.copy()
@@ -68,6 +95,50 @@ def apply_delta(state: GameState, delta: StateDelta) -> GameState:
         parts = _split(delta.path)
         _apply_attr(new.entities[delta.target].attrs, parts, delta)
     return new
+
+
+def _place_fields(entity: Entity | None) -> JSON | None:
+    if entity is None or entity.kind != "place":
+        return None
+    return {key: entity.attrs[key] for key in ("scale", "inside") if key in entity.attrs}
+
+
+def _fill_place(state: GameState, place: Entity) -> None:
+    attrs = place.attrs
+    if "inside" not in attrs and state.scene.location != place.id:
+        previous = state.entities.get(state.scene.location or "")
+        if previous is not None and previous.scale not in (None, "room"):
+            index = PLACE_SCALES.index(previous.scale)
+            if "scale" not in attrs or place.scale in PLACE_SCALES[index + 1 :]:
+                attrs["inside"] = previous.id
+    if "scale" not in attrs:
+        inside = attrs.get("inside")
+        parent = state.entities.get(inside) if isinstance(inside, str) else None
+        if parent is not None and parent.scale == "room":
+            raise PlaceLinkError("a room cannot contain places")
+        attrs["scale"] = (
+            PLACE_SCALES[PLACE_SCALES.index(parent.scale) + 1]
+            if parent is not None and parent.scale is not None
+            else "location"
+        )
+
+
+def _validate_place(state: GameState, place: Entity) -> None:
+    scale = place.scale
+    if scale is None:
+        raise DeltaError(f"invalid place scale {place.attrs.get('scale')!r}")
+    if "inside" not in place.attrs:
+        return
+    inside = place.attrs["inside"]
+    parent = state.entities.get(inside) if isinstance(inside, str) else None
+    if parent is None or parent.kind != "place":
+        raise PlaceLinkError(f"inside must reference an existing place, got {inside!r}")
+    if place.id in {ancestor.id for ancestor in state.place_chain(parent.id)}:
+        raise PlaceLinkError(f"inside would form a loop for {place.id!r}")
+    if parent.scale is None or PLACE_SCALES.index(parent.scale) >= PLACE_SCALES.index(scale):
+        raise PlaceLinkError(
+            f"inside must reference a place of strictly larger scale than {place.id!r}"
+        )
 
 
 def apply_deltas(state: GameState, deltas: list[StateDelta]) -> GameState:

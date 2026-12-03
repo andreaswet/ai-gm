@@ -16,8 +16,8 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-from collections.abc import Iterable, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Iterable, Iterator, Sequence
+from dataclasses import dataclass, field, replace
 from typing import Any, Protocol
 
 from aigm.core import (
@@ -37,6 +37,7 @@ from aigm.core import (
     entity_title,
     estimate_tokens,
 )
+from aigm.core.delta import PlaceLinkError
 from aigm.core.events import delta_to_json
 from aigm.core.state import KIND_KEY
 from aigm.dice import Dice
@@ -126,7 +127,7 @@ class TurnPrompts:
     extractor: PromptTemplate
 
     @classmethod
-    def load(cls, *, intent: int = 3, narrator: int = 4, extractor: int = 4) -> TurnPrompts:
+    def load(cls, *, intent: int = 3, narrator: int = 4, extractor: int = 5) -> TurnPrompts:
         """Load the given revision of each prompt from ``prompts/``; defaults are the latest."""
         return cls(
             load_prompt("intent", intent),
@@ -162,6 +163,8 @@ class TurnResult:
     """What the narrator was sent. Saved beside the event, not part of replay."""
     resolution_failed: bool = False
     """Whether the ruleset raised an error other than an unknown target (D-027)."""
+    facts_saved: int = 0
+    """Accepted model-proposed facts, before filling gaps in place records."""
 
 
 def turn_seed(campaign_seed: int, turn: int) -> int:
@@ -231,10 +234,18 @@ class TurnPipeline:
         # 3. Apply resolution deltas
         new_state = state.copy()
         new_state.turn = turn
-        for delta in resolution.deltas if resolution else []:
-            new_state, reason = self._apply_checked(new_state, delta)
-            if reason is not None:
-                raise TurnError(f"ruleset {self.ruleset.id!r} produced a bad delta: {reason}")
+        if resolution is not None:
+            committed = []
+            for delta in resolution.deltas:
+                try:
+                    new_state = self._apply_checked(new_state, delta)
+                except DeltaError as exc:
+                    log.error("turn %d: rejected ruleset delta %r: %s", turn, delta, exc)
+                    raise TurnError(
+                        f"ruleset {self.ruleset.id!r} produced a bad delta: {exc}"
+                    ) from exc
+                committed.append(_committed_delta(new_state, delta))
+            resolution = replace(resolution, deltas=committed)
 
         # 4. Retrieve memory for this scene
         brief = self.ruleset.narration_brief(resolution) if resolution else NO_MECHANICS
@@ -272,12 +283,17 @@ class TurnPipeline:
         extracted: list[StateDelta] = []
         dropped: list[DroppedDelta] = []
         output = _extractor_output(extraction.text, dropped)
-        for proposal in _proposals(output, dropped):
-            delta, reason = _parse_delta(proposal)
+        facts_saved = 0
+        parsed = [(proposal, *_parse_delta(proposal)) for proposal in _proposals(output, dropped)]
+        for proposal, delta, reason in _parents_first(parsed, new_state):
             if delta is not None:
-                new_state, reason = self._apply_checked(new_state, delta)
-                if reason is None:
-                    extracted.append(delta)
+                try:
+                    new_state, delta = self._apply_extracted(new_state, delta, dropped)
+                except DeltaError as exc:
+                    reason = str(exc)
+                else:
+                    extracted.append(_committed_delta(new_state, delta))
+                    facts_saved += 1 if delta.path else len(delta.value)
                     continue
             log.warning("turn %d: dropped extracted delta %r: %s", turn, proposal, reason)
             dropped.append(DroppedDelta(proposal, reason or "invalid"))
@@ -318,8 +334,31 @@ class TurnPipeline:
             narrator_input=narrator_input,
         )
         return TurnResult(
-            new_state, event, usage, dropped, intent_error, narrator_input, resolution_failed
+            new_state,
+            event,
+            usage,
+            dropped,
+            intent_error,
+            narrator_input,
+            resolution_failed,
+            facts_saved,
         )
+
+    def _apply_extracted(
+        self, state: GameState, delta: StateDelta, dropped: list[DroppedDelta]
+    ) -> tuple[GameState, StateDelta]:
+        try:
+            return self._apply_checked(state, delta), delta
+        except PlaceLinkError as exc:
+            if not _is_place_create(delta) or "inside" not in delta.value:
+                raise
+            # Keep the new place and apply the usual defaults without the bad link.
+            value = dict(delta.value)
+            link = StateDelta("create", delta.target, "inside", value.pop("inside"))
+            log.warning("turn %d: dropped extracted place link %r: %s", state.turn, link, exc)
+            dropped.append(DroppedDelta(delta_to_json(link), str(exc)))
+            repaired = replace(delta, value=value)
+            return self._apply_checked(state, repaired), repaired
 
     def _apply_scene(
         self,
@@ -331,12 +370,13 @@ class TurnPipeline:
     ) -> GameState:
         """Apply scene deltas one by one; keep those that pass, drop and log the rest."""
         for delta in deltas:
-            state, reason = self._apply_checked(state, delta)
-            if reason is None:
-                extracted.append(delta)
+            try:
+                state = self._apply_checked(state, delta)
+            except DeltaError as exc:
+                log.warning("turn %d: dropped scene change %r: %s", turn, delta, exc)
+                dropped.append(DroppedDelta(delta_to_json(delta), str(exc)))
             else:
-                log.warning("turn %d: dropped scene change %r: %s", turn, delta, reason)
-                dropped.append(DroppedDelta(delta_to_json(delta), reason))
+                extracted.append(delta)
         return state
 
     def _call(
@@ -395,8 +435,8 @@ class TurnPipeline:
             return None
         return Action(kind=data["kind"], actor=actor, params=params)
 
-    def _apply_checked(self, state: GameState, delta: StateDelta) -> tuple[GameState, str | None]:
-        """Validate then apply. Returns the new state, or the old one and a reason.
+    def _apply_checked(self, state: GameState, delta: StateDelta) -> GameState:
+        """Validate then apply. Returns the new state or raises DeltaError.
 
         A whole-entity ``create``/``set`` is validated as a whole and then once
         per attribute in its value (nested ones by dotted path), each as its own
@@ -405,14 +445,16 @@ class TurnPipeline:
         """
         current = state.to_json()
         if not self.ruleset.validate_delta(delta, current):
-            return state, "rejected by ruleset.validate_delta"
+            raise DeltaError("rejected by ruleset.validate_delta")
         for part in _attribute_deltas(delta):
             if not self.ruleset.validate_delta(part, current):
-                return state, f"attribute {part.path!r} rejected by ruleset.validate_delta"
+                raise DeltaError(f"attribute {part.path!r} rejected by ruleset.validate_delta")
         try:
-            return apply_delta(state, delta), None
+            return apply_delta(state, delta)
+        except PlaceLinkError:
+            raise
         except DeltaError as exc:
-            return state, f"cannot apply: {exc}"
+            raise DeltaError(f"cannot apply: {exc}") from exc
 
 
 def replay(
@@ -426,6 +468,10 @@ def replay(
     retrieve_k: int = 8,
 ) -> TurnResult:
     """Re-run a stored turn from the state before it, its seed and its logged LLM output.
+
+    This diagnostic re-run uses current validation and defaults. Turns recorded
+    before D-029 can produce different deltas. Reopening a campaign restores
+    its state from the committed deltas.
 
     ``memory`` receives the replayed writes; pass a scratch store to leave the
     campaign untouched.
@@ -454,6 +500,13 @@ def _attribute_deltas(delta: StateDelta) -> list[StateDelta]:
 
     walk("", {k: v for k, v in delta.value.items() if k != KIND_KEY})
     return parts
+
+
+def _committed_delta(state: GameState, delta: StateDelta) -> StateDelta:
+    """Include scale and parent filled in by core so the log replays as written."""
+    if _is_place_create(delta):
+        return replace(delta, value=state.entities[delta.target].to_json())
+    return delta
 
 
 def _overlay(memory: RetrievedMemory, before: GameState, after: GameState) -> RetrievedMemory:
@@ -519,6 +572,45 @@ def _parse_delta(proposal: Any) -> tuple[StateDelta | None, str | None]:
     if not isinstance(target, str) or not target or not isinstance(path, str):
         return None, "target and path must be strings"
     return StateDelta(op, target, path, proposal.get("value")), None
+
+
+def _is_place_create(delta: StateDelta) -> bool:
+    return (
+        delta.op == "create"
+        and not delta.path
+        and isinstance(delta.value, dict)
+        and delta.value.get(KIND_KEY) == "place"
+    )
+
+
+def _parents_first(
+    parsed: list[tuple[Any, StateDelta | None, str | None]], state: GameState
+) -> Iterator[tuple[Any, StateDelta | None, str | None]]:
+    """Pull proposed parents ahead of their children and preserve other proposal order."""
+    creates: dict[str, int] = {}
+    for index, (_, delta, _) in enumerate(parsed):
+        if delta is not None and _is_place_create(delta) and delta.target not in state.entities:
+            creates.setdefault(delta.target, index)
+    remaining = set(range(len(parsed)))
+    for start in range(len(parsed)):
+        chain = []
+        seen = set()
+        index = start
+        while index in remaining and index not in seen:
+            chain.append(index)
+            seen.add(index)
+            _, delta, _ = parsed[index]
+            parent = (
+                delta.value.get("inside") if delta is not None and _is_place_create(delta) else None
+            )
+            if not isinstance(parent, str) or parent not in creates:
+                break
+            index = creates[parent]
+        # A cycle leaves a link to a parent that hasn't been created. Core rejects
+        # that link, so extraction can retry the place with the normal defaults.
+        for index in reversed(chain):
+            remaining.remove(index)
+            yield parsed[index]
 
 
 MISSING_CAME_ALONG = "scene 'came_along' missing or invalid on a move"
@@ -617,11 +709,28 @@ def _total_usage(calls: list[LLMCall]) -> Usage:
     )
 
 
+def _scene_places(state: GameState) -> tuple[tuple[Entity, ...], tuple[Entity, ...]]:
+    chain = state.place_chain(state.scene.location)
+    location = next((place for place in chain if place.scale == "location"), None)
+    return chain, state.places_inside(location.id) if location else ()
+
+
 def _render_scene(state: GameState) -> str:
     scene = state.scene
+    chain, nearby = _scene_places(state)
+
+    def place_ref(place: Entity) -> JSON:
+        return {
+            "id": place.id,
+            "title": entity_title(place.attrs) or place.id,
+            "scale": place.scale,
+        }
+
     return json.dumps(
         {
             "location": scene.location,
+            "place_chain": [place_ref(place) for place in chain],
+            "places_inside_location": [place_ref(place) for place in nearby],
             "present": scene.present,
             "summary": scene.summary,
             "turn": state.turn,
@@ -633,7 +742,7 @@ def _render_scene(state: GameState) -> str:
 def _render_intent_entities(state: GameState, memory: RetrievedMemory) -> str:
     """List the entities a player may refer to, for the intent model.
 
-    Present entities and the location come first, then retrieved ones. Only
+    Present entities and local places come first, then retrieved ones. Only
     entities in ``state`` are listed, since only those can be resolved. Each
     shows its ID, kind and text attributes (name, description...); numbers such
     as stats are left out because they don't help name a target. Core can't
@@ -641,6 +750,8 @@ def _render_intent_entities(state: GameState, memory: RetrievedMemory) -> str:
     """
     scene = state.scene
     ids = [*scene.present, *([scene.location] if scene.location else [])]
+    chain, nearby = _scene_places(state)
+    ids += [place.id for place in (*chain, *nearby)]
     ids += [r.entity.id for r in memory.scene_entities]
     ids += [h.entity.id for h in memory.hits if isinstance(h, EntityRecord)]
     listed: list[JSON] = []

@@ -17,7 +17,7 @@ import secrets
 import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from aigm import registry
@@ -27,12 +27,12 @@ from aigm.core import (
     GameState,
     NarratorInput,
     Scene,
-    apply_delta,
     display_name,
     entity_label,
     entity_name,
     entity_title,
 )
+from aigm.core.delta import apply_recorded_delta
 from aigm.memory import MemoryStore
 from aigm.pipeline import Providers, TurnPipeline, TurnPrompts, turn_seed
 from aigm.ruleset import JSON, Ruleset
@@ -80,6 +80,9 @@ class TurnView:
     roll_success: bool | None = None
     location: EntityView | None = None
     """Location after this turn, with the title known at that point in the story."""
+    place_chain: tuple[EntityView, ...] = ()
+    facts_saved: int | None = field(default=None, compare=False)
+    """Model-proposed facts saved on a live turn, for play-test reports."""
 
 
 @dataclass(frozen=True)
@@ -119,6 +122,7 @@ class EntityView:
     name: str | None = None
     label: str | None = None
     role: str | None = None
+    scale: str | None = None
 
     @property
     def title(self) -> str:
@@ -137,6 +141,8 @@ class SceneSnapshot:
     location: EntityView | None
     present: tuple[EntityView, ...]
     entities: tuple[EntityView, ...]
+    place_chain: tuple[EntityView, ...] = ()
+    place_ancestors: dict[str, tuple[str, ...]] = field(default_factory=dict)
 
     def display(self) -> SceneView:
         return SceneView(
@@ -235,7 +241,7 @@ class CampaignSession:
         self._player_id = player_id
         self._state = state
         self._latest: Event | None = None
-        self._locations: dict[int, EntityView] = {}
+        self._locations: dict[int, tuple[EntityView, ...]] = {}
         self._providers_factory = providers_factory
         self._prompts = TurnPrompts.load()
         self._lock = _campaign_lock(path)
@@ -281,7 +287,7 @@ class CampaignSession:
             result = pipeline.run(text, self._state, seed)
             self._state, self._latest = result.state, result.event
             self._record_location(result.state)
-        view = self._view(result.event)
+        view = replace(self._view(result.event), facts_saved=result.facts_saved)
         if result.intent_error is not None:
             view = replace(view, intent_error=INTENT_ERROR_MESSAGE)
         elif result.resolution_failed:
@@ -365,6 +371,12 @@ class CampaignSession:
             location=None if location is None else _entity_view(state, location),
             present=tuple(_entity_view(state, eid) for eid in state.scene.present),
             entities=tuple(_entity_view(state, eid) for eid in state.entities),
+            place_chain=_place_views(state),
+            place_ancestors={
+                entity.id: tuple(parent.id for parent in state.place_chain(entity.id)[1:])
+                for entity in state.entities.values()
+                if entity.kind == "place" and "inside" in entity.attrs
+            },
         )
 
     def summary(self) -> SessionSummary:
@@ -393,9 +405,9 @@ class CampaignSession:
         state = self._state
         for event in store.iter_events(after_turn=state.turn):
             for delta in event.resolution.deltas if event.resolution else ():
-                state = apply_delta(state, delta)
+                state = apply_recorded_delta(state, delta)
             for delta in event.extracted:
-                state = apply_delta(state, delta)
+                state = apply_recorded_delta(state, delta)
             state.turn = event.turn
             self._latest = event
             self._record_location(state)
@@ -403,7 +415,7 @@ class CampaignSession:
 
     def _record_location(self, state: GameState) -> None:
         if state.scene.location is not None:
-            self._locations[state.turn] = _entity_view(state, state.scene.location)
+            self._locations[state.turn] = _place_views(state)
 
     def _view(self, event: Event) -> TurnView:
         resolution = event.resolution
@@ -417,6 +429,7 @@ class CampaignSession:
             elif "difficulty" not in resolution.details:
                 # D-027 defaults to normal. Older numeric tests had no odds word.
                 roll_odds = "normal"
+        chain = self._locations.get(event.turn, ())
         return TurnView(
             turn=event.turn,
             player_input=event.player_input,
@@ -431,7 +444,8 @@ class CampaignSession:
             cost_by_role=_cost_by_role(event),
             roll_odds=roll_odds,
             roll_success=roll_success,
-            location=self._locations.get(event.turn),
+            location=chain[0] if chain else None,
+            place_chain=chain,
         )
 
 
@@ -457,6 +471,16 @@ def _entity_view(state: GameState, entity_id: str) -> EntityView:
         entity_name(attrs),
         entity_label(attrs),
         role.strip() if isinstance(role, str) and role.strip() else None,
+        entity.scale if entity else None,
+    )
+
+
+def _place_views(state: GameState) -> tuple[EntityView, ...]:
+    location = state.scene.location
+    if location is None:
+        return ()
+    return tuple(_entity_view(state, place.id) for place in state.place_chain(location)) or (
+        _entity_view(state, location),
     )
 
 

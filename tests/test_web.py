@@ -559,21 +559,46 @@ def test_scene_now_shows_the_scene_after_a_move(web_config: Path) -> None:
                 "deltas": [
                     {
                         "op": "create",
+                        "target": "vale",
+                        "value": {"kind": "place", "name": "Misty Vale", "scale": "region"},
+                    },
+                    {
+                        "op": "create",
+                        "target": "greywick",
+                        "value": {
+                            "kind": "place",
+                            "name": "Greywick",
+                            "scale": "location",
+                            "inside": "vale",
+                        },
+                    },
+                    {
+                        "op": "create",
+                        "target": "tavern",
+                        "value": {
+                            "kind": "place",
+                            "name": "The Salty Dog",
+                            "scale": "area",
+                            "inside": "greywick",
+                        },
+                    },
+                    {
+                        "op": "create",
                         "target": "cellar",
                         "path": "",
-                        "value": {"kind": "place", "name": "Cellar"},
+                        "value": {"kind": "place", "name": "Cellar", "inside": "tavern"},
                     },
                     {
                         "op": "create",
                         "target": "mara",
                         "path": "",
-                        "value": {"kind": "npc", "name": "Mara", "label": "the ferrier"},
+                        "value": {"kind": "character", "name": "Mara", "label": "the ferrier"},
                     },
                     {
                         "op": "create",
                         "target": "porter",
                         "path": "",
-                        "value": {"kind": "npc", "label": "the porter", "role": "Watch"},
+                        "value": {"kind": "character", "label": "the porter", "role": "Watch"},
                     },
                 ],
                 "scene": {"location": "cellar", "came_along": [], "arrived": ["mara", "porter"]},
@@ -610,7 +635,7 @@ def test_scene_now_shows_the_scene_after_a_move(web_config: Path) -> None:
         arrived = client.post(
             "/campaigns/first/turn", data={"action": "I go to the cellar", "csrf": token}
         ).text
-        assert "<h1>Cellar</h1>" in arrived
+        assert "<h1>Cellar · The Salty Dog · Greywick · Misty Vale</h1>" in arrived
         assert "&lt;Rowan&gt; · Turn 1</figcaption>" in arrived
         assert '<span class="speaker">Mara</span> – <em>quietly</em>' in arrived
         assert 'aria-label="Roll result"' not in arrived
@@ -621,6 +646,12 @@ def test_scene_now_shows_the_scene_after_a_move(web_config: Path) -> None:
         page = client.post(
             "/campaigns/first/turn", data={"action": "I go to the yard", "csrf": token}
         ).text
+        journal = client.get("/campaigns/first/story").text
+        assert journal.count('<h2 class="journal-chapter">Misty Vale</h2>') == 1
+        city_heading = journal.index('<h3 class="journal-location">Greywick</h3>')
+        tavern_heading = journal.index('<h4 class="journal-place">The Salty Dog</h4>')
+        cellar_heading = journal.index('<h4 class="journal-place">Cellar</h4>')
+        assert city_heading < tavern_heading < cellar_heading
 
     saw = page.split('id="narrator-saw"', 1)[1].split("</details>", 1)[0]
     now = page.split('id="scene-now"', 1)[1].split("</details>", 1)[0]
@@ -721,6 +752,46 @@ def test_journal_groups_consecutive_turns_by_their_recorded_location(
     second = client.get(f"{url}?page=2").text
     assert re.findall(r"<h2>(.*?)</h2>", second) == ["the gate", "Location unknown", "Opening"]
     assert '<article class="turn journal-entry" aria-label="Turn 2">' in second
+
+
+def test_journal_labels_each_place_on_the_way_down_and_back_up(
+    client: TestClient, tmp_path: Path
+) -> None:
+    token = login(client)
+    create_campaign(client, token)
+    places = (
+        ("vale", "Misty Vale", "region", None),
+        ("town", "Thornby", "location", "vale"),
+        ("tavern", "The Salty Dog", "area", "town"),
+        ("cellar", "Wine Cellar", "room", "tavern"),
+    )
+    creations = []
+    for eid, name, scale, parent in places:
+        attrs = {"kind": "place", "name": name, "scale": scale}
+        if parent:
+            attrs["inside"] = parent
+        creations.append(StateDelta("create", eid, "", attrs))
+
+    path = tmp_path / "campaigns" / "first.sqlite3"
+    with MemoryStore(path) as store:
+        for turn, eid in enumerate(("town", "tavern", "cellar", "tavern", "town"), 1):
+            move = StateDelta("set", SCENE_TARGET, "location", eid)
+            store.save_event(Event(turn, turn, extracted=[*(creations if turn == 1 else []), move]))
+
+    story = client.get("/campaigns/first/story").text
+    assert story.count('<h2 class="journal-chapter">Misty Vale</h2>') == 1
+    headings_and_turns = re.findall(
+        r'<h[34] class="journal-(?:location|place)">(.*?)</h[34]>\s*'
+        r'<article class="turn journal-entry" aria-label="Turn (\d+)">',
+        story,
+    )
+    assert headings_and_turns == [
+        ("Thornby", "5"),
+        ("The Salty Dog", "4"),
+        ("Wine Cellar", "3"),
+        ("The Salty Dog", "2"),
+        ("Thornby", "1"),
+    ]
 
 
 def test_narration_shows_emphasis_and_escapes_html(client: TestClient) -> None:

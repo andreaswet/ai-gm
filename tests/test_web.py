@@ -560,7 +560,7 @@ def test_scene_now_shows_the_scene_after_a_move(web_config: Path) -> None:
                     {
                         "op": "create",
                         "target": "vale",
-                        "value": {"kind": "place", "name": "Misty Vale", "scale": "region"},
+                        "value": {"kind": "place", "name": "Alderhush Valley", "scale": "region"},
                     },
                     {
                         "op": "create",
@@ -635,7 +635,7 @@ def test_scene_now_shows_the_scene_after_a_move(web_config: Path) -> None:
         arrived = client.post(
             "/campaigns/first/turn", data={"action": "I go to the cellar", "csrf": token}
         ).text
-        assert "<h1>Cellar · The Salty Dog · Greywick · Misty Vale</h1>" in arrived
+        assert "<h1>Cellar · The Salty Dog · Greywick · Alderhush Valley</h1>" in arrived
         assert "&lt;Rowan&gt; · Turn 1</figcaption>" in arrived
         assert '<span class="speaker">Mara</span> – <em>quietly</em>' in arrived
         assert 'aria-label="Roll result"' not in arrived
@@ -647,7 +647,7 @@ def test_scene_now_shows_the_scene_after_a_move(web_config: Path) -> None:
             "/campaigns/first/turn", data={"action": "I go to the yard", "csrf": token}
         ).text
         journal = client.get("/campaigns/first/story").text
-        assert journal.count('<h2 class="journal-chapter">Misty Vale</h2>') == 1
+        assert journal.count('<h2 class="journal-chapter">Alderhush Valley</h2>') == 1
         city_heading = journal.index('<h3 class="journal-location">Greywick</h3>')
         tavern_heading = journal.index('<h4 class="journal-place">The Salty Dog</h4>')
         cellar_heading = journal.index('<h4 class="journal-place">Cellar</h4>')
@@ -760,7 +760,7 @@ def test_journal_labels_each_place_on_the_way_down_and_back_up(
     token = login(client)
     create_campaign(client, token)
     places = (
-        ("vale", "Misty Vale", "region", None),
+        ("vale", "Alderhush Valley", "region", None),
         ("town", "Thornby", "location", "vale"),
         ("tavern", "The Salty Dog", "area", "town"),
         ("cellar", "Wine Cellar", "room", "tavern"),
@@ -779,7 +779,7 @@ def test_journal_labels_each_place_on_the_way_down_and_back_up(
             store.save_event(Event(turn, turn, extracted=[*(creations if turn == 1 else []), move]))
 
     story = client.get("/campaigns/first/story").text
-    assert story.count('<h2 class="journal-chapter">Misty Vale</h2>') == 1
+    assert story.count('<h2 class="journal-chapter">Alderhush Valley</h2>') == 1
     headings_and_turns = re.findall(
         r'<h[34] class="journal-(?:location|place)">(.*?)</h[34]>\s*'
         r'<article class="turn journal-entry" aria-label="Turn (\d+)">',

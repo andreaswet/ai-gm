@@ -48,6 +48,7 @@ SNAPSHOT_CASES = [
     ("extractor", 3, RENDER_CASES["extractor"]),
     ("extractor", 4, RENDER_CASES["extractor"]),
     ("extractor", 5, RENDER_CASES["extractor"]),
+    ("extractor", 6, RENDER_CASES["extractor"]),
     ("narrator", 3, RENDER_CASES["narrator"]),
     ("narrator", 4, RENDER_CASES["narrator"]),
 ]
@@ -68,8 +69,9 @@ def test_default_narrator_prompt_forbids_a_closing_question() -> None:
     assert load_prompt("narrator", 3).user == narrator.user  # same slots as v3
 
 
-def test_default_extractor_prompt_is_v5() -> None:
-    assert TurnPrompts.load().extractor == load_prompt("extractor", 5)
+def test_default_extractor_prompt_is_v6() -> None:
+    assert TurnPrompts.load().extractor == load_prompt("extractor", 6)
+    assert TurnPrompts.load(extractor=5).extractor == load_prompt("extractor", 5)
     assert TurnPrompts.load(extractor=4).extractor == load_prompt("extractor", 4)
 
 

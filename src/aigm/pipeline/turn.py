@@ -127,7 +127,7 @@ class TurnPrompts:
     extractor: PromptTemplate
 
     @classmethod
-    def load(cls, *, intent: int = 3, narrator: int = 4, extractor: int = 5) -> TurnPrompts:
+    def load(cls, *, intent: int = 3, narrator: int = 4, extractor: int = 6) -> TurnPrompts:
         """Load the given revision of each prompt from ``prompts/``; defaults are the latest."""
         return cls(
             load_prompt("intent", intent),

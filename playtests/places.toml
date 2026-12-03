@@ -4,7 +4,7 @@ player = "Corwin"
 seed = 19
 
 [[turns]]
-say = "I ride into the village of Thornby in the Misty Vale."
+say = "I ride into the village of Thornby in the Alderhush Valley."
 location = "thornby"
 
 [[turns]]
@@ -19,4 +19,5 @@ inside = ["cellar", { any = ["tavern", "inn"] }]
 [[turns]]
 say = "I go back up and leave the tavern through the front door, back into Thornby."
 location = "thornby"
+absent = { any = ["innkeeper", "barkeep"] }
 missing = "door"

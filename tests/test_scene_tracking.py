@@ -9,7 +9,7 @@ from aigm import registry
 from aigm.core import SCENE_TARGET, DeltaError, Entity, Event, GameState, Scene, apply_delta
 from aigm.llm import Completion, FakeProvider, Usage
 from aigm.memory import MemoryStore
-from aigm.pipeline import Providers, TurnPipeline, TurnPrompts, replay
+from aigm.pipeline import Providers, TurnPipeline, TurnPrompts, TurnResult, replay
 from aigm.pipeline.turn import EXTRACTOR_SCHEMA, MISSING_CAME_ALONG
 from aigm.ruleset import StateDelta
 from aigm.session import CampaignSession
@@ -172,12 +172,14 @@ def _state() -> GameState:
     return state
 
 
-def _run(extracted: object, state: GameState | None = None):
+def _run(
+    extracted: object, state: GameState | None = None, *, narration: str = "Something happens."
+) -> TurnResult:
     text = extracted if isinstance(extracted, str) else json.dumps(extracted)
     usage = Usage(0, 0, 0.0)
     providers = Providers(
         FakeProvider([Completion(FREE, usage)]),
-        FakeProvider([Completion("Something happens.", usage)]),
+        FakeProvider([Completion(narration, usage)]),
         FakeProvider([Completion(text, usage)]),
     )
     with MemoryStore(":memory:") as memory:
@@ -245,6 +247,30 @@ def test_came_along_with_arrivals_and_leavers() -> None:
         state,
     )
     assert result.state.scene.present == ["pc", "barkeep", "sailor"]
+    assert result.dropped == []
+
+
+def test_move_keeps_only_the_companion_and_people_at_the_destination() -> None:
+    state = _with_stranger()
+    state.add(Entity("sailor", "character", {"label": "the sailor"}))
+    result = _run(
+        {
+            "deltas": [create("farmer", {"kind": "character", "label": "the farmer"})],
+            "scene": {
+                "location": "dock",
+                "came_along": ["stranger"],
+                "arrived": ["sailor"],
+            },
+        },
+        state,
+        narration=(
+            "The barkeep calls goodbye from the inn. A farmer asks you about the road as you "
+            "pass. The stranger follows you to the dock, where a sailor waits for you."
+        ),
+    )
+    assert result.state.scene.location == "dock"
+    assert result.state.scene.present == ["pc", "stranger", "sailor"]
+    assert "farmer" in result.state.entities
     assert result.dropped == []
 
 

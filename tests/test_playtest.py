@@ -364,7 +364,7 @@ def test_places_scenario_checks_hierarchy_and_counts_saved_facts(
             "thornby",
             [
                 create("thornby", name="Thornby", inside="vale"),
-                create("vale", name="Misty Vale", scale="region"),
+                create("vale", name="Alderhush Valley", scale="region"),
             ],
         ),
         ("inn", [create("inn", name="the Thorn Branch")]),
@@ -393,19 +393,20 @@ def test_places_scenario_checks_hierarchy_and_counts_saved_facts(
     (run,) = report["runs"]
     assert [turn["facts_saved"] for turn in run["turns"]] == [6, 2, 2, 0]
     assert [turn["scene_now"]["location"] for turn in run["turns"]] == [
-        "Thornby · Misty Vale",
-        "the Thorn Branch · Thornby · Misty Vale",
-        "the cellar · the Thorn Branch · Thornby · Misty Vale",
-        "Thornby · Misty Vale",
+        "Thornby · Alderhush Valley",
+        "the Thorn Branch · Thornby · Alderhush Valley",
+        "the cellar · the Thorn Branch · Thornby · Alderhush Valley",
+        "Thornby · Alderhush Valley",
     ]
     for totals in (run["totals"], report["scenarios"][0]["totals"], report["totals"]):
         assert totals["facts_saved"] == 10
-        assert totals["checks_passed"] == totals["checks_total"] == 6
+        assert totals["checks_passed"] == totals["checks_total"] == 7
     markdown = (tmp_path / "report.md").read_text()
     assert "**Facts saved** · 6" in markdown and "**Facts saved** · 10" in markdown
-    assert "- Location: the cellar · the Thorn Branch · Thornby · Misty Vale" in markdown
+    assert "- Location: the cellar · the Thorn Branch · Thornby · Alderhush Valley" in markdown
     assert "PASS · inside: tavern or inn → thornby" in markdown
     assert "PASS · inside: cellar → tavern or inn" in markdown
+    assert "PASS · absent: innkeeper or barkeep" in markdown
 
 
 def test_location_matches_whole_words_in_the_current_place_and_its_ancestors() -> None:

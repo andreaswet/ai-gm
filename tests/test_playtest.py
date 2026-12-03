@@ -341,6 +341,7 @@ def test_smoke_cli_offline_writes_both_reports_when_checks_fail(tmp_path: Path) 
         "odds_counts": {},
         "facts_saved": 0,
         "new_places_without_description": 0,
+        "rejected": 0,
     }
     markdown = (out / "report.md").read_text(encoding="utf-8")
     assert "FAIL · location: tavern or inn" in markdown
@@ -361,6 +362,10 @@ def test_places_scenario_checks_hierarchy_and_counts_saved_facts(
     def create(target: str, **attrs: str) -> dict:
         return {"op": "create", "target": target, "value": {"kind": "place", **attrs}}
 
+    cellar = create(
+        "cellar", scale="area", inside="inn", description="A storehouse under the inn. " * 8
+    )
+    door = {"op": "create", "target": "door", "value": {"kind": "scenery"}}
     script = [
         (
             "thornby",
@@ -370,8 +375,8 @@ def test_places_scenario_checks_hierarchy_and_counts_saved_facts(
             ],
         ),
         ("inn", [create("inn", name="the Thorn Branch", description="A roadside tavern.")]),
-        ("cellar", [create("cellar", label="the cellar", scale="room", inside="inn")]),
-        ("thornby", [{"op": "create", "target": "door", "value": {"kind": "scenery"}}]),
+        ("cellar", [cellar]),
+        ("thornby", [door]),
     ]
     runs = 3
     providers = Providers(
@@ -410,6 +415,23 @@ def test_places_scenario_checks_hierarchy_and_counts_saved_facts(
         "Thornby · Alderhush Valley",
     ]
     assert [turn["new_places_without_description"] for turn in run["turns"]] == [1, 0, 0, 0]
+    assert [turn["rejected"] for turn in run["turns"]] == [
+        [],
+        [],
+        [
+            {"proposal": cellar, "reason": "cannot apply: an area cannot contain another area"},
+            {
+                "proposal": {
+                    "op": "set",
+                    "target": "@scene",
+                    "path": "location",
+                    "value": "cellar",
+                },
+                "reason": "cannot apply: no entity 'cellar' for the location",
+            },
+        ],
+        [{"proposal": door, "reason": "cannot apply: entity kind 'scenery' is not allowed"}],
+    ]
     assert [turn["location_description"] for turn in run["turns"]] == [
         "A quiet village.",
         "A roadside tavern.",
@@ -418,15 +440,22 @@ def test_places_scenario_checks_hierarchy_and_counts_saved_facts(
     ]
     assert run["totals"]["facts_saved"] == 10
     assert run["totals"]["new_places_without_description"] == 1
+    assert run["totals"]["rejected"] == 3
     assert run["totals"]["checks_passed"] == run["totals"]["checks_total"] == 9
     for totals in (report["scenarios"][0]["totals"], report["totals"]):
         assert totals["facts_saved"] == 10 * runs
         assert totals["new_places_without_description"] == runs
+        assert totals["rejected"] == 3 * runs
         assert totals["checks_passed"] == totals["checks_total"] == 9 * runs
     markdown = (tmp_path / "report.md").read_text()
     assert "**Facts saved** · 7" in markdown and "**Facts saved** · 10" in markdown
     assert "- Description: A roadside tavern." in markdown
     assert "**New places without a description** · 1" in markdown
+    assert "**Rejected**\n\nNone" in markdown
+    assert '**Rejected**\n\n- `{"op":"create","target":"cellar","value":{' in markdown
+    assert "…` · cannot apply: an area cannot contain another area" in markdown
+    assert "cannot apply: no entity 'cellar' for the location" in markdown
+    assert "**Rejected** · 3" in markdown
     assert "PASS · inside: tavern or inn → thornby" in markdown
     assert "PASS · location: tavern or inn" in markdown
     assert "PASS · missing: cellar" in markdown

@@ -9,6 +9,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from aigm.memory import MemoryStore
+from aigm.pipeline import DroppedDelta
 from aigm.session import (
     CampaignSession,
     ProvidersFactory,
@@ -51,6 +52,7 @@ class TurnReport:
     location_description: str | None
     facts_saved: int
     new_places_without_description: int
+    rejected: tuple[DroppedDelta, ...]
 
 
 @dataclass(frozen=True)
@@ -63,6 +65,7 @@ class Totals:
     odds_counts: dict[str, int]
     facts_saved: int
     new_places_without_description: int
+    rejected: int
 
 
 @dataclass(frozen=True)
@@ -198,6 +201,7 @@ def _run(
                     scene.location.description if scene.location else None,
                     result.facts_saved or 0,
                     missing_descriptions,
+                    result.rejected,
                 )
             )
     run_turns = tuple(turns)
@@ -257,6 +261,7 @@ def _totals(turns: tuple[TurnReport, ...]) -> Totals:
         ),
         facts_saved=sum(turn.facts_saved for turn in turns),
         new_places_without_description=sum(turn.new_places_without_description for turn in turns),
+        rejected=sum(len(turn.rejected) for turn in turns),
     )
 
 
@@ -338,6 +343,7 @@ def _turn_markdown(turn: TurnReport) -> str:
         )
     if turn.checks:
         text += "\n\n**State checks**\n\n" + "\n".join(map(_check_line, turn.checks))
+    text += "\n\n**Rejected**\n\n" + ("\n".join(map(_rejected_line, turn.rejected)) or "None")
     style = turn.style
     length_status = "in range" if style.in_range else "outside 80–200"
     if style.over_limit:
@@ -347,6 +353,14 @@ def _turn_markdown(turn: TurnReport) -> str:
         + f"\n\n**Narrator style**\n\n- Length: {style.words} words ({length_status})\n"
         + "\n".join(map(_check_line, style.checks))
     )
+
+
+def _rejected_line(rejection: DroppedDelta) -> str:
+    proposal = json.dumps(rejection.proposal, ensure_ascii=False, separators=(",", ":"))
+    if len(proposal) > 160:
+        proposal = proposal[:159] + "…"
+    proposal = proposal.replace("`", r"\u0060")
+    return f"- `{proposal}` · {rejection.reason}"
 
 
 def _check_line(check: CheckResult) -> str:
@@ -370,6 +384,7 @@ def _totals_markdown(totals: Totals, style: StyleTotals) -> str:
         f"Average per turn: ${totals.average_cost_usd:.6f} USD.\n\n"
         f"**Facts saved** · {totals.facts_saved}\n\n"
         f"**New places without a description** · {totals.new_places_without_description}\n\n"
+        f"**Rejected** · {totals.rejected}\n\n"
         f"**Test odds used** · {odds or 'No tests rolled'}.\n\n"
         f"**Narrator style** · {style.length_runs_passed}/{style.length_runs_total} runs passed "
         f"length ({style.turns_in_range}/{totals.turns} turns at 80–200 words, "

@@ -40,6 +40,12 @@
     <select id="ruleset" name="ruleset" required>
       {% for ruleset in rulesets %}<option value="{{ ruleset }}">{{ ruleset }}</option>{% endfor %}
     </select>
+    <label class="field-label" for="setting">Setting</label>
+    <select id="setting" name="setting">
+      <option value="">None</option>
+      {% for setting in settings %}<option value="{{ setting.id }}">{{ setting.name }}</option>{% endfor %}
+    </select>
+    {% for setting_error in setting_errors %}<p role="alert" class="notice">{{ setting_error }}</p>{% endfor %}
     <button class="button" type="submit">Create campaign</button>
   </form>
   <section class="campaign-section flow" aria-labelledby="storage-heading">

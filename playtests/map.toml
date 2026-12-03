@@ -1,0 +1,23 @@
+name = "A walk through Brackenreach"
+ruleset = "simple_d6"
+player = "Corwin"
+seed = 23
+setting = "brackenreach"
+
+[[turns]]
+say = "I stay where I am in Alderbank and look around the ferry village."
+location = "alderbank"
+inside = ["alderbank", "mereward"]
+regions = 1
+
+[[turns]]
+say = "I travel to the market town of Reedcross and stop in the town to look around."
+location = "reedcross"
+inside = ["reedcross", "mereward"]
+regions = 1
+
+[[turns]]
+say = "I step inside the Lantern Mill, a newly built mill here in Reedcross."
+location = { any = ["lantern mill", "mill", "lantern_mill"] }
+inside = [{ any = ["lantern mill", "mill"] }, "reedcross"]
+regions = 1

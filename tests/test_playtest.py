@@ -304,7 +304,10 @@ def test_model_failure_leaves_partial_report(
 
 
 @pytest.mark.parametrize("scenario", sorted(PLAYTESTS.glob("*.toml")), ids=lambda path: path.name)
-def test_committed_scenarios_run_offline(tmp_path: Path, scenario: Path) -> None:
+def test_committed_scenarios_run_offline(
+    tmp_path: Path, scenario: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("AIGM_DATA_DIR", raising=False)
     config = tmp_path / "fake.toml"
     config.write_text("[playtest]\nfake = true\n", encoding="utf-8")
     loaded = load_scenario(scenario)
@@ -461,6 +464,62 @@ def test_places_scenario_checks_hierarchy_and_counts_saved_facts(
     assert "PASS · missing: cellar" in markdown
     assert "PASS · outside: tavern or inn" in markdown
     assert "PASS · absent: innkeeper or barkeep" in markdown
+
+
+def test_map_scenario_checks_setting_travel_and_region_count(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    usage = Usage(0, 0, 0)
+    script = [
+        {"deltas": []},
+        {
+            "deltas": [
+                {
+                    "op": "create",
+                    "target": "other_region",
+                    "value": {"kind": "place", "scale": "region", "description": "Rolling hills."},
+                },
+            ],
+            "scene": {"location": "reedcross", "came_along": []},
+        },
+        {
+            "deltas": [
+                {
+                    "op": "create",
+                    "target": "lantern_mill",
+                    "value": {
+                        "kind": "place",
+                        "name": "Lantern Mill",
+                        "scale": "area",
+                        "description": "The scent of flour fills the mill.",
+                    },
+                },
+            ],
+            "scene": {"location": "lantern_mill", "came_along": []},
+        },
+    ]
+    providers = Providers(
+        intent=FakeProvider([Completion('{"kind":"freeform"}', usage)] * 3),
+        narrator=FakeProvider([Completion("You look around.", usage)] * 3),
+        extractor=FakeProvider([Completion(json.dumps(response), usage) for response in script]),
+    )
+    monkeypatch.delenv("AIGM_DATA_DIR", raising=False)
+    monkeypatch.setattr("aigm.cli.playtest.live_providers", lambda _: providers)
+    config = tmp_path / "models.toml"
+    config.touch()
+    playtest(PLAYTESTS / "map.toml", runs=1, config=config, out=tmp_path, max_turns=3)
+
+    report = json.loads((tmp_path / "report.json").read_text())
+    (run,) = report["runs"]
+    assert run["totals"]["checks_passed"] == run["totals"]["checks_total"] == 9
+    assert [turn["scene_now"]["location"] for turn in run["turns"]] == [
+        "Alderbank · Mereward",
+        "Reedcross · Mereward",
+        "Lantern Mill · Reedcross · Mereward",
+    ]
+    (rejection,) = run["turns"][1]["rejected"]
+    assert "a mapped setting cannot add a region" in rejection["reason"]
+    assert run["turns"][0]["facts_saved"] == 0
 
 
 def test_location_matches_whole_words_in_the_current_place_and_its_ancestors() -> None:

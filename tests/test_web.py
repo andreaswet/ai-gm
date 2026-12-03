@@ -2,6 +2,7 @@
 
 import json
 import re
+import shutil
 import sqlite3
 from collections.abc import Iterator
 from contextlib import closing
@@ -242,6 +243,36 @@ def test_create_play_rolls_and_resume(client: TestClient) -> None:
     assert "&lt;Rowan&gt; · Turn 1</figcaption>" in journal
     assert 'aria-label="Roll result"' in journal and "<dt>Odds</dt><dd>Harder</dd>" in journal
     assert "body test (1d6)" not in journal
+
+
+def test_campaign_form_offers_valid_settings_and_resumes_at_the_start(
+    client: TestClient, tmp_path: Path
+) -> None:
+    data = tmp_path / "campaigns"
+    sample = Path(__file__).parents[1] / "playtests" / "settings" / "brackenreach"
+    pack = shutil.copytree(sample, data / "settings" / sample.name)
+    (pack.parent / "broken").mkdir()
+    token = login(client)
+    page = client.get("/").text
+    assert '<option value="">None</option>' in page
+    assert '<option value="brackenreach">Brackenreach</option>' in page
+    assert '<option value="broken">' not in page
+    assert "is missing its setting.toml" in page
+
+    form = {"csrf": token, "name": "mapped", "ruleset": "simple_d6", "character": "Rowan"}
+    broken = client.post("/campaigns", data={**form, "setting": "broken"})
+    assert broken.status_code == 400
+    assert not (data / "mapped.sqlite3").exists()
+    created = client.post(
+        "/campaigns", data={**form, "setting": "brackenreach"}, follow_redirects=False
+    )
+    assert created.status_code == 303
+    assert "<h1>Alderbank · Mereward</h1>" in client.get(created.headers["location"]).text
+
+    pack.rename(pack.with_name("relocated"))
+    response = client.get(created.headers["location"])
+    assert response.status_code == 409
+    assert "Setting 'brackenreach' is missing its setting.toml" in response.json()["detail"]
 
 
 def test_play_masthead_uses_spaces_in_campaign_name(client: TestClient) -> None:

@@ -18,6 +18,7 @@ from aigm.session import (
     SceneView,
     TurnView,
     config_path,
+    data_directory,
     fake_providers,
     live_providers,
 )
@@ -168,6 +169,8 @@ def _run(
             scenario.player,
             seed,
             providers_factory=factory,
+            setting_id=scenario.setting,
+            data_dir=data_directory(default=scenario.path.parent),
         )
         turns = []
         known_ids = {entity.id for entity in session.scene_snapshot().entities}

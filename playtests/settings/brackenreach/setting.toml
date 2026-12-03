@@ -1,0 +1,34 @@
+name = "Brackenreach"
+start = "alderbank"
+picture = "map.png"
+
+[[places]]
+id = "mereward"
+name = "Mereward"
+scale = "region"
+description = "Low hills give way to a reed marsh where the river widens."
+position = { x = 56, y = 33 }
+
+[[places]]
+id = "alderbank"
+name = "Alderbank"
+scale = "location"
+inside = "mereward"
+description = "A ferry village of weathered cottages on the west bank."
+position = { x = 30, y = 45 }
+
+[[places]]
+id = "reedcross"
+name = "Reedcross"
+scale = "location"
+inside = "mereward"
+description = "A small market town on the east bank, with boardwalks over the reeds."
+position = { x = 72, y = 58 }
+
+[[places]]
+id = "east_landing"
+name = "East Landing"
+scale = "area"
+inside = "alderbank"
+description = "A timber ferry dock at the east edge of the village."
+position = { x = 39, y = 50 }

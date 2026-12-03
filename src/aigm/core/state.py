@@ -86,6 +86,7 @@ class GameState:
     entities: dict[str, Entity] = field(default_factory=dict)
     scene: Scene = field(default_factory=Scene)
     turn: int = 0
+    has_map: bool = False
 
     def __post_init__(self) -> None:
         for key, ent in self.entities.items():
@@ -124,6 +125,7 @@ class GameState:
     def to_json(self) -> JSON:
         return {
             "turn": self.turn,
+            **({"has_map": True} if self.has_map else {}),
             "scene": self.scene.to_json(),
             "entities": {eid: e.to_json() for eid, e in self.entities.items()},
         }
@@ -136,6 +138,7 @@ class GameState:
             },
             scene=Scene.from_json(data.get("scene", {})),
             turn=int(data.get("turn", 0)),
+            has_map=data.get("has_map", False),
         )
 
     def copy(self) -> GameState:

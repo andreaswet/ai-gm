@@ -18,6 +18,7 @@ CHECK_KINDS = (
     "inside",
     "named",
     "rolled",
+    "regions",
 )
 
 type Phrase = str | tuple[str, ...]
@@ -26,7 +27,7 @@ type Phrase = str | tuple[str, ...]
 @dataclass(frozen=True)
 class Check:
     kind: str
-    value: Phrase | bool | tuple[Phrase, Phrase]
+    value: Phrase | bool | int | tuple[Phrase, Phrase]
 
 
 @dataclass(frozen=True)
@@ -50,6 +51,7 @@ class Scenario:
     player: str
     seed: int
     turns: tuple[ScenarioTurn, ...]
+    setting: str | None = None
 
 
 def load_scenarios(path: Path) -> tuple[Scenario, ...]:
@@ -65,7 +67,7 @@ def load_scenario(path: Path) -> Scenario:
     try:
         with path.open("rb") as source:
             data = tomllib.load(source)
-        _only_keys(data, ("name", "ruleset", "player", "seed", "turns"))
+        _only_keys(data, ("name", "ruleset", "player", "seed", "turns", "setting"))
         name = _text(data.get("name"), "name")
         ruleset = _text(data.get("ruleset"), "ruleset")
         if ruleset not in registry.available():
@@ -84,6 +86,7 @@ def load_scenario(path: Path) -> Scenario:
             player,
             seed,
             tuple(_load_turn(i, turn) for i, turn in enumerate(turns, 1)),
+            _text(data["setting"], "setting").strip() if "setting" in data else None,
         )
     except ValueError as exc:
         raise ValueError(f"{path}: {exc}") from exc
@@ -103,6 +106,11 @@ def _load_turn(number: int, data: object) -> ScenarioTurn:
             if kind == "rolled":
                 if not isinstance(value, bool):
                     raise ValueError("rolled must be a boolean")
+                checks.append(Check(kind, value))
+                continue
+            if kind == "regions":
+                if type(value) is not int or value < 0:
+                    raise ValueError("regions must be a non-negative integer")
                 checks.append(Check(kind, value))
                 continue
             if kind == "inside":
@@ -154,6 +162,12 @@ def evaluate_checks(
         value = check.value
         if isinstance(value, bool):
             results.append(CheckResult(check.kind, str(value).lower(), rolled == value))
+            continue
+        if check.kind == "regions":
+            regions = sum(entity.scale == "region" for entity in scene.entities)
+            results.append(
+                CheckResult(check.kind, f"expected {value}, found {regions}", regions == value)
+            )
             continue
         if check.kind == "inside":
             child, parent = value

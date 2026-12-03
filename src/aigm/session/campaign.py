@@ -34,7 +34,7 @@ from aigm.core import (
 )
 from aigm.core.delta import apply_recorded_delta
 from aigm.memory import MemoryStore
-from aigm.pipeline import Providers, TurnPipeline, TurnPrompts, turn_seed
+from aigm.pipeline import DroppedDelta, Providers, TurnPipeline, TurnPrompts, turn_seed
 from aigm.ruleset import JSON, Ruleset
 
 INTENT_ERROR_MESSAGE = "I couldn't resolve that action. Try rephrasing or naming your target."
@@ -83,6 +83,8 @@ class TurnView:
     place_chain: tuple[EntityView, ...] = ()
     facts_saved: int | None = field(default=None, compare=False)
     """Model-proposed facts saved on a live turn, for play-test reports."""
+    rejected: tuple[DroppedDelta, ...] = field(default=(), compare=False)
+    """Rejected extraction proposals on a live turn, for play-test reports."""
 
 
 @dataclass(frozen=True)
@@ -288,7 +290,9 @@ class CampaignSession:
             result = pipeline.run(text, self._state, seed)
             self._state, self._latest = result.state, result.event
             self._record_location(result.state)
-        view = replace(self._view(result.event), facts_saved=result.facts_saved)
+        view = replace(
+            self._view(result.event), facts_saved=result.facts_saved, rejected=tuple(result.dropped)
+        )
         if result.intent_error is not None:
             view = replace(view, intent_error=INTENT_ERROR_MESSAGE)
         elif result.resolution_failed:

@@ -400,12 +400,27 @@ def test_places_scenario_checks_hierarchy_and_counts_saved_facts(
     ]
     for totals in (run["totals"], report["scenarios"][0]["totals"], report["totals"]):
         assert totals["facts_saved"] == 10
-        assert totals["checks_passed"] == totals["checks_total"] == 6
+        assert totals["checks_passed"] == totals["checks_total"] == 7
     markdown = (tmp_path / "report.md").read_text()
     assert "**Facts saved** · 6" in markdown and "**Facts saved** · 10" in markdown
     assert "- Location: the cellar · the Thorn Branch · Thornby · Misty Vale" in markdown
     assert "PASS · inside: tavern or inn → thornby" in markdown
     assert "PASS · inside: cellar → tavern or inn" in markdown
+
+
+@pytest.mark.parametrize("role", ["innkeeper", "barkeep"])
+def test_places_departure_detects_inn_staff_still_present(role: str) -> None:
+    town = EntityView("thornby", name="Thornby")
+    inn = EntityView("inn", label="the inn")
+    staff = EntityView("host", label=f"the {role}")
+    scene = SceneSnapshot(4, inn, (staff,), (town, inn, staff), place_chain=(inn, town))
+    departure = load_scenario(PLAYTESTS / "places.toml").turns[-1]
+
+    assert evaluate_checks(departure.checks, scene, rolled=False) == (
+        CheckResult("location", "thornby", True),
+        CheckResult("absent", "innkeeper or barkeep", False),
+        CheckResult("missing", "door", True),
+    )
 
 
 def test_location_matches_whole_words_in_the_current_place_and_its_ancestors() -> None:

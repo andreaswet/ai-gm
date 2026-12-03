@@ -19,4 +19,4 @@
 
 **Work in progress:** #67 (names), #69 and #70 (play-tests), #41 (keeper), #72 (UI mocks). Still to write: the d20 ruleset and the rules data pack (D-024), narrator style, and building the chosen theme.
 
-Agreed with the human in the planning project on 2026-12-01. New features outside this list wait until the milestone is done.
+Agreed with the human in the planning project on 2026-12-01. New features outside this list wait until the milestone is done. The list closed at 10 points on 2026-12-03 (D-032).

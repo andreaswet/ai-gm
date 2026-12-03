@@ -23,7 +23,10 @@ from aigm.session import (
     RULES_ERROR_MESSAGE,
     CampaignSession,
     ProvidersFactory,
+    SettingPackError,
     config_path,
+    data_directory,
+    list_settings,
     live_providers,
 )
 
@@ -60,7 +63,7 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
     if not password or not secret_key:
         raise RuntimeError("Set both AIGM_PASSWORD and AIGM_SECRET_KEY before starting aigm-web.")
     auth = Auth(password)
-    data_dir = Path(os.environ.get("AIGM_DATA_DIR") or "./data").resolve()
+    data_dir = data_directory()
     data_dir.mkdir(parents=True, exist_ok=True)
     config = config_path()
     storage_monitor = StorageMonitor(data_dir, StorageLimits.load(config))
@@ -171,12 +174,15 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
             for path, size in files.items()
             if path.suffix == ".sqlite3" and CAMPAIGN_NAME.fullmatch(path.stem)
         }
+        settings, setting_errors = list_settings(data_dir)
         return render(
             request,
             "campaigns.html",
             campaign_sizes=dict(sorted(sizes.items())),
             folder_sizes=folders,
             rulesets=available(),
+            settings=settings,
+            setting_errors=setting_errors,
             error=error,
             status_code=status_code,
         )
@@ -187,6 +193,7 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
         name: Field = "",
         ruleset: Field = "",
         character: Field = "",
+        setting: Field = "",
         csrf: Field = "",
     ) -> Response:
         verify_form(request, csrf)
@@ -200,7 +207,16 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
                 request, error="Choose a ruleset and enter a character name.", status_code=400
             )
         try:
-            CampaignSession.create(path, ruleset, character, providers_factory=factory)
+            CampaignSession.create(
+                path,
+                ruleset,
+                character,
+                providers_factory=factory,
+                setting_id=setting or None,
+                data_dir=data_dir,
+            )
+        except SettingPackError as exc:
+            return campaign_list(request, error=str(exc), status_code=400)
         except FileExistsError:
             return campaign_list(request, error="That campaign already exists.", status_code=409)
         except (OSError, sqlite3.Error):
@@ -216,7 +232,9 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
 
     def open_campaign(path: Path) -> CampaignSession:
         try:
-            return CampaignSession.open(path, providers_factory=factory)
+            return CampaignSession.open(path, providers_factory=factory, data_dir=data_dir)
+        except SettingPackError as exc:
+            raise HTTPException(409, str(exc)) from exc
         except FileNotFoundError as exc:
             raise HTTPException(404, "Campaign not found.") from exc
         except (OSError, sqlite3.Error, ValueError) as exc:

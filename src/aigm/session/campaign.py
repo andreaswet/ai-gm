@@ -36,10 +36,12 @@ from aigm.core.delta import apply_recorded_delta
 from aigm.memory import MemoryStore
 from aigm.pipeline import DroppedDelta, Providers, TurnPipeline, TurnPrompts, turn_seed
 from aigm.ruleset import JSON, Ruleset
+from aigm.session.settings import SettingPack, load_setting
 
 INTENT_ERROR_MESSAGE = "I couldn't resolve that action. Try rephrasing or naming your target."
 RULES_ERROR_MESSAGE = "The rules couldn't resolve that action, so it was narrated without dice."
 OPENING_SCENE = "Your adventure begins. What do you do?"
+PLAYER_ID = "player"
 
 ProvidersFactory = Callable[[str], Providers]
 """Returns the providers for one turn, given the player's input for that turn."""
@@ -199,21 +201,44 @@ class SessionSummary:
     """The player character's attributes, for display."""
 
 
-def create_campaign(path: Path, ruleset_id: str, name: str, seed: int) -> Ruleset:
-    """Create a new campaign file with one player character. Never overwrites a file."""
+def create_campaign(
+    path: Path,
+    ruleset_id: str,
+    name: str,
+    seed: int,
+    *,
+    setting_id: str | None = None,
+    data_dir: Path | None = None,
+) -> Ruleset:
+    """Create a campaign file. Never overwrites a file."""
     ruleset = registry.load(ruleset_id)
-    player = Entity("player", "character", ruleset.new_character({"name": name}))
+    setting = load_setting(setting_id, data_dir) if setting_id is not None else None
+    _initialize_campaign(path, ruleset, name, seed, setting)
+    return ruleset
+
+
+def _initialize_campaign(
+    path: Path, ruleset: Ruleset, name: str, seed: int, setting: SettingPack | None
+) -> GameState:
+    player = Entity(PLAYER_ID, "character", ruleset.new_character({"name": name}))
     scene = Scene(present=[player.id], summary=OPENING_SCENE)
     state = GameState(entities={player.id: player}, scene=scene)
+    if setting is not None:
+        for place in setting.places:
+            state.add(copy.deepcopy(place))
+        scene.location = setting.start
+        state.has_map = setting.picture is not None
     # Reserve the path exclusively so creating can never overwrite a campaign.
     path.touch(exist_ok=False)
     try:
         with MemoryStore(path) as store:
-            store.initialize_campaign(ruleset.id, seed, player.id, state)
+            store.initialize_campaign(
+                ruleset.id, seed, player.id, state, setting_id=setting.id if setting else None
+            )
     except BaseException:
         path.unlink()
         raise
-    return ruleset
+    return state
 
 
 _locks: dict[Path, threading.Lock] = {}
@@ -237,9 +262,12 @@ class CampaignSession:
         player_id: str,
         state: GameState,
         providers_factory: ProvidersFactory,
+        *,
+        setting: SettingPack | None = None,
     ) -> None:
         self.path = path
         self.ruleset = ruleset
+        self.setting = setting
         self._campaign_seed = campaign_seed
         self._player_id = player_id
         self._state = state
@@ -250,7 +278,9 @@ class CampaignSession:
         self._lock = _campaign_lock(path)
 
     @classmethod
-    def open(cls, path: Path, *, providers_factory: ProvidersFactory) -> CampaignSession:
+    def open(
+        cls, path: Path, *, providers_factory: ProvidersFactory, data_dir: Path | None = None
+    ) -> CampaignSession:
         """Load a campaign and replay its logged turns without calling any model."""
         if not path.is_file():
             raise FileNotFoundError(f"Campaign not found: {path}")
@@ -259,7 +289,12 @@ class CampaignSession:
             if ruleset_id not in registry.available():
                 raise ValueError(f"Campaign ruleset is unavailable: {ruleset_id}")
             ruleset = registry.load(ruleset_id)
-            session = cls(path, ruleset, campaign_seed, player_id, state, providers_factory)
+            setting_id = store.campaign_setting_id()
+            setting = load_setting(setting_id, data_dir) if setting_id is not None else None
+            state.has_map = setting is not None and setting.picture is not None
+            session = cls(
+                path, ruleset, campaign_seed, player_id, state, providers_factory, setting=setting
+            )
             session._catch_up(store)
         return session
 
@@ -272,10 +307,17 @@ class CampaignSession:
         seed: int | None = None,
         *,
         providers_factory: ProvidersFactory,
+        setting_id: str | None = None,
+        data_dir: Path | None = None,
     ) -> CampaignSession:
         """Create and open a campaign, generating a seed when none is supplied."""
-        create_campaign(path, ruleset_id, name, secrets.randbits(63) if seed is None else seed)
-        return cls.open(path, providers_factory=providers_factory)
+        ruleset = registry.load(ruleset_id)
+        setting = load_setting(setting_id, data_dir) if setting_id is not None else None
+        campaign_seed = secrets.randbits(63) if seed is None else seed
+        state = _initialize_campaign(path, ruleset, name, campaign_seed, setting)
+        return cls(
+            path, ruleset, campaign_seed, PLAYER_ID, state, providers_factory, setting=setting
+        )
 
     def play_turn(self, text: str) -> TurnView:
         """Run one turn and commit it.

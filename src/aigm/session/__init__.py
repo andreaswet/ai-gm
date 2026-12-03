@@ -24,6 +24,13 @@ from aigm.session.campaign import (
     create_campaign,
 )
 from aigm.session.providers import config_path, fake_providers, live_providers
+from aigm.session.settings import (
+    SettingPack,
+    SettingPackError,
+    data_directory,
+    list_settings,
+    load_setting_pack,
+)
 
 __all__ = [
     "INTENT_ERROR_MESSAGE",
@@ -38,12 +45,17 @@ __all__ = [
     "SceneSnapshot",
     "SceneView",
     "SessionSummary",
+    "SettingPack",
+    "SettingPackError",
     "StoryPage",
     "TurnRolls",
     "TurnView",
     "UsageView",
     "config_path",
     "create_campaign",
+    "data_directory",
     "fake_providers",
+    "list_settings",
     "live_providers",
+    "load_setting_pack",
 ]

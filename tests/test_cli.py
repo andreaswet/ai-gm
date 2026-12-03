@@ -61,6 +61,21 @@ def test_offline_play_resumes_turns_rolls_and_state(tmp_path: Path) -> None:
     assert second_event.resolution.deltas[0].value == 8
 
 
+def test_new_with_setting_and_offline_resume(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("AIGM_DATA_DIR", str(Path(__file__).parents[1] / "playtests"))
+    created = run_cli(tmp_path, "new", "--ruleset", "simple_d6", "--setting", "brackenreach")
+    assert created.returncode == 0, created.stderr
+    campaign = tmp_path / "campaign.sqlite3"
+    with MemoryStore(campaign) as store:
+        assert store.campaign_setting_id() == "brackenreach"
+        _, _, _, state = store.load_campaign()
+        assert state.scene.location == "alderbank"
+    resumed = run_cli(tmp_path, "play", campaign.name, "--fake", script="/quit\n")
+    assert resumed.returncode == 0, resumed.stderr
+
+
 def test_play_missing_campaign_does_not_create_a_file(tmp_path: Path) -> None:
     result = run_cli(tmp_path, "play", "missing.sqlite3", "--fake")
     assert result.returncode == 1

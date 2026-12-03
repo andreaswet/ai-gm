@@ -115,6 +115,7 @@ _MIGRATIONS = (
         SELECT 'entity', id, name || ' ' || label || ' ' || description FROM entities
         """,
     ),
+    ("ALTER TABLE campaign ADD COLUMN setting_id TEXT",),
 )
 
 

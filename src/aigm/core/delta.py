@@ -63,13 +63,17 @@ def apply_delta(state: GameState, delta: StateDelta) -> GameState:
         return new
 
     entity = new.entities.get(delta.target)
+    before = state.entities.get(delta.target)
+    if new.has_map and entity is not None and entity.scale == "region":
+        if before is None or before.scale != "region":
+            raise DeltaError("a mapped setting cannot add a region")
     if delta.op == "create" and not delta.path:
         assert entity is not None
         if entity.kind not in ENTITY_KINDS:
             raise DeltaError(f"entity kind {entity.kind!r} is not allowed")
         if entity.kind == "place":
             _fill_place(new, entity)
-            _validate_place(new, entity)
+            validate_place(new, entity)
             description = entity.place_description
             if description is None:
                 entity.attrs.pop("description", None)
@@ -79,15 +83,15 @@ def apply_delta(state: GameState, delta: StateDelta) -> GameState:
                     " ".join(words[:60]) if len(words) > 60 else description
                 )
     else:
-        before = state.entities[delta.target]
+        assert before is not None
         if entity is not None and entity.kind == before.kind == "place":
             if before.attrs.get("description") != entity.attrs.get("description"):
                 raise DeltaError("a place's description cannot change")
         if _place_fields(before) != _place_fields(entity):
             if entity is not None and entity.kind == "place":
-                _validate_place(new, entity)
+                validate_place(new, entity)
             for child in new.places_inside(delta.target):
-                _validate_place(new, child)
+                validate_place(new, child)
     return new
 
 
@@ -137,7 +141,8 @@ def _fill_place(state: GameState, place: Entity) -> None:
         )
 
 
-def _validate_place(state: GameState, place: Entity) -> None:
+def validate_place(state: GameState, place: Entity) -> None:
+    """Validate a place's scale and parent against the available places."""
     scale = place.scale
     if scale is None:
         raise DeltaError(f"invalid place scale {place.attrs.get('scale')!r}")

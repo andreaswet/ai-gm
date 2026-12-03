@@ -1,0 +1,66 @@
+# Setting packs
+
+A setting pack supplies places for a new campaign. To install a pack, put its
+folder inside the `settings` folder in `AIGM_DATA_DIR`. The app uses `data` in
+the current directory when `AIGM_DATA_DIR` is unset. The folder name is the pack
+ID. Use letters, digits, hyphens, or underscores, starting with a letter or digit.
+
+The made-up [Brackenreach sample pack](../playtests/settings/brackenreach) contains
+`setting.toml` and `map.png`. Copy the whole `brackenreach` folder to
+`$AIGM_DATA_DIR/settings/brackenreach` to use it in the app. Choose the setting
+when you create a campaign, or leave **Setting** on **None**. At the command line,
+use `aigm new campaign.sqlite3 --ruleset simple_d6 --setting brackenreach`.
+
+## What goes in setting.toml
+
+This excerpt from [Brackenreach's manifest](../playtests/settings/brackenreach/setting.toml)
+shows a region and one of its towns.
+
+```toml
+name = "Brackenreach"
+start = "alderbank"
+picture = "map.png"
+
+[[places]]
+id = "mereward"
+name = "Mereward"
+scale = "region"
+description = "Low hills give way to a reed marsh where the river widens."
+position = { x = 56, y = 33 }
+
+[[places]]
+id = "alderbank"
+name = "Alderbank"
+scale = "location"
+inside = "mereward"
+description = "A ferry village of weathered cottages on the west bank."
+position = { x = 30, y = 45 }
+```
+
+- **Name** is the text shown when choosing a setting.
+- **Start** is optional. Give a place ID to start there, or omit it to begin
+  without a set location.
+- **Picture** is optional. Give the filename of a map picture in the pack
+  folder. With a picture, the game allows new locations and areas during play
+  and rejects new regions.
+- **Places** go in one `[[places]]` block per place. Each needs a unique ID,
+  a name, a scale, and a description of at most 60 words. Use lowercase letters,
+  digits, or underscores for IDs, starting with a letter or digit. The ID
+  `player` is reserved. Use `places = []` if the pack has no places.
+- **Scale** is `region` for a stretch of land, `location` for a settlement or
+  site, and `area` for a district, building, or clearing.
+- **Inside** is optional. It points to the ID of a larger place in the same
+  pack. For example, Alderbank is inside Mereward. An area can link directly
+  to a region. Containment cannot form a loop.
+- **Position** is optional. Set both `x` and `y` to percentages between 0 and
+  100. The top-left corner is `{ x = 0, y = 0 }`.
+
+The campaign copies the places when you create it. Keep the pack folder
+installed to reopen that campaign. The game reads the pack without modifying it.
+Lore files can live alongside the manifest, for example in a `lore` folder.
+The game does not load lore files yet.
+
+The [map play-test](../playtests/map.toml) selects the sample with
+`setting = "brackenreach"`. Play-tests look for packs in `settings` next to
+the scenario file when `AIGM_DATA_DIR` is unset. A turn can check the number of
+known regions with `regions = 1`.

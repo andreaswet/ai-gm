@@ -127,7 +127,7 @@ class TurnPrompts:
     extractor: PromptTemplate
 
     @classmethod
-    def load(cls, *, intent: int = 3, narrator: int = 4, extractor: int = 6) -> TurnPrompts:
+    def load(cls, *, intent: int = 3, narrator: int = 4, extractor: int = 7) -> TurnPrompts:
         """Load the given revision of each prompt from ``prompts/``; defaults are the latest."""
         return cls(
             load_prompt("intent", intent),
@@ -292,8 +292,11 @@ class TurnPipeline:
                 except DeltaError as exc:
                     reason = str(exc)
                 else:
-                    extracted.append(_committed_delta(new_state, delta))
-                    facts_saved += 1 if delta.path else len(delta.value)
+                    committed_delta = _committed_delta(new_state, delta)
+                    extracted.append(committed_delta)
+                    facts_saved += (
+                        1 if delta.path else len(delta.value.keys() & committed_delta.value.keys())
+                    )
                     continue
             log.warning("turn %d: dropped extracted delta %r: %s", turn, proposal, reason)
             dropped.append(DroppedDelta(proposal, reason or "invalid"))
@@ -503,7 +506,7 @@ def _attribute_deltas(delta: StateDelta) -> list[StateDelta]:
 
 
 def _committed_delta(state: GameState, delta: StateDelta) -> StateDelta:
-    """Include scale and parent filled in by core so the log replays as written."""
+    """Record the place as accepted by core so the log replays as written."""
     if _is_place_create(delta):
         return replace(delta, value=state.entities[delta.target].to_json())
     return delta
@@ -719,17 +722,20 @@ def _render_scene(state: GameState) -> str:
     scene = state.scene
     chain, nearby = _scene_places(state)
 
-    def place_ref(place: Entity) -> JSON:
-        return {
+    def place_ref(place: Entity, *, describe: bool = False) -> JSON:
+        ref = {
             "id": place.id,
             "title": entity_title(place.attrs) or place.id,
             "scale": place.scale,
         }
+        if describe and (description := place.place_description) is not None:
+            ref["description"] = description
+        return ref
 
     return json.dumps(
         {
             "location": scene.location,
-            "place_chain": [place_ref(place) for place in chain],
+            "place_chain": [place_ref(place, describe=True) for place in chain],
             "places_inside_location": [place_ref(place) for place in nearby],
             "present": scene.present,
             "summary": scene.summary,
@@ -761,8 +767,12 @@ def _render_intent_entities(state: GameState, memory: RetrievedMemory) -> str:
             continue
         line: JSON = {"id": eid, KIND_KEY: entity.kind}
         for key, value in sorted(entity.attrs.items()):
+            if entity.kind == "place" and key in ("description", "scale"):
+                continue
             if isinstance(value, str) and key not in line:
                 line[key] = value
+        if entity.scale is not None:
+            line["scale"] = entity.scale
         listed.append(line)
     return json.dumps(listed, indent=1)
 
@@ -870,6 +880,10 @@ def _entity_line(record: EntityRecord) -> str:
     name, label = entity_name(entity.attrs), entity_label(entity.attrs)
     marked = (NAME_KEY, LABEL_KEY) if name or label else ()
     attrs = {k: v for k, v in entity.attrs.items() if k not in marked}
+    if entity.kind == "place":
+        attrs.pop("description", None)  # Place descriptions are supplied in the scene chain.
+        if entity.scale is not None:
+            attrs["scale"] = entity.scale
     marks = []
     if name or label:
         marks.append(f"name: {name}" if name else "name: none yet")

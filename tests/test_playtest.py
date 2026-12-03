@@ -340,6 +340,7 @@ def test_smoke_cli_offline_writes_both_reports_when_checks_fail(tmp_path: Path) 
         "average_cost_usd": 0.0,
         "odds_counts": {},
         "facts_saved": 0,
+        "new_places_without_description": 0,
     }
     markdown = (out / "report.md").read_text(encoding="utf-8")
     assert "FAIL · location: cellar" in markdown
@@ -363,49 +364,71 @@ def test_places_scenario_checks_hierarchy_and_counts_saved_facts(
         (
             "thornby",
             [
-                create("thornby", name="Thornby", inside="vale"),
+                create("thornby", name="Thornby", inside="vale", description="A quiet village."),
                 create("vale", name="Alderhush Valley", scale="region"),
             ],
         ),
-        ("inn", [create("inn", name="the Thorn Branch")]),
-        ("cellar", [create("cellar", label="the cellar")]),
+        ("inn", [create("inn", name="the Thorn Branch", description="A roadside tavern.")]),
+        ("cellar", [create("cellar", label="the cellar", scale="room", inside="inn")]),
         ("thornby", [{"op": "create", "target": "door", "value": {"kind": "scenery"}}]),
     ]
+    runs = 3
     providers = Providers(
-        intent=FakeProvider([Completion('{"kind":"freeform"}', usage)] * 4),
-        narrator=FakeProvider([Completion("You move on.", usage)] * 4),
+        intent=FakeProvider([Completion('{"kind":"freeform"}', usage)] * (len(script) * runs)),
+        narrator=FakeProvider([Completion("You move on.", usage)] * (len(script) * runs)),
         extractor=FakeProvider(
             [
                 Completion(
                     json.dumps({"deltas": deltas, "scene": {"location": place, "came_along": []}}),
                     usage,
                 )
-                for place, deltas in script
+                for place, deltas in script * runs
             ]
         ),
     )
     monkeypatch.setattr("aigm.cli.playtest.live_providers", lambda _: providers)
     config = tmp_path / "models.toml"
     config.touch()
-    playtest(PLAYTESTS / "places.toml", runs=1, config=config, out=tmp_path, max_turns=4)
+    playtest(
+        PLAYTESTS / "places.toml",
+        runs=runs,
+        config=config,
+        out=tmp_path,
+        max_turns=len(script) * runs,
+    )
 
     report = json.loads((tmp_path / "report.json").read_text())
-    (run,) = report["runs"]
-    assert [turn["facts_saved"] for turn in run["turns"]] == [6, 2, 2, 0]
+    assert len(report["runs"]) == runs
+    run = report["runs"][0]
+    assert all(other["turns"] == run["turns"] for other in report["runs"][1:])
+    assert [turn["facts_saved"] for turn in run["turns"]] == [7, 3, 0, 0]
     assert [turn["scene_now"]["location"] for turn in run["turns"]] == [
         "Thornby · Alderhush Valley",
         "the Thorn Branch · Thornby · Alderhush Valley",
-        "the cellar · the Thorn Branch · Thornby · Alderhush Valley",
+        "the Thorn Branch · Thornby · Alderhush Valley",
         "Thornby · Alderhush Valley",
     ]
-    for totals in (run["totals"], report["scenarios"][0]["totals"], report["totals"]):
-        assert totals["facts_saved"] == 10
-        assert totals["checks_passed"] == totals["checks_total"] == 8
+    assert [turn["new_places_without_description"] for turn in run["turns"]] == [1, 0, 0, 0]
+    assert [turn["location_description"] for turn in run["turns"]] == [
+        "A quiet village.",
+        "A roadside tavern.",
+        "A roadside tavern.",
+        "A quiet village.",
+    ]
+    assert run["totals"]["facts_saved"] == 10
+    assert run["totals"]["new_places_without_description"] == 1
+    assert run["totals"]["checks_passed"] == run["totals"]["checks_total"] == 9
+    for totals in (report["scenarios"][0]["totals"], report["totals"]):
+        assert totals["facts_saved"] == 10 * runs
+        assert totals["new_places_without_description"] == runs
+        assert totals["checks_passed"] == totals["checks_total"] == 9 * runs
     markdown = (tmp_path / "report.md").read_text()
-    assert "**Facts saved** · 6" in markdown and "**Facts saved** · 10" in markdown
-    assert "- Location: the cellar · the Thorn Branch · Thornby · Alderhush Valley" in markdown
+    assert "**Facts saved** · 7" in markdown and "**Facts saved** · 10" in markdown
+    assert "- Description: A roadside tavern." in markdown
+    assert "**New places without a description** · 1" in markdown
     assert "PASS · inside: tavern or inn → thornby" in markdown
-    assert "PASS · inside: cellar → tavern or inn" in markdown
+    assert "PASS · location: tavern or inn" in markdown
+    assert "PASS · missing: cellar" in markdown
     assert "PASS · outside: tavern or inn" in markdown
     assert "PASS · absent: innkeeper or barkeep" in markdown
 

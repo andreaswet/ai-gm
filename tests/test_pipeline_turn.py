@@ -204,8 +204,8 @@ def test_freeform_turn_rolls_nothing() -> None:
     ("attrs", "expected", "reason"),
     [
         (
-            {"scale": "room", "inside": "missing"},
-            {"scale": "room", "inside": "hall"},
+            {"scale": "area", "inside": "missing"},
+            {"scale": "area", "inside": "hall"},
             "existing place",
         ),
         (
@@ -250,6 +250,65 @@ def test_invalid_place_link_keeps_place_and_move(
     (dropped,) = result.dropped
     assert dropped.proposal["path"] == "inside"
     assert reason in dropped.reason and reason in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("attrs", "error"),
+    [
+        ({"scale": "room", "inside": "hall"}, "invalid place scale 'room'"),
+        ({"scale": "area", "inside": "hall"}, "an area cannot contain another area"),
+        ({"inside": "hall"}, "an area cannot contain new places"),
+    ],
+)
+def test_rejected_new_place_leaves_the_player_where_they_were(attrs: JSON, error: str) -> None:
+    state = _state()
+    state.entities["hall"].attrs["scale"] = "area"
+    providers = _providers(
+        {"kind": "freeform"},
+        "You go downstairs.",
+        {
+            "deltas": [{"op": "create", "target": "cellar", "value": {"kind": "place", **attrs}}],
+            "scene": {"location": "cellar", "came_along": []},
+        },
+    )
+    result = TurnPipeline(RS, providers, SpyMemory(), TurnPrompts.load(), "pc").run(
+        "Go downstairs", state, 1
+    )
+
+    assert result.state.scene == state.scene
+    assert "cellar" not in result.state.entities
+    assert result.event.extracted == []
+    assert error in result.dropped[0].reason
+
+
+def test_new_area_links_to_nearest_larger_place_and_keeps_its_trimmed_description() -> None:
+    state = _state()
+    state.entities["hall"].attrs.update(scale="area", inside="town")
+    state.add(Entity("town", "place", {"scale": "location", "inside": "vale"}))
+    state.add(Entity("vale", "place", {"scale": "region"}))
+    words = [f"word{i}" for i in range(65)]
+    value = {"kind": "place", "scale": "area", "description": " ".join(words)}
+    providers = _providers(
+        {"kind": "freeform"},
+        "You reach the market.",
+        {
+            "deltas": [
+                {"op": "create", "target": "market", "value": value},
+                {"op": "create", "target": "market", "path": "description", "value": "Changed."},
+            ],
+            "scene": {"location": "market", "came_along": []},
+        },
+    )
+    memory = SpyMemory()
+    result = TurnPipeline(RS, providers, memory, TurnPrompts.load(), "pc").run(
+        "Go to the market", state, 1
+    )
+
+    assert result.state.scene.location == "market"
+    expected = {**value, "inside": "town", "description": " ".join(words[:60])}
+    assert result.state.entities["market"].to_json() == expected
+    assert result.event.extracted[0].value == expected
+    assert memory.entities == [result.state.entities["market"]]
 
 
 @pytest.mark.parametrize(
@@ -530,7 +589,7 @@ def test_intent_and_narrator_see_the_place_chain_and_local_destinations() -> Non
         ("other_city", "Thornby", "location", "vale"),
         ("other_castle", "Thornby Castle", "area", "other_city"),
     ):
-        attrs = {"name": name, "scale": scale}
+        attrs = {"name": name, "scale": scale, "description": f"Description of {name}."}
         if parent:
             attrs["inside"] = parent
         state.add(Entity(eid, "place", attrs))
@@ -549,6 +608,15 @@ def test_intent_and_narrator_see_the_place_chain_and_local_destinations() -> Non
             "city",
             "vale",
         ]
+        assert [place["scale"] for place in scene["place_chain"]] == [
+            "area",
+            "area",
+            "location",
+            "region",
+        ]
+        for place in scene["place_chain"]:
+            assert place["description"] == f"Description of {place['title']}."
+        assert "Description of Greywick Castle." not in body
         assert {place["title"] for place in scene["places_inside_location"]} == {
             "The Salty Dog",
             "Greywick Castle",

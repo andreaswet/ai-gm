@@ -152,8 +152,8 @@ def _places() -> GameState:
         ({"scale": "area", "inside": ["town"]}, "existing place"),
         ({"scale": "location", "inside": "town"}, "strictly larger"),
         ({"scale": "region", "inside": "town"}, "strictly larger"),
-        ({"scale": "room", "inside": "crypt"}, "strictly larger"),
-        ({"inside": "crypt"}, "room cannot contain"),
+        ({"scale": "room", "inside": "crypt"}, "invalid place scale"),
+        ({"inside": "crypt"}, "an area cannot contain"),
         ({"scale": "area", "inside": "new"}, "loop"),
     ],
 )
@@ -166,7 +166,7 @@ def test_rejects_invalid_places(attrs: dict, error: str) -> None:
     ("delta", "error"),
     [
         (d("create", "vale", "inside", "crypt"), "loop"),
-        (d("set", "town", "scale", "room"), "strictly larger"),
+        (d("set", "town", "scale", "room"), "invalid place scale"),
         (d("remove", "town"), "existing place"),
         (d("set", "town", "", {"kind": "item"}), "existing place"),
         (d("remove", "vale", "scale"), "invalid place scale"),
@@ -182,9 +182,8 @@ def test_place_updates_keep_existing_links_valid(delta: StateDelta, error: str) 
     [
         (None, {}, {"scale": "location"}),
         ("town", {}, {"scale": "area", "inside": "town"}),
-        ("town", {"scale": "room"}, {"scale": "room", "inside": "town"}),
-        ("town", {"scale": "location"}, {"scale": "location"}),
-        ("crypt", {}, {"scale": "location"}),
+        ("town", {"scale": "location"}, {"scale": "location", "inside": "vale"}),
+        ("crypt", {}, {"scale": "area", "inside": "town"}),
         ("town", {"inside": "vale"}, {"scale": "location", "inside": "vale"}),
         ("town", {"scale": "region"}, {"scale": "region"}),
         ("legacy", {}, {"scale": "location"}),

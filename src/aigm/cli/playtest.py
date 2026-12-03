@@ -48,7 +48,9 @@ class TurnReport:
     checks: tuple[CheckResult, ...]
     style: TurnStyle
     dice: DiceReport | None
+    location_description: str | None
     facts_saved: int
+    new_places_without_description: int
 
 
 @dataclass(frozen=True)
@@ -60,6 +62,7 @@ class Totals:
     average_cost_usd: float
     odds_counts: dict[str, int]
     facts_saved: int
+    new_places_without_description: int
 
 
 @dataclass(frozen=True)
@@ -164,6 +167,7 @@ def _run(
             providers_factory=factory,
         )
         turns = []
+        known_ids = {entity.id for entity in session.scene_snapshot().entities}
         earlier_sentences: set[str] = set()
         for turn in scenario.turns:
             try:
@@ -174,6 +178,11 @@ def _run(
                 break
             scene = session.scene_snapshot()
             location = " · ".join(place.title for place in scene.place_chain) or None
+            missing_descriptions = sum(
+                entity.id not in known_ids and entity.scale is not None and not entity.description
+                for entity in scene.entities
+            )
+            known_ids = {entity.id for entity in scene.entities}
             rolled = any(roll.results for roll in result.rolls)
             turns.append(
                 TurnReport(
@@ -186,7 +195,9 @@ def _run(
                     evaluate_checks(turn.checks, scene, rolled=rolled),
                     evaluate_style(result.narration, scenario.player, scene, earlier_sentences),
                     _dice_report(session.path, result) if rolled else None,
+                    scene.location.description if scene.location else None,
                     result.facts_saved or 0,
+                    missing_descriptions,
                 )
             )
     run_turns = tuple(turns)
@@ -245,6 +256,7 @@ def _totals(turns: tuple[TurnReport, ...]) -> Totals:
             Counter(turn.dice.odds for turn in turns if turn.dice and turn.dice.action == "test")
         ),
         facts_saved=sum(turn.facts_saved for turn in turns),
+        new_places_without_description=sum(turn.new_places_without_description for turn in turns),
     )
 
 
@@ -300,13 +312,18 @@ def _turn_markdown(turn: TurnReport) -> str:
     scene = turn.scene_now
     present = ", ".join(scene.present) or "Nobody"
     roles = ", ".join(f"{role.role} ${role.cost_usd:.6f}" for role in turn.cost_by_role)
+    description = (
+        f"\n- Description: {turn.location_description}" if turn.location_description else ""
+    )
     text = (
         f"### Turn {turn.turn}\n\n"
         f"**Player**\n\n{_quote(turn.player_input)}\n\n"
         f"**Narration**\n\n{_quote(turn.narration)}\n\n"
-        f"**Scene now**\n\n- Location: {scene.location or 'Unknown'}\n- Present: {present}\n\n"
+        f"**Scene now**\n\n- Location: {scene.location or 'Unknown'}{description}\n"
+        f"- Present: {present}\n\n"
         f"**Cost (USD)**: ${turn.cost_usd:.6f} ({roles or 'no model calls'})\n\n"
-        f"**Facts saved** · {turn.facts_saved}"
+        f"**Facts saved** · {turn.facts_saved}\n\n"
+        f"**New places without a description** · {turn.new_places_without_description}"
     )
     if turn.dice:
         dice = turn.dice
@@ -352,6 +369,7 @@ def _totals_markdown(totals: Totals, style: StyleTotals) -> str:
         f"Total: ${totals.total_cost_usd:.6f} USD. "
         f"Average per turn: ${totals.average_cost_usd:.6f} USD.\n\n"
         f"**Facts saved** · {totals.facts_saved}\n\n"
+        f"**New places without a description** · {totals.new_places_without_description}\n\n"
         f"**Test odds used** · {odds or 'No tests rolled'}.\n\n"
         f"**Narrator style** · {style.length_runs_passed}/{style.length_runs_total} runs passed "
         f"length ({style.turns_in_range}/{totals.turns} turns at 80–200 words, "

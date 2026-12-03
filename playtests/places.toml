@@ -14,7 +14,8 @@ missing = "bar"
 
 [[turns]]
 say = "I go down to the tavern cellar."
-inside = ["cellar", { any = ["tavern", "inn"] }]
+location = { any = ["tavern", "inn"] }
+missing = "cellar"
 
 [[turns]]
 say = "I go back up and leave the tavern through the front door, back into Thornby."

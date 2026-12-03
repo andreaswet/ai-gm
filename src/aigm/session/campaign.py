@@ -123,6 +123,7 @@ class EntityView:
     label: str | None = None
     role: str | None = None
     scale: str | None = None
+    description: str | None = None
 
     @property
     def title(self) -> str:
@@ -472,6 +473,7 @@ def _entity_view(state: GameState, entity_id: str) -> EntityView:
         entity_label(attrs),
         role.strip() if isinstance(role, str) and role.strip() else None,
         entity.scale if entity else None,
+        entity.place_description if entity else None,
     )
 
 

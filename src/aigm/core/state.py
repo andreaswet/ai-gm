@@ -16,7 +16,7 @@ from aigm.ruleset import JSON
 KIND_KEY = "kind"
 DEFAULT_KIND = "thing"
 ENTITY_KINDS = ("character", "faction", "place", "item")
-PLACE_SCALES = ("region", "location", "area", "room")
+PLACE_SCALES = ("region", "location", "area")
 
 
 @dataclass
@@ -45,7 +45,18 @@ class Entity:
     @property
     def scale(self) -> str | None:
         scale = self.attrs.get("scale")
-        return scale if self.kind == "place" and scale in PLACE_SCALES else None
+        if self.kind != "place":
+            return None
+        if scale == "room":
+            return "area"  # Legacy rooms keep their stored scale and parent.
+        return scale if scale in PLACE_SCALES else None
+
+    @property
+    def place_description(self) -> str | None:
+        description = self.attrs.get("description")
+        if self.kind == "place" and isinstance(description, str):
+            return description.strip() or None
+        return None
 
     @classmethod
     def from_json(cls, entity_id: str, data: JSON) -> Entity:

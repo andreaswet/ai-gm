@@ -43,15 +43,16 @@ checks the committed scene and rolls after each turn. Set `rolled` to a TOML boo
 (`true` or `false`). A string adds one text check and a list adds a separate check
 for each entry. To accept alternatives as one check, use an inline table such as
 `present = { any = ["barkeep", "innkeeper", "bartender"] }`. A list can include
-strings and alternative groups. For `absent` and `missing`, none of the alternatives
-may match. The `inside` check takes one child and parent pair. Either side can
-be a phrase or an alternative group. Text matching ignores case.
+strings and alternative groups. For `outside`, `absent` and `missing`, none of the
+alternatives may match. The `inside` check takes one child and parent pair. Either side
+can be a phrase or an alternative group. Text matching ignores case.
 Entity searches look for substrings in the ID, name or label, with whole words for
-`location`, `named` and `missing`.
+`location`, `outside`, `named` and `missing`.
 
 | Check | What passes |
 | --- | --- |
 | `location` | The current place or one of its ancestors matches the whole phrase. Underscores within an ID keep it a single word. |
+| `outside` | Neither the current place nor any of its ancestors matches the whole phrase, using the same matching rules as `location`. For example, `outside = { any = ["tavern", "inn"] }` fails in an inn or its cellar. |
 | `present` | Each phrase matches someone in the scene. |
 | `absent` | Each phrase matches nobody in the scene. |
 | `exists` | Each phrase matches a known entity anywhere in the campaign. |

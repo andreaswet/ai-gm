@@ -8,7 +8,17 @@ from pathlib import Path
 from aigm import registry
 from aigm.session import EntityView, SceneSnapshot
 
-CHECK_KINDS = ("location", "present", "absent", "exists", "missing", "inside", "named", "rolled")
+CHECK_KINDS = (
+    "location",
+    "outside",
+    "present",
+    "absent",
+    "exists",
+    "missing",
+    "inside",
+    "named",
+    "rolled",
+)
 
 type Phrase = str | tuple[str, ...]
 
@@ -152,7 +162,7 @@ def evaluate_checks(
             results.append(CheckResult(check.kind, text, _inside(scene, children, parents)))
             continue
         phrases = _alternatives(value)
-        if check.kind == "location":
+        if check.kind in ("location", "outside"):
             matched = any(
                 _matches_pattern(locations, re.compile(rf"(?<!\w){re.escape(p.casefold())}(?!\w)"))
                 for p in phrases
@@ -171,7 +181,7 @@ def evaluate_checks(
             CheckResult(
                 check.kind,
                 " or ".join(phrases),
-                not matched if check.kind in ("absent", "missing") else matched,
+                not matched if check.kind in ("outside", "absent", "missing") else matched,
             )
         )
     return tuple(results)

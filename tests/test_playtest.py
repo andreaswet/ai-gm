@@ -400,12 +400,13 @@ def test_places_scenario_checks_hierarchy_and_counts_saved_facts(
     ]
     for totals in (run["totals"], report["scenarios"][0]["totals"], report["totals"]):
         assert totals["facts_saved"] == 10
-        assert totals["checks_passed"] == totals["checks_total"] == 7
+        assert totals["checks_passed"] == totals["checks_total"] == 8
     markdown = (tmp_path / "report.md").read_text()
     assert "**Facts saved** · 6" in markdown and "**Facts saved** · 10" in markdown
     assert "- Location: the cellar · the Thorn Branch · Thornby · Alderhush Valley" in markdown
     assert "PASS · inside: tavern or inn → thornby" in markdown
     assert "PASS · inside: cellar → tavern or inn" in markdown
+    assert "PASS · outside: tavern or inn" in markdown
     assert "PASS · absent: innkeeper or barkeep" in markdown
 
 
@@ -432,6 +433,37 @@ def test_location_matches_whole_words_in_the_current_place_and_its_ancestors() -
         True,
         False,
         True,
+    ]
+
+
+@pytest.mark.parametrize(
+    ("place", "parents", "passed"),
+    [
+        ("inn", (), False),
+        ("cellar", ("inn", "town"), False),
+        ("cellar", ("tavern", "town"), False),
+        ("inn_green", ("town",), True),
+    ],
+)
+def test_places_exit_rejects_the_inn_and_its_cellar(
+    place: str, parents: tuple[str, ...], passed: bool
+) -> None:
+    turn = load_scenario(PLAYTESTS / "places.toml").turns[3]
+    places = {
+        "inn": EntityView("inn", label="The Thorn Branch"),
+        "tavern": EntityView("the_thorn_branch", label="The Thorn Branch Tavern"),
+        "cellar": EntityView("cellar"),
+        "inn_green": EntityView("inn_green", label="The village green"),
+        "town": EntityView("thornby"),
+    }
+    location = places[place]
+    chain = (location, *(places[parent] for parent in parents)) if parents else ()
+    scene = SceneSnapshot(4, location, (), tuple(places.values()), place_chain=chain)
+
+    results = evaluate_checks(turn.checks, scene, rolled=False)
+
+    assert [result for result in results if result.kind == "outside"] == [
+        CheckResult("outside", "tavern or inn", passed)
     ]
 
 

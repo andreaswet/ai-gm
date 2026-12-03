@@ -48,6 +48,30 @@
     {% for setting_error in setting_errors %}<p role="alert" class="notice">{{ setting_error }}</p>{% endfor %}
     <button class="button" type="submit">Create campaign</button>
   </form>
+  <section class="campaign-section flow" aria-labelledby="settings-heading">
+    <h2 id="settings-heading">Setting packs</h2>
+    {% if settings %}
+      <dl class="ledger">
+        {% for setting in settings %}
+          {% set place_count = setting.places|length %}
+          <div><dt>{{ setting.name }}</dt><dd>{{ place_count }} {{ "place" if place_count == 1 else "places" }} · {{ "Has map" if setting.picture else "No map" }}</dd></div>
+        {% endfor %}
+      </dl>
+    {% endif %}
+    <form method="post" enctype="multipart/form-data" action="{{ url_for('upload_setting').path }}">
+      {% if upload_errors %}
+        <div role="alert" class="notice">
+          <p>Setting pack could not be uploaded.</p>
+          <ul>{% for problem in upload_errors %}<li>{{ problem }}</li>{% endfor %}</ul>
+        </div>
+      {% endif %}
+      <input type="hidden" name="csrf" value="{{ session.csrf }}">
+      <label class="field-label" for="setting-pack">Setting pack ZIP</label>
+      <input id="setting-pack" name="pack" type="file" accept=".zip,application/zip" aria-describedby="setting-upload-help" required>
+      <p class="section-note" id="setting-upload-help">Upload one setting folder as a ZIP up to 20 MB. The same folder name replaces the installed pack.</p>
+      <button class="button" type="submit">Upload setting pack</button>
+    </form>
+  </section>
   <section class="campaign-section flow" aria-labelledby="storage-heading">
     <h2 id="storage-heading">Server storage</h2>
     {% if storage %}

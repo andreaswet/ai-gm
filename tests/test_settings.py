@@ -120,6 +120,12 @@ def test_load_and_discovery_failures_are_clear(pack: Path, tmp_path: Path) -> No
         load_setting("broken", tmp_path)
 
 
+def test_map_picture_must_match_its_raster_file_type(pack: Path) -> None:
+    (pack / "map.png").write_bytes(b"<h1>Not a map</h1>")
+    with pytest.raises(SettingPackError, match="must be a PNG, JPEG, GIF, or WebP image"):
+        load_setting_pack(pack)
+
+
 def test_picture_cannot_link_out_of_pack(pack: Path, tmp_path: Path) -> None:
     picture = pack / "map.png"
     outside = tmp_path / "outside.png"

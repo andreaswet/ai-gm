@@ -40,9 +40,9 @@ position = { x = 30, y = 45 }
 - **Name** is the text shown when choosing a setting.
 - **Start** is optional. Give a place ID to start there, or omit it to begin
   without a set location.
-- **Picture** is optional. Give the filename of a map picture in the pack
-  folder. With a picture, the game allows new locations and areas during play
-  and rejects new regions.
+- **Picture** is optional. Give the filename of a PNG, JPEG, GIF, or WebP map
+  picture in the pack folder. With a picture, the game allows new locations
+  and areas during play and rejects new regions.
 - **Places** go in one `[[places]]` block per place. Each needs a unique ID,
   a name, a scale, and a description of at most 60 words. Use lowercase letters,
   digits, or underscores for IDs, starting with a letter or digit. The ID

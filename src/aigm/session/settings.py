@@ -14,6 +14,24 @@ _PACK_ID = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_-]*")
 _PLACE_ID = re.compile(r"[a-z0-9][a-z0-9_]*")
 _SETTINGS_LOCK = Lock()  # A load sees one complete version while an upload publishes another.
 
+_PICTURE_TYPES = {
+    ".png": ("image/png", (b"\x89PNG\r\n\x1a\n",)),
+    ".jpg": ("image/jpeg", (b"\xff\xd8\xff",)),
+    ".jpeg": ("image/jpeg", (b"\xff\xd8\xff",)),
+    ".gif": ("image/gif", (b"GIF87a", b"GIF89a")),
+    ".webp": ("image/webp", (b"RIFF",)),
+}
+
+
+def picture_media_type(path: Path, header: bytes) -> str | None:
+    suffix = path.suffix.lower()
+    if suffix not in _PICTURE_TYPES:
+        return None
+    media_type, signatures = _PICTURE_TYPES[suffix]
+    if header.startswith(signatures) and (suffix != ".webp" or header[8:12] == b"WEBP"):
+        return media_type
+    return None
+
 
 class SettingPackError(ValueError):
     """A missing or invalid setting pack."""
@@ -30,6 +48,24 @@ class SettingPack:
     places: tuple[Entity, ...]
     start: str | None
     picture: Path | None
+
+    def read_picture(self) -> tuple[bytes, str] | None:
+        """Read a raster map while pack replacement is paused."""
+        picture = self.picture
+        if picture is None:
+            return None
+        with _SETTINGS_LOCK:
+            if picture.parent.is_symlink() or picture.is_symlink() or not picture.is_file():
+                return None
+            try:
+                with picture.open("rb") as file:
+                    header = file.read(12)
+                    media_type = picture_media_type(picture, header)
+                    if media_type is not None:
+                        return header + file.read(), media_type
+            except FileNotFoundError:
+                return None
+        return None
 
 
 def data_directory(default: Path = Path("data")) -> Path:
@@ -134,7 +170,20 @@ def _picture(folder: Path, value: object) -> Path | None:
     path = folder / name
     if path.is_symlink() or not path.is_file():
         raise ValueError(f"picture file {name!r} is missing or is not a regular file")
+    with path.open("rb") as file:
+        if picture_media_type(path, file.read(12)) is None:
+            raise ValueError(f"picture file {name!r} must be a PNG, JPEG, GIF, or WebP image")
     return path
+
+
+def place_position(value: object) -> tuple[float, float] | None:
+    if (
+        isinstance(value, dict)
+        and value.keys() == {"x", "y"}
+        and all(type(point) in (int, float) and 0 <= point <= 100 for point in value.values())
+    ):
+        return value["x"], value["y"]
+    return None
 
 
 def _place(index: int, row: dict[str, object], errors: list[str]) -> Entity | None:
@@ -158,13 +207,7 @@ def _place(index: int, row: dict[str, object], errors: list[str]) -> Entity | No
             attrs["inside"] = inside
     if "position" in row:
         position = row["position"]
-        if (
-            not isinstance(position, dict)
-            or position.keys() != {"x", "y"}
-            or not all(
-                type(value) in (int, float) and 0 <= value <= 100 for value in position.values()
-            )
-        ):
+        if place_position(position) is None:
             errors.append(f"{label}: position needs x and y percentages from 0 to 100")
         else:
             attrs["position"] = position

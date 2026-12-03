@@ -27,11 +27,18 @@
     </div>
   </header>
   <div class="wrapper">
-    <div class="folio single-play">
+    <div class="folio single-play{% if has_map %} has-map{% endif %}">
+      {% if has_map %}
+        {% set active_tab = "play" %}
+        {% include "_campaign_tabs.html" %}
+      {% endif %}
       <main class="play-scroll" tabindex="0">
         {{ self.storage_notice() }}
         <header class="scene-overview">
           <h1>{{ scene.place_chain|map(attribute="title")|join(" · ") if scene and scene.place_chain else name }}</h1>
+          {% if scene and scene.location and scene.location.description %}
+            <p class="place-description">{{ scene.location.description }}</p>
+          {% endif %}
           {% if scene and scene.present %}
           <section class="cast" aria-labelledby="cast-heading">
             <h2 class="kicker" id="cast-heading">In this scene</h2>

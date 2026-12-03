@@ -10,20 +10,15 @@ from pathlib import Path
 from typing import BinaryIO
 
 from aigm.session.settings import (
+    _PICTURE_TYPES,
     _SETTINGS_LOCK,
     SettingPackError,
     load_setting_pack,
+    picture_media_type,
     validate_setting_id,
 )
 
 SETTING_UPLOAD_LIMIT = 20_000_000
-_PICTURE_SIGNATURES = {
-    ".png": (b"\x89PNG\r\n\x1a\n",),
-    ".jpg": (b"\xff\xd8\xff",),
-    ".jpeg": (b"\xff\xd8\xff",),
-    ".gif": (b"GIF87a", b"GIF89a"),
-    ".webp": (b"RIFF",),
-}
 
 
 class SettingUploadTooLarge(SettingPackError):
@@ -100,7 +95,7 @@ def _archive_files(archive: zipfile.ZipFile) -> tuple[str, dict[str, zipfile.Zip
         if info.is_dir() or len(rest) != 1:
             raise SettingPackError("Put setting.toml and pictures directly inside one pack folder.")
         (name,) = rest
-        if name != "setting.toml" and Path(name).suffix.lower() not in _PICTURE_SIGNATURES:
+        if name != "setting.toml" and Path(name).suffix.lower() not in _PICTURE_TYPES:
             raise SettingPackError(f"Unsupported file type in ZIP: {name!r}.")
         key = name.casefold()
         if key in seen:
@@ -127,11 +122,9 @@ def _is_finder_metadata(parts: list[str], is_dir: bool) -> bool:
 def _unpack(archive: zipfile.ZipFile, info: zipfile.ZipInfo, destination: Path) -> None:
     with archive.open(info) as reader, destination.open("xb") as writer:
         suffix = destination.suffix.lower()
-        if suffix in _PICTURE_SIGNATURES:
+        if suffix in _PICTURE_TYPES:
             header = reader.read(12)
-            if not header.startswith(_PICTURE_SIGNATURES[suffix]) or (
-                suffix == ".webp" and header[8:12] != b"WEBP"
-            ):
+            if picture_media_type(destination, header) is None:
                 raise SettingPackError(
                     f"Picture {destination.name!r} does not match its file type."
                 )

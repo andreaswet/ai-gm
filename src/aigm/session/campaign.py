@@ -36,7 +36,7 @@ from aigm.core.delta import apply_recorded_delta
 from aigm.memory import MemoryStore
 from aigm.pipeline import DroppedDelta, Providers, TurnPipeline, TurnPrompts, turn_seed
 from aigm.ruleset import JSON, Ruleset
-from aigm.session.settings import SettingPack, load_setting
+from aigm.session.settings import SettingPack, load_setting, place_position
 
 INTENT_ERROR_MESSAGE = "I couldn't resolve that action. Try rephrasing or naming your target."
 RULES_ERROR_MESSAGE = "The rules couldn't resolve that action, so it was narrated without dice."
@@ -158,6 +158,22 @@ class SceneSnapshot:
 
 
 @dataclass(frozen=True)
+class MapPoint:
+    id: str
+    name: str
+    description: str
+    x: float
+    y: float
+
+
+@dataclass(frozen=True)
+class MapView:
+    name: str
+    points: tuple[MapPoint, ...]
+    marker: MapPoint | None
+
+
+@dataclass(frozen=True)
 class NarratorView:
     """What the narrator was sent on one turn, as display labels."""
 
@@ -268,6 +284,18 @@ class CampaignSession:
         self.path = path
         self.ruleset = ruleset
         self.setting = setting
+        self._map_points: dict[str, MapPoint] = {}
+        if setting is not None and setting.picture is not None:
+            # At this point state still holds only the player and copied places.
+            for place in state.entities.values():
+                position = place_position(place.attrs.get("position"))
+                if place.kind == "place" and position is not None:
+                    self._map_points[place.id] = MapPoint(
+                        place.id,
+                        entity_title(place.attrs) or place.id,
+                        place.place_description or "",
+                        *position,
+                    )
         self._campaign_seed = campaign_seed
         self._player_id = player_id
         self._state = state
@@ -425,6 +453,19 @@ class CampaignSession:
                 if entity.kind == "place" and "inside" in entity.attrs
             },
         )
+
+    def map_view(self) -> MapView | None:
+        """Return the campaign's original plotted places and its current marker."""
+        setting = self.setting
+        if setting is None or setting.picture is None:
+            return None
+        with self._open():
+            chain = self._state.place_chain(self._state.scene.location)
+            marker = next(
+                (self._map_points[place.id] for place in chain if place.id in self._map_points),
+                None,
+            )
+        return MapView(setting.name, tuple(self._map_points.values()), marker)
 
     def summary(self) -> SessionSummary:
         with self._open():

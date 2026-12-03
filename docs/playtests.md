@@ -44,24 +44,26 @@ checks the committed scene and rolls after each turn. Set `rolled` to a TOML boo
 for each entry. To accept alternatives as one check, use an inline table such as
 `present = { any = ["barkeep", "innkeeper", "bartender"] }`. A list can include
 strings and alternative groups. For `absent` and `missing`, none of the alternatives
-may match. The `inside` check takes one pair of phrases. Text matching ignores case.
+may match. The `inside` check takes one child and parent pair. Either side can
+be a phrase or an alternative group. Text matching ignores case.
 Entity searches look for substrings in the ID, name or label, with whole words for
-`named` and `missing`.
+`location`, `named` and `missing`.
 
 | Check | What passes |
 | --- | --- |
-| `location` | The current location matches each phrase. |
+| `location` | The current place or one of its ancestors matches the whole phrase. Underscores within an ID keep it a single word. |
 | `present` | Each phrase matches someone in the scene. |
 | `absent` | Each phrase matches nobody in the scene. |
 | `exists` | Each phrase matches a known entity anywhere in the campaign. |
 | `missing` | No known entity anywhere in the campaign matches the whole phrase. A `barkeep` does not match `bar`. |
-| `inside` | A place matching the first phrase is inside a place matching the second, directly or through other places. For example, `inside = ["cellar", "Thornby"]`. |
+| `inside` | The child is inside the parent directly or through other places. For example, `inside = ["cellar", { any = ["tavern", "inn"] }]`. |
 | `named` | Each phrase matches whole words in a known entity's ID or label. That entity has a `name` without the same whole phrase. For example, `smith` can match `the village smith` named `Brenna`. |
 | `rolled` | `true` when the turn rolled at least one die, `false` when it rolled none. |
 
 See [smoke.toml](../playtests/smoke.toml) for scene checks and
 [rolls.toml](../playtests/rolls.toml) for roll checks. [places.toml](../playtests/places.toml)
 checks nested places and that ordinary scenery stays out of the entity list.
+The Scene now report shows the current place followed by its saved ancestors.
 
 Both reports count the narrative facts saved per turn and sum them by run, scenario
 and report. A newly saved entity counts once, plus once for each attribute proposed

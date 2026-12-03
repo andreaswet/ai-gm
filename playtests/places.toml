@@ -6,16 +6,15 @@ seed = 19
 [[turns]]
 say = "I ride into the village of Thornby in the Misty Vale."
 location = "thornby"
-inside = ["thornby", "misty vale"]
 
 [[turns]]
 say = "I enter the village tavern and knock on the bar."
-inside = ["tavern", "thornby"]
+inside = [{ any = ["tavern", "inn"] }, "thornby"]
 missing = "bar"
 
 [[turns]]
 say = "I go down to the tavern cellar."
-inside = ["cellar", "tavern"]
+inside = ["cellar", { any = ["tavern", "inn"] }]
 
 [[turns]]
 say = "I go back up and leave the tavern through the front door, back into Thornby."

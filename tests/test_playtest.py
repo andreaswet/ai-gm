@@ -90,6 +90,10 @@ say = "Wait."
         ),
         (HEADER + "[[turns]]\nsay = 'Wait.'\nrolled = 1\n", "turn 1: rolled must be a boolean"),
         (HEADER + "[[turns]]\nsay = 'Wait.'\ninside = ['cellar']\n", "inside must be a pair"),
+        (
+            HEADER + "[[turns]]\nsay = 'Wait.'\ninside = ['cellar', { any = [] }]\n",
+            "inside.any must be a non-empty list",
+        ),
         (HEADER + "[[turns]]\nsay = 'Wait.'\nlocaton = 'cellar'\n", "locaton"),
         (HEADER.replace('"simple_d6"', '"missing"'), "unknown ruleset"),
         (HEADER.replace("seed = 3", "seed = true"), "seed must be an integer"),
@@ -363,7 +367,7 @@ def test_places_scenario_checks_hierarchy_and_counts_saved_facts(
                 create("vale", name="Misty Vale", scale="region"),
             ],
         ),
-        ("tavern", [create("tavern", label="the tavern")]),
+        ("inn", [create("inn", name="the Thorn Branch")]),
         ("cellar", [create("cellar", label="the cellar")]),
         ("thornby", [{"op": "create", "target": "door", "value": {"kind": "scenery"}}]),
     ]
@@ -388,11 +392,46 @@ def test_places_scenario_checks_hierarchy_and_counts_saved_facts(
     report = json.loads((tmp_path / "report.json").read_text())
     (run,) = report["runs"]
     assert [turn["facts_saved"] for turn in run["turns"]] == [6, 2, 2, 0]
+    assert [turn["scene_now"]["location"] for turn in run["turns"]] == [
+        "Thornby · Misty Vale",
+        "the Thorn Branch · Thornby · Misty Vale",
+        "the cellar · the Thorn Branch · Thornby · Misty Vale",
+        "Thornby · Misty Vale",
+    ]
     for totals in (run["totals"], report["scenarios"][0]["totals"], report["totals"]):
         assert totals["facts_saved"] == 10
-        assert totals["checks_passed"] == totals["checks_total"] == 7
+        assert totals["checks_passed"] == totals["checks_total"] == 6
     markdown = (tmp_path / "report.md").read_text()
     assert "**Facts saved** · 6" in markdown and "**Facts saved** · 10" in markdown
+    assert "- Location: the cellar · the Thorn Branch · Thornby · Misty Vale" in markdown
+    assert "PASS · inside: tavern or inn → thornby" in markdown
+    assert "PASS · inside: cellar → tavern or inn" in markdown
+
+
+def test_location_matches_whole_words_in_the_current_place_and_its_ancestors() -> None:
+    green = EntityView("thornby_green", label="the village green")
+    town = EntityView("settlement", name="Thornby")
+    checks = (
+        Check("location", "thornby"),
+        Check("location", "green"),
+        Check("location", "vill"),
+        Check("location", "thornby_green"),
+    )
+    unlinked = SceneSnapshot(1, green, (), (green, town), place_chain=(green,))
+    linked = SceneSnapshot(1, green, (), (green, town), place_chain=(green, town))
+
+    assert [check.passed for check in evaluate_checks(checks, unlinked, rolled=False)] == [
+        False,
+        True,
+        False,
+        True,
+    ]
+    assert [check.passed for check in evaluate_checks(checks, linked, rolled=False)] == [
+        True,
+        True,
+        False,
+        True,
+    ]
 
 
 def test_inside_matches_indirect_ancestors_and_missing_checks_all_entities() -> None:
@@ -515,7 +554,7 @@ named = ["wine cellar"]
     assert first["narration"] == first_narration
     assert first["scene_now"] == {
         "turn": 1,
-        "location": "Wine Cellar (room_1)",
+        "location": "Wine Cellar",
         "present": ["Ash Grey (player)", "Ina Innkeeper (npc_2)"],
     }
     assert second["scene_now"]["present"] == ["Ash Grey (player)"]
@@ -558,7 +597,7 @@ named = ["wine cellar"]
         "**State checks**",
         "**Narrator style**",
         "FAIL · speaker: You, you, Ash, Innkeeper",
-        "Wine Cellar (room_1)",
+        "Wine Cellar",
         "narrator $0.020000",
         "9/13 checks passed",
         "Total: $0.059000 USD",

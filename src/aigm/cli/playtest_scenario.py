@@ -10,11 +10,13 @@ from aigm.session import EntityView, SceneSnapshot
 
 CHECK_KINDS = ("location", "present", "absent", "exists", "missing", "inside", "named", "rolled")
 
+type Phrase = str | tuple[str, ...]
+
 
 @dataclass(frozen=True)
 class Check:
     kind: str
-    value: str | bool | tuple[str, ...]
+    value: Phrase | bool | tuple[Phrase, Phrase]
 
 
 @dataclass(frozen=True)
@@ -96,7 +98,8 @@ def _load_turn(number: int, data: object) -> ScenarioTurn:
             if kind == "inside":
                 if not isinstance(value, list) or len(value) != 2:
                     raise ValueError("inside must be a pair of phrases: [child, parent]")
-                checks.append(Check(kind, tuple(_text(phrase, kind).strip() for phrase in value)))
+                child, parent = value
+                checks.append(Check(kind, (_load_phrase(child, kind), _load_phrase(parent, kind))))
                 continue
             phrases = value if isinstance(value, list) else [value]
             checks.extend(Check(kind, _load_phrase(phrase, kind)) for phrase in phrases)
@@ -105,7 +108,7 @@ def _load_turn(number: int, data: object) -> ScenarioTurn:
         raise ValueError(f"turn {number}: {exc}") from exc
 
 
-def _load_phrase(value: object, kind: str) -> str | tuple[str, ...]:
+def _load_phrase(value: object, kind: str) -> Phrase:
     if isinstance(value, dict):
         _only_keys(value, ("any",))
         options = value.get("any")
@@ -130,9 +133,8 @@ def _text(value: object, field: str) -> str:
 def evaluate_checks(
     checks: tuple[Check, ...], scene: SceneSnapshot, *, rolled: bool
 ) -> tuple[CheckResult, ...]:
-    location = () if scene.location is None else (scene.location,)
+    locations = scene.place_chain or ((scene.location,) if scene.location is not None else ())
     candidates = {
-        "location": location,
         "present": scene.present,
         "absent": scene.present,
         "exists": scene.entities,
@@ -143,17 +145,24 @@ def evaluate_checks(
         if isinstance(value, bool):
             results.append(CheckResult(check.kind, str(value).lower(), rolled == value))
             continue
-        phrases = (value,) if isinstance(value, str) else value
         if check.kind == "inside":
-            child, parent = phrases
-            results.append(
-                CheckResult(check.kind, f"{child} → {parent}", _inside(scene, child, parent))
-            )
+            child, parent = value
+            children, parents = _alternatives(child), _alternatives(parent)
+            text = f"{' or '.join(children)} → {' or '.join(parents)}"
+            results.append(CheckResult(check.kind, text, _inside(scene, children, parents)))
             continue
-        if check.kind == "named":
+        phrases = _alternatives(value)
+        if check.kind == "location":
+            matched = any(
+                _matches_pattern(locations, re.compile(rf"(?<!\w){re.escape(p.casefold())}(?!\w)"))
+                for p in phrases
+            )
+        elif check.kind == "named":
             matched = any(_matches_named(scene.entities, phrase) for phrase in phrases)
         elif check.kind == "missing":
-            matched = any(_matches_whole_phrase(scene.entities, phrase) for phrase in phrases)
+            matched = any(
+                _matches_pattern(scene.entities, whole_phrase_pattern(phrase)) for phrase in phrases
+            )
         else:
             matched = any(
                 _matches(entity, phrase) for phrase in phrases for entity in candidates[check.kind]
@@ -168,11 +177,19 @@ def evaluate_checks(
     return tuple(results)
 
 
-def _inside(scene: SceneSnapshot, child: str, parent: str) -> bool:
-    parent_ids = {entity.id for entity in scene.entities if _matches(entity, parent)}
+def _alternatives(phrase: Phrase) -> tuple[str, ...]:
+    return (phrase,) if isinstance(phrase, str) else phrase
+
+
+def _inside(scene: SceneSnapshot, children: tuple[str, ...], parents: tuple[str, ...]) -> bool:
+    parent_ids = {
+        entity.id
+        for entity in scene.entities
+        if any(_matches(entity, phrase) for phrase in parents)
+    }
     return any(
-        _matches(entity, child)
-        and parent_ids.intersection(scene.place_ancestors.get(entity.id, ()))
+        parent_ids.intersection(scene.place_ancestors.get(entity.id, ()))
+        and any(_matches(entity, phrase) for phrase in children)
         for entity in scene.entities
     )
 
@@ -189,8 +206,7 @@ def whole_phrase_pattern(phrase: str) -> re.Pattern[str]:
     return re.compile(r"(?<![^\W\d_])" + re.escape(phrase.casefold()) + r"(?![^\W\d_])")
 
 
-def _matches_whole_phrase(entities: tuple[EntityView, ...], phrase: str) -> bool:
-    pattern = whole_phrase_pattern(phrase)
+def _matches_pattern(entities: tuple[EntityView, ...], pattern: re.Pattern[str]) -> bool:
     return any(
         pattern.search(value.casefold())
         for entity in entities

@@ -3,7 +3,7 @@
 import json
 import tomllib
 from collections import Counter
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from itertools import groupby, product
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -173,13 +173,14 @@ def _run(
                 error = exc
                 break
             scene = session.scene_snapshot()
+            location = " · ".join(place.title for place in scene.place_chain) or None
             rolled = any(roll.results for roll in result.rolls)
             turns.append(
                 TurnReport(
                     result.turn,
                     result.player_input,
                     result.narration,
-                    scene.display(),
+                    replace(scene.display(), location=location),
                     result.cost_usd,
                     result.cost_by_role,
                     evaluate_checks(turn.checks, scene, rolled=rolled),

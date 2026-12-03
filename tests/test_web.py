@@ -27,7 +27,6 @@ from aigm.session import (
     RULES_ERROR_MESSAGE,
     SETTING_UPLOAD_LIMIT,
     fake_providers,
-    setting_upload,
 )
 from aigm.web import create_app
 from aigm.web import storage as web_storage
@@ -495,10 +494,17 @@ def test_failed_replacement_preserves_pack(
     assert _upload_setting(client, token, broken).status_code == 400
     assert path.read_bytes() == original
 
-    def broken_swap(_staged: Path, _destination: Path) -> None:
-        raise OSError("swap failed")
+    rename = Path.rename
 
-    monkeypatch.setattr(setting_upload, "_exchange_directories", broken_swap)
+    def broken_publish(source: Path, destination: Path) -> Path:
+        if source.parent.name.startswith(".upload-") and destination == path.parent:
+            assert not destination.exists()
+            (previous,) = root.glob(".previous-*/brackenreach/setting.toml")
+            assert previous.read_bytes() == original
+            raise OSError("install failed")
+        return rename(source, destination)
+
+    monkeypatch.setattr(Path, "rename", broken_publish)
     replacement = _setting_zip(original.decode().replace("Brackenreach", "Revised Brackenreach"))
     assert _upload_setting(client, token, replacement).status_code == 500
     assert path.read_bytes() == original

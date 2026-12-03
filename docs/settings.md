@@ -82,4 +82,5 @@ of an upload for now.
 
 Uploading a folder with the same name replaces that pack. Existing campaigns
 keep the places they copied when they began. New campaigns will use the
-replacement pack. Replacements use the Linux server's atomic directory swap.
+replacement pack. The app briefly pauses pack reads during replacement and
+restores the previous pack if installing the new one fails.

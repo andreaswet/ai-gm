@@ -50,20 +50,23 @@ def load_setting(setting_id: str, data_dir: Path | None = None) -> SettingPack:
 def list_settings(data_dir: Path) -> tuple[list[SettingPack], list[str]]:
     """Return selectable packs and diagnostics for any broken packs."""
     directory = data_dir / "settings"
-    try:
-        folders = sorted(
-            path for path in directory.iterdir() if not path.name.startswith(".") and path.is_dir()
-        )
-    except FileNotFoundError:
-        return [], []
-    except OSError as exc:
-        return [], [f"Could not list settings: {exc}"]
-    packs, errors = [], []
-    for folder in folders:
+    with _SETTINGS_LOCK:
         try:
-            packs.append(load_setting(folder.name, data_dir))
-        except SettingPackError as exc:
-            errors.append(str(exc))
+            folders = sorted(
+                path
+                for path in directory.iterdir()
+                if not path.name.startswith(".") and path.is_dir()
+            )
+        except FileNotFoundError:
+            return [], []
+        except OSError as exc:
+            return [], [f"Could not list settings: {exc}"]
+        packs, errors = [], []
+        for folder in folders:
+            try:
+                packs.append(load_setting_pack(folder))
+            except SettingPackError as exc:
+                errors.append(str(exc))
     return packs, errors
 
 

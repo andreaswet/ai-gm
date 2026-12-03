@@ -1,6 +1,5 @@
 """Stage, validate, and publish ZIP uploads without exposing partial packs."""
 
-import ctypes
 import os
 import shutil
 import stat
@@ -25,8 +24,6 @@ _PICTURE_SIGNATURES = {
     ".gif": (b"GIF87a", b"GIF89a"),
     ".webp": (b"RIFF",),
 }
-_AT_FDCWD = -100
-_RENAME_EXCHANGE = 2
 
 
 class SettingUploadTooLarge(SettingPackError):
@@ -38,7 +35,7 @@ class SettingUploadNoSpace(OSError):
 
 
 def install_setting_archive(source: BinaryIO, data_dir: Path, *, available_bytes: int) -> None:
-    """Validate an archive and atomically install its pack."""
+    """Validate an archive and install its pack under the settings lock."""
     if source.seek(0, os.SEEK_END) > SETTING_UPLOAD_LIMIT:
         raise SettingUploadTooLarge("The ZIP must be 20 MB or smaller.")
     source.seek(0)
@@ -149,19 +146,18 @@ def _publish(staged: Path, destination: Path) -> None:
         if not destination.exists():
             staged.rename(destination)
             return
-        _exchange_directories(staged, destination)
-        # The temporary-directory cleanup removes the previous version after the swap.
-
-
-def _exchange_directories(staged: Path, destination: Path) -> None:
-    # Linux renameat2 exchanges non-empty directories in a single filesystem operation.
-    rename = getattr(ctypes.CDLL(None, use_errno=True), "renameat2", None)
-    if rename is None:
-        raise OSError("This server cannot replace a setting atomically.")
-    rename.argtypes = (ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint)
-    rename.restype = ctypes.c_int
-    if rename(
-        _AT_FDCWD, os.fsencode(staged), _AT_FDCWD, os.fsencode(destination), _RENAME_EXCHANGE
-    ):
-        error = ctypes.get_errno()
-        raise OSError(error, os.strerror(error), str(destination))
+        # Keep the backup outside the upload staging tree in case rollback itself fails.
+        backup_dir = Path(tempfile.mkdtemp(dir=destination.parent, prefix=".previous-"))
+        previous = backup_dir / destination.name
+        installed = False
+        try:
+            destination.rename(previous)
+            staged.rename(destination)
+            installed = True
+        except BaseException:
+            if previous.exists():
+                previous.rename(destination)
+            raise
+        finally:
+            if installed or not previous.exists():
+                shutil.rmtree(backup_dir, ignore_errors=True)

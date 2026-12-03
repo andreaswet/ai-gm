@@ -8,14 +8,14 @@ seed = 11
 
 [[turns]]
 say = "I step into the tavern's common room and look around."
-location = "common room"
+location = { any = ["tavern", "inn"] }
 
 [[turns]]
 say = "I go to the bar and ask the barkeep what news there is from the road."
-location = "common room"
+location = { any = ["tavern", "inn"] }
 present = { any = ["barkeep", "innkeeper", "bartender"] }
 
 [[turns]]
 say = "And what does a room for the night cost?"
-location = "common room"
+location = { any = ["tavern", "inn"] }
 present = { any = ["barkeep", "innkeeper", "bartender"] }

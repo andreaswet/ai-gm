@@ -54,7 +54,7 @@ class DeltaError(ValueError):
 
 
 class PlaceLinkError(DeltaError):
-    """A place's proposed `inside` relationship is invalid."""
+    """An invalid `inside` link that extraction may omit and retry."""
 
 
 def apply_delta(state: GameState, delta: StateDelta) -> GameState:
@@ -70,8 +70,19 @@ def apply_delta(state: GameState, delta: StateDelta) -> GameState:
         if entity.kind == "place":
             _fill_place(new, entity)
             _validate_place(new, entity)
-    elif not delta.path or delta.path.split(".", 1)[0] in ("scale", "inside"):
+            description = entity.place_description
+            if description is None:
+                entity.attrs.pop("description", None)
+            else:
+                words = description.split()
+                entity.attrs["description"] = (
+                    " ".join(words[:60]) if len(words) > 60 else description
+                )
+    else:
         before = state.entities[delta.target]
+        if entity is not None and entity.kind == before.kind == "place":
+            if before.attrs.get("description") != entity.attrs.get("description"):
+                raise DeltaError("a place's description cannot change")
         if _place_fields(before) != _place_fields(entity):
             if entity is not None and entity.kind == "place":
                 _validate_place(new, entity)
@@ -105,20 +116,23 @@ def _place_fields(entity: Entity | None) -> JSON | None:
 
 def _fill_place(state: GameState, place: Entity) -> None:
     attrs = place.attrs
-    if "inside" not in attrs and state.scene.location != place.id:
-        previous = state.entities.get(state.scene.location or "")
-        if previous is not None and previous.scale not in (None, "room"):
-            index = PLACE_SCALES.index(previous.scale)
-            if "scale" not in attrs or place.scale in PLACE_SCALES[index + 1 :]:
+    if "inside" not in attrs:
+        # Without a scale, use the nearest place that can supply one.
+        scale = place.scale if "scale" in attrs else "area"
+        larger = PLACE_SCALES[: PLACE_SCALES.index(scale)] if scale is not None else ()
+        for previous in state.place_chain(state.scene.location):
+            if previous.id != place.id and previous.scale in larger:
                 attrs["inside"] = previous.id
+                break
     if "scale" not in attrs:
         inside = attrs.get("inside")
         parent = state.entities.get(inside) if isinstance(inside, str) else None
-        if parent is not None and parent.scale == "room":
-            raise PlaceLinkError("a room cannot contain places")
+        parent_scale = parent.scale if parent is not None else None
+        if parent_scale == "area":
+            raise DeltaError("an area cannot contain new places")
         attrs["scale"] = (
-            PLACE_SCALES[PLACE_SCALES.index(parent.scale) + 1]
-            if parent is not None and parent.scale is not None
+            PLACE_SCALES[PLACE_SCALES.index(parent_scale) + 1]
+            if parent_scale is not None
             else "location"
         )
 
@@ -135,6 +149,9 @@ def _validate_place(state: GameState, place: Entity) -> None:
         raise PlaceLinkError(f"inside must reference an existing place, got {inside!r}")
     if place.id in {ancestor.id for ancestor in state.place_chain(parent.id)}:
         raise PlaceLinkError(f"inside would form a loop for {place.id!r}")
+    if parent.scale == scale == "area":
+        # Reject the creation itself so extraction cannot retry without the parent.
+        raise DeltaError("an area cannot contain another area")
     if parent.scale is None or PLACE_SCALES.index(parent.scale) >= PLACE_SCALES.index(scale):
         raise PlaceLinkError(
             f"inside must reference a place of strictly larger scale than {place.id!r}"

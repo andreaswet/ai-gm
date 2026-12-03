@@ -553,8 +553,8 @@ def test_testing_mode_shows_diagnostics_and_is_remembered(client: TestClient) ->
 def test_scene_now_shows_the_scene_after_a_move(web_config: Path) -> None:
     usage = Usage(0, 0, 0.0)
     moves = {
-        "I go to the cellar": (
-            'You climb down; Mara follows with a lamp.\n\nMara (quietly): "Mind the step."',
+        "I go to the tavern": (
+            'You enter the tavern; Mara follows with a lamp.\n\nMara (quietly): "Mind the step."',
             {
                 "deltas": [
                     {
@@ -584,12 +584,6 @@ def test_scene_now_shows_the_scene_after_a_move(web_config: Path) -> None:
                     },
                     {
                         "op": "create",
-                        "target": "cellar",
-                        "path": "",
-                        "value": {"kind": "place", "name": "Cellar", "inside": "tavern"},
-                    },
-                    {
-                        "op": "create",
                         "target": "mara",
                         "path": "",
                         "value": {"kind": "character", "name": "Mara", "label": "the ferrier"},
@@ -601,7 +595,7 @@ def test_scene_now_shows_the_scene_after_a_move(web_config: Path) -> None:
                         "value": {"kind": "character", "label": "the porter", "role": "Watch"},
                     },
                 ],
-                "scene": {"location": "cellar", "came_along": [], "arrived": ["mara", "porter"]},
+                "scene": {"location": "tavern", "came_along": [], "arrived": ["mara", "porter"]},
             },
         ),
         "I go to the yard": (
@@ -633,9 +627,9 @@ def test_scene_now_shows_the_scene_after_a_move(web_config: Path) -> None:
         assert "Scene now (before the first turn)" in fresh
 
         arrived = client.post(
-            "/campaigns/first/turn", data={"action": "I go to the cellar", "csrf": token}
+            "/campaigns/first/turn", data={"action": "I go to the tavern", "csrf": token}
         ).text
-        assert "<h1>Cellar · The Salty Dog · Greywick · Alderhush Valley</h1>" in arrived
+        assert "<h1>The Salty Dog · Greywick · Alderhush Valley</h1>" in arrived
         assert "&lt;Rowan&gt; · Turn 1</figcaption>" in arrived
         assert '<span class="speaker">Mara</span> – <em>quietly</em>' in arrived
         assert 'aria-label="Roll result"' not in arrived
@@ -650,15 +644,15 @@ def test_scene_now_shows_the_scene_after_a_move(web_config: Path) -> None:
         assert journal.count('<h2 class="journal-chapter">Alderhush Valley</h2>') == 1
         city_heading = journal.index('<h3 class="journal-location">Greywick</h3>')
         tavern_heading = journal.index('<h4 class="journal-place">The Salty Dog</h4>')
-        cellar_heading = journal.index('<h4 class="journal-place">Cellar</h4>')
-        assert city_heading < tavern_heading < cellar_heading
+        yard_heading = journal.index('<h4 class="journal-place">yard</h4>')
+        assert city_heading < yard_heading < tavern_heading
 
     saw = page.split('id="narrator-saw"', 1)[1].split("</details>", 1)[0]
     now = page.split('id="scene-now"', 1)[1].split("</details>", 1)[0]
     assert "What the narrator saw (start of turn 2)" in saw
     assert "Scene now (after turn 2)" in now
     # The narrator saw the old location at the start of turn 2; Scene now has the new one.
-    assert "<dd>Cellar (cellar)</dd>" in saw and "Mara (mara)" in saw
+    assert "<dd>The Salty Dog (tavern)</dd>" in saw and "Mara (mara)" in saw
     assert "<dd>yard</dd>" in now and "Mara" not in now
     assert "<dd>&lt;Rowan&gt; (player)</dd>" in now
 
@@ -754,16 +748,14 @@ def test_journal_groups_consecutive_turns_by_their_recorded_location(
     assert '<article class="turn journal-entry" aria-label="Turn 2">' in second
 
 
-def test_journal_labels_each_place_on_the_way_down_and_back_up(
-    client: TestClient, tmp_path: Path
-) -> None:
+def test_play_and_journal_show_places_across_moves(client: TestClient, tmp_path: Path) -> None:
     token = login(client)
     create_campaign(client, token)
     places = (
         ("vale", "Alderhush Valley", "region", None),
         ("town", "Thornby", "location", "vale"),
         ("tavern", "The Salty Dog", "area", "town"),
-        ("cellar", "Wine Cellar", "room", "tavern"),
+        ("market", "Market Square", "area", "town"),
     )
     creations = []
     for eid, name, scale, parent in places:
@@ -774,7 +766,7 @@ def test_journal_labels_each_place_on_the_way_down_and_back_up(
 
     path = tmp_path / "campaigns" / "first.sqlite3"
     with MemoryStore(path) as store:
-        for turn, eid in enumerate(("town", "tavern", "cellar", "tavern", "town"), 1):
+        for turn, eid in enumerate(("town", "tavern", "market", "tavern", "town", "market"), 1):
             move = StateDelta("set", SCENE_TARGET, "location", eid)
             store.save_event(Event(turn, turn, extracted=[*(creations if turn == 1 else []), move]))
 
@@ -786,12 +778,15 @@ def test_journal_labels_each_place_on_the_way_down_and_back_up(
         story,
     )
     assert headings_and_turns == [
+        ("Market Square", "6"),
         ("Thornby", "5"),
         ("The Salty Dog", "4"),
-        ("Wine Cellar", "3"),
+        ("Market Square", "3"),
         ("The Salty Dog", "2"),
         ("Thornby", "1"),
     ]
+    play = client.get("/campaigns/first").text
+    assert "<h1>Market Square · Thornby · Alderhush Valley</h1>" in play
 
 
 def test_narration_shows_emphasis_and_escapes_html(client: TestClient) -> None:

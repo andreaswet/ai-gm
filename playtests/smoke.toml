@@ -5,16 +5,16 @@ seed = 3
 
 [[turns]]
 say = "I enter the cellar under the inn and greet the innkeeper at the foot of the stairs."
-location = "cellar"
+location = { any = ["tavern", "inn"] }
 present = ["corwin", "innkeeper"]
 
 [[turns]]
 say = "I inspect the shelves without leaving the cellar."
-location = "cellar"
-exists = ["cellar"]
+location = { any = ["tavern", "inn"] }
+missing = "cellar"
 
 [[turns]]
 say = "I leave the innkeeper in the cellar and return to the inn's common room."
-location = "common room"
+location = { any = ["tavern", "inn"] }
 present = ["player"]
 absent = ["innkeeper"]

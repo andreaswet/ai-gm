@@ -23,3 +23,4 @@ and the user message. Use `$slot` for substitutions in the user message and
 | `extractor` v4 | same as v1; new characters and places need a `label`, and a `name` only when the narration gives one, see D-025 |
 | `extractor` v5 | same as v4, with the four entity kinds, place hierarchy, and notable details from D-029 |
 | `extractor` v6 | same as v5, with `arrived` limited to new people with the player at the end of the narration |
+| `extractor` v7 (default) | same as v6, with three place scales and a short description for every new place, see D-030 |

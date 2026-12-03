@@ -10,10 +10,10 @@ Read `docs/design/00-vision.md` and `docs/design/01-architecture.md` before your
 
 ## Golden rules
 1. **Rules live in code, never in prompts.** Dice, tests, damage and stats are resolved by a ruleset in Python. The LLM narrates outcomes; it never decides them.
-2. **The core never imports a ruleset.** `src/aigm/core`, `memory`, `llm` and `pipeline` know only the `Ruleset` protocol in `src/aigm/ruleset.py`. Anything system-specific goes in `src/aigm/rulesets/<id>/`.
+2. **The core never imports a ruleset or a setting.** `src/aigm/core`, `memory`, `llm` and `pipeline` know only the `Ruleset` protocol in `src/aigm/ruleset.py` and general formats for setting content. Anything system-specific goes in `src/aigm/rulesets/<id>/`; setting names and content go in packs, never in code.
 3. **All randomness is seeded and logged** through `aigm.dice.Dice`. A turn must be replayable from its seed.
 4. **The narrator cannot change state.** State changes come from ruleset resolutions or validated state deltas only.
-5. **No copyrighted rulebook text in the repo.** Implement mechanics in code with your own wording. Commercial rulesets stay in private forks or local `rulesets_private/` (gitignored).
+5. **No published material in the repo.** Rules, maps, place lists and lore from published games stay off GitHub, in packs under `AIGM_DATA_DIR`. Implement mechanics in code with your own wording.
 6. **LLM calls go through `aigm.llm` providers.** Never call a vendor SDK directly from game code. Tests use the fake provider — no network in tests.
 7. **Game state is kept in code.** Where the player is, who is present, names, stats and items are tracked and changed by code. A model may *propose* a change, and code checks and applies it. When a model keeps getting something wrong, fix it with a code rule or a required field, not another sentence in a prompt.
 8. **Keep the code small.** Solve today's problem, not imagined future ones. Prefer changing or deleting code to adding new layers. No new dependency, setting or module unless the issue needs it, and say why in the PR. If a PR adds more than about 500 lines of non-test code, explain why it can't be smaller.

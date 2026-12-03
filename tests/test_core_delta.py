@@ -138,7 +138,7 @@ def _places() -> GameState:
     state = _state()
     state.add(Entity("vale", "place", {"scale": "region"}))
     state.add(Entity("town", "place", {"scale": "location", "inside": "vale"}))
-    state.add(Entity("crypt", "place", {"scale": "room", "inside": "town"}))
+    state.add(Entity("tavern", "place", {"scale": "area", "inside": "town"}))
     return state
 
 
@@ -152,8 +152,8 @@ def _places() -> GameState:
         ({"scale": "area", "inside": ["town"]}, "existing place"),
         ({"scale": "location", "inside": "town"}, "strictly larger"),
         ({"scale": "region", "inside": "town"}, "strictly larger"),
-        ({"scale": "room", "inside": "crypt"}, "invalid place scale"),
-        ({"inside": "crypt"}, "an area cannot contain"),
+        ({"scale": "room", "inside": "tavern"}, "invalid place scale"),
+        ({"inside": "tavern"}, "an area cannot contain"),
         ({"scale": "area", "inside": "new"}, "loop"),
     ],
 )
@@ -165,7 +165,7 @@ def test_rejects_invalid_places(attrs: dict, error: str) -> None:
 @pytest.mark.parametrize(
     ("delta", "error"),
     [
-        (d("create", "vale", "inside", "crypt"), "loop"),
+        (d("create", "vale", "inside", "tavern"), "loop"),
         (d("set", "town", "scale", "room"), "invalid place scale"),
         (d("remove", "town"), "existing place"),
         (d("set", "town", "", {"kind": "item"}), "existing place"),
@@ -183,7 +183,7 @@ def test_place_updates_keep_existing_links_valid(delta: StateDelta, error: str) 
         (None, {}, {"scale": "location"}),
         ("town", {}, {"scale": "area", "inside": "town"}),
         ("town", {"scale": "location"}, {"scale": "location", "inside": "vale"}),
-        ("crypt", {}, {"scale": "area", "inside": "town"}),
+        ("tavern", {}, {"scale": "area", "inside": "town"}),
         ("town", {"inside": "vale"}, {"scale": "location", "inside": "vale"}),
         ("town", {"scale": "region"}, {"scale": "region"}),
         ("legacy", {}, {"scale": "location"}),

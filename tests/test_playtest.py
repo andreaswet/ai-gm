@@ -130,11 +130,11 @@ def test_roll_checks_compare_the_actual_roll_to_the_expected_boolean() -> None:
 def test_arrival_accepts_any_role_behind_the_bar(role: str) -> None:
     scenario = load_scenario(PLAYTESTS / "arrival.toml")
     npc = EntityView("npc_1", label=f"the {role}")
-    room = EntityView("room", label="common room")
-    scene = SceneSnapshot(2, room, (npc,), (npc, room))
+    tavern = EntityView("tavern", label="the common taproom")
+    scene = SceneSnapshot(2, tavern, (npc,), (npc, tavern))
     for turn in scenario.turns[1:]:
         assert evaluate_checks(turn.checks, scene, rolled=False) == (
-            CheckResult("location", "common room", True),
+            CheckResult("location", "tavern or inn", True),
             CheckResult("present", "barkeep or innkeeper or bartender", role != "guest"),
         )
 
@@ -334,7 +334,7 @@ def test_smoke_cli_offline_writes_both_reports_when_checks_fail(tmp_path: Path) 
     assert report["runs"][0]["turns"] == report["runs"][1]["turns"]
     assert report["totals"] == {
         "turns": 6,
-        "checks_passed": 6,
+        "checks_passed": 8,
         "checks_total": 16,
         "total_cost_usd": 0.0,
         "average_cost_usd": 0.0,
@@ -343,10 +343,11 @@ def test_smoke_cli_offline_writes_both_reports_when_checks_fail(tmp_path: Path) 
         "new_places_without_description": 0,
     }
     markdown = (out / "report.md").read_text(encoding="utf-8")
-    assert "FAIL · location: cellar" in markdown
+    assert "FAIL · location: tavern or inn" in markdown
+    assert "PASS · missing: cellar" in markdown
     assert "PASS · present: corwin" in markdown
-    assert "3/8 checks passed over 3 turns" in markdown
-    assert "6/16 checks passed over 6 turns" in markdown
+    assert "4/8 checks passed over 3 turns" in markdown
+    assert "8/16 checks passed over 6 turns" in markdown
     (scenario,) = report["scenarios"]
     assert scenario["style_totals"] == report["style_totals"]
     assert scenario["style_totals"]["length_runs_total"] == 2

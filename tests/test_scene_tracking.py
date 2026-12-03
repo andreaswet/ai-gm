@@ -138,15 +138,20 @@ def test_scene_survives_reopening_and_replay(tmp_path: Path) -> None:
     assert state.scene == scene_of(session)
 
 
-def test_legacy_entities_reopen_as_recorded_and_continue_playing(tmp_path: Path) -> None:
+@pytest.mark.parametrize("place_attrs", [{}, {"scale": "room", "inside": "keep"}])
+def test_legacy_entities_reopen_as_recorded_and_continue_playing(
+    tmp_path: Path, place_attrs: dict[str, str]
+) -> None:
     session = new_session(tmp_path)
+    old_place = {"name": "Old Tower", **place_attrs}
     with MemoryStore(session.path) as store:
         store.save_event(
             Event(
                 turn=1,
                 seed=1,
                 extracted=[
-                    StateDelta("create", "old_tower", "", {"kind": "place", "name": "Old Tower"}),
+                    StateDelta("create", "keep", "", {"kind": "place", "scale": "area"}),
+                    StateDelta("create", "old_tower", "", {"kind": "place", **old_place}),
                     StateDelta("create", "door", "", {"kind": "scenery", "name": "Front Door"}),
                     StateDelta("set", SCENE_TARGET, "location", "old_tower"),
                 ],
@@ -154,12 +159,14 @@ def test_legacy_entities_reopen_as_recorded_and_continue_playing(tmp_path: Path)
         )
     reopened = CampaignSession.open(session.path, providers_factory=scripted)
     assert reopened._state.entities["door"].kind == "scenery"
-    assert reopened._state.entities["old_tower"].attrs == {"name": "Old Tower"}
-    assert [place.title for place in reopened.scene_snapshot().place_chain] == ["Old Tower"]
+    assert reopened._state.entities["old_tower"].attrs == old_place
+    (place,) = reopened.scene_snapshot().place_chain
+    assert place.title == "Old Tower"
+    assert place.scale is None
 
     view = reopened.play_turn("I enter the library")
     assert view.location is not None and view.location.scale == "location"
-    assert reopened._state.entities["old_tower"].attrs == {"name": "Old Tower"}
+    assert reopened._state.entities["old_tower"].attrs == old_place
 
 
 # --- unit level ---------------------------------------------------------------------

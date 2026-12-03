@@ -85,9 +85,9 @@ def apply_delta(state: GameState, delta: StateDelta) -> GameState:
                 raise DeltaError("a place's description cannot change")
         if _place_fields(before) != _place_fields(entity):
             if entity is not None and entity.kind == "place":
-                _validate_place(new, entity, previous=before)
+                _validate_place(new, entity)
             for child in new.places_inside(delta.target):
-                _validate_place(new, child, previous=state.entities[child.id])
+                _validate_place(new, child)
     return new
 
 
@@ -137,17 +137,10 @@ def _fill_place(state: GameState, place: Entity) -> None:
         )
 
 
-def _validate_place(state: GameState, place: Entity, *, previous: Entity | None = None) -> None:
-    raw_scale = place.attrs.get("scale")
-    legacy_room = (
-        raw_scale == "room"
-        and previous is not None
-        and previous.kind == "place"
-        and previous.attrs.get("scale") == "room"
-    )
+def _validate_place(state: GameState, place: Entity) -> None:
     scale = place.scale
-    if scale is None or (raw_scale == "room" and not legacy_room):
-        raise DeltaError(f"invalid place scale {raw_scale!r}")
+    if scale is None:
+        raise DeltaError(f"invalid place scale {place.attrs.get('scale')!r}")
     if "inside" not in place.attrs:
         return
     inside = place.attrs["inside"]
@@ -157,14 +150,6 @@ def _validate_place(state: GameState, place: Entity, *, previous: Entity | None 
     if place.id in {ancestor.id for ancestor in state.place_chain(parent.id)}:
         raise PlaceLinkError(f"inside would form a loop for {place.id!r}")
     if parent.scale == scale == "area":
-        # A recorded room can keep its existing link to the area containing it.
-        if (
-            legacy_room
-            and previous is not None
-            and previous.attrs.get("inside") == inside
-            and parent.attrs.get("scale") == "area"
-        ):
-            return
         # Reject the creation itself so extraction cannot retry without the parent.
         raise DeltaError("an area cannot contain another area")
     if parent.scale is None or PLACE_SCALES.index(parent.scale) >= PLACE_SCALES.index(scale):

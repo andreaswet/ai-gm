@@ -579,12 +579,11 @@ def test_intent_entities_include_retrieved_ones_present_first() -> None:
 
 def test_intent_and_narrator_see_the_place_chain_and_local_destinations() -> None:
     state = _state()
-    state.scene.location = "cellar"
+    state.scene.location = "tavern"
     for eid, name, scale, parent in (
         ("vale", "Alderhush Valley", "region", None),
         ("city", "Greywick", "location", "vale"),
         ("tavern", "The Salty Dog", "area", "city"),
-        ("cellar", "Wine Cellar", "room", "tavern"),
         ("castle", "Greywick Castle", "area", "city"),
         ("other_city", "Thornby", "location", "vale"),
         ("other_castle", "Thornby Castle", "area", "other_city"),
@@ -603,13 +602,11 @@ def test_intent_and_narrator_see_the_place_chain_and_local_destinations() -> Non
         body = provider.calls[0].messages[1]["content"]
         scene = json.loads(body.split("## Current scene\n")[1].split("\n\n## ")[0])
         assert [place["id"] for place in scene["place_chain"]] == [
-            "cellar",
             "tavern",
             "city",
             "vale",
         ]
         assert [place["scale"] for place in scene["place_chain"]] == [
-            "area",
             "area",
             "location",
             "region",

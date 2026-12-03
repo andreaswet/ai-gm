@@ -748,14 +748,14 @@ def test_journal_groups_consecutive_turns_by_their_recorded_location(
     assert '<article class="turn journal-entry" aria-label="Turn 2">' in second
 
 
-def test_saved_room_still_has_play_and_journal_headings(client: TestClient, tmp_path: Path) -> None:
+def test_play_and_journal_show_places_across_moves(client: TestClient, tmp_path: Path) -> None:
     token = login(client)
     create_campaign(client, token)
     places = (
         ("vale", "Alderhush Valley", "region", None),
         ("town", "Thornby", "location", "vale"),
         ("tavern", "The Salty Dog", "area", "town"),
-        ("cellar", "Wine Cellar", "room", "tavern"),
+        ("market", "Market Square", "area", "town"),
     )
     creations = []
     for eid, name, scale, parent in places:
@@ -766,7 +766,7 @@ def test_saved_room_still_has_play_and_journal_headings(client: TestClient, tmp_
 
     path = tmp_path / "campaigns" / "first.sqlite3"
     with MemoryStore(path) as store:
-        for turn, eid in enumerate(("town", "tavern", "cellar", "tavern", "town", "cellar"), 1):
+        for turn, eid in enumerate(("town", "tavern", "market", "tavern", "town", "market"), 1):
             move = StateDelta("set", SCENE_TARGET, "location", eid)
             store.save_event(Event(turn, turn, extracted=[*(creations if turn == 1 else []), move]))
 
@@ -778,15 +778,15 @@ def test_saved_room_still_has_play_and_journal_headings(client: TestClient, tmp_
         story,
     )
     assert headings_and_turns == [
-        ("Wine Cellar", "6"),
+        ("Market Square", "6"),
         ("Thornby", "5"),
         ("The Salty Dog", "4"),
-        ("Wine Cellar", "3"),
+        ("Market Square", "3"),
         ("The Salty Dog", "2"),
         ("Thornby", "1"),
     ]
     play = client.get("/campaigns/first").text
-    assert "<h1>Wine Cellar · The Salty Dog · Thornby · Alderhush Valley</h1>" in play
+    assert "<h1>Market Square · Thornby · Alderhush Valley</h1>" in play
 
 
 def test_narration_shows_emphasis_and_escapes_html(client: TestClient) -> None:

@@ -45,11 +45,7 @@ class Entity:
     @property
     def scale(self) -> str | None:
         scale = self.attrs.get("scale")
-        if self.kind != "place":
-            return None
-        if scale == "room":
-            return "area"  # Legacy rooms keep their stored scale and parent.
-        return scale if scale in PLACE_SCALES else None
+        return scale if self.kind == "place" and scale in PLACE_SCALES else None
 
     @property
     def place_description(self) -> str | None:

@@ -8,30 +8,30 @@ seed = 7
 
 [[turns]]
 say = "I walk into the tavern's common room and greet the barmaid at the counter."
-location = { any = ["tavern", "inn"] }
+location = { any = ["tavern", "inn", "common room"] }
 present = ["barmaid"]
 
 [[turns]]
 say = "What is good to drink here?"
-location = { any = ["tavern", "inn"] }
+location = { any = ["tavern", "inn", "common room"] }
 present = ["barmaid"]
 
 [[turns]]
 say = "I ask the barmaid to show me the cellar, and we walk down to the cellar together."
-location = { any = ["tavern", "inn"] }
+location = { any = ["tavern", "inn", "common room"] }
 present = ["barmaid"]
 
 [[turns]]
 say = "I leave the barmaid in the cellar and climb back up to the common room alone."
-location = { any = ["tavern", "inn"] }
+location = { any = ["tavern", "inn", "common room"] }
 absent = ["barmaid"]
 
 [[turns]]
 say = "I sit down at a table by the fire."
-location = { any = ["tavern", "inn"] }
+location = { any = ["tavern", "inn", "common room"] }
 absent = ["barmaid"]
 
 [[turns]]
 say = "I go back down to the cellar where I left the barmaid."
-location = { any = ["tavern", "inn"] }
+location = { any = ["tavern", "inn", "common room"] }
 present = ["barmaid"]

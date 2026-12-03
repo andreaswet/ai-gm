@@ -4,9 +4,12 @@ import json
 import re
 import shutil
 import sqlite3
+import stat
+import zipfile
 from collections.abc import Iterator
 from contextlib import closing
 from html import unescape
+from io import BytesIO
 from pathlib import Path
 
 import pytest
@@ -19,7 +22,12 @@ from aigm.llm import Completion, CompletionError, FakeProvider, Usage
 from aigm.memory import MemoryStore
 from aigm.pipeline import Providers
 from aigm.ruleset import StateDelta
-from aigm.session import INTENT_ERROR_MESSAGE, RULES_ERROR_MESSAGE, fake_providers
+from aigm.session import (
+    INTENT_ERROR_MESSAGE,
+    RULES_ERROR_MESSAGE,
+    SETTING_UPLOAD_LIMIT,
+    fake_providers,
+)
 from aigm.web import create_app
 from aigm.web import storage as web_storage
 
@@ -28,6 +36,7 @@ COOKIE = "aigm_session"
 ACTION = '{"kind":"test","params":{"attribute":"body"}}'
 MB = 1_000_000
 STORAGE_WARNING = "Server storage is nearly full."
+SETTING_SAMPLE = Path(__file__).parents[1] / "playtests" / "settings" / "brackenreach"
 
 
 @pytest.fixture
@@ -249,8 +258,7 @@ def test_campaign_form_offers_valid_settings_and_resumes_at_the_start(
     client: TestClient, tmp_path: Path
 ) -> None:
     data = tmp_path / "campaigns"
-    sample = Path(__file__).parents[1] / "playtests" / "settings" / "brackenreach"
-    pack = shutil.copytree(sample, data / "settings" / sample.name)
+    pack = shutil.copytree(SETTING_SAMPLE, data / "settings" / SETTING_SAMPLE.name)
     (pack.parent / "broken").mkdir()
     token = login(client)
     page = client.get("/").text
@@ -273,6 +281,234 @@ def test_campaign_form_offers_valid_settings_and_resumes_at_the_start(
     response = client.get(created.headers["location"])
     assert response.status_code == 409
     assert "Setting 'brackenreach' is missing its setting.toml" in response.json()["detail"]
+
+
+def _setting_zip(
+    manifest: str | None = None,
+    *,
+    extra: tuple[tuple[str | zipfile.ZipInfo, bytes], ...] = (),
+) -> bytes:
+    payload = BytesIO()
+    if manifest is None:
+        manifest = (SETTING_SAMPLE / "setting.toml").read_text()
+    with zipfile.ZipFile(payload, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("brackenreach/setting.toml", manifest)
+        archive.write(SETTING_SAMPLE / "map.png", "brackenreach/map.png")
+        for path, content in extra:
+            archive.writestr(path, content)
+    return payload.getvalue()
+
+
+def _upload_setting(client: TestClient, token: str, payload: bytes) -> Response:
+    return client.post(
+        "/settings/upload",
+        data={"csrf": token},
+        files={"pack": ("pack.zip", payload, "application/zip")},
+        follow_redirects=False,
+    )
+
+
+def test_setting_upload_requires_login_and_csrf(client: TestClient, tmp_path: Path) -> None:
+    payload = _setting_zip()
+    logged_out = _upload_setting(client, "", payload)
+    assert logged_out.status_code == 303 and logged_out.headers["location"] == "/login"
+    login(client)
+    assert _upload_setting(client, "incorrect", payload).status_code == 403
+    assert not (tmp_path / "campaigns" / "settings").exists()
+
+
+def test_upload_setting_installs_and_lists_pack(client: TestClient, tmp_path: Path) -> None:
+    token = login(client)
+    page = client.get("/").text
+    assert 'enctype="multipart/form-data"' in page and 'action="/settings/upload"' in page
+    payload = _setting_zip(
+        extra=(
+            ("__MACOSX/brackenreach/._map.png", b"macOS metadata"),
+            ("brackenreach/.DS_Store", b"Finder view settings"),
+        ),
+    )
+    uploaded = _upload_setting(client, token, payload)
+    assert uploaded.status_code == 303
+    page = client.get(uploaded.headers["location"]).text
+    assert '<option value="brackenreach">Brackenreach</option>' in page
+    assert "<dt>Brackenreach</dt><dd>4 places · Has map</dd>" in page
+    root = tmp_path / "campaigns" / "settings"
+    assert [folder.name for folder in root.iterdir()] == ["brackenreach"]
+    assert {file.name for file in (root / "brackenreach").iterdir()} == {"setting.toml", "map.png"}
+
+
+def test_upload_reports_all_manifest_problems(client: TestClient, tmp_path: Path) -> None:
+    token = login(client)
+    manifest = """
+name = ""
+start = "missing"
+picture = "missing.png"
+[[places]]
+id = "mereward"
+name = "Mereward"
+scale = "room"
+position = {x = 101, y = 24}
+"""
+    response = _upload_setting(client, token, _setting_zip(manifest))
+    assert response.status_code == 400
+    for problem in (
+        "name must be non-empty text",
+        "must name an existing place",
+        "picture file",
+        "invalid scale",
+        "description must be non-empty text",
+        "position needs x and y percentages",
+    ):
+        assert problem in response.text
+    assert not list((tmp_path / "campaigns" / "settings").iterdir())
+
+
+@pytest.mark.parametrize(
+    ("path", "error"),
+    [
+        ("brackenreach/readme.txt", "Unsupported file type in ZIP"),
+        ("brackenreach/script.svg", "Unsupported file type in ZIP"),
+        ("brackenreach/fake.png", "does not match its file type"),
+        ("brackenreach/../../outside.png", "Unsafe path in ZIP"),
+        ("/outside.png", "Unsafe path in ZIP"),
+        (r"brackenreach\..\outside.png", "Unsafe path in ZIP"),
+        ("brackenreach/nested/map.png", "directly inside one pack folder"),
+        ("second-pack/other.png", "one pack folder"),
+        ("brackenreach/MAP.PNG", "Duplicate file in ZIP"),
+    ],
+)
+def test_upload_rejects_bad_archive_members(
+    client: TestClient, tmp_path: Path, path: str, error: str
+) -> None:
+    token = login(client)
+    response = _upload_setting(client, token, _setting_zip(extra=((path, b"text"),)))
+    assert response.status_code == 400
+    assert error in response.text
+    assert not (tmp_path / "outside.png").exists()
+    root = tmp_path / "campaigns" / "settings"
+    assert not root.exists() or not list(root.iterdir())
+
+
+def test_upload_rejects_symbolic_links(client: TestClient, tmp_path: Path) -> None:
+    token = login(client)
+    link = zipfile.ZipInfo("brackenreach/linked.png")
+    link.create_system = 3
+    link.external_attr = (stat.S_IFLNK | 0o777) << 16
+    response = _upload_setting(client, token, _setting_zip(extra=((link, b"../outside.png"),)))
+    assert response.status_code == 400
+    assert "only regular files and folders" in response.text
+    assert not (tmp_path / "campaigns" / "settings").exists()
+
+
+def test_upload_rejects_invalid_zip(client: TestClient, tmp_path: Path) -> None:
+    response = _upload_setting(client, login(client), b"Not a ZIP file")
+    assert response.status_code == 400
+    assert "The ZIP is invalid or damaged" in response.text
+    assert not (tmp_path / "campaigns" / "settings").exists()
+
+
+def test_upload_rejects_malformed_multipart(client: TestClient, tmp_path: Path) -> None:
+    login(client)
+    response = client.post(
+        "/settings/upload",
+        headers={"Content-Type": "multipart/form-data; boundary=example"},
+        content=b"This is not a multipart form.",
+    )
+    assert response.status_code == 400
+    assert "Invalid upload form" in response.text
+    assert not (tmp_path / "campaigns" / "settings").exists()
+
+
+def test_upload_rejects_file_over_twenty_megabytes(client: TestClient, tmp_path: Path) -> None:
+    response = _upload_setting(client, login(client), b"x" * (SETTING_UPLOAD_LIMIT + 1))
+    assert response.status_code == 413
+    assert "The ZIP must be 20 MB or smaller" in response.text
+    assert not (tmp_path / "campaigns" / "settings").exists()
+
+
+def test_upload_bounds_multipart_body(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(web, "SETTING_FORM_LIMIT", 1024)
+    response = _upload_setting(client, login(client), _setting_zip())
+    assert response.status_code == 413
+    assert "The ZIP must be 20 MB or smaller" in response.text
+    assert not (tmp_path / "campaigns" / "settings").exists()
+
+
+def test_upload_rejects_zip_that_expands_past_limit(client: TestClient, tmp_path: Path) -> None:
+    payload = _setting_zip(extra=(("brackenreach/extra.png", b"x" * SETTING_UPLOAD_LIMIT),))
+    assert len(payload) < SETTING_UPLOAD_LIMIT
+    response = _upload_setting(client, login(client), payload)
+    assert response.status_code == 413
+    assert "must unpack to 20 MB or less" in response.text
+    assert not (tmp_path / "campaigns" / "settings").exists()
+
+
+def test_upload_refuses_low_storage(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    token = login(client)
+    monkeypatch.setattr(web_storage, "disk_usage", lambda _: (100 * MB, 99 * MB, 1 * MB))
+    response = _upload_setting(client, token, _setting_zip())
+    assert response.status_code == 507
+    assert "Server storage is too full to install this setting" in response.text
+    assert not (tmp_path / "campaigns" / "settings").exists()
+
+
+def test_upload_replaces_pack_for_new_campaigns_only(client: TestClient, tmp_path: Path) -> None:
+    token = login(client)
+    root = tmp_path / "campaigns" / "settings"
+    # A pack copied there manually under #108 can also be replaced from the app.
+    shutil.copytree(SETTING_SAMPLE, root / "brackenreach")
+    form = {"csrf": token, "ruleset": "simple_d6", "character": "Rowan", "setting": "brackenreach"}
+    before = client.post("/campaigns", data={**form, "name": "before"}, follow_redirects=False)
+    assert before.status_code == 303
+
+    manifest = (SETTING_SAMPLE / "setting.toml").read_text()
+    updated = (
+        manifest.replace('name = "Brackenreach"', 'name = "New Brackenreach"')
+        .replace('name = "Alderbank"', 'name = "New Alderbank"')
+        .replace('picture = "map.png"\n', "")
+    )
+    response = _upload_setting(client, token, _setting_zip(updated))
+    assert response.status_code == 303
+    assert [folder.name for folder in root.iterdir()] == ["brackenreach"]
+    assert "<dt>New Brackenreach</dt><dd>4 places · No map</dd>" in client.get("/").text
+
+    after = client.post("/campaigns", data={**form, "name": "after"}, follow_redirects=False)
+    assert after.status_code == 303
+    assert "<h1>Alderbank · Mereward</h1>" in client.get(before.headers["location"]).text
+    assert "<h1>New Alderbank · Mereward</h1>" in client.get(after.headers["location"]).text
+
+
+def test_failed_replacement_preserves_pack(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    token = login(client)
+    assert _upload_setting(client, token, _setting_zip()).status_code == 303
+    root = tmp_path / "campaigns" / "settings"
+    path = root / "brackenreach" / "setting.toml"
+    original = path.read_bytes()
+    broken = _setting_zip('name = "Broken"')
+    assert _upload_setting(client, token, broken).status_code == 400
+    assert path.read_bytes() == original
+
+    rename = Path.rename
+
+    def broken_publish(source: Path, destination: Path) -> Path:
+        if source.parent.name.startswith(".upload-") and destination == path.parent:
+            assert not destination.exists()
+            (previous,) = root.glob(".previous-*/brackenreach/setting.toml")
+            assert previous.read_bytes() == original
+            raise OSError("install failed")
+        return rename(source, destination)
+
+    monkeypatch.setattr(Path, "rename", broken_publish)
+    replacement = _setting_zip(original.decode().replace("Brackenreach", "Revised Brackenreach"))
+    assert _upload_setting(client, token, replacement).status_code == 500
+    assert path.read_bytes() == original
+    assert [folder.name for folder in root.iterdir()] == ["brackenreach"]
 
 
 def test_play_masthead_uses_spaces_in_campaign_name(client: TestClient) -> None:

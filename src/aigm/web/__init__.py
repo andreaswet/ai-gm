@@ -7,25 +7,37 @@ import re
 import secrets
 import sqlite3
 from collections.abc import Awaitable, Callable
+from math import ceil
 from pathlib import Path
-from typing import Annotated
+from threading import Lock
+from typing import Annotated, BinaryIO
 
 import uvicorn
 from fastapi import FastAPI, Form, HTTPException, Request, Response
 from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from python_multipart.exceptions import MultipartParseError
+from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import UploadFile
+from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.formparsers import MultiPartException
 from starlette.middleware.sessions import SessionMiddleware
+from starlette.types import Message
 
 from aigm.registry import available
 from aigm.session import (
     INTENT_ERROR_MESSAGE,
     RULES_ERROR_MESSAGE,
+    SETTING_UPLOAD_LIMIT,
     CampaignSession,
     ProvidersFactory,
     SettingPackError,
+    SettingUploadNoSpace,
+    SettingUploadTooLarge,
     config_path,
     data_directory,
+    install_setting_archive,
     list_settings,
     live_providers,
 )
@@ -55,6 +67,7 @@ TESTING_COOKIE = "aigm_testing"
 TESTING_SECONDS = 365 * 24 * 60 * 60
 LOG = logging.getLogger(__name__)
 Field = Annotated[str, Form()]
+SETTING_FORM_LIMIT = SETTING_UPLOAD_LIMIT + 64 * 1024  # Multipart framing and CSRF field.
 
 
 def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
@@ -67,6 +80,7 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
     data_dir.mkdir(parents=True, exist_ok=True)
     config = config_path()
     storage_monitor = StorageMonitor(data_dir, StorageLimits.load(config))
+    setting_upload_lock = Lock()
     factory = providers_factory
     if factory is None:
         providers = live_providers(config)
@@ -167,7 +181,13 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
     def campaigns(request: Request) -> Response:
         return campaign_list(request)
 
-    def campaign_list(request: Request, *, error: str = "", status_code: int = 200) -> Response:
+    def campaign_list(
+        request: Request,
+        *,
+        error: str = "",
+        upload_errors: tuple[str, ...] = (),
+        status_code: int = 200,
+    ) -> Response:
         files, folders = storage_entries(data_dir)
         sizes = {
             path.stem: size
@@ -183,8 +203,82 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
             rulesets=available(),
             settings=settings,
             setting_errors=setting_errors,
+            upload_errors=upload_errors,
             error=error,
             status_code=status_code,
+        )
+
+    @app.post("/settings/upload")
+    async def upload_setting(request: Request) -> Response:
+        received = 0
+
+        async def limited_receive() -> Message:
+            nonlocal received
+            message = await request.receive()
+            received += len(message.get("body", b""))
+            if received > SETTING_FORM_LIMIT:
+                # The multipart parser closes its temporary files on this error.
+                raise MultiPartException("The ZIP must be 20 MB or smaller.")
+            return message
+
+        bounded = Request(request.scope, receive=limited_receive)
+        try:
+            form = await bounded.form(max_files=1, max_fields=1)
+        except (StarletteHTTPException, MultiPartException, MultipartParseError):
+            too_large = received > SETTING_FORM_LIMIT
+            problem = "The ZIP must be 20 MB or smaller." if too_large else "Invalid upload form."
+            return await run_in_threadpool(
+                campaign_list,
+                request,
+                upload_errors=(problem,),
+                status_code=413 if too_large else 400,
+            )
+        try:
+            token = form.get("csrf")
+            verify_form(request, token if isinstance(token, str) else "")
+            upload = form.get("pack")
+            if not isinstance(upload, UploadFile) or not upload.filename:
+                return await run_in_threadpool(
+                    campaign_list, request, upload_errors=("Choose a ZIP file.",), status_code=400
+                )
+            return await run_in_threadpool(save_setting, request, upload.file)
+        finally:
+            await form.close()
+
+    def save_setting(request: Request, source: BinaryIO) -> Response:
+        try:
+            with setting_upload_lock:
+                storage = storage_monitor.read()
+                if storage is None:
+                    return campaign_list(
+                        request,
+                        upload_errors=("The server could not check its free storage.",),
+                        status_code=503,
+                    )
+                reserve = ceil(
+                    (storage.used_bytes + storage.free_bytes)
+                    * storage_monitor.limits.min_free_percent
+                    / 100
+                )
+                available = storage.free_bytes - reserve
+                if available < 0:
+                    raise SettingUploadNoSpace(
+                        "Server storage is too full to install this setting."
+                    )
+                install_setting_archive(source, data_dir, available_bytes=available)
+        except SettingUploadTooLarge as exc:
+            return campaign_list(request, upload_errors=exc.problems, status_code=413)
+        except SettingPackError as exc:
+            return campaign_list(request, upload_errors=exc.problems, status_code=400)
+        except SettingUploadNoSpace as exc:
+            return campaign_list(request, upload_errors=(str(exc),), status_code=507)
+        except OSError:
+            LOG.exception("Could not install setting pack")
+            return campaign_list(
+                request, upload_errors=("Could not install the setting pack.",), status_code=500
+            )
+        return RedirectResponse(
+            request.url_for("campaigns").path + "#settings-heading", status_code=303
         )
 
     @app.post("/campaigns")

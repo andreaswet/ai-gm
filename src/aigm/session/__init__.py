@@ -24,6 +24,12 @@ from aigm.session.campaign import (
     create_campaign,
 )
 from aigm.session.providers import config_path, fake_providers, live_providers
+from aigm.session.setting_upload import (
+    SETTING_UPLOAD_LIMIT,
+    SettingUploadNoSpace,
+    SettingUploadTooLarge,
+    install_setting_archive,
+)
 from aigm.session.settings import (
     SettingPack,
     SettingPackError,
@@ -44,9 +50,12 @@ __all__ = [
     "RollView",
     "SceneSnapshot",
     "SceneView",
+    "SETTING_UPLOAD_LIMIT",
     "SessionSummary",
     "SettingPack",
     "SettingPackError",
+    "SettingUploadNoSpace",
+    "SettingUploadTooLarge",
     "StoryPage",
     "TurnRolls",
     "TurnView",
@@ -55,6 +64,7 @@ __all__ = [
     "create_campaign",
     "data_directory",
     "fake_providers",
+    "install_setting_archive",
     "list_settings",
     "live_providers",
     "load_setting_pack",

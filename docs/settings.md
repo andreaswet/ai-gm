@@ -64,3 +64,23 @@ The [map play-test](../playtests/map.toml) selects the sample with
 `setting = "brackenreach"`. Play-tests look for packs in `settings` next to
 the scenario file when `AIGM_DATA_DIR` is unset. A turn can check the number of
 known regions with `regions = 1`.
+
+## Upload a pack from the app
+
+1. In your file manager, find the pack folder, such as `brackenreach` from the
+   sample. Check that `setting.toml` and any pictures are directly inside it.
+2. Select the folder and use your file manager's **Compress** or **Create ZIP**
+   action. Zip the folder itself so that opening the ZIP shows one pack folder.
+3. Sign in, open **Campaigns**, and find **Setting packs**. Choose the ZIP file
+   and select **Upload setting pack**.
+4. Check the list for the pack name, place count, and whether it has a map.
+   If the app lists problems, fix the files in the original folder and zip it again.
+
+The ZIP and its unpacked files must each fit within 20 MB. Include
+`setting.toml` and any PNG, JPEG, GIF, or WebP pictures. Leave lore files out
+of an upload for now.
+
+Uploading a folder with the same name replaces that pack. Existing campaigns
+keep the places they copied when they began. New campaigns will use the
+replacement pack. The app briefly pauses pack reads during replacement and
+restores the previous pack if installing the new one fails.

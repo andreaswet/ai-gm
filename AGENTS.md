@@ -24,6 +24,7 @@ Read `docs/design/00-vision.md` and `docs/design/01-architecture.md` before your
 - Branch name: `<agent>/<issue-number>-<slug>`, e.g. `codex/4-llm-providers`.
 - One issue → one PR. PR body uses the template and links `Closes #N`.
 - The *other* agent reviews every PR. The human merges.
+- Don't start play-test runs; the human runs them.
 - Record any design decision a future agent could undo by accident as a new file in `docs/decisions/` (see its README for numbering).
 - Questions for the human: open an issue labelled `needs:human` and stop work on that point.
 

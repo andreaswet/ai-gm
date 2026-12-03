@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% set campaign_title = name|replace("-", " ") %}
+{% block title %}Map · {{ campaign_title }} · AI Game Master{% endblock %}
+{% block body_attributes %} class="single-page reading-page map-page"{% endblock %}
+{% block folio_class %} map-folio{% endblock %}
+{% block brand %}
+  <a class="brand" href="{{ url_for('campaigns').path }}" aria-label="{{ campaign_title }} · All campaigns">
+    <span class="imprint" aria-hidden="true"></span>{{ campaign_title }}
+  </a>
+{% endblock %}
+{% block navigation %}
+  <nav aria-label="Campaign navigation">
+    <a href="{{ url_for('story', name=name).path }}">Story so far</a>
+  </nav>
+{% endblock %}
+{% block content %}
+  {% include "_campaign_tabs.html" %}
+  <header class="listing-header map-heading">
+    <h1>{{ campaign_map.name }}</h1>
+    {% if campaign_map.marker %}
+      <p class="map-location"><span class="map-pin" aria-hidden="true"></span>You are here · {{ campaign_map.marker.name }}</p>
+    {% endif %}
+  </header>
+  <figure class="campaign-map">
+    <div class="map-picture">
+      <img src="{{ url_for('map_picture', name=name).path }}" alt="Map of {{ campaign_map.name }}">
+      {% for point in campaign_map.points %}
+        <a class="map-dot" href="#map-place-{{ point.id }}" aria-label="{{ point.name }}"
+           title="{{ point.name }}" style="--x: {{ point.x }}%; --y: {{ point.y }}%"></a>
+      {% endfor %}
+      {% if campaign_map.marker %}
+        <span class="map-marker" aria-hidden="true" data-place="{{ campaign_map.marker.id }}"
+              style="--x: {{ campaign_map.marker.x }}%; --y: {{ campaign_map.marker.y }}%"><span class="map-pin"></span></span>
+      {% endif %}
+    </div>
+    {% if campaign_map.points %}
+      <figcaption class="map-details">
+        <p class="section-note map-instructions">Choose a dot to read about a place.</p>
+        {% for point in campaign_map.points %}
+          <article class="map-place" id="map-place-{{ point.id }}" tabindex="-1"{% if point == campaign_map.marker %} data-current{% endif %}>
+            <h2>{{ point.name }}</h2>
+            <p>{{ point.description }}</p>
+          </article>
+        {% endfor %}
+      </figcaption>
+    {% endif %}
+  </figure>
+{% endblock %}

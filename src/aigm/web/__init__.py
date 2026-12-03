@@ -365,6 +365,7 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
             narrator=session.narrator_input(),
             scene=scene,
             scene_now=scene.display(),
+            has_map=session.setting is not None and session.setting.picture is not None,
             error=error,
             action=action,
             status_code=status_code,
@@ -401,6 +402,23 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
     ) -> Response:
         session = open_campaign(existing_campaign_path(name))
         return play_page(request, name, session, intent_turn=intent_turn, rules_turn=rules_turn)
+
+    @app.get("/campaigns/{name}/map")
+    def campaign_map(request: Request, name: str) -> Response:
+        session = open_campaign(existing_campaign_path(name))
+        view = session.map_view()
+        if view is None:
+            raise HTTPException(404, "This campaign has no map.")
+        return render(request, "map.html", name=name, campaign_map=view, active_tab="map")
+
+    @app.get("/campaigns/{name}/map/picture")
+    def map_picture(name: str) -> Response:
+        session = open_campaign(existing_campaign_path(name))
+        picture = session.setting.read_picture() if session.setting is not None else None
+        if picture is None:
+            raise HTTPException(404, "This campaign has no map picture.")
+        data, media_type = picture
+        return Response(data, media_type=media_type, headers={"X-Content-Type-Options": "nosniff"})
 
     @app.get("/campaigns/{name}/story")
     def story(request: Request, name: str, page: int = 1) -> Response:

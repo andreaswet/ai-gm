@@ -283,6 +283,182 @@ def test_campaign_form_offers_valid_settings_and_resumes_at_the_start(
     assert "Setting 'brackenreach' is missing its setting.toml" in response.json()["detail"]
 
 
+@pytest.fixture
+def mapped_campaign(client: TestClient, tmp_path: Path) -> Path:
+    data = tmp_path / "campaigns"
+    shutil.copytree(SETTING_SAMPLE, data / "settings" / SETTING_SAMPLE.name)
+    response = client.post(
+        "/campaigns",
+        data={
+            "csrf": login(client),
+            "name": "mapped",
+            "ruleset": "simple_d6",
+            "character": "Rowan",
+            "setting": SETTING_SAMPLE.name,
+        },
+        follow_redirects=False,
+    )
+    assert response.status_code == 303
+    return data / "mapped.sqlite3"
+
+
+def test_play_shows_current_place_description_and_map_tab(
+    client: TestClient, mapped_campaign: Path
+) -> None:
+    page = client.get("/campaigns/mapped").text
+    assert re.search(
+        r'<h1>Alderbank · Mereward</h1>\s*<p class="place-description">'
+        r"A ferry village of weathered cottages on the west bank\.</p>",
+        page,
+    )
+    assert '<a href="/campaigns/mapped" aria-current="page">Play</a>' in page
+    assert '<a href="/campaigns/mapped/map">Map</a>' in page
+
+    with MemoryStore(mapped_campaign) as store:
+        store.save_event(
+            Event(
+                1,
+                1,
+                extracted=[
+                    StateDelta(
+                        "create",
+                        "workshop",
+                        "",
+                        {
+                            "kind": "place",
+                            "name": "Workshop",
+                            "scale": "area",
+                            "inside": "alderbank",
+                            "description": "Tools lie beneath a <high> roof.",
+                        },
+                    ),
+                    StateDelta("set", SCENE_TARGET, "location", "workshop"),
+                ],
+            )
+        )
+    page = client.get("/campaigns/mapped").text
+    assert re.search(
+        r'<h1>Workshop · Alderbank · Mereward</h1>\s*<p class="place-description">'
+        r"Tools lie beneath a &lt;high&gt; roof\.</p>",
+        page,
+    )
+    assert "A ferry village of weathered cottages" not in page
+
+
+@pytest.mark.parametrize("with_setting", [False, True])
+def test_map_tab_hidden_without_picture(
+    client: TestClient, tmp_path: Path, with_setting: bool
+) -> None:
+    setting = ""
+    if with_setting:
+        data = tmp_path / "campaigns"
+        pack = shutil.copytree(SETTING_SAMPLE, data / "settings" / SETTING_SAMPLE.name)
+        manifest = pack / "setting.toml"
+        manifest.write_text(manifest.read_text().replace('picture = "map.png"\n', ""))
+        setting = pack.name
+    response = client.post(
+        "/campaigns",
+        data={
+            "csrf": login(client),
+            "name": "first",
+            "ruleset": "simple_d6",
+            "character": "Rowan",
+            "setting": setting,
+        },
+        follow_redirects=False,
+    )
+    assert response.status_code == 303
+    page = client.get(response.headers["location"]).text
+    assert 'class="campaign-tabs"' not in page
+    assert ('class="place-description"' in page) == with_setting
+    assert client.get("/campaigns/first/map").status_code == 404
+    assert client.get("/campaigns/first/map/picture").status_code == 404
+
+
+def test_map_marks_current_place_and_nearest_plotted_ancestor(
+    client: TestClient, mapped_campaign: Path
+) -> None:
+    response = client.get("/campaigns/mapped/map")
+    assert response.status_code == 200 and response.headers["cache-control"] == "no-store"
+    page = response.text
+    assert '<a href="/campaigns/mapped/map" aria-current="page">Map</a>' in page
+    assert re.search(r'data-place="alderbank"\s+style="--x: 30%; --y: 45%"', page)
+    assert "You are here · Alderbank" in page
+    assert re.findall(r'class="map-dot" href="#map-place-([\w]+)"', page) == [
+        "mereward",
+        "alderbank",
+        "reedcross",
+        "east_landing",
+    ]
+    assert re.search(
+        r'id="map-place-reedcross"[^>]*>\s*<h2>Reedcross</h2>\s*<p>A small market town',
+        page,
+    )
+
+    with MemoryStore(mapped_campaign) as store:
+        store.save_event(
+            Event(
+                1,
+                1,
+                extracted=[
+                    StateDelta(
+                        "create",
+                        "mill",
+                        "",
+                        {
+                            "kind": "place",
+                            "name": "Mill",
+                            "scale": "area",
+                            "inside": "reedcross",
+                            "position": {"x": 99, "y": 99},
+                        },
+                    ),
+                    StateDelta("set", SCENE_TARGET, "location", "mill"),
+                ],
+            )
+        )
+    page = client.get("/campaigns/mapped/map").text
+    assert re.search(r'data-place="reedcross"\s+style="--x: 72%; --y: 58%"', page)
+    assert "You are here · Reedcross" in page
+    assert "#map-place-mill" not in page
+
+
+def test_map_with_no_plotted_ancestor_has_no_marker(
+    client: TestClient, mapped_campaign: Path
+) -> None:
+    with MemoryStore(mapped_campaign) as store:
+        store.save_event(
+            Event(
+                1,
+                1,
+                extracted=[
+                    StateDelta("create", "moor", "", {"kind": "place", "scale": "location"}),
+                    StateDelta("set", SCENE_TARGET, "location", "moor"),
+                ],
+            )
+        )
+    page = client.get("/campaigns/mapped/map").text
+    assert 'class="map-dot"' in page
+    assert 'class="map-marker"' not in page
+
+
+def test_map_picture_requires_login_and_is_never_publicly_cached(
+    client: TestClient, mapped_campaign: Path
+) -> None:
+    url = "/campaigns/mapped/map/picture"
+    response = client.get(url)
+    assert response.status_code == 200
+    assert response.content == (SETTING_SAMPLE / "map.png").read_bytes()
+    assert response.headers["content-type"] == "image/png"
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert response.headers["cache-control"] == "no-store"
+
+    client.cookies.clear()
+    response = client.get(url, follow_redirects=False)
+    assert response.status_code == 303 and response.headers["location"] == "/login"
+    assert response.headers["cache-control"] == "no-store"
+
+
 def _setting_zip(
     manifest: str | None = None,
     *,

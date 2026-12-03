@@ -19,5 +19,6 @@ inside = ["cellar", { any = ["tavern", "inn"] }]
 [[turns]]
 say = "I go back up and leave the tavern through the front door, back into Thornby."
 location = "thornby"
+outside = { any = ["tavern", "inn"] }
 absent = { any = ["innkeeper", "barkeep"] }
 missing = "door"

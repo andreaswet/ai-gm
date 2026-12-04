@@ -749,3 +749,115 @@ def test_narrator_input_is_recorded_beside_the_event_and_not_replayed(tmp_path: 
             stored_event, before, ruleset=RS, memory=scratch, prompts=PROMPTS, player_id="pc"
         )
     assert again.event == result.event and again.state == result.state
+
+
+# Foes fight back (D-033)
+
+
+def _tough_guard() -> GameState:
+    state = _state()
+    state.entities["npc"].attrs.update(hp=6, max_hp=6, attack=6, danger="tough")
+    return state
+
+
+def test_foes_attack_after_the_players_action_and_replay(tmp_path: Path) -> None:
+    intent = {**ATTACK, "foes": [{"id": "npc", "danger": "weak"}]}
+    before = _tough_guard()
+    with MemoryStore(tmp_path / "c.sqlite") as store:
+        providers = _providers(intent, "Blades clash.", {"deltas": []})
+        result = TurnPipeline(RS, providers, store, PROMPTS, "pc").run("attack", before, 5)
+    event = result.event
+    assert event.action is not None and event.action.foes[0].id == "npc"
+    res = event.resolution
+    assert res is not None and res.summary.startswith("Ash attacks Guard")
+    (attack,) = res.details["attacks"]
+    assert attack["attacker"] == "npc" and attack["hit"]
+    assert result.state.entities["pc"].attrs["hp"] == 10 - attack["damage"]
+    assert result.state.entities["npc"].attrs["danger"] == "tough"  # a later word changes nothing
+    brief = providers.narrator.calls[0].messages[1]["content"]
+    assert "Guard attacks Ash: hit for" in brief and "Now: Ash is wounded" in brief
+
+    again = replay(event, before, ruleset=RS, memory=SpyMemory(), prompts=PROMPTS, player_id="pc")
+    assert again.event == event and again.state == result.state
+
+
+def test_foes_attack_on_a_freeform_turn() -> None:
+    intent = {"kind": "freeform", "foes": [{"id": "npc"}]}
+    providers = _providers(intent, "The guard lunges.", {"deltas": []})
+    result = TurnPipeline(RS, providers, SpyMemory(), PROMPTS, "pc").run("wait", _tough_guard(), 5)
+    assert result.event.action is None
+    res = result.event.resolution
+    assert res is not None and res.summary == "" and len(res.details["attacks"]) == 1
+    assert result.event.rolls and result.event.rolls[0].label == "Guard attack"
+    assert "No mechanics apply" not in providers.narrator.calls[0].messages[1]["content"]
+
+
+@pytest.mark.parametrize(
+    ("foe", "reason"),
+    [
+        ({"id": "ghost"}, "unknown ID"),
+        ({"id": "hall"}, "not present"),
+        ({"id": "pc"}, "not a foe"),
+        ({"name": "Guard"}, "no ID"),
+        ("npc", "no ID"),
+    ],
+)
+def test_bad_foes_are_dropped_and_logged(
+    foe: object, reason: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    state = _tough_guard()
+    intent = {"kind": "freeform", "foes": [foe]}
+    providers = _providers(intent, "Nothing happens.", {"deltas": []})
+    with caplog.at_level(logging.WARNING, logger="aigm.pipeline.turn"):
+        result = TurnPipeline(RS, providers, SpyMemory(), PROMPTS, "pc").run("x", state, 1)
+    assert result.event.resolution is None and result.event.rolls == []
+    assert result.intent_error is None
+    assert any(
+        "dropped intent foe" in r.getMessage() and reason in r.getMessage() for r in caplog.records
+    )
+
+
+def test_bad_danger_word_is_dropped_and_the_foe_kept() -> None:
+    intent = {"kind": "freeform", "foes": [{"id": "npc", "danger": "deadly"}, {"id": "npc"}]}
+    providers = _providers(intent, "The guard swings.", {"deltas": []})
+    result = TurnPipeline(RS, providers, SpyMemory(), PROMPTS, "pc").run("x", _state(), 1)
+    assert result.state.entities["npc"].attrs["danger"] == "normal"
+    assert len(result.event.resolution.details["attacks"]) == 1  # listed twice, attacks once
+
+
+def test_unknown_target_still_lets_foes_attack() -> None:
+    intent = {"kind": "attack", "params": {"target": "ghost"}, "foes": [{"id": "npc"}]}
+    providers = _providers(intent, "You swing at nothing.", {"deltas": []})
+    result = TurnPipeline(RS, providers, SpyMemory(), PROMPTS, "pc").run("x", _tough_guard(), 1)
+    assert result.intent_error is not None and result.event.action is None
+    assert result.event.resolution.details["attacks"][0]["attacker"] == "npc"
+
+
+def test_failed_attack_resolution_is_logged_and_the_turn_goes_on(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    def broken(action: Action, resolution: object, state: JSON, dice: Dice) -> Resolution:
+        dice.roll(1, 6)
+        raise RuntimeError("broken attacks")
+
+    monkeypatch.setattr(RS, "resolve_attacks", broken)
+    intent = {"kind": "freeform", "foes": [{"id": "npc"}]}
+    providers = _providers(intent, "The guard glares.", {"deltas": []})
+    result = TurnPipeline(RS, providers, SpyMemory(), PROMPTS, "pc").run("x", _state(), 1)
+    assert result.event.resolution is None and result.event.rolls == []
+    assert any(r.levelno == logging.ERROR for r in caplog.records)
+
+
+def test_intent_requires_foes_and_sees_the_last_turn(tmp_path: Path) -> None:
+    providers = _providers({"kind": "freeform", "foes": []}, "Quiet.", {"deltas": []})
+    with MemoryStore(tmp_path / "c.sqlite") as store:
+        store.save_event(Event(turn=1, seed=0, narration="The guard draws steel."))
+        store.save_event(Event(turn=2, seed=0, narration="The guard circles you."))
+        state = _state()
+        state.turn = 2
+        TurnPipeline(RS, providers, store, TurnPrompts.load(), "pc").run("wait", state, 1)
+    request = providers.intent.calls[0]
+    assert "foes" in request.json_schema["required"]
+    body = request.messages[1]["content"]
+    assert "## Last turn\n- turn 2: The guard circles you." in body
+    assert "draws steel" not in body

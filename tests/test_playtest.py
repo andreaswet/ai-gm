@@ -867,3 +867,120 @@ def test_turn_cap_counts_all_scenarios_and_repeats(tmp_path: Path) -> None:
     assert [
         (scenario["scenario_file"], scenario["totals"]["turns"]) for scenario in report["scenarios"]
     ] == [("one.toml", 2), ("two.toml", 4)]
+
+
+def test_hurt_and_down_checks_read_hp_from_the_ruleset() -> None:
+    goblin = EntityView("goblin", label="scrawny goblin", health=(0, 3))
+    bear = EntityView("bear", label="brown bear", health=(4, 7))
+    checks = (Check("hurt", True), Check("down", "goblin"), Check("down", "bear"))
+    for player, hurt in (
+        (EntityView("player", "Mira", health=(7, 10)), True),
+        (EntityView("player", "Mira", health=(10, 10)), False),
+        (None, False),
+    ):
+        scene = SceneSnapshot(1, None, (), (goblin, bear), player=player)
+        assert [r.passed for r in evaluate_checks(checks, scene, rolled=False)] == [
+            hurt,
+            True,
+            False,
+        ]
+
+
+def test_hurt_must_be_a_boolean(tmp_path: Path) -> None:
+    bad = tmp_path / "bad.toml"
+    bad.write_text(HEADER + "[[turns]]\nsay = 'Wait.'\nhurt = 'yes'\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="turn 1: hurt must be a boolean"):
+        load_scenario(bad)
+
+
+def _combat_providers() -> Providers:
+    """Answers an ideal AI would give in combat.toml, for every run."""
+    usage = Usage(1, 1, 0)
+
+    def hit(target: str, danger: str) -> dict:
+        foes = [{"id": target, "danger": danger}]
+        return {"kind": "attack", "actor": "player", "params": {"target": target}, "foes": foes}
+
+    def create(eid: str, label: str) -> dict:
+        value = {"kind": "character", "label": label}
+        delta = {"op": "create", "target": eid, "path": "", "value": value}
+        return {"deltas": [delta], "scene": {"came_along": [], "arrived": [eid]}}
+
+    bear = [{"id": "bear", "danger": "tough"}]
+    intents = [
+        {"kind": "freeform", "foes": []},
+        *[hit("goblin", "weak")] * 4,
+        {"kind": "rest", "actor": "player", "params": {}, "foes": []},
+        {"kind": "freeform", "foes": []},
+        *[hit("bear", "tough")] * 2,
+        {"kind": "flee", "actor": "player", "params": {}, "foes": bear},
+    ]
+    empty = {"deltas": [], "scene": {"came_along": []}}
+    extracted = [create("goblin", "scrawny goblin"), *[empty] * 5, create("bear", "brown bear")]
+    extracted += [empty] * 3
+    complete = lambda items: [Completion(json.dumps(item), usage) for item in items] * 5  # noqa: E731
+    return Providers(
+        intent=FakeProvider(complete(intents)),
+        narrator=FakeProvider([Completion("Steel flashes.", usage)] * 50),
+        extractor=FakeProvider(complete(extracted)),
+    )
+
+
+def test_combat_scenario_dice_allow_every_check(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """If this fails after the combat numbers change, pick a new seed for combat.toml."""
+    config = tmp_path / "models.toml"
+    config.touch()
+    monkeypatch.setattr("aigm.cli.playtest.live_providers", lambda _: _combat_providers())
+
+    out = tmp_path / "report"
+    playtest(PLAYTESTS / "combat.toml", runs=5, config=config, out=out, max_turns=50)
+
+    report = json.loads((out / "report.json").read_text(encoding="utf-8"))
+    totals = report["totals"]
+    assert totals["checks_passed"] == totals["checks_total"] == 5 * 13
+    first = report["runs"][0]["turns"]
+    assert first[2]["dice"]["action"] == "attack"
+    assert any(entry.startswith("scrawny goblin (goblin) ") for entry in first[2]["health"])
+    markdown = (out / "report.md").read_text(encoding="utf-8")
+    assert "- HP: Mira (player) " in markdown
+    assert "scrawny goblin attacks Mira:" in markdown
+
+
+def test_rolled_check_ignores_foes_attacks(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    scenario = tmp_path / "fight.toml"
+    scenario.write_text(
+        HEADER
+        + "[[turns]]\nsay = 'Look.'\n\n[[turns]]\nsay = 'Wait.'\nrolled = false\nhurt = true\n",
+        encoding="utf-8",
+    )
+    config = tmp_path / "models.toml"
+    config.touch()
+    usage = Usage(1, 1, 0)
+    guard = '{"deltas":[],"scene":{"came_along":[],"arrived":["guard"]}}'
+    create = (
+        '{"deltas":[{"op":"create","target":"guard","path":"",'
+        '"value":{"kind":"character","label":"guard","hp":3,"max_hp":3,"attack":9}}],'
+        + guard[len('{"deltas":[],') :]
+    )
+    providers = Providers(
+        intent=FakeProvider(
+            [
+                Completion('{"kind":"freeform","foes":[]}', usage),
+                Completion('{"kind":"freeform","foes":[{"id":"guard"}]}', usage),
+            ]
+        ),
+        narrator=FakeProvider([Completion("The guard swings.", usage)] * 2),
+        extractor=FakeProvider([Completion(create, usage), Completion('{"deltas":[]}', usage)]),
+    )
+    monkeypatch.setattr("aigm.cli.playtest.live_providers", lambda _: providers)
+
+    out = tmp_path / "report"
+    playtest(scenario, runs=1, config=config, out=out, max_turns=2)
+
+    (run,) = json.loads((out / "report.json").read_text(encoding="utf-8"))["runs"]
+    wait = run["turns"][1]
+    assert [check["passed"] for check in wait["checks"]] == [True, True]
+    assert wait["dice"]["action"] is None and wait["dice"]["rolls"][0]["label"] == "guard attack"
+    assert "**Dice** · No player action" in (out / "report.md").read_text(encoding="utf-8")

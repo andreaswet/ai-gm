@@ -11,7 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from aigm.dice import Roll
-from aigm.ruleset import JSON, Action, Resolution, StateDelta
+from aigm.ruleset import JSON, Action, Foe, Resolution, StateDelta
 
 
 @dataclass(frozen=True)
@@ -68,11 +68,19 @@ class Event:
 
 
 def action_to_json(a: Action) -> JSON:
-    return {"kind": a.kind, "actor": a.actor, "params": a.params}
+    data: JSON = {"kind": a.kind, "actor": a.actor, "params": a.params}
+    if a.foes:
+        data["foes"] = [{"id": f.id, "danger": f.danger} for f in a.foes]
+    return data
 
 
 def action_from_json(d: JSON) -> Action:
-    return Action(kind=d["kind"], actor=d["actor"], params=dict(d.get("params", {})))
+    return Action(
+        kind=d["kind"],
+        actor=d["actor"],
+        params=dict(d.get("params", {})),
+        foes=tuple(Foe(f["id"], f.get("danger")) for f in d.get("foes", [])),
+    )
 
 
 def delta_to_json(d: StateDelta) -> JSON:

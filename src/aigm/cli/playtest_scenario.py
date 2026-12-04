@@ -19,7 +19,10 @@ CHECK_KINDS = (
     "named",
     "rolled",
     "regions",
+    "hurt",
+    "down",
 )
+FLAG_KINDS = ("rolled", "hurt")
 
 type Phrase = str | tuple[str, ...]
 
@@ -103,9 +106,9 @@ def _load_turn(number: int, data: object) -> ScenarioTurn:
             if kind not in data:
                 continue
             value = data[kind]
-            if kind == "rolled":
+            if kind in FLAG_KINDS:
                 if not isinstance(value, bool):
-                    raise ValueError("rolled must be a boolean")
+                    raise ValueError(f"{kind} must be a boolean")
                 checks.append(Check(kind, value))
                 continue
             if kind == "regions":
@@ -161,7 +164,8 @@ def evaluate_checks(
     for check in checks:
         value = check.value
         if isinstance(value, bool):
-            results.append(CheckResult(check.kind, str(value).lower(), rolled == value))
+            found = rolled if check.kind == "rolled" else _hurt(scene.player)
+            results.append(CheckResult(check.kind, str(value).lower(), found == value))
             continue
         if check.kind == "regions":
             regions = sum(entity.scale == "region" for entity in scene.entities)
@@ -181,6 +185,12 @@ def evaluate_checks(
                 _matches_pattern(locations, re.compile(rf"(?<!\w){re.escape(p.casefold())}(?!\w)"))
                 for p in phrases
             )
+        elif check.kind == "down":
+            matched = any(
+                _matches(entity, phrase) and entity.health is not None and entity.health[0] == 0
+                for phrase in phrases
+                for entity in scene.entities
+            )
         elif check.kind == "named":
             matched = any(_matches_named(scene.entities, phrase) for phrase in phrases)
         elif check.kind == "missing":
@@ -199,6 +209,11 @@ def evaluate_checks(
             )
         )
     return tuple(results)
+
+
+def _hurt(player: EntityView | None) -> bool:
+    health = player.health if player else None
+    return health is not None and health[0] < health[1]
 
 
 def _alternatives(phrase: Phrase) -> tuple[str, ...]:

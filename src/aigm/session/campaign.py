@@ -87,6 +87,8 @@ class TurnView:
     """Model-proposed facts saved on a live turn, for play-test reports."""
     rejected: tuple[DroppedDelta, ...] = field(default=(), compare=False)
     """Rejected extraction proposals on a live turn, for play-test reports."""
+    player_rolled: bool | None = field(default=None, compare=False)
+    """Whether the player's own action rolled dice on a live turn; foes' attacks don't count."""
 
 
 @dataclass(frozen=True)
@@ -128,6 +130,8 @@ class EntityView:
     role: str | None = None
     scale: str | None = None
     description: str | None = None
+    health: tuple[int, int] | None = None
+    """Current and max HP from the ruleset, where the snapshot asked for it (D-033)."""
 
     @property
     def title(self) -> str:
@@ -148,6 +152,7 @@ class SceneSnapshot:
     entities: tuple[EntityView, ...]
     place_chain: tuple[EntityView, ...] = ()
     place_ancestors: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    player: EntityView | None = None
 
     def display(self) -> SceneView:
         return SceneView(
@@ -361,7 +366,10 @@ class CampaignSession:
             self._state, self._latest = result.state, result.event
             self._record_location(result.state)
         view = replace(
-            self._view(result.event), facts_saved=result.facts_saved, rejected=tuple(result.dropped)
+            self._view(result.event),
+            facts_saved=result.facts_saved,
+            rejected=tuple(result.dropped),
+            player_rolled=any(roll.results for roll in result.event.rolls[: result.action_rolls]),
         )
         if result.intent_error is not None:
             view = replace(view, intent_error=INTENT_ERROR_MESSAGE)
@@ -441,17 +449,24 @@ class CampaignSession:
         with self._open():
             state = self._state
         location = state.scene.location
+
+        def view(eid: str) -> EntityView:
+            entity = state.entities.get(eid)
+            health = self.ruleset.health(entity.to_json()) if entity else None
+            return replace(_entity_view(state, eid), health=health)
+
         return SceneSnapshot(
             turn=state.turn,
             location=None if location is None else _entity_view(state, location),
-            present=tuple(_entity_view(state, eid) for eid in state.scene.present),
-            entities=tuple(_entity_view(state, eid) for eid in state.entities),
+            present=tuple(view(eid) for eid in state.scene.present),
+            entities=tuple(view(eid) for eid in state.entities),
             place_chain=_place_views(state),
             place_ancestors={
                 entity.id: tuple(parent.id for parent in state.place_chain(entity.id)[1:])
                 for entity in state.entities.values()
                 if entity.kind == "place" and "inside" in entity.attrs
             },
+            player=view(self._player_id),
         )
 
     def map_view(self) -> MapView | None:
@@ -509,7 +524,8 @@ class CampaignSession:
         resolution = event.resolution
         roll_odds = None
         roll_success = None
-        if event.rolls and resolution:
+        if event.rolls and resolution and event.action is not None:
+            # Without a player action, the rolls are only the foes' attacks (D-033).
             roll_success = resolution.success
             odds = resolution.details.get("odds")
             if odds in ("easier", "normal", "harder"):

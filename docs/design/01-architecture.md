@@ -25,10 +25,13 @@ player text
   │
   ▼
 1. Intent parser (cheap model) ── outputs JSON matching ruleset.action_schema()
-  │                                (or "freeform" if no mechanics apply)
+  │                                (or "freeform" if no mechanics apply),
+  │                                plus the foes fighting the player (D-033)
   ▼
 2. Ruleset.resolve(action, state, dice) ── deterministic, seeded
   │      returns Resolution: outcome facts + StateDeltas + roll log
+  │   then, if anyone fights the player:
+  │   Ruleset.resolve_attacks(action, resolution, state, dice) ── the foes' attacks
   ▼
 3. Apply deltas → GameState; write Event to memory
   ▼
@@ -48,6 +51,9 @@ A ruleset provides:
 - `character_schema()` / `new_character(spec)` — what a character sheet is
 - `action_schema()` — JSON schema of actions the intent parser may emit
 - `resolve(action, state, dice) -> Resolution` — the mechanics
+- `resolve_attacks(action, resolution, state, dice) -> Resolution` — the foes in
+  `action.foes` attack the actor after its action; returns the whole turn's resolution
+- `health(character) -> (hp, max_hp) | None` — for display and play-test checks
 - `validate_delta(delta, state)` — reject impossible state changes
 - `narration_brief(resolution) -> str` — plain-language facts for the narrator
 

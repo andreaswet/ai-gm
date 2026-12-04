@@ -59,10 +59,13 @@ Entity searches look for substrings in the ID, name or label, with whole words f
 | `missing` | No known entity anywhere in the campaign matches the whole phrase. A `barkeep` does not match `bar`. |
 | `inside` | The child is inside the parent directly or through other places. For example, `inside = ["cellar", { any = ["tavern", "inn"] }]`. |
 | `named` | Each phrase matches whole words in a known entity's ID or label. That entity has a `name` without the same whole phrase. For example, `smith` can match `the village smith` named `Brenna`. |
-| `rolled` | `true` when the turn rolled at least one die, `false` when it rolled none. |
+| `rolled` | `true` when the player's action rolled at least one die, `false` when it rolled none. Foes' attacks don't count. |
+| `hurt` | `true` when the player's HP is below their maximum, `false` when it is full. |
+| `down` | Each phrase matches a known entity with 0 HP. |
 
-See [smoke.toml](../playtests/smoke.toml) for scene checks and
-[rolls.toml](../playtests/rolls.toml) for roll checks. [places.toml](../playtests/places.toml)
+See [smoke.toml](../playtests/smoke.toml) for scene checks,
+[rolls.toml](../playtests/rolls.toml) for roll checks and
+[combat.toml](../playtests/combat.toml) for fights (D-033). [places.toml](../playtests/places.toml)
 checks nested places and that ordinary scenery stays out of the entity list.
 The Scene now report shows the current place followed by its saved ancestors.
 
@@ -72,7 +75,8 @@ by the extractor and accepted. A new attribute on an existing entity counts once
 Scale and containment filled in by the engine do not count.
 
 For each turn with a roll, both reports show the resolved action, attribute, odds
-word, dice and result. The totals count test actions that used each odds word, including
+word, dice and result, including every attack by a foe. Scene now lists the HP of the
+player and of everyone present who has HP. The totals count test actions that used each odds word, including
 `normal` when default odds apply.
 
 ## Narrator style checks

@@ -1,0 +1,53 @@
+# Combat in Simple d6 (D-033): foes fight back, a weak foe goes down, rest
+# heals, a tough foe hurts the player, fleeing is rolled. The seed was picked so
+# that, when the AI lists the foes as intended, the dice allow every check in
+# all five runs with the goblin `weak` or `normal` and the bear `tough` (four of
+# five with the bear `normal`). A failed check then points at the AI, not at
+# bad luck. Pick a new seed if the combat numbers in Simple d6 change.
+name = "A fight on the forest road"
+ruleset = "simple_d6"
+player = "Mira"
+seed = 174
+
+[[turns]]
+say = "I walk along the forest road until a scrawny, half-starved goblin with a rusty knife leaps out of the bushes and blocks my way, snarling."
+present = "goblin"
+
+[[turns]]
+say = "I draw my sword and attack the goblin."
+rolled = true
+
+[[turns]]
+say = "I attack the goblin again."
+rolled = true
+
+[[turns]]
+say = "I attack the goblin again."
+rolled = true
+
+[[turns]]
+say = "I keep hitting the goblin until it stops moving."
+rolled = true
+down = "goblin"
+
+[[turns]]
+say = "With the goblin lying still, I sit down on a stump by the road and rest to bind my cuts and catch my breath."
+rolled = false
+hurt = false
+
+[[turns]]
+say = "I walk on down the road until a huge brown bear crashes out of the trees and rears up in front of me, roaring."
+present = "bear"
+
+[[turns]]
+say = "I slash at the bear with my sword."
+rolled = true
+
+[[turns]]
+say = "I slash at the bear again."
+rolled = true
+
+[[turns]]
+say = "I turn and run from the bear down the road as fast as I can."
+rolled = true
+hurt = true

@@ -41,6 +41,15 @@ RENDER_CASES = {
 SNAPSHOT_CASES = [
     ("intent", 1, RENDER_CASES["intent"]),
     ("intent", 2, {**RENDER_CASES["intent"], "entities": INTENT_ENTITIES}),
+    (
+        "intent",
+        4,
+        {
+            **RENDER_CASES["intent"],
+            "entities": INTENT_ENTITIES,
+            "recent": "- turn 3: Rowan lowers the bar across the road.",
+        },
+    ),
     ("narrator", 1, RENDER_CASES["narrator"]),
     ("narrator", 2, RENDER_CASES["narrator"]),
     ("extractor", 1, RENDER_CASES["extractor"]),
@@ -77,17 +86,30 @@ def test_default_extractor_prompt_is_v7() -> None:
     assert TurnPrompts.load(extractor=4).extractor == load_prompt("extractor", 4)
 
 
-def test_default_intent_prompt_requests_tests_for_risky_attempts() -> None:
-    intent = TurnPrompts.load().intent
-    v2 = load_prompt("intent", 2)
-    assert intent == load_prompt("intent", 3)
-    assert intent.user == v2.user
+def test_intent_v3_requests_tests_for_risky_attempts() -> None:
+    intent = load_prompt("intent", 3)
+    assert intent.user == load_prompt("intent", 2).user
     for instruction in (
         "risky or uncertain attempt whose outcome matters",
         "Use `normal` when unsure.",
         'are `{"kind": "freeform"}`.',
         "never its name or a description",
         "Never choose numeric difficulties or modifiers.",
+    ):
+        assert instruction in intent.system
+
+
+def test_default_intent_prompt_lists_foes_with_danger_words() -> None:
+    intent = TurnPrompts.load().intent
+    assert intent == load_prompt("intent", 4)
+    assert "## Last turn\n$recent" in intent.user
+    for instruction in (
+        "risky or uncertain attempt whose outcome matters",
+        "`foes` lists every present character who fights the player this turn",
+        "`danger`: `weak`, `normal`, or `tough`",
+        "Use an empty list when nobody fights the player.",
+        "never its name or a description",
+        "Never choose numbers",
     ):
         assert instruction in intent.system
 

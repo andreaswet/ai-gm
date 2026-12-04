@@ -43,7 +43,16 @@ from aigm.core.state import KIND_KEY
 from aigm.dice import Dice
 from aigm.llm import Completion, FakeProvider, Message, PromptTemplate, Provider, Usage, load_prompt
 from aigm.memory import EntityRecord, EventRecord, RetrievedMemory
-from aigm.ruleset import JSON, Action, Resolution, Ruleset, StateDelta, UnknownTargetError
+from aigm.ruleset import (
+    DANGER_WORDS,
+    JSON,
+    Action,
+    Foe,
+    Resolution,
+    Ruleset,
+    StateDelta,
+    UnknownTargetError,
+)
 
 log = logging.getLogger(__name__)
 
@@ -117,7 +126,7 @@ class Memory(Protocol):
 class TurnPrompts:
     """Templates for the three model roles. Slots are listed in prompts/README.md.
 
-    intent:    $player_input $actor $scene $action_schema $entities (v2+)
+    intent:    $player_input $actor $scene $action_schema $entities (v2+) $recent (v4+)
     narrator:  $player_input $scene $brief $memory
     extractor: $narration $scene $entities
     """
@@ -127,7 +136,7 @@ class TurnPrompts:
     extractor: PromptTemplate
 
     @classmethod
-    def load(cls, *, intent: int = 3, narrator: int = 4, extractor: int = 7) -> TurnPrompts:
+    def load(cls, *, intent: int = 4, narrator: int = 4, extractor: int = 7) -> TurnPrompts:
         """Load the given revision of each prompt from ``prompts/``; defaults are the latest."""
         return cls(
             load_prompt("intent", intent),
@@ -165,6 +174,8 @@ class TurnResult:
     """Whether the ruleset raised an error other than an unknown target (D-027)."""
     facts_saved: int = 0
     """Accepted model-proposed facts, before filling gaps in place records."""
+    action_rolls: int = 0
+    """How many of ``event.rolls`` the player's own action made; foes' attacks follow."""
 
 
 def turn_seed(campaign_seed: int, turn: int) -> int:
@@ -192,6 +203,7 @@ class TurnPipeline:
         dice = Dice(seed)
         calls: list[LLMCall] = []
         scene_text = _render_scene(state)
+        recent = self.memory.recent_events(RECENT_TURNS)[::-1]
 
         # 1. Intent, with the IDs and names of the entities the player may mean
         known = self.memory.retrieve(state.scene, player_input, self.retrieve_k)
@@ -203,11 +215,18 @@ class TurnPipeline:
                 scene=scene_text,
                 action_schema=json.dumps(self.ruleset.action_schema(), sort_keys=True),
                 entities=_render_intent_entities(state, known),
+                recent="\n".join(_turn_line(event) for event in recent[-1:]) or "(none)",
             ),
             calls,
             json_schema=self._intent_schema(),
         )
-        action = self._parse_action(intent.text)
+        data = _intent_data(intent.text)
+        action = self._parse_action(data)
+        # Foes fight the acting player; an unknown actor becomes freeform below.
+        defender = action.actor if action and action.actor in state.entities else self.player_id
+        foes = _parse_foes(data, state, defender, turn)
+        if action is not None:
+            action = replace(action, foes=foes)
 
         # 2. Resolve (deterministic, seeded)
         resolution: Resolution | None = None
@@ -231,21 +250,25 @@ class TurnPipeline:
         if intent_error is not None or resolution_failed:
             action, dice = None, Dice(seed)
 
+        action_rolls = len(dice.log)
+        dropped: list[DroppedDelta] = []
+
         # 3. Apply resolution deltas
         new_state = state.copy()
         new_state.turn = turn
         if resolution is not None:
-            committed = []
-            for delta in resolution.deltas:
-                try:
-                    new_state = self._apply_checked(new_state, delta)
-                except DeltaError as exc:
-                    log.error("turn %d: rejected ruleset delta %r: %s", turn, delta, exc)
-                    raise TurnError(
-                        f"ruleset {self.ruleset.id!r} produced a bad delta: {exc}"
-                    ) from exc
-                committed.append(_committed_delta(new_state, delta))
+            new_state, committed = self._apply_resolution(new_state, resolution.deltas, turn)
             resolution = replace(resolution, deltas=committed)
+
+        # 3b. The foes' attacks, after the player's action (D-033)
+        if foes:
+            new_state, resolution = self._resolve_attacks(
+                action or Action(FREEFORM, defender, foes=foes),
+                resolution,
+                new_state,
+                dice,
+                dropped,
+            )
 
         # 4. Retrieve memory for this scene
         brief = self.ruleset.narration_brief(resolution) if resolution else NO_MECHANICS
@@ -253,7 +276,6 @@ class TurnPipeline:
         memory = _overlay(
             self.memory.retrieve(new_state.scene, query, self.retrieve_k), state, new_state
         )
-        recent = self.memory.recent_events(RECENT_TURNS)[::-1]
         memory = _without_turns(memory, {e.turn for e in recent})
 
         # 5. Narrate (prose only; cannot change state)
@@ -281,7 +303,6 @@ class TurnPipeline:
             json_schema=EXTRACTOR_SCHEMA,
         )
         extracted: list[StateDelta] = []
-        dropped: list[DroppedDelta] = []
         output = _extractor_output(extraction.text, dropped)
         facts_saved = 0
         parsed = [(proposal, *_parse_delta(proposal)) for proposal in _proposals(output, dropped)]
@@ -345,7 +366,53 @@ class TurnPipeline:
             narrator_input,
             resolution_failed,
             facts_saved,
+            action_rolls,
         )
+
+    def _apply_resolution(
+        self, state: GameState, deltas: list[StateDelta], turn: int
+    ) -> tuple[GameState, list[StateDelta]]:
+        """Apply the ruleset's deltas. A bad one is a ruleset bug and aborts the turn."""
+        committed = []
+        for delta in deltas:
+            try:
+                state = self._apply_checked(state, delta)
+            except DeltaError as exc:
+                log.error("turn %d: rejected ruleset delta %r: %s", turn, delta, exc)
+                raise TurnError(f"ruleset {self.ruleset.id!r} produced a bad delta: {exc}") from exc
+            committed.append(_committed_delta(state, delta))
+        return state, committed
+
+    def _resolve_attacks(
+        self,
+        action: Action,
+        resolution: Resolution | None,
+        state: GameState,
+        dice: Dice,
+        dropped: list[DroppedDelta],
+    ) -> tuple[GameState, Resolution | None]:
+        """Let the ruleset resolve the foes' attacks and apply them.
+
+        If the ruleset fails, the error is logged and reported in ``dropped``, and
+        the turn goes on without the attacks; their partial rolls are dropped too.
+        """
+        rolled = len(dice.log)
+        try:
+            full = self.ruleset.resolve_attacks(action, resolution, state.to_json(), dice)
+        except Exception as exc:
+            log.exception(
+                "turn %d: ruleset %s failed to resolve attacks", state.turn, self.ruleset.id
+            )
+            foes = [{"id": foe.id, "danger": foe.danger} for foe in action.foes]
+            reason = f"ruleset failed to resolve the foes' attacks: {type(exc).__name__}: {exc}"
+            dropped.append(DroppedDelta({"foes": foes}, reason))
+            del dice.log[rolled:]
+            return state, resolution
+        done = resolution.deltas if resolution else []
+        if full.deltas[: len(done)] != done:
+            raise TurnError(f"ruleset {self.ruleset.id!r} changed the action's deltas")
+        state, committed = self._apply_resolution(state, full.deltas[len(done) :], state.turn)
+        return state, replace(full, deltas=[*done, *committed])
 
     def _apply_extracted(
         self, state: GameState, delta: StateDelta, dropped: list[DroppedDelta]
@@ -405,7 +472,7 @@ class TurnPipeline:
         """
         return {
             "type": "object",
-            "required": ["kind"],
+            "required": ["kind", "foes"],
             "properties": {
                 "kind": {
                     "type": "string",
@@ -413,18 +480,27 @@ class TurnPipeline:
                 },
                 "actor": {"type": "string"},
                 "params": {"type": "object"},
+                "foes": {
+                    "type": "array",
+                    "description": "Present characters fighting the player this turn.",
+                    "items": {
+                        "type": "object",
+                        "required": ["id"],
+                        "properties": {
+                            "id": {"type": "string"},
+                            "danger": {"enum": list(DANGER_WORDS)},
+                        },
+                    },
+                },
             },
         }
 
-    def _parse_action(self, text: str) -> Action | None:
+    def _parse_action(self, data: Any) -> Action | None:
         """Turn intent JSON into an Action, or ``None`` for freeform/unusable output.
 
         Whether the action is legal is for ``ruleset.resolve`` to decide.
         """
-        try:
-            data = json.loads(text)
-        except json.JSONDecodeError:
-            log.warning("intent output is not JSON; treating turn as freeform: %r", text)
+        if data is _NOT_JSON:
             return None
         if not isinstance(data, dict) or not isinstance(data.get("kind"), str):
             log.warning("intent output has no kind; treating turn as freeform: %r", data)
@@ -545,6 +621,48 @@ def _overlay(memory: RetrievedMemory, before: GameState, after: GameState) -> Re
 
 
 _NOT_JSON = object()
+
+
+def _intent_data(text: str) -> Any:
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        log.warning("intent output is not JSON; treating turn as freeform: %r", text)
+        return _NOT_JSON
+
+
+def _parse_foes(data: Any, state: GameState, defender: str, turn: int) -> tuple[Foe, ...]:
+    """The intent model's ``foes``, checked. Bad entries are dropped and logged (D-033).
+
+    A foe must be present in the scene and not the defender. A danger word that
+    isn't one of :data:`DANGER_WORDS` is dropped, leaving the foe without one.
+    """
+    raw = data.get("foes") if isinstance(data, dict) else None
+    if raw is None:
+        return ()
+    if not isinstance(raw, list):
+        log.warning("turn %d: dropped intent foes, not a list: %r", turn, raw)
+        return ()
+    foes: dict[str, Foe] = {}
+    for item in raw:
+        eid = item.get("id") if isinstance(item, dict) else None
+        if not isinstance(eid, str):
+            reason = "no ID"
+        elif eid not in state.entities:
+            reason = "unknown ID"
+        elif eid not in state.scene.present:
+            reason = "not present"
+        elif eid in (defender, state.scene.location):
+            reason = "not a foe"
+        else:
+            danger = item.get("danger")
+            if danger is not None and danger not in DANGER_WORDS:
+                log.warning("turn %d: dropped danger word %r for foe %r", turn, danger, eid)
+                danger = None
+            foes.setdefault(eid, Foe(eid, danger))
+            continue
+        log.warning("turn %d: dropped intent foe %r: %s", turn, item, reason)
+    return tuple(foes.values())
 
 
 def _extractor_output(text: str, dropped: list[DroppedDelta]) -> Any:

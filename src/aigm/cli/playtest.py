@@ -8,6 +8,7 @@ from itertools import groupby, product
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from aigm.core import Event
 from aigm.memory import MemoryStore
 from aigm.pipeline import DroppedDelta
 from aigm.session import (
@@ -54,6 +55,8 @@ class TurnReport:
     facts_saved: int
     new_places_without_description: int
     rejected: tuple[DroppedDelta, ...]
+    health: tuple[str, ...] = ()
+    """HP of the player and of everyone present who has HP, as "Name (id) 7/10"."""
 
 
 @dataclass(frozen=True)
@@ -189,7 +192,10 @@ def _run(
                 for entity in scene.entities
             )
             known_ids = {entity.id for entity in scene.entities}
-            rolled = any(roll.results for roll in result.rolls)
+            event = _latest_event(session.path)
+            # `rolled` checks the player's own action; foes' attacks roll too (D-033).
+            rolled = bool(result.player_rolled)
+            fighters = dict.fromkeys((*((scene.player,) if scene.player else ()), *scene.present))
             turns.append(
                 TurnReport(
                     result.turn,
@@ -200,11 +206,16 @@ def _run(
                     result.cost_by_role,
                     evaluate_checks(turn.checks, scene, rolled=rolled),
                     evaluate_style(result.narration, scenario.player, scene, earlier_sentences),
-                    _dice_report(session.path, result) if rolled else None,
+                    _dice_report(event, result) if result.rolls else None,
                     scene.location.description if scene.location else None,
                     result.facts_saved or 0,
                     missing_descriptions,
                     result.rejected,
+                    tuple(
+                        f"{entity.display_name} {entity.health[0]}/{entity.health[1]}"
+                        for entity in fighters
+                        if entity.health is not None
+                    ),
                 )
             )
     run_turns = tuple(turns)
@@ -222,14 +233,18 @@ def _run(
     return report, error
 
 
-def _dice_report(campaign: Path, turn: TurnView) -> DiceReport:
-    # The session view exposes the dice and outcome. The committed event also has
-    # the action and the effective odds used by the ruleset.
+def _latest_event(campaign: Path) -> Event:
     with MemoryStore(campaign, require_campaign=True) as store:
         (event,) = store.recent_events(1)
+    return event
+
+
+def _dice_report(event: Event, turn: TurnView) -> DiceReport:
+    # The session view exposes the dice and outcome. The committed event also has
+    # the action and the effective odds used by the ruleset.
     attribute = event.action.params.get("attribute") if event.action else None
-    label = turn.rolls[0].label
-    if label.endswith(" test"):
+    label = next((roll.label for roll in turn.rolls if roll.label.endswith(" test")), "")
+    if label:
         attribute = label.removesuffix(" test")
     odds = event.resolution.details.get("odds", "normal") if event.resolution else "normal"
     return DiceReport(
@@ -328,7 +343,8 @@ def _turn_markdown(turn: TurnReport) -> str:
         f"**Player**\n\n{_quote(turn.player_input)}\n\n"
         f"**Narration**\n\n{_quote(turn.narration)}\n\n"
         f"**Scene now**\n\n- Location: {scene.location or 'Unknown'}{description}\n"
-        f"- Present: {present}\n\n"
+        f"- Present: {present}\n"
+        f"- HP: {', '.join(turn.health) or 'None'}\n\n"
         f"**Cost (USD)**: ${turn.cost_usd:.6f} ({roles or 'no model calls'})\n\n"
         f"**Facts saved** · {turn.facts_saved}\n\n"
         f"**New places without a description** · {turn.new_places_without_description}"
@@ -340,7 +356,7 @@ def _turn_markdown(turn: TurnReport) -> str:
             for roll in dice.rolls
         )
         text += (
-            f"\n\n**Dice** · {dice.action or 'Unknown action'} · "
+            f"\n\n**Dice** · {dice.action or 'No player action'} · "
             f"{dice.attribute or 'Unknown attribute'} · {dice.odds} · {rolls}"
             f"\n\n**Result** · {dice.result or 'No recorded result'}"
         )

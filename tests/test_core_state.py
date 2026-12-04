@@ -4,7 +4,7 @@ import pytest
 
 from aigm.core import Entity, Event, GameState, Scene
 from aigm.dice import Dice
-from aigm.ruleset import Action, Resolution, StateDelta
+from aigm.ruleset import Action, Foe, Resolution, StateDelta
 
 
 def _state() -> GameState:
@@ -69,7 +69,7 @@ def test_event_json_round_trip():
         turn=4,
         seed=11,
         player_input="I swing at the guard",
-        action=Action("attack", "pc", {"target": "npc"}),
+        action=Action("attack", "pc", {"target": "npc"}, foes=(Foe("npc", "weak"), Foe("rat"))),
         resolution=Resolution(
             success=True,
             summary="Ash hits",

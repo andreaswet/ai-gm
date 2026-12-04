@@ -1,3 +1,4 @@
+import json
 import sqlite3
 import threading
 from collections.abc import Iterator, Sequence
@@ -311,3 +312,33 @@ def test_story_pages_are_newest_first(tmp_path: Path) -> None:
     assert session.story(4, per_page=2).turns == ()
     with pytest.raises(ValueError):
         session.story(0)
+
+
+def test_foes_attacks_show_in_the_turn_and_hp_in_the_snapshot(tmp_path: Path) -> None:
+    def providers(text: str) -> Providers:
+        usage = Usage(0, 0, 0)
+        brute = {"kind": "character", "label": "brute", "hp": 4, "max_hp": 4, "attack": 9}
+        create = {"op": "create", "target": "brute", "path": "", "value": brute}
+        scene = {"came_along": [], "arrived": ["brute"]}
+        intent = '{"kind":"freeform","foes":[{"id":"brute"}]}' if text == "wait" else "{}"
+        extracted = {"deltas": [create], "scene": scene} if text == "look" else {"deltas": []}
+        return Providers(
+            FakeProvider([Completion(intent, usage)]),
+            FakeProvider([Completion("The brute swings.", usage)]),
+            FakeProvider([Completion(json.dumps(extracted), usage)]),
+        )
+
+    session = CampaignSession.create(
+        tmp_path / "c.sqlite3", "simple_d6", "Ash", 2, providers_factory=providers
+    )
+    session.play_turn("look")
+    view = session.play_turn("wait")
+    assert view.rolls and view.rolls[0].label == "brute attack"
+    assert view.outcome is not None and view.outcome.startswith("brute attacks Ash: hit for")
+    assert view.roll_success is None and view.roll_odds is None  # no player roll
+    assert view.player_rolled is False
+
+    snapshot = session.scene_snapshot()
+    hp, max_hp = snapshot.player.health
+    assert snapshot.player.id == "player" and hp < max_hp == 10
+    assert {e.id: e.health for e in snapshot.present}["brute"] == (4, 4)

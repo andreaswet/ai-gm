@@ -7,10 +7,12 @@ import sqlite3
 import stat
 import zipfile
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from html import unescape
 from io import BytesIO
 from pathlib import Path
+from threading import Event as ThreadEvent
 
 import pytest
 from fastapi.testclient import TestClient
@@ -222,6 +224,83 @@ def test_campaign_symlink_is_neither_listed_nor_opened(client: TestClient, tmp_p
     assert client.get("/campaigns/escape").status_code == 404
 
 
+def test_delete_campaign_requires_login_and_csrf(client: TestClient, tmp_path: Path) -> None:
+    path = tmp_path / "campaigns" / "first.sqlite3"
+    path.write_bytes(b"old campaign")
+    form = {"name": "first", "confirmation": "first"}
+    assert client.get("/campaigns/first/delete", follow_redirects=False).status_code == 303
+    response = client.post("/campaigns/delete", data=form, follow_redirects=False)
+    assert response.status_code == 303 and response.headers["location"] == "/login"
+    token = login(client)
+    assert client.post("/campaigns/delete", data=form).status_code == 403
+    assert path.read_bytes() == b"old campaign"
+    response = client.post(
+        "/campaigns/delete", data={**form, "csrf": token}, follow_redirects=False
+    )
+    assert response.status_code == 303 and not path.exists()
+
+
+def test_delete_campaign_refuses_unsafe_paths(client: TestClient, tmp_path: Path) -> None:
+    token = login(client)
+    data = tmp_path / "campaigns"
+    outside = tmp_path / "outside.sqlite3"
+    outside.write_bytes(b"outside")
+    link = data / "link.sqlite3"
+    link.symlink_to(outside)
+    assert create_campaign(client, token, "with-sidecar").status_code == 303
+    sidecar = data / "with-sidecar.sqlite3-wal"
+    sidecar.symlink_to(outside)
+    for name, status in (("../outside", 400), ("link", 404), ("with-sidecar", 400)):
+        response = client.post(
+            "/campaigns/delete", data={"name": name, "confirmation": name, "csrf": token}
+        )
+        assert response.status_code == status
+    assert link.is_symlink() and sidecar.is_symlink()
+    assert (data / "with-sidecar.sqlite3").is_file()
+    assert outside.read_bytes() == b"outside"
+
+
+def test_delete_campaign_refuses_a_running_turn(web_config: Path) -> None:
+    entered, finish = ThreadEvent(), ThreadEvent()
+
+    def providers(text: str) -> Providers:
+        entered.set()
+        assert finish.wait(10)
+        return fake_providers(text)
+
+    with TestClient(
+        create_app(providers_factory=providers), base_url="https://testserver"
+    ) as client:
+        token = login(client)
+        assert create_campaign(client, token).status_code == 303
+        assert create_campaign(client, token, "second").status_code == 303
+        form = {"name": "first", "confirmation": "first", "csrf": token}
+        with ThreadPoolExecutor() as pool:
+            turn = pool.submit(
+                client.post,
+                "/campaigns/first/turn",
+                data={"action": ACTION, "csrf": token},
+                follow_redirects=False,
+            )
+            try:
+                assert entered.wait(5)
+                response = client.post("/campaigns/delete", data=form)
+                assert response.status_code == 409
+                assert "Wait for the turn to finish" in response.text
+                assert (web_config.parent / "campaigns" / "first.sqlite3").is_file()
+                assert not turn.done()
+                other = client.post(
+                    "/campaigns/delete", data={**form, "name": "second", "confirmation": "second"}
+                )
+                assert other.status_code == 200 and 'href="/campaigns/second"' not in other.text
+            finally:
+                finish.set()
+            assert turn.result(timeout=5).status_code == 303
+        assert (
+            client.post("/campaigns/delete", data=form, follow_redirects=False).status_code == 303
+        )
+
+
 def test_create_play_rolls_and_resume(client: TestClient) -> None:
     token = login(client)
     created = create_campaign(client, token)
@@ -302,6 +381,38 @@ def mapped_campaign(client: TestClient, tmp_path: Path) -> Path:
     )
     assert response.status_code == 303
     return data / "mapped.sqlite3"
+
+
+def test_delete_campaign_and_sidecars_keeps_settings(
+    client: TestClient, mapped_campaign: Path
+) -> None:
+    pack = mapped_campaign.parent / "settings" / SETTING_SAMPLE.name
+    settings = {path: path.read_bytes() for path in pack.rglob("*") if path.is_file()}
+    sidecars = [
+        mapped_campaign.with_name(mapped_campaign.name + suffix)
+        for suffix in ("-wal", "-shm", "-journal")
+    ]
+    for sidecar in sidecars:
+        sidecar.write_bytes(b"campaign side file")
+
+    page = client.get("/")
+    assert 'href="/campaigns/mapped/delete"' in page.text
+    confirmation = client.get("/campaigns/mapped/delete")
+    assert confirmation.status_code == 200 and "Delete mapped?" in confirmation.text
+    form = {"name": "mapped", "csrf": csrf(confirmation.text)}
+    for wrong in ("", "Mapped", "mapped "):
+        response = client.post("/campaigns/delete", data={**form, "confirmation": wrong})
+        assert response.status_code == 400
+        assert "Enter the exact campaign name" in response.text
+        assert all(path.is_file() for path in [mapped_campaign, *sidecars])
+
+    response = client.post("/campaigns/delete", data={**form, "confirmation": "mapped"})
+    assert response.history[0].status_code == 303 and response.url.path == "/"
+    assert "No saved campaigns yet." in response.text
+    assert list(mapped_campaign.parent.iterdir()) == [pack.parent]
+    assert "Brackenreach" in response.text
+    assert {path: path.read_bytes() for path in pack.rglob("*") if path.is_file()} == settings
+    assert client.get("/campaigns/mapped/delete").status_code == 404
 
 
 def test_play_shows_current_place_description_and_map_tab(

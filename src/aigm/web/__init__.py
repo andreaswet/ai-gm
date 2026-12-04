@@ -6,7 +6,8 @@ import os
 import re
 import secrets
 import sqlite3
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterator
+from contextlib import contextmanager
 from math import ceil
 from pathlib import Path
 from threading import Lock
@@ -30,13 +31,16 @@ from aigm.session import (
     INTENT_ERROR_MESSAGE,
     RULES_ERROR_MESSAGE,
     SETTING_UPLOAD_LIMIT,
+    CampaignBusyError,
     CampaignSession,
     ProvidersFactory,
     SettingPackError,
     SettingUploadNoSpace,
     SettingUploadTooLarge,
+    campaign_access,
     config_path,
     data_directory,
+    delete_campaign,
     install_setting_archive,
     list_settings,
     live_providers,
@@ -324,15 +328,56 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
             raise HTTPException(404, "Campaign not found.")
         return path
 
-    def open_campaign(path: Path) -> CampaignSession:
+    @app.get("/campaigns/{name}/delete")
+    def confirm_delete(request: Request, name: str) -> Response:
+        existing_campaign_path(name)
+        return render(request, "delete_campaign.html", name=name)
+
+    @app.post("/campaigns/delete")
+    def delete(
+        request: Request, name: Field = "", confirmation: Field = "", csrf: Field = ""
+    ) -> Response:
+        verify_form(request, csrf)
+        path = existing_campaign_path(name)
+        if confirmation != name:
+            return render(
+                request,
+                "delete_campaign.html",
+                name=name,
+                error="Enter the exact campaign name to confirm deletion.",
+                status_code=400,
+            )
         try:
-            return CampaignSession.open(path, providers_factory=factory, data_dir=data_dir)
-        except SettingPackError as exc:
-            raise HTTPException(409, str(exc)) from exc
+            delete_campaign(path)
+        except CampaignBusyError:
+            return render(
+                request,
+                "delete_campaign.html",
+                name=name,
+                error="This campaign is in use. Wait for the turn to finish and try again.",
+                status_code=409,
+            )
         except FileNotFoundError as exc:
             raise HTTPException(404, "Campaign not found.") from exc
-        except (OSError, sqlite3.Error, ValueError) as exc:
-            raise HTTPException(409, "Could not open this campaign.") from exc
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        except OSError:
+            LOG.exception("Could not delete campaign %s", name)
+            return campaign_list(request, error="Could not delete the campaign.", status_code=500)
+        return RedirectResponse(request.url_for("campaigns").path, status_code=303)
+
+    @contextmanager
+    def open_campaign(path: Path) -> Iterator[CampaignSession]:
+        with campaign_access(path):
+            try:
+                session = CampaignSession.open(path, providers_factory=factory, data_dir=data_dir)
+            except SettingPackError as exc:
+                raise HTTPException(409, str(exc)) from exc
+            except FileNotFoundError as exc:
+                raise HTTPException(404, "Campaign not found.") from exc
+            except (OSError, sqlite3.Error, ValueError) as exc:
+                raise HTTPException(409, "Could not open this campaign.") from exc
+            yield session
 
     def play_page(
         request: Request,
@@ -400,21 +445,21 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
     def play(
         request: Request, name: str, intent_turn: int | None = None, rules_turn: int | None = None
     ) -> Response:
-        session = open_campaign(existing_campaign_path(name))
-        return play_page(request, name, session, intent_turn=intent_turn, rules_turn=rules_turn)
+        with open_campaign(existing_campaign_path(name)) as session:
+            return play_page(request, name, session, intent_turn=intent_turn, rules_turn=rules_turn)
 
     @app.get("/campaigns/{name}/map")
     def campaign_map(request: Request, name: str) -> Response:
-        session = open_campaign(existing_campaign_path(name))
-        view = session.map_view()
+        with open_campaign(existing_campaign_path(name)) as session:
+            view = session.map_view()
         if view is None:
             raise HTTPException(404, "This campaign has no map.")
         return render(request, "map.html", name=name, campaign_map=view, active_tab="map")
 
     @app.get("/campaigns/{name}/map/picture")
     def map_picture(name: str) -> Response:
-        session = open_campaign(existing_campaign_path(name))
-        picture = session.setting.read_picture() if session.setting is not None else None
+        with open_campaign(existing_campaign_path(name)) as session:
+            picture = session.setting.read_picture() if session.setting is not None else None
         if picture is None:
             raise HTTPException(404, "This campaign has no map picture.")
         data, media_type = picture
@@ -422,11 +467,11 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
 
     @app.get("/campaigns/{name}/story")
     def story(request: Request, name: str, page: int = 1) -> Response:
-        session = open_campaign(existing_campaign_path(name))
-        story = session.story(max(page, 1), STORY_PAGE_SIZE)
-        if story.page > story.pages:
-            story = session.story(story.pages, STORY_PAGE_SIZE)
-        return render(request, "story.html", name=name, story=story, summary=session.summary())
+        with open_campaign(existing_campaign_path(name)) as session:
+            story = session.story(max(page, 1), STORY_PAGE_SIZE)
+            if story.page > story.pages:
+                story = session.story(story.pages, STORY_PAGE_SIZE)
+            return render(request, "story.html", name=name, story=story, summary=session.summary())
 
     @app.post("/campaigns/{name}/turn")
     def turn(request: Request, name: str, action: Field = "", csrf: Field = "") -> Response:
@@ -449,30 +494,30 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
                 storage=storage,
                 status_code=503 if storage is None else 507,
             )
-        session = open_campaign(path)
-        text = action.strip()
-        if not 1 <= len(text) <= 8000:
-            return play_page(
-                request,
-                name,
-                session,
-                action=action,
-                status_code=400,
-                error="Enter an action of up to 8,000 characters.",
-            )
-        try:
-            result = session.play_turn(text)
-        except Exception as exc:
-            # Provider SDK failures can also cross this request boundary.
-            LOG.warning("Turn failed for campaign %s: %s", name, exc)
-            return play_page(
-                request,
-                name,
-                session,
-                action=action,
-                status_code=503,
-                error="The turn could not be completed. Try again.",
-            )
+        with open_campaign(path) as session:
+            text = action.strip()
+            if not 1 <= len(text) <= 8000:
+                return play_page(
+                    request,
+                    name,
+                    session,
+                    action=action,
+                    status_code=400,
+                    error="Enter an action of up to 8,000 characters.",
+                )
+            try:
+                result = session.play_turn(text)
+            except Exception as exc:
+                # Provider SDK failures can also cross this request boundary.
+                LOG.warning("Turn failed for campaign %s: %s", name, exc)
+                return play_page(
+                    request,
+                    name,
+                    session,
+                    action=action,
+                    status_code=503,
+                    error="The turn could not be completed. Try again.",
+                )
         location = request.url_for("play", name=name).path
         if result.intent_error == RULES_ERROR_MESSAGE:
             location += f"?rules_turn={result.turn}"

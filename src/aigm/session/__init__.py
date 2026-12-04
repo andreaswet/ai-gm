@@ -7,6 +7,7 @@ Front ends handle input and output only. This package must never import
 from aigm.session.campaign import (
     INTENT_ERROR_MESSAGE,
     RULES_ERROR_MESSAGE,
+    CampaignBusyError,
     CampaignSession,
     EntityView,
     InputSection,
@@ -21,7 +22,9 @@ from aigm.session.campaign import (
     TurnRolls,
     TurnView,
     UsageView,
+    campaign_access,
     create_campaign,
+    delete_campaign,
 )
 from aigm.session.providers import config_path, fake_providers, live_providers
 from aigm.session.setting_upload import (
@@ -41,6 +44,7 @@ from aigm.session.settings import (
 __all__ = [
     "INTENT_ERROR_MESSAGE",
     "RULES_ERROR_MESSAGE",
+    "CampaignBusyError",
     "CampaignSession",
     "EntityView",
     "InputSection",
@@ -60,9 +64,11 @@ __all__ = [
     "TurnRolls",
     "TurnView",
     "UsageView",
+    "campaign_access",
     "config_path",
     "create_campaign",
     "data_directory",
+    "delete_campaign",
     "fake_providers",
     "install_setting_archive",
     "list_settings",

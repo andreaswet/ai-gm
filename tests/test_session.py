@@ -16,6 +16,7 @@ from aigm.session import (
     INTENT_ERROR_MESSAGE,
     CampaignSession,
     config_path,
+    delete_campaign,
     fake_providers,
     live_providers,
 )
@@ -46,6 +47,27 @@ def test_create_opens_a_fresh_campaign(tmp_path: Path) -> None:
     assert session.latest() is None
     assert session.latest_rolls() is None
     assert session.history() == []
+
+
+def test_failed_campaign_delete_move_restores_save(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = new_session(tmp_path).path
+    journal = path.with_name(path.name + "-journal")
+    journal.write_bytes(b"journal")
+    before = path.read_bytes()
+    rename = Path.rename
+
+    def fail_journal_move(source: Path, target: Path) -> Path:
+        if source == journal:
+            raise PermissionError("could not move journal")
+        return rename(source, target)
+
+    monkeypatch.setattr(Path, "rename", fail_journal_move)
+    with pytest.raises(PermissionError, match="could not move journal"):
+        delete_campaign(path)
+    assert path.read_bytes() == before and journal.read_bytes() == b"journal"
+    assert set(tmp_path.iterdir()) == {path, journal}
 
 
 def test_create_never_overwrites(tmp_path: Path) -> None:

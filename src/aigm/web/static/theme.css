@@ -288,6 +288,13 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 }
 
 .campaign-entry .section-note { margin-block-start: var(--space-1); }
+.campaign-entry h2, .delete-heading h1, .confirm-name { overflow-wrap: anywhere; }
+.campaign-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.confirm-name { margin-block-start: var(--space-4); }
 .campaign-section { margin-block-start: var(--space-5); }
 .campaign-section > h2 { margin-block-end: var(--space-4); }
 

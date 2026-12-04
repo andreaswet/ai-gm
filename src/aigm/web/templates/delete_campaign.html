@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% set campaign_title = name|replace("-", " ") %}
+{% block title %}Delete {{ campaign_title }} · AI Game Master{% endblock %}
+{% block content %}
+  <header class="listing-header delete-heading">
+    <h1>Delete {{ campaign_title }}?</h1>
+  </header>
+  <form method="post" action="{{ url_for('delete').path }}" class="campaign-section">
+    <p id="delete-warning">This permanently deletes the campaign and all its saved turns.</p>
+    {% if error %}<p role="alert" class="notice">{{ error }}</p>{% endif %}
+    <input type="hidden" name="csrf" value="{{ session.csrf }}">
+    <input type="hidden" name="name" value="{{ name }}">
+    <label class="field-label confirm-name" for="confirmation">Type <strong>{{ name }}</strong> to confirm</label>
+    <input id="confirmation" name="confirmation" maxlength="64" autocomplete="off"
+           autocapitalize="off" spellcheck="false" aria-describedby="delete-warning" required>
+    <div class="campaign-actions">
+      <a class="button secondary" href="{{ url_for('campaigns').path }}">Cancel</a>
+      <button class="button" type="submit">Delete campaign</button>
+    </div>
+  </form>
+{% endblock %}

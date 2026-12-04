@@ -120,8 +120,6 @@
                     </li>
                   {% endfor %}
                 </ul>
-              {% else %}
-                <p class="muted">No breakdown was recorded for this turn.</p>
               {% endif %}
             </details>
             <details id="narrator-saw">
@@ -131,15 +129,7 @@
                   <dt>Location</dt><dd>{{ narrator.location or "(none)" }}</dd>
                   <dt>In the scene</dt><dd>{{ narrator.present|join(", ") or "(none)" }}</dd>
                   <dt>Memories</dt><dd>{{ narrator.memories|join(", ") or "(none)" }}</dd>
-                  <dt>Open threads</dt>
-                  <dd>
-                    {% if narrator.open_threads %}
-                      <ul>{% for thread in narrator.open_threads %}<li>{{ thread }}</li>{% endfor %}</ul>
-                    {% else %}(none){% endif %}
-                  </dd>
                 </dl>
-              {% else %}
-                <p class="muted">Not recorded for this turn.</p>
               {% endif %}
             </details>
             {% endif %}

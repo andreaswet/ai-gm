@@ -9,14 +9,8 @@ from types import TracebackType
 from typing import Self
 
 from aigm.core import Entity, Event, GameState, NarratorInput, Scene
-from aigm.memory.records import (
-    EntityRecord,
-    EventRecord,
-    RetrievedMemory,
-    ThreadRecord,
-    UsageTotals,
-)
-from aigm.memory.schema import migrate
+from aigm.memory.records import EntityRecord, EventRecord, RetrievedMemory, UsageTotals
+from aigm.memory.schema import check_version, create_schema
 
 
 class MemoryStore:
@@ -31,14 +25,15 @@ class MemoryStore:
         self._connection.row_factory = sqlite3.Row
         try:
             if require_campaign:
+                check_version(self._connection)
                 self._check_campaign()
-            migrate(self._connection)
+            create_schema(self._connection)
         except BaseException:
             self._connection.close()
             raise
 
     def _check_campaign(self) -> None:
-        # Validate before migration can write to a database supplied by the player.
+        # Validate before creating the schema can write to a file supplied by the player.
         table = self._connection.execute(
             "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'campaign'"
         ).fetchone()
@@ -231,24 +226,11 @@ class MemoryStore:
             ),
         )
 
-    def save_thread(self, thread: ThreadRecord) -> None:
-        with self._connection:
-            self._connection.execute(
-                """
-                INSERT INTO threads (id, description, status)
-                VALUES (?, ?, ?)
-                ON CONFLICT(id) DO UPDATE SET
-                    description = excluded.description,
-                    status = excluded.status
-                """,
-                (thread.id, thread.description, thread.status),
-            )
-
     def retrieve(self, scene: Scene, query: str, k: int) -> RetrievedMemory:
-        """Return present entities, up to k ranked matches, and all open threads.
+        """Return present entities and up to k ranked matches.
 
-        Query terms are matched literally. A record can also appear as both a
-        present entity and a search hit.
+        Query terms match word forms ("goblins" finds "goblin"). A record can also
+        appear as both a present entity and a search hit.
         """
         if k < 0:
             raise ValueError("k must be non-negative")
@@ -270,14 +252,7 @@ class MemoryStore:
                     scene_entities.append(_read_entity(row))
 
             hits = self._search(match, k) if match and k else ()
-            threads = self._connection.execute(
-                "SELECT id, description, status FROM threads WHERE status = 'open' ORDER BY id"
-            )
-            return RetrievedMemory(
-                scene_entities=tuple(scene_entities),
-                hits=hits,
-                open_threads=tuple(ThreadRecord(**row) for row in threads),
-            )
+            return RetrievedMemory(scene_entities=tuple(scene_entities), hits=hits)
 
     def _search(self, match: str, k: int) -> tuple[EventRecord | EntityRecord, ...]:
         matches = self._connection.execute(

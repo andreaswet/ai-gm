@@ -65,7 +65,6 @@ class Resolution:
     ``resolve_attacks`` preserves that record and adds ``details["attacks"]``
     in resolution order. Those rows have the same ``name``, ``hit`` and
     ``damage`` fields and share the target name in ``details["defender"]``.
-    Attack records may be absent from older saved turns.
     """
 
     success: bool

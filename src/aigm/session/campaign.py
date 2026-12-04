@@ -193,7 +193,6 @@ class NarratorView:
     present: tuple[str, ...]
     memories: tuple[str, ...]
     """Retrieved memories: "turn N" for events, entity labels for entities."""
-    open_threads: tuple[str, ...]
 
     @property
     def total_tokens(self) -> int:
@@ -476,7 +475,7 @@ class CampaignSession:
     def narrator_input(self, turn: int | None = None) -> NarratorView | None:
         """What the narrator saw on ``turn`` (default: the latest).
 
-        None before the first turn, and for turns recorded before this was stored.
+        None before the first turn, and for a turn saved without it.
         """
         with self._open() as store:
             turn = self._state.turn if turn is None else turn
@@ -585,17 +584,10 @@ class CampaignSession:
             # Without a player action, the rolls are only the foes' attacks (D-033).
             roll_success = resolution.success
             odds = resolution.details.get("odds")
-            if odds in ("easier", "normal", "harder"):
-                roll_odds = odds
-            elif "difficulty" not in resolution.details:
-                # D-027 defaults to normal. Older numeric tests had no odds word.
-                roll_odds = "normal"
-            if foe_attacks and player_attack is None:
-                if event.action.kind == "attack":
-                    # The first dice on older attack turns can be for a foe's starting HP.
-                    combat_test = "attack"
-                elif odds is not None:
-                    combat_test = event.rolls[0].label
+            roll_odds = odds if odds in ("easier", "normal", "harder") else None
+            if foe_attacks and player_attack is None and roll_odds is not None:
+                # A test or flee in a fight: the player's roll comes before the attacks.
+                combat_test = event.rolls[0].label
         chain = self._locations.get(event.turn, ())
         return TurnView(
             turn=event.turn,
@@ -666,5 +658,4 @@ def _narrator_view(turn: int, recorded: NarratorInput) -> NarratorView:
         location=None if recorded.location is None else label(recorded.location),
         present=tuple(label(eid) for eid in recorded.present),
         memories=tuple(memories),
-        open_threads=recorded.open_threads,
     )

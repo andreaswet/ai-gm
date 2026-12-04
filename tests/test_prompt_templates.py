@@ -39,8 +39,6 @@ RENDER_CASES = {
 
 
 SNAPSHOT_CASES = [
-    ("intent", 1, RENDER_CASES["intent"]),
-    ("intent", 2, {**RENDER_CASES["intent"], "entities": INTENT_ENTITIES}),
     (
         "intent",
         4,
@@ -50,18 +48,18 @@ SNAPSHOT_CASES = [
             "recent": "- turn 3: Rowan lowers the bar across the road.",
         },
     ),
-    ("narrator", 1, RENDER_CASES["narrator"]),
-    ("narrator", 2, RENDER_CASES["narrator"]),
-    ("extractor", 1, RENDER_CASES["extractor"]),
-    ("extractor", 2, RENDER_CASES["extractor"]),
-    ("extractor", 3, RENDER_CASES["extractor"]),
-    ("extractor", 4, RENDER_CASES["extractor"]),
-    ("extractor", 5, RENDER_CASES["extractor"]),
-    ("extractor", 6, RENDER_CASES["extractor"]),
-    ("extractor", 7, RENDER_CASES["extractor"]),
-    ("narrator", 3, RENDER_CASES["narrator"]),
     ("narrator", 4, RENDER_CASES["narrator"]),
+    ("extractor", 8, RENDER_CASES["extractor"]),
 ]
+
+
+def test_only_the_loaded_prompt_versions_are_kept() -> None:
+    kept = {path.name for path in Path(__file__).parents[1].joinpath("prompts").glob("*.v*.md")}
+    loaded = TurnPrompts.load()
+    assert kept == {"intent.v4.md", "narrator.v4.md", "extractor.v8.md", "anthropic-respond.v1.md"}
+    assert loaded == TurnPrompts(
+        *(load_prompt(name, version) for name, version, _ in SNAPSHOT_CASES)
+    )
 
 
 @pytest.mark.parametrize(("name", "version", "slots"), SNAPSHOT_CASES)
@@ -73,30 +71,15 @@ def test_rendered_prompt_snapshot(name: str, version: int, slots: dict[str, str]
 
 
 def test_default_narrator_prompt_forbids_a_closing_question() -> None:
-    narrator = TurnPrompts.load().narrator
-    assert narrator == load_prompt("narrator", 4)
-    assert "never with a question to the player." in narrator.system
-    assert load_prompt("narrator", 3).user == narrator.user  # same slots as v3
+    assert "never with a question to the player." in TurnPrompts.load().narrator.system
 
 
-def test_default_extractor_prompt_is_v7() -> None:
-    assert TurnPrompts.load().extractor == load_prompt("extractor", 7)
-    assert TurnPrompts.load(extractor=6).extractor == load_prompt("extractor", 6)
-    assert TurnPrompts.load(extractor=5).extractor == load_prompt("extractor", 5)
-    assert TurnPrompts.load(extractor=4).extractor == load_prompt("extractor", 4)
-
-
-def test_intent_v3_requests_tests_for_risky_attempts() -> None:
-    intent = load_prompt("intent", 3)
-    assert intent.user == load_prompt("intent", 2).user
-    for instruction in (
-        "risky or uncertain attempt whose outcome matters",
-        "Use `normal` when unsure.",
-        'are `{"kind": "freeform"}`.',
-        "never its name or a description",
-        "Never choose numeric difficulties or modifiers.",
-    ):
-        assert instruction in intent.system
+def test_default_extractor_prompt_offers_three_entity_kinds() -> None:
+    system = " ".join(TurnPrompts.load().extractor.system.split())
+    assert (
+        "only these three kinds: `character` (people and creatures), `place`, and `item`" in system
+    )
+    assert "faction" not in system
 
 
 def test_default_intent_prompt_lists_foes_with_danger_words() -> None:
@@ -115,20 +98,15 @@ def test_default_intent_prompt_lists_foes_with_danger_words() -> None:
 
 
 def test_load_prompt_requires_known_revision() -> None:
-    assert "$player_input" in load_prompt("intent", 1).user
-    assert "$entities" in load_prompt("intent", 2).user
-    with pytest.raises(FileNotFoundError, match=r"intent\.v99\.md"):
-        load_prompt("intent", 99)
-
-
-def test_intent_v2_requires_entities() -> None:
-    with pytest.raises(KeyError, match="entities"):
-        load_prompt("intent", 2).render(**RENDER_CASES["intent"])
+    with pytest.raises(FileNotFoundError, match=r"intent\.v3\.md"):
+        load_prompt("intent", 3)
 
 
 def test_render_prompt_requires_all_slots() -> None:
     with pytest.raises(KeyError, match="brief"):
-        load_prompt("narrator", 1).render(player_input=PLAYER_INPUT, scene=SCENE, memory=MEMORY)
+        load_prompt("narrator", 4).render(player_input=PLAYER_INPUT, scene=SCENE, memory=MEMORY)
+    with pytest.raises(KeyError, match="recent"):
+        load_prompt("intent", 4).render(**RENDER_CASES["intent"], entities=INTENT_ENTITIES)
 
 
 def test_load_prompt_rejects_path_names() -> None:

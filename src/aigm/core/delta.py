@@ -96,7 +96,7 @@ def apply_delta(state: GameState, delta: StateDelta) -> GameState:
 
 
 def apply_recorded_delta(state: GameState, delta: StateDelta) -> GameState:
-    """Apply a committed delta as recorded, including deltas from older campaigns."""
+    """Apply a committed delta as recorded, without the checks it passed when it was made."""
     if delta.op not in OPS:
         raise DeltaError(f"unknown op {delta.op!r}")
     new = state.copy()

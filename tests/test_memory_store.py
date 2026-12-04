@@ -5,17 +5,17 @@ from pathlib import Path
 
 import pytest
 
-from aigm.core import Entity, Event, GameState, LLMCall, NarratorInput, Scene
+from aigm.core import Entity, Event, GameState, Scene
 from aigm.dice import Dice
 from aigm.memory import (
     EntityRecord,
     EventRecord,
     MemoryStore,
+    OldCampaignError,
     RetrievedMemory,
-    ThreadRecord,
     UsageTotals,
 )
-from aigm.memory.schema import _MIGRATIONS
+from aigm.memory.schema import SCHEMA_VERSION
 from aigm.ruleset import Action, Resolution, StateDelta
 
 
@@ -35,22 +35,17 @@ def test_retrieve_persisted_campaign_memory(tmp_path: Path) -> None:
         narration="Moonstone moonstone.",
         rolls=dice.log,
     )
-    hook = ThreadRecord("debt", "The keeper is owed a favor.")
     with MemoryStore(path) as store:
         store.save_entity(present, last_seen_turn=3)
         store.save_entity(location, last_seen_turn=3)
         store.save_entity(distant, last_seen_turn=1)
         store.save_event(event, tokens=40, cost=0.001)
-        store.save_thread(hook)
-        store.save_thread(ThreadRecord("gate", "Open the gate."))
-        store.save_thread(ThreadRecord("gate", "The gate is open.", status="closed"))
 
     with MemoryStore(path) as store:
         scene = Scene(location="gate", present=["keeper", "missing", "keeper"])
         result = store.retrieve(scene, "moonstone", 2)
         assert result.scene_entities == (EntityRecord(location, 3), EntityRecord(present, 3))
         assert result.hits == (EventRecord(event, 40, 0.001), EntityRecord(distant, 1))
-        assert result.open_threads == (hook,)
         assert store.retrieve(scene, "moonstone", 1).hits == (EventRecord(event, 40, 0.001),)
         assert store.retrieve(scene, "moonstone", 0).hits == ()
         with pytest.raises(ValueError, match="non-negative"):
@@ -88,40 +83,40 @@ def test_search_by_entity_name_tracks_renames(tmp_path: Path) -> None:
         assert store.retrieve(Scene(), "sleepy", 5).hits == (EntityRecord(renamed, 2),)
 
 
-def test_schema_is_at_latest_version(tmp_path: Path) -> None:
+def test_schema_is_at_the_current_version(tmp_path: Path) -> None:
     path = tmp_path / "campaign.sqlite"
     with MemoryStore(path), closing(sqlite3.connect(path)) as connection:
-        assert connection.execute("PRAGMA user_version").fetchone() == (len(_MIGRATIONS),)
+        assert connection.execute("PRAGMA user_version").fetchone() == (SCHEMA_VERSION,)
+    with MemoryStore(path) as store:  # reopening keeps the schema
+        assert store.usage_totals() == UsageTotals()
 
 
-def test_version_one_database_upgrades_and_keeps_events(tmp_path: Path) -> None:
+@pytest.mark.parametrize("version", [1, 3, 6, SCHEMA_VERSION + 1])
+@pytest.mark.parametrize("require_campaign", [False, True])
+def test_a_save_from_another_version_is_refused_clearly(
+    tmp_path: Path, version: int, require_campaign: bool
+) -> None:
     path = tmp_path / "campaign.sqlite"
-    old = Event(turn=1, seed=7, player_input="Look", narration="Dust motes")
-    with closing(sqlite3.connect(path)) as connection:
-        with connection:
-            for statement in _MIGRATIONS[0]:
-                connection.execute(statement)
-            connection.execute("PRAGMA user_version = 1")
-            connection.execute(
-                "INSERT INTO events VALUES (1, 'Look', 'null', 'null', 'Dust motes', 7, 0, 0, '[]')"
-            )
-    with MemoryStore(path) as store:
-        assert store.retrieve(Scene(), "dust", 1).hits == (EventRecord(old),)
-        replayable = replace(
-            old,
-            llm_calls=[LLMCall("narrator", "Dust motes", 5, 2, 0.01)],
-            extracted=[StateDelta("create", "mote", "", {"name": "Mote"})],
-        )
-        store.save_event(replayable)
-        assert store.retrieve(Scene(), "dust", 1).hits == (EventRecord(replayable),)
+    with closing(sqlite3.connect(path)) as connection, connection:
+        connection.execute("CREATE TABLE campaign (id INTEGER PRIMARY KEY)")
+        connection.execute("INSERT INTO campaign VALUES (1)")
+        connection.execute(f"PRAGMA user_version = {version}")
+    with pytest.raises(OldCampaignError, match="older version of aigm.*Delete it"):
+        MemoryStore(path, require_campaign=require_campaign)
 
 
-def test_schema_rejects_future_versions(tmp_path: Path) -> None:
-    path = tmp_path / "campaign.sqlite"
-    with closing(sqlite3.connect(path)) as connection:
-        connection.execute("PRAGMA user_version = 999")
-    with pytest.raises(ValueError, match="Unsupported campaign memory schema version: 999"):
-        MemoryStore(path)
+@pytest.mark.parametrize(
+    ("query", "stored"),
+    [("goblins", "goblin"), ("goblin", "goblins"), ("fighting", "fought the fight")],
+)
+def test_search_finds_word_forms(tmp_path: Path, query: str, stored: str) -> None:
+    entity = Entity("raider", "character", {"label": f"a {stored}"})
+    event = Event(turn=1, seed=1, narration=f"You see {stored} by the road.")
+    with MemoryStore(tmp_path / "campaign.sqlite") as store:
+        store.save_entity(entity, last_seen_turn=1)
+        store.save_event(event)
+        hits = store.retrieve(Scene(), query, 5).hits
+        assert len(hits) == 2 and EntityRecord(entity, 1) in hits and EventRecord(event) in hits
 
 
 def test_save_turn_is_all_or_nothing(tmp_path: Path) -> None:
@@ -134,7 +129,7 @@ def test_save_turn_is_all_or_nothing(tmp_path: Path) -> None:
         with pytest.raises(TypeError):
             store.save_turn(event, [hurt, broken])
         assert store.retrieve(Scene(present=["keeper", "bad"]), "staggers", 5) == RetrievedMemory(
-            (EntityRecord(keeper, 1),), (), ()
+            (EntityRecord(keeper, 1),), ()
         )
 
         store.save_turn(event, [hurt], tokens=7, cost=0.5)
@@ -168,29 +163,6 @@ def test_iter_events_after_turn_skips_earlier_turns(tmp_path: Path) -> None:
         assert [event.turn for event in store.iter_events()] == [1, 2, 3]
         assert [event.turn for event in store.iter_events(after_turn=1)] == [2, 3]
         assert list(store.iter_events(after_turn=3)) == []
-
-
-def test_version_three_database_upgrades_without_narrator_input(tmp_path: Path) -> None:
-    path = tmp_path / "campaign.sqlite"
-    with closing(sqlite3.connect(path)) as connection:
-        with connection:
-            for statements in _MIGRATIONS[:3]:
-                for statement in statements:
-                    connection.execute(statement)
-            connection.execute("PRAGMA user_version = 3")
-            connection.execute(
-                "INSERT INTO events (turn, player_input, action, resolution, narration,"
-                " seed, tokens, cost, rolls)"
-                " VALUES (1, 'Look', 'null', 'null', 'Dust', 7, 30, 0.25, '[]')"
-            )
-    with MemoryStore(path) as store:
-        assert store.narrator_input(1) is None
-        assert store.usage_totals() == UsageTotals(turns=1, tokens=30, cost=0.25)
-        seen = NarratorInput({"scene": 4}, location="gate", present=("keeper",))
-        store.save_turn(Event(turn=2, seed=1), [], tokens=10, cost=0.5, narrator_input=seen)
-        assert store.narrator_input(2) == seen
-        assert store.narrator_input(3) is None
-        assert store.usage_totals() == UsageTotals(turns=2, tokens=40, cost=0.75)
 
 
 def test_usage_totals_of_an_empty_store(tmp_path: Path) -> None:

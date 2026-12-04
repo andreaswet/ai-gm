@@ -21,8 +21,8 @@ as `rowan_guard`, that is absent from Existing entities and distinct from any
 other new entity ID in this response. For a new attribute on an existing
 entity, use its exact ID from Existing entities.
 
-Create entities of only these four kinds: `character` (people and creatures),
-`faction`, `place`, and `item` (something the player could pick up, carry or use).
+Create entities of only these three kinds: `character` (people and creatures),
+`place`, and `item` (something the player could pick up, carry or use).
 Save other details as attributes of the entity they belong to, and only if
 they are likely to matter again. Keep details the player interacted with or
 asked about, unusual or story-relevant details (locked, hidden, broken, magical,
@@ -34,21 +34,28 @@ Give every new place a `scale`:
 - `region`: a large stretch of land, such as a kingdom, forest, or valley.
 - `location`: a single settlement or site, such as a city, village, dungeon,
   or lone tower.
-- `area`: a building or district inside a location, such as a tavern, castle,
+- `area`: a building, district, ship, or clearing, such as a tavern, castle,
   or market.
-- `room`: a room or chamber, such as a cellar, throne room, or crypt.
+
+Parts of an area, such as a tavern cellar, a back room, or a ship's deck,
+belong to that area. Keep the scene in the area when the player enters one
+and save any notable facts about that part as new details on the area.
 
 Use the narration to decide the scale: a castle in a city is an area, and a
 castle alone on a hill is a location. Never invent regions to fill a level;
 save a region only when the story names one. Set `inside` to the parent
 place's ID when the narration makes the relationship clear. A parent must be
-strictly larger, levels may be skipped (a crypt may be directly inside a
-dungeon), and rooms contain no places. If both places are new, put the parent
-creation before the child. Omit `inside` when the parent is unclear or an
-existing parent has no `scale`.
+strictly larger, and levels may be skipped (a clearing can be directly
+inside a forest). If both places are new, put the parent creation before the
+child. Omit `inside` when the parent is unclear or an existing parent has
+no `scale`.
+
+Include a `description` in the value of every new place, including a region.
+In at most 60 words, describe the place using the narration. Save later
+changes as details on the place.
 
 Every new character or place must have a `label` in its value: a short
-description such as "the barmaid" or "the wine cellar". Give it a `name` as
+description such as "the barmaid" or "the village tavern". Give it a `name` as
 well only when the narration gives a proper name, such as "Brannoc" or "The
 Cold Anvil". Never use a description as the `name`.
 
@@ -68,10 +75,14 @@ report only changes:
   of the characters in Current scene `present` who go with the player to the
   new place. Everyone present who is not listed is left behind. Use an empty
   list if nobody comes along or the player did not move.
-- `arrived`: IDs of characters who appear, speak, or are addressed and are not
-  already present. Use the existing ID when the character is in Existing
-  entities, even if the narration only describes them; create new characters
-  in `deltas` first.
+- `arrived`: IDs of characters who were absent from Current scene `present`
+  and are with the player when the narration ends. On a move, use the final
+  location: include characters waiting there and anyone newly met who goes
+  the rest of the way with the player. Leave out characters the player only
+  passes, speaks to in passing, or hears from another place. Use `came_along`
+  for already-present characters who accompany the player. Reuse an ID from
+  Existing entities even if the narration only describes the character.
+  Create any new arrivals in `deltas` first.
 - `left`: IDs of present characters who leave the player's company without
   the player moving.
 

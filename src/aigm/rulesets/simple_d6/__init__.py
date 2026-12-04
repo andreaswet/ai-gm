@@ -50,7 +50,7 @@ DANGER = {
 DEFAULT_DANGER = "normal"
 DEFEATED_HP = 1
 """HP a defeated player comes to with."""
-NOT_FIGHTERS = ("place", "item", "faction")
+NOT_FIGHTERS = ("place", "item")
 """Entity kinds that never get fight numbers when attacked."""
 
 
@@ -187,15 +187,11 @@ class SimpleD6:
             return
         word = foe.danger if foe.danger in DANGER else DEFAULT_DANGER
         danger = DANGER[word]
-        if isinstance(char.get("hp"), int):
-            # Saves from before D-033 stored HP on first damage: keep it and its maximum.
-            hp, max_hp = char["hp"], max(char["hp"], _max_hp(char))
-        else:
-            low, high = danger.hp
-            (roll,) = dice.roll(1, high - low + 1, label=f"{changes.name(foe.id)} HP")
-            hp = max_hp = low + roll - 1
+        low, high = danger.hp
+        (roll,) = dice.roll(1, high - low + 1, label=f"{changes.name(foe.id)} HP")
+        hp = low + roll - 1
         changes.set(foe.id, "hp", hp)
-        changes.set(foe.id, "max_hp", max_hp)
+        changes.set(foe.id, "max_hp", hp)
         changes.set(foe.id, "attack", danger.attack)
         changes.set(foe.id, "danger", word)
 

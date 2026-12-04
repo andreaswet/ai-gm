@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from aigm import registry
-from aigm.core import SCENE_TARGET, DeltaError, Entity, Event, GameState, Scene, apply_delta
+from aigm.core import SCENE_TARGET, DeltaError, Entity, GameState, Scene, apply_delta
 from aigm.llm import Completion, FakeProvider, Usage
 from aigm.memory import MemoryStore
 from aigm.pipeline import Providers, TurnPipeline, TurnPrompts, TurnResult, replay
@@ -136,37 +136,6 @@ def test_scene_survives_reopening_and_replay(tmp_path: Path) -> None:
             assert again.event == event
             state = again.state
     assert state.scene == scene_of(session)
-
-
-@pytest.mark.parametrize("place_attrs", [{}, {"scale": "room", "inside": "keep"}])
-def test_legacy_entities_reopen_as_recorded_and_continue_playing(
-    tmp_path: Path, place_attrs: dict[str, str]
-) -> None:
-    session = new_session(tmp_path)
-    old_place = {"name": "Old Tower", **place_attrs}
-    with MemoryStore(session.path) as store:
-        store.save_event(
-            Event(
-                turn=1,
-                seed=1,
-                extracted=[
-                    StateDelta("create", "keep", "", {"kind": "place", "scale": "area"}),
-                    StateDelta("create", "old_tower", "", {"kind": "place", **old_place}),
-                    StateDelta("create", "door", "", {"kind": "scenery", "name": "Front Door"}),
-                    StateDelta("set", SCENE_TARGET, "location", "old_tower"),
-                ],
-            )
-        )
-    reopened = CampaignSession.open(session.path, providers_factory=scripted)
-    assert reopened._state.entities["door"].kind == "scenery"
-    assert reopened._state.entities["old_tower"].attrs == old_place
-    (place,) = reopened.scene_snapshot().place_chain
-    assert place.title == "Old Tower"
-    assert place.scale is None
-
-    view = reopened.play_turn("I enter the library")
-    assert view.location is not None and view.location.scale == "location"
-    assert reopened._state.entities["old_tower"].attrs == old_place
 
 
 # --- unit level ---------------------------------------------------------------------

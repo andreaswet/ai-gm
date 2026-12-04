@@ -3,7 +3,7 @@
 A rules-agnostic AI game master for long-running solo campaigns.
 
 - **Rulesets are plug-ins.** Game mechanics live in code under `src/aigm/rulesets/`; the engine core knows only the `Ruleset` interface.
-- **Persistent memory.** Every turn, entity and plot thread is stored in SQLite and retrieved when relevant, so long campaigns stay coherent.
+- **Persistent memory.** Every turn and entity is stored in SQLite and retrieved when relevant, so long campaigns stay coherent.
 - **Split model roles.** A strong model narrates; cheaper models parse intent and extract state changes. Any provider can fill any role.
 
 Built by two coding agents (Claude Code and Codex) coordinating through GitHub. Design happens in a separate planning project and lands in `docs/design/`.
@@ -34,7 +34,7 @@ You can also set the character's `--name` and the campaign's `--seed`.
 
 In offline mode, enter prose for a scripted response or paste an action as JSON
 to try the ruleset. For example, Simple d6 accepts
-`{"kind":"test","params":{"attribute":"body","difficulty":1}}`.
+`{"kind":"test","params":{"attribute":"body","odds":"harder"}}`.
 
 Each completed turn displays its estimated USD cost and is saved automatically.
 Use `/rolls` to see the latest turn's dice, `/save` to confirm the save, and

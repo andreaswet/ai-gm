@@ -1,0 +1,259 @@
+# D-033: 60 turns, including a return by description with the early promise unstated.
+# With this seed a weak or normal goblin can hurt the player on turn 23 and go down by turn 25.
+name = "An evening in Brackenreach"
+ruleset = "simple_d6"
+player = "Mira"
+seed = 96
+setting = "brackenreach"
+
+[[turns]]
+say = "I stand in Alderbank and take in the river from the village lane."
+location = "alderbank"
+
+[[turns]]
+say = "I look at the weatherboards on the cottages and listen for the ferry bell."
+location = "alderbank"
+
+[[turns]]
+say = "I check the clouds over the far bank and tighten my cloak."
+location = "alderbank"
+
+[[turns]]
+say = "I follow the sound of hammering through Alderbank and stop to see who's working."
+location = "alderbank"
+
+[[turns]]
+say = "I greet Brenna, the smith with the burned hand, and ask how the day's work is going."
+location = "alderbank"
+present = "Brenna"
+
+[[turns]]
+say = "I ask Brenna to keep my silver key safe until dusk. I wait for her promise before I hand it over."
+location = "alderbank"
+present = "Brenna"
+
+[[turns]]
+say = "I ask Brenna whether the ferry is running and listen to her advice."
+location = "alderbank"
+
+[[turns]]
+say = "I give the smith room to work and study the tools laid out by the anvil."
+location = "alderbank"
+
+[[turns]]
+say = "I check what coins I have for the crossing."
+location = "alderbank"
+
+[[turns]]
+say = "I thank Brenna and say I'll be back in the evening."
+location = "alderbank"
+
+[[turns]]
+say = "I leave Brenna to her work and walk to East Landing, the ferry dock in Alderbank."
+location = "east landing"
+absent = "Brenna"
+
+[[turns]]
+say = "I stop on the dock to look at the waterline on the pilings."
+location = "east landing"
+
+[[turns]]
+say = "I ask the ferryman how much the crossing costs."
+location = "east landing"
+
+[[turns]]
+say = "I count out the fare and wait on the dock while he gets the ferry ready."
+location = "east landing"
+
+[[turns]]
+say = "I ask what traders are bringing to market today."
+location = "east landing"
+
+[[turns]]
+say = "I watch the reeds for a moment and say I'm ready to cross."
+location = "east landing"
+
+[[turns]]
+say = "I take the ferry across and walk into the market town of Reedcross."
+location = "reedcross"
+
+[[turns]]
+say = "I walk along the boardwalk in Reedcross and look at the market stalls."
+location = "reedcross"
+
+[[turns]]
+say = "I ask a seller what's in season."
+location = "reedcross"
+
+[[turns]]
+say = "I smell the apples on display and see what a small bag would cost."
+location = "reedcross"
+
+[[turns]]
+say = "I leave the stalls behind and follow the boardwalk through town."
+location = "reedcross"
+
+[[turns]]
+say = "I round a bend in Reedcross. A scrawny goblin with a rusty knife jumps onto the boards and blocks me."
+location = "reedcross"
+present = "goblin"
+
+[[turns]]
+say = "I draw my sword and strike at the goblin blocking the boardwalk."
+location = "reedcross"
+rolled = true
+hurt = true
+
+[[turns]]
+say = "I strike at the goblin again if it's still on its feet."
+location = "reedcross"
+
+[[turns]]
+say = "If the goblin is still up, I strike at it once more. Otherwise I lower my sword."
+location = "reedcross"
+down = "goblin"
+
+[[turns]]
+say = "With the fight over, I sit safely off the boardwalk and rest to bind any cuts and catch my breath."
+location = "reedcross"
+rolled = false
+hurt = false
+
+[[turns]]
+say = "I stand up and straighten my cloak."
+location = "reedcross"
+
+[[turns]]
+say = "I ask a Reedcross stallholder what the town does when the river rises."
+location = "reedcross"
+
+[[turns]]
+say = "I look for the old high-water marks on the posts nearby."
+location = "reedcross"
+
+[[turns]]
+say = "I buy an apple for the walk back and get ready to cross."
+location = "reedcross"
+
+[[turns]]
+say = "I take the return ferry from Reedcross and step off at East Landing."
+location = "east landing"
+
+[[turns]]
+say = "I thank the ferryman and watch him tie up."
+location = "east landing"
+
+[[turns]]
+say = "I finish my apple while I look back across the water."
+location = "east landing"
+
+[[turns]]
+say = "I look between the pilings to see what the current has caught."
+location = "east landing"
+
+[[turns]]
+say = "I brush the dock dust off my boots and get ready to walk back up the lane."
+location = "east landing"
+
+[[turns]]
+say = "I leave East Landing and walk up into Alderbank, stopping in the village lane."
+location = "alderbank"
+
+[[turns]]
+say = "I ask someone in the lane how late the ferry runs."
+location = "alderbank"
+
+[[turns]]
+say = "I look at the cottage windows as lamps start to go on."
+location = "alderbank"
+
+[[turns]]
+say = "I wait alone by the smith's door for her to come back."
+location = "alderbank"
+absent = "Brenna"
+
+[[turns]]
+say = "When the smith with the burned hand comes back, I greet her and ask if she remembers what I left with her this morning."
+location = "alderbank"
+returning = { turn = 5, match = { any = ["Brenna", "burned hand", "burned_hand"] } }
+
+[[turns]]
+say = "I ask what she promised to do with it and listen for her answer."
+location = "alderbank"
+present = "Brenna"
+
+[[turns]]
+say = "I thank her for her time and say good evening."
+location = "alderbank"
+
+[[turns]]
+say = "I stroll down the village lane and look at what's been left out to dry."
+location = "alderbank"
+
+[[turns]]
+say = "I ask a villager whether there will be rain overnight."
+location = "alderbank"
+
+[[turns]]
+say = "I stand by the roadside and watch the last light on the river."
+location = "alderbank"
+
+[[turns]]
+say = "I head toward the dock, pausing at the edge of the village to check the sky."
+location = "alderbank"
+
+[[turns]]
+say = "I walk down to East Landing and stop on the dock."
+location = "east landing"
+
+[[turns]]
+say = "I listen to the ferry ropes creak and see if the boat is still here."
+location = "east landing"
+
+[[turns]]
+say = "I ask the ferryman if he can make one more crossing."
+location = "east landing"
+
+[[turns]]
+say = "I pay the fare and wait for him to say it's time to board."
+location = "east landing"
+
+[[turns]]
+say = "I take the ferry across and walk back into Reedcross."
+location = "reedcross"
+
+[[turns]]
+say = "I look to see which market stalls are still open."
+location = "reedcross"
+
+[[turns]]
+say = "I ask the apple seller whether there's anything left from the day's trade."
+location = "reedcross"
+
+[[turns]]
+say = "I buy what fruit is left and wrap it in a corner of my cloak."
+location = "reedcross"
+
+[[turns]]
+say = "I eat a piece of fruit by the boardwalk and watch the stalls close."
+location = "reedcross"
+
+[[turns]]
+say = "I take the ferry back and step off at East Landing."
+location = "east landing"
+
+[[turns]]
+say = "I thank the ferryman and watch the boat settle against the dock."
+location = "east landing"
+
+[[turns]]
+say = "I take one last look across the river before leaving the dock."
+location = "east landing"
+
+[[turns]]
+say = "I walk back up to Alderbank and stop in the village lane."
+location = "alderbank"
+
+[[turns]]
+say = "I stop under a lit window in Alderbank and take stock of how the day went."
+location = "alderbank"

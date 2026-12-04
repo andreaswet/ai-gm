@@ -2,6 +2,7 @@
 
 import re
 import tomllib
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -17,6 +18,7 @@ CHECK_KINDS = (
     "missing",
     "inside",
     "named",
+    "returning",
     "rolled",
     "regions",
     "hurt",
@@ -28,9 +30,15 @@ type Phrase = str | tuple[str, ...]
 
 
 @dataclass(frozen=True)
+class Returning:
+    turn: int
+    match: Phrase
+
+
+@dataclass(frozen=True)
 class Check:
     kind: str
-    value: Phrase | bool | int | tuple[Phrase, Phrase]
+    value: Phrase | bool | int | tuple[Phrase, Phrase] | Returning
 
 
 @dataclass(frozen=True)
@@ -122,6 +130,20 @@ def _load_turn(number: int, data: object) -> ScenarioTurn:
                 child, parent = value
                 checks.append(Check(kind, (_load_phrase(child, kind), _load_phrase(parent, kind))))
                 continue
+            if kind == "returning":
+                if not isinstance(value, dict):
+                    raise ValueError("returning must be a table with turn and match")
+                _only_keys(value, ("turn", "match"))
+                earlier = value.get("turn")
+                if type(earlier) is not int or not 1 <= earlier < number:
+                    raise ValueError("returning.turn must be an earlier turn number")
+                checks.append(
+                    Check(
+                        kind,
+                        Returning(earlier, _load_phrase(value.get("match"), "returning.match")),
+                    )
+                )
+                continue
             phrases = value if isinstance(value, list) else [value]
             checks.extend(Check(kind, _load_phrase(phrase, kind)) for phrase in phrases)
         return ScenarioTurn(say, tuple(checks))
@@ -152,7 +174,11 @@ def _text(value: object, field: str) -> str:
 
 
 def evaluate_checks(
-    checks: tuple[Check, ...], scene: SceneSnapshot, *, rolled: bool
+    checks: tuple[Check, ...],
+    scene: SceneSnapshot,
+    *,
+    rolled: bool,
+    earlier_cast: Mapping[int, tuple[EntityView, ...]] | None = None,
 ) -> tuple[CheckResult, ...]:
     locations = scene.place_chain or ((scene.location,) if scene.location is not None else ())
     candidates = {
@@ -163,6 +189,10 @@ def evaluate_checks(
     results = []
     for check in checks:
         value = check.value
+        if isinstance(value, Returning):
+            first_cast = earlier_cast.get(value.turn, ()) if earlier_cast is not None else ()
+            results.append(_returning(value, first_cast, scene))
+            continue
         if isinstance(value, bool):
             found = rolled if check.kind == "rolled" else _hurt(scene.player)
             results.append(CheckResult(check.kind, str(value).lower(), found == value))
@@ -209,6 +239,28 @@ def evaluate_checks(
             )
         )
     return tuple(results)
+
+
+def _returning(
+    check: Returning, first_cast: tuple[EntityView, ...], scene: SceneSnapshot
+) -> CheckResult:
+    phrases = _alternatives(check.match)
+    original = {
+        entity.id for entity in first_cast if any(_matches(entity, phrase) for phrase in phrases)
+    }
+    known = {
+        entity.id
+        for entity in scene.entities
+        if entity.id in original or any(_matches(entity, phrase) for phrase in phrases)
+    }
+    present = known.intersection(entity.id for entity in scene.present)
+    text = (
+        f"{' or '.join(phrases)} from turn {check.turn} · "
+        f"then {', '.join(sorted(original)) or 'none'} · "
+        f"present {', '.join(sorted(present)) or 'none'} · "
+        f"known {', '.join(sorted(known)) or 'none'}"
+    )
+    return CheckResult("returning", text, len(original) == 1 and original == present == known)
 
 
 def _hurt(player: EntityView | None) -> bool:

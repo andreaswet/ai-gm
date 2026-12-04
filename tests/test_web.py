@@ -1011,17 +1011,6 @@ def test_play_page_shows_costs_and_what_the_narrator_saw(web_config: Path, tmp_p
     assert '<details id="narrator-saw">' in page
     assert "&lt;Rowan&gt; (player)" in page
 
-    # A campaign saved before breakdowns were recorded still opens with its totals.
-    path = tmp_path / "campaigns" / "first.sqlite3"
-    with closing(sqlite3.connect(path)) as connection, connection:
-        connection.execute("UPDATE events SET narrator_input = NULL")
-    with TestClient(create_app(providers_factory=priced), base_url="https://testserver") as client:
-        set_testing_mode(client, login(client), True)
-        old = client.get("/campaigns/first")
-    assert old.status_code == 200
-    assert "Total $0.0260" in old.text
-    assert "No breakdown was recorded for this turn." in old.text
-
 
 def _turn_order(html: str, texts: list[str]) -> list[str]:
     found = [t for t in texts if f"You act: {t}<" in html]
@@ -1359,8 +1348,7 @@ def test_narration_shows_emphasis_and_escapes_html(client: TestClient) -> None:
     assert narration in client.get("/campaigns/first/story").text
 
 
-@pytest.mark.parametrize("legacy_combat", [False, True])
-def test_combat_roll_slip_and_scene_health(web_config: Path, legacy_combat: bool) -> None:
+def test_combat_roll_slip_and_scene_health(web_config: Path) -> None:
     def providers(text: str) -> Providers:
         usage = Usage(0, 0, 0)
         intent = {
@@ -1412,17 +1400,6 @@ def test_combat_roll_slip_and_scene_health(web_config: Path, legacy_combat: bool
             )
         )
     campaign.play_turn("I strike at the hound.")
-    if legacy_combat:
-        # #122 stored player damage and the foes' rows, but no player attack record.
-        with MemoryStore(path) as store:
-            (event,) = store.iter_events(after_turn=1)
-        resolution = event.to_json()["resolution"]
-        del resolution["details"]["attack"]
-        with closing(sqlite3.connect(path)) as db, db:
-            db.execute(
-                "UPDATE events SET resolution = ? WHERE turn = ?",
-                (json.dumps(resolution), event.turn),
-            )
 
     with TestClient(
         create_app(providers_factory=providers), base_url="https://testserver"
@@ -1436,19 +1413,12 @@ def test_combat_roll_slip_and_scene_health(web_config: Path, legacy_combat: bool
         ("Mill guard → Rowan", "Hit", "1 damage"),
         ("Scout → Rowan", "Miss", "0 damage"),
     ]
+    row = r'<div class="attack-row">\s*<dt>(.*?)</dt>\s*<dd><strong>(.*?)</strong> · (.*?)</dd>'
     for page in (play, story):
-        assert re.findall(
-            r'<div class="attack-row">\s*<dt>(.*?)</dt>\s*<dd><strong>(.*?)</strong> · (.*?)</dd>',
-            page,
-        ) == (attacks[1:] if legacy_combat else attacks)
+        assert re.findall(row, page) == attacks
         assert "<dt>Test</dt><dd>Body test</dd>" in page
         combat = page.split('aria-label="Turn 2"', 1)[1].split("</article>", 1)[0]
-        if legacy_combat:
-            assert "<dt>Test</dt><dd>Attack</dd>" in combat
-            assert "<dt>Odds</dt><dd>Normal</dd>" in combat
-            assert "<dt>Result</dt><dd><strong>Success</strong></dd>" in combat
-        else:
-            assert "<dt>Result</dt>" not in combat
+        assert "<dt>Result</dt>" not in combat
 
     assert re.findall(r'<meter.*?aria-label="(.*?) HP"', play) == [
         "Rowan",
@@ -1459,3 +1429,15 @@ def test_combat_roll_slip_and_scene_health(web_config: Path, legacy_combat: bool
     assert "<strong>Miller</strong>" in play
     assert 'class="cast-health down"' in play and "0/2 HP · Down" in play
     assert "9/10 HP" in play and "<dt>HP</dt><dd>9 / 10</dd>" in play
+
+
+def test_an_old_save_shows_a_clear_message(client: TestClient, web_config: Path) -> None:
+    token = login(client)
+    assert create_campaign(client, token).status_code == 303
+    path = web_config.parent / "campaigns" / "first.sqlite3"
+    with closing(sqlite3.connect(path)) as connection, connection:
+        connection.execute("PRAGMA user_version = 6")
+    response = client.get("/campaigns/first")
+    assert response.status_code == 409
+    assert "saved by an older version of aigm" in response.json()["detail"]
+    assert "first" in client.get("/").text  # still listed, so it can be deleted

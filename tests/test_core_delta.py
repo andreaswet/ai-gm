@@ -128,7 +128,9 @@ def test_create_entity():
     assert s.entities["key"] == Entity("key", "item", {"name": "Brass key"})
 
 
-@pytest.mark.parametrize("value", [{"text": "..."}, {"kind": "scenery"}, {"kind": "npc"}])
+@pytest.mark.parametrize(
+    "value", [{"text": "..."}, {"kind": "scenery"}, {"kind": "npc"}, {"kind": "faction"}]
+)
 def test_create_entity_requires_an_allowed_kind(value: dict) -> None:
     with pytest.raises(DeltaError, match="entity kind .* is not allowed"):
         apply_delta(_state(), d("create", "rumor", "", value))
@@ -186,18 +188,15 @@ def test_place_updates_keep_existing_links_valid(delta: StateDelta, error: str) 
         ("tavern", {}, {"scale": "area", "inside": "town"}),
         ("town", {"inside": "vale"}, {"scale": "location", "inside": "vale"}),
         ("town", {"scale": "region"}, {"scale": "region"}),
-        ("legacy", {}, {"scale": "location"}),
     ],
 )
 def test_fills_missing_place_scale_and_parent(
     current: str | None, attrs: dict, expected: dict
 ) -> None:
     state = _places()
-    state.add(Entity("legacy", "place", {"name": "Old Tower"}))
     state.scene.location = current
     result = apply_delta(state, d("create", "new", "", {"kind": "place", **attrs}))
     assert result.entities["new"].attrs == expected
-    assert result.entities["legacy"].attrs == {"name": "Old Tower"}
 
 
 def test_create_existing_entity_fails():

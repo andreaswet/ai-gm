@@ -11,7 +11,7 @@ from aigm.core import Entity, Event, GameState, LLMCall, NarratorInput, Scene
 from aigm.dice import Dice
 from aigm.llm import Completion, FakeProvider, Message, Pricing, PromptTemplate
 from aigm.llm.fake import Request
-from aigm.memory import EntityRecord, MemoryStore, RetrievedMemory, ThreadRecord
+from aigm.memory import EntityRecord, MemoryStore, RetrievedMemory
 from aigm.pipeline import (
     Providers,
     TurnError,
@@ -98,7 +98,7 @@ class SpyMemory:
         self.narrator_inputs.append(narrator_input)
 
     def retrieve(self, scene: Scene, query: str, k: int) -> RetrievedMemory:
-        return RetrievedMemory((), (), ())
+        return RetrievedMemory((), ())
 
     def recent_events(self, limit: int, offset: int = 0) -> list[Event]:
         return []
@@ -111,15 +111,13 @@ def test_full_turn_end_to_end(tmp_path: Path) -> None:
     with MemoryStore(tmp_path / "c.sqlite") as store:
         for e in state.entities.values():
             store.save_entity(e, last_seen_turn=0)
-        store.save_thread(ThreadRecord("debt", "Ash owes the guard money."))
         result = TurnPipeline(RS, providers, store, PROMPTS, "pc").run("I attack", state, seed)
 
         res = result.event.resolution
         assert res is not None and res.success
         damage = res.details["damage"]
-        assert (
-            result.state.entities["npc"].attrs["hp"] == state.entities["npc"].attrs["hp"] - damage
-        )
+        guard = result.state.entities["npc"].attrs  # its first fight sets its numbers (D-033)
+        assert guard["hp"] == max(0, guard["max_hp"] - damage) and guard["danger"] == "normal"
         assert state.entities["npc"].attrs["hp"] == 8  # input state untouched
         assert result.state.turn == 1 and result.event.turn == 1
         assert result.state.entities["innkeeper"].attrs["name"] == "Mora"
@@ -131,7 +129,7 @@ def test_full_turn_end_to_end(tmp_path: Path) -> None:
         # The narrator got the ruleset's facts and the retrieved memory.
         narrator_msgs = providers.narrator.calls[0].messages
         assert RS.narration_brief(res) in narrator_msgs[1]["content"]
-        assert "Ash owes the guard money." in narrator_msgs[1]["content"]
+        assert "Open threads" not in narrator_msgs[1]["content"]
         assert "Drafty stone hall." in narrator_msgs[1]["content"]
         # Memory shows the guard after the hit, not the stored pre-turn copy.
         new_hp = result.state.entities["npc"].attrs["hp"]
@@ -568,7 +566,7 @@ def test_intent_entities_include_retrieved_ones_present_first() -> None:
     class Retrieving(SpyMemory):
         def retrieve(self, scene: Scene, query: str, k: int) -> RetrievedMemory:
             ghost = EntityRecord(Entity("ghost", "npc", {"name": "Not in state"}), 0)
-            return RetrievedMemory((), (EntityRecord(state.entities["rowan"], 0), ghost), ())
+            return RetrievedMemory((), (EntityRecord(state.entities["rowan"], 0), ghost))
 
     providers = _providers({"kind": "freeform"}, "Hm.", {"deltas": []})
     intent_prompt = PromptTemplate("Intent.", "$entities")
@@ -718,7 +716,6 @@ def test_narrator_input_is_recorded_beside_the_event_and_not_replayed(tmp_path: 
         for e in before.entities.values():
             store.save_entity(e, last_seen_turn=0)
         store.save_event(Event(turn=0, seed=0, narration="The guard eyes the hall."))
-        store.save_thread(ThreadRecord("debt", "Ash owes the guard money."))
         result = TurnPipeline(RS, providers, store, PROMPTS, "pc").run("attack guard", before, seed)
         recorded = store.narrator_input(1)
         stored_event = store.retrieve(Scene(), "rings", 1).hits[0].event
@@ -728,7 +725,6 @@ def test_narrator_input_is_recorded_beside_the_event_and_not_replayed(tmp_path: 
     assert seen.location == "hall" and seen.present == ("pc", "npc")
     assert seen.names == {"pc": "Ash", "npc": "Guard", "hall": "Hall"}
     assert seen.memory_turns == (0,)
-    assert seen.open_threads == ("Ash owes the guard money.",)
     # Every section is estimated as characters ÷ 4 and they add up to the whole prompt.
     sent = "".join(m["content"] for m in providers.narrator.calls[0].messages)
     assert sum(seen.sections.values()) == -(-len(sent) // 4)
@@ -739,7 +735,6 @@ def test_narrator_input_is_recorded_beside_the_event_and_not_replayed(tmp_path: 
         "rules result",
         "entities",
         "retrieved events",
-        "open threads",
     ]
     assert seen.sections["player input"] == 3  # "attack guard": 12 chars
     assert all(size > 0 for size in seen.sections.values())

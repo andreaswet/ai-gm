@@ -15,6 +15,7 @@ from aigm.ruleset import JSON
 from aigm.session import (
     INTENT_ERROR_MESSAGE,
     CampaignSession,
+    OldCampaignError,
     config_path,
     delete_campaign,
     fake_providers,
@@ -301,23 +302,10 @@ def test_usage_and_cost_by_role(tmp_path: Path) -> None:
     assert seen is not None and seen.turn == 2
     assert seen.present == ("Ash (player)",) and seen.location is None
     # The previous turn is always shown as a recent turn (D-026).
-    assert seen.memories == ("turn 1",) and seen.open_threads == ()
+    assert seen.memories == ("turn 1",)
     assert seen.total_tokens > 0 and seen.sections[0].name == "instructions"
     first = session.narrator_input(1)
     assert first is not None and first.turn == 1
-
-
-def test_older_turns_without_breakdown_still_open_with_totals(tmp_path: Path) -> None:
-    session = CampaignSession.create(
-        tmp_path / "c.sqlite3", "simple_d6", "Ash", 2, providers_factory=priced_providers
-    )
-    session.play_turn("look")
-    with closing(sqlite3.connect(session.path)) as connection, connection:
-        connection.execute("UPDATE events SET narrator_input = NULL")
-
-    reopened = CampaignSession.open(session.path, providers_factory=priced_providers)
-    assert reopened.narrator_input() is None
-    assert reopened.usage().total_cost_usd == pytest.approx(0.013)
 
 
 def test_story_pages_are_newest_first(tmp_path: Path) -> None:
@@ -364,3 +352,21 @@ def test_foes_attacks_show_in_the_turn_and_hp_in_the_snapshot(tmp_path: Path) ->
     hp, max_hp = snapshot.player.health
     assert snapshot.player.id == "player" and hp < max_hp == 10
     assert {e.id: e.health for e in snapshot.present}["brute"] == (4, 4)
+
+
+def test_a_save_from_an_older_version_is_refused_with_a_clear_message(tmp_path: Path) -> None:
+    session = new_session(tmp_path)
+    session.play_turn("look")
+    with closing(sqlite3.connect(session.path)) as connection, connection:
+        connection.execute("PRAGMA user_version = 6")  # the last upgrade step before D-034
+    with pytest.raises(OldCampaignError, match="saved by an older version of aigm"):
+        CampaignSession.open(session.path, providers_factory=fake_providers)
+
+
+def test_a_new_campaign_plays_saves_reopens_and_replays(tmp_path: Path) -> None:
+    session = new_session(tmp_path)
+    first = session.play_turn('{"kind":"test","params":{"attribute":"body"}}')
+    second = session.play_turn("look around")
+    reopened = CampaignSession.open(session.path, providers_factory=fake_providers)
+    assert reopened.history() == [first, second]
+    assert reopened.scene_snapshot() == session.scene_snapshot()

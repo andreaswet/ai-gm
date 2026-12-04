@@ -162,7 +162,6 @@ class NarratorInput:
     present: tuple[str, ...] = ()
     memory_turns: tuple[int, ...] = ()
     memory_entities: tuple[str, ...] = ()
-    open_threads: tuple[str, ...] = ()
     names: dict[str, str] = field(default_factory=dict)
 
     def to_json(self) -> JSON:
@@ -172,7 +171,6 @@ class NarratorInput:
             "present": list(self.present),
             "memory_turns": list(self.memory_turns),
             "memory_entities": list(self.memory_entities),
-            "open_threads": list(self.open_threads),
             "names": dict(self.names),
         }
 
@@ -184,6 +182,5 @@ class NarratorInput:
             present=tuple(data.get("present", [])),
             memory_turns=tuple(int(t) for t in data.get("memory_turns", [])),
             memory_entities=tuple(data.get("memory_entities", [])),
-            open_threads=tuple(data.get("open_threads", [])),
             names={str(k): str(v) for k, v in data.get("names", {}).items()},
         )

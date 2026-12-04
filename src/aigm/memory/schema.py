@@ -1,10 +1,28 @@
-"""Versioned SQLite migrations for campaign memory."""
+"""The SQLite schema for campaign memory.
+
+There is one current schema, no upgrade steps. A file made under another
+schema version is refused (D-034). Bump :data:`SCHEMA_VERSION` whenever the
+schema changes.
+"""
 
 import sqlite3
 
+SCHEMA_VERSION = 7
+"""Versions 1–6 were the upgrade steps used before D-034."""
+
+
+class OldCampaignError(ValueError):
+    """The save file was made by another version of aigm and can't be opened."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "This campaign was saved by an older version of aigm and can't be opened. "
+            "Delete it and start a new campaign."
+        )
+
 
 def _search_triggers(table: str, kind: str, key: str, *columns: str) -> tuple[str, ...]:
-    # Identifiers come from the fixed migration definitions below.
+    # Identifiers come from the fixed schema below.
     watched_columns = ", ".join((key, *columns))
     old_body = " || ' ' || ".join(f"OLD.{column}" for column in columns)
     new_body = " || ' ' || ".join(f"NEW.{column}" for column in columns)
@@ -29,103 +47,80 @@ def _search_triggers(table: str, kind: str, key: str, *columns: str) -> tuple[st
     )
 
 
-# Each entry upgrades the database from its index to index + 1.
-_MIGRATIONS = (
-    (
-        """
-        CREATE TABLE events (
-            turn INTEGER PRIMARY KEY,
-            player_input TEXT NOT NULL,
-            action TEXT NOT NULL,
-            resolution TEXT NOT NULL,
-            narration TEXT NOT NULL,
-            seed INTEGER NOT NULL,
-            tokens INTEGER NOT NULL,
-            cost REAL NOT NULL,
-            rolls TEXT NOT NULL
-        )
-        """,
-        """
-        CREATE TABLE entities (
-            id TEXT PRIMARY KEY NOT NULL,
-            kind TEXT NOT NULL,
-            name TEXT NOT NULL,
-            description TEXT NOT NULL,
-            attributes TEXT NOT NULL,
-            last_seen_turn INTEGER NOT NULL
-        )
-        """,
-        """
-        CREATE TABLE threads (
-            id TEXT PRIMARY KEY NOT NULL,
-            description TEXT NOT NULL,
-            status TEXT NOT NULL
-        )
-        """,
-        """
-        CREATE VIRTUAL TABLE memory_search USING fts5(
-            kind UNINDEXED, source_id UNINDEXED, body
-        )
-        """,
-        *_search_triggers("events", "event", "turn", "narration"),
-        *_search_triggers("entities", "entity", "id", "name", "description"),
-    ),
-    (
-        # Replay data: LLM outputs and applied extractor deltas (JSON lists).
-        "ALTER TABLE events ADD COLUMN llm_calls TEXT NOT NULL DEFAULT '[]'",
-        "ALTER TABLE events ADD COLUMN extracted TEXT NOT NULL DEFAULT '[]'",
-    ),
-    (
-        """
-        CREATE TABLE campaign (
-            id INTEGER PRIMARY KEY CHECK (id = 1),
-            ruleset TEXT NOT NULL,
-            seed TEXT NOT NULL,
-            player_id TEXT NOT NULL,
-            initial_state TEXT NOT NULL
-        )
-        """,
-        """
-        CREATE TRIGGER campaign_event_append BEFORE INSERT ON events
-        WHEN EXISTS (SELECT 1 FROM campaign)
-            AND NEW.turn != COALESCE((SELECT MAX(turn) FROM events), 0) + 1
-        BEGIN
-            SELECT RAISE(ABORT, 'Campaign turn is out of date. Reopen the campaign.');
-        END
-        """,
-    ),
-    (
-        # What the narrator was sent (JSON NarratorInput). NULL for older turns.
-        "ALTER TABLE events ADD COLUMN narrator_input TEXT",
-    ),
-    (
-        # Entity labels ("the smith") are searchable like names (D-025).
-        "ALTER TABLE entities ADD COLUMN label TEXT NOT NULL DEFAULT ''",
-        """
-        UPDATE entities SET label = json_extract(attributes, '$.label')
-        WHERE json_type(attributes, '$.label') = 'text'
-        """,
-        "DROP TRIGGER entities_search_insert",
-        "DROP TRIGGER entities_search_update",
-        "DROP TRIGGER entities_search_delete",
-        *_search_triggers("entities", "entity", "id", "name", "label", "description"),
-        "DELETE FROM memory_search WHERE kind = 'entity'",
-        """
-        INSERT INTO memory_search
-        SELECT 'entity', id, name || ' ' || label || ' ' || description FROM entities
-        """,
-    ),
-    ("ALTER TABLE campaign ADD COLUMN setting_id TEXT",),
+_SCHEMA = (
+    """
+    CREATE TABLE campaign (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        ruleset TEXT NOT NULL,
+        seed TEXT NOT NULL,
+        player_id TEXT NOT NULL,
+        initial_state TEXT NOT NULL,
+        setting_id TEXT
+    )
+    """,
+    # Replay data is JSON: the action, resolution, rolls, every model call's output
+    # and the applied extractor deltas. narrator_input (JSON NarratorInput) is for
+    # display only and may be NULL.
+    """
+    CREATE TABLE events (
+        turn INTEGER PRIMARY KEY,
+        player_input TEXT NOT NULL,
+        action TEXT NOT NULL,
+        resolution TEXT NOT NULL,
+        narration TEXT NOT NULL,
+        seed INTEGER NOT NULL,
+        tokens INTEGER NOT NULL,
+        cost REAL NOT NULL,
+        rolls TEXT NOT NULL,
+        llm_calls TEXT NOT NULL,
+        extracted TEXT NOT NULL,
+        narrator_input TEXT
+    )
+    """,
+    """
+    CREATE TABLE entities (
+        id TEXT PRIMARY KEY NOT NULL,
+        kind TEXT NOT NULL,
+        name TEXT NOT NULL,
+        label TEXT NOT NULL,
+        description TEXT NOT NULL,
+        attributes TEXT NOT NULL,
+        last_seen_turn INTEGER NOT NULL
+    )
+    """,
+    # The Porter stemmer lets a search for "goblins" find "goblin" (D-033).
+    """
+    CREATE VIRTUAL TABLE memory_search USING fts5(
+        kind UNINDEXED, source_id UNINDEXED, body, tokenize = 'porter unicode61'
+    )
+    """,
+    *_search_triggers("events", "event", "turn", "narration"),
+    *_search_triggers("entities", "entity", "id", "name", "label", "description"),
+    """
+    CREATE TRIGGER campaign_event_append BEFORE INSERT ON events
+    WHEN EXISTS (SELECT 1 FROM campaign)
+        AND NEW.turn != COALESCE((SELECT MAX(turn) FROM events), 0) + 1
+    BEGIN
+        SELECT RAISE(ABORT, 'Campaign turn is out of date. Reopen the campaign.');
+    END
+    """,
 )
 
 
-def migrate(connection: sqlite3.Connection) -> None:
+def check_version(connection: sqlite3.Connection) -> None:
+    """Refuse a file made under another schema version. A new, empty file passes."""
+    version = connection.execute("PRAGMA user_version").fetchone()[0]
+    if version not in (0, SCHEMA_VERSION):
+        raise OldCampaignError
+
+
+def create_schema(connection: sqlite3.Connection) -> None:
+    """Create the schema in a new file; a file that already has it is left alone."""
     with connection:
         connection.execute("BEGIN IMMEDIATE")
-        version = connection.execute("PRAGMA user_version").fetchone()[0]
-        if not 0 <= version <= len(_MIGRATIONS):
-            raise ValueError(f"Unsupported campaign memory schema version: {version}")
-        for next_version, statements in enumerate(_MIGRATIONS[version:], start=version + 1):
-            for statement in statements:
-                connection.execute(statement)
-            connection.execute(f"PRAGMA user_version = {next_version}")
+        check_version(connection)
+        if connection.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION:
+            return
+        for statement in _SCHEMA:
+            connection.execute(statement)
+        connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")

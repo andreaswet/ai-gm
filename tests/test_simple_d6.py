@@ -146,12 +146,6 @@ def test_missing_or_unknown_danger_word_means_normal() -> None:
         assert goblin["danger"] == "normal" and goblin["attack"] == DANGER["normal"].attack
 
 
-def test_a_character_hurt_before_its_first_fight_keeps_its_hp() -> None:
-    result = _attacks(_fight_state(hp=4), Foe("goblin", "weak"))
-    goblin = _apply(_fight_state(hp=4), result)["entities"]["goblin"]
-    assert goblin["hp"] == 4 and goblin["max_hp"] == 10 and goblin["attack"] == 1
-
-
 def test_attacks_are_replayable_and_hits_lower_the_players_hp() -> None:
     state = _fight_state(hp=5, max_hp=5, attack=6, danger="tough")
     a, b = _attacks(state, Foe("goblin")), _attacks(state, Foe("goblin"))
@@ -197,7 +191,7 @@ def test_an_unlisted_target_gets_fight_numbers_before_the_blow() -> None:
         assert not [d for d in later.deltas if d.target == "goblin"]
 
 
-@pytest.mark.parametrize("kind", ["place", "item", "faction"])
+@pytest.mark.parametrize("kind", ["place", "item"])
 def test_attacking_a_thing_gives_it_no_fight_numbers(kind: str) -> None:
     state = _state()
     state["entities"]["door"] = {"kind": kind, "label": "door"}

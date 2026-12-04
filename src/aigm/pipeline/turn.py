@@ -126,7 +126,7 @@ class Memory(Protocol):
 class TurnPrompts:
     """Templates for the three model roles. Slots are listed in prompts/README.md.
 
-    intent:    $player_input $actor $scene $action_schema $entities (v2+) $recent (v4+)
+    intent:    $player_input $actor $scene $action_schema $entities $recent
     narrator:  $player_input $scene $brief $memory
     extractor: $narration $scene $entities
     """
@@ -136,7 +136,7 @@ class TurnPrompts:
     extractor: PromptTemplate
 
     @classmethod
-    def load(cls, *, intent: int = 4, narrator: int = 4, extractor: int = 7) -> TurnPrompts:
+    def load(cls, *, intent: int = 4, narrator: int = 4, extractor: int = 8) -> TurnPrompts:
         """Load the given revision of each prompt from ``prompts/``; defaults are the latest."""
         return cls(
             load_prompt("intent", intent),
@@ -548,9 +548,8 @@ def replay(
 ) -> TurnResult:
     """Re-run a stored turn from the state before it, its seed and its logged LLM output.
 
-    This diagnostic re-run uses current validation and defaults. Turns recorded
-    before D-029 can produce different deltas. Reopening a campaign restores
-    its state from the committed deltas.
+    This diagnostic re-run uses current validation and defaults. Reopening a
+    campaign restores its state from the committed deltas.
 
     ``memory`` receives the replayed writes; pass a scratch store to leave the
     campaign untouched.
@@ -617,7 +616,7 @@ def _overlay(memory: RetrievedMemory, before: GameState, after: GameState) -> Re
         updated = hit if isinstance(hit, EventRecord) else current(hit)
         if updated is not None:
             hits.append(updated)
-    return RetrievedMemory(tuple(scene), tuple(hits), memory.open_threads)
+    return RetrievedMemory(tuple(scene), tuple(hits))
 
 
 _NOT_JSON = object()
@@ -900,14 +899,12 @@ def _without_turns(memory: RetrievedMemory, turns: set[int]) -> RetrievedMemory:
     hits = tuple(
         h for h in memory.hits if not (isinstance(h, EventRecord) and h.event.turn in turns)
     )
-    return RetrievedMemory(memory.scene_entities, hits, memory.open_threads)
+    return RetrievedMemory(memory.scene_entities, hits)
 
 
 def _render_memory(memory: RetrievedMemory, recent: Sequence[Event]) -> str:
     lines = ["Present:"]
     lines += [f"- {_entity_line(r)}" for r in memory.scene_entities] or ["- (none)"]
-    lines.append("Open threads:")
-    lines += [f"- {t.id}: {t.description}" for t in memory.open_threads] or ["- (none)"]
     lines.append("Related memories:")
     lines += [_hit_line(hit) for hit in memory.hits] or ["- (none)"]
     lines.append("Recent turns:")
@@ -932,7 +929,6 @@ SECTION_SCENE = "scene"
 SECTION_RULES = "rules result"
 SECTION_ENTITIES = "entities"
 SECTION_EVENTS = "retrieved events"
-SECTION_THREADS = "open threads"
 
 
 def _narrator_input(
@@ -953,14 +949,12 @@ def _narrator_input(
     entity_text += [_hit_line(h) for h in memory.hits if isinstance(h, EntityRecord)]
     events = [h.event for h in memory.hits if isinstance(h, EventRecord)] + list(recent)
     event_text = [_turn_line(e) for e in events]
-    thread_text = [f"{t.id}: {t.description}" for t in memory.open_threads]
     sizes = {
         SECTION_PLAYER: estimate_tokens(slots["player_input"]),
         SECTION_SCENE: estimate_tokens(slots["scene"]),
         SECTION_RULES: estimate_tokens(slots["brief"]),
         SECTION_ENTITIES: estimate_tokens("\n".join(entity_text)),
         SECTION_EVENTS: estimate_tokens("\n".join(event_text)),
-        SECTION_THREADS: estimate_tokens("\n".join(thread_text)),
     }
     total = estimate_tokens("".join(m["content"] for m in messages))
     sections = {SECTION_INSTRUCTIONS: max(total - sum(sizes.values()), 0), **sizes}
@@ -982,7 +976,6 @@ def _narrator_input(
         present=tuple(state.scene.present),
         memory_turns=tuple(e.turn for e in events),
         memory_entities=tuple(h.entity.id for h in memory.hits if isinstance(h, EntityRecord)),
-        open_threads=tuple(t.description or t.id for t in memory.open_threads),
         names=names,
     )
 
@@ -991,8 +984,8 @@ def _entity_line(record: EntityRecord) -> str:
     """One entity for the narrator, with its proper name and label marked (D-025).
 
     ``name: none yet`` tells the narrator that the label is only a description,
-    so a character asked for their name can give one. Entities without a label
-    (older records, player characters) keep only their ``name`` marking.
+    so a character asked for their name can give one. Entities without a label,
+    such as player characters, keep only their ``name`` marking.
     """
     entity = record.entity
     name, label = entity_name(entity.attrs), entity_label(entity.attrs)

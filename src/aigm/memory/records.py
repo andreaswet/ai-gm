@@ -19,17 +19,9 @@ class EntityRecord:
 
 
 @dataclass(frozen=True)
-class ThreadRecord:
-    id: str
-    description: str
-    status: str = "open"
-
-
-@dataclass(frozen=True)
 class RetrievedMemory:
     scene_entities: tuple[EntityRecord, ...]
     hits: tuple[EventRecord | EntityRecord, ...]
-    open_threads: tuple[ThreadRecord, ...]
 
 
 @dataclass(frozen=True)

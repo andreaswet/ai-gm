@@ -4,6 +4,7 @@ Front ends handle input and output only. This package must never import
 ``aigm.cli`` or any web framework.
 """
 
+from aigm.memory import OldCampaignError
 from aigm.session.campaign import (
     INTENT_ERROR_MESSAGE,
     RULES_ERROR_MESSAGE,
@@ -49,6 +50,7 @@ __all__ = [
     "EntityView",
     "InputSection",
     "NarratorView",
+    "OldCampaignError",
     "ProvidersFactory",
     "RoleCost",
     "RollView",

@@ -35,7 +35,7 @@ player text
   ▼
 3. Apply deltas → GameState; write Event to memory
   ▼
-4. Retrieve memory relevant to this scene (entities present, open threads, FTS hits)
+4. Retrieve memory relevant to this scene (entities present, FTS hits)
   ▼
 5. Narrator (strong model) ── gets resolution facts + retrieved memory + scene;
   │                           writes prose. Cannot change state.
@@ -62,9 +62,10 @@ A ruleset provides:
 ## Memory
 SQLite, one file per campaign.
 - `events` — every turn: input, action, resolution, narration, seed, tokens, cost
-- `entities` — NPCs, places, items, factions; JSON attributes; last-seen turn
-- `threads` — open plot hooks with status
-- FTS5 index over event narration and entity descriptions; embeddings can be added later behind the same `retrieve()` interface.
+- `entities` — characters, places and items; JSON attributes; last-seen turn
+- `campaign` — ruleset, seed, player, starting state and setting
+- FTS5 index over event narration and entity names, labels and descriptions, with word forms ("goblins" finds "goblin"); embeddings can be added later behind the same `retrieve()` interface.
+- One current schema, no upgrade steps: a save from another schema version is refused with a clear message (D-034).
 
 ## Model roles
 Configured in `aigm.toml`, any provider per role:

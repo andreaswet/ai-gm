@@ -33,6 +33,7 @@ from aigm.session import (
     SETTING_UPLOAD_LIMIT,
     CampaignBusyError,
     CampaignSession,
+    OldCampaignError,
     ProvidersFactory,
     SettingPackError,
     SettingUploadNoSpace,
@@ -375,6 +376,8 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
                 raise HTTPException(409, str(exc)) from exc
             except FileNotFoundError as exc:
                 raise HTTPException(404, "Campaign not found.") from exc
+            except OldCampaignError as exc:
+                raise HTTPException(409, str(exc)) from exc
             except (OSError, sqlite3.Error, ValueError) as exc:
                 raise HTTPException(409, "Could not open this campaign.") from exc
             yield session

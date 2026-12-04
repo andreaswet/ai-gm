@@ -1,15 +1,12 @@
 """An entity's proper name is kept apart from its label (issue #67, D-025)."""
 
 import json
-import sqlite3
-from contextlib import closing
 from pathlib import Path
 
 from aigm import registry
 from aigm.core import Entity, Scene, display_name, entity_title
 from aigm.llm import Completion, FakeProvider, Usage
 from aigm.memory import EntityRecord, MemoryStore
-from aigm.memory.schema import _MIGRATIONS
 from aigm.pipeline import Providers, TurnPrompts
 from aigm.pipeline.turn import _entity_line
 from aigm.session import CampaignSession
@@ -134,27 +131,3 @@ def test_memory_search_finds_an_entity_by_its_label(tmp_path: Path) -> None:
     with MemoryStore(tmp_path / "campaign.sqlite") as store:
         store.save_entity(smith, last_seen_turn=1)
         assert store.retrieve(Scene(), "burly", 5).hits == (EntityRecord(smith, 1),)
-
-
-def test_version_four_database_indexes_existing_labels(tmp_path: Path) -> None:
-    path = tmp_path / "campaign.sqlite"
-    attrs = json.dumps({"label": "the burly smith"})
-    with closing(sqlite3.connect(path)) as connection:
-        with connection:
-            for statements in _MIGRATIONS[:4]:
-                for statement in statements:
-                    connection.execute(statement)
-            connection.execute("PRAGMA user_version = 4")
-            connection.execute(
-                "INSERT INTO entities VALUES ('village_smith', 'npc', '', 'Hammers.', ?, 2)",
-                (attrs,),
-            )
-            connection.execute(
-                "INSERT INTO entities VALUES ('rowan', 'npc', 'Rowan', '', '{\"hp\": 3}', 1)"
-            )
-    smith = Entity("village_smith", "npc", {"label": "the burly smith"})
-    rowan = Entity("rowan", "npc", {"hp": 3})
-    with MemoryStore(path) as store:
-        assert store.retrieve(Scene(), "burly", 5).hits == (EntityRecord(smith, 2),)
-        assert store.retrieve(Scene(), "hammers", 5).hits == (EntityRecord(smith, 2),)
-        assert store.retrieve(Scene(), "Rowan", 5).hits == (EntityRecord(rowan, 1),)

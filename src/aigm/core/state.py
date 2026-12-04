@@ -15,13 +15,13 @@ from aigm.ruleset import JSON
 
 KIND_KEY = "kind"
 DEFAULT_KIND = "thing"
-ENTITY_KINDS = ("character", "faction", "place", "item")
+ENTITY_KINDS = ("character", "place", "item")
 PLACE_SCALES = ("region", "location", "area")
 
 
 @dataclass
 class Entity:
-    """Anything in the world: a character, NPC, place, item or faction.
+    """Anything in the world: a character, NPC, place or item.
 
     ``attrs`` is free-form and owned by the ruleset (character sheet) or by the
     world (descriptions and place hierarchy).

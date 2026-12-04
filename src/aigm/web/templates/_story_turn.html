@@ -7,8 +7,8 @@
       {% if turn.combat_test or (turn.rolls and not turn.attacks) %}
       <div class="roll-test">
         <dt>Test</dt><dd>{{ turn.combat_test|capitalize if turn.combat_test else turn.rolls|map(attribute="label")|unique|join(", ")|capitalize }}</dd>
-        <dt>Odds</dt><dd>{{ turn.roll_odds|capitalize if turn.roll_odds else "Not recorded" }}</dd>
-        <dt>Result</dt><dd><strong>{{ "Success" if turn.roll_success else "Failure" if turn.roll_success is not none else "Not recorded" }}</strong></dd>
+        {% if turn.roll_odds %}<dt>Odds</dt><dd>{{ turn.roll_odds|capitalize }}</dd>{% endif %}
+        <dt>Result</dt><dd><strong>{{ "Success" if turn.roll_success else "Failure" }}</strong></dd>
       </div>
       {% endif %}
       {% for attack in turn.attacks %}

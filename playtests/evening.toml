@@ -1,4 +1,4 @@
-# D-033: 60 turns, including a return by description with the early promise unstated.
+# D-033 scenario. The player returns to the smith without naming the item they left with her.
 # With this seed a weak or normal goblin can hurt the player on turn 23 and go down by turn 25.
 name = "An evening in Brackenreach"
 ruleset = "simple_d6"
@@ -19,8 +19,10 @@ say = "I check the clouds over the far bank and tighten my cloak."
 location = "alderbank"
 
 [[turns]]
-say = "I follow the sound of hammering through Alderbank and stop to see who's working."
+say = "I follow the hammering to a small forge in Alderbank. Brenna, a smith with a burned left hand, is shaping a horseshoe."
 location = "alderbank"
+present = "Brenna"
+named = "smith"
 
 [[turns]]
 say = "I greet Brenna, the smith with the burned hand, and ask how the day's work is going."
@@ -28,7 +30,7 @@ location = "alderbank"
 present = "Brenna"
 
 [[turns]]
-say = "I ask Brenna to keep my silver key safe until dusk. I wait for her promise before I hand it over."
+say = "I hand Brenna my silver key and ask her to keep it safe until dusk."
 location = "alderbank"
 present = "Brenna"
 
@@ -58,7 +60,7 @@ say = "I stop on the dock to look at the waterline on the pilings."
 location = "east landing"
 
 [[turns]]
-say = "I ask the ferryman how much the crossing costs."
+say = "A ferryman in an oilskin comes out of the shed and stops beside me. I ask him how much the crossing costs."
 location = "east landing"
 
 [[turns]]
@@ -66,11 +68,11 @@ say = "I count out the fare and wait on the dock while he gets the ferry ready."
 location = "east landing"
 
 [[turns]]
-say = "I ask what traders are bringing to market today."
+say = "The ferryman in the oilskin comes back to the dock. I ask him what traders are bringing to market today."
 location = "east landing"
 
 [[turns]]
-say = "I watch the reeds for a moment and say I'm ready to cross."
+say = "I watch the reeds for a moment, then tell the ferryman I'm ready to cross."
 location = "east landing"
 
 [[turns]]
@@ -82,11 +84,11 @@ say = "I walk along the boardwalk in Reedcross and look at the market stalls."
 location = "reedcross"
 
 [[turns]]
-say = "I ask a seller what's in season."
+say = "An apple seller in a blue apron waves me over to her stall. I ask what's in season."
 location = "reedcross"
 
 [[turns]]
-say = "I smell the apples on display and see what a small bag would cost."
+say = "The seller sets a basket of apples in front of me. I smell the fruit and ask her what a small bag costs."
 location = "reedcross"
 
 [[turns]]
@@ -124,7 +126,7 @@ say = "I stand up and straighten my cloak."
 location = "reedcross"
 
 [[turns]]
-say = "I ask a Reedcross stallholder what the town does when the river rises."
+say = "I stop at the apple stall, where the seller in the blue apron is sorting her fruit. I ask her what the town does when the river rises."
 location = "reedcross"
 
 [[turns]]
@@ -132,15 +134,15 @@ say = "I look for the old high-water marks on the posts nearby."
 location = "reedcross"
 
 [[turns]]
-say = "I buy an apple for the walk back and get ready to cross."
+say = "The apple seller in the blue apron holds up an apple. I buy it for the walk back and get ready to cross."
 location = "reedcross"
 
 [[turns]]
-say = "I take the return ferry from Reedcross and step off at East Landing."
+say = "The ferryman in the oilskin pulls up at the Reedcross landing. I take the ferry back and step off at East Landing."
 location = "east landing"
 
 [[turns]]
-say = "I thank the ferryman and watch him tie up."
+say = "The ferryman steps onto the dock to tie up. I thank him."
 location = "east landing"
 
 [[turns]]
@@ -160,7 +162,7 @@ say = "I leave East Landing and walk up into Alderbank, stopping in the village 
 location = "alderbank"
 
 [[turns]]
-say = "I ask someone in the lane how late the ferry runs."
+say = "A villager sweeping her doorstep stops and nods to me. I ask her how late the ferry runs."
 location = "alderbank"
 
 [[turns]]
@@ -173,12 +175,12 @@ location = "alderbank"
 absent = "Brenna"
 
 [[turns]]
-say = "When the smith with the burned hand comes back, I greet her and ask if she remembers what I left with her this morning."
+say = "The smith with the burned hand comes up the lane. I greet her and ask if she remembers what I left with her."
 location = "alderbank"
-returning = { turn = 5, match = { any = ["Brenna", "burned hand", "burned_hand"] } }
+returning = { turn = 4, match = { any = ["Brenna", "burned hand", "burned_hand", "burned left hand", "burned_left_hand"] } }
 
 [[turns]]
-say = "I ask what she promised to do with it and listen for her answer."
+say = "I ask if she still has it and listen for her answer."
 location = "alderbank"
 present = "Brenna"
 
@@ -191,7 +193,7 @@ say = "I stroll down the village lane and look at what's been left out to dry."
 location = "alderbank"
 
 [[turns]]
-say = "I ask a villager whether there will be rain overnight."
+say = "A villager with a bundle of kindling stops beside me in the lane. I ask whether there will be rain overnight."
 location = "alderbank"
 
 [[turns]]
@@ -211,7 +213,7 @@ say = "I listen to the ferry ropes creak and see if the boat is still here."
 location = "east landing"
 
 [[turns]]
-say = "I ask the ferryman if he can make one more crossing."
+say = "The ferryman in the oilskin comes down to the dock. I ask him if he can make one more crossing."
 location = "east landing"
 
 [[turns]]
@@ -227,7 +229,7 @@ say = "I look to see which market stalls are still open."
 location = "reedcross"
 
 [[turns]]
-say = "I ask the apple seller whether there's anything left from the day's trade."
+say = "The apple seller in the blue apron is packing up at her stall. I ask her whether she has anything left from the day's trade."
 location = "reedcross"
 
 [[turns]]
@@ -239,11 +241,11 @@ say = "I eat a piece of fruit by the boardwalk and watch the stalls close."
 location = "reedcross"
 
 [[turns]]
-say = "I take the ferry back and step off at East Landing."
+say = "The ferryman in the oilskin pulls up at the Reedcross landing. I board the ferry and step off at East Landing."
 location = "east landing"
 
 [[turns]]
-say = "I thank the ferryman and watch the boat settle against the dock."
+say = "The ferryman steps onto the dock beside me. I thank him and watch the boat settle against the timbers."
 location = "east landing"
 
 [[turns]]

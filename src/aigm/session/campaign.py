@@ -14,6 +14,9 @@ from __future__ import annotations
 
 import copy
 import secrets
+import shutil
+import stat
+import tempfile
 import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -251,27 +254,76 @@ def _initialize_campaign(
             state.add(copy.deepcopy(place))
         scene.location = setting.start
         state.has_map = setting.picture is not None
-    # Reserve the path exclusively so creating can never overwrite a campaign.
-    path.touch(exist_ok=False)
-    try:
-        with MemoryStore(path) as store:
-            store.initialize_campaign(
-                ruleset.id, seed, player.id, state, setting_id=setting.id if setting else None
-            )
-    except BaseException:
-        path.unlink()
-        raise
+    with _campaign_lock(path):
+        # Reserve the path exclusively so creating can never overwrite a campaign.
+        path.touch(exist_ok=False)
+        try:
+            with MemoryStore(path) as store:
+                store.initialize_campaign(
+                    ruleset.id, seed, player.id, state, setting_id=setting.id if setting else None
+                )
+        except BaseException:
+            path.unlink()
+            raise
     return state
 
 
-_locks: dict[Path, threading.Lock] = {}
+_locks: dict[Path, threading.RLock] = {}
 _locks_guard = threading.Lock()
 
 
-def _campaign_lock(path: Path) -> threading.Lock:
+def _campaign_lock(path: Path) -> threading.RLock:
     key = path.resolve()
     with _locks_guard:
-        return _locks.setdefault(key, threading.Lock())
+        return _locks.setdefault(key, threading.RLock())
+
+
+class CampaignBusyError(RuntimeError):
+    """The campaign is already in use in this process."""
+
+
+@contextmanager
+def campaign_access(path: Path) -> Iterator[None]:
+    """Keep a campaign available across a front end's sequence of session calls."""
+    with _campaign_lock(path):
+        yield
+
+
+def delete_campaign(path: Path) -> None:
+    """Remove a save and its SQLite sidecars without opening the database."""
+    lock = _campaign_lock(path)
+    if not lock.acquire(blocking=False):
+        raise CampaignBusyError
+    try:
+        if not stat.S_ISREG(path.lstat().st_mode):
+            raise FileNotFoundError(path)
+        files = [path]
+        for suffix in ("-journal", "-wal", "-shm"):
+            sidecar = path.with_name(path.name + suffix)
+            try:
+                mode = sidecar.lstat().st_mode
+            except FileNotFoundError:
+                continue
+            if not stat.S_ISREG(mode):
+                raise ValueError("A campaign side file is not a regular file.")
+            files.append(sidecar)
+
+        # Detach the complete save before unlinking any piece, so a failed move
+        # can restore the database and sidecars together.
+        staging = Path(tempfile.mkdtemp(prefix=".delete-", dir=path.parent))
+        moved: list[Path] = []
+        try:
+            for source in files:
+                source.rename(staging / source.name)
+                moved.append(source)
+        except OSError:
+            for source in reversed(moved):
+                (staging / source.name).rename(source)
+            staging.rmdir()
+            raise
+        shutil.rmtree(staging)
+    finally:
+        lock.release()
 
 
 class CampaignSession:
@@ -319,7 +371,7 @@ class CampaignSession:
         """Load a campaign and replay its logged turns without calling any model."""
         if not path.is_file():
             raise FileNotFoundError(f"Campaign not found: {path}")
-        with MemoryStore(path, require_campaign=True) as store:
+        with _campaign_lock(path), MemoryStore(path, require_campaign=True) as store:
             ruleset_id, campaign_seed, player_id, state = store.load_campaign()
             if ruleset_id not in registry.available():
                 raise ValueError(f"Campaign ruleset is unavailable: {ruleset_id}")

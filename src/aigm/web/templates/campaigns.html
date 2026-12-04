@@ -20,7 +20,10 @@
           <h2>{{ campaign_title }}</h2>
           <p class="section-note">{{ size|filesizeformat }}</p>
         </div>
-        <a class="button" href="{{ url_for('play', name=name).path }}" aria-label="Continue {{ campaign_title }}">Continue campaign</a>
+        <div class="campaign-actions">
+          <a class="button" href="{{ url_for('play', name=name).path }}" aria-label="Continue {{ campaign_title }}">Continue campaign</a>
+          <a class="button secondary" href="{{ url_for('confirm_delete', name=name).path }}" aria-label="Delete {{ campaign_title }}">Delete</a>
+        </div>
       </article>
     {% endfor %}
   {% else %}

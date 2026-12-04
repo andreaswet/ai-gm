@@ -10,7 +10,7 @@ from aigm.core import SCENE_TARGET, DeltaError, Entity, GameState, Scene, apply_
 from aigm.llm import Completion, FakeProvider, Usage
 from aigm.memory import MemoryStore
 from aigm.pipeline import Providers, TurnPipeline, TurnPrompts, TurnResult, replay
-from aigm.pipeline.turn import EXTRACTOR_SCHEMA, MISSING_CAME_ALONG
+from aigm.pipeline.extraction import EXTRACTOR_SCHEMA, MISSING_CAME_ALONG
 from aigm.ruleset import StateDelta
 from aigm.session import CampaignSession
 

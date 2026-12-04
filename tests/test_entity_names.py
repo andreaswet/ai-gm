@@ -8,7 +8,7 @@ from aigm.core import Entity, Scene, display_name, entity_title
 from aigm.llm import Completion, FakeProvider, Usage
 from aigm.memory import EntityRecord, MemoryStore
 from aigm.pipeline import Providers, TurnPrompts
-from aigm.pipeline.turn import _entity_line
+from aigm.pipeline.render import _entity_line
 from aigm.session import CampaignSession
 
 RS = registry.load("simple_d6")

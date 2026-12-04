@@ -931,7 +931,7 @@ def test_evening_reports_returning_identity_and_cost_growth(
         56: "east_landing",
         59: "alderbank",
     }
-    brenna = character("smith_1", name="Brenna", label="smith with the burned hand")
+    brenna = character("smith_1", name="Brenna", label="smith with the burned left hand")
     goblin = character("goblin", label="scrawny goblin")
     intents, narrations, extractions = [], [], []
     for turn in range(1, 61):
@@ -940,7 +940,7 @@ def test_evening_reports_returning_identity_and_cost_growth(
         deltas = []
         if turn in moves:
             scene["location"] = moves[turn]
-        if turn == 5:
+        if turn == 4:
             deltas.append(brenna)
             scene["arrived"] = ["smith_1"]
         if turn == 22:
@@ -979,9 +979,14 @@ def test_evening_reports_returning_identity_and_cost_growth(
     (run,) = report["runs"]
     assert run["error"] is None and len(run["turns"]) == 60
     assert run["turns"][59]["cost_usd"] == pytest.approx(0.02)
+    assert {check["kind"]: check["passed"] for check in run["turns"][3]["checks"]} == {
+        "location": True,
+        "present": True,
+        "named": True,
+    }
     _, returning = run["turns"][39]["checks"]
     assert returning["kind"] == "returning" and returning["passed"] is not duplicate
-    assert "then smith_1" in returning["text"]
+    assert "from turn 4 · then smith_1" in returning["text"]
     assert ("smith_2" in returning["text"]) is duplicate
     assert run["totals"]["checks_passed"] == run["totals"]["checks_total"] - int(duplicate)
     assert run["average_cost_turns_1_10_usd"] == pytest.approx(0.01)

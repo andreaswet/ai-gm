@@ -19,7 +19,7 @@ Run [evening.toml](../playtests/evening.toml) once now and once after every five
 merged PRs that change game code (D-033). In the **Play-test** workflow, choose
 `evening.toml` and **1** run. The scenario uses Simple d6 and the Brackenreach
 sample setting. It checks travel, a fight and recovery, and whether the smith
-who returns by description on turn 40 is the same saved character met on turn 5.
+who returns by description on turn 40 is the same saved character met on turn 4.
 Read the return narration to see whether she remembers the silver key and her
 promise to keep it safe. The identity check reads saved state.
 
@@ -54,6 +54,10 @@ The scripted fake provider exercises the runner and reports without API keys. Pr
 leaves the scene at its starting state, so some smoke checks will fail.
 
 ## Write a scenario
+
+Bring the people you speak to into the scene first. Introduce them in the same
+turn or an earlier turn, or use someone the setting pack already places there.
+Show who is there when you return to a place and want to speak to someone again.
 
 Set `name`, `ruleset` (its registered ID), `player` (the character name) and an integer
 `seed`. Add one or more `[[turns]]` tables with a `say` line and any checks. The runner

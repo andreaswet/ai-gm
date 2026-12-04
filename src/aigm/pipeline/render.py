@@ -1,0 +1,230 @@
+"""What the intent model and the narrator are sent: the scene, memory and entity lines."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Sequence
+
+from aigm.core import (
+    LABEL_KEY,
+    NAME_KEY,
+    Entity,
+    Event,
+    GameState,
+    NarratorInput,
+    entity_label,
+    entity_name,
+    entity_title,
+    estimate_tokens,
+)
+from aigm.core.state import KIND_KEY
+from aigm.llm import Message
+from aigm.memory import EntityRecord, EventRecord, RetrievedMemory
+from aigm.ruleset import JSON
+
+
+def _overlay(memory: RetrievedMemory, before: GameState, after: GameState) -> RetrievedMemory:
+    """Show the narrator this turn's resolved entities instead of their stored copies.
+
+    Memory is only written at the end of the turn, so retrieved records are
+    pre-turn. Entities the turn changed are replaced with their current state,
+    removed ones are dropped, and present ones missing from memory are added.
+    """
+    turn = after.turn
+
+    def current(record: EntityRecord) -> EntityRecord | None:
+        eid = record.entity.id
+        if eid not in after.entities:
+            return None if eid in before.entities else record
+        entity = after.entities[eid]
+        if eid in before.entities and before.entities[eid] == entity:
+            return record
+        return EntityRecord(entity, turn)
+
+    scene = [r for r in map(current, memory.scene_entities) if r is not None]
+    seen = {r.entity.id for r in scene}
+    wanted = [*after.scene.present, *([after.scene.location] if after.scene.location else [])]
+    for eid in sorted(set(wanted) - seen):
+        if eid in after.entities:
+            scene.append(EntityRecord(after.entities[eid], turn))
+    hits: list[EventRecord | EntityRecord] = []
+    for hit in memory.hits:
+        updated = hit if isinstance(hit, EventRecord) else current(hit)
+        if updated is not None:
+            hits.append(updated)
+    return RetrievedMemory(tuple(scene), tuple(hits))
+
+
+def _scene_places(state: GameState) -> tuple[tuple[Entity, ...], tuple[Entity, ...]]:
+    chain = state.place_chain(state.scene.location)
+    location = next((place for place in chain if place.scale == "location"), None)
+    return chain, state.places_inside(location.id) if location else ()
+
+
+def _render_scene(state: GameState) -> str:
+    scene = state.scene
+    chain, nearby = _scene_places(state)
+
+    def place_ref(place: Entity, *, describe: bool = False) -> JSON:
+        ref = {
+            "id": place.id,
+            "title": entity_title(place.attrs) or place.id,
+            "scale": place.scale,
+        }
+        if describe and (description := place.place_description) is not None:
+            ref["description"] = description
+        return ref
+
+    return json.dumps(
+        {
+            "location": scene.location,
+            "place_chain": [place_ref(place, describe=True) for place in chain],
+            "places_inside_location": [place_ref(place) for place in nearby],
+            "present": scene.present,
+            "summary": scene.summary,
+            "turn": state.turn,
+        },
+        sort_keys=True,
+    )
+
+
+def _render_intent_entities(state: GameState, memory: RetrievedMemory) -> str:
+    """List the entities a player may refer to, for the intent model.
+
+    Present entities and local places come first, then retrieved ones. Only
+    entities in ``state`` are listed, since only those can be resolved. Each
+    shows its ID, kind and text attributes (name, description...); numbers such
+    as stats are left out because they don't help name a target. Core can't
+    know a ruleset's fields, so "text-valued" is the rule. See D-010.
+    """
+    scene = state.scene
+    ids = [*scene.present, *([scene.location] if scene.location else [])]
+    chain, nearby = _scene_places(state)
+    ids += [place.id for place in (*chain, *nearby)]
+    ids += [r.entity.id for r in memory.scene_entities]
+    ids += [h.entity.id for h in memory.hits if isinstance(h, EntityRecord)]
+    listed: list[JSON] = []
+    for eid in dict.fromkeys(ids):
+        entity = state.entities.get(eid)
+        if entity is None:
+            continue
+        line: JSON = {"id": eid, KIND_KEY: entity.kind}
+        for key, value in sorted(entity.attrs.items()):
+            if entity.kind == "place" and key in ("description", "scale"):
+                continue
+            if isinstance(value, str) and key not in line:
+                line[key] = value
+        if entity.scale is not None:
+            line["scale"] = entity.scale
+        listed.append(line)
+    return json.dumps(listed, indent=1)
+
+
+def _without_turns(memory: RetrievedMemory, turns: set[int]) -> RetrievedMemory:
+    """Drop event hits for ``turns``, which the narrator sees as recent turns instead."""
+    hits = tuple(
+        h for h in memory.hits if not (isinstance(h, EventRecord) and h.event.turn in turns)
+    )
+    return RetrievedMemory(memory.scene_entities, hits)
+
+
+def _render_memory(memory: RetrievedMemory, recent: Sequence[Event]) -> str:
+    lines = ["Present:"]
+    lines += [f"- {_entity_line(r)}" for r in memory.scene_entities] or ["- (none)"]
+    lines.append("Related memories:")
+    lines += [_hit_line(hit) for hit in memory.hits] or ["- (none)"]
+    lines.append("Recent turns:")
+    lines += [_turn_line(event) for event in recent] or ["- (none)"]
+    return "\n".join(lines)
+
+
+def _turn_line(event: Event) -> str:
+    return f"- turn {event.turn}: {event.narration}"
+
+
+def _hit_line(hit: EventRecord | EntityRecord) -> str:
+    if isinstance(hit, EventRecord):
+        return _turn_line(hit.event)
+    return f"- {_entity_line(hit)}"
+
+
+# Display names for the narrator input breakdown, in display order.
+SECTION_INSTRUCTIONS = "instructions"
+SECTION_PLAYER = "player input"
+SECTION_SCENE = "scene"
+SECTION_RULES = "rules result"
+SECTION_ENTITIES = "entities"
+SECTION_EVENTS = "retrieved events"
+
+
+def _narrator_input(
+    messages: Sequence[Message],
+    slots: dict[str, str],
+    memory: RetrievedMemory,
+    recent: Sequence[Event],
+    state: GameState,
+) -> NarratorInput:
+    """Estimate the size of each part of the narrator's input and list what it saw.
+
+    Sizes use :func:`aigm.core.estimate_tokens` (characters ÷ 4). "Entities"
+    covers present entities and entity search hits; "instructions" is
+    everything that isn't a slot value (system prompt, headings, labels).
+    "Retrieved events" covers search hits and the recent turns.
+    """
+    entity_text = [_entity_line(r) for r in memory.scene_entities]
+    entity_text += [_hit_line(h) for h in memory.hits if isinstance(h, EntityRecord)]
+    events = [h.event for h in memory.hits if isinstance(h, EventRecord)] + list(recent)
+    event_text = [_turn_line(e) for e in events]
+    sizes = {
+        SECTION_PLAYER: estimate_tokens(slots["player_input"]),
+        SECTION_SCENE: estimate_tokens(slots["scene"]),
+        SECTION_RULES: estimate_tokens(slots["brief"]),
+        SECTION_ENTITIES: estimate_tokens("\n".join(entity_text)),
+        SECTION_EVENTS: estimate_tokens("\n".join(event_text)),
+    }
+    total = estimate_tokens("".join(m["content"] for m in messages))
+    sections = {SECTION_INSTRUCTIONS: max(total - sum(sizes.values()), 0), **sizes}
+
+    # Display titles: the proper name, else the label (D-025).
+    names: dict[str, str] = {}
+    for record in (*memory.scene_entities, *memory.hits):
+        if isinstance(record, EntityRecord):
+            title = entity_title(record.entity.attrs)
+            if title:
+                names[record.entity.id] = title
+    for eid in [*state.scene.present, *([state.scene.location] if state.scene.location else [])]:
+        title = entity_title(state.entities[eid].attrs) if eid in state.entities else None
+        if title:
+            names[eid] = title
+    return NarratorInput(
+        sections=sections,
+        location=state.scene.location,
+        present=tuple(state.scene.present),
+        memory_turns=tuple(e.turn for e in events),
+        memory_entities=tuple(h.entity.id for h in memory.hits if isinstance(h, EntityRecord)),
+        names=names,
+    )
+
+
+def _entity_line(record: EntityRecord) -> str:
+    """One entity for the narrator, with its proper name and label marked (D-025).
+
+    ``name: none yet`` tells the narrator that the label is only a description,
+    so a character asked for their name can give one. Entities without a label,
+    such as player characters, keep only their ``name`` marking.
+    """
+    entity = record.entity
+    name, label = entity_name(entity.attrs), entity_label(entity.attrs)
+    marked = (NAME_KEY, LABEL_KEY) if name or label else ()
+    attrs = {k: v for k, v in entity.attrs.items() if k not in marked}
+    if entity.kind == "place":
+        attrs.pop("description", None)  # Place descriptions are supplied in the scene chain.
+        if entity.scale is not None:
+            attrs["scale"] = entity.scale
+    marks = []
+    if name or label:
+        marks.append(f"name: {name}" if name else "name: none yet")
+    if label:
+        marks.append(f"label: {label}")
+    head = f"{entity.id} ({entity.kind})" + (f" [{'; '.join(marks)}]" if marks else "")
+    return f"{head}: " + json.dumps(attrs, sort_keys=True)

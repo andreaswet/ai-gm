@@ -35,7 +35,7 @@ from aigm.core import (
 from aigm.core.delta import apply_recorded_delta
 from aigm.memory import MemoryStore
 from aigm.pipeline import DroppedDelta, Providers, TurnPipeline, TurnPrompts, turn_seed
-from aigm.ruleset import JSON, Ruleset
+from aigm.ruleset import JSON, AttackRecord, Ruleset
 from aigm.session.settings import SettingPack, load_setting, place_position
 
 INTENT_ERROR_MESSAGE = "I couldn't resolve that action. Try rephrasing or naming your target."
@@ -89,6 +89,8 @@ class TurnView:
     """Rejected extraction proposals on a live turn, for play-test reports."""
     player_rolled: bool | None = field(default=None, compare=False)
     """Whether the player's own action rolled dice on a live turn; foes' attacks don't count."""
+    attacks: tuple[AttackRecord, ...] = ()
+    combat_test: str | None = None
 
 
 @dataclass(frozen=True)
@@ -522,8 +524,11 @@ class CampaignSession:
 
     def _view(self, event: Event) -> TurnView:
         resolution = event.resolution
+        player_attack = resolution.player_attack if resolution else None
+        foe_attacks = resolution.foe_attacks if resolution else ()
         roll_odds = None
         roll_success = None
+        combat_test = None
         if event.rolls and resolution and event.action is not None:
             # Without a player action, the rolls are only the foes' attacks (D-033).
             roll_success = resolution.success
@@ -533,6 +538,12 @@ class CampaignSession:
             elif "difficulty" not in resolution.details:
                 # D-027 defaults to normal. Older numeric tests had no odds word.
                 roll_odds = "normal"
+            if foe_attacks and player_attack is None:
+                if event.action.kind == "attack":
+                    # The first dice on older attack turns can be for a foe's starting HP.
+                    combat_test = "attack"
+                elif odds is not None:
+                    combat_test = event.rolls[0].label
         chain = self._locations.get(event.turn, ())
         return TurnView(
             turn=event.turn,
@@ -550,6 +561,8 @@ class CampaignSession:
             roll_success=roll_success,
             location=chain[0] if chain else None,
             place_chain=chain,
+            attacks=(player_attack, *foe_attacks) if player_attack else foe_attacks,
+            combat_test=combat_test,
         )
 
 

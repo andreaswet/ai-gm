@@ -232,7 +232,16 @@ class SimpleD6:
                 summary=f"{actor_name} attacks {changes.name(target_id)}: "
                 + (f"hit for {hits} damage" if ok else "miss"),
                 deltas=changes.deltas,
-                details={"hits": hits, "damage": hits if ok else 0},
+                details={
+                    "hits": hits,
+                    "damage": hits if ok else 0,
+                    "attack": {
+                        "name": actor_name,
+                        "target": changes.name(target_id),
+                        "hit": ok,
+                        "damage": hits if ok else 0,
+                    },
+                },
             )
         if action.kind == "flee":
             odds = _odds(action.params)
@@ -325,15 +334,15 @@ class SimpleD6:
         details = resolution.details
         if "fight" not in details:
             return " ".join(lines)
-        defender = details["defender"]
         if details.get("fled"):
             lines.append("No attacks follow.")
-        for attack in details["attacks"]:
-            outcome = f"hit for {attack['damage']} damage" if attack["hit"] else "miss"
-            lines.append(f"{attack['name']} attacks {defender}: {outcome}.")
+        for attack in resolution.foe_attacks:
+            outcome = f"hit for {attack.damage} damage" if attack.hit else "miss"
+            lines.append(f"{attack.attacker} attacks {attack.target}: {outcome}.")
         states = "; ".join(f"{f['name']} is {f['state']}" for f in details["fight"])
         lines.append(f"Now: {states}.")
         if details.get("defeated"):
+            defender = details.get("defender") or "The player"
             lines.append(
                 f"{defender} is defeated, not killed: captured, robbed or left for dead, "
                 f"as fits the story, and comes to later with {DEFEATED_HP} HP."

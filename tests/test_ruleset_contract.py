@@ -4,7 +4,7 @@ import pytest
 
 from aigm import registry
 from aigm.dice import Dice
-from aigm.ruleset import DANGER_WORDS, Action, Foe, Resolution, Ruleset
+from aigm.ruleset import DANGER_WORDS, Action, AttackRecord, Foe, Resolution, Ruleset
 
 IDS = registry.available()
 
@@ -52,14 +52,43 @@ def test_foes_attacks_are_seeded_valid_and_briefed(rs, danger):
         assert result == rs.resolve_attacks(action, None, _fight(rs), Dice(seed))
         assert all(rs.validate_delta(d, _fight(rs)) for d in result.deltas)
         assert isinstance(rs.narration_brief(result), str)
+        (attack,) = result.foe_attacks
+        assert (attack.attacker, attack.target) == ("Brute", "Hero")
+        assert type(attack.hit) is bool and type(attack.damage) is int
+        assert attack.damage >= 0 and (attack.hit or attack.damage == 0)
 
 
 def test_attacks_keep_the_actions_resolution_first(rs):
-    own = Resolution(success=True, summary="Hero shouts", details={"loud": True})
+    own = Resolution(
+        success=True,
+        summary="Hero attacks Brute",
+        details={
+            "attack": {"name": "Hero", "target": "Brute", "hit": True, "damage": 1},
+            "loud": True,
+        },
+    )
     action = Action("freeform", "pc", foes=(Foe("foe", "tough"),))
     result = rs.resolve_attacks(action, own, _fight(rs), Dice(3))
-    assert (result.success, result.summary) == (True, "Hero shouts")
+    assert (result.success, result.summary) == (True, "Hero attacks Brute")
+    assert result.player_attack == AttackRecord("Hero", "Brute", True, 1)
     assert result.details["loud"] is True
+
+
+def test_invalid_attack_records_are_skipped():
+    valid_foe = {"name": "Brute", "hit": False, "damage": 0}
+    resolution = Resolution(
+        True,
+        "",
+        details={
+            "attack": {"name": "Hero", "hit": True, "damage": 1},
+            "attacks": [{"name": "Scout", "hit": True}, valid_foe],
+            "defender": "Hero",
+        },
+    )
+    assert resolution.player_attack is None
+    assert resolution.foe_attacks == (AttackRecord("Brute", "Hero", False, 0),)
+    del resolution.details["defender"]
+    assert resolution.foe_attacks == ()
 
 
 def test_health_is_current_and_max_or_none(rs):

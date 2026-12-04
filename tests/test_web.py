@@ -18,14 +18,16 @@ from httpx import Response
 
 from aigm import web
 from aigm.core import SCENE_TARGET, Event
+from aigm.dice import Roll
 from aigm.llm import Completion, CompletionError, FakeProvider, Usage
 from aigm.memory import MemoryStore
 from aigm.pipeline import Providers
-from aigm.ruleset import StateDelta
+from aigm.ruleset import Action, Resolution, StateDelta
 from aigm.session import (
     INTENT_ERROR_MESSAGE,
     RULES_ERROR_MESSAGE,
     SETTING_UPLOAD_LIMIT,
+    CampaignSession,
     fake_providers,
 )
 from aigm.web import create_app
@@ -959,7 +961,7 @@ def test_testing_mode_shows_diagnostics_and_is_remembered(client: TestClient) ->
     normal = client.get("/campaigns/first").text
     assert not [d for d in DIAGNOSTICS if d in normal]
     assert 'aria-controls="character-sheet"' in normal
-    assert "<dt>HP</dt><dd>10</dd>" in normal
+    assert "<dt>HP</dt><dd>10 / 10</dd>" in normal
     assert "<dt>Odds</dt><dd>Normal</dd>" in normal
     assert "<dt>Test</dt><dd>Body test</dd>" in normal
     assert re.search(r"<dt>Result</dt><dd><strong>(Success|Failure)</strong>", normal)
@@ -1079,7 +1081,7 @@ def test_scene_now_shows_the_scene_after_a_move(web_config: Path) -> None:
         cast = arrived.split('<ul class="cast-list">', 1)[1].split("</ul>", 1)[0]
         assert "<strong>Mara</strong>" in cast and "the ferrier" not in cast
         assert "<strong>the porter</strong>" in cast and "Watch" in cast
-        assert "<meter" not in cast
+        assert re.findall(r'<meter.*?aria-label="(.*?) HP"', cast) == ["&lt;Rowan&gt;"]
         page = client.post(
             "/campaigns/first/turn", data={"action": "I go to the yard", "csrf": token}
         ).text
@@ -1244,3 +1246,105 @@ def test_narration_shows_emphasis_and_escapes_html(client: TestClient) -> None:
     assert narration in page
     assert "<script>alert(1)" not in page
     assert narration in client.get("/campaigns/first/story").text
+
+
+@pytest.mark.parametrize("legacy_combat", [False, True])
+def test_combat_roll_slip_and_scene_health(web_config: Path, legacy_combat: bool) -> None:
+    def providers(text: str) -> Providers:
+        usage = Usage(0, 0, 0)
+        intent = {
+            "kind": "attack",
+            "params": {"target": "hound"},
+            "foes": [{"id": foe} for foe in ("hound", "guard", "scout")],
+        }
+        narration = "The hound falls. The guard lands a blow, but the scout swings wide."
+        return Providers(
+            FakeProvider([Completion(json.dumps(intent), usage)]),
+            FakeProvider([Completion(narration, usage)]),
+            FakeProvider([Completion('{"deltas":[]}', usage)]),
+        )
+
+    name = "mill-at-dusk"
+    path = web_config.parent / "campaigns" / f"{name}.sqlite3"
+    path.parent.mkdir()
+    campaign = CampaignSession.create(path, "simple_d6", "Rowan", 5, providers_factory=providers)
+    cast = [
+        StateDelta(
+            "create",
+            eid,
+            "",
+            {**attrs, "kind": "character", "name": label},
+        )
+        for eid, label, attrs in (
+            ("hound", "Hound", {"hp": 1, "max_hp": 2, "attack": 2}),
+            ("guard", "Mill guard", {"hp": 4, "max_hp": 4, "attack": 2}),
+            ("scout", "Scout", {"hp": 3, "max_hp": 3, "attack": 2}),
+            ("miller", "Miller", {"role": "Witness"}),
+        )
+    ]
+    with MemoryStore(path) as store:
+        store.save_event(
+            Event(
+                1,
+                1,
+                player_input="I push open the mill door.",
+                action=Action("test", "player", {"attribute": "body"}),
+                resolution=Resolution(True, "Rowan passes a body test."),
+                narration="A hound lunges from the shadows.",
+                rolls=[Roll("body test", 6, (5, 2))],
+                extracted=[
+                    *cast,
+                    StateDelta("create", "mill", "", {"kind": "place", "name": "The old mill"}),
+                    StateDelta("set", SCENE_TARGET, "location", "mill"),
+                    *(StateDelta("add", SCENE_TARGET, "present", d.target) for d in cast),
+                ],
+            )
+        )
+    campaign.play_turn("I strike at the hound.")
+    if legacy_combat:
+        # #122 stored player damage and the foes' rows, but no player attack record.
+        with MemoryStore(path) as store:
+            (event,) = store.iter_events(after_turn=1)
+        resolution = event.to_json()["resolution"]
+        del resolution["details"]["attack"]
+        with closing(sqlite3.connect(path)) as db, db:
+            db.execute(
+                "UPDATE events SET resolution = ? WHERE turn = ?",
+                (json.dumps(resolution), event.turn),
+            )
+
+    with TestClient(
+        create_app(providers_factory=providers), base_url="https://testserver"
+    ) as client:
+        login(client)
+        play = client.get(f"/campaigns/{name}").text
+        story = client.get(f"/campaigns/{name}/story").text
+
+    attacks = [
+        ("Rowan → Hound", "Hit", "1 damage"),
+        ("Mill guard → Rowan", "Hit", "1 damage"),
+        ("Scout → Rowan", "Miss", "0 damage"),
+    ]
+    for page in (play, story):
+        assert re.findall(
+            r'<div class="attack-row">\s*<dt>(.*?)</dt>\s*<dd><strong>(.*?)</strong> · (.*?)</dd>',
+            page,
+        ) == (attacks[1:] if legacy_combat else attacks)
+        assert "<dt>Test</dt><dd>Body test</dd>" in page
+        combat = page.split('aria-label="Turn 2"', 1)[1].split("</article>", 1)[0]
+        if legacy_combat:
+            assert "<dt>Test</dt><dd>Attack</dd>" in combat
+            assert "<dt>Odds</dt><dd>Normal</dd>" in combat
+            assert "<dt>Result</dt><dd><strong>Success</strong></dd>" in combat
+        else:
+            assert "<dt>Result</dt>" not in combat
+
+    assert re.findall(r'<meter.*?aria-label="(.*?) HP"', play) == [
+        "Rowan",
+        "Hound",
+        "Mill guard",
+        "Scout",
+    ]
+    assert "<strong>Miller</strong>" in play
+    assert 'class="cast-health down"' in play and "0/2 HP · Down" in play
+    assert "9/10 HP" in play and "<dt>HP</dt><dd>9 / 10</dd>" in play

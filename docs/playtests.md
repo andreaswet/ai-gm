@@ -20,8 +20,8 @@ merged PRs that change game code (D-033). In the **Play-test** workflow, choose
 `evening.toml` and **1** run. The scenario uses Simple d6 and the Brackenreach
 sample setting. It checks travel, a fight and recovery, and whether the smith
 who returns by description on turn 40 is the same saved character met on turn 4.
-Read the return narration to see whether she remembers the silver key and her
-promise to keep it safe. The identity check reads saved state.
+Read the return narration to see whether she remembers the silver key the player
+handed her on turn 6. The identity check reads saved state.
 
 Look for errors or an early stop, then check the cost on turn 60 against the
 Milestone 1 target of under $0.02. Compare the average for turns 1–10 with the

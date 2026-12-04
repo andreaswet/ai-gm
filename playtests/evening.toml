@@ -1,4 +1,4 @@
-# D-033: 60 turns, including a return by description with the early promise unstated.
+# D-033 scenario. The player returns to the smith without naming the item they left with her.
 # With this seed a weak or normal goblin can hurt the player on turn 23 and go down by turn 25.
 name = "An evening in Brackenreach"
 ruleset = "simple_d6"
@@ -30,7 +30,7 @@ location = "alderbank"
 present = "Brenna"
 
 [[turns]]
-say = "I ask Brenna to keep my silver key safe until dusk. I wait for her promise before I hand it over."
+say = "I hand Brenna my silver key and ask her to keep it safe until dusk."
 location = "alderbank"
 present = "Brenna"
 
@@ -180,7 +180,7 @@ location = "alderbank"
 returning = { turn = 4, match = { any = ["Brenna", "burned hand", "burned_hand", "burned left hand", "burned_left_hand"] } }
 
 [[turns]]
-say = "I ask what she promised to do with it and listen for her answer."
+say = "I ask if she still has it and listen for her answer."
 location = "alderbank"
 present = "Brenna"
 

@@ -164,7 +164,7 @@ def test_full_turn_end_to_end(tmp_path: Path) -> None:
         ({}, "npc"),
     ],
 )
-def test_attack_on_story_npc_applies_and_saves_default_hp(
+def test_attack_on_story_npc_gives_it_fight_numbers_first(
     tmp_path: Path, attrs: JSON, title: str
 ) -> None:
     state = _state()
@@ -179,13 +179,15 @@ def test_attack_on_story_npc_applies_and_saves_default_hp(
         resolution = result.event.resolution
         assert result.event.rolls and resolution is not None and resolution.success
         assert resolution.summary.startswith(f"Ash attacks {title}: hit")
-        hp = RS.new_character({})["hp"] - resolution.details["damage"]
-        assert resolution.deltas == [StateDelta("set", "npc", "hp", hp)]
-        assert result.state.entities["npc"].attrs == {**attrs, "hp": hp}
-        assert store.retrieve(Scene(present=["npc"]), "", 1).scene_entities[0].entity.attrs == {
-            **attrs,
-            "hp": hp,
-        }
+        # Not listed as a foe, so the default danger word: being attacked is a fight (D-033).
+        fight = result.state.entities["npc"].attrs
+        assert 2 <= fight["max_hp"] <= 5 and fight["attack"] == 2 and fight["danger"] == "normal"
+        hp = max(0, fight["max_hp"] - resolution.details["damage"])
+        assert resolution.deltas[-1] == StateDelta("set", "npc", "hp", hp)
+        expected = {**attrs, "hp": hp, "max_hp": fight["max_hp"], "attack": 2, "danger": "normal"}
+        assert fight == expected
+        stored = store.retrieve(Scene(present=["npc"]), "", 1).scene_entities[0].entity
+        assert stored.attrs == expected
         assert "hp" not in state.entities["npc"].attrs
 
 
@@ -781,6 +783,18 @@ def test_foes_attack_after_the_players_action_and_replay(tmp_path: Path) -> None
     assert again.event == event and again.state == result.state
 
 
+def test_action_rolls_counts_only_the_players_own_rolls() -> None:
+    rest = {"kind": "rest", "foes": [{"id": "npc"}]}
+    providers = _providers(rest, "No rest for you.", {"deltas": []})
+    result = TurnPipeline(RS, providers, SpyMemory(), PROMPTS, "pc").run("x", _tough_guard(), 5)
+    assert not result.event.resolution.success
+    assert result.action_rolls == 0 and [r.label for r in result.event.rolls] == ["Guard attack"]
+
+    providers = _providers({**ATTACK, "foes": [{"id": "npc"}]}, "Clash.", {"deltas": []})
+    result = TurnPipeline(RS, providers, SpyMemory(), PROMPTS, "pc").run("x", _tough_guard(), 5)
+    assert result.action_rolls == 1 and result.event.rolls[0].label == "reflex test"
+
+
 def test_foes_attack_on_a_freeform_turn() -> None:
     intent = {"kind": "freeform", "foes": [{"id": "npc"}]}
     providers = _providers(intent, "The guard lunges.", {"deltas": []})
@@ -846,6 +860,10 @@ def test_failed_attack_resolution_is_logged_and_the_turn_goes_on(
     result = TurnPipeline(RS, providers, SpyMemory(), PROMPTS, "pc").run("x", _state(), 1)
     assert result.event.resolution is None and result.event.rolls == []
     assert any(r.levelno == logging.ERROR for r in caplog.records)
+    # Reported with the turn, so play-test reports list it under Rejected.
+    (dropped,) = result.dropped
+    assert dropped.proposal == {"foes": [{"id": "npc", "danger": None}]}
+    assert "failed to resolve the foes' attacks: RuntimeError: broken attacks" in dropped.reason
 
 
 def test_intent_requires_foes_and_sees_the_last_turn(tmp_path: Path) -> None:

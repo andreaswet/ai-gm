@@ -179,6 +179,38 @@ def test_players_attack_uses_the_foes_first_fight_numbers() -> None:
         )
 
 
+def test_an_unlisted_target_gets_fight_numbers_before_the_blow() -> None:
+    attack = Action("attack", "pc", {"target": "goblin"})  # not listed as a foe
+    for seed in range(30):
+        result = RS.resolve(attack, _fight_state(), Dice(seed))
+        goblin = _apply(_fight_state(), result)["entities"]["goblin"]
+        low, high = DANGER["normal"].hp
+        assert low <= goblin["max_hp"] <= high and goblin["danger"] == "normal"
+        assert goblin["hp"] == max(0, goblin["max_hp"] - result.details["damage"])
+
+        later = RS.resolve_attacks(
+            Action("freeform", "pc", foes=(Foe("goblin", "tough"),)),
+            None,
+            _fight_state(**goblin),
+            Dice(seed),
+        )
+        assert not [d for d in later.deltas if d.target == "goblin"]
+
+
+@pytest.mark.parametrize("kind", ["place", "item", "faction"])
+def test_attacking_a_thing_gives_it_no_fight_numbers(kind: str) -> None:
+    state = _state()
+    state["entities"]["door"] = {"kind": kind, "label": "door"}
+    for seed in range(10):
+        result = RS.resolve(Action("attack", "pc", {"target": "door"}), state, Dice(seed))
+        assert {d.path for d in result.deltas} <= {"hp"}
+
+
+def test_attacking_yourself_gives_you_no_fight_numbers() -> None:
+    result = RS.resolve(Action("attack", "pc", {"target": "pc"}), _state(), Dice(1))
+    assert {d.path for d in result.deltas} <= {"hp"}
+
+
 def test_the_player_at_0_hp_is_defeated_and_comes_to_with_1_hp() -> None:
     state = _fight_state(hp=5, max_hp=5, attack=6, danger="tough")
     state["entities"]["pc"]["hp"] = 1

@@ -174,6 +174,8 @@ class TurnResult:
     """Whether the ruleset raised an error other than an unknown target (D-027)."""
     facts_saved: int = 0
     """Accepted model-proposed facts, before filling gaps in place records."""
+    action_rolls: int = 0
+    """How many of ``event.rolls`` the player's own action made; foes' attacks follow."""
 
 
 def turn_seed(campaign_seed: int, turn: int) -> int:
@@ -248,6 +250,9 @@ class TurnPipeline:
         if intent_error is not None or resolution_failed:
             action, dice = None, Dice(seed)
 
+        action_rolls = len(dice.log)
+        dropped: list[DroppedDelta] = []
+
         # 3. Apply resolution deltas
         new_state = state.copy()
         new_state.turn = turn
@@ -258,7 +263,11 @@ class TurnPipeline:
         # 3b. The foes' attacks, after the player's action (D-033)
         if foes:
             new_state, resolution = self._resolve_attacks(
-                action or Action(FREEFORM, defender, foes=foes), resolution, new_state, dice
+                action or Action(FREEFORM, defender, foes=foes),
+                resolution,
+                new_state,
+                dice,
+                dropped,
             )
 
         # 4. Retrieve memory for this scene
@@ -294,7 +303,6 @@ class TurnPipeline:
             json_schema=EXTRACTOR_SCHEMA,
         )
         extracted: list[StateDelta] = []
-        dropped: list[DroppedDelta] = []
         output = _extractor_output(extraction.text, dropped)
         facts_saved = 0
         parsed = [(proposal, *_parse_delta(proposal)) for proposal in _proposals(output, dropped)]
@@ -358,6 +366,7 @@ class TurnPipeline:
             narrator_input,
             resolution_failed,
             facts_saved,
+            action_rolls,
         )
 
     def _apply_resolution(
@@ -375,20 +384,28 @@ class TurnPipeline:
         return state, committed
 
     def _resolve_attacks(
-        self, action: Action, resolution: Resolution | None, state: GameState, dice: Dice
+        self,
+        action: Action,
+        resolution: Resolution | None,
+        state: GameState,
+        dice: Dice,
+        dropped: list[DroppedDelta],
     ) -> tuple[GameState, Resolution | None]:
         """Let the ruleset resolve the foes' attacks and apply them.
 
-        If the ruleset fails, the error is logged and the turn goes on without the
-        attacks; their partial rolls are dropped from the log.
+        If the ruleset fails, the error is logged and reported in ``dropped``, and
+        the turn goes on without the attacks; their partial rolls are dropped too.
         """
         rolled = len(dice.log)
         try:
             full = self.ruleset.resolve_attacks(action, resolution, state.to_json(), dice)
-        except Exception:
+        except Exception as exc:
             log.exception(
                 "turn %d: ruleset %s failed to resolve attacks", state.turn, self.ruleset.id
             )
+            foes = [{"id": foe.id, "danger": foe.danger} for foe in action.foes]
+            reason = f"ruleset failed to resolve the foes' attacks: {type(exc).__name__}: {exc}"
+            dropped.append(DroppedDelta({"foes": foes}, reason))
             del dice.log[rolled:]
             return state, resolution
         done = resolution.deltas if resolution else []

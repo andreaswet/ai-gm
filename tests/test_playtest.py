@@ -248,19 +248,22 @@ rolled = true
             (third, "test", "reflex", "easier", 3),
             (fourth, "test", "mind", "normal", 2),
         ):
-            expected_dice = Dice(turn_seed(run["seed"], turn["turn"])).roll(pool, 6)
+            seeded = Dice(turn_seed(run["seed"], turn["turn"]))
+            if action == "attack":
+                seeded.roll(1, 4)  # the guard's first-fight HP, normal danger (D-033)
+            expected_dice = seeded.roll(pool, 6)
             dice = turn["dice"]
             assert (dice["action"], dice["attribute"], dice["odds"]) == (action, attribute, odds)
-            assert dice["rolls"][0]["results"] == list(expected_dice)
+            assert dice["rolls"][-1]["results"] == list(expected_dice)
             assert dice["result"]
-        attack_dice.append(second["dice"]["rolls"][0]["results"])
+        attack_dice.append(second["dice"]["rolls"][-1]["results"])
     assert attack_dice[0] != attack_dice[1]
     assert report["totals"]["odds_counts"] == {"normal": 2, "easier": 2}
     assert report["scenarios"][0]["totals"] == report["totals"]
 
     markdown = (out / "report.md").read_text(encoding="utf-8")
     assert "Seed: 3" in markdown and "Seed: 4" in markdown
-    assert "**Dice** · attack · reflex · normal · 2d6" in markdown
+    assert "**Dice** · attack · reflex · normal · 1d4" in markdown
     assert "**Result** · Ash attacks guard" in markdown
     assert "**Test odds used** · easier 2, normal 2." in markdown
     assert "- the old bellows wheezes (4 turns)" in markdown
@@ -952,7 +955,8 @@ def test_rolled_check_ignores_foes_attacks(tmp_path: Path, monkeypatch: pytest.M
     scenario = tmp_path / "fight.toml"
     scenario.write_text(
         HEADER
-        + "[[turns]]\nsay = 'Look.'\n\n[[turns]]\nsay = 'Wait.'\nrolled = false\nhurt = true\n",
+        + "[[turns]]\nsay = 'Look.'\n\n[[turns]]\nsay = 'Wait.'\nrolled = false\nhurt = true\n"
+        + "\n[[turns]]\nsay = 'Rest.'\nrolled = false\nhurt = true\n",
         encoding="utf-8",
     )
     config = tmp_path / "models.toml"
@@ -969,18 +973,26 @@ def test_rolled_check_ignores_foes_attacks(tmp_path: Path, monkeypatch: pytest.M
             [
                 Completion('{"kind":"freeform","foes":[]}', usage),
                 Completion('{"kind":"freeform","foes":[{"id":"guard"}]}', usage),
+                Completion('{"kind":"rest","foes":[{"id":"guard"}]}', usage),
             ]
         ),
-        narrator=FakeProvider([Completion("The guard swings.", usage)] * 2),
-        extractor=FakeProvider([Completion(create, usage), Completion('{"deltas":[]}', usage)]),
+        narrator=FakeProvider([Completion("The guard swings.", usage)] * 3),
+        extractor=FakeProvider(
+            [Completion(create, usage), *[Completion('{"deltas":[]}', usage)] * 2]
+        ),
     )
     monkeypatch.setattr("aigm.cli.playtest.live_providers", lambda _: providers)
 
     out = tmp_path / "report"
-    playtest(scenario, runs=1, config=config, out=out, max_turns=2)
+    playtest(scenario, runs=1, config=config, out=out, max_turns=3)
 
     (run,) = json.loads((out / "report.json").read_text(encoding="utf-8"))["runs"]
-    wait = run["turns"][1]
+    _, wait, rest = run["turns"]
     assert [check["passed"] for check in wait["checks"]] == [True, True]
+    # A failed rest rolls nothing for the player; only the guard's attack rolls.
+    assert [check["passed"] for check in rest["checks"]] == [True, True]
+    assert rest["dice"]["action"] == "rest"
+    assert [roll["label"] for roll in rest["dice"]["rolls"]] == ["guard attack"]
+    assert "can't rest while fighting guard" in rest["dice"]["result"]
     assert wait["dice"]["action"] is None and wait["dice"]["rolls"][0]["label"] == "guard attack"
     assert "**Dice** · No player action" in (out / "report.md").read_text(encoding="utf-8")

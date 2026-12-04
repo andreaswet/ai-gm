@@ -336,6 +336,7 @@ def test_foes_attacks_show_in_the_turn_and_hp_in_the_snapshot(tmp_path: Path) ->
     assert view.rolls and view.rolls[0].label == "brute attack"
     assert view.outcome is not None and view.outcome.startswith("brute attacks Ash: hit for")
     assert view.roll_success is None and view.roll_odds is None  # no player roll
+    assert view.player_rolled is False
 
     snapshot = session.scene_snapshot()
     hp, max_hp = snapshot.player.health

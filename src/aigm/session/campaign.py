@@ -87,6 +87,8 @@ class TurnView:
     """Model-proposed facts saved on a live turn, for play-test reports."""
     rejected: tuple[DroppedDelta, ...] = field(default=(), compare=False)
     """Rejected extraction proposals on a live turn, for play-test reports."""
+    player_rolled: bool | None = field(default=None, compare=False)
+    """Whether the player's own action rolled dice on a live turn; foes' attacks don't count."""
 
 
 @dataclass(frozen=True)
@@ -364,7 +366,10 @@ class CampaignSession:
             self._state, self._latest = result.state, result.event
             self._record_location(result.state)
         view = replace(
-            self._view(result.event), facts_saved=result.facts_saved, rejected=tuple(result.dropped)
+            self._view(result.event),
+            facts_saved=result.facts_saved,
+            rejected=tuple(result.dropped),
+            player_rolled=any(roll.results for roll in result.event.rolls[: result.action_rolls]),
         )
         if result.intent_error is not None:
             view = replace(view, intent_error=INTENT_ERROR_MESSAGE)

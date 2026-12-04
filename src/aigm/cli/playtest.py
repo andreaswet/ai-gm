@@ -194,7 +194,7 @@ def _run(
             known_ids = {entity.id for entity in scene.entities}
             event = _latest_event(session.path)
             # `rolled` checks the player's own action; foes' attacks roll too (D-033).
-            rolled = event.action is not None and any(roll.results for roll in event.rolls)
+            rolled = bool(result.player_rolled)
             fighters = dict.fromkeys((*((scene.player,) if scene.player else ()), *scene.present))
             turns.append(
                 TurnReport(

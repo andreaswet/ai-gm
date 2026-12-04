@@ -50,6 +50,8 @@ DANGER = {
 DEFAULT_DANGER = "normal"
 DEFEATED_HP = 1
 """HP a defeated player comes to with."""
+NOT_FIGHTERS = ("place", "item", "faction")
+"""Entity kinds that never get fight numbers when attacked."""
 
 
 def _starting_hp(body: int) -> int:
@@ -186,7 +188,7 @@ class SimpleD6:
         word = foe.danger if foe.danger in DANGER else DEFAULT_DANGER
         danger = DANGER[word]
         if isinstance(char.get("hp"), int):
-            # Hurt before it ever fought back: keep its HP and its default maximum.
+            # Saves from before D-033 stored HP on first damage: keep it and its maximum.
             hp, max_hp = char["hp"], max(char["hp"], _max_hp(char))
         else:
             low, high = danger.hp
@@ -218,9 +220,10 @@ class SimpleD6:
                 raise ValueError("attack target must be an entity ID")
             if target_id not in state["entities"]:
                 raise UnknownTargetError(target_id)
-            for foe in action.foes:
-                if foe.id == target_id:
-                    self._first_fight(changes, foe, dice)
+            if target_id != action.actor and changes[target_id].get("kind") not in NOT_FIGHTERS:
+                # Being attacked is a fight: numbers first, then the blow (D-033).
+                danger = next((f.danger for f in action.foes if f.id == target_id), None)
+                self._first_fight(changes, Foe(target_id, danger), dice)
             ok, hits = self._test(actor, "reflex", "normal", dice)
             if ok:
                 changes.set(target_id, "hp", max(0, _hp(changes[target_id]) - hits))

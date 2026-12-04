@@ -13,6 +13,24 @@ failed checks as findings to investigate. The workflow can succeed with failed c
 If a model call stops a run, the job fails and both reports still show the error and
 the turns that finished before it. The runner stops before starting any further runs.
 
+## The 60-turn evening
+
+Run [evening.toml](../playtests/evening.toml) once now and once after every five
+merged PRs that change game code (D-033). In the **Play-test** workflow, choose
+`evening.toml` and **1** run. The scenario uses Simple d6 and the Brackenreach
+sample setting. It checks travel, a fight and recovery, and whether the smith
+who returns by description on turn 40 is the same saved character met on turn 5.
+Read the return narration to see whether she remembers the silver key and her
+promise to keep it safe. The identity check reads saved state.
+
+Look for errors or an early stop, then check the cost on turn 60 against the
+Milestone 1 target of under $0.02. Compare the average for turns 1–10 with the
+average for turns 51–60 to see how cost changes as the campaign grows. Both reports
+show each model role's percentage of the run's total cost and the final number
+of saved entities, including the player and setting places. A cost window is
+available when all ten of its turns finished. Role shares are zero when the run
+spent nothing.
+
 ## Run locally
 
 ```sh
@@ -59,6 +77,7 @@ Entity searches look for substrings in the ID, name or label, with whole words f
 | `missing` | No known entity anywhere in the campaign matches the whole phrase. A `barkeep` does not match `bar`. |
 | `inside` | The child is inside the parent directly or through other places. For example, `inside = ["cellar", { any = ["tavern", "inn"] }]`. |
 | `named` | Each phrase matches whole words in a known entity's ID or label. That entity has a `name` without the same whole phrase. For example, `smith` can match `the village smith` named `Brenna`. |
+| `returning` | `{ turn = 5, match = "Brenna" }` finds one matching character present on turn 5 and requires that same saved ID to be present now. Any other known entity matching the phrase fails the check. Use `match = { any = [...] }` to match both a name and a distinctive description. |
 | `rolled` | `true` when the player's action rolled at least one die, `false` when it rolled none. Foes' attacks don't count. |
 | `hurt` | `true` when the player's HP is below their maximum, `false` when it is full. |
 | `down` | Each phrase matches a known entity with 0 HP. |

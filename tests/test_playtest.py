@@ -298,6 +298,9 @@ def test_model_failure_leaves_partial_report(
     ]
     assert report["totals"]["turns"] == finished_turns
     assert report["totals"]["total_cost_usd"] == pytest.approx(0.03 * finished_turns)
+    assert all(run["average_cost_turns_1_10_usd"] is None for run in report["runs"])
+    assert all(run["average_cost_turns_51_60_usd"] is None for run in report["runs"])
+    assert all(run["entity_count"] == 1 for run in report["runs"])
     assert report["style_totals"]["length_runs_total"] == completed_runs
     assert len(providers.narrator.calls) == finished_turns + 1
     markdown = (out / "report.md").read_text(encoding="utf-8")
@@ -894,6 +897,104 @@ def test_hurt_must_be_a_boolean(tmp_path: Path) -> None:
     bad.write_text(HEADER + "[[turns]]\nsay = 'Wait.'\nhurt = 'yes'\n", encoding="utf-8")
     with pytest.raises(ValueError, match="turn 1: hurt must be a boolean"):
         load_scenario(bad)
+
+
+@pytest.mark.parametrize("earlier", [0, 2, True])
+def test_returning_must_reference_an_earlier_turn(tmp_path: Path, earlier: int | bool) -> None:
+    scenario = tmp_path / "bad.toml"
+    scenario.write_text(
+        HEADER
+        + "[[turns]]\nsay = 'Wait.'\n"
+        + "[[turns]]\nsay = 'Greet the smith.'\n"
+        + f'returning = {{ turn = {json.dumps(earlier)}, match = "smith" }}\n',
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="turn 2: returning.turn must be an earlier turn number"):
+        load_scenario(scenario)
+
+
+@pytest.mark.parametrize("duplicate", [False, True])
+@pytest.mark.parametrize("danger", ["weak", "normal"])
+def test_evening_reports_returning_identity_and_cost_growth(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, duplicate: bool, danger: str
+) -> None:
+    def character(eid: str, **attrs: str) -> dict:
+        return {"op": "create", "target": eid, "value": {"kind": "character", **attrs}}
+
+    moves = {
+        11: "east_landing",
+        17: "reedcross",
+        31: "east_landing",
+        36: "alderbank",
+        47: "east_landing",
+        51: "reedcross",
+        56: "east_landing",
+        59: "alderbank",
+    }
+    brenna = character("smith_1", name="Brenna", label="smith with the burned hand")
+    goblin = character("goblin", label="scrawny goblin")
+    intents, narrations, extractions = [], [], []
+    for turn in range(1, 61):
+        intent = {"kind": "freeform"}
+        scene = {"came_along": []}
+        deltas = []
+        if turn in moves:
+            scene["location"] = moves[turn]
+        if turn == 5:
+            deltas.append(brenna)
+            scene["arrived"] = ["smith_1"]
+        if turn == 22:
+            deltas.append(goblin)
+            scene["arrived"] = ["goblin"]
+        if turn in (23, 24) or (turn == 25 and danger == "normal"):
+            intent = {
+                "kind": "attack",
+                "params": {"target": "goblin"},
+                "foes": [{"id": "goblin", "danger": danger}],
+            }
+        if turn == 26:
+            intent = {"kind": "rest"}
+        if turn == 40:
+            scene["arrived"] = ["smith_1"]
+            if duplicate:
+                # The original is present, so a simple presence check would pass.
+                deltas.append(character("smith_2", label="smith with the burned hand"))
+                scene["arrived"].append("smith_2")
+        intents.append(Completion(json.dumps(intent), Usage(1, 1, 0.001)))
+        narrations.append(Completion("Time passes.", Usage(1, 1, 0.006 if turn <= 50 else 0.016)))
+        extractions.append(
+            Completion(json.dumps({"deltas": deltas, "scene": scene}), Usage(1, 1, 0.003))
+        )
+    providers = Providers(
+        FakeProvider(intents), FakeProvider(narrations), FakeProvider(extractions)
+    )
+    monkeypatch.setattr("aigm.cli.playtest.live_providers", lambda _: providers)
+    monkeypatch.delenv("AIGM_DATA_DIR", raising=False)
+    config = tmp_path / "models.toml"
+    config.touch()
+    out = tmp_path / "report"
+    playtest(PLAYTESTS / "evening.toml", runs=1, config=config, out=out, max_turns=60)
+
+    report = json.loads((out / "report.json").read_text(encoding="utf-8"))
+    (run,) = report["runs"]
+    assert run["error"] is None and len(run["turns"]) == 60
+    assert run["turns"][59]["cost_usd"] == pytest.approx(0.02)
+    _, returning = run["turns"][39]["checks"]
+    assert returning["kind"] == "returning" and returning["passed"] is not duplicate
+    assert "then smith_1" in returning["text"]
+    assert ("smith_2" in returning["text"]) is duplicate
+    assert run["totals"]["checks_passed"] == run["totals"]["checks_total"] - int(duplicate)
+    assert run["average_cost_turns_1_10_usd"] == pytest.approx(0.01)
+    assert run["average_cost_turns_51_60_usd"] == pytest.approx(0.02)
+    assert run["cost_share_by_role_percent"] == pytest.approx(
+        {"intent": 100 * 0.06 / 0.7, "narrator": 100 * 0.46 / 0.7, "extractor": 100 * 0.18 / 0.7}
+    )
+    assert run["entity_count"] == 7 + int(duplicate)
+    markdown = (out / "report.md").read_text(encoding="utf-8")
+    assert "| Turns 1–10 | Turns 51–60 |" in markdown
+    assert "| $0.010000 | $0.020000 |" in markdown
+    assert "**Share of total cost** · intent 8.6%, narrator 65.7%, extractor 25.7%" in markdown
+    assert f"**Entities at end** · {run['entity_count']}" in markdown
 
 
 def _combat_providers() -> Providers:

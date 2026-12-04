@@ -13,6 +13,7 @@ from aigm.memory import MemoryStore
 from aigm.pipeline import DroppedDelta
 from aigm.session import (
     CampaignSession,
+    EntityView,
     ProvidersFactory,
     RoleCost,
     RollView,
@@ -94,6 +95,10 @@ class RunReport:
     style_totals: StyleTotals
     repeated_phrases: dict[str, int]
     error: str | None
+    average_cost_turns_1_10_usd: float | None
+    average_cost_turns_51_60_usd: float | None
+    cost_share_by_role_percent: dict[str, float]
+    entity_count: int
 
 
 @dataclass(frozen=True)
@@ -177,6 +182,7 @@ def _run(
         )
         turns = []
         known_ids = {entity.id for entity in session.scene_snapshot().entities}
+        earlier_cast: dict[int, tuple[EntityView, ...]] = {}
         earlier_sentences: set[str] = set()
         for turn in scenario.turns:
             try:
@@ -204,7 +210,7 @@ def _run(
                     replace(scene.display(), location=location),
                     result.cost_usd,
                     result.cost_by_role,
-                    evaluate_checks(turn.checks, scene, rolled=rolled),
+                    evaluate_checks(turn.checks, scene, rolled=rolled, earlier_cast=earlier_cast),
                     evaluate_style(result.narration, scenario.player, scene, earlier_sentences),
                     _dice_report(event, result) if result.rolls else None,
                     scene.location.description if scene.location else None,
@@ -218,19 +224,38 @@ def _run(
                     ),
                 )
             )
+            earlier_cast[scene.turn] = scene.present
     run_turns = tuple(turns)
+    totals = _totals(run_turns)
+    role_costs = dict.fromkeys(("intent", "narrator", "extractor"), 0.0)
+    for turn in run_turns:
+        for role in turn.cost_by_role:
+            role_costs[role.role] = role_costs.get(role.role, 0.0) + role.cost_usd
     report = RunReport(
         scenario=scenario.name,
         scenario_file=scenario.path.name,
         run=run,
         seed=seed,
         turns=run_turns,
-        totals=_totals(run_turns),
+        totals=totals,
         style_totals=_style_totals((run_turns,), stopped=error is not None),
         repeated_phrases=repeated_phrases(tuple(turn.narration for turn in run_turns)),
         error=f"{type(error).__name__}: {error}" if error is not None else None,
+        average_cost_turns_1_10_usd=_average_cost(run_turns, 1, 10),
+        average_cost_turns_51_60_usd=_average_cost(run_turns, 51, 60),
+        cost_share_by_role_percent={
+            role: 100 * cost / totals.total_cost_usd if totals.total_cost_usd else 0.0
+            for role, cost in role_costs.items()
+        },
+        entity_count=len(known_ids),
     )
     return report, error
+
+
+def _average_cost(turns: tuple[TurnReport, ...], first: int, last: int) -> float | None:
+    if len(turns) < last:
+        return None
+    return sum(turn.cost_usd for turn in turns[first - 1 : last]) / (last - first + 1)
 
 
 def _latest_event(campaign: Path) -> Event:
@@ -322,6 +347,19 @@ def _markdown(report: Report) -> str:
             )
             sections.append("**Repeated phrases**\n\n" + phrases)
         sections.append(f"**Run totals**\n\n{_totals_markdown(run.totals, run.style_totals)}")
+        costs = (run.average_cost_turns_1_10_usd, run.average_cost_turns_51_60_usd)
+        early, late = (f"${cost:.6f}" if cost is not None else "—" for cost in costs)
+        shares = ", ".join(
+            f"{role} {share:.1f}%" for role, share in run.cost_share_by_role_percent.items()
+        )
+        sections.append(
+            "**Average cost per turn (USD)**\n\n"
+            "| Turns 1–10 | Turns 51–60 |\n"
+            "| ---: | ---: |\n"
+            f"| {early} | {late} |\n\n"
+            f"**Share of total cost** · {shares}\n\n"
+            f"**Entities at end** · {run.entity_count}"
+        )
     for scenario in report.scenarios:
         sections.append(
             f"## {scenario.scenario} · Scenario totals\n\n"

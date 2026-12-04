@@ -2,11 +2,19 @@
   <figure class="margin-note">
     <figcaption class="kicker">{{ player_name }} · Turn {{ turn.turn }}</figcaption>
     <blockquote class="prose">{{ turn.player_input }}</blockquote>
-    {% if turn.rolls %}
+    {% if turn.rolls or turn.attacks %}
     <dl class="roll-slip" aria-label="Roll result">
-      <dt>Test</dt><dd>{{ turn.rolls|map(attribute="label")|unique|join(", ")|capitalize }}</dd>
+      {% if turn.combat_test or (turn.rolls and not turn.attacks) %}
+      <dt>Test</dt><dd>{{ turn.combat_test|capitalize if turn.combat_test else turn.rolls|map(attribute="label")|unique|join(", ")|capitalize }}</dd>
       <dt>Odds</dt><dd>{{ turn.roll_odds|capitalize if turn.roll_odds else "Not recorded" }}</dd>
       <dt>Result</dt><dd><strong>{{ "Success" if turn.roll_success else "Failure" if turn.roll_success is not none else "Not recorded" }}</strong></dd>
+      {% endif %}
+      {% for attack in turn.attacks %}
+      <div class="attack-row">
+        <dt>{{ attack.attacker }} → {{ attack.target }}</dt>
+        <dd><strong>{{ "Hit" if attack.hit else "Miss" }}</strong> · {{ attack.damage }} damage</dd>
+      </div>
+      {% endfor %}
     </dl>
     {% endif %}
   </figure>

@@ -55,6 +55,14 @@ class RollView:
 
 
 @dataclass(frozen=True)
+class AttackView:
+    attacker: str
+    target: str
+    hit: bool
+    damage: int
+
+
+@dataclass(frozen=True)
 class RoleCost:
     role: str
     """The model role: intent, narrator or extractor."""
@@ -89,6 +97,8 @@ class TurnView:
     """Rejected extraction proposals on a live turn, for play-test reports."""
     player_rolled: bool | None = field(default=None, compare=False)
     """Whether the player's own action rolled dice on a live turn; foes' attacks don't count."""
+    attacks: tuple[AttackView, ...] = ()
+    combat_test: str | None = None
 
 
 @dataclass(frozen=True)
@@ -533,6 +543,16 @@ class CampaignSession:
             elif "difficulty" not in resolution.details:
                 # D-027 defaults to normal. Older numeric tests had no odds word.
                 roll_odds = "normal"
+        details = resolution.details if resolution else {}
+        attacks = []
+        if attack := details.get("attack"):
+            attacks.append(
+                AttackView(attack["name"], attack["target"], attack["hit"], attack["damage"])
+            )
+        for attack in details.get("attacks", ()):
+            attacks.append(
+                AttackView(attack["name"], details["defender"], attack["hit"], attack["damage"])
+            )
         chain = self._locations.get(event.turn, ())
         return TurnView(
             turn=event.turn,
@@ -550,6 +570,12 @@ class CampaignSession:
             roll_success=roll_success,
             location=chain[0] if chain else None,
             place_chain=chain,
+            attacks=tuple(attacks),
+            combat_test=(
+                event.rolls[0].label
+                if attacks and event.rolls and "odds" in details and "attack" not in details
+                else None
+            ),
         )
 
 

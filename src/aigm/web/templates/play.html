@@ -1,5 +1,14 @@
 {% extends "base.html" %}
 {% from "_story_turn.html" import story_turn %}
+{% macro health_bar(entity) %}
+  {% if entity.health is not none %}
+    {% set current, maximum = entity.health %}
+    <div class="cast-health{% if current == 0 %} down{% endif %}">
+      <meter min="0" max="{{ maximum }}" value="{{ current }}" aria-label="{{ entity.title }} HP"></meter>
+      <span>{{ current }}/{{ maximum }} HP{% if current == 0 %} · Down{% endif %}</span>
+    </div>
+  {% endif %}
+{% endmacro %}
 {% block title %}{{ name }} · AI Game Master{% endblock %}
 {% block viewport %}, viewport-fit=cover, interactive-widget=resizes-content{% endblock %}
 {% block body_attributes %} class="single-page reading-page pinned-play web-play"{% endblock %}
@@ -39,14 +48,21 @@
           {% if scene and scene.location and scene.location.description %}
             <p class="place-description">{{ scene.location.description }}</p>
           {% endif %}
-          {% if scene and scene.present %}
+          {% if scene and (scene.present or (scene.player and scene.player.health is not none)) %}
           <section class="cast" aria-labelledby="cast-heading">
             <h2 class="kicker" id="cast-heading">In this scene</h2>
             <ul class="cast-list">
-              {% for entity in scene.present %}
+              {% if scene.player and scene.player.health is not none %}
+              <li class="name-plate">
+                <strong>{{ scene.player.title }}</strong>
+                {{ health_bar(scene.player) }}
+              </li>
+              {% endif %}
+              {% for entity in scene.present if not scene.player or scene.player.health is none or entity.id != scene.player.id %}
               <li class="name-plate">
                 <strong>{{ entity.title }}</strong>
                 {% if entity.role %}<span class="plate-role">{{ entity.role }}</span>{% endif %}
+                {{ health_bar(entity) }}
               </li>
               {% endfor %}
             </ul>
@@ -176,7 +192,11 @@
           <form method="dialog"><button class="button secondary">Close</button></form>
         </header>
         <dl class="attributes">
-          {% for key, value in summary.sheet.items() if key not in ("name", "label", "role") %}
+          {% set health = scene.player.health if scene and scene.player else none %}
+          {% if health is not none %}
+            <div><dt>HP</dt><dd>{{ health[0] }} / {{ health[1] }}</dd></div>
+          {% endif %}
+          {% for key, value in summary.sheet.items() if key not in ("name", "label", "role") and (health is none or key not in ("hp", "max_hp")) %}
             <div><dt>{{ "HP" if key == "hp" else key|capitalize }}</dt><dd>{{ value }}</dd></div>
           {% endfor %}
         </dl>

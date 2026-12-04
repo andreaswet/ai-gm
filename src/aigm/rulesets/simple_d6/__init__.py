@@ -232,7 +232,16 @@ class SimpleD6:
                 summary=f"{actor_name} attacks {changes.name(target_id)}: "
                 + (f"hit for {hits} damage" if ok else "miss"),
                 deltas=changes.deltas,
-                details={"hits": hits, "damage": hits if ok else 0},
+                details={
+                    "hits": hits,
+                    "damage": hits if ok else 0,
+                    "attack": {
+                        "name": actor_name,
+                        "target": changes.name(target_id),
+                        "hit": ok,
+                        "damage": hits if ok else 0,
+                    },
+                },
             )
         if action.kind == "flee":
             odds = _odds(action.params)

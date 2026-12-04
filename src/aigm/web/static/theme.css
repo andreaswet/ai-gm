@@ -330,7 +330,22 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
   padding: var(--page-pad);
 }
 
-.pinned-play .composer {
+.pinned-play .attack-row {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  column-gap: var(--space-3);
+  overflow-wrap: anywhere;
+}
+
+.attack-row + .attack-row {
+  margin-block-start: var(--space-2);
+  padding-block-start: var(--space-2);
+  border-block-start: var(--stroke) solid var(--paper-edge);
+}
+
+.composer {
   margin: 0;
   padding: var(--space-3) var(--page-pad);
   padding-block-end: max(var(--space-3), env(safe-area-inset-bottom));
@@ -371,6 +386,35 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 }
 
 .name-plate strong { display: block; line-height: 1.2; }
+
+.cast-health {
+  display: grid;
+  gap: .15rem;
+  margin-block-start: var(--space-2);
+  font-size: .78rem;
+  color: var(--muted);
+}
+
+.cast-health meter {
+  appearance: none;
+  inline-size: 100%;
+  block-size: .45rem;
+}
+
+.cast-health meter::-webkit-meter-bar {
+  background: var(--facing-paper);
+  border: var(--stroke) solid var(--rule);
+  border-radius: 0;
+}
+
+.cast-health meter::-webkit-meter-optimum-value { background: var(--red); }
+.cast-health meter::-moz-meter-bar { background: var(--red); }
+
+.cast-health.down { color: var(--red); font-weight: 700; }
+.cast-health.down meter {
+  background: repeating-linear-gradient(135deg, var(--facing-paper) 0 3px, var(--rule) 3px 4px);
+}
+.cast-health.down meter::-webkit-meter-bar { background: transparent; }
 
 .story { grid-area: story; min-inline-size: 0; }
 .turn { max-inline-size: var(--measure); }

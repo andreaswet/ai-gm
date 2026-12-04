@@ -1248,7 +1248,8 @@ def test_narration_shows_emphasis_and_escapes_html(client: TestClient) -> None:
     assert narration in client.get("/campaigns/first/story").text
 
 
-def test_combat_roll_slip_and_scene_health(web_config: Path) -> None:
+@pytest.mark.parametrize("legacy_combat", [False, True])
+def test_combat_roll_slip_and_scene_health(web_config: Path, legacy_combat: bool) -> None:
     def providers(text: str) -> Providers:
         usage = Usage(0, 0, 0)
         intent = {
@@ -1300,6 +1301,17 @@ def test_combat_roll_slip_and_scene_health(web_config: Path) -> None:
             )
         )
     campaign.play_turn("I strike at the hound.")
+    if legacy_combat:
+        # #122 stored player damage and the foes' rows, but no player attack record.
+        with MemoryStore(path) as store:
+            (event,) = store.iter_events(after_turn=1)
+        resolution = event.to_json()["resolution"]
+        del resolution["details"]["attack"]
+        with closing(sqlite3.connect(path)) as db, db:
+            db.execute(
+                "UPDATE events SET resolution = ? WHERE turn = ?",
+                (json.dumps(resolution), event.turn),
+            )
 
     with TestClient(
         create_app(providers_factory=providers), base_url="https://testserver"
@@ -1308,16 +1320,24 @@ def test_combat_roll_slip_and_scene_health(web_config: Path) -> None:
         play = client.get(f"/campaigns/{name}").text
         story = client.get(f"/campaigns/{name}/story").text
 
+    attacks = [
+        ("Rowan → Hound", "Hit", "1 damage"),
+        ("Mill guard → Rowan", "Hit", "1 damage"),
+        ("Scout → Rowan", "Miss", "0 damage"),
+    ]
     for page in (play, story):
         assert re.findall(
             r'<div class="attack-row">\s*<dt>(.*?)</dt>\s*<dd><strong>(.*?)</strong> · (.*?)</dd>',
             page,
-        ) == [
-            ("Rowan → Hound", "Hit", "1 damage"),
-            ("Mill guard → Rowan", "Hit", "1 damage"),
-            ("Scout → Rowan", "Miss", "0 damage"),
-        ]
+        ) == (attacks[1:] if legacy_combat else attacks)
         assert "<dt>Test</dt><dd>Body test</dd>" in page
+        combat = page.split('aria-label="Turn 2"', 1)[1].split("</article>", 1)[0]
+        if legacy_combat:
+            assert "<dt>Test</dt><dd>Attack</dd>" in combat
+            assert "<dt>Odds</dt><dd>Normal</dd>" in combat
+            assert "<dt>Result</dt><dd><strong>Success</strong></dd>" in combat
+        else:
+            assert "<dt>Result</dt>" not in combat
 
     assert re.findall(r'<meter.*?aria-label="(.*?) HP"', play) == [
         "Rowan",

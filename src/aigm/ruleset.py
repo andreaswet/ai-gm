@@ -57,12 +57,64 @@ class StateDelta:
 
 @dataclass
 class Resolution:
-    """Outcome of resolving an action. Facts only; no prose."""
+    """Outcome of resolving an action. Facts only; no prose.
+
+    For combat display, ``details["attack"]`` records the actor's own attack.
+    It contains the display names ``name`` (attacker) and ``target``, a boolean
+    ``hit`` and a nonnegative integer ``damage`` (zero on a miss).
+    ``resolve_attacks`` preserves that record and adds ``details["attacks"]``
+    in resolution order. Those rows have the same ``name``, ``hit`` and
+    ``damage`` fields and share the target name in ``details["defender"]``.
+    Attack records may be absent from older saved turns.
+    """
 
     success: bool
     summary: str
     deltas: list[StateDelta] = field(default_factory=list)
     details: JSON = field(default_factory=dict)
+
+    @property
+    def player_attack(self) -> AttackRecord | None:
+        return AttackRecord.from_json(self.details.get("attack"))
+
+    @property
+    def foe_attacks(self) -> tuple[AttackRecord, ...]:
+        rows = self.details.get("attacks")
+        defender = self.details.get("defender")
+        if not isinstance(rows, list) or not isinstance(defender, str) or not defender:
+            return ()
+        return tuple(
+            attack for row in rows if (attack := AttackRecord.from_json(row, defender)) is not None
+        )
+
+
+@dataclass(frozen=True)
+class AttackRecord:
+    attacker: str
+    target: str
+    hit: bool
+    damage: int
+
+    @classmethod
+    def from_json(cls, row: object, defender: str | None = None) -> AttackRecord | None:
+        if not isinstance(row, dict):
+            return None
+        attacker = row.get("name")
+        target = defender if defender is not None else row.get("target")
+        hit = row.get("hit")
+        damage = row.get("damage")
+        if (
+            not isinstance(attacker, str)
+            or not attacker
+            or not isinstance(target, str)
+            or not target
+            or not isinstance(hit, bool)
+            or type(damage) is not int
+            or damage < 0
+            or (not hit and damage != 0)
+        ):
+            return None
+        return cls(attacker, target, hit, damage)
 
 
 @runtime_checkable

@@ -330,22 +330,7 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
   padding: var(--page-pad);
 }
 
-.pinned-play .attack-row {
-  grid-column: 1 / -1;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  column-gap: var(--space-3);
-  overflow-wrap: anywhere;
-}
-
-.attack-row + .attack-row {
-  margin-block-start: var(--space-2);
-  padding-block-start: var(--space-2);
-  border-block-start: var(--stroke) solid var(--paper-edge);
-}
-
-.composer {
+.pinned-play .composer {
   margin: 0;
   padding: var(--space-3) var(--page-pad);
   padding-block-end: max(var(--space-3), env(safe-area-inset-bottom));
@@ -473,6 +458,23 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 
 .roll-slip dd { margin: 0; }
 .roll-slip dt, .roll-slip strong { color: var(--red); }
+
+.roll-slip .roll-test { display: contents; }
+
+.roll-slip .attack-row {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  column-gap: var(--space-3);
+  overflow-wrap: anywhere;
+}
+
+.roll-slip .attack-row + .attack-row {
+  margin-block-start: var(--space-2);
+  padding-block-start: var(--space-2);
+  border-block-start: var(--stroke) solid var(--paper-edge);
+}
 
 .composer {
   margin-block-start: var(--space-5);

@@ -1077,12 +1077,16 @@ class D20:
             t for t in targets if not self.pack.movement or fights.distance(fight, t[0]) <= span
         )
         weapon = self._weapon(chars[actor])
+        who = entity_title(chars[actor]) or actor
+        weak = weapon is not None and self._too_weak(chars[actor], weapon)
         no_attack = why or (
-            f"{entity_title(chars[actor]) or actor} has no weapon in hand."
+            f"{who} has no weapon in hand."
             if weapon is None
+            else f"{who} is not strong enough to use that weapon."
+            if weak
             else "No foe is within reach: move closer first."
         )
-        can_hit = up and weapon is not None and bool(reach)
+        can_hit = up and weapon is not None and not weak and bool(reach)
         no_topple = no_attack if self.pack.evade_skill else "This rules pack has no topple."
         buttons = (
             Button("attack", "Attack", can_hit, no_attack, reach),

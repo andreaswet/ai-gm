@@ -89,7 +89,12 @@ def test_a_heavy_or_damaged_weapon_gives_a_bane_and_under_half_it_cannot_be_used
     ]
     state["entities"]["pc"]["MIG"] = 6  # under half of 14
     with pytest.raises(IntentError, match="not strong enough"):
-        _attack(state, Scripted(5))
+        RS.resolve(Action("attack", "pc", {"target": "orc"}), state, Scripted(5))
+    buttons = {b.id: b for b in RS.panel("pc", state).buttons}
+    assert not buttons["attack"].enabled and not buttons["topple"].enabled
+    assert "not strong enough" in buttons["attack"].reason
+    with pytest.raises(IntentError, match="not strong enough"):
+        RS.press("pc", "attack", "orc", state)
     state = _state()
     state["entities"]["pc"]["weapon_damaged"] = True
     assert ["Bane", "a damaged weapon"] in _attack(state, Scripted(5, 12, 4, 3)).details["slip"]

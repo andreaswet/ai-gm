@@ -53,7 +53,7 @@ class OpenAIProvider:
         message = choice.message
         if json_schema is None and choice.finish_reason == "stop" and message.content is not None:
             return Completion(message.content, usage)
-        if json_schema is not None and choice.finish_reason == "tool_calls":
+        if json_schema is not None and choice.finish_reason in {"stop", "tool_calls"}:
             for call in message.tool_calls or ():
                 if call.type == "function" and call.function.name == "respond":
                     try:

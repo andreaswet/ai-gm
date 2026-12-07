@@ -259,11 +259,14 @@ class TurnPipeline:
             json_schema=_intent_schema(),
         )
         data = _intent_data(intent.text)
-        action = _parse_action(data, actor or pcs[0])
+        # Who acts: the player's choice, else the model's pick if it is a PC, else the first PC.
+        named = data.get("actor") if isinstance(data, dict) else None
+        acting = actor or (named if named in pcs else pcs[0])
+        action = _parse_action(data, acting)
         if action is not None and actor is not None:
             action = replace(action, actor=actor)  # the player's choice, not the model's
         # Foes fight the acting player; an unknown actor becomes freeform below.
-        defender = action.actor if action and action.actor in state.entities else actor or pcs[0]
+        defender = action.actor if action and action.actor in state.entities else acting
         foes = _parse_foes(data, state, defender, turn)
         if action is not None:
             action = replace(action, foes=foes)
@@ -311,7 +314,7 @@ class TurnPipeline:
             recent,
             intent_error=intent_error,
             resolution_failed=resolution_failed,
-            acting=actor or pcs[0],
+            acting=action.actor if action is not None else acting,
         )
 
     def resume(self, waiting: Waiting, pick: Pick | None) -> TurnResult | Waiting:

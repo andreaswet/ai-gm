@@ -108,3 +108,19 @@ def test_the_extractor_cannot_remove_a_party_member_from_the_scene() -> None:
     scene = {"location": "hall", "left": ["bram"], "arrived": [], "came_along": []}
     result, _ = _run({"kind": "freeform", "foes": []}, _state(), scene=scene)
     assert result.state.scene.present == ["ash", "bram"]
+
+
+def test_a_freeform_turn_keeps_the_actor_the_model_named() -> None:
+    _, providers = _run({"kind": "freeform", "actor": "bram", "foes": []}, _state())
+    sent = providers.narrator.calls[0].messages[1]["content"]
+    assert "did not act this turn: Ash (ash)" in sent
+
+
+def test_foes_fight_the_character_the_model_named_even_without_an_action() -> None:
+    state = _state()
+    state.add(Entity("orc", "character", RS.new_character({"name": "Orc", "reflex": 6})))
+    state.scene.present.append("orc")
+    foe = {"kind": "freeform", "actor": "bram", "foes": [{"id": "orc", "danger": "tough"}]}
+    result, _ = _run(foe, state)
+    rows = result.event.resolution.foe_attacks
+    assert rows and {row.target for row in rows} == {"Bram"}

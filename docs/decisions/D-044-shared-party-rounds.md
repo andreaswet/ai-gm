@@ -16,4 +16,4 @@
 
 **Why:** The book has everyone in the fight draw a card and act once a round, with the player characters on equal terms. Stopping at each PC's card fits the engine's one-order-per-turn pipeline without a new kind of turn. A single `turn_of` call keeps the card logic in the ruleset. This rules out the player ordering several PCs at once (Andreas, 2026-12-07) and the pipeline knowing about cards.
 
-**Status:** proposed
+**Status:** partly superseded by D-046 (the first turn of a fight)

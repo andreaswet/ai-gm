@@ -16,8 +16,9 @@ them start empty each round.
 ``distance`` is how far each foe stands from the party, in meters; a foe not listed is in
 melee (0). Melee is distance 0 (D-035: code keeps distances, there is no map).
 
-Each round code draws numbered cards, one per fighter, without repeats; a lower number
-acts first. Player characters always get their own card; NPCs share one only once the
+Each round code draws numbered cards without repeats; a lower number acts first. Player
+characters always get their own card. A group of common foes (``groups``: the same group
+key) shares one card and acts on it together (D-046); other NPCs share one only once the
 ten cards are used up. Someone who joins mid-round waits in ``joining`` and gets a card
 from the next round. ``out`` and ``prisoners`` are written by code only (D-036): a
 fighter who fled or surrendered, and one who is bound and no longer fights.
@@ -94,8 +95,17 @@ def state_word(fight: JSON | None, eid: str, char: JSON) -> str:
     return "at 0 HP" if hp == 0 else "wounded" if hp < char.get("max_hp", hp) else "unhurt"
 
 
-def join(fight: JSON | None, ids: list[str], pcs: list[str], dice: Dice) -> JSON:
-    """The fight with ``ids`` in it: new at round 1, or the joiners waiting for the next round."""
+def join(
+    fight: JSON | None,
+    ids: list[str],
+    pcs: list[str],
+    dice: Dice,
+    groups: dict[str, str] | None = None,
+) -> JSON:
+    """The fight with ``ids`` in it: new at round 1, or the joiners waiting for the next round.
+
+    ``groups`` gives a group key to each common foe; foes with the same key share a card."""
+    groups = {**(fight or {}).get("groups", {}), **(groups or {})}
     if fight is None:
         fresh: JSON = {
             "round": 1,
@@ -103,23 +113,32 @@ def join(fight: JSON | None, ids: list[str], pcs: list[str], dice: Dice) -> JSON
             "fighters": list(ids),
             "cards": {},
             "joining": [],
+            "groups": groups,
         }
-        fresh["cards"] = draw_cards(fresh["fighters"], pcs, dice)
+        fresh["cards"] = draw_cards(fresh["fighters"], pcs, dice, groups)
         return fresh
-    joined = {**fight, "joining": list(fight.get("joining", []))}
+    joined = {**fight, "joining": list(fight.get("joining", [])), "groups": groups}
     for eid in ids:
         if eid not in fight["fighters"] and eid not in joined["joining"]:
             joined["joining"].append(eid)
     return joined
 
 
-def draw_cards(fighters: list[str], pcs: list[str], dice: Dice) -> dict[str, int]:
-    """Deal a card to each fighter. NPCs beyond the tenth card share the last one dealt."""
+def draw_cards(
+    fighters: list[str], pcs: list[str], dice: Dice, groups: dict[str, str] | None = None
+) -> dict[str, int]:
+    """Deal a card to each fighter; a group of common foes gets one card to share (D-046).
+    NPCs beyond the tenth card share the last one dealt."""
     deck = list(range(1, CARDS + 1))
     cards: dict[str, int] = {}
+    dealt: dict[str, int] = {}  # each group's card
     last = 0
     ordered = [*(f for f in fighters if f in pcs), *(f for f in fighters if f not in pcs)]
     for eid in ordered:
+        group = (groups or {}).get(eid) if eid not in pcs else None
+        if group in dealt:
+            cards[eid] = dealt[group]
+            continue
         if not deck:
             if eid in pcs:
                 continue  # more player characters than cards; the rules pack never allows it
@@ -127,6 +146,8 @@ def draw_cards(fighters: list[str], pcs: list[str], dice: Dice) -> dict[str, int
             continue
         (pick,) = dice.roll(1, len(deck), label="initiative card")
         last = cards[eid] = deck.pop(pick - 1)
+        if group is not None:
+            dealt[group] = last
     return cards
 
 
@@ -149,7 +170,7 @@ def next_round(fight: JSON, dice: Dice) -> JSON:
         "reacted": [],
         "waited": [],
         "log": [],
-        "cards": draw_cards(fighters, pcs, dice),
+        "cards": draw_cards(fighters, pcs, dice, fight.get("groups")),
     }
 
 
@@ -166,7 +187,7 @@ def next_pc(fight: JSON, chars: dict[str, JSON]) -> str | None:
     """The first player character in card order who has yet to take their turn this round."""
     done = fight.get("acted", [])
     for eid in acting_order(fight):
-        if eid in fight["pcs"] and eid not in done and eid in chars:
+        if eid in fight.get("pcs", []) and eid not in done and eid in chars:
             if takes_turn(fight, eid, chars[eid]):
                 return eid
     return None

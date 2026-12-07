@@ -352,3 +352,81 @@ def test_any_character_felled_before_the_action_waits_for_their_first_death_roll
     result = ruleset.resolve_attacks(action, stub, state, ScriptedDice(5, 4), "before")
     (death,) = [d.value for d in result.deltas if d.target == "q" and d.path == "death"]
     assert death["fresh"] is True
+
+
+def _apply_fight(state: dict, result: Resolution) -> dict:
+    for d in result.deltas:
+        if d.target == "@fight":
+            state = {**state, "fight": d.value}
+        elif d.target in state["entities"] and d.path:
+            state["entities"][d.target][d.path] = d.value
+    return state
+
+
+def test_the_character_who_starts_a_fight_acts_on_their_own_card() -> None:
+    ruleset = with_rules_pack(SAMPLE)
+    pc = {"kind": "character", **ruleset.new_character({"name": "Wren"})}
+    state = {
+        "entities": {"p": pc, "q": {**pc, "name": "Bram"}, "orc": dict(ORC)},
+        "scene": {"location": None, "present": ["p", "q", "orc"], "summary": ""},
+        "party": ["p", "q"],
+    }
+    action = Action("attack", "p", {"target": "orc"}, (Foe("orc"),))
+    # The cards: Wren 3, Bram 1, Orc 2.
+    first = ruleset.resolve_attacks(action, None, state, ScriptedDice(3, 1, 1), "before")
+    state = _apply_fight(state, first)
+    assert state["fight"]["cards"] == {"p": 3, "q": 1, "orc": 2}
+    assert not first.details.get("attacks")  # the orc's card comes after Bram's
+    assert "Bram's card comes before Wren's" in (ruleset.cannot_act(action, state) or "")
+    held = Resolution(True, "the fight begins, and Bram's card comes before Wren's")
+    after = ruleset.resolve_attacks(action, held, state, Dice(1))
+    state = _apply_fight(state, after)
+    assert state["fight"]["acted"] == [] and state["fight"]["round"] == 1
+    assert ruleset.turn_of(state) == "q"  # Bram first; Wren still has her turn this round
+
+
+def test_common_foes_share_a_card() -> None:
+    cards = fights.draw_cards(
+        ["p", "g1", "g2", "g3", "boss"], ["p"], Dice(4), {"g1": "goblin", "g2": "goblin"}
+    )
+    assert cards["g1"] == cards["g2"]
+    assert len({cards["p"], cards["g1"], cards["g3"], cards["boss"]}) == 4
+
+
+def test_unnamed_foes_with_the_same_label_are_a_group() -> None:
+    ruleset = with_rules_pack(SAMPLE)
+    pc = {"kind": "character", **ruleset.new_character({"name": "Wren"})}
+    gob = {"kind": "character", "label": "Goblin", "hp": 6, "max_hp": 6, "attack": 12, "damage": 4}
+    state = {
+        "entities": {"p": pc, "g1": dict(gob), "g2": dict(gob), "boss": {**gob, "name": "Grak"}},
+        "scene": {"location": None, "present": ["p", "g1", "g2", "boss"], "summary": ""},
+        "party": ["p"],
+    }
+    action = Action("hold", "p", foes=(Foe("g1"), Foe("g2"), Foe("boss")))
+    result = ruleset.resolve_attacks(action, None, state, Dice(2), "before")
+    (fight,) = [d.value for d in result.deltas if d.target == "@fight"]
+    assert fight["groups"] == {"g1": "goblin", "g2": "goblin"}
+    assert fight["cards"]["g1"] == fight["cards"]["g2"] != fight["cards"]["boss"]
+
+
+def test_wait_with_a_group_moves_the_whole_group() -> None:
+    ruleset = with_rules_pack(SAMPLE)
+    pc = {"kind": "character", **ruleset.new_character({"name": "Wren"})}
+    gob = {"kind": "character", "label": "Goblin", "hp": 6, "max_hp": 6, "attack": 12, "damage": 4}
+    state = {
+        "entities": {"p": pc, "g1": dict(gob), "g2": dict(gob)},
+        "scene": {"location": None, "present": ["p", "g1", "g2"], "summary": ""},
+        "party": ["p"],
+        "fight": {
+            "round": 1, "pcs": ["p"], "fighters": ["p", "g1", "g2"], "joining": [],
+            "cards": {"p": 2, "g1": 7, "g2": 7}, "acted": [],
+            "groups": {"g1": "goblin", "g2": "goblin"},
+        },
+    }  # fmt: skip
+    panel = ruleset.panel("p", state)
+    assert panel is not None
+    (wait,) = [b for b in panel.buttons if b.id == "wait"]
+    assert wait.options == (("g1", "Goblin and 1 more"),)
+    result = ruleset.resolve(Action("wait", "p", {"with": "g1"}), state, Dice(1))
+    (fight,) = [d.value for d in result.deltas]
+    assert fight["cards"] == {"p": 7, "g1": 2, "g2": 2}

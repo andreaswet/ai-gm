@@ -21,7 +21,11 @@ ORC = {"kind": "character", "name": "Orc", "hp": 30, "max_hp": 30, "attack": 19,
 
 
 def _session(
-    tmp_path: Path, orc_first: bool, seed: int = 5, hp: int | None = None
+    tmp_path: Path,
+    orc_first: bool,
+    seed: int = 5,
+    hp: int | None = None,
+    early_foe: bool = False,
 ) -> CampaignSession:
     data = tmp_path / "data"
     shutil.copytree(SAMPLE, data / "rules" / "sample")
@@ -39,6 +43,11 @@ def _session(
         state["scene"]["present"].append("orc")
         fight = fights.join(None, ["player", "orc"], ["player"], Dice(1))
         cards = {"player": 2, "orc": 1} if orc_first else {"player": 1, "orc": 2}
+        if early_foe:  # a second orc with the lowest card, before the player and the first orc
+            state["entities"]["orc2"] = {**ORC, "name": "Early"}
+            state["scene"]["present"].append("orc2")
+            fight["fighters"].append("orc2")
+            cards = {"player": 2, "orc": 3, "orc2": 1}
         state["fight"] = {**fight, "cards": cards}
         db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
     return CampaignSession.open(path, providers_factory=fake_providers, data_dir=data)
@@ -138,3 +147,71 @@ def test_a_hit_before_the_action_is_saved_with_the_character(tmp_path: Path) -> 
         found = store.retrieve(session._state.scene, "Wren", 4)  # noqa: SLF001
     (record,) = [r for r in found.scene_entities if r.entity.id == "player"]
     assert record.entity.attrs["hp"] == hurt
+
+
+# --- Wait (D-041) ---
+
+
+def _cards(session: CampaignSession) -> dict[str, int]:
+    return session._state.fight["cards"]  # noqa: SLF001
+
+
+def test_wait_swaps_cards_so_the_foe_acts_now_and_the_player_later(tmp_path: Path) -> None:
+    session = _session(tmp_path, orc_first=False)  # the player has card 1, the orc card 2
+    panel = session.panel("player")
+    wait = next(b for b in panel.buttons if b.id == "wait")
+    assert wait.enabled and [o[0] for o in wait.options] == ["orc"]
+    view = session.press_turn("wait", "orc")
+    while isinstance(view, WaitingView):
+        view = session.choose("take")
+    assert _cards(session) == {"player": 2, "orc": 1}
+    assert _labels(view).count("Orc attack") == 1  # the orc went now
+    fight = session._state.fight  # noqa: SLF001
+    assert fight["round"] == 1 and fight["waited"] == ["player"]  # the round goes on
+    # The player's own action now comes later in the same round, and the orc doesn't act twice.
+    view = session.press_turn("attack", "orc")
+    while isinstance(view, WaitingView):
+        view = session.choose("take")
+    assert _labels(view).count("Orc attack") == 0
+    assert session._state.fight["round"] == 2  # noqa: SLF001
+    assert session._state.fight["waited"] == []  # noqa: SLF001
+
+
+def test_wait_is_greyed_when_nobody_acts_later_or_after_waiting(tmp_path: Path) -> None:
+    session = _session(tmp_path, orc_first=True)  # the orc already has the lower card
+    wait = next(b for b in session.panel("player").buttons if b.id == "wait")
+    assert not wait.enabled and "Nobody acts later" in wait.reason
+    again = _session(tmp_path / "again", orc_first=False)
+    again.press_turn("wait", "orc")
+    while again.waiting() is not None:
+        again.choose("take")
+    wait = next(b for b in again.panel("player").buttons if b.id == "wait")
+    assert not wait.enabled and "already waited" in wait.reason
+
+
+def test_a_wait_cancelled_by_a_parry_does_not_open_the_round(tmp_path: Path) -> None:
+    session = _session(tmp_path, orc_first=False, early_foe=True)
+    waiting = session.press_turn("wait", "orc")
+    assert isinstance(waiting, WaitingView) and waiting.defence  # the early foe hits first
+    view = session.choose("parry")
+    while isinstance(view, WaitingView):
+        view = session.choose("take")
+    fight = session._state.fight  # noqa: SLF001
+    assert fight["waited"] == [] and fight["round"] == 2  # the round ended, as for any turn
+
+
+def test_a_round_split_by_a_wait_runs_death_rolls_once() -> None:
+    ruleset = with_rules_pack(SAMPLE)
+    down = {
+        **ruleset.new_character({"name": "Ash"}),
+        "hp": 0,
+        "death": {"ok": 0, "fail": 0, "fresh": False},
+    }
+    fight = {"round": 1, "cards": {}, "fighters": [], "joining": [], "pcs": ["ash"]}
+    state = {"entities": {"ash": down}, "fight": fight, "party": ["ash"]}
+    first = ruleset.upkeep(state, Dice(3))
+    assert first is not None and first.details["deaths"]
+    marked = [d.value for d in first.deltas if d.target == "@fight"]
+    assert marked and marked[-1]["upkept"] == 1
+    assert ruleset.upkeep({**state, "fight": marked[-1]}, Dice(3)) is None
+    assert ruleset.upkeep({**state, "fight": {**marked[-1], "round": 2}}, Dice(3)) is not None

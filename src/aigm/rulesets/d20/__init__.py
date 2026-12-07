@@ -509,6 +509,8 @@ class D20:
             return self._attack(action, state, dice)
         if action.kind == "pick_up":
             return self._pick_up(action, state)
+        if action.kind == "wait":
+            return self._wait(action, state)
         if action.kind != "test":
             raise ValueError(f"unknown action kind {action.kind!r}")
         entities = state["entities"]
@@ -803,6 +805,7 @@ class D20:
             p["choice"] or "take" for p in picks if p["choice"] in DEFENCES or p.get("defence")
         ]
         before = phase == "before"
+        waited = not before and bool(resolution and resolution.details.get("wait"))  # it applied
         reacted = False if before else not self._can_react(action)
         hits = 0
         changes = _Changes(state)
@@ -831,7 +834,7 @@ class D20:
             mine = fight["cards"].get(defender)
             done = fight.get("acted", [])
             foes = [f for f in foes if f.id not in done]
-            if before:  # the rest attack after the action; with no card the character is first
+            if before or waited:  # a wait lets the foes up to its new card go
                 foes = [f for f in foes if mine is not None and fight["cards"][f.id] < mine]
             fight = {**fight, "acted": [*done, *(f.id for f in foes)]}
         moves: list[JSON] = []
@@ -927,7 +930,11 @@ class D20:
                     fight = {**fight, "reacted": [*fight.get("reacted", []), defender]}
                 changes.deltas.append(StateDelta("set", FIGHT_TARGET, "", fight))
             else:
-                changes.deltas.append(StateDelta("add", CLOCK_TARGET, "", 1))  # one combat round
+                waiting = waited  # the round goes on: the character acts later
+                if not waiting:
+                    changes.deltas.append(StateDelta("add", CLOCK_TARGET, "", 1))  # one round
+                if waiting and reacted and defender not in fight.get("reacted", []):
+                    fight = {**fight, "reacted": [*fight.get("reacted", []), defender]}
                 chars = {
                     e: changes[e]
                     for e in (*pcs, *fight["fighters"], *fight["joining"])
@@ -936,7 +943,7 @@ class D20:
                 result = fights.outcome(fight, chars, pcs)
                 if result is not None:
                     details["outcome"] = result
-                after = None if result else fights.next_round(fight, dice)
+                after = None if result else (fight if waiting else fights.next_round(fight, dice))
                 changes.deltas.append(StateDelta("set", FIGHT_TARGET, "", after))
         elif existing and not before:
             # Nobody fights this turn: a fight left over from earlier is over.
@@ -1194,6 +1201,9 @@ class D20:
         rules = self.pack.death
         if rules is None:
             return None
+        fight = state.get("fight")
+        if fight and fight.get("upkept") == fight["round"]:
+            return None  # a round split by a Wait runs its death rolls once (D-042)
         changes, rows = _Changes(state), []
         for eid in self._downed(state):
             char, name = state["entities"][eid], changes.name(eid)
@@ -1219,6 +1229,10 @@ class D20:
             rows.append(row)
         if not changes.deltas:
             return None
+        if fight:
+            changes.deltas.append(
+                StateDelta("set", FIGHT_TARGET, "", {**fight, "upkept": fight["round"]})
+            )
         return Resolution(True, "", changes.deltas, {"deaths": rows})
 
     def campaign_over(self, state: JSON, pcs: list[str]) -> bool:
@@ -1431,6 +1445,40 @@ class D20:
         ]
         return Resolution(True, f"{name} picks up the {dropped}", deltas)
 
+    def _waitable(self, state: JSON, actor: str) -> list[str]:
+        """The foes the character may swap cards with: still to act this round, with a later
+        card, while the character has not waited yet (the Wait rule, D-041)."""
+        fight = state.get("fight") or {}
+        mine = fight.get("cards", {}).get(actor)
+        if mine is None or actor in fight.get("waited", []):
+            return []
+        return [
+            f
+            for f in self._foes_up(state)
+            if f in fight["cards"] and fight["cards"][f] > mine and f not in fight.get("acted", [])
+        ]
+
+    def _wait(self, action: Action, state: JSON) -> Resolution:
+        """Wait: swap cards with a foe who acts later, so the foe acts now and the character
+        later in the round. It is not the character's action; they still have it."""
+        fight, chars = state.get("fight"), state["entities"]
+        name = entity_title(chars[action.actor]) or action.actor
+        if not fight:
+            raise IntentError("there is no fight to wait in")
+        if action.actor in fight.get("waited", []):
+            raise IntentError(f"{name} has already waited this round")
+        other = action.params.get("with")
+        if other not in self._waitable(state, action.actor):
+            raise IntentError(f"{name} can't swap cards with {other!r} now")
+        cards = fight["cards"]
+        swapped = {**cards, action.actor: cards[other], other: cards[action.actor]}
+        waited = [*fight.get("waited", []), action.actor]
+        deltas = [
+            StateDelta("set", FIGHT_TARGET, "", {**fight, "cards": swapped, "waited": waited})
+        ]
+        who = entity_title(chars[other]) or other
+        return Resolution(True, f"{name} waits and lets {who} go first", deltas, {"wait": other})
+
     def _foes_up(self, state: JSON) -> list[str]:
         """The foes of the fight in progress who can still fight."""
         fight = state["fight"]
@@ -1497,6 +1545,14 @@ class D20:
             if weak
             else "No foe is within reach: move closer first."
         )
+        later = tuple(
+            (eid, entity_title(chars[eid]) or eid) for eid in self._waitable(state, actor)
+        )
+        no_wait = (
+            f"{who} has already waited this round."
+            if actor in fight.get("waited", [])
+            else "Nobody acts later this round."
+        )
         can_hit = up and weapon is not None and not weak and bool(reach)
         no_topple = no_attack if self.pack.evade_skill else "This rules pack has no topple."
         buttons = (
@@ -1512,6 +1568,7 @@ class D20:
                 up and bool(chars[actor].get("dropped_weapon")),
                 why or "No dropped weapon to pick up.",
             ),
+            Button("wait", "Wait", up and bool(later), why or no_wait, later),
             Button("hold", "Hold back", up, why),
             *self._death_buttons(actor, state),
         )
@@ -1534,6 +1591,8 @@ class D20:
             return Action(button, actor, foes=foes)
         if button in ("rally", "save_life"):
             return Action(button, actor, {"target": option}, foes)
+        if button == "wait":
+            return Action("wait", actor, {"with": option}, foes)
         if button in ("attack", "topple"):
             return Action("attack", actor, {"target": option, "topple": button == "topple"}, foes)
         params = {

@@ -523,7 +523,11 @@ class D20:
                 return []
             weapon = self._weapon(state["entities"][action.actor])
             return [
-                Choice("crit_damage", "Double dice", "Roll the weapon's damage dice twice."),
+                Choice(
+                    "crit_damage",
+                    "Double dice",
+                    "Keep the doubled weapon dice already rolled. Continue does the same.",
+                ),
                 Choice(
                     "crit_armor",
                     "Ignore armor",
@@ -967,13 +971,15 @@ class D20:
         if roll.success:
             # Weapon dice and bonus dice are kept apart: a critical hit doubles only the first.
             weapon_dice = sum(dice.roll(1, weapon.damage, label=f"{name} damage"))
+            crit = roll.natural == NATURAL_SUCCESS
+            # A critical hit doubles the weapon's dice unless the attacker picks another effect.
+            doubled = sum(dice.roll(1, weapon.damage, label=f"{name} critical")) if crit else 0
             extra = self._bonus(char, weapon, dice, name)
             if prone and pack.prone_damage:
                 extra += sum(dice.roll(1, pack.prone_damage, label=f"{name} prone damage"))
-            damage = max(0, weapon_dice + extra - self._armor(foe, weapon.type))
+            damage = max(0, weapon_dice + doubled + extra - self._armor(foe, weapon.type))
             deltas.append(StateDelta("set", target, "hp", max(0, hp - damage)))
-            details.update(weapon_dice=weapon_dice, extra=extra)
-            details["crit"] = roll.natural == NATURAL_SUCCESS
+            details.update(weapon_dice=weapon_dice, extra=extra, crit=crit)
         elif roll.natural == NATURAL_FAILURE and pack.mishaps:
             (draw,) = dice.roll(1, len(pack.mishaps), label=f"{name} mishap")
             mishap = pack.mishaps[draw - 1]
@@ -1029,21 +1035,19 @@ class D20:
         with a piercing weapon."""
         details = resolution.details
         target = details["foe"]
-        char, foe = state["entities"][action.actor], state["entities"][target]
-        weapon = self._weapon(char)
+        weapon = self._weapon(state["entities"][action.actor])
         if weapon is None:
             raise IntentError("no weapon for a critical hit")
-        name = entity_title(char) or action.actor
-        weapon_dice, armor = details["weapon_dice"], self._armor(foe, weapon.type)
-        if pick.choice == "crit_damage":
-            weapon_dice += sum(dice.roll(1, weapon.damage, label=f"{name} critical"))
-            word = "the weapon's dice are doubled"
-        elif weapon.piercing:
-            armor = 0
-            word = "it pierces the armor"
-        else:
+        if pick.choice == "crit_damage":  # already rolled with the attack: keep it
+            return replace(
+                resolution,
+                summary=f"{resolution.summary}. A critical hit: the weapon's dice are doubled",
+                details={**details, "crit": False, "crit_pick": pick.choice},
+            )
+        if not weapon.piercing:
             raise IntentError("only a piercing weapon can ignore armor")
-        damage = max(0, weapon_dice + details["extra"] - armor)
+        weapon_dice, word = details["weapon_dice"], "it pierces the armor"
+        damage = weapon_dice + details["extra"]
         hp = max(0, details["hp_before"] - damage)
         deltas = [
             StateDelta("set", target, "hp", hp) if d.target == target and d.path == "hp" else d
@@ -1052,7 +1056,6 @@ class D20:
         new: JSON = {
             "crit": False,
             "crit_pick": pick.choice,
-            "weapon_dice": weapon_dice,
             "attack": {**details["attack"], "damage": damage},
         }
         summary = f"{resolution.summary}. A critical hit: {word}, {damage} damage in all"

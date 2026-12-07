@@ -108,24 +108,25 @@ def test_a_prone_foe_gives_a_boon_and_an_extra_die_of_damage() -> None:
     assert result.details["attack"]["damage"] == 4 + 3 + 6
 
 
-def test_a_critical_hit_offers_double_dice_or_ignoring_armor_with_a_piercing_weapon() -> None:
+def test_a_critical_hit_doubles_the_dice_unless_a_piercing_weapon_ignores_armor() -> None:
     state = _state(hp=20, max_hp=20, armor="Plate")
     action = RS.press("pc", "attack", "orc", state)
-    result = RS.resolve(action, state, Scripted(1, 4, 3))
-    assert result.details["crit"] and _hp_after(result) == 20 - 4  # 7 less 3
+    # A natural 1: the d8 (4) is rolled twice (6), then the d4 bonus (3), less Plate's 3.
+    result = RS.resolve(action, state, Scripted(1, 4, 6, 3))
+    assert result.details["crit"] and _hp_after(result) == 20 - 10  # also the skipped default
     offered = RS.choices(action, result, state)
     assert [(c.id, c.enabled) for c in offered] == [("crit_damage", True), ("crit_armor", False)]
     assert "piercing" in offered[1].reason
-    double = RS.choose(action, result, Pick("crit_damage"), state, Scripted(6))
-    assert _hp_after(double) == 20 - (4 + 6 + 3 - 3)  # the weapon's dice doubled, not the bonus
-    assert double.details["attack"]["damage"] == 10 and RS.choices(action, double, state) == []
+    double = RS.choose(action, result, Pick("crit_damage"), state, Scripted())
+    assert _hp_after(double) == 20 - 10 and double.details["attack"]["damage"] == 10
+    assert RS.choices(action, double, state) == []
     with pytest.raises(IntentError, match="piercing"):
         RS.choose(action, result, Pick("crit_armor"), state, Scripted())
     state["entities"]["pc"]["weapon"] = "Spear"
-    result = RS.resolve(action, state, Scripted(1, 4, 3))
+    result = RS.resolve(action, state, Scripted(1, 4, 6, 3))
     assert RS.choices(action, result, state)[1].enabled
     through = RS.choose(action, result, Pick("crit_armor"), state, Scripted())
-    assert _hp_after(through) == 20 - 7
+    assert _hp_after(through) == 20 - 7  # single dice, no armor
     with pytest.raises(IntentError):
         RS.choose(action, result, Pick("push"), state, Scripted())
 

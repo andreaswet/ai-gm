@@ -740,7 +740,9 @@ class D20:
             roll = roll_under(char["attack"], [], [], dice, f"{name} attack")
             damage, defence, defended = 0, None, False
             if roll.success:
-                if hits < len(defences):
+                if _hp(changes[defender], defender_name) == 0:
+                    defence = "take"  # someone already down can't parry or dodge: no pause
+                elif hits < len(defences):
                     defence = defences[hits]
                 elif ask:
                     return Resolution(True, ""), {
@@ -749,7 +751,8 @@ class D20:
                         "crit": roll.natural == NATURAL_SUCCESS,
                         "reacted": reacted,
                     }
-                hits += 1
+                if _hp(changes[defender], defender_name):
+                    hits += 1  # only hits that paused count against the picks
                 if defence in ("parry", "dodge") and reacted:
                     defence = "take"  # the character's action is spent: no reaction left
                 if defence in ("parry", "dodge"):

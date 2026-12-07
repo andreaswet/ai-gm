@@ -369,3 +369,14 @@ def test_closing_in_to_attack_moves_only_the_packs_meters() -> None:
     result = _attack(state, Scripted(5, 4, 3))
     moved = [d for d in result.deltas if d.target == FIGHT_TARGET]
     assert result.success and fights.distance(moved[0].value, "orc") == 2
+
+
+def test_a_character_already_down_gets_no_defence_pause() -> None:
+    state = _two_orcs()
+    state["entities"]["pc"]["hp"] = 1
+    action = Action("hold", "pc", foes=(Foe("orc"), Foe("orc2")))
+    # Orc hits (5), the blow is taken (d2: 2, less 1 = 1): Wren is down. Orc two hits (5).
+    assert RS.defence_choices(action, _with_picks(("take",)), state, Scripted(5, 2, 5)) == []
+    result = RS.resolve_attacks(action, _with_picks(("take",)), state, Scripted(5, 2, 5, 2))
+    rows = result.details["attacks"]
+    assert [r["defence"] for r in rows] == [None, None] and not rows[1]["defended"]

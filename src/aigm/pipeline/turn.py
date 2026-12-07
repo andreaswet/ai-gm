@@ -336,6 +336,9 @@ class TurnPipeline:
             if action is None and also:
                 action, resolution = also.pop(0)
                 acting = action.actor
+                # A replay must parse the intent the same way, not force this actor on it.
+                details = {**resolution.details, "lead_chosen": actor or ""}
+                resolution = replace(resolution, details=details)
 
         # 2b. A waiting roll: the player's own roll may offer choices (D-038)
         if action is not None and resolution is not None and action.actor in pcs and not also:
@@ -607,6 +610,9 @@ class TurnPipeline:
         for _, extra in also:  # the other characters' results (issue 164)
             new_state, committed = self._apply_resolution(new_state, extra.deltas, turn)
             parts.append(replace(extra, deltas=committed))
+        if resolution is not None and parts:  # saved in order, so a reopened campaign restores them
+            deltas = [*resolution.deltas, *(d for part in parts for d in part.deltas)]
+            resolution = replace(resolution, deltas=deltas)
 
         # 3a. Rules that run every turn, such as death rolls (D-035)
         new_state, resolution = self._upkeep(new_state, resolution, dice, turn)
@@ -844,7 +850,13 @@ def replay(
     pipeline = TurnPipeline(ruleset, providers, memory, prompts, player_id, retrieve_k)
     actor = event.action.actor if event.action else None
     if event.resolution is not None:
-        actor = actor or event.resolution.details.get("actor")
+        details = event.resolution.details
+        # A promoted action: the player's original choice, not the actor who ended up acting.
+        actor = (
+            (details["lead_chosen"] or None)
+            if "lead_chosen" in details
+            else (actor or details.get("actor"))
+        )
     if actor not in state.pcs(player_id):
         actor = None  # a model-named non-PC actor was never a choice of the player's
     no_intent = not any(call.role == "intent" for call in event.llm_calls)

@@ -10,6 +10,7 @@ from aigm.core import Entity, Event, GameState, Scene
 from aigm.llm import Completion, FakeProvider, Pricing, PromptTemplate
 from aigm.memory import RetrievedMemory
 from aigm.pipeline import Providers, TurnPipeline, TurnPrompts, replay
+from aigm.ruleset import StateDelta
 
 RS = registry.load("simple_d6")
 PRICE = Pricing(1, 2)
@@ -216,3 +217,31 @@ def test_no_other_actions_in_a_fight() -> None:
     also = [{"kind": "test", "actor": "bram", "params": {"attribute": "mind"}}]
     result, _ = _run({**_two(also), "foes": [{"id": "orc", "danger": "tough"}]}, state)
     assert "also" not in result.event.resolution.details
+
+
+def test_the_other_characters_deltas_are_saved_with_the_turn(monkeypatch) -> None:
+    real = RS.resolve
+
+    def resolve(action, state, dice):
+        out = real(action, state, dice)
+        if action.actor == "bram":
+            out.deltas.append(StateDelta("set", "bram", "mood", "calm"))
+        return out
+
+    monkeypatch.setattr(RS, "resolve", resolve)
+    also = [{"kind": "test", "actor": "bram", "params": {"attribute": "mind"}}]
+    result, _ = _run(_two(also), _state())
+    assert any(d.target == "bram" and d.path == "mood" for d in result.event.resolution.deltas)
+    assert result.state.entities["bram"].attrs["mood"] == "calm"
+
+
+def test_a_replay_parses_a_promoted_action_the_same_way() -> None:
+    first = {"kind": "no_such_action", "actor": "ash", "foes": []}
+    also = [{"kind": "test", "actor": "bram", "params": {"attribute": "mind"}}]
+    state = _state()
+    result, _ = _run({**first, "also": also}, state)
+    again = replay(
+        result.event, state, ruleset=RS, memory=_Memory(), prompts=PROMPTS, player_id="ash"
+    )
+    assert again.event.rolls == result.event.rolls and again.event.rolls
+    assert again.event.action == result.event.action

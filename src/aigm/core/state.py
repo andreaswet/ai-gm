@@ -89,6 +89,9 @@ class GameState:
     has_map: bool = False
     clock: int = 0
     """Game time in the ruleset's smallest clock unit (D-039)."""
+    party: list[str] = field(default_factory=list)
+    """Ids of the player characters the player plays, in order; empty for a lone character
+    (D-035). Fixed at the start; splitting and joining come later."""
 
     def __post_init__(self) -> None:
         for key, ent in self.entities.items():
@@ -98,6 +101,19 @@ class GameState:
             raise ValueError("turn must be >= 0")
         if self.clock < 0:
             raise ValueError("clock must be >= 0")
+        for pc in self.party:
+            if pc not in self.entities:
+                raise ValueError(f"party member {pc!r} is not an entity")
+        if len(set(self.party)) != len(self.party):
+            raise ValueError("party lists a character twice")
+
+    def pcs(self, default: str) -> list[str]:
+        """The player characters: the party, or just ``default`` when there is none."""
+        return list(self.party) or [default]
+
+    def alone(self, pc: str) -> bool:
+        """Whether ``pc`` has no other player character in the scene (D-035 solo rules)."""
+        return not any(o != pc and o in self.scene.present for o in self.party)
 
     def add(self, entity: Entity) -> None:
         if entity.id in self.entities:
@@ -131,6 +147,7 @@ class GameState:
             "turn": self.turn,
             **({"has_map": True} if self.has_map else {}),
             **({"clock": self.clock} if self.clock else {}),
+            **({"party": list(self.party)} if self.party else {}),
             "scene": self.scene.to_json(),
             "entities": {eid: e.to_json() for eid, e in self.entities.items()},
         }
@@ -145,6 +162,7 @@ class GameState:
             turn=int(data.get("turn", 0)),
             has_map=data.get("has_map", False),
             clock=int(data.get("clock", 0)),
+            party=list(data.get("party", [])),
         )
 
     def copy(self) -> GameState:

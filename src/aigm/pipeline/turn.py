@@ -55,6 +55,8 @@ from aigm.pipeline.intent import FREEFORM, _intent_data, _intent_schema, _parse_
 from aigm.pipeline.render import (
     _narrator_input,
     _overlay,
+    _passive_pcs,
+    _render_actor,
     _render_intent_entities,
     _render_memory,
     _render_scene,
@@ -212,18 +214,29 @@ class TurnPipeline:
     player_id: str
     retrieve_k: int = 8
 
-    def run(self, player_input: str, state: GameState, seed: int) -> TurnResult:
+    def run(
+        self, player_input: str, state: GameState, seed: int, actor: str | None = None
+    ) -> TurnResult:
         """Play one turn, taking the roll as it falls at any waiting roll.
 
         ``state`` is not modified; the new state is returned. Memory is written
         only once every step has succeeded, so a failed model call leaves the
         store and the caller's state in agreement.
         """
-        result = self.start(player_input, state, seed)
+        result = self.start(player_input, state, seed, actor)
         return result if isinstance(result, TurnResult) else self.resume(result, None)
 
-    def start(self, player_input: str, state: GameState, seed: int) -> TurnResult | Waiting:
-        """Play one turn, or stop after the player's roll when the ruleset offers choices."""
+    def start(
+        self, player_input: str, state: GameState, seed: int, actor: str | None = None
+    ) -> TurnResult | Waiting:
+        """Play one turn, or stop after the player's roll when the ruleset offers choices.
+
+        ``actor`` is the player character the player chose to act, if they chose one;
+        otherwise the intent model names who acts, and the first character is the default.
+        """
+        pcs = state.pcs(self.player_id)
+        if actor is not None and actor not in pcs:
+            raise ValueError(f"{actor!r} is not a player character")
         turn = state.turn + 1
         dice = Dice(seed)
         calls: list[LLMCall] = []
@@ -236,7 +249,7 @@ class TurnPipeline:
             "intent",
             self.prompts.intent.render(
                 player_input=player_input,
-                actor=self.player_id,
+                actor=_render_actor(state, pcs, actor or pcs[0]),
                 scene=scene_text,
                 action_schema=json.dumps(self.ruleset.action_schema(), sort_keys=True),
                 entities=_render_intent_entities(state, known),
@@ -246,9 +259,11 @@ class TurnPipeline:
             json_schema=_intent_schema(),
         )
         data = _intent_data(intent.text)
-        action = _parse_action(data, self.player_id)
+        action = _parse_action(data, actor or pcs[0])
+        if action is not None and actor is not None:
+            action = replace(action, actor=actor)  # the player's choice, not the model's
         # Foes fight the acting player; an unknown actor becomes freeform below.
-        defender = action.actor if action and action.actor in state.entities else self.player_id
+        defender = action.actor if action and action.actor in state.entities else actor or pcs[0]
         foes = _parse_foes(data, state, defender, turn)
         if action is not None:
             action = replace(action, foes=foes)
@@ -278,7 +293,7 @@ class TurnPipeline:
             action, dice = None, Dice(seed)
 
         # 2b. A waiting roll: the player's own roll may offer choices (D-038)
-        if action is not None and resolution is not None and action.actor == self.player_id:
+        if action is not None and resolution is not None and action.actor in pcs:
             choices = tuple(self.ruleset.choices(action, resolution, state.to_json()))
             if choices:
                 return Waiting(
@@ -296,6 +311,7 @@ class TurnPipeline:
             recent,
             intent_error=intent_error,
             resolution_failed=resolution_failed,
+            acting=actor or pcs[0],
         )
 
     def resume(self, waiting: Waiting, pick: Pick | None) -> TurnResult | Waiting:
@@ -354,6 +370,7 @@ class TurnPipeline:
             dice,
             calls,
             waiting.recent,
+            acting=action.actor,
         )
 
     def _judge(
@@ -394,12 +411,13 @@ class TurnPipeline:
         calls: list[LLMCall],
         recent: list[Event],
         *,
+        acting: str,
         intent_error: str | None = None,
         resolution_failed: bool = False,
     ) -> TurnResult:
         """Steps 3 to 7: apply, the foes' attacks, narrate, extract and save."""
         turn = state.turn + 1
-        defender = action.actor if action is not None else self.player_id
+        defender = action.actor if action is not None else acting
         action_rolls = len(dice.log)
         dropped: list[DroppedDelta] = []
 
@@ -422,6 +440,7 @@ class TurnPipeline:
 
         # 4. Retrieve memory for this scene
         brief = self.ruleset.narration_brief(resolution) if resolution else NO_MECHANICS
+        brief += _passive_pcs(new_state, self.player_id, acting)
         query = " ".join([player_input, resolution.summary if resolution else ""])
         memory = _overlay(
             self.memory.retrieve(new_state.scene, query, self.retrieve_k), state, new_state
@@ -484,7 +503,9 @@ class TurnPipeline:
                 # Missing or invalid on a move: fall back to D-019's rule. See D-021.
                 log.warning("turn %d: move without a valid came_along list", turn)
                 dropped.append(DroppedDelta(report.raw, MISSING_CAME_ALONG))
-            presence = _presence_deltas(state.scene, new_state.scene, report, self.player_id)
+            presence = _presence_deltas(
+                state.scene, new_state.scene, report, state.pcs(self.player_id)
+            )
             new_state = _apply_scene(self.ruleset, new_state, presence, turn, extracted, dropped)
 
         # 7. Persist: entities from the validated state only, then the event

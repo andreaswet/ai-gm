@@ -5,6 +5,7 @@ import logging
 import shlex
 import sqlite3
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 
 from aigm import registry, session
@@ -25,6 +26,13 @@ def main() -> int:
     new.add_argument("--setting", help="setting pack ID")
     new.add_argument("--rules", help="rules pack ID, for rulesets that use one")
     new.add_argument("--name", default="Adventurer", help="player character name")
+    new.add_argument(
+        "--also",
+        action="append",
+        default=[],
+        metavar="NAME",
+        help="another player character in the party (repeat up to twice)",
+    )
     new.add_argument("--seed", type=int, default=0, help="campaign dice seed (default: 0)")
 
     resume = commands.add_parser("play", help="play or resume a campaign")
@@ -64,6 +72,7 @@ def main() -> int:
                 args.seed,
                 setting_id=args.setting,
                 rules_pack=args.rules,
+                more_names=args.also,
             )
         elif args.command == "playtest":
             playtest.playtest(
@@ -106,9 +115,16 @@ def create_campaign(
     *,
     setting_id: str | None = None,
     rules_pack: str | None = None,
+    more_names: Sequence[str] = (),
 ) -> None:
     ruleset = session.create_campaign(
-        path, ruleset_id, name, seed, setting_id=setting_id, rules_pack=rules_pack
+        path,
+        ruleset_id,
+        name,
+        seed,
+        setting_id=setting_id,
+        rules_pack=rules_pack,
+        more_names=more_names,
     )
     print(f"Created {path} ({ruleset.name}).")
     print(f"Play offline with: aigm play --fake -- {shlex.quote(str(path))}")

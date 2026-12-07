@@ -1526,3 +1526,25 @@ def test_waiting_roll_shows_push_and_continue(client: TestClient, tmp_path: Path
     assert fell.status_code == 200 and "Your roll is waiting" not in fell.text
     assert "<dt>Result</dt><dd><strong>Failure</strong></dd>" in fell.text
     assert "<dt>Conditions</dt><dd>None</dd>" in fell.text
+
+
+def test_a_party_is_created_from_comma_separated_names_and_an_actor_is_chosen(
+    client: TestClient,
+) -> None:
+    token = login(client)
+    data = {"csrf": token, "name": "trio", "ruleset": "simple_d6"}
+    too_many = client.post("/campaigns", data={**data, "character": "A, B, C, D"})
+    assert too_many.status_code == 400 and "1 to 3 character names" in too_many.text
+    created = client.post(
+        "/campaigns", data={**data, "character": "Ash, Bram"}, follow_redirects=False
+    )
+    assert created.status_code == 303
+    page = client.get(created.headers["location"])
+    assert '<option value="pc2">Bram</option>' in page.text and 'name="actor"' in page.text
+    played = client.post(
+        f"{created.headers['location']}/turn",
+        data={"action": '{"kind":"freeform","foes":[]}', "actor": "pc2", "csrf": token},
+    )
+    assert played.status_code == 200
+    solo = client.post("/campaigns", data={**data, "name": "solo", "character": "Ash"})
+    assert 'name="actor"' not in client.get(solo.history[0].headers["location"]).text

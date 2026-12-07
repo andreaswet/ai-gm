@@ -370,3 +370,26 @@ def test_a_new_campaign_plays_saves_reopens_and_replays(tmp_path: Path) -> None:
     reopened = CampaignSession.open(session.path, providers_factory=fake_providers)
     assert reopened.history() == [first, second]
     assert reopened.scene_snapshot() == session.scene_snapshot()
+
+
+def test_a_party_campaign_keeps_its_party_across_reopening(tmp_path: Path) -> None:
+    path = tmp_path / "party.sqlite3"
+    session = CampaignSession.create(
+        path, "simple_d6", "Ash", 2, providers_factory=fake_providers, more_names=("Bram",)
+    )
+    assert [(pc, name) for pc, name, _ in session.summary().party] == [
+        ("player", "Ash"),
+        ("pc2", "Bram"),
+    ]
+    session.play_turn('{"kind":"freeform","foes":[]}', actor="pc2")
+    reopened = CampaignSession.open(path, providers_factory=fake_providers)
+    assert [pc for pc, _, _ in reopened.summary().party] == ["player", "pc2"]
+    with pytest.raises(ValueError, match="at most 3"):
+        CampaignSession.create(
+            tmp_path / "big.sqlite3",
+            "simple_d6",
+            "A",
+            1,
+            providers_factory=fake_providers,
+            more_names=("B", "C", "D"),
+        )

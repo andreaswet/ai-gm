@@ -178,6 +178,7 @@ def _run(
             seed,
             providers_factory=factory,
             setting_id=scenario.setting,
+            rules_pack=scenario.rules,
             data_dir=data_directory(default=scenario.path.parent),
         )
         turns = []
@@ -267,10 +268,11 @@ def _latest_event(campaign: Path) -> Event:
 def _dice_report(event: Event, turn: TurnView) -> DiceReport:
     # The session view exposes the dice and outcome. The committed event also has
     # the action and the effective odds used by the ruleset.
-    attribute = event.action.params.get("attribute") if event.action else None
-    label = next((roll.label for roll in turn.rolls if roll.label.endswith(" test")), "")
+    params = event.action.params if event.action else {}
+    attribute = params.get("attribute", params.get("skill"))
+    label = next((roll.label for roll in turn.rolls if roll.label.endswith((" test", " roll"))), "")
     if label:
-        attribute = label.removesuffix(" test")
+        attribute = label.rsplit(" ", 1)[0]
     odds = event.resolution.details.get("odds", "normal") if event.resolution else "normal"
     return DiceReport(
         event.action.kind if event.action else None,

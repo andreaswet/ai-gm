@@ -23,6 +23,7 @@ def main() -> int:
     new.add_argument("campaign", type=Path, nargs="?", default=Path("campaign.sqlite3"))
     new.add_argument("--ruleset", required=True, choices=registry.available())
     new.add_argument("--setting", help="setting pack ID")
+    new.add_argument("--rules", help="rules pack ID, for rulesets that use one")
     new.add_argument("--name", default="Adventurer", help="player character name")
     new.add_argument("--seed", type=int, default=0, help="campaign dice seed (default: 0)")
 
@@ -57,7 +58,12 @@ def main() -> int:
     try:
         if args.command == "new":
             create_campaign(
-                args.campaign, args.ruleset, args.name, args.seed, setting_id=args.setting
+                args.campaign,
+                args.ruleset,
+                args.name,
+                args.seed,
+                setting_id=args.setting,
+                rules_pack=args.rules,
             )
         elif args.command == "playtest":
             playtest.playtest(
@@ -93,8 +99,16 @@ def main() -> int:
 
 
 def create_campaign(
-    path: Path, ruleset_id: str, name: str, seed: int, *, setting_id: str | None = None
+    path: Path,
+    ruleset_id: str,
+    name: str,
+    seed: int,
+    *,
+    setting_id: str | None = None,
+    rules_pack: str | None = None,
 ) -> None:
-    ruleset = session.create_campaign(path, ruleset_id, name, seed, setting_id=setting_id)
+    ruleset = session.create_campaign(
+        path, ruleset_id, name, seed, setting_id=setting_id, rules_pack=rules_pack
+    )
     print(f"Created {path} ({ruleset.name}).")
     print(f"Play offline with: aigm play --fake -- {shlex.quote(str(path))}")

@@ -9,6 +9,7 @@ from threading import Lock
 
 from aigm.core.delta import DeltaError, validate_place
 from aigm.core.state import PLACE_SCALES, Entity, GameState
+from aigm.ruleset import RulesPackError
 
 _PACK_ID = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_-]*")
 _PLACE_ID = re.compile(r"[a-z0-9][a-z0-9_]*")
@@ -70,6 +71,26 @@ class SettingPack:
 
 def data_directory(default: Path = Path("data")) -> Path:
     return Path(os.environ.get("AIGM_DATA_DIR") or default).resolve()
+
+
+def rules_pack_folder(pack_id: str, data_dir: Path | None = None) -> Path:
+    """Where rules data pack ``pack_id`` lives: ``<data dir>/rules/<id>`` (D-024)."""
+    if _PACK_ID.fullmatch(pack_id) is None:
+        raise RulesPackError(f"Invalid rules pack ID {pack_id!r}.")
+    return (data_dir or data_directory()) / "rules" / pack_id
+
+
+def list_rules_packs(data_dir: Path) -> list[str]:
+    """IDs of the rules pack folders in the data directory that have a ``rules.toml``."""
+    try:
+        folders = sorted((data_dir / "rules").iterdir())
+    except OSError:
+        return []
+    return [
+        folder.name
+        for folder in folders
+        if _PACK_ID.fullmatch(folder.name) and (folder / "rules.toml").is_file()
+    ]
 
 
 def validate_setting_id(setting_id: str) -> None:

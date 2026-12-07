@@ -187,7 +187,7 @@
             <div><dt>HP</dt><dd>{{ health[0] }} / {{ health[1] }}</dd></div>
           {% endif %}
           {% for key, value in summary.sheet.items() if key not in ("name", "label", "role") and (health is none or key not in ("hp", "max_hp")) %}
-            <div><dt>{{ "HP" if key == "hp" else key|capitalize }}</dt><dd>{{ value }}</dd></div>
+            <div><dt>{{ "HP" if key == "hp" else key|capitalize }}</dt><dd>{% if value is mapping %}{% for name, item in value.items() %}{{ name }} {{ item }}{{ ", " if not loop.last }}{% endfor %}{% elif value is iterable and value is not string %}{{ value|join(", ") or "None" }}{% else %}{{ value }}{% endif %}</dd></div>
           {% endfor %}
         </dl>
       </dialog>

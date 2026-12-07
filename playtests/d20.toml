@@ -1,0 +1,21 @@
+name = "Skill rolls with the d20 ruleset"
+ruleset = "d20"
+rules = "sample"
+player = "Wren"
+seed = 5
+
+[[turns]]
+say = "I walk up to the old watchtower at the edge of the marsh and look around."
+rolled = false
+
+[[turns]]
+say = "I try to climb the crumbling outer wall of the tower."
+rolled = true
+
+[[turns]]
+say = "At the top, I try to sneak past the guard dozing by the brazier without waking him."
+rolled = true
+
+[[turns]]
+say = "I sit down behind a crate and eat some bread."
+rolled = false

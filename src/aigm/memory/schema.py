@@ -7,8 +7,8 @@ schema changes.
 
 import sqlite3
 
-SCHEMA_VERSION = 7
-"""Versions 1–6 were the upgrade steps used before D-034."""
+SCHEMA_VERSION = 8
+"""Versions 1–6 were the upgrade steps used before D-034. 8 adds ``rules_pack``."""
 
 
 class OldCampaignError(ValueError):
@@ -55,7 +55,8 @@ _SCHEMA = (
         seed TEXT NOT NULL,
         player_id TEXT NOT NULL,
         initial_state TEXT NOT NULL,
-        setting_id TEXT
+        setting_id TEXT,
+        rules_pack TEXT
     )
     """,
     # Replay data is JSON: the action, resolution, rolls, every model call's output

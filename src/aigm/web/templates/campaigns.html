@@ -49,6 +49,12 @@
       {% for setting in settings %}<option value="{{ setting.id }}">{{ setting.name }}</option>{% endfor %}
     </select>
     {% for setting_error in setting_errors %}<p role="alert" class="notice">{{ setting_error }}</p>{% endfor %}
+    <label class="field-label" for="rules">Rules pack</label>
+    <select id="rules" name="rules" aria-describedby="rules-help">
+      <option value="">None</option>
+      {% for pack in rules_packs %}<option value="{{ pack }}">{{ pack }}</option>{% endfor %}
+    </select>
+    <p class="section-note" id="rules-help">Only for rulesets that read a rules pack, such as d20.</p>
     <button class="button" type="submit">Create campaign</button>
   </form>
   <section class="campaign-section flow" aria-labelledby="settings-heading">

@@ -36,6 +36,8 @@ In offline mode, enter prose for a scripted response or paste an action as JSON
 to try the ruleset. For example, Simple d6 accepts
 `{"kind":"test","params":{"attribute":"body","odds":"harder"}}`.
 
+The `d20` ruleset reads a rules pack; see [docs/rules-packs.md](docs/rules-packs.md).
+
 Each completed turn displays its estimated USD cost and is saved automatically.
 Use `/rolls` to see the latest turn's dice, `/save` to confirm the save, and
 `/quit` to leave. Run `aigm play` with the same file to resume.

@@ -247,7 +247,7 @@ def test_apply_deltas_in_order():
 
 
 def test_ruleset_resolution_applies_to_state():
-    rs = registry.load(registry.available()[0])
+    rs = registry.load("simple_d6")
     s = GameState()
     s.add(Entity("pc", "character", rs.new_character({"name": "Ash", "reflex": 5})))
     s.add(Entity("npc", "character", rs.new_character({"name": "Guard"})))

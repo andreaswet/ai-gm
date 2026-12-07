@@ -16,7 +16,7 @@ from aigm.dice import Dice
 from aigm.memory import MemoryStore
 from aigm.pipeline import TurnPrompts, replay
 from aigm.ruleset import Action, Foe, IntentError, Resolution
-from aigm.rulesets.d20 import _summary_of, with_rules_pack
+from aigm.rulesets.d20 import _action_lines, with_rules_pack
 from aigm.rulesets.d20 import fight as fights
 from aigm.session import CampaignSession, TurnView, WaitingView, fake_providers
 
@@ -206,8 +206,32 @@ def test_the_round_ends_when_the_waiting_character_is_killed() -> None:
 
 def test_the_log_takes_an_attack_from_its_final_record() -> None:
     attack = {"name": "Wren", "target": "Orc", "hit": True, "damage": 7}
-    resolution = Resolution(True, "Wren hits Orc for 13 damage", [], {"attack": attack})
-    assert _summary_of(resolution) == "Wren hits Orc for 7 damage"
+    free = {"name": "Wren", "target": "Imp", "hit": True, "damage": 7}
+    details = {"attack": attack, "free_attack": free}
+    resolution = Resolution(True, "Wren hits Orc for 13 damage", [], details)
+    assert _action_lines(resolution) == ["Wren hits Orc for 7 damage", "Wren hits Imp for 7 damage"]
+
+
+def test_foes_who_lose_their_target_keep_their_turn() -> None:
+    ruleset = with_rules_pack(SAMPLE)
+    pc = {"kind": "character", **ruleset.new_character({"name": "Bram"})}
+    state = {
+        "entities": {
+            "q": {**pc, "hp": 1, "max_hp": 2}, "p": {**pc, "name": "Wren"},
+            "orc": ORC, "orc2": {**ORC, "name": "Early"},
+        },
+        "scene": {"location": None, "present": ["p", "q", "orc", "orc2"], "summary": ""},
+        "party": ["p", "q"],
+        "fight": {
+            "round": 1, "pcs": ["p", "q"], "fighters": ["p", "q", "orc", "orc2"], "joining": [],
+            "cards": {"orc": 1, "orc2": 2, "q": 3, "p": 4}, "acted": [],
+        },
+    }  # fmt: skip
+    action = Action("hold", "q", foes=(Foe("orc"), Foe("orc2")))
+    result = ruleset.resolve_attacks(action, None, state, ScriptedDice(5, 4), "before")
+    assert any(d.target == "q" and d.path == "dead" and d.value for d in result.deltas)
+    (fight,) = [d.value for d in result.deltas if d.target == "@fight"]
+    assert fight["acted"] == ["orc"]  # Early never got to swing: it acts on Wren's turn
 
 
 def test_a_character_at_0_hp_without_death_rules_gets_no_turn() -> None:

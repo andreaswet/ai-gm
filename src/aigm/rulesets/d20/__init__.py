@@ -84,6 +84,7 @@ from aigm.ruleset import (
     DANGER_WORDS,
     JSON,
     Action,
+    AttackRecord,
     Button,
     Choice,
     ClockUnit,
@@ -229,30 +230,32 @@ def _comeback(row: JSON) -> list[str]:
     return lines
 
 
-def _summary_of(resolution: Resolution | None) -> str:
-    """The round log line for the character's own action: an attack from its final record
-    (a choice after the roll may change the damage), anything else from its summary."""
+def _action_lines(resolution: Resolution | None) -> list[str]:
+    """The round log lines for the character's own action: an attack, and a critical hit's
+    free extra attack, from their final records (a choice after the roll may change the
+    damage); anything else from its summary."""
     if resolution is None:
-        return ""
+        return []
     attack = resolution.player_attack
     if attack is None:
-        return resolution.summary
-    if attack.hit and attack.damage:
-        return f"{attack.attacker} hits {attack.target} for {attack.damage} damage"
-    if attack.hit:
-        return f"{attack.attacker} hits {attack.target}, but the armor takes it all"
-    return f"{attack.attacker} attacks {attack.target} and misses"
+        return [resolution.summary] if resolution.summary else []
+    rows = [attack, AttackRecord.from_json(resolution.details.get("free_attack"))]
+    return [_hit_line(row.attacker, row.target, row.hit, row.damage) for row in rows if row]
+
+
+def _hit_line(attacker: str, target: str, hit: bool, damage: int) -> str:
+    if hit and damage:
+        return f"{attacker} hits {target} for {damage} damage"
+    if hit:
+        return f"{attacker} hits {target}, but the armor takes it all"
+    return f"{attacker} attacks {target} and misses"
 
 
 def _attack_line(row: JSON, defender: str) -> str:
     """One round log line for a foe's attack (D-043)."""
     if row["defended"]:
         return f"{row['name']} attacks {defender}, who stops it with a {row['defence']}"
-    if row["hit"] and row["damage"]:
-        return f"{row['name']} hits {defender} for {row['damage']} damage"
-    if row["hit"]:
-        return f"{row['name']} hits {defender}, but the armor takes it all"
-    return f"{row['name']} attacks {defender} and misses"
+    return _hit_line(row["name"], defender, row["hit"], row["damage"])
 
 
 def _condition(char: JSON) -> str:
@@ -988,6 +991,7 @@ class D20:
         if before and not foes:
             return Resolution(True, ""), None
         round_over = False
+        done: list[str] = []
         if foes:
             # Every player character present fights, whoever the player commands (D-044).
             here = (state.get("scene") or {}).get("present", pcs)
@@ -997,18 +1001,18 @@ class D20:
             ids = [*dict.fromkeys([defender, *party]), *(f.id for f in foes)]
             fight = fights.join(existing, ids, pcs, dice)
             foes, done, round_over = self._turns(fight, defender, foes, changes, before, waited)
-            fight = {**fight, "acted": [*done, *(f.id for f in foes)]}
         moves: list[JSON] = []
         stood: list[str] = []
         harm: list[JSON] = []
         log: list[str] = []  # the round so far (D-043): the action's result, then the foes'
-        if not before and _summary_of(resolution):
-            log.append(_summary_of(resolution))
+        if not before:
+            log += _action_lines(resolution)
         for foe in foes:
             char = changes[foe.id]
             name = changes.name(foe.id)
             if fights.is_out(fight, defender) or changes[defender].get("dead"):
-                break  # the defender has fled, surrendered or is bound: no target, no roll
+                break  # no target, no roll: the foes left keep their turn for later
+            done.append(foe.id)
             if not fights.can_fight(fight, foe.id, char) or _hp(char, name) == 0:
                 continue  # down, fled, surrendered or bound: no attack
             if fights.is_prone(fight, foe.id):
@@ -1101,7 +1105,7 @@ class D20:
                 for f in action.foes
                 if fights.distance(fight, f.id)
             ]
-            fight = {**fight, "log": [*fight.get("log", []), *log]}
+            fight = {**fight, "acted": done, "log": [*fight.get("log", []), *log]}
             if before:  # the round goes on with the character's own action
                 if reacted:
                     fight = {**fight, "reacted": [*fight.get("reacted", []), defender]}

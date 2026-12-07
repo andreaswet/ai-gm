@@ -7,7 +7,16 @@ import pytest
 from aigm import registry
 from aigm.core.clock import check_units
 from aigm.dice import Dice
-from aigm.ruleset import DANGER_WORDS, Action, AttackRecord, Choice, Foe, Resolution, Ruleset
+from aigm.ruleset import (
+    DANGER_WORDS,
+    Action,
+    AttackRecord,
+    Choice,
+    Foe,
+    FoeTurn,
+    Resolution,
+    Ruleset,
+)
 
 IDS = registry.available()
 SAMPLE_RULES = Path(__file__).resolve().parents[1] / "playtests" / "rules" / "sample"
@@ -138,3 +147,10 @@ def test_turn_of_is_none_without_a_fight(rs):
     state = _fight(rs)
     state = {**state, "fight": None}
     assert rs.turn_of(state) is None
+
+
+def test_foe_target_is_none_or_a_choice_of_characters(rs):
+    state = _fight(rs)
+    action = Action("freeform", "pc", foes=(Foe("foe"),))
+    turn = rs.foe_target(action, Resolution(True, ""), state, Dice(1))
+    assert turn is None or (isinstance(turn, FoeTurn) and len(turn.targets) > 1)

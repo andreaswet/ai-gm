@@ -77,6 +77,7 @@ from aigm.ruleset import (
     Action,
     Choice,
     Foe,
+    FoeTurn,
     IntentError,
     Pick,
     Resolution,
@@ -93,6 +94,8 @@ RECENT_TURNS = 2
 """How many of the latest turns' narration the narrator always sees (D-026)."""
 ANSWER_LIMIT = 300
 """Most characters in the player's answer at a waiting roll."""
+GM_ROLES = ("judge", "foe")
+"""Roles the intent model plays as the GM after the intent step (D-038, D-045)."""
 
 
 class TurnError(RuntimeError):
@@ -127,16 +130,24 @@ class TurnPrompts:
     narrator:  $player_input $scene $brief $memory
     extractor: $narration $scene $entities
     judge:     $scene $player_input $question $option $answer (the intent model, D-038)
+    foe:       $scene $foe $targets $log (the intent model, D-045)
     """
 
     intent: PromptTemplate
     narrator: PromptTemplate
     extractor: PromptTemplate
     judge: PromptTemplate
+    foe: PromptTemplate
 
     @classmethod
     def load(
-        cls, *, intent: int = 6, narrator: int = 5, extractor: int = 8, judge: int = 1
+        cls,
+        *,
+        intent: int = 6,
+        narrator: int = 5,
+        extractor: int = 8,
+        judge: int = 1,
+        foe: int = 1,
     ) -> TurnPrompts:
         """Load the given revision of each prompt from ``prompts/``; defaults are the latest."""
         return cls(
@@ -144,6 +155,7 @@ class TurnPrompts:
             load_prompt("narrator", narrator),
             load_prompt("extractor", extractor),
             load_prompt("judge", judge),
+            load_prompt("foe", foe),
         )
 
 
@@ -334,7 +346,7 @@ class TurnPipeline:
         plan = _Plan(actor, pressed, pcs, data, action, foes, acting)
         if who in pcs and (foes or state.fight):
             stub = Resolution(True, "")
-            pause = self._defence(
+            pause, stub = self._defence(
                 player_input,
                 state,
                 seed,
@@ -492,7 +504,7 @@ class TurnPipeline:
                     recent,
                     acting_state=acting_state,
                 )
-        waiting = self._defence(
+        waiting, chosen = self._defence(
             player_input,
             state,
             seed,
@@ -506,6 +518,8 @@ class TurnPipeline:
         )
         if waiting is not None:
             return waiting
+        if resolution is not None or "targets" in chosen.details:
+            resolution = chosen  # with the foes' targets (D-045)
         return self._finish(
             player_input,
             state,
@@ -575,16 +589,17 @@ class TurnPipeline:
         phase: str = "after",
         plan: _Plan | None = None,
         acting_state: GameState | None = None,
-    ) -> Waiting | None:
-        """A pause for the player's defence when a foe's attack is about to hit their character.
+    ) -> tuple[Waiting | None, Resolution]:
+        """A pause for the player's defence when a foe's attack is about to hit a character.
 
-        Asked only after the player's own resolved action. The ruleset plays the attacks on a
+        First the AI as GM picks the target of each foe up to that hit that has a choice
+        (D-045); the picks are returned in the resolution. The ruleset plays the attacks on a
         copy of the dice up to the hit and offers the choices (D-035); nothing is saved.
         """
         if action.actor not in state.pcs(self.player_id):
-            return None
+            return None, resolution
         if not (foes or state.fight):
-            return None
+            return None, resolution
         after = state.copy()
         after.turn = state.turn + 1
         try:
@@ -592,16 +607,27 @@ class TurnPipeline:
             if phase == "after":  # the foes who go first (D-041) face the state as it stands
                 after, _ = self._apply_resolution(after, resolution.deltas, after.turn)
                 after, _ = self._upkeep(after, None, ahead, after.turn)
+            upkept = copy.deepcopy(ahead)  # the dice as the attacks will find them
+            while (
+                turn := self.ruleset.foe_target(
+                    action, resolution, after.to_json(), copy.deepcopy(upkept), phase
+                )
+            ) is not None:
+                target = self._pick_target(turn, after, calls)
+                entry = {"foe": turn.foe, "target": target, "phase": phase}
+                details = {**resolution.details}
+                details["targets"] = [*details.get("targets", []), entry]
+                resolution = replace(resolution, details=details)
             choices = tuple(
-                self.ruleset.defence_choices(action, resolution, after.to_json(), ahead, phase)
+                self.ruleset.defence_choices(action, resolution, after.to_json(), upkept, phase)
             )
         except Exception:
             log.exception(
                 "turn %d: ruleset %s failed to offer a defence", after.turn, self.ruleset.id
             )
-            return None  # the attacks resolve without a pause
+            return None, resolution  # the attacks resolve without a pause
         if not choices:
-            return None
+            return None, resolution
         return Waiting(
             player_input,
             state,
@@ -616,7 +642,38 @@ class TurnPipeline:
             phase=phase,
             plan=plan,
             acting_state=acting_state,
-        )
+        ), resolution
+
+    def _pick_target(self, turn: FoeTurn, state: GameState, calls: list[LLMCall]) -> str:
+        """The AI as GM's pick of whom a foe attacks, from the round so far (D-045).
+
+        Anything but one of the offered IDs, or a failed call, gives the first, the default.
+        A failed call is logged with no text, so a replay makes the same pick.
+        """
+        ids = [eid for eid, _ in turn.targets]
+        try:
+            completion = self._call(
+                "foe",
+                self.prompts.foe.render(
+                    scene=_render_scene(state),
+                    foe=turn.name,
+                    targets="\n".join(f"{eid}: {name}" for eid, name in turn.targets),
+                    log="\n".join(turn.log) or "(nothing yet this round)",
+                ),
+                calls,
+                json_schema={
+                    "type": "object",
+                    "properties": {"target": {"type": "string", "enum": ids}},
+                    "required": ["target"],
+                },
+            )
+        except Exception:
+            log.exception("turn %d: the foe target call failed", state.turn)
+            calls.append(LLMCall("foe", "", 0, 0, 0.0))
+            return ids[0]
+        data = _intent_data(completion.text)
+        target = data.get("target") if isinstance(data, dict) else None
+        return target if target in ids else ids[0]
 
     def resume(self, waiting: Waiting, pick: Pick | None) -> TurnResult | Waiting:
         """Go on from a waiting roll with the player's pick, or with ``None`` to go on.
@@ -684,7 +741,7 @@ class TurnPipeline:
                     calls=calls,
                     rejection=None,
                 )
-        again = self._defence(
+        again, resolution = self._defence(
             waiting.player_input,
             waiting.state,
             waiting.seed,
@@ -994,8 +1051,8 @@ class TurnPipeline:
         calls: list[LLMCall],
         json_schema: JSON | None = None,
     ) -> Completion:
-        # The judge is the intent model acting as the GM (D-038).
-        provider: Provider = getattr(self.providers, "intent" if role == "judge" else role)
+        # The judge and the foe picks are the intent model acting as the GM (D-038, D-045).
+        provider: Provider = getattr(self.providers, "intent" if role in GM_ROLES else role)
         completion = provider.complete(messages, json_schema=json_schema)
         u = completion.usage
         calls.append(LLMCall(role, completion.text, u.input_tokens, u.output_tokens, u.cost_usd))
@@ -1024,8 +1081,8 @@ def replay(
     scripted: dict[str, list[Completion]] = {role: [] for role in ROLES}
     for call in event.llm_calls:
         usage = Usage(call.input_tokens, call.output_tokens, call.cost_usd)
-        # The judge is the intent model, called after the intent step.
-        scripted["intent" if call.role == "judge" else call.role].append(
+        # The judge and the foe picks are the intent model, called after the intent step.
+        scripted["intent" if call.role in GM_ROLES else call.role].append(
             Completion(call.text, usage)
         )
     providers = Providers(*(FakeProvider(scripted[role]) for role in ROLES))

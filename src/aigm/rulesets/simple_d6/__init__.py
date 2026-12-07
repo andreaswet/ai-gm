@@ -23,6 +23,7 @@ from aigm.ruleset import (
     Choice,
     ClockUnit,
     Foe,
+    FoeTurn,
     IntentError,
     Panel,
     Pick,
@@ -330,6 +331,16 @@ class SimpleD6:
 
     def panel(self, actor: str, state: JSON) -> Panel | None:
         return None  # Simple d6 has no fight panel.
+
+    def foe_target(
+        self,
+        action: Action,
+        resolution: Resolution,
+        state: JSON,
+        dice: Dice,
+        phase: str = "after",
+    ) -> FoeTurn | None:
+        return None  # foes attack the acting character
 
     def turn_of(self, state: JSON) -> str | None:
         return None  # no turn order: the player chooses who acts

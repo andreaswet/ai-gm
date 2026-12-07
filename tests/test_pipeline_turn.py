@@ -1,7 +1,7 @@
 import json
 import logging
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import pytest
@@ -33,6 +33,7 @@ PROMPTS = TurnPrompts(
     ),
     extractor=PromptTemplate("Extract.", "Entities: $entities\nScene: $scene\n$narration"),
     judge=PromptTemplate("Judge.", "$question [$option] $answer"),
+    foe=PromptTemplate("Foe.", "$foe: $targets\n$log"),
 )
 
 
@@ -571,7 +572,7 @@ def test_intent_entities_include_retrieved_ones_present_first() -> None:
 
     providers = _providers({"kind": "freeform"}, "Hm.", {"deltas": []})
     intent_prompt = PromptTemplate("Intent.", "$entities")
-    prompts = TurnPrompts(intent_prompt, PROMPTS.narrator, PROMPTS.extractor, PROMPTS.judge)
+    prompts = replace(PROMPTS, intent=intent_prompt)
     TurnPipeline(RS, providers, Retrieving(), prompts, "pc").run("Rowan?", state, 1)
     listed = json.loads(providers.intent.calls[0].messages[1]["content"])
     assert [e["id"] for e in listed] == ["pc", "npc", "hall", "rowan"]

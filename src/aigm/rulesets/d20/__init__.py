@@ -783,7 +783,12 @@ class D20:
             *again.deltas,
         ]
         slip = [*resolution.details["slip"], ["Pushed", f"{pick.option.capitalize()}: {pick.text}"]]
-        details = {**again.details, "pushed": pushed, "slip": [*slip, *again.details["slip"]]}
+        details = {
+            **again.details,
+            "pushed": pushed,
+            "first_try": resolution.summary,
+            "slip": [*slip, *again.details["slip"]],
+        }
         return Resolution(again.success, summary, deltas, details)
 
     def _push_topple(
@@ -1950,6 +1955,12 @@ class D20:
             if strike["hit"] and not strike["damage"]:
                 summary = f"{strike['name']} hits {strike['target']} but the armor stops the blow"
         lines = [summary + "."] if summary else []
+        if (push := details.get("pushed")) and details.get("first_try"):
+            lines.insert(
+                0,
+                f"The first try failed ({details['first_try']}). The player pushed, becoming "
+                f"{push['condition']} ({push['reason']}), and tried again.",
+            )
         natural = details.get("natural")
         if natural == NATURAL_SUCCESS:
             lines.append("A natural 1: a special success, better than a plain one.")

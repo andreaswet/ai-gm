@@ -513,6 +513,8 @@ def test_a_failed_attack_can_be_pushed_for_one_new_try() -> None:
     assert pushed.details["pushed"]["condition"] == "worn" and _hp_after(pushed) == 12 - 7
     assert any(d.path == "conditions" and d.value == "worn" for d in pushed.deltas)
     assert RS.choices(action, pushed, state) == []  # only one push
+    brief = RS.narration_brief(pushed)
+    assert "first try failed" in brief and "one more try" in brief and "worn" in brief
     again = RS.choose(action, missed, Pick("push", "worn", "x"), state, Scripted(16))
     assert not again.success and RS.choices(action, again, state) == []
     with pytest.raises(IntentError):

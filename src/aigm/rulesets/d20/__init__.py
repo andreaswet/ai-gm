@@ -649,12 +649,17 @@ class D20:
     def _attack_choices(self, action: Action, details: JSON, state: JSON) -> list[Choice]:
         """After a hit: the critical hit's pick, and a shove when the rules allow one. After a
         failed attack or topple that isn't a natural 20: Push."""
-        if details.get("topple") is False or ("foe" in details and not details["attack"]["hit"]):
-            if "pushed" in details or details.get("natural") == NATURAL_FAILURE:
+        if "topple" in details:  # push only if the player's own roll failed (D-038)
+            own = _rolled(details["target"], details["roll"]).success
+            if own or "pushed" in details or details["natural"] == NATURAL_FAILURE:
                 return []
             return self._push_choice(action, details, state)
         if "foe" not in details:
             return []
+        if not details["attack"]["hit"]:
+            if "pushed" in details or details.get("natural") == NATURAL_FAILURE:
+                return []
+            return self._push_choice(action, details, state)
         out: list[Choice] = []
         chars = state["entities"]
         weapon = self._weapon(chars[action.actor])
@@ -763,9 +768,11 @@ class D20:
             if delta.target == FIGHT_TARGET and isinstance(delta.value, dict):
                 state = {**state, "fight": delta.value}
                 break
-        again = self._attack(action, state, dice)
         name = entity_title(state["entities"][action.actor]) or action.actor
         pushed = {"condition": pick.option, "reason": pick.text}
+        if "topple" in resolution.details:
+            return self._push_topple(action, resolution, pick, state, dice, name, pushed)
+        again = self._attack(action, state, dice)
         summary = (
             f"{resolution.summary}. {name} pushes the roll, becoming {pick.option} "
             f"({pick.text}), and tries again: {again.summary}. The pushed result stands"
@@ -778,6 +785,51 @@ class D20:
         slip = [*resolution.details["slip"], ["Pushed", f"{pick.option.capitalize()}: {pick.text}"]]
         details = {**again.details, "pushed": pushed, "slip": [*slip, *again.details["slip"]]}
         return Resolution(again.success, summary, deltas, details)
+
+    def _push_topple(
+        self,
+        action: Action,
+        resolution: Resolution,
+        pick: Pick,
+        state: JSON,
+        dice: Dice,
+        name: str,
+        pushed: JSON,
+    ) -> Resolution:
+        """Push a failed topple: only the player's dice are rolled again, against the foe's
+        original Evade roll (D-038)."""
+        d = resolution.details
+        roll = roll_under(d["target"], d["boons"], d["banes"], dice, f"{d['skill']} topple push")
+        theirs = _rolled(d["foe_roll"]["target"], d["foe_roll"]["roll"])
+        won = _wins(roll, theirs)
+        deltas = [*resolution.deltas, StateDelta("add", action.actor, "conditions", pick.option)]
+        if won:
+            fight = state["fight"]
+            for delta in reversed(resolution.deltas):  # the first try may have closed in
+                if delta.target == FIGHT_TARGET and isinstance(delta.value, dict):
+                    fight = delta.value
+                    break
+            deltas.append(
+                StateDelta("set", FIGHT_TARGET, "", fights.with_prone(fight, d["foe"], True))
+            )
+        slip = [
+            *d["slip"],
+            ["Pushed", f"{pick.option.capitalize()}: {pick.text}"],
+            ["Re-roll", f"{d['skill']} {roll.kept} against {d['target']}"],
+        ]
+        word = "topples the foe" if won else "still fails to topple the foe"
+        summary = (
+            f"{resolution.summary}. {name} pushes the roll, becoming {pick.option} "
+            f"({pick.text}), and tries again: {name} {word}. The pushed result stands"
+        )
+        new = {
+            "topple": won,
+            "pushed": pushed,
+            "roll": roll.kept,
+            "natural": roll.natural,
+            "slip": slip,
+        }
+        return Resolution(won, summary, deltas, {**d, **new})
 
     def _first_fight(self, changes: _Changes, foe: Foe, dice: Dice) -> None:
         """Give a character its fight numbers, once. Characters that have them keep them."""
@@ -1503,7 +1555,18 @@ class D20:
             won,
             f"{name} {word}",
             deltas if won else [],
-            {"slip": slip, "topple": won, "skill": weapon.skill, "natural": roll.natural},
+            {
+                "slip": slip,
+                "topple": won,
+                "skill": weapon.skill,
+                "natural": roll.natural,
+                "target": chance,
+                "roll": roll.kept,
+                "boons": boons,
+                "banes": banes,
+                "foe": target,
+                "foe_roll": {"target": theirs.target, "roll": theirs.kept},
+            },
         )
 
     def _crit(

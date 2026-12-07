@@ -531,12 +531,23 @@ def test_a_hit_or_a_natural_20_or_no_free_condition_offers_no_push() -> None:
     assert RS.choices(action, missed, state) == []
 
 
-def test_a_failed_topple_can_be_pushed_too() -> None:
+def test_a_failed_topple_can_be_pushed_but_keeps_the_foes_roll() -> None:
     state = _state()
     action = Action("attack", "pc", {"target": "orc", "topple": True})
-    # Blades 12 against the orc's Evade: 15 loses to any success of theirs.
+    # Blades 12: a 15 fails; the foe's Evade roll of 3 succeeds.
     lost = RS.resolve(action, state, Scripted(15, 3))
     assert not lost.success
     (push,) = RS.choices(action, lost, state)
-    won = RS.choose(action, lost, Pick("push", "worn", "again"), state, Scripted(2, 18))
-    assert won.success and won.details["pushed"]["condition"] == "worn"
+    # Only the player's dice are rolled again: 4 beats nothing against the foe's 3.
+    still = RS.choose(action, lost, Pick("push", "worn", "again"), state, Scripted(4, 18))
+    assert not still.success and still.details["pushed"]["condition"] == "worn"
+    assert RS.choices(action, still, state) == []
+    won = RS.choose(action, lost, Pick("push", "worn", "again"), state, Scripted(2))
+    assert won.success and any(d.target == FIGHT_TARGET for d in won.deltas)
+
+
+def test_a_topple_the_player_rolled_well_but_lost_cannot_be_pushed() -> None:
+    state = _state()
+    action = Action("attack", "pc", {"target": "orc", "topple": True})
+    lost = RS.resolve(action, state, Scripted(4, 3))  # 4 succeeds but the foe's 3 is better
+    assert not lost.success and RS.choices(action, lost, state) == []

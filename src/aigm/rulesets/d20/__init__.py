@@ -1057,7 +1057,7 @@ class D20:
             taken: dict[str, int] = {}
             if existing is None and action.surprise:
                 taken, pending = self._surprise_cards(
-                    action, party_surprise, card_picks, groups, ask
+                    action, party_surprise, card_picks, groups, ask, sum(e in pcs for e in ids)
                 )
                 if pending is not None:
                     return Resolution(True, ""), {**pending, "name": changes.name(pending["pc"])}
@@ -1261,13 +1261,16 @@ class D20:
         picks: list[JSON],
         groups: dict[str, str],
         ask: bool,
+        heroes: int = 0,
     ) -> tuple[dict[str, int], JSON | None]:
         """The round 1 cards of those who attack by surprise (book p. 41, D-047).
 
         Each surprising player character picks any card still free, in the order the AI as
         GM named them; a pick skipped, or not a free card, takes the lowest free card. With
         ``ask``, the first one without a pick is returned as pending instead. Surprising
-        foes take the lowest free cards, a group of common foes one card together.
+        foes take the lowest free cards, a group of common foes one card together, but leave
+        one card for each of the ``heroes`` player characters in the fight; any left over
+        draw as usual (and share the last card past ten, D-046).
         """
         free = list(range(1, fights.CARDS + 1))
         chosen: dict[str, int] = {}
@@ -1290,8 +1293,8 @@ class D20:
             if group in dealt:
                 chosen[foe] = dealt[group]
                 continue
-            if not free:
-                break
+            if len(free) <= heroes:
+                break  # every player character still gets a card of their own
             chosen[foe] = free.pop(0)
             if group is not None:
                 dealt[group] = chosen[foe]

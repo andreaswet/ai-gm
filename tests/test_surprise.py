@@ -143,3 +143,14 @@ def test_a_surprise_turn_replays_from_its_seed(tmp_path: Path) -> None:
 def _event(session: CampaignSession) -> Event:
     with MemoryStore(session.path) as store:
         return list(store.iter_events())[-1]
+
+
+def test_surprising_foes_leave_a_card_for_every_player_character() -> None:
+    foes = tuple(Foe(f"f{n}") for n in range(9))
+    taken, _ = D20._surprise_cards(  # noqa: SLF001
+        Action("hold", "p", foes=foes, surprise=tuple(f.id for f in foes)), [], [], {}, True, 6
+    )
+    assert sorted(taken.values()) == [1, 2, 3, 4]  # six cards left for six characters
+    pcs = [f"p{n}" for n in range(6)]
+    cards = fights.draw_cards([*pcs, *(f.id for f in foes)], pcs, Dice(3), chosen=taken)
+    assert all(p in cards for p in pcs) and len({cards[p] for p in pcs}) == 6

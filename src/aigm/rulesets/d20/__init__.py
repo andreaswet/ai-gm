@@ -1130,8 +1130,8 @@ class D20:
                 }
             )
             log.append(_attack_line(attacks[-1], target_name))
-            # Before the actor's action, their own fall waits a turn for its first death roll.
-            self._hurt(changes, target, damage, True, before and target == actor, harm)
+            # A fall before this turn's upkeep waits a turn for its first death roll.
+            self._hurt(changes, target, damage, True, before, harm)
         shown = [
             {
                 "id": eid,

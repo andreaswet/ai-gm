@@ -332,3 +332,23 @@ def test_a_turn_with_picks_replays_from_its_seed(tmp_path: Path) -> None:
             prompts=TurnPrompts.load(), player_id=player,
         )  # fmt: skip
     assert again.event.rolls == event.rolls and again.event.resolution == event.resolution
+
+
+def test_any_character_felled_before_the_action_waits_for_their_first_death_roll() -> None:
+    ruleset = with_rules_pack(SAMPLE)
+    pc = {"kind": "character", **ruleset.new_character({"name": "Wren"})}
+    state = {
+        "entities": {"p": pc, "q": {**pc, "name": "Ash", "hp": 1}, "orc": ORC},
+        "scene": {"location": None, "present": ["p", "q", "orc"], "summary": ""},
+        "party": ["p", "q"],
+        "fight": {
+            "round": 1, "pcs": ["p", "q"], "fighters": ["p", "q", "orc"], "joining": [],
+            "cards": {"orc": 1, "p": 2, "q": 3}, "acted": [],
+        },
+    }  # fmt: skip
+    picks = {"targets": [{"foe": "orc", "target": "q", "phase": "before"}]}
+    action = Action("hold", "p", foes=(Foe("orc"),))
+    stub = Resolution(True, "", [], picks)
+    result = ruleset.resolve_attacks(action, stub, state, ScriptedDice(5, 4), "before")
+    (death,) = [d.value for d in result.deltas if d.target == "q" and d.path == "death"]
+    assert death["fresh"] is True

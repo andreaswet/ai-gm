@@ -59,6 +59,12 @@ def _intent_schema() -> JSON:
                     },
                 },
             },
+            "surprise": {
+                "type": "array",
+                "description": "When a fight begins this turn: the IDs of the characters "
+                "who attack by surprise, all on one side.",
+                "items": {"type": "string"},
+            },
         },
     }
 
@@ -154,3 +160,32 @@ def _parse_foes(data: Any, state: GameState, defender: str, turn: int) -> tuple[
             continue
         log.warning("turn %d: dropped intent foe %r: %s", turn, item, reason)
     return tuple(foes.values())
+
+
+def _parse_surprise(
+    data: Any, state: GameState, pcs: list[str], foes: tuple[Foe, ...], turn: int
+) -> tuple[str, ...]:
+    """The intent model's ``surprise``, checked (D-047).
+
+    It counts only when this turn starts a fight (there are foes and no fight is on), and
+    everyone named must be on one side of it: present player characters, or foes.
+    Otherwise it is dropped and logged.
+    """
+    raw = data.get("surprise") if isinstance(data, dict) else None
+    if not raw:
+        return ()
+    ids = (
+        tuple(dict.fromkeys(e for e in raw if isinstance(e, str))) if isinstance(raw, list) else ()
+    )
+    party = {p for p in pcs if p in state.scene.present}
+    foe_ids = {f.id for f in foes}
+    if not foes or state.fight:
+        reason = "no new fight"
+    elif not ids or len(ids) != len(raw):
+        reason = "not a list of IDs"
+    elif not (set(ids) <= party or set(ids) <= foe_ids):
+        reason = "not all on one side of the fight"
+    else:
+        return ids
+    log.warning("turn %d: dropped intent surprise %r: %s", turn, raw, reason)
+    return ()

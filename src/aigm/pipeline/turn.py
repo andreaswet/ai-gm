@@ -59,6 +59,7 @@ from aigm.pipeline.intent import (
     _parse_action,
     _parse_also,
     _parse_foes,
+    _parse_surprise,
 )
 from aigm.pipeline.render import (
     _acting_pcs,
@@ -143,7 +144,7 @@ class TurnPrompts:
     def load(
         cls,
         *,
-        intent: int = 6,
+        intent: int = 7,
         narrator: int = 5,
         extractor: int = 8,
         judge: int = 1,
@@ -197,6 +198,8 @@ class _Plan:
     action: Action | None
     foes: tuple[Foe, ...]
     acting: str
+    surprise: tuple[str, ...] = ()
+    """Who attacks by surprise as the fight begins (D-047)."""
 
 
 @dataclass(frozen=True)
@@ -336,21 +339,22 @@ class TurnPipeline:
             # Foes fight the acting player; an unknown actor becomes freeform below.
             defender = action.actor if action and action.actor in state.entities else acting
             foes = _parse_foes(data, state, defender, turn)
+            surprise = _parse_surprise(data, state, pcs, foes, turn)
             if action is not None:
-                action = replace(action, foes=foes)
+                action = replace(action, foes=foes, surprise=surprise)
         else:
             # A button press: the ruleset already made the action, so there is no intent step.
-            acting, action, foes = pressed.actor, pressed, pressed.foes
+            acting, action, foes, surprise = pressed.actor, pressed, pressed.foes, ()
 
         who = action.actor if action is not None else acting
-        plan = _Plan(actor, pressed, pcs, data, action, foes, acting)
+        plan = _Plan(actor, pressed, pcs, data, action, foes, acting, surprise)
         if who in pcs and (foes or state.fight):
             stub = Resolution(True, "")
             pause, stub = self._defence(
                 player_input,
                 state,
                 seed,
-                Action(FREEFORM, who, foes=foes),
+                Action(FREEFORM, who, foes=foes, surprise=surprise),
                 stub,
                 foes,
                 dice,
@@ -381,7 +385,7 @@ class TurnPipeline:
         pre: Resolution | None = None
         who = plan.action.actor if plan.action is not None else plan.acting
         try:
-            action = Action(FREEFORM, who, foes=plan.foes)
+            action = Action(FREEFORM, who, foes=plan.foes, surprise=plan.surprise)
             first = self.ruleset.resolve_attacks(action, stub, state.to_json(), dice, "before")
             _, committed = self._apply_resolution(state.copy(), first.deltas, turn)
             pre = replace(first, deltas=committed) if committed else None

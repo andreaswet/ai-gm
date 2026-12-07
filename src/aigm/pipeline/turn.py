@@ -231,7 +231,9 @@ class TurnPipeline:
         store and the caller's state in agreement.
         """
         result = self.start(player_input, state, seed, actor, pressed)
-        return result if isinstance(result, TurnResult) else self.resume(result, None)
+        while not isinstance(result, TurnResult):  # decline every pause, one after another
+            result = self.resume(result, None)
+        return result
 
     def start(
         self,
@@ -762,7 +764,9 @@ def replay(
             else Pick(pick["choice"], pick.get("option"), pick["text"])
         )
         result = pipeline.resume(result, taken)
-    return result if isinstance(result, TurnResult) else pipeline.resume(result, None)
+    while not isinstance(result, TurnResult):
+        result = pipeline.resume(result, None)
+    return result
 
 
 def _changed_entities(before: GameState, after: GameState) -> list[Entity]:

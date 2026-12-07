@@ -830,7 +830,18 @@ class D20:
             return False
         attribute, chance = self._target(char, skill, name)
         banes = self._condition_banes(char, attribute)
+        if how == "parry" and weapon:
+            banes += self._weapon_banes(char, weapon)
         return roll_under(chance, [], banes, dice, f"{name} {how}").success
+
+    def _weapon_banes(self, char: JSON, weapon: Weapon) -> list[str]:
+        """Banes a weapon puts on any roll made with it: too heavy, or damaged."""
+        banes = []
+        if weapon.requires > char.get(self.pack.bonus_attribute or "", 0):
+            banes.append("a weapon too heavy for them")
+        if char.get("weapon_damaged"):
+            banes.append("a damaged weapon")
+        return banes
 
     def _attack(self, action: Action, state: JSON, dice: Dice) -> Resolution:
         """Strike a foe in reach with the weapon in hand, or shove them."""
@@ -854,11 +865,7 @@ class D20:
         if weapon is None:
             raise IntentError(f"{name} has no weapon in hand")
         attribute, chance = self._target(char, weapon.skill, name)
-        banes = self._condition_banes(char, attribute)
-        if weapon.requires > char.get(pack.bonus_attribute or "", 0):
-            banes.append("a weapon too heavy for them")
-        if char.get("weapon_damaged"):
-            banes.append("a damaged weapon")
+        banes = self._condition_banes(char, attribute) + self._weapon_banes(char, weapon)
         boons = [f"{foe_name} is prone"] if fights.is_prone(fight, target) else []
         roll = roll_under(chance, boons, banes, dice, f"{weapon.skill} attack")
         slip = [["Boon", r] for r in boons] + [["Bane", r] for r in banes]

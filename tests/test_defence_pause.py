@@ -197,3 +197,20 @@ def test_a_skipped_push_then_a_defence_still_replays(tmp_path: Path) -> None:
             player_id=player,
         )
     assert again.event.rolls == event.rolls and again.event.resolution == event.resolution
+
+
+def test_the_non_interactive_runner_declines_every_pause(tmp_path: Path) -> None:
+    intent = (
+        '{"kind":"test","params":{"skill":"Climbing","banes":["wet rock"]},"foes":[{"id":"orc"}]}'
+    )
+    for seed in range(1, 40):
+        session = _session(tmp_path / str(seed), seed, _typed(intent))
+        first = session.start_turn("climb away")
+        if isinstance(first, WaitingView) and [c.id for c in first.choices] == ["push"]:
+            second = session.choose(None)
+            if isinstance(second, WaitingView) and second.defence:
+                break
+    else:
+        raise AssertionError("no seed gave a failed roll and a hit")
+    again = _session(tmp_path / "again", seed, _typed(intent))
+    assert isinstance(again.play_turn("climb away"), TurnView)  # push, then the blow, declined

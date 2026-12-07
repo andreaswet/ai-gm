@@ -252,3 +252,14 @@ def test_the_pack_must_name_known_weapons_and_armor(tmp_path: Path) -> None:
         with pytest.raises(RulesPackError):
             load_rules_pack(folder)
     assert load_rules_pack(SAMPLE).weapons["Greataxe"].requires == 14
+
+
+def test_a_damaged_or_heavy_weapon_is_a_bane_on_the_parry_too() -> None:
+    state = _order(_state())
+    state["entities"]["pc"]["weapon_damaged"] = True
+    # Parry Blades 12 with a bane keeps the higher of two dice: 3 and 19 fails.
+    _, parried = _foe_hits(state, "parry", dice=Scripted(5, 4, 3, 19))
+    assert not parried.details["attacks"][0]["defended"]
+    state["entities"]["pc"]["weapon_damaged"] = False
+    _, dodged = _foe_hits(state, "dodge", dice=Scripted(5, 4, 3))  # a dodge has no weapon bane
+    assert dodged.details["attacks"][0]["defended"]

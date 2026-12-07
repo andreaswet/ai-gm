@@ -101,8 +101,11 @@ class Resolution:
         defender = self.details.get("defender")
         if not isinstance(rows, list) or not isinstance(defender, str) or not defender:
             return ()
-        return tuple(
-            attack for row in rows if (attack := AttackRecord.from_json(row, defender)) is not None
+        return tuple(  # a row names its own target when foes choose whom to attack (D-045)
+            attack
+            for row in rows
+            if (attack := AttackRecord.from_json(row, None if row.get("target") else defender))
+            is not None
         )
 
 
@@ -172,6 +175,20 @@ class Panel:
     buttons: tuple[Button, ...] = ()
     log: tuple[str, ...] = ()
     """The round so far: each result in the order it happened (D-043)."""
+
+
+@dataclass(frozen=True)
+class FoeTurn:
+    """A foe about to attack who may choose among several player characters (D-045).
+
+    ``targets`` are ``(id, name)`` pairs, the default first; ``log`` is the round so far
+    (D-043), which the AI as GM reads before it picks.
+    """
+
+    foe: str
+    name: str
+    targets: tuple[tuple[str, str], ...]
+    log: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -320,6 +337,21 @@ class Ruleset(Protocol):
         When the player goes on without a pick, the entry has ``choice`` ``None`` and
         ``defence`` true, and the ruleset applies its own default.
         """
+        ...
+
+    def foe_target(
+        self,
+        action: Action,
+        resolution: Resolution,
+        state: JSON,
+        dice: Dice,
+        phase: str = "after",
+    ) -> FoeTurn | None:
+        """The next foe in this phase that has a choice of player character to attack and no
+        pick yet, or ``None`` (D-045). Asked like :meth:`defence_choices`, before it, with a
+        copy of the dice. The pipeline writes the AI as GM's pick to
+        ``resolution.details["targets"]`` as ``{"foe", "target", "phase"}``, in order, and
+        ``resolve_attacks`` reads it. A ruleset whose foes have no choice returns ``None``."""
         ...
 
     def cannot_act(self, action: Action, state: JSON) -> str | None:

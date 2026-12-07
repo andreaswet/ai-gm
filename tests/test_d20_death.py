@@ -307,7 +307,8 @@ def test_a_rallied_character_at_0_hp_can_still_parry_or_dodge() -> None:
     state["entities"]["pc"]["rallied"] = True
     state["entities"]["orc"].update(attack=20, damage=4)
     action = Action("hold", "pc", foes=(Foe("orc"),))
-    offered = RS.defence_choices(action, Resolution(True, ""), state, Scripted(5, 4))
+    picked = {"targets": [{"foe": "orc", "target": "pc", "phase": "after"}]}  # Ash is there too
+    offered = RS.defence_choices(action, Resolution(True, "", [], picked), state, Scripted(5, 4))
     assert [c.id for c in offered] == ["parry", "dodge", "take"]
     # Not rallied: nobody offers a defence to someone lying down.
     state["entities"]["pc"]["rallied"] = False

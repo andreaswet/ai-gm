@@ -61,6 +61,16 @@ SNAPSHOT_CASES = [
             "answer": "Rowan's glare unsettles Mira.",
         },
     ),
+    (
+        "foe",
+        1,
+        {
+            "scene": SCENE,
+            "foe": "Orc",
+            "targets": "player: Rowan\npc2: Mira",
+            "log": "Rowan hits Orc for 4 damage",
+        },
+    ),
 ]
 
 
@@ -72,6 +82,7 @@ def test_only_the_loaded_prompt_versions_are_kept() -> None:
         "narrator.v5.md",
         "extractor.v8.md",
         "judge.v1.md",
+        "foe.v1.md",
         "anthropic-respond.v1.md",
     }
     assert loaded == TurnPrompts(

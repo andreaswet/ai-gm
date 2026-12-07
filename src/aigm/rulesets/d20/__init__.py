@@ -89,6 +89,7 @@ from aigm.ruleset import (
     Choice,
     ClockUnit,
     Foe,
+    FoeTurn,
     IntentError,
     Panel,
     PanelRow,
@@ -922,11 +923,14 @@ class D20:
         Plays the attacks on ``dice`` up to that hit; the caller passes a copy (D-035).
         """
         pending = self._attacks(action, resolution, state, dice, ask=True, phase=phase)[1]
-        if pending is None:
+        if pending is None or pending["kind"] != "defence":
             return []
         char, attacker = pending["defender"], pending["attacker"]
         weapon = self._weapon(char)
         who = entity_title(char) or "The character"
+        # Say who is hit when it isn't the character whose turn it is (D-045).
+        mine = entity_title(state["entities"][action.actor]) or action.actor
+        whom = "" if who == mine else f"{attacker} goes for {who}. "
         spent = f"{who} has already used their action this round." if pending["reacted"] else ""
         parry = not spent and weapon is not None and not self._too_weak(char, weapon)
         dodge = not spent and bool(self.pack.evade_skill)
@@ -940,7 +944,7 @@ class D20:
             Choice(
                 "parry",
                 "Parry",
-                f"Roll {weapon.skill if weapon else 'the weapon skill'} "
+                f"{whom}Roll {weapon.skill if weapon else 'the weapon skill'} "
                 f"to turn {attacker}'s blow aside.{crit}",
                 enabled=parry,
                 reason=no_parry,
@@ -948,12 +952,27 @@ class D20:
             Choice(
                 "dodge",
                 "Dodge",
-                f"Roll {self.pack.evade_skill} to get out of the way.{crit}",
+                f"{whom}Roll {self.pack.evade_skill} to get out of the way.{crit}",
                 enabled=dodge,
                 reason=spent or "This rules pack has no dodge rule.",
             ),
-            Choice("take", "Take it", f"Let {attacker}'s blow land."),
+            Choice("take", "Take it", f"{whom}Let {attacker}'s blow land."),
         ]
+
+    def foe_target(
+        self,
+        action: Action,
+        resolution: Resolution,
+        state: JSON,
+        dice: Dice,
+        phase: str = "after",
+    ) -> FoeTurn | None:
+        """The next foe to attack when it has more than one character to choose from and no
+        pick yet (D-045). Plays the attacks on ``dice`` up to it; the caller passes a copy."""
+        pending = self._attacks(action, resolution, state, dice, ask=True, phase=phase)[1]
+        if pending is None or pending["kind"] != "target":
+            return None
+        return FoeTurn(pending["foe"], pending["name"], pending["options"], pending["log"])
 
     def _attacks(
         self,
@@ -971,32 +990,26 @@ class D20:
         ``before`` phase the foes with a lower card than the defender's attack first and the
         round goes on; in the ``after`` phase the rest attack and the round ends.
         """
-        picks = resolution.details.get("picks", []) if resolution else []
-        picks = [p for p in picks if p.get("phase", "after") == phase]
+        details_in = resolution.details if resolution else {}
+        picks = [p for p in details_in.get("picks", []) if p.get("phase", "after") == phase]
         # A defence skipped without a pick takes the blow.
         defences = [
             p["choice"] or "take" for p in picks if p["choice"] in DEFENCES or p.get("defence")
         ]
+        # The AI as GM's pick of each foe's target, in the order the foes act (D-045).
+        chosen = [t for t in details_in.get("targets", []) if t.get("phase", "after") == phase]
         before = phase == "before"
-        waited = not before and bool(resolution and resolution.details.get("wait"))  # it applied
-        # Once the character's own turn is over (even if they only moved or held back) they have
-        # no action left for a parry or dodge until the next round; one who waits has not acted.
-        reacted = not before and not waited
+        waited = not before and bool(details_in.get("wait"))  # it applied
         hits = 0
         changes = _Changes(state)
-        defender = action.actor
-        defender_name = changes.name(defender)
-        _hp(changes[defender], defender_name)
-        spent = (state.get("fight") or {}).get("reacted", [])
-        if defender in spent or (
-            before and defender in (state.get("fight") or {}).get("acted", [])
-        ):
-            reacted = True  # the character already had their turn, or spent it on a reaction
+        actor = action.actor
+        actor_name = changes.name(actor)
+        _hp(changes[actor], actor_name)
         attacks: list[JSON] = []
         foes = [f for f in action.foes if changes[f.id].get("kind") not in NOT_FIGHTERS]
         for foe in foes:
             self._first_fight(changes, foe, dice)
-        pcs: list[str] = state.get("party") or [defender]
+        pcs: list[str] = state.get("party") or [actor]
         fight = None
         existing = state.get("fight")
         if existing and foes:
@@ -1011,20 +1024,28 @@ class D20:
             party = [
                 p for p in pcs if p in here and "hp" in changes[p] and not changes[p].get("dead")
             ]
-            ids = [*dict.fromkeys([defender, *party]), *(f.id for f in foes)]
+            ids = [*dict.fromkeys([actor, *party]), *(f.id for f in foes)]
             fight = fights.join(existing, ids, pcs, dice)
-            foes, done, round_over = self._turns(fight, defender, foes, changes, before, waited)
+            foes, done, round_over = self._turns(fight, actor, foes, changes, before, waited)
+        # Who can no longer parry or dodge this round: they have had their turn or spent it
+        # (D-041, D-044). A character who waits has not had their turn yet.
+        spent = {*(existing or {}).get("reacted", []), *(existing or {}).get("acted", [])}
+        if not before and not waited:
+            spent.add(actor)
+        reacted: list[str] = []  # who parried or dodged now, spending their turn
+        hit: list[str] = []  # the characters the foes went for
         moves: list[JSON] = []
         stood: list[str] = []
         harm: list[JSON] = []
         log: list[str] = []  # the round so far (D-043): the action's result, then the foes'
         if not before:
-            log += _action_lines(resolution, defender_name)
+            log += _action_lines(resolution, actor_name)
         for foe in foes:
             char = changes[foe.id]
             name = changes.name(foe.id)
-            if fights.is_out(fight, defender) or changes[defender].get("dead"):
-                break  # no target, no roll: the foes left keep their turn for later
+            options = self._targets(fight, actor, changes, state)
+            if not options:
+                break  # no one to attack, no roll: the foes left keep their turn for later
             done.append(foe.id)
             if not fights.can_fight(fight, foe.id, char) or _hp(char, name) == 0:
                 continue  # down, fled, surrendered or bound: no attack
@@ -1041,35 +1062,48 @@ class D20:
                 log.append(f"{name} moves in, now {apart} m away" if apart else f"{name} closes in")
                 if apart > self.pack.reach:
                     continue
+            # The target: the only one there is, else the AI as GM's pick (D-045).
+            if len(options) > 1 and not chosen and ask:
+                return Resolution(True, ""), {
+                    "kind": "target",
+                    "foe": foe.id,
+                    "name": name,
+                    "options": tuple((t, changes.name(t)) for t in options),
+                    "log": (*(fight or {}).get("log", []), *log),
+                }
+            pick = chosen.pop(0).get("target") if len(options) > 1 and chosen else None
+            target = pick if pick in options else options[0]
+            target_name = changes.name(target)
+            hit.append(target)
             roll = roll_under(char["attack"], [], [], dice, f"{name} attack")
             damage, defence, defended, counter_damage = 0, None, False, None
             if roll.success:
                 # Someone down (at 0 HP and not rallied) can't parry or dodge: no pause.
-                down = _hp(changes[defender], defender_name) == 0 and not changes[defender].get(
-                    "rallied"
-                )
+                down = _hp(changes[target], target_name) == 0 and not changes[target].get("rallied")
                 if down:
                     defence = "take"
                 elif hits < len(defences):
                     defence = defences[hits]
                 elif ask:
                     return Resolution(True, ""), {
+                        "kind": "defence",
                         "attacker": name,
-                        "defender": changes[defender],
+                        "defender": changes[target],
                         "crit": roll.natural == NATURAL_SUCCESS,
-                        "reacted": reacted,
+                        "reacted": target in spent,
                     }
                 if not down:
                     hits += 1  # only hits that paused count against the picks
-                if defence in ("parry", "dodge") and reacted:
-                    defence = "take"  # the character's action is spent: no reaction left
+                if defence in ("parry", "dodge") and target in spent:
+                    defence = "take"  # the character's turn is spent: no reaction left
                 if defence in ("parry", "dodge"):
-                    reacted = True  # a parry or dodge uses up the character's action
+                    spent.add(target)  # a parry or dodge uses up the character's turn
+                    reacted.append(target)
                 defended, counter = (
                     self._defend(
                         defence,
-                        changes[defender],
-                        defender_name,
+                        changes[target],
+                        target_name,
                         dice,
                         crit=roll.natural == NATURAL_SUCCESS,
                     )
@@ -1077,33 +1111,34 @@ class D20:
                     else (False, False)
                 )
                 if counter:
-                    counter_damage = self._counter(changes[defender], char, dice, defender_name)
+                    counter_damage = self._counter(changes[target], char, dice, target_name)
                     self._hurt(changes, foe.id, counter_damage, False, before, harm)
                 if not defended:  # the defence is declared before the damage roll
-                    damage = self._foe_damage(char, changes[defender], roll, dice, name)
+                    damage = self._foe_damage(char, changes[target], roll, dice, name)
             attacks.append(
                 {
                     "attacker": foe.id,
                     "name": name,
+                    "target": target_name,
                     "hit": roll.success and not defended,
                     "damage": damage,
                     "defence": defence if defence != "take" else None,
                     "defended": defended,
                     "counter": counter_damage,
                     "foe_max": _top(changes[foe.id]),
+                    "target_max": _top(changes[target]),
                 }
             )
-            log.append(_attack_line(attacks[-1], defender_name))
-            self._hurt(
-                changes, defender, damage, True, before, harm
-            )  # before: this turn's upkeep skips it
+            log.append(_attack_line(attacks[-1], target_name))
+            # A fall before this turn's upkeep waits a turn for its first death roll.
+            self._hurt(changes, target, damage, True, before, harm)
         shown = [
             {
                 "id": eid,
                 "name": changes.name(eid),
                 "state": fights.state_word(fight, eid, changes[eid]),
             }
-            for eid in (defender, *(foe.id for foe in action.foes))
+            for eid in dict.fromkeys([actor, *hit, *(foe.id for foe in action.foes)])
             if "hp" in changes[eid]
         ]
         details: JSON = {}
@@ -1118,14 +1153,15 @@ class D20:
                 for f in action.foes
                 if fights.distance(fight, f.id)
             ]
-            fight = {**fight, "acted": done, "log": [*fight.get("log", []), *log]}
+            fight = {
+                **fight,
+                "acted": done,
+                "log": [*fight.get("log", []), *log],
+                "reacted": [*dict.fromkeys([*fight.get("reacted", []), *reacted])],
+            }
             if before:  # the round goes on with the character's own action
-                if reacted:
-                    fight = {**fight, "reacted": [*fight.get("reacted", []), defender]}
                 changes.deltas.append(StateDelta("set", FIGHT_TARGET, "", fight))
             else:
-                if waited and reacted and defender not in fight.get("reacted", []):
-                    fight = {**fight, "reacted": [*fight.get("reacted", []), defender]}
                 if not round_over:  # the PC whose turn was next may have fallen just now
                     alive = {p: changes[p] for p in fight["pcs"] if p in fight["cards"]}
                     round_over = fights.next_pc(fight, alive) is None
@@ -1152,14 +1188,29 @@ class D20:
         details = {
             **base.details,
             **details,
-            "defender": defender_name,
+            "defender": actor_name,
             "attacks": [*base.details.get("attacks", []), *attacks],  # the first phase's, then ours
             "fight": shown,
             "harm": [*base.details.get("harm", []), *harm],  # the action's, then the foes'
-            "pc_max": _top(changes[defender]),
+            "pc_max": _top(changes[actor]),
         }
         full = Resolution(base.success, base.summary, [*base.deltas, *changes.deltas], details)
         return full, None
+
+    @staticmethod
+    def _targets(fight: JSON | None, actor: str, changes: _Changes, state: JSON) -> list[str]:
+        """The player characters a foe may attack: in the fight, present, alive and still in
+        it; the character whose turn it is first (the default when no pick is made)."""
+        here = (state.get("scene") or {}).get("present", [actor])
+        pcs = [actor, *((fight or {}).get("pcs") or state.get("party") or [])]
+        return [
+            p
+            for p in dict.fromkeys(pcs)
+            if (p == actor or p in here)
+            and "hp" in changes[p]
+            and not changes[p].get("dead")
+            and not fights.is_out(fight, p)
+        ]
 
     @staticmethod
     def _turns(
@@ -2128,7 +2179,7 @@ class D20:
             return " ".join(lines)
         rows = details.get("attacks", [])
         for attack, row in zip(resolution.foe_attacks, rows, strict=False):
-            size = _size(attack.damage, top)
+            size = _size(attack.damage, row.get("target_max", top))
             outcome = f"hit, {size}" if attack.hit else "miss"
             if row.get("defended"):
                 outcome = f"{row['defence']} succeeds, no harm"

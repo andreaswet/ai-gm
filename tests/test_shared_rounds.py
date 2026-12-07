@@ -224,7 +224,7 @@ def test_the_log_has_free_attacks_on_a_move_and_death_rolls() -> None:
     ]
 
 
-def test_foes_who_lose_their_target_keep_their_turn() -> None:
+def test_a_foe_whose_target_falls_goes_for_another_character() -> None:
     ruleset = with_rules_pack(SAMPLE)
     pc = {"kind": "character", **ruleset.new_character({"name": "Bram"})}
     state = {
@@ -240,19 +240,13 @@ def test_foes_who_lose_their_target_keep_their_turn() -> None:
         },
     }  # fmt: skip
     action = Action("hold", "q", foes=(Foe("orc"), Foe("orc2")))
-    result = ruleset.resolve_attacks(action, None, state, ScriptedDice(5, 4), "before")
+    picks = {"targets": [{"foe": "orc", "target": "q", "phase": "before"}]}
+    stub = Resolution(True, "", [], picks)
+    result = ruleset.resolve_attacks(action, stub, state, ScriptedDice(5, 4), "before")
     assert any(d.target == "q" and d.path == "dead" and d.value for d in result.deltas)
+    assert [row["target"] for row in result.details["attacks"]] == ["Bram", "Wren"]
     (fight,) = [d.value for d in result.deltas if d.target == "@fight"]
-    assert fight["acted"] == ["orc"]  # Early never got to swing: it acts on Wren's turn
-
-
-def test_a_character_at_0_hp_without_death_rules_gets_no_turn() -> None:
-    fight = {"pcs": ["p", "q"], "fighters": ["p", "q"], "cards": {"p": 1, "q": 2}, "acted": []}
-    down = {"hp": 0, "max_hp": 10}
-    up = {"hp": 5, "max_hp": 10}
-    assert fights.next_pc(fight, {"p": down, "q": up}) == "q"
-    rolling = {**down, "death": {"ok": 0, "fail": 0}}
-    assert fights.next_pc(fight, {"p": rolling, "q": up}) == "p"  # may try to rally
+    assert fight["acted"] == ["orc", "orc2"]
 
 
 def test_a_parry_counterattack_is_in_the_log() -> None:
@@ -277,3 +271,84 @@ def test_a_fight_won_before_every_character_acts_still_counts_its_round() -> Non
     result = ruleset.resolve_attacks(action, Resolution(True, ""), state, Dice(1))
     assert result.details["outcome"] == "won"
     assert [d.value for d in result.deltas if d.target == "@clock"] == [1]
+
+
+def _picking(target: str, spy: list):  # noqa: ANN202
+    """Offline providers whose AI as GM sends every foe at ``target`` (D-045)."""
+    from aigm.llm import Completion, FakeProvider, Usage
+
+    def factory(line: str):  # noqa: ANN202
+        base = fake_providers(line)
+        usage = Usage(0, 0, 0.0)
+        intent = FakeProvider([Completion(f'{{"target": "{target}"}}', usage)] * 10)
+        spy.append(intent)
+        return type(base)(intent, base.narrator, base.extractor)
+
+    return factory
+
+
+def _picking_session(tmp_path: Path, target: str, spy: list) -> CampaignSession:
+    _session(tmp_path)
+    data = tmp_path / "data"
+    return CampaignSession.open(
+        data / "party.sqlite3", providers_factory=_picking(target, spy), data_dir=data
+    )
+
+
+def test_a_foe_can_go_for_another_character_who_then_defends(tmp_path: Path) -> None:
+    spy: list = []
+    session = _picking_session(tmp_path, "pc3", spy)
+    view = session.press_turn("hold")  # Bram's turn; the AI sends the orcs at Cara
+    assert isinstance(view, WaitingView) and view.defence
+    hints = {c.id: c for c in view.choices}
+    assert hints["parry"].enabled and "Orc goes for Cara" in hints["parry"].hint
+    _settle(session.choose("parry"), session)
+    fight = _fight(session)
+    assert "pc3" in fight["reacted"]  # Cara's parry spent her turn
+    assert any("Cara" in line for line in fight["log"])
+
+
+def test_the_ai_sees_the_round_so_far_when_it_picks(tmp_path: Path) -> None:
+    spy: list = []
+    session = _picking_session(tmp_path, "player", spy)
+    _settle(session.press_turn("hold"), session)
+    prompts = [call.messages[-1]["content"] for p in spy for call in p.calls]
+    assert len(prompts) == 2  # one pick for each orc
+    assert "Bram holds back and watches" in prompts[1]  # Early's pick comes after Bram's turn
+    assert "pc3: Cara" in prompts[0] and "pc2: Bram" in prompts[0]
+
+
+def test_a_turn_with_picks_replays_from_its_seed(tmp_path: Path) -> None:
+    spy: list = []
+    session = _picking_session(tmp_path, "pc3", spy)
+    _settle(session.press_turn("hold"), session)
+    with MemoryStore(session.path) as store:
+        (event,) = store.iter_events()
+        _, _, player, state = store.load_campaign()
+    assert [t["target"] for t in event.resolution.details["targets"]] == ["pc3", "pc3"]
+    with MemoryStore(tmp_path / "scratch.sqlite3") as scratch:
+        again = replay(
+            event, state, ruleset=session.ruleset, memory=scratch,
+            prompts=TurnPrompts.load(), player_id=player,
+        )  # fmt: skip
+    assert again.event.rolls == event.rolls and again.event.resolution == event.resolution
+
+
+def test_any_character_felled_before_the_action_waits_for_their_first_death_roll() -> None:
+    ruleset = with_rules_pack(SAMPLE)
+    pc = {"kind": "character", **ruleset.new_character({"name": "Wren"})}
+    state = {
+        "entities": {"p": pc, "q": {**pc, "name": "Ash", "hp": 1}, "orc": ORC},
+        "scene": {"location": None, "present": ["p", "q", "orc"], "summary": ""},
+        "party": ["p", "q"],
+        "fight": {
+            "round": 1, "pcs": ["p", "q"], "fighters": ["p", "q", "orc"], "joining": [],
+            "cards": {"orc": 1, "p": 2, "q": 3}, "acted": [],
+        },
+    }  # fmt: skip
+    picks = {"targets": [{"foe": "orc", "target": "q", "phase": "before"}]}
+    action = Action("hold", "p", foes=(Foe("orc"),))
+    stub = Resolution(True, "", [], picks)
+    result = ruleset.resolve_attacks(action, stub, state, ScriptedDice(5, 4), "before")
+    (death,) = [d.value for d in result.deltas if d.target == "q" and d.path == "death"]
+    assert death["fresh"] is True

@@ -28,12 +28,14 @@ ORC = {"kind": "character", "name": "Orc", "hp": 30, "max_hp": 30, "attack": 19,
 USAGE = Usage(1, 1, 0.001)
 
 
-def _session(tmp_path: Path, **orc: object) -> CampaignSession:
+def _session(
+    tmp_path: Path, seed: int = 5, factory=fake_providers, **orc: object
+) -> CampaignSession:
     data = tmp_path / "data"
     shutil.copytree(SAMPLE, data / "rules" / "sample")
     path = data / "fight.sqlite3"
     CampaignSession.create(
-        path, "d20", "Wren", 5, providers_factory=fake_providers, rules_pack="sample", data_dir=data
+        path, "d20", "Wren", seed, providers_factory=factory, rules_pack="sample", data_dir=data
     )
     with sqlite3.connect(path) as db:
         (raw,) = db.execute("SELECT initial_state FROM campaign").fetchone()
@@ -43,7 +45,7 @@ def _session(tmp_path: Path, **orc: object) -> CampaignSession:
         fight = fights.join(None, ["player", "orc"], ["player"], Dice(1))
         state["fight"] = {**fight, "cards": {"player": 2, "orc": 1}}  # the orc acts first
         db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
-    return CampaignSession.open(path, providers_factory=fake_providers, data_dir=data)
+    return CampaignSession.open(path, providers_factory=factory, data_dir=data)
 
 
 def test_a_hit_waits_for_a_defence_and_taking_it_lands_the_blow(tmp_path: Path) -> None:
@@ -131,3 +133,67 @@ def test_the_extractor_cannot_write_harm(tmp_path: Path) -> None:
     assert sheet["hp"] > 0 and session._state.entities["orc"].attrs["hp"] == 30  # noqa: SLF001
     fight = session._state.fight or {}  # noqa: SLF001
     assert not fight.get("out") and not fight.get("prisoners")
+
+
+def _typed(intent: str):
+    def factory(_text: str) -> Providers:
+        return Providers(
+            FakeProvider([Completion(intent, USAGE)]),
+            FakeProvider([Completion("It happens.", USAGE)]),
+            FakeProvider([Completion('{"deltas":[]}', USAGE)]),
+        )
+
+    return factory
+
+
+def test_a_typed_turn_with_no_mechanics_pauses_for_a_defence_too(tmp_path: Path) -> None:
+    factory = _typed('{"kind":"freeform","params":{},"foes":[{"id":"orc"}]}')
+    session = _session(tmp_path, factory=factory)
+    waiting = session.start_turn("I square up to the orc")
+    assert isinstance(waiting, WaitingView) and waiting.defence
+    view = session.choose("take")
+    assert isinstance(view, TurnView)
+    with MemoryStore(session.path) as store:
+        (event,) = store.iter_events()
+        _, _, player, before = store.load_campaign()
+    with MemoryStore(tmp_path / "scratch.sqlite3") as scratch:
+        again = replay(
+            event,
+            before,
+            ruleset=session.ruleset,
+            memory=scratch,
+            prompts=TurnPrompts.load(),
+            player_id=player,
+        )
+    assert again.event.rolls == event.rolls and again.event.resolution == event.resolution
+
+
+def test_a_skipped_push_then_a_defence_still_replays(tmp_path: Path) -> None:
+    intent = (
+        '{"kind":"test","params":{"skill":"Climbing","banes":["wet rock"]},"foes":[{"id":"orc"}]}'
+    )
+    for seed in range(1, 40):
+        session = _session(tmp_path / str(seed), seed, _typed(intent))
+        first = session.start_turn("climb away")
+        if isinstance(first, WaitingView) and [c.id for c in first.choices] == ["push"]:
+            second = session.choose(None)  # decline to push
+            if isinstance(second, WaitingView) and second.defence:
+                break
+    else:
+        raise AssertionError("no seed gave a failed roll and a hit")
+    view = session.choose("take")
+    assert isinstance(view, TurnView)
+    with MemoryStore(session.path) as store:
+        (event,) = store.iter_events()
+        _, _, player, before = store.load_campaign()
+    assert [p["choice"] for p in event.resolution.details["picks"]] == [None, "take"]
+    with MemoryStore(session.path.parent / "scratch.sqlite3") as scratch:
+        again = replay(
+            event,
+            before,
+            ruleset=session.ruleset,
+            memory=scratch,
+            prompts=TurnPrompts.load(),
+            player_id=player,
+        )
+    assert again.event.rolls == event.rolls and again.event.resolution == event.resolution

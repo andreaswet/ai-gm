@@ -878,6 +878,9 @@ class D20:
             details["mishap"] = mishap.text
             if mishap.effect == "damaged":
                 deltas.append(StateDelta("set", action.actor, "weapon_damaged", True))
+            elif mishap.effect == "dropped":
+                deltas.append(StateDelta("set", action.actor, "dropped_weapon", char["weapon"]))
+                deltas.append(StateDelta("set", action.actor, "weapon", None))
         details.update(
             roll=roll.kept,
             natural=roll.natural,

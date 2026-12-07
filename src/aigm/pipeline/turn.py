@@ -322,7 +322,15 @@ class TurnPipeline:
                     player_input, state, seed, action, resolution, choices, dice, calls, recent
                 )
         waiting = self._defence(
-            player_input, state, seed, action, resolution, foes, dice, calls, recent
+            player_input,
+            state,
+            seed,
+            action or Action(FREEFORM, acting, foes=foes),
+            resolution or Resolution(True, ""),
+            foes,
+            dice,
+            calls,
+            recent,
         )
         if waiting is not None:
             return waiting
@@ -346,8 +354,8 @@ class TurnPipeline:
         player_input: str,
         state: GameState,
         seed: int,
-        action: Action | None,
-        resolution: Resolution | None,
+        action: Action,
+        resolution: Resolution,
         foes: tuple[Foe, ...],
         dice: Dice,
         calls: list[LLMCall],
@@ -358,7 +366,7 @@ class TurnPipeline:
         Asked only after the player's own resolved action. The ruleset plays the attacks on a
         copy of the dice up to the hit and offers the choices (D-035); nothing is saved.
         """
-        if action is None or resolution is None or action.actor not in state.pcs(self.player_id):
+        if action.actor not in state.pcs(self.player_id):
             return None
         if not (foes or state.fight):
             return None
@@ -403,6 +411,11 @@ class TurnPipeline:
         dice, calls = copy.deepcopy(waiting.dice), list(waiting.calls)
         if pick is None and waiting.defence:
             pick = Pick("take")  # going on without a choice takes the blow
+        if pick is None:
+            # A skipped pause is recorded too, so a replay skips it at the same step.
+            skip = {"choice": None, "option": None, "text": ""}
+            details = {**resolution.details, "picks": [*waiting.picks, skip]}
+            resolution = replace(resolution, details=details)
         if pick is not None:
             choice = next((c for c in waiting.choices if c.id == pick.choice), None)
             if choice is None:
@@ -463,7 +476,7 @@ class TurnPipeline:
             waiting.player_input,
             waiting.state,
             waiting.seed,
-            action,
+            None if action.kind == FREEFORM else action,
             resolution,
             action.foes,
             dice,
@@ -743,7 +756,12 @@ def replay(
     for pick in picks:
         if isinstance(result, TurnResult):
             break
-        result = pipeline.resume(result, Pick(pick["choice"], pick.get("option"), pick["text"]))
+        taken = (
+            None
+            if pick["choice"] is None
+            else Pick(pick["choice"], pick.get("option"), pick["text"])
+        )
+        result = pipeline.resume(result, taken)
     return result if isinstance(result, TurnResult) else pipeline.resume(result, None)
 
 

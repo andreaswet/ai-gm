@@ -46,7 +46,8 @@ class Armor:
 class Mishap:
     text: str
     effect: str = "none"
-    """``none``, ``damaged`` (the weapon gives a bane until mended) or ``dropped``."""
+    """``none``, ``damaged`` (the weapon gives a bane until mended) or ``dropped`` (the
+    weapon leaves the character's hand; its name is kept as ``dropped_weapon``)."""
 
 
 MISHAP_EFFECTS = ("none", "damaged", "dropped")

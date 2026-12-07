@@ -482,3 +482,19 @@ def test_a_toppling_weapon_gives_a_boon_to_topple() -> None:
         Action("attack", "pc", {"target": "orc", "topple": True}), state, Scripted(15, 19)
     )
     assert ["Boon", "Toppling weapon"] not in result.details["slip"]
+
+
+def test_a_dragon_on_a_parry_counterattacks_unless_the_foe_rolled_one_too() -> None:
+    state = _order(_state())
+    # The orc hits (5); the parry rolls a 1; the counter is a d8 (4) and a d4 (3).
+    _, result = _foe_hits(state, "parry", dice=Scripted(5, 1, 4, 3))
+    row = result.details["attacks"][0]
+    assert row["defended"] and row["counter"] == 7
+    assert _hp_after(result, "orc") == 12 - 7
+    assert "counterattacks" in RS.narration_brief(result)
+    plain = _foe_hits(_order(_state()), "parry", dice=Scripted(5, 3))[1]
+    assert plain.details["attacks"][0]["counter"] is None  # a plain success
+    both = _foe_hits(_order(_state()), "parry", dice=Scripted(1, 1, 4, 4))[1]
+    assert both.details["attacks"][0]["counter"] is None  # a critical hit: only a 1 parries it
+    dodge = _foe_hits(_order(_state()), "dodge", dice=Scripted(5, 1, 4, 3))[1]
+    assert dodge.details["attacks"][0]["counter"] is None  # only a parry counterattacks

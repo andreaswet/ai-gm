@@ -879,7 +879,7 @@ class D20:
                 if apart > self.pack.reach:
                     continue
             roll = roll_under(char["attack"], [], [], dice, f"{name} attack")
-            damage, defence, defended = 0, None, False
+            damage, defence, defended, counter_damage = 0, None, False, None
             if roll.success:
                 # Someone down (at 0 HP and not rallied) can't parry or dodge: no pause.
                 down = _hp(changes[defender], defender_name) == 0 and not changes[defender].get(
@@ -902,13 +902,20 @@ class D20:
                     defence = "take"  # the character's action is spent: no reaction left
                 if defence in ("parry", "dodge"):
                     reacted = True  # a parry or dodge uses up the character's action
-                defended = defence in ("parry", "dodge") and self._defend(
-                    defence,
-                    changes[defender],
-                    defender_name,
-                    dice,
-                    crit=roll.natural == NATURAL_SUCCESS,
+                defended, counter = (
+                    self._defend(
+                        defence,
+                        changes[defender],
+                        defender_name,
+                        dice,
+                        crit=roll.natural == NATURAL_SUCCESS,
+                    )
+                    if defence in ("parry", "dodge")
+                    else (False, False)
                 )
+                if counter:
+                    counter_damage = self._counter(changes[defender], char, dice, defender_name)
+                    self._hurt(changes, foe.id, counter_damage, False, before, harm)
                 if not defended:  # the defence is declared before the damage roll
                     damage = self._foe_damage(char, changes[defender], roll, dice, name)
             attacks.append(
@@ -919,6 +926,8 @@ class D20:
                     "damage": damage,
                     "defence": defence if defence != "take" else None,
                     "defended": defended,
+                    "counter": counter_damage,
+                    "foe_max": _top(changes[foe.id]),
                 }
             )
             self._hurt(
@@ -1290,19 +1299,32 @@ class D20:
         armor = self.pack.armor.get(char.get("armor"))
         return armor.value + armor.bonus.get(kind or "", 0) if armor else 0
 
-    def _defend(self, how: str, char: JSON, name: str, dice: Dice, crit: bool) -> bool:
+    def _defend(self, how: str, char: JSON, name: str, dice: Dice, crit: bool) -> tuple[bool, bool]:
         """Roll a parry (the weapon's skill) or a dodge (the pack's evade skill). Only a
-        natural 1 stops a critical hit."""
+        natural 1 stops a critical hit. Also says whether a parry earned a counterattack: a
+        natural 1 on it, unless the attacker rolled one too."""
         weapon = self._weapon(char)
         skill = weapon.skill if how == "parry" and weapon else self.pack.evade_skill
         if skill is None or (how == "parry" and (weapon is None or self._too_weak(char, weapon))):
-            return False
+            return False, False
         attribute, chance = self._target(char, skill, name)
         banes = self._condition_banes(char, attribute)
         if how == "parry" and weapon:
             banes += self._weapon_banes(char, weapon)
         roll = roll_under(chance, [], banes, dice, f"{name} {how}")
-        return roll.success and (not crit or roll.natural == NATURAL_SUCCESS)
+        won = roll.success and (not crit or roll.natural == NATURAL_SUCCESS)
+        return won, won and how == "parry" and not crit and roll.natural == NATURAL_SUCCESS
+
+    def _counter(self, char: JSON, foe: JSON, dice: Dice, name: str) -> int:
+        """A parry's dragon counterattack: the weapon's dice and bonus against the attacker,
+        with no attack roll and nothing to parry or dodge."""
+        weapon = self._weapon(char)
+        if weapon is None:
+            return 0
+        rolled = sum(dice.roll(1, weapon.damage, label=f"{name} counterattack"))
+        return max(
+            0, rolled + self._bonus(char, weapon, dice, name) - self._armor(foe, weapon.type)
+        )
 
     def _too_weak(self, char: JSON, weapon: Weapon) -> bool:
         """Under half the weapon's requirement, a character can't use it at all."""
@@ -1852,6 +1874,10 @@ class D20:
             outcome = f"hit, {size}" if attack.hit else "miss"
             if row.get("defended"):
                 outcome = f"{row['defence']} succeeds, no harm"
+                if row.get("counter") is not None:
+                    outcome += (
+                        f", and the parry counterattacks: {_size(row['counter'], row['foe_max'])}"
+                    )
             elif row.get("defence") and attack.hit:
                 outcome = f"{row['defence']} fails, hit, {size}"
             lines.append(f"{attack.attacker} attacks {attack.target}: {outcome}.")

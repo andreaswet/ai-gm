@@ -783,8 +783,13 @@ class D20:
             *again.deltas,
         ]
         slip = [*resolution.details["slip"], ["Pushed", f"{pick.option.capitalize()}: {pick.text}"]]
+        # Keep what the turn had already added (earlier foes' attacks and harm), and replace
+        # the player's own attack result.
+        harm = [*resolution.details.get("harm", []), *again.details.get("harm", [])]
         details = {
+            **resolution.details,
             **again.details,
+            "harm": harm,
             "pushed": pushed,
             "first_try": resolution.summary,
             "slip": [*slip, *again.details["slip"]],

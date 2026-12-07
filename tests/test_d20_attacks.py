@@ -500,6 +500,15 @@ def test_a_dragon_on_a_parry_counterattacks_unless_the_foe_rolled_one_too() -> N
     assert dodge.details["attacks"][0]["counter"] is None  # only a parry counterattacks
 
 
+def replace_details(resolution: Resolution, **more: object) -> Resolution:
+    return Resolution(
+        resolution.success,
+        resolution.summary,
+        resolution.deltas,
+        {**resolution.details, **more},
+    )
+
+
 def test_a_failed_attack_can_be_pushed_for_one_new_try() -> None:
     state = _state()
     action = Action("attack", "pc", {"target": "orc"})
@@ -513,6 +522,11 @@ def test_a_failed_attack_can_be_pushed_for_one_new_try() -> None:
     assert pushed.details["pushed"]["condition"] == "worn" and _hp_after(pushed) == 12 - 7
     assert any(d.path == "conditions" and d.value == "worn" for d in pushed.deltas)
     assert RS.choices(action, pushed, state) == []  # only one push
+    earlier = replace_details(missed, attacks=[{"attacker": "x"}], harm=[{"name": "Wren"}])
+    kept = RS.choose(action, earlier, Pick("push", "worn", "z"), state, Scripted(5, 4, 3))
+    assert kept.details["attacks"] == [{"attacker": "x"}] and kept.details["harm"] == [
+        {"name": "Wren"}
+    ]
     brief = RS.narration_brief(pushed)
     assert "first try failed" in brief and "one more try" in brief and "worn" in brief
     again = RS.choose(action, missed, Pick("push", "worn", "x"), state, Scripted(16))

@@ -800,14 +800,6 @@ class D20:
             Choice("take", "Take it", f"Let {attacker}'s blow land."),
         ]
 
-    @staticmethod
-    def _can_react(action: Action) -> bool:
-        """Whether the character still has their action for a parry or dodge: they held back,
-        only moved (a dash is an action) or did nothing with the rules this turn."""
-        if action.kind == "move":
-            return not action.params.get("dash")
-        return action.kind not in ("attack", "test", "pick_up", "rally", "save_life")
-
     def _attacks(
         self,
         action: Action,
@@ -832,7 +824,9 @@ class D20:
         ]
         before = phase == "before"
         waited = not before and bool(resolution and resolution.details.get("wait"))  # it applied
-        reacted = False if before else not self._can_react(action)
+        # Once the character's own turn is over (even if they only moved or held back) they have
+        # no action left for a parry or dodge until the next round; one who waits has not acted.
+        reacted = not before and not waited
         hits = 0
         changes = _Changes(state)
         defender = action.actor

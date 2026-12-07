@@ -210,9 +210,10 @@ def test_openai_returns_text_and_usage() -> None:
     create.assert_called_once_with(model="test-model", messages=MESSAGES)
 
 
-def test_openai_returns_structured_tool_arguments() -> None:
+@pytest.mark.parametrize("finish_reason", ["stop", "tool_calls"])
+def test_openai_returns_structured_tool_arguments(finish_reason: str) -> None:
     arguments = '{"kind":"test"}'
-    provider, create = openai_stub("tool_calls", openai_tool_message(arguments))
+    provider, create = openai_stub(finish_reason, openai_tool_message(arguments))
 
     assert provider.complete(MESSAGES, json_schema=SCHEMA) == Completion(arguments, USAGE)
     create.assert_called_once_with(
@@ -241,10 +242,34 @@ def test_adapters_reject_truncated_replies_with_usage(schema: JSON | None) -> No
     assert anthropic_error.value.usage == openai_error.value.usage == USAGE
 
 
-def test_openai_rejects_invalid_json_with_usage() -> None:
-    provider, _ = openai_stub("tool_calls", openai_tool_message("{invalid"))
+@pytest.mark.parametrize("finish_reason", ["length", "content_filter"])
+def test_openai_rejects_incomplete_tool_replies_with_usage(finish_reason: str) -> None:
+    provider, _ = openai_stub(finish_reason, openai_tool_message('{"kind":"test"}'))
 
-    with pytest.raises(CompletionError, match="invalid JSON") as error:
+    with pytest.raises(CompletionError, match=finish_reason) as error:
+        provider.complete(MESSAGES, json_schema=SCHEMA)
+
+    assert error.value.usage == USAGE
+
+
+def test_openai_rejects_missing_tool_call_with_usage() -> None:
+    provider, _ = openai_stub("stop", SimpleNamespace(content='{"kind":"test"}', tool_calls=None))
+
+    with pytest.raises(CompletionError, match="no usable output") as error:
+        provider.complete(MESSAGES, json_schema=SCHEMA)
+
+    assert error.value.usage == USAGE
+
+
+@pytest.mark.parametrize(
+    ("arguments", "error_message"), [("{invalid", "invalid JSON"), ("[]", "no usable output")]
+)
+def test_openai_rejects_invalid_tool_arguments_with_usage(
+    arguments: str, error_message: str
+) -> None:
+    provider, _ = openai_stub("stop", openai_tool_message(arguments))
+
+    with pytest.raises(CompletionError, match=error_message) as error:
         provider.complete(MESSAGES, json_schema=SCHEMA)
 
     assert error.value.usage == USAGE

@@ -1463,7 +1463,10 @@ def test_d20_campaign_uses_a_rules_pack_from_the_data_directory(
     assert "<dt>Skills</dt><dd>Climbing 16, " in sheet
     assert "<dt>Conditions</dt><dd>None</dd>" in sheet
     set_testing_mode(client, token, True, "d20")
-    action = '{"kind":"test","params":{"skill":"Climbing"}}'
+    action = '{"kind":"test","params":{"skill":"Climbing","banes":["wet <rock>"]}}'
     played = client.post(f"{play_url}/turn", data={"action": action, "csrf": token})
     assert played.status_code == 200
-    assert "Climbing roll (1d20)" in played.text
+    assert "Climbing roll (2d20)" in played.text
+    assert "<dt>Bane</dt><dd>wet &lt;rock&gt;</dd>" in played.text
+    assert re.search(r"<dt>Roll</dt><dd>\d+ against 16</dd>", played.text)
+    assert "<dt>Odds</dt>" not in played.text

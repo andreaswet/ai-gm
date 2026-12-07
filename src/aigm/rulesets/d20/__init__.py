@@ -7,6 +7,14 @@ boon, the highest for a bane. Boons and banes cancel one for one, and each one
 carries a reason. Every condition gives a bane on its attribute and that
 attribute's skills.
 
+The intent model, as the GM, picks the skill, any boons and banes with a reason
+each, one helper and an opponent (D-035, D-037). Code adds the rule-given ones
+(conditions, help), nets them and rolls. In an opposed roll both sides roll:
+the active side wins when it succeeds and the opponent fails, or both succeed
+and its number is equal or lower. In an open roll (no active side) both
+re-roll while both fail or both succeed with the same number. An NPC without a
+skill or its attribute on its sheet uses the pack's ``npc_skill``.
+
 Characters have six attributes, skills (a base chance from the attribute,
 double when trained), HP, WP and conditions. The skill list, attribute links,
 base-chance table, conditions and starting character come from a rules pack.
@@ -19,19 +27,26 @@ rolls one attack.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
 from aigm.core.names import entity_title
 from aigm.dice import Dice
-from aigm.ruleset import DANGER_WORDS, JSON, Action, Foe, Resolution, StateDelta
-from aigm.rulesets.d20.pack import RulesPack, load_rules_pack
+from aigm.ruleset import (
+    DANGER_WORDS,
+    JSON,
+    Action,
+    Foe,
+    IntentError,
+    Resolution,
+    StateDelta,
+    UnknownTargetError,
+)
+from aigm.rulesets.d20.pack import SIDES, RulesPack, load_rules_pack
 
-SIDES = 20
 NATURAL_SUCCESS = 1
 NATURAL_FAILURE = 20
-ODDS = ("easier", "normal", "harder")
-ODDS_REASON = {"easier": "the GM judged it easier", "harder": "the GM judged it harder"}
 
 
 @dataclass(frozen=True)
@@ -52,6 +67,8 @@ DANGER = {
 }
 DEFAULT_DANGER = "normal"
 NOT_FIGHTERS = ("place", "item")
+REASONS = "Circumstances in the scene that {verb} the attempt, one short plain reason each \
+(no numbers). Leave out conditions and help: the rules add those."
 
 
 @dataclass(frozen=True)
@@ -60,6 +77,7 @@ class D20Roll:
     dice: tuple[int, ...]
     kept: int
     success: bool
+    banes: tuple[str, ...] = ()
 
     @property
     def natural(self) -> int | None:
@@ -72,7 +90,23 @@ def roll_under(target: int, boons: list[str], banes: list[str], dice: Dice, labe
     results = dice.roll(1 + abs(net), SIDES, label=label)
     kept = min(results) if net >= 0 else max(results)
     success = kept == NATURAL_SUCCESS or (kept != NATURAL_FAILURE and kept <= target)
-    return D20Roll(target, results, kept, success)
+    return D20Roll(target, results, kept, success, tuple(banes))
+
+
+def _ties(mine: D20Roll, theirs: D20Roll) -> bool:
+    """Whether an open opposed roll must be rolled again."""
+    return mine.success == theirs.success and (not mine.success or mine.kept == theirs.kept)
+
+
+def _wins(mine: D20Roll, theirs: D20Roll) -> bool:
+    return mine.success and (not theirs.success or mine.kept <= theirs.kept)
+
+
+def _reasons(params: JSON, key: str) -> list[str]:
+    raw = params.get(key, [])
+    if not isinstance(raw, list) or not all(isinstance(r, str) and r.strip() for r in raw):
+        raise IntentError(f"{key} must be a list of reasons")
+    return [reason.strip() for reason in raw]
 
 
 def _whole(value: object, low: int) -> bool:
@@ -179,6 +213,7 @@ class D20:
         }
 
     def action_schema(self) -> JSON:
+        skill = {"enum": [*self.pack.skills, *self.pack.attributes]}
         return {
             "oneOf": [
                 {
@@ -189,8 +224,36 @@ class D20:
                         "params": {
                             "required": ["skill"],
                             "properties": {
-                                "skill": {"enum": [*self.pack.skills, *self.pack.attributes]},
-                                "odds": {"enum": list(ODDS), "default": "normal"},
+                                "skill": skill,
+                                "boons": {
+                                    "type": "array",
+                                    "items": {"type": "string"},
+                                    "description": REASONS.format(verb="help"),
+                                },
+                                "banes": {
+                                    "type": "array",
+                                    "items": {"type": "string"},
+                                    "description": REASONS.format(verb="hinder"),
+                                },
+                                "helper": {
+                                    "type": "string",
+                                    "description": "One character present who helps "
+                                    "the actor with this attempt, if any: their exact ID.",
+                                },
+                                "opponent": {
+                                    "type": "object",
+                                    "required": ["id", "skill"],
+                                    "description": "Only when a character present "
+                                    "actively works against the attempt, such as a guard "
+                                    "searching for a sneaking thief: their exact ID and "
+                                    "the skill or attribute they roll. Set open to true "
+                                    "when neither side acts first, such as a race.",
+                                    "properties": {
+                                        "id": {"type": "string"},
+                                        "skill": skill,
+                                        "open": {"type": "boolean", "default": False},
+                                    },
+                                },
                             },
                         },
                     },
@@ -198,8 +261,12 @@ class D20:
             ]
         }
 
-    def _target(self, char: JSON, skill: str, name: str) -> tuple[str, int]:
-        """The attribute a roll uses and the chance to roll under."""
+    def _target(self, char: JSON, skill: str, name: str, npc: bool = False) -> tuple[str, int]:
+        """The attribute a roll uses and the chance to roll under.
+
+        With ``npc``, a character without the skill or its attribute uses the
+        pack's ``npc_skill`` instead of failing.
+        """
         pack = self.pack
         if skill in pack.attributes:
             attribute = skill
@@ -209,51 +276,128 @@ class D20:
             if _whole(value, 1):
                 return attribute, value
         else:
-            raise ValueError(f"unknown skill {skill!r}")
+            raise IntentError(f"unknown skill {skill!r}")
         value = char.get(attribute)
         if not _whole(value, 1):
+            if npc:
+                return attribute, pack.npc_skill
             raise ValueError(f"{name} has no {attribute}")
         return attribute, value if skill == attribute else pack.base(value)
 
-    def resolve(self, action: Action, state: JSON, dice: Dice) -> Resolution:
-        if action.kind != "test":
-            raise ValueError(f"unknown action kind {action.kind!r}")
-        char = state["entities"][action.actor]
-        name = entity_title(char) or action.actor
-        skill = action.params.get("skill")
-        if not isinstance(skill, str):
-            raise ValueError("a test needs a skill or attribute")
-        attribute, target = self._target(char, skill, name)
-        odds = action.params.get("odds")
-        odds = odds if odds in ODDS else "normal"
-        boons = [ODDS_REASON[odds]] if odds == "easier" else []
-        banes = [ODDS_REASON[odds]] if odds == "harder" else []
-        banes += [
+    def _condition_banes(self, char: JSON, attribute: str) -> list[str]:
+        return [
             f"{condition} condition"
             for condition in char.get("conditions", [])
             if self.pack.conditions.get(condition) == attribute
         ]
-        roll = roll_under(target, boons, banes, dice, f"{skill} roll")
+
+    def _present(self, state: JSON, eid: object, role: str, taken: tuple[str, ...]) -> str:
+        """Check that a helper or opponent is a character present in the scene."""
+        if not isinstance(eid, str):
+            raise IntentError(f"the {role} needs an ID")
+        entity = state["entities"].get(eid)
+        if entity is None:
+            raise UnknownTargetError(eid)
+        if entity.get("kind") in NOT_FIGHTERS or eid in taken:
+            raise IntentError(f"{eid!r} can't be the {role}")
+        if eid not in state.get("scene", {}).get("present", []):
+            raise IntentError(f"the {role} {eid!r} isn't present")
+        return eid
+
+    def resolve(self, action: Action, state: JSON, dice: Dice) -> Resolution:
+        if action.kind != "test":
+            raise ValueError(f"unknown action kind {action.kind!r}")
+        entities = state["entities"]
+        char = entities[action.actor]
+        name = entity_title(char) or action.actor
+        params = action.params
+        skill = params.get("skill")
+        if not isinstance(skill, str):
+            raise IntentError("a test needs a skill or attribute")
+        attribute, target = self._target(char, skill, name)
+        boons, banes = _reasons(params, "boons"), _reasons(params, "banes")
+        opponent = params.get("opponent")
+        if opponent is not None and not isinstance(opponent, dict):
+            raise IntentError("the opponent must be an object")
+        taken = (action.actor,)
+        if opponent is not None:
+            taken += (self._present(state, opponent.get("id"), "opponent", taken),)
+        helper = None
+        if params.get("helper") is not None:
+            helper = self._present(state, params["helper"], "helper", taken)
+            boons.append(f"help from {entity_title(entities[helper]) or helper}")
+        banes += self._condition_banes(char, attribute)
+
+        def mine() -> D20Roll:
+            return roll_under(target, boons, banes, dice, f"{skill} roll")
+
+        slip = [["Boon", r] for r in boons] + [["Bane", r] for r in banes]
         reasons = "".join(
             f"; {word}: {', '.join(items)}"
             for word, items in (("boons", boons), ("banes", banes))
             if items
         )
-        return Resolution(
-            success=roll.success,
-            summary=f"{name} {'succeeds' if roll.success else 'fails'} at {skill} "
-            f"(rolled {roll.kept} against {target}{reasons})",
-            details={
-                "skill": skill,
-                "target": target,
-                "roll": roll.kept,
-                "dice": list(roll.dice),
-                "boons": boons,
-                "banes": banes,
-                "natural": roll.natural,
-                "odds": odds,
-            },
-        )
+        details: JSON = {"skill": skill, "target": target, "boons": boons, "banes": banes}
+        if helper:
+            details["helper"] = helper
+        if opponent is None:
+            roll = mine()
+            success = roll.success
+            summary = (
+                f"{name} {'succeeds' if success else 'fails'} at {skill} "
+                f"(rolled {roll.kept} against {target}{reasons})"
+            )
+            slip.append(["Roll", f"{roll.kept} against {target}"])
+        else:
+            roll, theirs, rerolls, oname, oskill, is_open = self._opposed(
+                opponent, entities, mine, dice
+            )
+            success = _wins(roll, theirs)
+            details["opponent"] = {
+                "id": opponent["id"],
+                "skill": oskill,
+                "target": theirs.target,
+                "roll": theirs.kept,
+                "banes": list(theirs.banes),
+                "open": is_open,
+                "rerolls": rerolls,
+            }
+            their_reasons = f"; banes: {', '.join(theirs.banes)}" if theirs.banes else ""
+            summary = (
+                f"{name} {'wins' if success else 'loses'} at {skill} against {oname}'s "
+                f"{oskill}{' in an open roll' if is_open else ''} (rolled {roll.kept} "
+                f"against {target}{reasons}; {oname} rolled {theirs.kept} against "
+                f"{theirs.target}{their_reasons})"
+            )
+            slip += [["Bane", f"{oname}: {r}"] for r in theirs.banes]
+            slip += [
+                [name, f"{skill} {roll.kept} against {target}"],
+                [oname, f"{oskill} {theirs.kept} against {theirs.target}"],
+            ]
+            if rerolls:
+                slip.append(["Re-rolls", f"{rerolls}, after a tie in an open roll"])
+        details.update(roll=roll.kept, dice=list(roll.dice), natural=roll.natural, slip=slip)
+        return Resolution(success=success, summary=summary, details=details)
+
+    def _opposed(
+        self, opponent: JSON, entities: JSON, mine: Callable[[], D20Roll], dice: Dice
+    ) -> tuple[D20Roll, D20Roll, int, str, str, bool]:
+        """Roll both sides; in an open roll, again while they tie."""
+        oid, oskill = opponent["id"], opponent.get("skill")
+        if not isinstance(oskill, str):
+            raise IntentError("the opponent needs a skill or attribute")
+        char = entities[oid]
+        oname = entity_title(char) or oid
+        attribute, target = self._target(char, oskill, oname, npc=True)
+        banes = self._condition_banes(char, attribute)
+        is_open = opponent.get("open") is True
+        rerolls = -1
+        while True:
+            roll = mine()
+            theirs = roll_under(target, [], banes, dice, f"{oname} {oskill} roll")
+            rerolls += 1
+            if not (is_open and _ties(roll, theirs)):
+                return roll, theirs, rerolls, oname, oskill, is_open
 
     def _first_fight(self, changes: _Changes, foe: Foe, dice: Dice) -> None:
         """Give a character its fight numbers, once. Characters that have them keep them."""

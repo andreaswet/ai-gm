@@ -9,10 +9,11 @@ import pytest
 
 from aigm import registry
 from aigm.dice import Dice, Roll
-from aigm.ruleset import Action, Foe, RulesPackError, StateDelta
+from aigm.ruleset import Action, Foe, IntentError, RulesPackError, StateDelta, UnknownTargetError
 from aigm.rulesets.d20 import D20, roll_under
 from aigm.rulesets.d20.pack import load_rules_pack
 from aigm.session import CampaignSession, fake_providers, list_rules_packs
+from aigm.session.campaign import INTENT_ERROR_MESSAGE
 
 PLAYTESTS = Path(__file__).resolve().parents[1] / "playtests"
 SAMPLE = PLAYTESTS / "rules" / "sample"
@@ -35,15 +36,24 @@ class ScriptedDice(Dice):
         return rolled
 
 
-def _state(**changes: object) -> dict:
+NPC = {"kind": "character", "name": "Ash"}
+"""A story-made character with no stats."""
+
+
+def _state(sheet: dict | None = None, **others: dict) -> dict:
+    pc = {"kind": "character", **RS.new_character({"name": "Wren"}), **(sheet or {})}
     return {
-        "entities": {"pc": {"kind": "character", **RS.new_character({"name": "Wren"}), **changes}}
+        "scene": {"location": None, "present": ["pc", *others], "summary": ""},
+        "entities": {"pc": pc, **others},
     }
 
 
-def _test(skill: str, dice: Dice, odds: str | None = None, **changes: object):
-    params = {"skill": skill} if odds is None else {"skill": skill, "odds": odds}
-    return RS.resolve(Action("test", "pc", params), _state(**changes), dice)
+def _action(skill: str, **params: object) -> Action:
+    return Action("test", "pc", {"skill": skill, **params})
+
+
+def _test(skill: str, dice: Dice, sheet: dict | None = None, **params: object):
+    return RS.resolve(_action(skill, **params), _state(sheet), dice)
 
 
 def test_sample_pack_loads() -> None:
@@ -82,10 +92,10 @@ def test_attribute_roll_when_no_skill_fits() -> None:
 
 
 def test_natural_1_and_20_are_special() -> None:
-    one = _test("Stories", ScriptedDice(1), skills={"Stories": 1})
+    one = _test("Stories", ScriptedDice(1), sheet={"skills": {"Stories": 1}})
     assert one.success and one.details["natural"] == 1
     assert "natural 1" in RS.narration_brief(one)
-    twenty = _test("Climbing", ScriptedDice(20), skills={"Climbing": 25})
+    twenty = _test("Climbing", ScriptedDice(20), sheet={"skills": {"Climbing": 25}})
     assert not twenty.success and twenty.details["natural"] == 20
     assert "natural 20" in RS.narration_brief(twenty)
 
@@ -110,35 +120,155 @@ def test_boons_and_banes_net_then_keep_best_or_worst(
     assert roller.log[0].results == dice
 
 
-def test_odds_give_a_boon_or_bane_with_a_reason() -> None:
-    easier = _test("Climbing", ScriptedDice(18, 3), "easier")
-    assert easier.success and easier.details["boons"] == ["the GM judged it easier"]
-    assert "boons: the GM judged it easier" in easier.summary
-    harder = _test("Climbing", ScriptedDice(3, 18), "harder")
-    assert not harder.success and harder.details["banes"] == ["the GM judged it harder"]
+def test_boons_and_banes_carry_the_gm_reasons() -> None:
+    params = {"boons": ["a knotted rope", " dry stone "], "banes": ["gusting wind"]}
+    result = _test("Climbing", ScriptedDice(18, 3), **params)
+    assert result.success and result.details["dice"] == [18, 3]
+    assert result.details["boons"] == ["a knotted rope", "dry stone"]
+    assert "boons: a knotted rope, dry stone; banes: gusting wind" in result.summary
+    assert result.details["slip"] == [
+        ["Boon", "a knotted rope"],
+        ["Boon", "dry stone"],
+        ["Bane", "gusting wind"],
+        ["Roll", "3 against 16"],
+    ]
+    assert "odds" not in result.details
 
 
 def test_condition_gives_a_bane_on_its_attribute_and_skills_only() -> None:
     # "clumsy" is the FIN condition in the sample pack.
-    skill = _test("Climbing", ScriptedDice(3, 18), conditions=["clumsy"])
+    skill = _test("Climbing", ScriptedDice(3, 18), sheet={"conditions": ["clumsy"]})
     assert skill.details["banes"] == ["clumsy condition"] and not skill.success
-    attribute = _test("FIN", ScriptedDice(3, 18), conditions=["clumsy"])
+    attribute = _test("FIN", ScriptedDice(3, 18), sheet={"conditions": ["clumsy"]})
     assert attribute.details["banes"] == ["clumsy condition"]
-    other = _test("Stories", ScriptedDice(3), conditions=["clumsy"])
+    other = _test("Stories", ScriptedDice(3), sheet={"conditions": ["clumsy"]})
     assert other.details["banes"] == [] and other.success
-    netted = _test("Climbing", ScriptedDice(17), "easier", conditions=["clumsy"])
-    assert len(netted.details["boons"]) == len(netted.details["banes"]) == 1
-    assert netted.details["dice"] == [17]
+
+
+def test_rule_given_banes_net_against_the_gm_boons() -> None:
+    sheet = {"conditions": ["clumsy"]}
+    netted = _test("Climbing", ScriptedDice(17), boons=["a ladder"], sheet=sheet)
+    assert netted.details["boons"] == ["a ladder"]
+    assert netted.details["banes"] == ["clumsy condition"]
+    assert netted.details["dice"] == [17] and not netted.success
+    two = _test("Climbing", ScriptedDice(3, 18), boons=["a ladder"], banes=["ice"], sheet=sheet)
+    assert two.details["banes"] == ["ice", "clumsy condition"] and two.details["roll"] == 18
+
+
+def test_a_present_helper_gives_a_boon_with_their_name() -> None:
+    state = _state(ally=NPC)
+    result = RS.resolve(_action("Climbing", helper="ally"), state, ScriptedDice(18, 2))
+    assert result.success and result.details["boons"] == ["help from Ash"]
+    assert result.details["helper"] == "ally"
+    assert ["Boon", "help from Ash"] in result.details["slip"]
+
+
+@pytest.mark.parametrize(
+    ("params", "present", "error", "match"),
+    [
+        ({"helper": "ally"}, False, IntentError, "helper 'ally' isn't present"),
+        ({"helper": "ghost"}, True, UnknownTargetError, "ghost"),
+        ({"helper": "pc"}, True, IntentError, "can't be the helper"),
+        ({"helper": "mill"}, True, IntentError, "can't be the helper"),
+        ({"opponent": {"id": "ally", "skill": "Noticing"}}, False, IntentError, "isn't present"),
+        ({"opponent": {"id": "ghost", "skill": "Noticing"}}, True, UnknownTargetError, "ghost"),
+        ({"opponent": {"id": "ally", "skill": "Juggling"}}, True, IntentError, "unknown skill"),
+        ({"opponent": {"id": "ally"}}, True, IntentError, "needs a skill"),
+        ({"opponent": "ally"}, True, IntentError, "must be an object"),
+        (
+            {"opponent": {"id": "ally", "skill": "Noticing"}, "helper": "ally"},
+            True,
+            IntentError,
+            "can't be the helper",
+        ),
+        ({"boons": "luck"}, True, IntentError, "list of reasons"),
+        ({"banes": [""]}, True, IntentError, "list of reasons"),
+    ],
+)
+def test_choices_the_rules_dont_offer_are_intent_failures(
+    params: dict, present: bool, error: type[Exception], match: str
+) -> None:
+    state = _state(ally=NPC, mill={"kind": "place", "name": "Mill"})
+    if not present:
+        state["scene"]["present"].remove("ally")
+    with pytest.raises(error, match=match):
+        RS.resolve(_action("Climbing", **params), state, Dice(1))
+
+
+@pytest.mark.parametrize(
+    ("dice", "wins"),
+    [
+        ((17, 2), False),  # I fail: I lose, whatever they roll
+        ((4, 12), True),  # I succeed, they fail
+        ((4, 4), True),  # both succeed, equal: the active side wins
+        ((3, 4), True),  # both succeed, mine lower
+        ((4, 3), False),  # both succeed, mine higher
+    ],
+)
+def test_opposed_roll_compares_both_sides(dice: tuple[int, int], wins: bool) -> None:
+    # Sneaking 16 against an NPC with no stats: Noticing is the pack's npc_skill, 5.
+    state = _state(ally=NPC)
+    opponent = {"id": "ally", "skill": "Noticing"}
+    result = RS.resolve(_action("Sneaking", opponent=opponent), state, ScriptedDice(*dice))
+    assert result.success is wins
+    assert result.details["opponent"] == {
+        "id": "ally",
+        "skill": "Noticing",
+        "target": 5,
+        "roll": dice[1],
+        "banes": [],
+        "open": False,
+        "rerolls": 0,
+    }
+    assert result.details["slip"][-2:] == [
+        ["Wren", f"Sneaking {dice[0]} against 16"],
+        ["Ash", f"Noticing {dice[1]} against 5"],
+    ]
+    assert ("wins" if wins else "loses") + " at Sneaking against Ash's Noticing" in result.summary
+
+
+@pytest.mark.parametrize(
+    ("dice", "wins", "rerolls"),
+    [
+        ((17, 9, 4, 12), True, 1),  # both fail, then I succeed alone
+        ((3, 3, 2, 1), False, 1),  # both succeed with the same number, then theirs is lower
+        ((17, 9, 4, 4, 2, 1), False, 2),
+        ((4, 4), True, 0),  # not open: an equal number is the active side's win
+    ],
+)
+def test_open_opposed_roll_rerolls_ties(dice: tuple[int, ...], wins: bool, rerolls: int) -> None:
+    state = _state(ally=NPC)
+    opponent = {"id": "ally", "skill": "Noticing", "open": rerolls > 0}
+    result = RS.resolve(_action("Sneaking", opponent=opponent), state, ScriptedDice(*dice))
+    assert result.success is wins
+    assert result.details["opponent"]["rerolls"] == rerolls
+    assert result.details["roll"] == dice[-2]
+    assert ("Re-rolls" in dict(result.details["slip"])) is (rerolls > 0)
+
+
+def test_opponent_with_a_sheet_uses_it_and_its_conditions() -> None:
+    sheet = RS.new_character({"name": "Bryn"})
+    state = _state(ally={"kind": "character", **sheet, "conditions": ["muddled"]})
+    opponent = {"id": "ally", "skill": "Noticing"}
+    result = RS.resolve(_action("Sneaking", opponent=opponent), state, ScriptedDice(4, 2, 15))
+    # Noticing 12 from the sheet, with a bane from the WIT condition: keeps 15, a failure.
+    assert result.details["opponent"]["target"] == 12
+    assert result.details["opponent"]["banes"] == ["muddled condition"]
+    assert result.success and ["Bane", "Bryn: muddled condition"] in result.details["slip"]
+    assert "Bryn rolled 15 against 12; banes: muddled condition" in result.summary
+    skilled = _state(ally={**NPC, "skills": {"Noticing": 9}})
+    result = RS.resolve(_action("Sneaking", opponent=opponent), skilled, ScriptedDice(4, 2))
+    assert result.details["opponent"]["target"] == 9
 
 
 def test_skill_missing_from_the_sheet_uses_the_base_chance() -> None:
-    result = _test("Riding", ScriptedDice(8), skills={})
+    result = _test("Riding", ScriptedDice(8), sheet={"skills": {}})
     assert result.success and result.details["target"] == 8
 
 
 def test_rolls_are_seeded_and_logged() -> None:
     a, b = Dice(5), Dice(5)
-    assert _test("Climbing", a, "easier") == _test("Climbing", b, "easier")
+    assert _test("Climbing", a, boons=["rope"]) == _test("Climbing", b, boons=["rope"])
     assert [roll.label for roll in a.log] == ["Climbing roll"]
     assert a.log[0].sides == 20 and len(a.log[0].results) == 2
 
@@ -169,7 +299,7 @@ def test_validate_delta_checks_pack_values() -> None:
 
 
 def test_foes_first_fight_numbers_are_kept_and_hp_floors_at_zero() -> None:
-    state = _state(hp=1)
+    state = _state({"hp": 1})
     state["entities"]["foe"] = {"kind": "character", "name": "Brute"}
     action = Action("freeform", "pc", foes=(Foe("foe", "tough"),))
     result = RS.resolve_attacks(action, None, state, ScriptedDice(1, 1, 8))
@@ -194,6 +324,8 @@ def test_bad_rules_packs_are_refused(tmp_path: Path) -> None:
         (text.replace('"Tracking"]', '"Juggling"]'), "trained skills"),
         (text.replace("up_to = 8,", "up_to = 3,"), "must rise"),
         (text.replace('name = "Sample rules"', ""), "missing 'name'"),
+        (text.replace("npc_skill = 5", "npc_skill = 0"), "npc_skill"),
+        (text.replace("npc_skill = 5", ""), "missing 'npc_skill'"),
     ]:
         (folder / "rules.toml").write_text(broken)
         with pytest.raises(RulesPackError, match=error):
@@ -216,10 +348,15 @@ def test_campaign_records_its_pack_and_rolls_a_skill(tmp_path: Path) -> None:
     session = CampaignSession.create(
         path, "d20", "Wren", 4, providers_factory=fake_providers, rules_pack="sample", data_dir=data
     )
-    view = session.play_turn('{"kind":"test","params":{"skill":"Sneaking","odds":"harder"}}')
+    view = session.play_turn('{"kind":"test","params":{"skill":"Sneaking","banes":["gravel"]}}')
     assert view.rolls[0].label == "Sneaking roll" and len(view.rolls[0].results) == 2
     assert view.outcome and "at Sneaking (rolled" in view.outcome
-    assert view.roll_odds == "harder"
+    assert view.roll_odds is None and view.slip[0] == ("Bane", "gravel")
+    assert view.intent_error is None
+
+    for bad in ('{"skill":"Juggling"}', '{"skill":"Sneaking","helper":"nobody"}'):
+        failed = session.play_turn(f'{{"kind":"test","params":{bad}}}')
+        assert failed.intent_error == INTENT_ERROR_MESSAGE and failed.rolls == ()
 
     reopened = CampaignSession.open(path, providers_factory=fake_providers, data_dir=data)
     assert reopened.ruleset.name == "d20 roll-under (Sample rules)"

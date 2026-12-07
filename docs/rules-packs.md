@@ -1,8 +1,9 @@
 # Rules packs
 
 A rules pack holds the data a ruleset reads: for the `d20` ruleset, the skill
-list, which attribute each skill uses, the base-chance table, the conditions and
-the starting character (D-024). Packs from published games stay off GitHub.
+list, which attribute each skill uses, the base-chance table, the conditions, the
+NPC default chance and the starting character (D-024). Packs from published
+games stay off GitHub.
 
 To install a pack, put its folder inside the `rules` folder in `AIGM_DATA_DIR`
 (`data` in the current directory when it is unset). The folder name is the pack
@@ -27,6 +28,9 @@ to `$AIGM_DATA_DIR/rules/sample`.
 - `base_chance`: rows of `up_to` and `chance`, rising. A skill's base chance is
   the first row whose `up_to` is at least its attribute. The last `up_to` is the
   highest attribute allowed.
+- `npc_skill`: the chance (1 to 20) an NPC rolls under in an opposed roll for a
+  skill or attribute its stats don't list. A character with the skill's
+  attribute on its sheet uses the base chance instead.
 - `[skills]`: skill name = attribute ID.
 - `[conditions]`: condition name = attribute ID, one condition per attribute.
   A condition gives a bane on its attribute and that attribute's skills.

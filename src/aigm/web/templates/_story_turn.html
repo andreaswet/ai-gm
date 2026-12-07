@@ -6,8 +6,9 @@
     <dl class="roll-slip" aria-label="Roll result">
       {% if turn.combat_test or (turn.rolls and not turn.attacks) %}
       <div class="roll-test">
-        <dt>Test</dt><dd>{{ turn.combat_test|capitalize if turn.combat_test else turn.rolls|map(attribute="label")|unique|join(", ")|capitalize }}</dd>
+        <dt>Test</dt><dd>{{ (turn.combat_test or turn.rolls[0].label)|capitalize }}</dd>
         {% if turn.roll_odds %}<dt>Odds</dt><dd>{{ turn.roll_odds|capitalize }}</dd>{% endif %}
+        {% for label, text in turn.slip %}<dt>{{ label }}</dt><dd>{{ text }}</dd>{% endfor %}
         <dt>Result</dt><dd><strong>{{ "Success" if turn.roll_success else "Failure" }}</strong></dd>
       </div>
       {% endif %}

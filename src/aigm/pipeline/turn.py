@@ -63,6 +63,7 @@ from aigm.pipeline.render import (
 from aigm.ruleset import (
     JSON,
     Action,
+    IntentError,
     Resolution,
     Ruleset,
     StateDelta,
@@ -115,7 +116,7 @@ class TurnPrompts:
     extractor: PromptTemplate
 
     @classmethod
-    def load(cls, *, intent: int = 4, narrator: int = 4, extractor: int = 8) -> TurnPrompts:
+    def load(cls, *, intent: int = 5, narrator: int = 4, extractor: int = 8) -> TurnPrompts:
         """Load the given revision of each prompt from ``prompts/``; defaults are the latest."""
         return cls(
             load_prompt("intent", intent),
@@ -211,6 +212,8 @@ class TurnPipeline:
                 resolution = self.ruleset.resolve(action, state_json, dice)
             except UnknownTargetError as exc:
                 intent_error = f"unknown target ID {exc}"
+            except IntentError as exc:
+                intent_error = str(exc)
             except Exception:
                 log.exception(
                     "turn %d: ruleset %s failed to resolve %r", turn, self.ruleset.id, action

@@ -1,0 +1,41 @@
+"""Read the game clock in the ruleset's units (D-039).
+
+Core keeps game time as one whole number counted in the ruleset's smallest unit
+and knows the units only through :class:`~aigm.ruleset.ClockUnit`.
+"""
+
+from __future__ import annotations
+
+from aigm.ruleset import ClockUnit
+
+
+def check_units(units: tuple[ClockUnit, ...]) -> None:
+    """Raise ``ValueError`` unless the units are a valid clock, smallest first."""
+    if not units:
+        return
+    if units[0].size != 1:
+        raise ValueError("the smallest clock unit must have size 1")
+    for small, big in zip(units, units[1:], strict=False):
+        if big.size <= small.size or big.size % small.size:
+            raise ValueError(f"{big.name!r} must be a whole number of {small.name!r} above one")
+    if any(not unit.name for unit in units):
+        raise ValueError("clock units need names")
+
+
+def clock_reading(clock: int, units: tuple[ClockUnit, ...]) -> tuple[tuple[str, int], ...]:
+    """Each unit's count, largest first, starting at 1: day 1, shift 1 at the start.
+
+    The largest unit counts up for ever; each other one counts within the next larger.
+    """
+    reading = []
+    for index, unit in enumerate(units):
+        left = clock % units[index + 1].size if index + 1 < len(units) else clock
+        reading.append((unit.name, left // unit.size + 1))
+    return tuple(reversed(reading))
+
+
+def clock_label(clock: int, units: tuple[ClockUnit, ...]) -> str | None:
+    """The two largest units for display, such as "Day 1, shift 2", or ``None`` with no units."""
+    parts = [f"{name} {count}" for name, count in clock_reading(clock, units)[:2]]
+    text = ", ".join(parts)
+    return text[:1].upper() + text[1:] if text else None

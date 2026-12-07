@@ -1462,6 +1462,7 @@ def test_d20_campaign_uses_a_rules_pack_from_the_data_directory(
     sheet = client.get(play_url).text
     assert "<dt>Skills</dt><dd>Climbing 16, " in sheet
     assert "<dt>Conditions</dt><dd>None</dd>" in sheet
+    assert '<p class="kicker game-clock">Day 1, shift 1</p>' in sheet
     set_testing_mode(client, token, True, "d20")
     action = '{"kind":"test","params":{"skill":"Climbing","banes":["wet <rock>"]}}'
     played = client.post(f"{play_url}/turn", data={"action": action, "csrf": token})

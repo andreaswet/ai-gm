@@ -35,6 +35,7 @@ from aigm.core import (
     entity_name,
     entity_title,
 )
+from aigm.core.clock import clock_label
 from aigm.core.delta import apply_recorded_delta
 from aigm.memory import MemoryStore
 from aigm.pipeline import (
@@ -187,6 +188,8 @@ class SceneSnapshot:
     place_chain: tuple[EntityView, ...] = ()
     place_ancestors: dict[str, tuple[str, ...]] = field(default_factory=dict)
     player: EntityView | None = None
+    clock: str | None = None
+    """Game time in the ruleset's two largest units, such as "Day 1, shift 2" (D-039)."""
 
     def display(self) -> SceneView:
         return SceneView(
@@ -643,6 +646,7 @@ class CampaignSession:
                 if entity.kind == "place" and "inside" in entity.attrs
             },
             player=view(self._player_id),
+            clock=clock_label(state.clock, self.ruleset.clock_units()),
         )
 
     def map_view(self) -> MapView | None:

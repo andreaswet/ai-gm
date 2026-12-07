@@ -21,6 +21,7 @@ from aigm.ruleset import (
     JSON,
     Action,
     Choice,
+    ClockUnit,
     Foe,
     IntentError,
     Pick,
@@ -318,6 +319,9 @@ class SimpleD6:
             "defeated": defeated,
         }
         return Resolution(base.success, base.summary, [*base.deltas, *changes.deltas], details)
+
+    def clock_units(self) -> tuple[ClockUnit, ...]:
+        return ()  # no game clock
 
     def health(self, character: JSON) -> tuple[int, int] | None:
         hp = character.get("hp")

@@ -1,4 +1,4 @@
-"""Ruleset-agnostic game state: entities, the current scene and the turn counter.
+"""Ruleset-agnostic game state: entities, the current scene, the turn counter and the clock.
 
 The JSON form produced by :meth:`GameState.to_json` is also the ``state`` value
 handed to ``Ruleset.resolve``. Each entity serialises as a flat dict of its
@@ -87,6 +87,8 @@ class GameState:
     scene: Scene = field(default_factory=Scene)
     turn: int = 0
     has_map: bool = False
+    clock: int = 0
+    """Game time in the ruleset's smallest clock unit (D-039)."""
 
     def __post_init__(self) -> None:
         for key, ent in self.entities.items():
@@ -94,6 +96,8 @@ class GameState:
                 raise ValueError(f"entity stored under {key!r} has id {ent.id!r}")
         if self.turn < 0:
             raise ValueError("turn must be >= 0")
+        if self.clock < 0:
+            raise ValueError("clock must be >= 0")
 
     def add(self, entity: Entity) -> None:
         if entity.id in self.entities:
@@ -126,6 +130,7 @@ class GameState:
         return {
             "turn": self.turn,
             **({"has_map": True} if self.has_map else {}),
+            **({"clock": self.clock} if self.clock else {}),
             "scene": self.scene.to_json(),
             "entities": {eid: e.to_json() for eid, e in self.entities.items()},
         }
@@ -139,6 +144,7 @@ class GameState:
             scene=Scene.from_json(data.get("scene", {})),
             turn=int(data.get("turn", 0)),
             has_map=data.get("has_map", False),
+            clock=int(data.get("clock", 0)),
         )
 
     def copy(self) -> GameState:

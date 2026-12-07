@@ -33,6 +33,10 @@ IDs may not start with ``@``. See D-019.
     Entity ``value`` (which must exist and not be present yet) joins the scene.
 ``remove`` ``present``
     Entity ``value`` (which must be present) leaves the scene. Its record stays.
+
+The game clock has the reserved ID :data:`CLOCK_TARGET` (``"@clock"``). Its only
+delta is ``add`` with path ``""`` and a positive whole ``value``, counted in the
+ruleset's smallest clock unit. Only a ruleset moves the clock (D-039).
 """
 
 from __future__ import annotations
@@ -46,6 +50,8 @@ from aigm.ruleset import JSON, StateDelta
 OPS = ("set", "add", "remove", "create")
 SCENE_TARGET = "@scene"
 """Reserved delta target for the scene's location and who is present."""
+CLOCK_TARGET = "@clock"
+"""Reserved delta target for the game clock (D-039)."""
 RESERVED_PREFIX = "@"
 
 
@@ -59,7 +65,7 @@ class PlaceLinkError(DeltaError):
 
 def apply_delta(state: GameState, delta: StateDelta) -> GameState:
     new = apply_recorded_delta(state, delta)
-    if delta.target == SCENE_TARGET:
+    if delta.target in (SCENE_TARGET, CLOCK_TARGET):
         return new
 
     entity = new.entities.get(delta.target)
@@ -102,6 +108,10 @@ def apply_recorded_delta(state: GameState, delta: StateDelta) -> GameState:
     new = state.copy()
     if delta.target == SCENE_TARGET:
         _apply_scene(new, delta)
+    elif delta.target == CLOCK_TARGET:
+        if (delta.op, delta.path) != ("add", "") or type(delta.value) is not int or delta.value < 1:
+            raise DeltaError("the clock only moves forward by a whole number")
+        new.clock += delta.value
     elif delta.path == "":
         _apply_whole(new, delta)
     else:

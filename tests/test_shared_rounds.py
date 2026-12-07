@@ -10,13 +10,14 @@ import sqlite3
 from pathlib import Path
 
 import pytest
+from test_d20 import ScriptedDice
 
 from aigm.dice import Dice
 from aigm.memory import MemoryStore
 from aigm.pipeline import TurnPrompts, replay
-from aigm.ruleset import Action, Foe, IntentError
+from aigm.ruleset import Action, Foe, IntentError, Resolution
+from aigm.rulesets.d20 import _summary_of, with_rules_pack
 from aigm.rulesets.d20 import fight as fights
-from aigm.rulesets.d20 import with_rules_pack
 from aigm.session import CampaignSession, TurnView, WaitingView, fake_providers
 
 SAMPLE = Path(__file__).resolve().parents[1] / "playtests" / "rules" / "sample"
@@ -180,3 +181,30 @@ def test_a_character_who_helped_can_only_hold_back_at_their_card(tmp_path: Path)
     assert panel is not None
     enabled = [b.id for b in panel.buttons if b.enabled]
     assert enabled == ["hold"]
+
+
+def test_the_round_ends_when_the_waiting_character_is_killed() -> None:
+    ruleset = with_rules_pack(SAMPLE)
+    pc = {"kind": "character", **ruleset.new_character({"name": "Wren"})}
+    state = {
+        "entities": {"p": {**pc, "hp": 1, "max_hp": 2}, "q": {**pc, "name": "Bram"}, "orc": ORC},
+        "scene": {"location": None, "present": ["p", "q", "orc"], "summary": ""},
+        "party": ["p", "q"],
+        "fight": {
+            "round": 1, "pcs": ["p", "q"], "fighters": ["p", "q", "orc"], "joining": [],
+            "cards": {"q": 1, "orc": 2, "p": 3}, "acted": ["q"], "waited": ["p"],
+        },
+    }  # fmt: skip
+    waited = Resolution(True, "Wren waits and lets Orc go first", [], {"wait": "orc"})
+    action = Action("wait", "p", {"with": "orc"}, (Foe("orc"),))
+    result = ruleset.resolve_attacks(action, waited, state, ScriptedDice(5, 4))
+    assert any(d.target == "p" and d.path == "dead" and d.value for d in result.deltas)
+    (fight,) = [d.value for d in result.deltas if d.target == "@fight"]
+    assert fight["round"] == 2  # nobody is left to take a turn: a new round
+    assert any(d.target == "@clock" for d in result.deltas)
+
+
+def test_the_log_takes_an_attack_from_its_final_record() -> None:
+    attack = {"name": "Wren", "target": "Orc", "hit": True, "damage": 7}
+    resolution = Resolution(True, "Wren hits Orc for 13 damage", [], {"attack": attack})
+    assert _summary_of(resolution) == "Wren hits Orc for 7 damage"

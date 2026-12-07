@@ -230,7 +230,18 @@ def _comeback(row: JSON) -> list[str]:
 
 
 def _summary_of(resolution: Resolution | None) -> str:
-    return resolution.summary if resolution is not None else ""
+    """The round log line for the character's own action: an attack from its final record
+    (a choice after the roll may change the damage), anything else from its summary."""
+    if resolution is None:
+        return ""
+    attack = resolution.player_attack
+    if attack is None:
+        return resolution.summary
+    if attack.hit and attack.damage:
+        return f"{attack.attacker} hits {attack.target} for {attack.damage} damage"
+    if attack.hit:
+        return f"{attack.attacker} hits {attack.target}, but the armor takes it all"
+    return f"{attack.attacker} attacks {attack.target} and misses"
 
 
 def _attack_line(row: JSON, defender: str) -> str:
@@ -1096,10 +1107,13 @@ class D20:
                     fight = {**fight, "reacted": [*fight.get("reacted", []), defender]}
                 changes.deltas.append(StateDelta("set", FIGHT_TARGET, "", fight))
             else:
-                if round_over:
-                    changes.deltas.append(StateDelta("add", CLOCK_TARGET, "", 1))  # one round
                 if waited and reacted and defender not in fight.get("reacted", []):
                     fight = {**fight, "reacted": [*fight.get("reacted", []), defender]}
+                if not round_over:  # the PC whose turn was next may have fallen just now
+                    alive = {p: changes[p] for p in fight["pcs"] if p in fight["cards"]}
+                    round_over = fights.next_pc(fight, alive) is None
+                if round_over:
+                    changes.deltas.append(StateDelta("add", CLOCK_TARGET, "", 1))  # one round
                 chars = {
                     e: changes[e]
                     for e in (*pcs, *fight["fighters"], *fight["joining"])

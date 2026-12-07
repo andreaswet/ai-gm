@@ -342,6 +342,10 @@ class D20:
                     },
                 },
                 {
+                    "description": "Pick up the weapon the character dropped in a fight.",
+                    "properties": {"kind": {"const": "pick_up"}, "params": {"properties": {}}},
+                },
+                {
                     "description": "Move in a fight (only while a fight is on): toward one "
                     "foe, or away from all of them when no foe is named. Leaving melee takes "
                     "a roll, which the rules call for.",
@@ -415,6 +419,8 @@ class D20:
             return self._move(action, state, dice)
         if action.kind == "attack":
             return self._attack(action, state, dice)
+        if action.kind == "pick_up":
+            return self._pick_up(action, state)
         if action.kind != "test":
             raise ValueError(f"unknown action kind {action.kind!r}")
         entities = state["entities"]
@@ -1034,6 +1040,21 @@ class D20:
         summary = f"{resolution.summary}. A critical hit: {word}, {damage} damage in all"
         return Resolution(resolution.success, summary, deltas, {**details, **new})
 
+    def _pick_up(self, action: Action, state: JSON) -> Resolution:
+        """Pick up the weapon a mishap knocked away; it takes the character's action."""
+        char = state["entities"][action.actor]
+        name = entity_title(char) or action.actor
+        dropped = char.get("dropped_weapon")
+        if dropped is None:
+            raise IntentError(f"{name} has no dropped weapon to pick up")
+        if not fights.can_fight(state.get("fight"), action.actor, char):
+            raise IntentError(f"{name} can't act now")
+        deltas = [
+            StateDelta("set", action.actor, "weapon", dropped),
+            StateDelta("set", action.actor, "dropped_weapon", None),
+        ]
+        return Resolution(True, f"{name} picks up the {dropped}", deltas)
+
     def _foes_up(self, state: JSON) -> list[str]:
         """The foes of the fight in progress who can still fight."""
         fight = state["fight"]
@@ -1095,6 +1116,12 @@ class D20:
             Button("dash_in", "Dash closer", can_move, no_move, targets),
             Button("move_away", "Move away", can_move, no_move),
             Button("dash_away", "Dash away", can_move, no_move),
+            Button(
+                "pick_up",
+                "Pick up weapon",
+                up and bool(chars[actor].get("dropped_weapon")),
+                why or "No dropped weapon to pick up.",
+            ),
             Button("hold", "Hold back", up, why),
         )
         return Panel(f"Round {fight['round']}", rows, buttons)
@@ -1111,8 +1138,8 @@ class D20:
             raise IntentError(f"pick one of {', '.join(dict(pressed.options))}")
         chars = state["entities"]
         foes = tuple(Foe(eid, chars[eid].get("danger")) for eid in self._foes_up(state))
-        if button == "hold":
-            return Action("hold", actor, foes=foes)
+        if button in ("hold", "pick_up"):
+            return Action(button, actor, foes=foes)
         if button in ("attack", "topple"):
             return Action("attack", actor, {"target": option, "topple": button == "topple"}, foes)
         params = {
@@ -1144,6 +1171,8 @@ class D20:
             return _whole(value, 1)
         if path in ("weapon", "armor"):
             return value is None or value in (pack.weapons if path == "weapon" else pack.armor)
+        if path == "dropped_weapon":
+            return value is None or value in pack.weapons
         if path == "weapon_damaged":
             return isinstance(value, bool)
         if path == "danger":

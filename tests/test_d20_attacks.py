@@ -298,3 +298,20 @@ def test_a_foe_within_a_move_is_attacked_after_closing_in() -> None:
     moved = [d for d in result.deltas if d.target == FIGHT_TARGET]
     assert result.success and fights.distance(moved[0].value, "orc") == 0
     assert _hp_after(result) == 12 - 7
+
+
+def test_a_dropped_weapon_can_be_picked_up_with_an_action() -> None:
+    state = _state()
+    assert not {b.id: b for b in RS.panel("pc", state).buttons}["pick_up"].enabled
+    dropped = _attack(state, Scripted(20, 3))
+    for delta in dropped.deltas:
+        state["entities"]["pc"][delta.path] = delta.value
+    buttons = {b.id: b for b in RS.panel("pc", state).buttons}
+    assert buttons["pick_up"].enabled and not buttons["attack"].enabled
+    picked = RS.resolve(RS.press("pc", "pick_up", None, state), state, Dice(1))
+    assert [(d.path, d.value) for d in picked.deltas] == [
+        ("weapon", "Sword"),
+        ("dropped_weapon", None),
+    ]
+    with pytest.raises(IntentError):
+        RS.resolve(Action("pick_up", "pc"), _state(), Dice(1))

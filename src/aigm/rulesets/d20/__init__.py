@@ -933,7 +933,8 @@ class D20:
                     self._hurt(changes, action.actor, damage, True, True, harm)
                     free.append({"name": foe_name, "hit": hit.success, "damage": damage})
                 deltas = changes.deltas
-                if char["hp"] > 0 and changes[action.actor]["hp"] == 0:  # dropped by the blows
+                down = changes[action.actor]
+                if down.get("dead") or (char["hp"] > 0 and down["hp"] == 0):  # felled by the blows
                     return Resolution(
                         False,
                         f"{name} fails to break away and falls",

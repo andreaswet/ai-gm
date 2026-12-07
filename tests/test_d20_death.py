@@ -355,3 +355,11 @@ def test_the_extractor_cannot_create_a_path_beneath_death_state() -> None:
 
     for path in ("dead.reason", "death.ok", "injuries.0"):
         assert not RS.validate_delta(StateDelta("create", "pc", path, True), _state())
+
+
+def test_a_rallied_character_killed_by_the_free_attacks_does_not_move() -> None:
+    state = _state(fight=True, hp=0, rallied=True, death={"ok": 0, "fail": 2, "fresh": False})
+    state["entities"]["orc"].update(attack=20, damage=4)
+    result = RS.resolve(Action("move", "pc", {}), state, Scripted(19, 5, 3))
+    assert _apply(state, result)["entities"]["pc"]["dead"] is True
+    assert not any(d.target == "@fight" for d in result.deltas) and not result.success

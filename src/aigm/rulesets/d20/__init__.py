@@ -158,7 +158,8 @@ def roll_under(target: int, boons: list[str], banes: list[str], dice: Dice, labe
 
 
 def _is_step(pick: JSON) -> bool:
-    return pick["choice"] == "step" or bool(pick.get("step"))
+    """A move pick, or a skipped pause that offered one."""
+    return pick["choice"] == "step" or (pick["choice"] is None and "step" in pick.get("asked", []))
 
 
 def _rolled(target: int, kept: int) -> D20Roll:
@@ -965,7 +966,7 @@ class D20:
         defences = [
             p["choice"] or "take"
             for p in picks
-            if (p["choice"] in DEFENCES or p.get("defence")) and not p.get("step")
+            if (p["choice"] in DEFENCES or p.get("defence")) and not _is_step(p)
         ]
         # After a good parry or dodge the player may move: one pick each, skipped means none.
         steps = [

@@ -620,7 +620,7 @@ def test_a_good_parry_or_dodge_lets_the_player_move_up_to_two_or_four_metres() -
     assert fights.distance(fight, "orc") == 4 and result.details["attacks"][0]["step"] == 2
     skipped = _with_steps("parry")
     skipped.details["picks"].append(
-        {"choice": None, "option": None, "step": True, "defence": True, "phase": "before"}
+        {"choice": None, "option": None, "asked": ["step"], "defence": True, "phase": "before"}
     )
     result = RS.resolve_attacks(action, skipped, state, Scripted(5, 3), phase="before")
     fight = [d.value for d in result.deltas if d.target == FIGHT_TARGET][-1]

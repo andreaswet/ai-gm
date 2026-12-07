@@ -24,6 +24,7 @@ from aigm.ruleset import (
     ClockUnit,
     Foe,
     IntentError,
+    Panel,
     Pick,
     Resolution,
     StateDelta,
@@ -319,6 +320,12 @@ class SimpleD6:
             "defeated": defeated,
         }
         return Resolution(base.success, base.summary, [*base.deltas, *changes.deltas], details)
+
+    def panel(self, actor: str, state: JSON) -> Panel | None:
+        return None  # Simple d6 has no fight panel.
+
+    def press(self, actor: str, button: str, option: str | None, state: JSON) -> Action:
+        raise IntentError(f"Simple d6 has no button {button!r}")
 
     def clock_units(self) -> tuple[ClockUnit, ...]:
         return ()  # no game clock

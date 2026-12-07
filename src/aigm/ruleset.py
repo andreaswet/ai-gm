@@ -135,6 +135,41 @@ class Pick:
 
 
 @dataclass(frozen=True)
+class Button:
+    """A button the ruleset offers the player's character in a fight (D-035).
+
+    The engine draws it without knowing what it means. A greyed button (``enabled`` false)
+    says why in ``reason``. ``options`` are ``(value, label)`` pairs, such as targets; when
+    there are any the player must pick one before pressing.
+    """
+
+    id: str
+    label: str
+    enabled: bool = True
+    reason: str = ""
+    options: tuple[tuple[str, str], ...] = ()
+
+
+@dataclass(frozen=True)
+class PanelRow:
+    """One line of the fight panel: who, how they stand, and their HP."""
+
+    id: str
+    name: str
+    detail: str = ""
+    hp: tuple[int, int] | None = None
+
+
+@dataclass(frozen=True)
+class Panel:
+    """What the fight panel shows: a heading, the order of action, and the buttons."""
+
+    heading: str
+    rows: tuple[PanelRow, ...]
+    buttons: tuple[Button, ...] = ()
+
+
+@dataclass(frozen=True)
 class ClockUnit:
     """A unit of game time: its name and its length in the ruleset's smallest unit.
 
@@ -220,6 +255,16 @@ class Ruleset(Protocol):
         Raises ``IntentError`` for a pick that isn't offered. The judge, if any, has
         already accepted the answer.
         """
+        ...
+
+    def panel(self, actor: str, state: JSON) -> Panel | None:
+        """The fight panel for ``actor``'s turn, or ``None`` when there is no fight or the
+        ruleset has no panel. The buttons are the only way the panel acts (D-035)."""
+        ...
+
+    def press(self, actor: str, button: str, option: str | None, state: JSON) -> Action:
+        """The action a button press means, with no AI step. Raises ``IntentError`` for a
+        button that isn't offered, is greyed, or lacks (or has a wrong) option."""
         ...
 
     def resolve_attacks(

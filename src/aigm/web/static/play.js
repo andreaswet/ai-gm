@@ -20,15 +20,21 @@ forms.forEach((form) => {
     forms.forEach((other) => {
       other.querySelector('button[type="submit"]').disabled = true;
     });
-    form.querySelector(".thinking").textContent = "Thinking…";
+    const thinking = form.querySelector(".thinking") ?? document.querySelector("#thinking");
+    if (thinking) thinking.textContent = "Thinking…";
   });
 });
 
 window.addEventListener("pageshow", () => {
   forms.forEach((form) => {
-    form.querySelector('button[type="submit"]').disabled = false;
-    form.querySelector(".thinking").textContent = "";
+    const send = form.querySelector('button[type="submit"]');
+    // A button the ruleset greyed out (data-locked) stays disabled.
+    send.disabled = send.hasAttribute("data-locked");
+    const thinking = form.querySelector(".thinking");
+    if (thinking) thinking.textContent = "";
   });
+  const status = document.querySelector("#thinking");
+  if (status) status.textContent = "";
 });
 
 document.querySelector("#open-sheet")?.addEventListener("click", () => {

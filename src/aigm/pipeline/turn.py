@@ -215,7 +215,12 @@ class TurnPipeline:
     retrieve_k: int = 8
 
     def run(
-        self, player_input: str, state: GameState, seed: int, actor: str | None = None
+        self,
+        player_input: str,
+        state: GameState,
+        seed: int,
+        actor: str | None = None,
+        pressed: Action | None = None,
     ) -> TurnResult:
         """Play one turn, taking the roll as it falls at any waiting roll.
 
@@ -223,18 +228,26 @@ class TurnPipeline:
         only once every step has succeeded, so a failed model call leaves the
         store and the caller's state in agreement.
         """
-        result = self.start(player_input, state, seed, actor)
+        result = self.start(player_input, state, seed, actor, pressed)
         return result if isinstance(result, TurnResult) else self.resume(result, None)
 
     def start(
-        self, player_input: str, state: GameState, seed: int, actor: str | None = None
+        self,
+        player_input: str,
+        state: GameState,
+        seed: int,
+        actor: str | None = None,
+        pressed: Action | None = None,
     ) -> TurnResult | Waiting:
         """Play one turn, or stop after the player's roll when the ruleset offers choices.
 
         ``actor`` is the player character the player chose to act, if they chose one;
         otherwise the intent model names who acts, and the first character is the default.
+        ``pressed`` is the action a ruleset button meant (no intent step, no intent call).
         """
         pcs = state.pcs(self.player_id)
+        if pressed is not None:
+            actor = pressed.actor
         if actor is not None and actor not in pcs:
             raise ValueError(f"{actor!r} is not a player character")
         turn = state.turn + 1
@@ -243,33 +256,37 @@ class TurnPipeline:
         scene_text = _render_scene(state)
         recent = self.memory.recent_events(RECENT_TURNS)[::-1]
 
-        # 1. Intent, with the IDs and names of the entities the player may mean
-        known = self.memory.retrieve(state.scene, player_input, self.retrieve_k)
-        intent = self._call(
-            "intent",
-            self.prompts.intent.render(
-                player_input=player_input,
-                actor=_render_actor(state, pcs, actor or pcs[0]),
-                scene=scene_text,
-                action_schema=json.dumps(self.ruleset.action_schema(), sort_keys=True),
-                entities=_render_intent_entities(state, known),
-                recent="\n".join(_turn_line(event) for event in recent[-1:]) or "(none)",
-            ),
-            calls,
-            json_schema=_intent_schema(),
-        )
-        data = _intent_data(intent.text)
-        # Who acts: the player's choice, else the model's pick if it is a PC, else the first PC.
-        named = data.get("actor") if isinstance(data, dict) else None
-        acting = actor or (named if named in pcs else pcs[0])
-        action = _parse_action(data, acting)
-        if action is not None and actor is not None:
-            action = replace(action, actor=actor)  # the player's choice, not the model's
-        # Foes fight the acting player; an unknown actor becomes freeform below.
-        defender = action.actor if action and action.actor in state.entities else acting
-        foes = _parse_foes(data, state, defender, turn)
-        if action is not None:
-            action = replace(action, foes=foes)
+        if pressed is None:
+            # 1. Intent, with the IDs and names of the entities the player may mean
+            known = self.memory.retrieve(state.scene, player_input, self.retrieve_k)
+            intent = self._call(
+                "intent",
+                self.prompts.intent.render(
+                    player_input=player_input,
+                    actor=_render_actor(state, pcs, actor or pcs[0]),
+                    scene=scene_text,
+                    action_schema=json.dumps(self.ruleset.action_schema(), sort_keys=True),
+                    entities=_render_intent_entities(state, known),
+                    recent="\n".join(_turn_line(event) for event in recent[-1:]) or "(none)",
+                ),
+                calls,
+                json_schema=_intent_schema(),
+            )
+            data = _intent_data(intent.text)
+            # Who acts: the player's choice, else the model's pick if it is a PC, else the first PC.
+            named = data.get("actor") if isinstance(data, dict) else None
+            acting = actor or (named if named in pcs else pcs[0])
+            action = _parse_action(data, acting)
+            if action is not None and actor is not None:
+                action = replace(action, actor=actor)  # the player's choice, not the model's
+            # Foes fight the acting player; an unknown actor becomes freeform below.
+            defender = action.actor if action and action.actor in state.entities else acting
+            foes = _parse_foes(data, state, defender, turn)
+            if action is not None:
+                action = replace(action, foes=foes)
+        else:
+            # A button press: the ruleset already made the action, so there is no intent step.
+            acting, action, foes = pressed.actor, pressed, pressed.foes
 
         # 2. Resolve (deterministic, seeded)
         resolution: Resolution | None = None
@@ -640,7 +657,9 @@ def replay(
         actor = actor or event.resolution.details.get("actor")
     if actor not in state.pcs(player_id):
         actor = None  # a model-named non-PC actor was never a choice of the player's
-    result = pipeline.start(event.player_input, state, event.seed, actor)
+    no_intent = not any(call.role == "intent" for call in event.llm_calls)
+    pressed = event.action if event.action and no_intent else None
+    result = pipeline.start(event.player_input, state, event.seed, actor, pressed)
     picks = event.resolution.details.get("picks", []) if event.resolution else []
     for pick in picks:
         if isinstance(result, TurnResult):

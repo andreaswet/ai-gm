@@ -204,6 +204,37 @@
         </form>
       </section>
       {% else %}
+      {% if panel %}
+      <section class="fight-panel" aria-labelledby="fight-heading">
+        <h2 id="fight-heading">Fight · {{ panel.heading }}</h2>
+        {% if summary and summary.party %}
+        <p class="fight-actors">Buttons for:
+          {% for pc_id, pc_name, _ in summary.party %}
+            {% if pc_id == panel_actor %}<strong>{{ pc_name }}</strong>{% else %}<a href="{{ url_for('play', name=name).path }}?actor={{ pc_id }}">{{ pc_name }}</a>{% endif %}{{ " · " if not loop.last }}
+          {% endfor %}
+        </p>
+        {% endif %}
+        <ol class="fight-order">
+          {% for row in panel.rows %}
+          <li>{{ row.name }} <span class="fight-detail">{{ row.detail }}</span>{% if row.hp %} <span class="fight-hp">{{ row.hp[0] }} / {{ row.hp[1] }} HP</span>{% endif %}</li>
+          {% endfor %}
+        </ol>
+        {% for button in panel.buttons %}
+        <form class="fight-button" method="post" action="{{ url_for('press', name=name).path }}" data-turn>
+          <input type="hidden" name="csrf" value="{{ session.csrf }}">
+          <input type="hidden" name="button" value="{{ button.id }}">
+          {% if panel_actor %}<input type="hidden" name="actor" value="{{ panel_actor }}">{% endif %}
+          {% if button.options and button.enabled %}
+          <select name="option" aria-label="{{ button.label }} target" required>
+            {% for value, label in button.options %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
+          </select>
+          {% endif %}
+          <button class="button secondary" type="submit"{% if not button.enabled %} disabled data-locked aria-describedby="why-{{ button.id }}"{% endif %}>{{ button.label }}</button>
+          {% if not button.enabled %}<span class="fight-why" id="why-{{ button.id }}">{{ button.reason }}</span>{% endif %}
+        </form>
+        {% endfor %}
+      </section>
+      {% endif %}
       <form id="composer" class="composer" method="post" action="{{ url_for('turn', name=name).path }}" data-turn>
         {% if error or intent_error %}<p class="notice" role="alert">{{ error or intent_error }}</p>{% endif %}
         <input type="hidden" name="csrf" value="{{ session.csrf }}">

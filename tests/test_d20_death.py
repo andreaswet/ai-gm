@@ -338,3 +338,20 @@ def test_a_bound_character_cannot_save_a_life_or_rally() -> None:
         RS.resolve(Action("rally", "ash", {"target": "pc"}), state, Dice(1))
     buttons = RS.panel("ash", state).buttons[-2:]
     assert not buttons[0].enabled and not buttons[1].enabled
+
+
+def test_a_rallied_character_still_moves_after_a_failed_evade_when_the_blows_miss() -> None:
+    state = _state(fight=True, **DOWN)
+    state["entities"]["pc"]["rallied"] = True
+    state["entities"]["orc"].update(attack=1, damage=4)
+    # Evade fails (19); the orc's free attack rolls 20 and misses.
+    result = RS.resolve(Action("move", "pc", {}), state, Scripted(19, 20))
+    assert result.details["moved"] == 10 and not result.details["free"][0]["hit"]
+    assert any(d.target == "@fight" for d in result.deltas)
+
+
+def test_the_extractor_cannot_create_a_path_beneath_death_state() -> None:
+    from aigm.ruleset import StateDelta
+
+    for path in ("dead.reason", "death.ok", "injuries.0"):
+        assert not RS.validate_delta(StateDelta("create", "pc", path, True), _state())

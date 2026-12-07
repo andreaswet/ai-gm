@@ -933,10 +933,10 @@ class D20:
                     self._hurt(changes, action.actor, damage, True, True, harm)
                     free.append({"name": foe_name, "hit": hit.success, "damage": damage})
                 deltas = changes.deltas
-                if changes[action.actor]["hp"] == 0:
+                if char["hp"] > 0 and changes[action.actor]["hp"] == 0:  # dropped by the blows
                     return Resolution(
                         False,
-                        f"{name} fails to break away{' and falls' if char['hp'] else ''}",
+                        f"{name} fails to break away and falls",
                         deltas,
                         {"free": free, "harm": harm},
                     )
@@ -1475,7 +1475,7 @@ class D20:
             return path != "" or (
                 delta.op == "set" and (delta.value is None or isinstance(delta.value, dict))
             )
-        if path in CODE_ONLY and delta.op == "create":
+        if path.split(".")[0] in CODE_ONLY and delta.op == "create":
             return False  # only code writes these; a model can only create what is missing
         if path in ("hp", "wp"):
             return _whole(value, 0)

@@ -12,6 +12,7 @@ from aigm.core import (
     Event,
     GameState,
     NarratorInput,
+    display_name,
     entity_label,
     entity_name,
     entity_title,
@@ -228,3 +229,35 @@ def _entity_line(record: EntityRecord) -> str:
         marks.append(f"label: {label}")
     head = f"{entity.id} ({entity.kind})" + (f" [{'; '.join(marks)}]" if marks else "")
     return f"{head}: " + json.dumps(attrs, sort_keys=True)
+
+
+def _render_actor(state: GameState, pcs: Sequence[str], acting: str) -> str:
+    """The acting character for the intent prompt; with a party, who else the player plays."""
+    if len(pcs) < 2:
+        return acting
+    party = ", ".join(display_name(pc, _pc_title(state, pc)) for pc in pcs)
+    return (
+        f"{acting} (the default). The player plays a party: {party}. "
+        "When the input says another of them acts, give that one's ID as the actor."
+    )
+
+
+def _pc_title(state: GameState, pc: str) -> str | None:
+    entity = state.entities.get(pc)
+    return entity_title(entity.attrs) if entity else None
+
+
+def _passive_pcs(state: GameState, default: str, acting: str) -> str:
+    """Brief text for the narrator: the party members who didn't act do nothing (D-036)."""
+    passive = [
+        display_name(pc, _pc_title(state, pc))
+        for pc in state.pcs(default)
+        if pc != acting and pc in state.scene.present
+    ]
+    if not passive:
+        return ""
+    return (
+        f"\nPlayer characters who did not act this turn: {', '.join(passive)}. They stay "
+        "present and do nothing: no act, gesture, step or word for them beyond what the "
+        'player wrote. Call them by name, never "you"; "you" is the acting character.'
+    )

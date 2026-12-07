@@ -8,6 +8,7 @@ from aigm.memory import OldCampaignError
 from aigm.ruleset import IntentError, RulesPackError
 from aigm.session.campaign import (
     INTENT_ERROR_MESSAGE,
+    MAX_PARTY,
     RULES_ERROR_MESSAGE,
     WAITING_MESSAGE,
     CampaignBusyError,
@@ -49,6 +50,7 @@ from aigm.session.settings import (
 )
 
 __all__ = [
+    "MAX_PARTY",
     "INTENT_ERROR_MESSAGE",
     "RULES_ERROR_MESSAGE",
     "CampaignBusyError",

@@ -1,0 +1,146 @@
+"""A party of player characters: who acts, who stays passive, solo detection (D-035, D-036)."""
+
+import json
+from dataclasses import dataclass, field
+
+import pytest
+
+from aigm import registry
+from aigm.core import Entity, Event, GameState, Scene
+from aigm.llm import Completion, FakeProvider, Pricing, PromptTemplate
+from aigm.memory import RetrievedMemory
+from aigm.pipeline import Providers, TurnPipeline, TurnPrompts, replay
+
+RS = registry.load("simple_d6")
+PRICE = Pricing(1, 2)
+PROMPTS = TurnPrompts(
+    intent=PromptTemplate("Intent.", "$action_schema\n[$actor @ $scene] $player_input"),
+    narrator=PromptTemplate("Narrate.", "Facts: $brief\n$memory\n$scene\n$player_input"),
+    extractor=PromptTemplate("Extract.", "$entities\n$scene\n$narration"),
+    judge=PromptTemplate("Judge.", "$question [$option] $answer"),
+)
+
+
+@dataclass
+class _Memory:
+    events: list[Event] = field(default_factory=list)
+
+    def save_turn(self, event: Event, entities, *, tokens=0, cost=0.0, narrator_input=None) -> None:
+        self.events.append(event)
+
+    def retrieve(self, scene: Scene, query: str, k: int) -> RetrievedMemory:
+        return RetrievedMemory((), ())
+
+    def recent_events(self, limit: int, offset: int = 0) -> list[Event]:
+        return []
+
+
+def _state(*, party: bool = True, bram_present: bool = True) -> GameState:
+    present = ["ash", "bram"] if bram_present else ["ash"]
+    state = GameState(scene=Scene(location="hall", present=present, summary="A cold hall"))
+    state.add(Entity("ash", "character", RS.new_character({"name": "Ash"})))
+    state.add(Entity("bram", "character", RS.new_character({"name": "Bram"})))
+    state.add(Entity("hall", "place", {"name": "Hall", "description": "Drafty."}))
+    if party:
+        state.party = ["ash", "bram"]
+    return state
+
+
+def _run(intent: object, state: GameState, *, actor: str | None = None, scene: object = None):
+    def done(payload: object) -> Completion:
+        return Completion(json.dumps(payload), PRICE.usage(1, 1))
+
+    providers = Providers(
+        intent=FakeProvider([done(intent)]),
+        narrator=FakeProvider([Completion("Prose.", PRICE.usage(1, 1))]),
+        extractor=FakeProvider([done({"deltas": [], **({"scene": scene} if scene else {})})]),
+    )
+    result = TurnPipeline(RS, providers, _Memory(), PROMPTS, "ash").run("go", state, 1, actor)
+    return result, providers
+
+
+def test_party_round_trips_and_defaults_to_the_player() -> None:
+    state = _state()
+    assert GameState.from_json(state.to_json()).party == ["ash", "bram"]
+    assert "party" not in _state(party=False).to_json()
+    assert _state(party=False).pcs("ash") == ["ash"]
+    with pytest.raises(ValueError, match="not an entity"):
+        GameState(party=["ghost"])
+
+
+def test_alone_means_no_other_party_member_in_the_scene() -> None:
+    assert not _state().alone("ash")
+    assert _state(bram_present=False).alone("ash")
+    assert _state(party=False).alone("ash")
+
+
+def test_the_intent_model_names_who_acts() -> None:
+    result, providers = _run({"kind": "freeform", "actor": "bram", "foes": []}, _state())
+    assert result.event.action is None  # freeform
+    sent = providers.intent.calls[0].messages[1]["content"]
+    assert "ash (the default)" in sent and "bram" in sent and "Ash (ash)" in sent
+
+
+def test_the_players_choice_overrides_the_model() -> None:
+    intent = {"kind": "test", "actor": "ash", "params": {"attribute": "body"}, "foes": []}
+    result, _ = _run(intent, _state(), actor="bram")
+    assert result.event.action is not None and result.event.action.actor == "bram"
+
+
+def test_only_a_party_member_can_be_chosen_to_act() -> None:
+    with pytest.raises(ValueError, match="not a player character"):
+        _run({"kind": "freeform", "foes": []}, _state(), actor="hall")
+
+
+def test_the_party_member_who_does_not_act_is_passive_in_the_brief() -> None:
+    _, providers = _run({"kind": "freeform", "foes": []}, _state())
+    sent = providers.narrator.calls[0].messages[1]["content"]
+    assert "did not act this turn: Bram (bram)" in sent
+    assert "no act, gesture, step or word" in sent
+
+
+def test_a_lone_character_gets_no_passive_line() -> None:
+    _, providers = _run({"kind": "freeform", "foes": []}, _state(party=False))
+    assert "did not act" not in providers.narrator.calls[0].messages[1]["content"]
+
+
+def test_the_extractor_cannot_remove_a_party_member_from_the_scene() -> None:
+    scene = {"location": "hall", "left": ["bram"], "arrived": [], "came_along": []}
+    result, _ = _run({"kind": "freeform", "foes": []}, _state(), scene=scene)
+    assert result.state.scene.present == ["ash", "bram"]
+
+
+def test_a_freeform_turn_keeps_the_actor_the_model_named() -> None:
+    _, providers = _run({"kind": "freeform", "actor": "bram", "foes": []}, _state())
+    sent = providers.narrator.calls[0].messages[1]["content"]
+    assert "did not act this turn: Ash (ash)" in sent
+
+
+def test_foes_fight_the_character_the_model_named_even_without_an_action() -> None:
+    state = _state()
+    state.add(Entity("orc", "character", RS.new_character({"name": "Orc", "reflex": 6})))
+    state.scene.present.append("orc")
+    foe = {"kind": "freeform", "actor": "bram", "foes": [{"id": "orc", "danger": "tough"}]}
+    result, _ = _run(foe, state)
+    rows = result.event.resolution.foe_attacks
+    assert rows and {row.target for row in rows} == {"Bram"}
+
+
+def test_a_replay_picks_the_character_the_player_chose() -> None:
+    state = _state()
+    state.add(Entity("orc", "character", RS.new_character({"name": "Orc", "reflex": 6})))
+    state.scene.present.append("orc")
+    foe = {"kind": "freeform", "actor": "ash", "foes": [{"id": "orc", "danger": "tough"}]}
+    result, _ = _run(foe, state, actor="bram")
+    assert {row.target for row in result.event.resolution.foe_attacks} == {"Bram"}
+    assert result.event.resolution.details["actor"] == "bram"
+    again = replay(
+        result.event,
+        state,
+        ruleset=RS,
+        memory=_Memory(),
+        prompts=PROMPTS,
+        player_id="ash",
+    )
+    assert again.event.resolution == result.event.resolution
+    assert again.state.to_json() == result.state.to_json()

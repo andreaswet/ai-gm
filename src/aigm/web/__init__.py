@@ -29,6 +29,7 @@ from starlette.types import Message
 from aigm.registry import available
 from aigm.session import (
     INTENT_ERROR_MESSAGE,
+    MAX_PARTY,
     RULES_ERROR_MESSAGE,
     SETTING_UPLOAD_LIMIT,
     WAITING_MESSAGE,
@@ -309,16 +310,23 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
             path = campaign_path(name)
         except HTTPException as exc:
             return campaign_list(request, error=exc.detail, status_code=exc.status_code)
-        character = character.strip()
-        if ruleset not in available() or not 1 <= len(character) <= 100:
+        names = [part.strip() for part in character.split(",") if part.strip()]
+        if (
+            ruleset not in available()
+            or not 1 <= len(names) <= MAX_PARTY
+            or any(len(n) > 100 for n in names)
+        ):
             return campaign_list(
-                request, error="Choose a ruleset and enter a character name.", status_code=400
+                request,
+                error=f"Choose a ruleset and enter 1 to {MAX_PARTY} character names.",
+                status_code=400,
             )
         try:
             CampaignSession.create(
                 path,
                 ruleset,
-                character,
+                names[0],
+                more_names=names[1:],
                 providers_factory=factory,
                 setting_id=setting or None,
                 rules_pack=rules or None,
@@ -517,7 +525,9 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
         return RedirectResponse(f"{location}#latest-turn", status_code=303)
 
     @app.post("/campaigns/{name}/turn")
-    def turn(request: Request, name: str, action: Field = "", csrf: Field = "") -> Response:
+    def turn(
+        request: Request, name: str, action: Field = "", actor: Field = "", csrf: Field = ""
+    ) -> Response:
         verify_form(request, csrf)
         path = existing_campaign_path(name)
         if (refusal := storage_refusal(request, name, action)) is not None:
@@ -534,7 +544,8 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
                     error="Enter an action of up to 8,000 characters.",
                 )
             try:
-                result = session.start_turn(text)
+                party = {pc for pc, _, _ in session.summary().party}
+                result = session.start_turn(text, actor if actor in party else None)
             except TurnWaitingError:
                 return play_page(request, name, session, status_code=409, error=WAITING_MESSAGE)
             except Exception as exc:

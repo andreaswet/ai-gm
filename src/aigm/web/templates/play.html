@@ -207,6 +207,13 @@
       <form id="composer" class="composer" method="post" action="{{ url_for('turn', name=name).path }}" data-turn>
         {% if error or intent_error %}<p class="notice" role="alert">{{ error or intent_error }}</p>{% endif %}
         <input type="hidden" name="csrf" value="{{ session.csrf }}">
+        {% if summary and summary.party %}
+        <label class="field-label" for="actor">Who acts?</label>
+        <select id="actor" name="actor">
+          <option value="">Whoever the words name</option>
+          {% for pc_id, pc_name, _ in summary.party %}<option value="{{ pc_id }}">{{ pc_name }}</option>{% endfor %}
+        </select>
+        {% endif %}
         <label class="field-label" for="action">What do you do?</label>
         <textarea id="action" name="action" rows="2" maxlength="8000" required>{{ action }}</textarea>
         <div class="composer-controls">
@@ -234,6 +241,14 @@
             <div><dt>{{ "HP" if key == "hp" else key|capitalize }}</dt><dd>{% if value is mapping %}{% for name, item in value.items() %}{{ name }} {{ item }}{{ ", " if not loop.last }}{% endfor %}{% elif value is iterable and value is not string %}{{ value|join(", ") or "None" }}{% else %}{{ value }}{% endif %}</dd></div>
           {% endfor %}
         </dl>
+        {% for pc_id, pc_name, pc_sheet in summary.party[1:] %}
+        <h3>{{ pc_name }}</h3>
+        <dl class="attributes">
+          {% for key, value in pc_sheet.items() if key not in ("name", "label", "role") %}
+            <div><dt>{{ "HP" if key == "hp" else key|capitalize }}</dt><dd>{% if value is mapping %}{% for name, item in value.items() %}{{ name }} {{ item }}{{ ", " if not loop.last }}{% endfor %}{% elif value is iterable and value is not string %}{{ value|join(", ") or "None" }}{% else %}{{ value }}{% endif %}</dd></div>
+          {% endfor %}
+        </dl>
+        {% endfor %}
       </dialog>
       {% endif %}
     </div>

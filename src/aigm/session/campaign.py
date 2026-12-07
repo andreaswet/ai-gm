@@ -18,7 +18,7 @@ import shutil
 import stat
 import tempfile
 import threading
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -55,6 +55,8 @@ RULES_ERROR_MESSAGE = "The rules couldn't resolve that action, so it was narrate
 WAITING_MESSAGE = "Your last roll is waiting: choose what to do, or continue."
 OPENING_SCENE = "Your adventure begins. What do you do?"
 PLAYER_ID = "player"
+MAX_PARTY = 3
+"""Player characters at the start of a campaign (D-035)."""
 
 ProvidersFactory = Callable[[str], Providers]
 """Returns the providers for one turn, given the player's input for that turn."""
@@ -256,6 +258,8 @@ class SessionSummary:
     player_name: str
     sheet: JSON
     """The player character's attributes, for display."""
+    party: tuple[tuple[str, str, JSON], ...] = ()
+    """``(id, name, sheet)`` of each player character when the player plays a party."""
 
 
 def create_campaign(
@@ -267,11 +271,15 @@ def create_campaign(
     setting_id: str | None = None,
     rules_pack: str | None = None,
     data_dir: Path | None = None,
+    more_names: Sequence[str] = (),
 ) -> Ruleset:
-    """Create a campaign file. Never overwrites a file."""
+    """Create a campaign file. Never overwrites a file.
+
+    ``more_names`` adds player characters to the party (at most :data:`MAX_PARTY` in all).
+    """
     ruleset = load_ruleset(ruleset_id, rules_pack, data_dir)
     setting = load_setting(setting_id, data_dir) if setting_id is not None else None
-    _initialize_campaign(path, ruleset, name, seed, setting, rules_pack)
+    _initialize_campaign(path, ruleset, name, seed, setting, rules_pack, more_names)
     return ruleset
 
 
@@ -290,10 +298,19 @@ def _initialize_campaign(
     seed: int,
     setting: SettingPack | None,
     rules_pack: str | None = None,
+    more_names: Sequence[str] = (),
 ) -> GameState:
+    if len(more_names) + 1 > MAX_PARTY:
+        raise ValueError(f"a party has at most {MAX_PARTY} player characters")
     player = Entity(PLAYER_ID, "character", ruleset.new_character({"name": name}))
-    scene = Scene(present=[player.id], summary=OPENING_SCENE)
-    state = GameState(entities={player.id: player}, scene=scene)
+    members = [player] + [
+        Entity(f"pc{i}", "character", ruleset.new_character({"name": other}))
+        for i, other in enumerate(more_names, start=2)
+    ]
+    scene = Scene(present=[m.id for m in members], summary=OPENING_SCENE)
+    state = GameState(entities={m.id: m for m in members}, scene=scene)
+    if more_names:
+        state.party = [m.id for m in members]
     if setting is not None:
         for place in setting.places:
             state.add(copy.deepcopy(place))
@@ -451,39 +468,42 @@ class CampaignSession:
         setting_id: str | None = None,
         rules_pack: str | None = None,
         data_dir: Path | None = None,
+        more_names: Sequence[str] = (),
     ) -> CampaignSession:
         """Create and open a campaign, generating a seed when none is supplied."""
         ruleset = load_ruleset(ruleset_id, rules_pack, data_dir)
         setting = load_setting(setting_id, data_dir) if setting_id is not None else None
         campaign_seed = secrets.randbits(63) if seed is None else seed
-        state = _initialize_campaign(path, ruleset, name, campaign_seed, setting, rules_pack)
+        state = _initialize_campaign(
+            path, ruleset, name, campaign_seed, setting, rules_pack, more_names
+        )
         return cls(
             path, ruleset, campaign_seed, PLAYER_ID, state, providers_factory, setting=setting
         )
 
-    def play_turn(self, text: str) -> TurnView:
+    def play_turn(self, text: str, actor: str | None = None) -> TurnView:
         """Run one turn and commit it, taking any waiting roll as it fell.
 
         Raises ``CompletionError`` or ``TurnError`` if the turn can't be
         completed; nothing is saved then and the player can try again. Raises
         :class:`TurnWaitingError` while a turn waits for the player's choice.
         """
-        view = self._play(text, wait=False)
+        view = self._play(text, wait=False, actor=actor)
         assert isinstance(view, TurnView)
         return view
 
-    def start_turn(self, text: str) -> TurnView | WaitingView:
+    def start_turn(self, text: str, actor: str | None = None) -> TurnView | WaitingView:
         """Like :meth:`play_turn`, but stop when the player's roll offers choices (D-038)."""
-        return self._play(text, wait=True)
+        return self._play(text, wait=True, actor=actor)
 
-    def _play(self, text: str, *, wait: bool) -> TurnView | WaitingView:
+    def _play(self, text: str, *, wait: bool, actor: str | None) -> TurnView | WaitingView:
         with self._open() as store:
             if self._waiting_turn() is not None:
                 raise TurnWaitingError
             pipeline = self._pipeline(store, text)
             seed = turn_seed(self._campaign_seed, self._state.turn + 1)
             run = pipeline.start if wait else pipeline.run
-            return self._after(run(text, self._state, seed))
+            return self._after(run(text, self._state, seed, actor))
 
     def waiting(self) -> WaitingView | None:
         """The turn waiting for the player's choice, if any."""
@@ -674,7 +694,14 @@ class CampaignSession:
             scene=state.scene.summary,
             player_name=entity_title(sheet) or self._player_id,
             sheet=sheet,
+            party=tuple(self._party(state)) if state.party else (),
         )
+
+    @staticmethod
+    def _party(state: GameState) -> Iterator[tuple[str, str, JSON]]:
+        for pc in state.party:
+            attrs = copy.deepcopy(state.entities[pc].attrs)
+            yield pc, entity_title(attrs) or pc, attrs
 
     @contextmanager
     def _open(self) -> Iterator[MemoryStore]:

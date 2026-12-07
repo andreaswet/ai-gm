@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -170,7 +170,7 @@ def _is_id_list(value: Any) -> bool:
 
 
 def _presence_deltas(
-    before: Scene, now: Scene, report: SceneReport, player_id: str
+    before: Scene, now: Scene, report: SceneReport, pcs: Collection[str]
 ) -> list[StateDelta]:
     """Who joins and leaves the scene, given the scene ``now`` (after any move).
 
@@ -178,8 +178,8 @@ def _presence_deltas(
     keeps the player, those in ``came_along`` and anyone present who is also
     listed in ``arrived``; everyone else is left behind. If ``came_along`` is
     missing or invalid, only ``arrived`` counts, as in D-019. The player never
-    arrives or leaves. IDs that aren't entities are rejected when the delta is
-    applied. See D-019 and D-021.
+    arrives or leaves, and neither does any other player character. IDs that aren't
+    entities are rejected when the delta is applied. See D-019 and D-021.
     """
     arrived, left = report.arrived, report.left
     moved = now.location != before.location
@@ -187,13 +187,13 @@ def _presence_deltas(
     present = list(now.present)
     deltas: list[StateDelta] = []
     for eid in now.present:
-        if eid == player_id:
+        if eid in pcs:
             continue
         if eid in left or (moved and eid not in coming):
             deltas.append(StateDelta("remove", SCENE_TARGET, "present", eid))
             present.remove(eid)
     for eid in arrived:
-        if eid not in present and eid not in left and eid not in (now.location, player_id):
+        if eid not in present and eid not in left and eid != now.location and eid not in pcs:
             deltas.append(StateDelta("add", SCENE_TARGET, "present", eid))
             present.append(eid)
     return deltas

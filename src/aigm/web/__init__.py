@@ -412,6 +412,11 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
         rules_turn: int | None = None,
     ) -> Response:
         summary = session.summary()
+        # The fight panel's buttons are for one party member, chosen with ?actor= .
+        party_ids = [pc for pc, _, _ in summary.party]
+        panel_actor = request.query_params.get("actor")
+        if panel_actor not in party_ids:
+            panel_actor = party_ids[0] if party_ids else None
         history = session.history(limit=RECENT_TURNS)
         latest = history[-1] if history else None
         notice = ""
@@ -427,7 +432,8 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
             summary=summary,
             history=history,
             waiting=session.waiting(),
-            panel=session.panel(),
+            panel=session.panel(panel_actor),
+            panel_actor=panel_actor,
             latest=latest,
             usage=session.usage(),
             narrator=session.narrator_input(),

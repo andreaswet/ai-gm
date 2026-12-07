@@ -146,3 +146,55 @@ def test_the_play_page_shows_the_panel_and_a_press_plays_a_turn(
             "/campaigns/fight/press", data={"button": "attack", "option": "orc", "csrf": token}
         )
         assert bad.status_code == 400 and "attack rules" in bad.text
+
+
+def test_a_foe_who_is_no_longer_in_the_scene_is_not_in_a_buttons_action() -> None:
+    state = _fight_state()
+    state["scene"]["present"] = ["player"]  # the orc was left behind
+    state["entities"]["imp"] = dict(ORC)
+    state["scene"]["present"].append("imp")
+    state["fight"]["fighters"].append("imp")
+    action = RS.press("player", "hold", None, state)
+    assert [foe.id for foe in action.foes] == ["imp"]
+    assert RS.panel("player", state).buttons[0].options == (("imp", "Orc"),)
+
+
+def test_the_panel_can_be_shown_for_another_party_member(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import re
+
+    data = tmp_path / "data"
+    shutil.copytree(SAMPLE, data / "rules" / "sample")
+    path = data / "trio.sqlite3"
+    CampaignSession.create(
+        path,
+        "d20",
+        "Wren",
+        5,
+        providers_factory=fake_providers,
+        rules_pack="sample",
+        data_dir=data,
+        more_names=("Bram",),
+    )
+    with sqlite3.connect(path) as db:
+        (raw,) = db.execute("SELECT initial_state FROM campaign").fetchone()
+        state = json.loads(raw)
+        state["entities"]["orc"] = dict(ORC)
+        state["scene"]["present"].append("orc")
+        state["entities"]["player"]["hp"] = 0  # the first character is down
+        state["fight"] = fights.join(None, ["player", "orc"], ["player", "pc2"], Dice(1))
+        db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
+    monkeypatch.setenv("AIGM_PASSWORD", "pw")
+    monkeypatch.setenv("AIGM_SECRET_KEY", "key")
+    monkeypatch.setenv("AIGM_DATA_DIR", str(data))
+    monkeypatch.setenv("AIGM_CONFIG", str(tmp_path / "aigm.toml"))
+    with TestClient(
+        create_app(providers_factory=fake_providers), base_url="https://testserver"
+    ) as client:
+        token = re.search(r'name="csrf" value="([^"]+)"', client.get("/login").text)[1]
+        client.post("/login", data={"password": "pw", "csrf": token})
+        first = client.get("/campaigns/trio").text
+        assert 'name="actor" value="player"' in first and first.count("data-locked") == 2
+        other = client.get("/campaigns/trio?actor=pc2").text
+        assert 'name="actor" value="pc2"' in other and other.count("data-locked") == 1

@@ -605,10 +605,14 @@ class D20:
         """The foes of the fight in progress who can still fight."""
         fight = state["fight"]
         chars = state["entities"]
+        here = state["scene"]["present"]  # someone left behind is no longer in the fight
         return [
             eid
             for eid in fight["fighters"]
-            if eid not in fight["pcs"] and eid in chars and fights.can_fight(fight, eid, chars[eid])
+            if eid not in fight["pcs"]
+            and eid in here
+            and eid in chars
+            and fights.can_fight(fight, eid, chars[eid])
         ]
 
     def panel(self, actor: str, state: JSON) -> Panel | None:

@@ -880,7 +880,7 @@ class D20:
             "defender": defender_name,
             "attacks": attacks,
             "fight": shown,
-            "harm": harm,
+            "harm": [*base.details.get("harm", []), *harm],  # the action's, then the foes'
         }
         full = Resolution(base.success, base.summary, [*base.deltas, *changes.deltas], details)
         return full, None

@@ -363,3 +363,17 @@ def test_a_rallied_character_killed_by_the_free_attacks_does_not_move() -> None:
     result = RS.resolve(Action("move", "pc", {}), state, Scripted(19, 5, 3))
     assert _apply(state, result)["entities"]["pc"]["dead"] is True
     assert not any(d.target == "@fight" for d in result.deltas) and not result.success
+
+
+def test_harm_from_the_action_and_from_the_foes_attacks_both_reach_the_narrator() -> None:
+    state = _state(fight=True, hp=2)
+    state["entities"]["orc"].update(attack=20, damage=4)
+    action = Action("move", "pc", {}, (Foe("orc"),))
+    first = RS.resolve(action, state, Scripted(19, 5, 3))  # fails to break away and falls
+    assert first.details["harm"] == [{"name": "Wren", "what": "falls"}]
+    after = _apply(state, first)
+    full = RS.resolve_attacks(action, first, after, Scripted(5, 3))  # a blow at 0 HP follows
+    whats = [h["what"] for h in full.details["harm"]]
+    assert whats == ["falls", "fails a death roll"]
+    brief = RS.narration_brief(full)
+    assert "drops to 0 HP" in brief and "failed death roll" in brief

@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from aigm import registry
+from aigm.core.clock import check_units
 from aigm.dice import Dice
 from aigm.ruleset import DANGER_WORDS, Action, AttackRecord, Foe, Resolution, Ruleset
 
@@ -111,3 +112,7 @@ def test_choices_are_a_list_and_empty_without_a_roll(rs):
     state = _fight(rs)
     choices = rs.choices(Action("freeform", "pc"), Resolution(success=True, summary=""), state)
     assert choices == []
+
+
+def test_clock_units_are_valid(rs):
+    check_units(rs.clock_units())

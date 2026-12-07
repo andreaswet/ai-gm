@@ -133,6 +133,18 @@ class Pick:
 
 
 @dataclass(frozen=True)
+class ClockUnit:
+    """A unit of game time: its name and its length in the ruleset's smallest unit.
+
+    A ruleset lists its units smallest first; the first has ``size`` 1 and each
+    one is a whole number of the one before (D-039).
+    """
+
+    name: str
+    size: int
+
+
+@dataclass(frozen=True)
 class AttackRecord:
     attacker: str
     target: str
@@ -177,6 +189,14 @@ class Ruleset(Protocol):
 
     def action_schema(self) -> JSON:
         """JSON schema of actions the intent parser may emit."""
+        ...
+
+    def clock_units(self) -> tuple[ClockUnit, ...]:
+        """The game's units of time, smallest first, or ``()`` for a game without a clock.
+
+        The ruleset moves the clock with ``StateDelta("add", "@clock", "", n)``, counted
+        in the first unit (D-039).
+        """
         ...
 
     def resolve(self, action: Action, state: JSON, dice: Dice) -> Resolution:

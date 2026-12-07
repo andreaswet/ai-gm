@@ -29,6 +29,10 @@ Combat is not built yet. Foes' attacks follow the contract's minimal shape
 (D-033) until the combat issues replace it: a foe's first fight gives it HP, an
 attack chance and a damage die from its danger word, and each foe still up
 rolls one attack.
+
+Game clock (D-035, D-039): a round is 10 seconds, a stretch 15 minutes, a shift
+6 hours and a day 4 shifts. Each turn of fighting adds one round. Outside a
+fight the clock moves only when a rule says so, and none does yet.
 """
 
 from __future__ import annotations
@@ -37,6 +41,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from aigm.core.delta import CLOCK_TARGET
 from aigm.core.names import entity_title
 from aigm.dice import Dice
 from aigm.ruleset import (
@@ -44,6 +49,7 @@ from aigm.ruleset import (
     JSON,
     Action,
     Choice,
+    ClockUnit,
     Foe,
     IntentError,
     Pick,
@@ -55,6 +61,13 @@ from aigm.rulesets.d20.pack import SIDES, RulesPack, load_rules_pack
 
 NATURAL_SUCCESS = 1
 NATURAL_FAILURE = 20
+CLOCK_UNITS = (
+    ClockUnit("round", 1),
+    ClockUnit("stretch", 90),
+    ClockUnit("shift", 90 * 24),
+    ClockUnit("day", 90 * 24 * 4),
+)
+"""Rounds of 10 seconds; 90 make a stretch, 24 stretches a shift, 4 shifts a day."""
 
 
 @dataclass(frozen=True)
@@ -510,9 +523,11 @@ class D20:
         defender_name = changes.name(defender)
         _hp(changes[defender], defender_name)
         attacks: list[JSON] = []
+        fought = False
         for foe in action.foes:
             if changes[foe.id].get("kind") in NOT_FIGHTERS:
                 continue
+            fought = True
             self._first_fight(changes, foe, dice)
             char = changes[foe.id]
             name = changes.name(foe.id)
@@ -532,9 +547,14 @@ class D20:
             for eid in (defender, *(foe.id for foe in action.foes))
             if "hp" in changes[eid]
         ]
+        if fought:
+            changes.deltas.append(StateDelta("add", CLOCK_TARGET, "", 1))  # one combat round
         base = resolution or Resolution(success=True, summary="")
         details = {**base.details, "defender": defender_name, "attacks": attacks, "fight": fight}
         return Resolution(base.success, base.summary, [*base.deltas, *changes.deltas], details)
+
+    def clock_units(self) -> tuple[ClockUnit, ...]:
+        return CLOCK_UNITS
 
     def health(self, character: JSON) -> tuple[int, int] | None:
         hp = character.get("hp")

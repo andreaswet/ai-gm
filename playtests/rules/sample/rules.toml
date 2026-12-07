@@ -64,6 +64,8 @@ PRE = 12
 [combat]
 movement = 10
 evade_skill = "Evading"
+# Meters within which a melee attack reaches.
+reach = 2
 
 # Weapon requirements are measured against this attribute.
 strength = "MIG"

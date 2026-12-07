@@ -35,11 +35,13 @@ combat issues replace them: a foe's first fight gives it HP, an attack chance an
 damage die from its danger word, and each foe still up rolls one attack.
 
 Distances (D-035, issue #151): code keeps how far each foe stands from the party, in
-meters, with no map; a foe not listed is in melee. A pack with a ``[combat]`` table gives
-the meters moved in a turn (a dash is double) and the skill rolled to leave melee. A
-character can move closer to one foe or away from all of them; moving away from a foe
-in melee takes an evade roll and a failure keeps them there. A foe out of reach closes
-in on its turn and attacks only if it gets there. Without a ``movement`` entry there
+meters, with no map; a foe not listed is at 0. A pack with a ``[combat]`` table gives the
+meters moved in a turn (a dash is double), the melee reach and the skill rolled to leave
+melee. A character can move closer to one foe or away from all of them; moving away from
+foes within reach takes an evade roll, and on a failure each of them gets a free attack
+that can't be parried or dodged before the character moves. Moving is not an action, so
+an attack on a foe within a move plus reach closes in first. A foe out of reach closes in
+on its turn and attacks only if it gets within reach. Without a ``movement`` entry there
 are no distances and every foe stays in melee, as before.
 
 Attacks (D-035, D-036, issue #152): a character attacks with the weapon in hand, rolling
@@ -62,7 +64,7 @@ fight the clock moves only when a rule says so, and none does yet.
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from aigm.core.delta import CLOCK_TARGET, FIGHT_TARGET
@@ -705,19 +707,16 @@ class D20:
                 fight = fights.with_prone(fight, foe.id, False)
                 stood.append(name)  # standing up is free: the foe still acts
             apart = fights.distance(fight, foe.id)
-            if apart and self.pack.movement:
+            if apart > self.pack.reach and self.pack.movement:
                 # A foe out of reach closes in; it attacks only if it gets there.
                 apart = max(0, apart - self.pack.movement)
                 fight = fights.with_distance(fight, foe.id, apart)
                 moves.append({"name": name, "meters": apart})
-                if apart:
+                if apart > self.pack.reach:
                     continue
             roll = roll_under(char["attack"], [], [], dice, f"{name} attack")
             damage, defence, defended = 0, None, False
             if roll.success:
-                damage = sum(dice.roll(1, char["damage"], label=f"{name} damage"))
-                if roll.natural == NATURAL_SUCCESS:  # a critical hit: the foe's blow is doubled
-                    damage += sum(dice.roll(1, char["damage"], label=f"{name} critical"))
                 if hits < len(defences):
                     defence = defences[hits]
                 elif ask:
@@ -734,11 +733,8 @@ class D20:
                     dice,
                     crit=roll.natural == NATURAL_SUCCESS,
                 )
-                damage = (
-                    0
-                    if defended
-                    else max(0, damage - self._armor(changes[defender], char.get("damage_type")))
-                )
+                if not defended:  # the defence is declared before the damage roll
+                    damage = self._foe_damage(char, changes[defender], roll, dice, name)
             attacks.append(
                 {
                     "attacker": foe.id,
@@ -797,6 +793,13 @@ class D20:
         full = Resolution(base.success, base.summary, [*base.deltas, *changes.deltas], details)
         return full, None
 
+    def _foe_damage(self, char: JSON, target: JSON, roll: D20Roll, dice: Dice, name: str) -> int:
+        """A foe's hit: its damage die, doubled on a critical hit, less the target's armor."""
+        damage = sum(dice.roll(1, char["damage"], label=f"{name} damage"))
+        if roll.natural == NATURAL_SUCCESS:  # a critical hit: the foe's dice are doubled
+            damage += sum(dice.roll(1, char["damage"], label=f"{name} critical"))
+        return max(0, damage - self._armor(target, char.get("damage_type")))
+
     def _move(self, action: Action, state: JSON, dice: Dice) -> Resolution:
         """Move toward one foe or away from all of them; leaving melee takes an evade roll."""
         fight, chars, pack = state.get("fight"), state["entities"], self.pack
@@ -811,22 +814,43 @@ class D20:
         up = self._foes_up(state)
         if toward is not None and toward not in up:
             raise IntentError(f"{toward!r} is not a foe to move toward")
-        if toward is None and any(fights.distance(fight, f) == 0 for f in up) and pack.evade_skill:
+        close = [f for f in up if fights.distance(fight, f) <= pack.reach]
+        deltas: list[StateDelta] = []
+        free: list[JSON] = []
+        if toward is None and close and pack.evade_skill:
             attribute, chance = self._target(char, pack.evade_skill, name)
             banes = self._condition_banes(char, attribute)
             roll = roll_under(chance, [], banes, dice, f"{pack.evade_skill} roll")
             if not roll.success:
-                return Resolution(False, f"{name} tries to break away from melee but fails")
+                # Each foe left behind gets a free attack that can't be parried or dodged.
+                hp = _hp(char, name)
+                for foe in close:
+                    foe_char, foe_name = chars[foe], entity_title(chars[foe]) or foe
+                    if "attack" not in foe_char:
+                        continue
+                    hit = roll_under(foe_char["attack"], [], [], dice, f"{foe_name} free attack")
+                    damage = (
+                        self._foe_damage(foe_char, char, hit, dice, foe_name) if hit.success else 0
+                    )
+                    hp = max(0, hp - damage)
+                    free.append({"name": foe_name, "hit": hit.success, "damage": damage})
+                if hp != char["hp"]:
+                    deltas.append(StateDelta("set", action.actor, "hp", hp))
+                if hp == 0:
+                    return Resolution(
+                        False, f"{name} fails to break away and falls", deltas, {"free": free}
+                    )
         sign = -1 if toward else 1
         for foe in [toward] if toward else up:
             fight = fights.with_distance(fight, foe, fights.distance(fight, foe) + sign * meters)
         word = "closes in on" if toward else "moves away from"
         target = (entity_title(chars[toward]) or toward) if toward else "the foes"
+        failed = " after failing to evade" if free else ""
         return Resolution(
-            True,
-            f"{name} {word} {target}",
-            [StateDelta("set", FIGHT_TARGET, "", fight)],
-            {"moved": meters},
+            not free,
+            f"{name} {word} {target}{failed}",
+            [*deltas, StateDelta("set", FIGHT_TARGET, "", fight)],
+            {"moved": meters, "free": free},
         )
 
     def _weapon(self, char: JSON) -> Weapon | None:
@@ -888,15 +912,23 @@ class D20:
             raise IntentError(f"{target!r} is not a foe to attack")
         foe = chars[target]
         foe_name = entity_title(foe) or target
-        if pack.movement and fights.distance(fight, target):
-            raise IntentError(f"{foe_name} is out of reach")
+        closed: list[StateDelta] = []
+        apart = fights.distance(fight, target)
+        if pack.movement and apart > pack.reach:
+            if apart - pack.movement > pack.reach:
+                raise IntentError(f"{foe_name} is out of reach")
+            # Movement is not an action: close in, then strike.
+            fight = fights.with_distance(fight, target, 0)
+            state = {**state, "fight": fight}
+            closed.append(StateDelta("set", FIGHT_TARGET, "", fight))
         weapon = self._weapon(char)
         if weapon is None:
             raise IntentError(f"{name} has no weapon in hand")
         if self._too_weak(char, weapon):
             raise IntentError(f"{name} is not strong enough to use that weapon")
         if action.params.get("topple"):
-            return self._topple(action, state, dice, weapon, name, foe_name)
+            toppled = self._topple(action, state, dice, weapon, name, foe_name)
+            return replace(toppled, deltas=[*closed, *toppled.deltas])
         attribute, chance = self._target(char, weapon.skill, name)
         banes = self._condition_banes(char, attribute) + self._weapon_banes(char, weapon)
         prone = fights.is_prone(fight, target)
@@ -906,7 +938,7 @@ class D20:
         slip.append(["Roll", f"{roll.kept} against {chance}"])
         hp = _hp(foe, foe_name)
         damage = 0
-        deltas: list[StateDelta] = []
+        deltas: list[StateDelta] = list(closed)
         details: JSON = {"skill": weapon.skill, "foe": target, "hp_before": hp, "slip": slip}
         if roll.success:
             # Weapon dice and bonus dice are kept apart: a critical hit doubles only the first.
@@ -1040,8 +1072,9 @@ class D20:
         targets = tuple((eid, entity_title(chars[eid]) or eid) for eid in self._foes_up(state))
         can_move = up and bool(self.pack.movement)
         no_move = why or "This rules pack has no movement rules."
+        span = self.pack.reach + (self.pack.movement or 0)  # moving first is free
         reach = tuple(
-            t for t in targets if not self.pack.movement or not fights.distance(fight, t[0])
+            t for t in targets if not self.pack.movement or fights.distance(fight, t[0]) <= span
         )
         weapon = self._weapon(chars[actor])
         no_attack = why or (
@@ -1141,6 +1174,9 @@ class D20:
             lines.append(f"A natural 20 on the attack, a mishap: {details['mishap']}.")
         if details.get("crit"):
             lines.append("A critical hit.")
+        for row in details.get("free", []):
+            outcome = f"hit for {row['damage']} damage" if row["hit"] else "miss"
+            lines.append(f"{row['name']} gets a free attack as they break away: {outcome}.")
         if "fight" not in details:
             return " ".join(lines)
         rows = details.get("attacks", [])

@@ -77,6 +77,8 @@ class RulesPack:
     """Meters a character moves in a turn, or ``None`` for a pack without distances (D-035)."""
     evade_skill: str | None = None
     """The skill rolled to leave melee, or ``None`` when leaving needs no roll."""
+    reach: int = 0
+    """Meters within which a melee attack reaches; closer than this is melee."""
     strength: str | None = None
     """The attribute a weapon's requirement is measured against."""
     bonus_attributes: tuple[str, ...] = ()
@@ -172,6 +174,9 @@ def _pack(data: dict[str, Any]) -> RulesPack:
     evade = combat.get("evade_skill")
     if evade is not None and evade not in skills:
         raise ValueError("combat.evade_skill must come from the skill list")
+    reach = combat.get("reach", 0)
+    if type(reach) is not int or reach < 0:
+        raise ValueError("combat.reach must be a whole number of meters")
     combat_data = _combat(combat, data, attributes, skills)
     return RulesPack(
         name,
@@ -185,6 +190,7 @@ def _pack(data: dict[str, Any]) -> RulesPack:
         npc_skill,
         movement,
         evade,
+        reach,
         *combat_data,
     )
 

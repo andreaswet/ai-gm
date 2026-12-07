@@ -159,7 +159,7 @@ def test_topple_is_the_weapon_skill_against_evading_and_standing_up_is_free() ->
 
 def test_attacks_are_refused_out_of_reach_without_a_weapon_or_at_a_non_foe() -> None:
     far = _state()
-    far["fight"] = fights.with_distance(far["fight"], "orc", 5)
+    far["fight"] = fights.with_distance(far["fight"], "orc", 20)  # 10 m of movement + 2 m reach
     for action in (
         Action("attack", "pc", {"target": "orc"}),  # out of reach
         Action("attack", "pc", {"target": "pc"}),  # not a foe
@@ -232,13 +232,13 @@ def test_take_it_lands_the_blow_less_armor_and_a_parry_or_dodge_can_stop_it() ->
     assert taken.details["attacks"][0]["damage"] == 3  # 4, less Leather's 1
     assert taken.foe_attacks[0].hit
     # Parry rolls Blades 12: 3 succeeds.
-    _, parried = _foe_hits(_order(_state()), "parry", dice=Scripted(5, 4, 3))
+    _, parried = _foe_hits(_order(_state()), "parry", dice=Scripted(5, 3))
     row = parried.details["attacks"][0]
     assert row["defended"] and row["defence"] == "parry" and row["damage"] == 0
     assert not parried.foe_attacks[0].hit
     assert "parry succeeds" in RS.narration_brief(parried)
     # Dodge rolls Evading 8 (FIN 14 gives a base of 8): 15 fails and the blow lands.
-    _, dodged = _foe_hits(_order(_state()), "dodge", dice=Scripted(5, 4, 15))
+    _, dodged = _foe_hits(_order(_state()), "dodge", dice=Scripted(5, 15, 4))
     assert (
         not dodged.details["attacks"][0]["defended"] and dodged.details["attacks"][0]["damage"] == 3
     )
@@ -268,19 +268,28 @@ def test_a_damaged_or_heavy_weapon_is_a_bane_on_the_parry_too() -> None:
     state = _order(_state())
     state["entities"]["pc"]["weapon_damaged"] = True
     # Parry Blades 12 with a bane keeps the higher of two dice: 3 and 19 fails.
-    _, parried = _foe_hits(state, "parry", dice=Scripted(5, 4, 3, 19))
+    _, parried = _foe_hits(state, "parry", dice=Scripted(5, 3, 19, 4))
     assert not parried.details["attacks"][0]["defended"]
     state["entities"]["pc"]["weapon_damaged"] = False
-    _, dodged = _foe_hits(state, "dodge", dice=Scripted(5, 4, 3))  # a dodge has no weapon bane
+    _, dodged = _foe_hits(state, "dodge", dice=Scripted(5, 3))  # a dodge has no weapon bane
     assert dodged.details["attacks"][0]["defended"]
 
 
 def test_only_a_natural_1_stops_a_critical_hit() -> None:
     state = _order(_state())
-    _, offered = _foe_hits(state, ask=True, dice=Scripted(1, 4, 4))
+    _, offered = _foe_hits(state, ask=True, dice=Scripted(1))
     assert "only a 1" in offered[0].hint
-    _, parried = _foe_hits(_order(_state()), "parry", dice=Scripted(1, 4, 4, 3))
+    _, parried = _foe_hits(_order(_state()), "parry", dice=Scripted(1, 3, 4, 4))
     assert not parried.details["attacks"][0]["defended"]  # 3 would stop a plain hit
     assert parried.details["attacks"][0]["damage"] == 8 - 1
-    _, dragon = _foe_hits(_order(_state()), "parry", dice=Scripted(1, 4, 4, 1))
+    _, dragon = _foe_hits(_order(_state()), "parry", dice=Scripted(1, 1))
     assert dragon.details["attacks"][0]["defended"]
+
+
+def test_a_foe_within_a_move_is_attacked_after_closing_in() -> None:
+    state = _state()
+    state["fight"] = fights.with_distance(state["fight"], "orc", 8)  # 10 m move, 2 m reach
+    result = _attack(state, Scripted(5, 4, 3))
+    moved = [d for d in result.deltas if d.target == FIGHT_TARGET]
+    assert result.success and fights.distance(moved[0].value, "orc") == 0
+    assert _hp_after(result) == 12 - 7

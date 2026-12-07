@@ -427,6 +427,7 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
             summary=summary,
             history=history,
             waiting=session.waiting(),
+            panel=session.panel(),
             latest=latest,
             usage=session.usage(),
             narrator=session.narrator_input(),
@@ -556,6 +557,41 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
                     name,
                     session,
                     action=action,
+                    status_code=503,
+                    error="The turn could not be completed. Try again.",
+                )
+        return after_turn(request, name, result)
+
+    @app.post("/campaigns/{name}/press")
+    def press(
+        request: Request,
+        name: str,
+        button: Field = "",
+        option: Field = "",
+        actor: Field = "",
+        csrf: Field = "",
+    ) -> Response:
+        """Play a turn from a fight panel button; it goes straight to the ruleset (D-035)."""
+        verify_form(request, csrf)
+        path = existing_campaign_path(name)
+        if (refusal := storage_refusal(request, name)) is not None:
+            return refusal
+        with open_campaign(path) as session:
+            party = {pc for pc, _, _ in session.summary().party}
+            try:
+                result = session.press_turn(
+                    button, option or None, actor if actor in party else None
+                )
+            except TurnWaitingError:
+                return play_page(request, name, session, status_code=409, error=WAITING_MESSAGE)
+            except IntentError as exc:
+                return play_page(request, name, session, status_code=400, error=str(exc))
+            except Exception as exc:
+                LOG.warning("Button turn failed for campaign %s: %s", name, exc)
+                return play_page(
+                    request,
+                    name,
+                    session,
                     status_code=503,
                     error="The turn could not be completed. Try again.",
                 )

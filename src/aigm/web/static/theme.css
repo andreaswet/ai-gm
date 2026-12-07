@@ -799,3 +799,11 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
   .map-page .wrapper { padding: 0 max(env(safe-area-inset-left), env(safe-area-inset-right)); }
   .map-page .folio { border-inline: 0; }
 }
+
+.fight-panel { margin-block: 1rem; padding: 0.75rem 1rem; border: 1px solid var(--line, #c9c2b4); border-radius: 0.5rem; }
+.fight-panel h2 { margin: 0 0 0.5rem; font-size: 1rem; }
+.fight-order { margin: 0 0 0.75rem; padding-left: 1.25rem; }
+.fight-detail, .fight-hp, .fight-why { color: var(--muted, #6b655a); font-size: 0.9em; }
+.fight-button { display: inline-flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-right: 0.75rem; }
+.fight-panel { margin-inline: 1rem; }
+.fight-button .button:disabled { opacity: 0.5; cursor: not-allowed; }

@@ -1,0 +1,147 @@
+"""The fight panel: what a ruleset shows, and a button press that skips the intent step (D-035)."""
+
+from __future__ import annotations
+
+import json
+import shutil
+import sqlite3
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from aigm import registry
+from aigm.dice import Dice
+from aigm.memory import MemoryStore
+from aigm.pipeline import TurnPrompts, replay
+from aigm.ruleset import Action, Foe, IntentError
+from aigm.rulesets.d20 import fight as fights
+from aigm.session import CampaignSession, fake_providers
+from aigm.web import create_app
+
+SAMPLE = Path(__file__).resolve().parents[1] / "playtests" / "rules" / "sample"
+RS = registry.load("d20", SAMPLE)
+ORC = {"kind": "character", "name": "Orc", "hp": 6, "max_hp": 6, "attack": 1, "damage": 2}
+
+
+def _fight_state() -> dict:
+    fight = fights.join(None, ["player", "orc"], ["player"], Dice(1))
+    return {
+        "scene": {"location": None, "present": ["player", "orc"], "summary": ""},
+        "fight": fight,
+        "entities": {
+            "player": {"kind": "character", **RS.new_character({"name": "Wren"})},
+            "orc": dict(ORC),
+        },
+    }
+
+
+def test_the_panel_lists_the_order_the_hp_and_the_buttons() -> None:
+    panel = RS.panel("player", _fight_state())
+    assert panel is not None and panel.heading == "Round 1"
+    assert {row.id for row in panel.rows} == {"player", "orc"}
+    assert all(row.hp and "card" in row.detail for row in panel.rows)
+    attack, hold = panel.buttons
+    assert not attack.enabled and attack.reason and attack.options == (("orc", "Orc"),)
+    assert hold.enabled and hold.id == "hold"
+
+
+def test_no_panel_without_a_fight_and_none_for_simple_d6() -> None:
+    state = _fight_state()
+    del state["fight"]
+    assert RS.panel("player", state) is None
+    assert registry.load("simple_d6").panel("player", state) is None
+
+
+def test_a_character_who_cannot_act_has_a_greyed_hold_with_a_reason() -> None:
+    state = _fight_state()
+    state["entities"]["player"]["hp"] = 0
+    hold = RS.panel("player", state).buttons[1]
+    assert not hold.enabled and "can't act" in hold.reason
+
+
+def test_pressing_a_button_makes_the_action_and_refuses_what_is_not_offered() -> None:
+    state = _fight_state()
+    assert RS.press("player", "hold", None, state) == Action(
+        "hold", "player", foes=(Foe("orc", None),)
+    )
+    for button, option in (("attack", "orc"), ("dance", None)):
+        with pytest.raises(IntentError):
+            RS.press("player", button, option, state)
+    with pytest.raises(IntentError, match="no button"):
+        registry.load("simple_d6").press("player", "hold", None, state)
+
+
+def _campaign(tmp_path: Path) -> tuple[Path, Path]:
+    data = tmp_path / "data"
+    shutil.copytree(SAMPLE, data / "rules" / "sample")
+    path = data / "fight.sqlite3"
+    CampaignSession.create(
+        path, "d20", "Wren", 5, providers_factory=fake_providers, rules_pack="sample", data_dir=data
+    )
+    with sqlite3.connect(path) as db:
+        (raw,) = db.execute("SELECT initial_state FROM campaign").fetchone()
+        state = json.loads(raw)
+        state["entities"]["orc"] = dict(ORC)
+        state["scene"]["present"].append("orc")
+        state["fight"] = fights.join(None, ["player", "orc"], ["player"], Dice(1))
+        db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
+    return path, data
+
+
+def test_a_press_plays_a_turn_with_no_intent_call_and_replays(tmp_path: Path) -> None:
+    path, data = _campaign(tmp_path)
+    session = CampaignSession.open(path, providers_factory=fake_providers, data_dir=data)
+    assert session.panel() is not None
+    before = session._state.copy()
+    view = session.press_turn("hold")
+    assert view.player_input == "Hold back"
+    with MemoryStore(path) as store:
+        (event,) = store.recent_events(1)
+    assert [call.role for call in event.llm_calls] == ["narrator", "extractor"]
+    assert event.action is not None and event.action.kind == "hold"
+    scratch = MemoryStore(tmp_path / "scratch.sqlite3")
+    replayed = replay(
+        event,
+        before,
+        ruleset=session.ruleset,
+        memory=scratch,
+        prompts=TurnPrompts.load(),
+        player_id="player",
+    )
+    assert replayed.event.resolution == event.resolution
+    assert replayed.state.to_json() == session._state.to_json()
+    again = CampaignSession.open(path, providers_factory=fake_providers, data_dir=data)
+    assert again.history() == session.history()
+    with pytest.raises(IntentError):
+        session.press_turn("attack", "orc")
+
+
+def test_the_play_page_shows_the_panel_and_a_press_plays_a_turn(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path, data = _campaign(tmp_path)
+    web = tmp_path / "web"
+    monkeypatch.setenv("AIGM_PASSWORD", "pw")
+    monkeypatch.setenv("AIGM_SECRET_KEY", "key")
+    monkeypatch.setenv("AIGM_DATA_DIR", str(data))
+    monkeypatch.setenv("AIGM_CONFIG", str(web / "aigm.toml"))
+    with TestClient(
+        create_app(providers_factory=fake_providers), base_url="https://testserver"
+    ) as client:
+        import re
+
+        token = re.search(r'name="csrf" value="([^"]+)"', client.get("/login").text)[1]
+        client.post("/login", data={"password": "pw", "csrf": token})
+        token = re.search(r'name="csrf" value="([^"]+)"', client.get("/").text)[1]
+        page = client.get("/campaigns/fight")
+        assert "Fight · Round 1" in page.text and "Hold back" in page.text
+        assert "The attack rules aren&#39;t built yet." in page.text
+        done = client.post(
+            "/campaigns/fight/press", data={"button": "hold", "csrf": token}, follow_redirects=False
+        )
+        assert done.status_code == 303
+        bad = client.post(
+            "/campaigns/fight/press", data={"button": "attack", "option": "orc", "csrf": token}
+        )
+        assert bad.status_code == 400 and "attack rules" in bad.text

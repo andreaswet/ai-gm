@@ -52,10 +52,13 @@ from aigm.ruleset import (
     DANGER_WORDS,
     JSON,
     Action,
+    Button,
     Choice,
     ClockUnit,
     Foe,
     IntentError,
+    Panel,
+    PanelRow,
     Pick,
     Resolution,
     StateDelta,
@@ -337,6 +340,9 @@ class D20:
         return eid
 
     def resolve(self, action: Action, state: JSON, dice: Dice) -> Resolution:
+        if action.kind == "hold":
+            char = state["entities"][action.actor]
+            return Resolution(True, f"{entity_title(char) or action.actor} holds back and watches")
         if action.kind != "test":
             raise ValueError(f"unknown action kind {action.kind!r}")
         entities = state["entities"]
@@ -594,6 +600,54 @@ class D20:
             "fight": shown,
         }
         return Resolution(base.success, base.summary, [*base.deltas, *changes.deltas], details)
+
+    def _foes_up(self, state: JSON) -> list[str]:
+        """The foes of the fight in progress who can still fight."""
+        fight = state["fight"]
+        chars = state["entities"]
+        return [
+            eid
+            for eid in fight["fighters"]
+            if eid not in fight["pcs"] and eid in chars and fights.can_fight(fight, eid, chars[eid])
+        ]
+
+    def panel(self, actor: str, state: JSON) -> Panel | None:
+        fight = state.get("fight")
+        chars = state["entities"]
+        if not fight or actor not in chars:
+            return None
+        rows = tuple(
+            PanelRow(
+                eid,
+                entity_title(chars[eid]) or eid,
+                f"card {fight['cards'][eid]}, {fights.state_word(fight, eid, chars[eid])}",
+                self.health(chars[eid]),
+            )
+            for eid in fights.acting_order(fight)
+            if eid in chars and "hp" in chars[eid]
+        )
+        up = fights.can_fight(fight, actor, chars[actor]) if "hp" in chars[actor] else False
+        why = "" if up else f"{entity_title(chars[actor]) or actor} can't act now."
+        targets = tuple((eid, entity_title(chars[eid]) or eid) for eid in self._foes_up(state))
+        buttons = (
+            Button("attack", "Attack", False, "The attack rules aren't built yet.", targets),
+            Button("hold", "Hold back", up, why),
+        )
+        return Panel(f"Round {fight['round']}", rows, buttons)
+
+    def press(self, actor: str, button: str, option: str | None, state: JSON) -> Action:
+        panel = self.panel(actor, state)
+        offered = {b.id: b for b in panel.buttons} if panel else {}
+        pressed = offered.get(button)
+        if pressed is None:
+            raise IntentError(f"there is no button {button!r} now")
+        if not pressed.enabled:
+            raise IntentError(pressed.reason)
+        if pressed.options and option not in dict(pressed.options):
+            raise IntentError(f"pick one of {', '.join(dict(pressed.options))}")
+        chars = state["entities"]
+        foes = tuple(Foe(eid, chars[eid].get("danger")) for eid in self._foes_up(state))
+        return Action("hold", actor, foes=foes)
 
     def clock_units(self) -> tuple[ClockUnit, ...]:
         return CLOCK_UNITS

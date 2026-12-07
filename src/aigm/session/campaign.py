@@ -47,7 +47,7 @@ from aigm.pipeline import (
     Waiting,
     turn_seed,
 )
-from aigm.ruleset import JSON, AttackRecord, Choice, Pick, Ruleset
+from aigm.ruleset import JSON, AttackRecord, Choice, Panel, Pick, Ruleset
 from aigm.session.settings import SettingPack, load_setting, place_position, rules_pack_folder
 
 INTENT_ERROR_MESSAGE = "I couldn't resolve that action. Try rephrasing or naming your target."
@@ -496,14 +496,43 @@ class CampaignSession:
         """Like :meth:`play_turn`, but stop when the player's roll offers choices (D-038)."""
         return self._play(text, wait=True, actor=actor)
 
-    def _play(self, text: str, *, wait: bool, actor: str | None) -> TurnView | WaitingView:
+    def _play(
+        self,
+        text: str,
+        *,
+        wait: bool,
+        actor: str | None,
+        pressed: tuple[str, str | None] | None = None,
+    ) -> TurnView | WaitingView:
         with self._open() as store:
             if self._waiting_turn() is not None:
                 raise TurnWaitingError
+            action = None
+            if pressed is not None:
+                # A button press goes straight to the ruleset: no intent step (D-035).
+                actor = actor or self._state.pcs(self._player_id)[0]
+                action = self.ruleset.press(actor, *pressed, self._state.to_json())
             pipeline = self._pipeline(store, text)
             seed = turn_seed(self._campaign_seed, self._state.turn + 1)
             run = pipeline.start if wait else pipeline.run
-            return self._after(run(text, self._state, seed, actor))
+            return self._after(run(text, self._state, seed, actor, action))
+
+    def panel(self, actor: str | None = None) -> Panel | None:
+        """The fight panel for ``actor`` (the first player character by default), if any."""
+        with self._open():
+            state = self._state
+        return self.ruleset.panel(actor or state.pcs(self._player_id)[0], state.to_json())
+
+    def press_turn(
+        self, button: str, option: str | None = None, actor: str | None = None
+    ) -> TurnView | WaitingView:
+        """Play a turn from a fight panel button. Raises ``IntentError`` for a button the
+        panel doesn't offer or has greyed out (D-035)."""
+        panel = self.panel(actor)
+        label = (
+            next((b.label for b in panel.buttons if b.id == button), button) if panel else button
+        )
+        return self._play(label, wait=True, actor=actor, pressed=(button, option))
 
     def waiting(self) -> WaitingView | None:
         """The turn waiting for the player's choice, if any."""

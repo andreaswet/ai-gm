@@ -805,6 +805,7 @@ class D20:
             p["choice"] or "take" for p in picks if p["choice"] in DEFENCES or p.get("defence")
         ]
         before = phase == "before"
+        waited = not before and bool(resolution and resolution.details.get("wait"))  # it applied
         reacted = False if before else not self._can_react(action)
         hits = 0
         changes = _Changes(state)
@@ -833,7 +834,7 @@ class D20:
             mine = fight["cards"].get(defender)
             done = fight.get("acted", [])
             foes = [f for f in foes if f.id not in done]
-            if before or action.kind == "wait":  # a wait lets the foes up to its new card go
+            if before or waited:  # a wait lets the foes up to its new card go
                 foes = [f for f in foes if mine is not None and fight["cards"][f.id] < mine]
             fight = {**fight, "acted": [*done, *(f.id for f in foes)]}
         moves: list[JSON] = []
@@ -929,7 +930,7 @@ class D20:
                     fight = {**fight, "reacted": [*fight.get("reacted", []), defender]}
                 changes.deltas.append(StateDelta("set", FIGHT_TARGET, "", fight))
             else:
-                waiting = action.kind == "wait"  # the round goes on: the character acts later
+                waiting = waited  # the round goes on: the character acts later
                 if not waiting:
                     changes.deltas.append(StateDelta("add", CLOCK_TARGET, "", 1))  # one round
                 if waiting and reacted and defender not in fight.get("reacted", []):
@@ -1200,6 +1201,9 @@ class D20:
         rules = self.pack.death
         if rules is None:
             return None
+        fight = state.get("fight")
+        if fight and fight.get("upkept") == fight["round"]:
+            return None  # a round split by a Wait runs its death rolls once (D-042)
         changes, rows = _Changes(state), []
         for eid in self._downed(state):
             char, name = state["entities"][eid], changes.name(eid)
@@ -1225,6 +1229,10 @@ class D20:
             rows.append(row)
         if not changes.deltas:
             return None
+        if fight:
+            changes.deltas.append(
+                StateDelta("set", FIGHT_TARGET, "", {**fight, "upkept": fight["round"]})
+            )
         return Resolution(True, "", changes.deltas, {"deaths": rows})
 
     def campaign_over(self, state: JSON, pcs: list[str]) -> bool:
@@ -1469,7 +1477,7 @@ class D20:
             StateDelta("set", FIGHT_TARGET, "", {**fight, "cards": swapped, "waited": waited})
         ]
         who = entity_title(chars[other]) or other
-        return Resolution(True, f"{name} waits and lets {who} go first", deltas)
+        return Resolution(True, f"{name} waits and lets {who} go first", deltas, {"wait": other})
 
     def _foes_up(self, state: JSON) -> list[str]:
         """The foes of the fight in progress who can still fight."""

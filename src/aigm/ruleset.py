@@ -79,6 +79,9 @@ class Resolution:
     For the roll slip, ``details["slip"]`` may list ``[label, text]`` pairs the
     player sees under the test, in order, such as each boon with its reason
     (D-037). A ruleset that sends it for a test sends at least one row.
+
+    ``details["picks"]`` is written by the pipeline, not the ruleset: the
+    player's picks at a waiting roll, in order, so the turn can be replayed (D-038).
     """
 
     success: bool
@@ -99,6 +102,34 @@ class Resolution:
         return tuple(
             attack for row in rows if (attack := AttackRecord.from_json(row, defender)) is not None
         )
+
+
+@dataclass(frozen=True)
+class Choice:
+    """Something the player may do after their own roll, before the turn goes on (D-038).
+
+    The engine shows it as a button without knowing what it means. ``options``
+    are ``(value, label)`` pairs; when there are any the player must pick one.
+    When ``ask`` is set the player must also write a short answer to it, and
+    when ``judge`` is set the AI as GM answers that question about the answer
+    and may reject it with a reason.
+    """
+
+    id: str
+    label: str
+    hint: str = ""
+    options: tuple[tuple[str, str], ...] = ()
+    ask: str = ""
+    judge: str = ""
+
+
+@dataclass(frozen=True)
+class Pick:
+    """The player's pick at a waiting roll: a choice's ``id``, an option and the answer."""
+
+    choice: str
+    option: str | None = None
+    text: str = ""
 
 
 @dataclass(frozen=True)
@@ -150,6 +181,23 @@ class Ruleset(Protocol):
 
     def resolve(self, action: Action, state: JSON, dice: Dice) -> Resolution:
         """Resolve an action deterministically, raising UnknownTargetError for an absent target."""
+        ...
+
+    def choices(self, action: Action, resolution: Resolution, state: JSON) -> list[Choice]:
+        """What the player may do after their own action resolved, before the turn goes on.
+
+        An empty list means no pause. Asked only for the player's own action (D-038).
+        """
+        ...
+
+    def choose(
+        self, action: Action, resolution: Resolution, pick: Pick, state: JSON, dice: Dice
+    ) -> Resolution:
+        """Apply a pick of one of :meth:`choices` and return the action's new resolution.
+
+        Raises ``IntentError`` for a pick that isn't offered. The judge, if any, has
+        already accepted the answer.
+        """
         ...
 
     def resolve_attacks(

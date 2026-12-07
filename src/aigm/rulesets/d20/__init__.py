@@ -15,6 +15,12 @@ and its number is equal or lower. In an open roll (no active side) both
 re-roll while both fail or both succeed with the same number. An NPC without a
 skill or its attribute on its sheet uses the pack's ``npc_skill``.
 
+Pushing (D-035, D-038): after the player's own failed roll that isn't a
+natural 20, the player may push once. They take a condition they don't have,
+with a reason the AI as GM may reject, and re-roll with the same boons and
+banes; the new result stands. In an opposed roll only the player's dice are
+re-rolled. With every condition, there is no pushing.
+
 Characters have six attributes, skills (a base chance from the attribute,
 double when trained), HP, WP and conditions. The skill list, attribute links,
 base-chance table, conditions and starting character come from a rules pack.
@@ -37,8 +43,10 @@ from aigm.ruleset import (
     DANGER_WORDS,
     JSON,
     Action,
+    Choice,
     Foe,
     IntentError,
+    Pick,
     Resolution,
     StateDelta,
     UnknownTargetError,
@@ -91,6 +99,12 @@ def roll_under(target: int, boons: list[str], banes: list[str], dice: Dice, labe
     kept = min(results) if net >= 0 else max(results)
     success = kept == NATURAL_SUCCESS or (kept != NATURAL_FAILURE and kept <= target)
     return D20Roll(target, results, kept, success, tuple(banes))
+
+
+def _rolled(target: int, kept: int) -> D20Roll:
+    """A roll already made, from its kept die."""
+    success = kept == NATURAL_SUCCESS or (kept != NATURAL_FAILURE and kept <= target)
+    return D20Roll(target, (kept,), kept, success)
 
 
 def _ties(mine: D20Roll, theirs: D20Roll) -> bool:
@@ -398,6 +412,79 @@ class D20:
             rerolls += 1
             if not (is_open and _ties(roll, theirs)):
                 return roll, theirs, rerolls, oname, oskill, is_open
+
+    def choices(self, action: Action, resolution: Resolution, state: JSON) -> list[Choice]:
+        """Push, under the player's own failed roll that isn't a natural 20."""
+        details = resolution.details
+        if action.kind != "test" or "pushed" in details or "roll" not in details:
+            return []
+        if _rolled(details["target"], details["roll"]).success:
+            return []  # won, or lost an opposed roll with a success: nothing to push
+        if details["natural"] == NATURAL_FAILURE:
+            return []
+        char = state["entities"][action.actor]
+        name = entity_title(char) or action.actor
+        free = [c for c in self.pack.conditions if c not in char.get("conditions", [])]
+        if not free:
+            return []
+        return [
+            Choice(
+                id="push",
+                label="Push",
+                hint=f"Roll {details['skill']} again once; the new result stands. "
+                "You take a condition of your choice.",
+                options=tuple((c, c.capitalize()) for c in free),
+                ask=f"Why does {name} push on, and how does it leave them?",
+                judge=f"{name} failed a {details['skill']} roll and pushes to roll again, "
+                "taking the condition the player picked. Is the player's explanation "
+                "reasonable for that condition in this scene?",
+            )
+        ]
+
+    def choose(
+        self, action: Action, resolution: Resolution, pick: Pick, state: JSON, dice: Dice
+    ) -> Resolution:
+        offered = self.choices(action, resolution, state)
+        if not offered or pick.choice != "push":
+            raise IntentError(f"no choice {pick.choice!r} now")
+        if pick.option not in dict(offered[0].options):
+            raise IntentError(f"{pick.option!r} isn't a condition you can take")
+        condition, details = pick.option, resolution.details
+        entities = state["entities"]
+        name = entity_title(entities[action.actor]) or action.actor
+        skill, target = details["skill"], details["target"]
+        boons, banes = details["boons"], details["banes"]
+        first = details["roll"]
+        roll = roll_under(target, boons, banes, dice, f"{skill} push")
+        slip = [*details["slip"], ["Pushed", f"{condition.capitalize()}: {pick.text}"]]
+        new: JSON = {"pushed": {"condition": condition, "reason": pick.text, "first_roll": first}}
+        theirs_json = details.get("opponent")
+        if theirs_json is None:
+            success = roll.success
+            outcome = "succeeds" if success else "fails"
+            slip.append(["Re-roll", f"{roll.kept} against {target}"])
+        else:
+            oname = entity_title(entities[theirs_json["id"]]) or theirs_json["id"]
+            theirs = _rolled(theirs_json["target"], theirs_json["roll"])
+            rerolls = 0
+            while theirs_json["open"] and _ties(roll, theirs):
+                rerolls += 1
+                roll = roll_under(target, boons, banes, dice, f"{skill} roll")
+                theirs = roll_under(theirs.target, [], theirs_json["banes"], dice, f"{oname} roll")
+            success = _wins(roll, theirs)
+            outcome = f"{'wins' if success else 'loses'} against {oname}"
+            slip.append(["Re-roll", f"{skill} {roll.kept} against {target}"])
+            if rerolls:
+                slip.append([oname, f"{theirs.kept} against {theirs.target} after a tie"])
+                new["opponent"] = {**theirs_json, "roll": theirs.kept}
+        summary = (
+            f"{resolution.summary}. {name} pushes the roll, becoming {condition} "
+            f"({pick.text}), and re-rolls: {outcome} (rolled {roll.kept} against {target}). "
+            "The pushed result stands"
+        )
+        new.update(roll=roll.kept, dice=list(roll.dice), natural=roll.natural, slip=slip)
+        deltas = [*resolution.deltas, StateDelta("add", action.actor, "conditions", condition)]
+        return Resolution(success, summary, deltas, {**details, **new})
 
     def _first_fight(self, changes: _Changes, foe: Foe, dice: Dice) -> None:
         """Give a character its fight numbers, once. Characters that have them keep them."""

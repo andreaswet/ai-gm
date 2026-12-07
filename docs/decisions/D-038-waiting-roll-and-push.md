@@ -1,0 +1,15 @@
+# D-038 · The waiting roll and pushing
+
+**Date:** 2026-12-07
+
+**Decision:**
+- **A waiting roll is a pause inside one turn.** After the player's own action resolves, the pipeline asks the ruleset's `choices(action, resolution, state)`. If it offers any, the turn stops before anything is applied, narrated or saved. The player picks one with `choose(...)`, or continues and takes the roll as it fell. A pick can lead to more choices; the turn waits again. Only the player's own action can pause.
+- **The engine doesn't know the game.** A `Choice` has an `id`, a button `label`, a `hint`, optional `options` (the player picks one), an optional `ask` (the player writes a short answer, up to 300 characters) and an optional `judge` question. The play page draws whatever choices the ruleset sends, with a Continue button. The text box is hidden while a turn waits, and a new action is refused.
+- **The AI as GM judges an answer** when a choice has a `judge` question: the intent model gets the scene, the action, the question, the picked option and the answer (`prompts/judge.v1.md`) and returns `accept` and a `reason`. A rejection keeps the turn waiting and shows the reason. Anything but a clear rejection with a reason counts as accepted. The call is logged with the role `judge`.
+- **Replay.** The pipeline records every pick, rejected ones too, in `resolution.details["picks"]`. A re-roll continues the turn's seeded dice, and replay makes the picks again in order with the judge's logged answers, so the turn replays from its seed.
+- **A waiting turn lives in the server's memory only**, by campaign file. A restart or a deploy drops it, and the player sends the action again. This keeps the save file's schema unchanged, so existing campaigns still open. The CLI and play tests don't pause: `play_turn` takes the roll as it fell.
+- **Pushing in the d20 ruleset** is the first choice. It is offered under the player's own failed roll that isn't a natural 20, once, while the character lacks at least one condition. The player picks a condition they don't have and explains it; the judge may reject a clearly unreasonable explanation. Code re-rolls with the same boons and banes, the new result stands (a natural 20 stays a natural 20), and the condition is added. In an opposed roll only the player's dice are re-rolled; in an open opposed roll a tie after the push re-rolls both sides as usual. A roll that succeeded but lost an opposed roll is not a failed roll, so it can't be pushed. The narrator's brief tells the first roll, the push with its reason, and the new result.
+
+**Why:** D-035 makes the game pause after a player's roll for pushing, and later for heroic abilities, the start of a round and the defence pause, so the pause belongs in the engine, shown without game words (golden rule 2). Pausing before anything is saved keeps one turn as one event, and keeping the pause in memory avoids breaking every saved campaign for a state that lasts seconds. This rules out a pause that saves half a turn, game-specific buttons in the page, and the AI deciding a push's result.
+
+**Status:** proposed

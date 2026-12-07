@@ -660,8 +660,30 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 .web-play .meter { display: block; block-size: .25rem; background: var(--paper-edge); }
 .web-play .meter::before { content: ""; display: block; width: var(--share); height: 100%; background: var(--red); }
 .web-play .drawer .attributes { margin-block-start: var(--space-5); }
-.web-play #thinking { flex: 1; text-align: end; color: var(--muted); font-size: .86rem; }
-.web-play #composer button:disabled { opacity: .6; cursor: wait; }
+.web-play .thinking { flex: 1; text-align: end; color: var(--muted); font-size: .86rem; }
+.web-play form[data-turn] button:disabled { opacity: .6; cursor: wait; }
+
+/* A waiting roll (D-038): the ruleset's choices replace the text box until the player picks. */
+.waiting-panel { max-block-size: 60dvh; overflow: auto; overscroll-behavior: contain; }
+.waiting-panel > * + * { margin-block-start: var(--space-2); }
+.waiting-panel .choice > summary { list-style: none; cursor: pointer; inline-size: 100%; }
+.waiting-panel .choice > summary::-webkit-details-marker { display: none; }
+.waiting-panel .choice[open] > summary { display: none; }
+.waiting-panel > form .button, .waiting-panel .choice .button { inline-size: 100%; }
+.waiting-panel .choice-hint { margin: 0; font-size: .9rem; }
+.waiting-panel .thinking { display: block; }
+.waiting-panel .thinking:empty { display: none; }
+.choice-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 8rem), 1fr));
+  gap: var(--space-1) var(--space-3);
+  margin: var(--space-2) 0;
+  padding: 0;
+  border: 0;
+}
+.choice-options legend { padding: 0; margin-block-end: var(--space-1); }
+.choice-options label { display: flex; align-items: center; gap: var(--space-2); min-block-size: 2.75rem; }
+.choice-options input { inline-size: auto; margin: 0; }
 
 @media (max-width: 43rem), (max-height: 34rem) {
   .web-play .wrapper { padding: 0 max(env(safe-area-inset-left), env(safe-area-inset-right)); }

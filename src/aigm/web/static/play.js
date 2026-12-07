@@ -1,28 +1,34 @@
-const form = document.querySelector("#composer");
+const forms = document.querySelectorAll("form[data-turn]");
 const action = document.querySelector("#action");
-const send = form.querySelector('button[type="submit"]');
-const status = document.querySelector("#thinking");
 const desktop = window.matchMedia("(hover: hover) and (pointer: fine)");
 
-action.addEventListener("keydown", (event) => {
+action?.addEventListener("keydown", (event) => {
   if (desktop.matches && event.key === "Enter" && !event.shiftKey && !event.isComposing) {
     event.preventDefault();
-    if (!send.disabled) form.requestSubmit();
+    if (!action.form.querySelector('button[type="submit"]').disabled) action.form.requestSubmit();
   }
 });
 
-form.addEventListener("submit", (event) => {
-  if (send.disabled) {
-    event.preventDefault();
-    return;
-  }
-  send.disabled = true;
-  status.textContent = "Thinking…";
+// One turn at a time: the first submit disables every turn button (a waiting roll has several).
+forms.forEach((form) => {
+  form.addEventListener("submit", (event) => {
+    const send = form.querySelector('button[type="submit"]');
+    if (send.disabled) {
+      event.preventDefault();
+      return;
+    }
+    forms.forEach((other) => {
+      other.querySelector('button[type="submit"]').disabled = true;
+    });
+    form.querySelector(".thinking").textContent = "Thinking…";
+  });
 });
 
 window.addEventListener("pageshow", () => {
-  send.disabled = false;
-  status.textContent = "";
+  forms.forEach((form) => {
+    form.querySelector('button[type="submit"]').disabled = false;
+    form.querySelector(".thinking").textContent = "";
+  });
 });
 
 document.querySelector("#open-sheet")?.addEventListener("click", () => {

@@ -16,6 +16,7 @@ and apply.py.
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import logging
@@ -63,7 +64,10 @@ from aigm.pipeline.render import (
 from aigm.ruleset import (
     JSON,
     Action,
+    Choice,
+    Foe,
     IntentError,
+    Pick,
     Resolution,
     Ruleset,
     StateDelta,
@@ -76,6 +80,8 @@ ROLES = ("intent", "narrator", "extractor")
 NO_MECHANICS = "No mechanics apply; nothing was rolled and nothing changed."
 RECENT_TURNS = 2
 """How many of the latest turns' narration the narrator always sees (D-026)."""
+ANSWER_LIMIT = 300
+"""Most characters in the player's answer at a waiting roll."""
 
 
 class TurnError(RuntimeError):
@@ -104,24 +110,29 @@ class Memory(Protocol):
 
 @dataclass(frozen=True)
 class TurnPrompts:
-    """Templates for the three model roles. Slots are listed in prompts/README.md.
+    """Templates for the model roles. Slots are listed in prompts/README.md.
 
     intent:    $player_input $actor $scene $action_schema $entities $recent
     narrator:  $player_input $scene $brief $memory
     extractor: $narration $scene $entities
+    judge:     $scene $player_input $question $option $answer (the intent model, D-038)
     """
 
     intent: PromptTemplate
     narrator: PromptTemplate
     extractor: PromptTemplate
+    judge: PromptTemplate
 
     @classmethod
-    def load(cls, *, intent: int = 5, narrator: int = 4, extractor: int = 8) -> TurnPrompts:
+    def load(
+        cls, *, intent: int = 5, narrator: int = 4, extractor: int = 8, judge: int = 1
+    ) -> TurnPrompts:
         """Load the given revision of each prompt from ``prompts/``; defaults are the latest."""
         return cls(
             load_prompt("intent", intent),
             load_prompt("narrator", narrator),
             load_prompt("extractor", extractor),
+            load_prompt("judge", judge),
         )
 
 
@@ -150,6 +161,42 @@ class TurnResult:
     """How many of ``event.rolls`` the player's own action made; foes' attacks follow."""
 
 
+@dataclass(frozen=True)
+class Waiting:
+    """A turn paused after the player's roll, until the player picks a choice or goes on.
+
+    Nothing is saved while a turn waits (D-038). ``rejection`` is the AI as GM's
+    reason for turning down the last answer, if it did.
+    """
+
+    player_input: str
+    state: GameState
+    """The state before the turn."""
+    seed: int
+    action: Action
+    resolution: Resolution
+    choices: tuple[Choice, ...]
+    dice: Dice
+    calls: list[LLMCall]
+    recent: list[Event]
+    rejection: str | None = None
+
+    @property
+    def turn(self) -> int:
+        return self.state.turn + 1
+
+    @property
+    def picks(self) -> list[JSON]:
+        return list(self.resolution.details.get("picks", []))
+
+
+JUDGE_SCHEMA: JSON = {
+    "type": "object",
+    "properties": {"accept": {"type": "boolean"}, "reason": {"type": "string"}},
+    "required": ["accept", "reason"],
+}
+
+
 def turn_seed(campaign_seed: int, turn: int) -> int:
     """Derive a turn's dice seed from the campaign seed. Stable across Python runs."""
     digest = hashlib.sha256(f"{campaign_seed}:{turn}".encode()).digest()
@@ -166,11 +213,17 @@ class TurnPipeline:
     retrieve_k: int = 8
 
     def run(self, player_input: str, state: GameState, seed: int) -> TurnResult:
-        """Play one turn. ``state`` is not modified; the new state is returned.
+        """Play one turn, taking the roll as it falls at any waiting roll.
 
-        Memory is written only once every step has succeeded, so a failed model
-        call leaves the store and the caller's state in agreement.
+        ``state`` is not modified; the new state is returned. Memory is written
+        only once every step has succeeded, so a failed model call leaves the
+        store and the caller's state in agreement.
         """
+        result = self.start(player_input, state, seed)
+        return result if isinstance(result, TurnResult) else self.resume(result, None)
+
+    def start(self, player_input: str, state: GameState, seed: int) -> TurnResult | Waiting:
+        """Play one turn, or stop after the player's roll when the ruleset offers choices."""
         turn = state.turn + 1
         dice = Dice(seed)
         calls: list[LLMCall] = []
@@ -224,6 +277,129 @@ class TurnPipeline:
         if intent_error is not None or resolution_failed:
             action, dice = None, Dice(seed)
 
+        # 2b. A waiting roll: the player's own roll may offer choices (D-038)
+        if action is not None and resolution is not None and action.actor == self.player_id:
+            choices = tuple(self.ruleset.choices(action, resolution, state.to_json()))
+            if choices:
+                return Waiting(
+                    player_input, state, seed, action, resolution, choices, dice, calls, recent
+                )
+        return self._finish(
+            player_input,
+            state,
+            seed,
+            action,
+            resolution,
+            foes,
+            dice,
+            calls,
+            recent,
+            intent_error=intent_error,
+            resolution_failed=resolution_failed,
+        )
+
+    def resume(self, waiting: Waiting, pick: Pick | None) -> TurnResult | Waiting:
+        """Go on from a waiting roll with the player's pick, or with ``None`` to go on.
+
+        Raises ``IntentError`` for a pick that isn't offered or lacks its option or
+        answer. When the AI as GM rejects the answer, the turn keeps waiting with
+        the reason; when the ruleset offers more choices, it waits again.
+        """
+        action, resolution = waiting.action, waiting.resolution
+        # A copy, so a failed step can be retried with the same dice.
+        dice, calls = copy.deepcopy(waiting.dice), list(waiting.calls)
+        if pick is not None:
+            choice = next((c for c in waiting.choices if c.id == pick.choice), None)
+            if choice is None:
+                raise IntentError(f"no choice {pick.choice!r} now")
+            labels = dict(choice.options)
+            if choice.options and pick.option not in labels:
+                raise IntentError(f"pick one of {', '.join(labels)}")
+            text = " ".join(pick.text.split())
+            if choice.ask and not 1 <= len(text) <= ANSWER_LIMIT:
+                raise IntentError(f"answer in 1 to {ANSWER_LIMIT} characters")
+            pick = Pick(choice.id, pick.option if choice.options else None, text)
+            picks = [*waiting.picks, {"choice": pick.choice, "option": pick.option, "text": text}]
+            rejection = None
+            if choice.judge:
+                rejection = self._judge(waiting, choice, labels.get(pick.option or ""), text, calls)
+            if rejection is not None:
+                details = {**resolution.details, "picks": picks}
+                return replace(
+                    waiting,
+                    resolution=replace(resolution, details=details),
+                    calls=calls,
+                    rejection=rejection,
+                )
+            state_json = waiting.state.to_json()
+            resolution = self.ruleset.choose(action, resolution, pick, state_json, dice)
+            resolution = replace(resolution, details={**resolution.details, "picks": picks})
+            choices = tuple(self.ruleset.choices(action, resolution, state_json))
+            if choices:
+                return replace(
+                    waiting,
+                    resolution=resolution,
+                    choices=choices,
+                    dice=dice,
+                    calls=calls,
+                    rejection=None,
+                )
+        return self._finish(
+            waiting.player_input,
+            waiting.state,
+            waiting.seed,
+            action,
+            resolution,
+            action.foes,
+            dice,
+            calls,
+            waiting.recent,
+        )
+
+    def _judge(
+        self, waiting: Waiting, choice: Choice, option: str | None, text: str, calls: list[LLMCall]
+    ) -> str | None:
+        """The AI as GM's reason for rejecting the answer, or ``None`` when it accepts.
+
+        Anything but a clear rejection with a reason counts as accepted.
+        """
+        completion = self._call(
+            "judge",
+            self.prompts.judge.render(
+                scene=_render_scene(waiting.state),
+                player_input=waiting.player_input,
+                question=choice.judge,
+                option=option or "(nothing)",
+                answer=text,
+            ),
+            calls,
+            json_schema=JUDGE_SCHEMA,
+        )
+        verdict = _intent_data(completion.text)
+        if isinstance(verdict, dict) and verdict.get("accept") is False:
+            reason = verdict.get("reason")
+            if isinstance(reason, str) and reason.strip():
+                return reason.strip()
+        return None
+
+    def _finish(
+        self,
+        player_input: str,
+        state: GameState,
+        seed: int,
+        action: Action | None,
+        resolution: Resolution | None,
+        foes: tuple[Foe, ...],
+        dice: Dice,
+        calls: list[LLMCall],
+        recent: list[Event],
+        *,
+        intent_error: str | None = None,
+        resolution_failed: bool = False,
+    ) -> TurnResult:
+        """Steps 3 to 7: apply, the foes' attacks, narrate, extract and save."""
+        turn = state.turn + 1
+        defender = action.actor if action is not None else self.player_id
         action_rolls = len(dice.log)
         dropped: list[DroppedDelta] = []
 
@@ -395,7 +571,8 @@ class TurnPipeline:
         calls: list[LLMCall],
         json_schema: JSON | None = None,
     ) -> Completion:
-        provider: Provider = getattr(self.providers, role)
+        # The judge is the intent model acting as the GM (D-038).
+        provider: Provider = getattr(self.providers, "intent" if role == "judge" else role)
         completion = provider.complete(messages, json_schema=json_schema)
         u = completion.usage
         calls.append(LLMCall(role, completion.text, u.input_tokens, u.output_tokens, u.cost_usd))
@@ -418,15 +595,25 @@ def replay(
     campaign restores its state from the committed deltas.
 
     ``memory`` receives the replayed writes; pass a scratch store to leave the
-    campaign untouched.
+    campaign untouched. The player's picks at a waiting roll are made again in
+    order, and the judge's answers come from the log (D-038).
     """
     scripted: dict[str, list[Completion]] = {role: [] for role in ROLES}
     for call in event.llm_calls:
         usage = Usage(call.input_tokens, call.output_tokens, call.cost_usd)
-        scripted[call.role].append(Completion(call.text, usage))
+        # The judge is the intent model, called after the intent step.
+        scripted["intent" if call.role == "judge" else call.role].append(
+            Completion(call.text, usage)
+        )
     providers = Providers(*(FakeProvider(scripted[role]) for role in ROLES))
     pipeline = TurnPipeline(ruleset, providers, memory, prompts, player_id, retrieve_k)
-    return pipeline.run(event.player_input, state, event.seed)
+    result = pipeline.start(event.player_input, state, event.seed)
+    picks = event.resolution.details.get("picks", []) if event.resolution else []
+    for pick in picks:
+        if isinstance(result, TurnResult):
+            break
+        result = pipeline.resume(result, Pick(pick["choice"], pick.get("option"), pick["text"]))
+    return result if isinstance(result, TurnResult) else pipeline.resume(result, None)
 
 
 def _changed_entities(before: GameState, after: GameState) -> list[Entity]:

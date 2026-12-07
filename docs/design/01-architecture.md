@@ -30,6 +30,8 @@ player text
   ▼
 2. Ruleset.resolve(action, state, dice) ── deterministic, seeded
   │      returns Resolution: outcome facts + StateDeltas + roll log
+  │   a waiting roll: if Ruleset.choices(...) offers any for the player's roll,
+  │   the turn pauses until the player picks (Ruleset.choose) or continues (D-038)
   │   then, if anyone fights the player:
   │   Ruleset.resolve_attacks(action, resolution, state, dice) ── the foes' attacks
   ▼
@@ -51,6 +53,9 @@ A ruleset provides:
 - `character_schema()` / `new_character(spec)` — what a character sheet is
 - `action_schema()` — JSON schema of actions the intent parser may emit
 - `resolve(action, state, dice) -> Resolution` — the mechanics
+- `choices(action, resolution, state) -> list[Choice]` — what the player may do after
+  their roll, such as push; empty means no pause (D-038)
+- `choose(action, resolution, pick, state, dice) -> Resolution` — apply the player's pick
 - `resolve_attacks(action, resolution, state, dice) -> Resolution` — the foes in
   `action.foes` attack the actor after its action; returns the whole turn's resolution
 - `health(character) -> (hp, max_hp) | None` — for display and play-test checks

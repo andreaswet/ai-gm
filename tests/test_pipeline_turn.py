@@ -32,6 +32,7 @@ PROMPTS = TurnPrompts(
         "Narrate.", "Facts: $brief\nMemory:\n$memory\nScene: $scene\n$player_input"
     ),
     extractor=PromptTemplate("Extract.", "Entities: $entities\nScene: $scene\n$narration"),
+    judge=PromptTemplate("Judge.", "$question [$option] $answer"),
 )
 
 
@@ -570,7 +571,7 @@ def test_intent_entities_include_retrieved_ones_present_first() -> None:
 
     providers = _providers({"kind": "freeform"}, "Hm.", {"deltas": []})
     intent_prompt = PromptTemplate("Intent.", "$entities")
-    prompts = TurnPrompts(intent_prompt, PROMPTS.narrator, PROMPTS.extractor)
+    prompts = TurnPrompts(intent_prompt, PROMPTS.narrator, PROMPTS.extractor, PROMPTS.judge)
     TurnPipeline(RS, providers, Retrieving(), prompts, "pc").run("Rowan?", state, 1)
     listed = json.loads(providers.intent.calls[0].messages[1]["content"])
     assert [e["id"] for e in listed] == ["pc", "npc", "hall", "rowan"]

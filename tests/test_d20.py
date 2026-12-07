@@ -9,7 +9,15 @@ import pytest
 
 from aigm import registry
 from aigm.dice import Dice, Roll
-from aigm.ruleset import Action, Foe, IntentError, RulesPackError, StateDelta, UnknownTargetError
+from aigm.ruleset import (
+    Action,
+    Foe,
+    IntentError,
+    Pick,
+    RulesPackError,
+    StateDelta,
+    UnknownTargetError,
+)
 from aigm.rulesets.d20 import D20, roll_under
 from aigm.rulesets.d20.pack import load_rules_pack
 from aigm.session import CampaignSession, fake_providers, list_rules_packs
@@ -376,3 +384,111 @@ def test_campaign_records_its_pack_and_rolls_a_skill(tmp_path: Path) -> None:
     shutil.rmtree(data / "rules")
     with pytest.raises(RulesPackError, match="missing its rules.toml"):
         CampaignSession.open(path, providers_factory=fake_providers, data_dir=data)
+
+
+# Pushing (D-035, D-038)
+
+CONDITIONS = ["worn", "feverish", "clumsy", "muddled", "fearful", "glum"]
+
+
+def _push(condition: str = "clumsy", text: str = "I scrape my knuckles raw") -> Pick:
+    return Pick("push", condition, text)
+
+
+def test_push_is_offered_under_a_failed_roll_with_the_conditions_not_held() -> None:
+    state = _state({"conditions": ["worn", "glum"]})
+    failed = RS.resolve(_action("Climbing"), state, ScriptedDice(18))
+    (push,) = RS.choices(_action("Climbing"), failed, state)
+    assert (push.id, push.label) == ("push", "Push")
+    assert [value for value, _ in push.options] == ["feverish", "clumsy", "muddled", "fearful"]
+    assert push.ask and push.judge and "Climbing" in push.hint
+
+
+@pytest.mark.parametrize(
+    ("rolled", "sheet"),
+    [
+        (16, {}),  # a success
+        (20, {"skills": {"Climbing": 25}}),  # a natural 20 can't be pushed
+        (18, {"conditions": CONDITIONS}),  # every condition: no pushing
+    ],
+)
+def test_push_is_not_offered(rolled: int, sheet: dict) -> None:
+    state = _state(sheet)
+    result = RS.resolve(_action("Climbing"), state, ScriptedDice(rolled, rolled))
+    assert RS.choices(_action("Climbing"), result, state) == []
+
+
+def test_push_rerolls_once_with_the_same_boons_and_banes_and_adds_the_condition() -> None:
+    state = _state()
+    action = _action("Climbing", boons=["a rope"], banes=["rain", "dark"])
+    failed = RS.resolve(action, state, ScriptedDice(4, 18))  # bane: keep 18
+    dice = ScriptedDice(3, 15)
+    pushed = RS.choose(action, failed, _push(), state, dice)
+    assert dice.log == [Roll("Climbing push", 20, (3, 15))]
+    assert pushed.success and pushed.details["roll"] == 15  # the new result stands
+    assert pushed.deltas == [StateDelta("add", "pc", "conditions", "clumsy")]
+    assert all(RS.validate_delta(d, state) for d in pushed.deltas)
+    assert pushed.details["pushed"] == {
+        "condition": "clumsy",
+        "reason": "I scrape my knuckles raw",
+        "first_roll": 18,
+    }
+    assert pushed.details["slip"][-2:] == [
+        ["Pushed", "Clumsy: I scrape my knuckles raw"],
+        ["Re-roll", "15 against 16"],
+    ]
+    brief = RS.narration_brief(pushed)
+    assert "fails at Climbing (rolled 18" in brief
+    assert "pushes the roll, becoming clumsy (I scrape my knuckles raw)" in brief
+    assert "re-rolls: succeeds (rolled 15 against 16)" in brief
+    assert RS.choices(action, pushed, state) == []  # already pushed
+
+
+def test_a_pushed_failure_stands() -> None:
+    state = _state()
+    failed = RS.resolve(_action("Climbing"), state, ScriptedDice(18))
+    pushed = RS.choose(_action("Climbing"), failed, _push("worn"), state, ScriptedDice(20))
+    assert not pushed.success and pushed.details["natural"] == 20
+    assert "natural 20" in RS.narration_brief(pushed)
+    assert RS.choices(_action("Climbing"), pushed, state) == []
+
+
+@pytest.mark.parametrize(
+    "pick",
+    [Pick("push", "worn"), Pick("push", "dizzy"), Pick("charge", "clumsy")],
+)
+def test_push_refuses_a_condition_held_or_unknown_and_other_choices(pick: Pick) -> None:
+    state = _state({"conditions": ["worn"]})
+    failed = RS.resolve(_action("Climbing"), state, ScriptedDice(18))
+    with pytest.raises(IntentError):
+        RS.choose(_action("Climbing"), failed, pick, state, ScriptedDice(3))
+
+
+def test_success_cant_be_pushed() -> None:
+    state = _state()
+    won = RS.resolve(_action("Climbing"), state, ScriptedDice(3))
+    with pytest.raises(IntentError):
+        RS.choose(_action("Climbing"), won, _push(), state, ScriptedDice(3))
+
+
+def test_opposed_push_rerolls_only_the_players_dice() -> None:
+    state = _state(ally=NPC)
+    action = _action("Sneaking", opponent={"id": "ally", "skill": "Noticing"})
+    lost = RS.resolve(action, state, ScriptedDice(17, 9))
+    assert [c.id for c in RS.choices(action, lost, state)] == ["push"]
+    pushed = RS.choose(action, lost, _push(), state, ScriptedDice(4))
+    assert pushed.success and pushed.details["opponent"]["roll"] == 9
+    assert "re-rolls: wins against Ash" in pushed.summary
+    # A success that lost to a lower roll is not a failed roll: no pushing.
+    beaten = RS.resolve(action, state, ScriptedDice(4, 3))
+    assert not beaten.success and RS.choices(action, beaten, state) == []
+
+
+def test_open_opposed_push_rerolls_both_after_a_tie() -> None:
+    state = _state(ally=NPC)
+    action = _action("Sneaking", opponent={"id": "ally", "skill": "Noticing", "open": True})
+    lost = RS.resolve(action, state, ScriptedDice(17, 2))
+    pushed = RS.choose(action, lost, _push(), state, ScriptedDice(2, 9, 4))
+    # The pushed 2 ties their 2, so both roll again: 9 fails, their 4 succeeds.
+    assert not pushed.success and pushed.details["opponent"]["roll"] == 4
+    assert pushed.details["roll"] == 9

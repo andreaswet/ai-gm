@@ -37,12 +37,21 @@ from aigm.core import (
 )
 from aigm.core.delta import apply_recorded_delta
 from aigm.memory import MemoryStore
-from aigm.pipeline import DroppedDelta, Providers, TurnPipeline, TurnPrompts, turn_seed
-from aigm.ruleset import JSON, AttackRecord, Ruleset
+from aigm.pipeline import (
+    DroppedDelta,
+    Providers,
+    TurnPipeline,
+    TurnPrompts,
+    TurnResult,
+    Waiting,
+    turn_seed,
+)
+from aigm.ruleset import JSON, AttackRecord, Choice, Pick, Ruleset
 from aigm.session.settings import SettingPack, load_setting, place_position, rules_pack_folder
 
 INTENT_ERROR_MESSAGE = "I couldn't resolve that action. Try rephrasing or naming your target."
 RULES_ERROR_MESSAGE = "The rules couldn't resolve that action, so it was narrated without dice."
+WAITING_MESSAGE = "Your last roll is waiting: choose what to do, or continue."
 OPENING_SCENE = "Your adventure begins. What do you do?"
 PLAYER_ID = "player"
 
@@ -96,6 +105,24 @@ class TurnView:
     combat_test: str | None = None
     slip: tuple[tuple[str, str], ...] = ()
     """Rows the ruleset adds to the roll slip, such as each boon with its reason (D-037)."""
+
+
+@dataclass(frozen=True)
+class WaitingView:
+    """A turn paused after the player's roll (D-038). Nothing is saved yet."""
+
+    turn: TurnView
+    """The turn so far: the action and its roll slip, with no narration."""
+    choices: tuple[Choice, ...]
+    rejection: str | None = None
+    """The AI as GM's reason for turning down the player's last answer."""
+
+
+class TurnWaitingError(RuntimeError):
+    """A new turn was asked for while the last roll waits for the player's choice."""
+
+    def __init__(self) -> None:
+        super().__init__(WAITING_MESSAGE)
 
 
 @dataclass(frozen=True)
@@ -290,6 +317,9 @@ def _initialize_campaign(
 
 _locks: dict[Path, threading.RLock] = {}
 _locks_guard = threading.Lock()
+_waiting: dict[Path, Waiting] = {}
+"""Turns paused at a waiting roll, by campaign file. Kept in memory only, under the
+campaign's lock: a restart drops them and the player sends the action again (D-038)."""
 
 
 def _campaign_lock(path: Path) -> threading.RLock:
@@ -342,6 +372,7 @@ def delete_campaign(path: Path) -> None:
             staging.rmdir()
             raise
         shutil.rmtree(staging)
+        _waiting.pop(path.resolve(), None)
     finally:
         lock.release()
 
@@ -428,18 +459,76 @@ class CampaignSession:
         )
 
     def play_turn(self, text: str) -> TurnView:
-        """Run one turn and commit it.
+        """Run one turn and commit it, taking any waiting roll as it fell.
 
         Raises ``CompletionError`` or ``TurnError`` if the turn can't be
-        completed; nothing is saved then and the player can try again.
+        completed; nothing is saved then and the player can try again. Raises
+        :class:`TurnWaitingError` while a turn waits for the player's choice.
         """
+        view = self._play(text, wait=False)
+        assert isinstance(view, TurnView)
+        return view
+
+    def start_turn(self, text: str) -> TurnView | WaitingView:
+        """Like :meth:`play_turn`, but stop when the player's roll offers choices (D-038)."""
+        return self._play(text, wait=True)
+
+    def _play(self, text: str, *, wait: bool) -> TurnView | WaitingView:
         with self._open() as store:
-            providers = self._providers_factory(text)
-            pipeline = TurnPipeline(self.ruleset, providers, store, self._prompts, self._player_id)
+            if self._waiting_turn() is not None:
+                raise TurnWaitingError
+            pipeline = self._pipeline(store, text)
             seed = turn_seed(self._campaign_seed, self._state.turn + 1)
-            result = pipeline.run(text, self._state, seed)
-            self._state, self._latest = result.state, result.event
-            self._record_location(result.state)
+            run = pipeline.start if wait else pipeline.run
+            return self._after(run(text, self._state, seed))
+
+    def waiting(self) -> WaitingView | None:
+        """The turn waiting for the player's choice, if any."""
+        with self._open():
+            waiting = self._waiting_turn()
+            return None if waiting is None else self._waiting_view(waiting)
+
+    def choose(
+        self, choice: str | None, option: str | None = None, text: str = ""
+    ) -> TurnView | WaitingView:
+        """Go on from the waiting roll with a choice's ``id``, or ``None`` to go on.
+
+        Raises ``LookupError`` when no turn waits and ``IntentError`` for a pick
+        that isn't offered. A rejected answer keeps the turn waiting.
+        """
+        return self._go_on(choice, option, text)
+
+    def _go_on(self, choice: str | None, option: str | None, text: str) -> TurnView | WaitingView:
+        with self._open() as store:
+            waiting = self._waiting_turn()
+            if waiting is None:
+                raise LookupError("no turn is waiting")
+            pick = None if choice is None else Pick(choice, option, text)
+            pipeline = self._pipeline(store, text or waiting.player_input)
+            return self._after(pipeline.resume(waiting, pick))
+
+    def _pipeline(self, store: MemoryStore, text: str) -> TurnPipeline:
+        providers = self._providers_factory(text)
+        return TurnPipeline(self.ruleset, providers, store, self._prompts, self._player_id)
+
+    def _waiting_turn(self) -> Waiting | None:
+        """The waiting turn, if it still follows the latest saved turn. Call under the lock."""
+        key = self.path.resolve()
+        waiting = _waiting.get(key)
+        if waiting is not None and waiting.state.turn != self._state.turn:
+            del _waiting[key]  # another session saved a turn since
+            waiting = None
+        return waiting
+
+    def _after(self, result: TurnResult | Waiting) -> TurnView | WaitingView:
+        """Keep a waiting turn, or commit a finished one and show it. Call under the lock."""
+        key = self.path.resolve()
+        if isinstance(result, Waiting):
+            _waiting[key] = result
+            return self._waiting_view(result)
+        _waiting.pop(key, None)
+        self._state, self._latest = result.state, result.event
+        self._record_location(result.state)
         view = replace(
             self._view(result.event),
             facts_saved=result.facts_saved,
@@ -451,6 +540,18 @@ class CampaignSession:
         elif result.resolution_failed:
             view = replace(view, intent_error=RULES_ERROR_MESSAGE)
         return view
+
+    def _waiting_view(self, waiting: Waiting) -> WaitingView:
+        so_far = Event(
+            turn=waiting.turn,
+            seed=waiting.seed,
+            player_input=waiting.player_input,
+            action=waiting.action,
+            resolution=waiting.resolution,
+            rolls=list(waiting.dice.log),
+            llm_calls=waiting.calls,
+        )
+        return WaitingView(self._view(so_far), waiting.choices, waiting.rejection)
 
     def latest(self) -> TurnView | None:
         """The most recent turn, or None before the first turn."""

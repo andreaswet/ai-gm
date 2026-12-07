@@ -127,7 +127,7 @@ class TurnPrompts:
 
     @classmethod
     def load(
-        cls, *, intent: int = 5, narrator: int = 4, extractor: int = 8, judge: int = 1
+        cls, *, intent: int = 5, narrator: int = 5, extractor: int = 8, judge: int = 1
     ) -> TurnPrompts:
         """Load the given revision of each prompt from ``prompts/``; defaults are the latest."""
         return cls(

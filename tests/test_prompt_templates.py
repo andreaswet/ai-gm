@@ -48,7 +48,7 @@ SNAPSHOT_CASES = [
             "recent": "- turn 3: Rowan lowers the bar across the road.",
         },
     ),
-    ("narrator", 4, RENDER_CASES["narrator"]),
+    ("narrator", 5, RENDER_CASES["narrator"]),
     ("extractor", 8, RENDER_CASES["extractor"]),
     (
         "judge",
@@ -69,7 +69,7 @@ def test_only_the_loaded_prompt_versions_are_kept() -> None:
     loaded = TurnPrompts.load()
     assert kept == {
         "intent.v5.md",
-        "narrator.v4.md",
+        "narrator.v5.md",
         "extractor.v8.md",
         "judge.v1.md",
         "anthropic-respond.v1.md",
@@ -121,7 +121,7 @@ def test_load_prompt_requires_known_revision() -> None:
 
 def test_render_prompt_requires_all_slots() -> None:
     with pytest.raises(KeyError, match="brief"):
-        load_prompt("narrator", 4).render(player_input=PLAYER_INPUT, scene=SCENE, memory=MEMORY)
+        load_prompt("narrator", 5).render(player_input=PLAYER_INPUT, scene=SCENE, memory=MEMORY)
     with pytest.raises(KeyError, match="recent"):
         load_prompt("intent", 5).render(**RENDER_CASES["intent"], entities=INTENT_ENTITIES)
 

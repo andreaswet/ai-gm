@@ -171,6 +171,18 @@ def test_a_present_helper_gives_a_boon_with_their_name() -> None:
     assert ["Boon", "help from Ash"] in result.details["slip"]
 
 
+def test_in_a_fight_helping_uses_up_the_helpers_action() -> None:
+    state = _state(ally=NPC)
+    state["fight"] = {"round": 1, "pcs": ["pc"], "fighters": ["pc"], "reacted": []}
+    result = RS.resolve(_action("Climbing", helper="ally"), state, ScriptedDice(18, 2))
+    (delta,) = result.deltas
+    assert delta.value["reacted"] == ["ally"]
+    state["fight"] = delta.value
+    with pytest.raises(IntentError, match="already used their action"):
+        RS.resolve(_action("Climbing", helper="ally"), state, ScriptedDice(18, 2))
+    assert not RS.resolve(_action("Climbing"), state, ScriptedDice(18)).deltas
+
+
 @pytest.mark.parametrize(
     ("params", "present", "error", "match"),
     [

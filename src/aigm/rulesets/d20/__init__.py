@@ -528,10 +528,17 @@ class D20:
         taken = (action.actor,)
         if opponent is not None:
             taken += (self._present(state, opponent.get("id"), "opponent", taken),)
-        helper = None
+        helper, helped = None, []
         if params.get("helper") is not None:
             helper = self._present(state, params["helper"], "helper", taken)
             boons.append(f"help from {entity_title(entities[helper]) or helper}")
+            fight = state.get("fight")
+            if fight:  # in a fight, helping uses up the helper's action this round
+                if helper in fight.get("reacted", []):
+                    who = entity_title(entities[helper]) or helper
+                    raise IntentError(f"{who} has already used their action this round")
+                spent = {**fight, "reacted": [*fight.get("reacted", []), helper]}
+                helped = [StateDelta("set", FIGHT_TARGET, "", spent)]
         banes += self._condition_banes(char, attribute)
 
         def mine() -> D20Roll:
@@ -583,7 +590,7 @@ class D20:
             if rerolls:
                 slip.append(["Re-rolls", f"{rerolls}, after a tie in an open roll"])
         details.update(roll=roll.kept, dice=list(roll.dice), natural=roll.natural, slip=slip)
-        return Resolution(success=success, summary=summary, details=details)
+        return Resolution(success=success, summary=summary, deltas=helped, details=details)
 
     def _opposed(
         self, opponent: JSON, entities: JSON, mine: Callable[[], D20Roll], dice: Dice
@@ -1215,7 +1222,7 @@ class D20:
         if action.kind != "freeform" and action.actor in (state.get("fight") or {}).get(
             "reacted", []
         ):
-            return f"{who} used their action to parry or dodge this round"
+            return f"{who} used their action this round (to parry, dodge or help)"
         if self.pack.death is None or action.kind in ("rally", "save_life"):
             return None
         if actor.get("dead"):

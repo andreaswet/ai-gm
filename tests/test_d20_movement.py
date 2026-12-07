@@ -1,0 +1,125 @@
+"""Distances in meters: moving, dashing, leaving melee and foes closing in (D-035)."""
+
+from __future__ import annotations
+
+import shutil
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+
+from aigm import registry
+from aigm.core import FIGHT_TARGET
+from aigm.dice import Dice, Roll
+from aigm.ruleset import Action, Foe, IntentError, RulesPackError
+from aigm.rulesets.d20 import D20
+from aigm.rulesets.d20 import fight as fights
+from aigm.rulesets.d20.pack import load_rules_pack
+
+SAMPLE = Path(__file__).resolve().parents[1] / "playtests" / "rules" / "sample"
+RS = registry.load("d20", SAMPLE)
+assert isinstance(RS, D20)
+
+
+class Scripted(Dice):
+    def __init__(self, *results: int) -> None:
+        super().__init__(0)
+        self._results = list(results)
+
+    def roll(self, count: int, sides: int, label: str = "") -> tuple[int, ...]:
+        if not self._results:
+            return super().roll(count, sides, label)
+        rolled = tuple(self._results.pop(0) for _ in range(count))
+        self.log.append(Roll(label, sides, rolled))
+        return rolled
+
+
+def _state(meters: int = 0) -> dict:
+    fight = fights.join(None, ["pc", "orc"], ["pc"], Dice(1))
+    fight = fights.with_distance(fight, "orc", meters)
+    orc = {"kind": "character", "name": "Orc", "hp": 6, "max_hp": 6, "attack": 20, "damage": 2}
+    return {
+        "scene": {"location": None, "present": ["pc", "orc"], "summary": ""},
+        "fight": fight,
+        "entities": {"pc": {"kind": "character", **RS.new_character({"name": "Wren"})}, "orc": orc},
+    }
+
+
+def _move(button: str, state: dict, option: str | None = None, dice: Dice | None = None):
+    action = RS.press("pc", button, option, state)
+    return RS.resolve(action, state, dice or Dice(1))
+
+
+def _orc_distance(result) -> int:
+    (delta,) = [d for d in result.deltas if d.target == FIGHT_TARGET]
+    return fights.distance(delta.value, "orc")
+
+
+def test_moving_closer_and_dashing_use_the_packs_meters() -> None:
+    assert _orc_distance(_move("move_in", _state(25), "orc")) == 15
+    assert _orc_distance(_move("dash_in", _state(25), "orc")) == 5
+    assert _orc_distance(_move("dash_in", _state(12), "orc")) == 0  # never past the foe
+
+
+def test_leaving_melee_takes_an_evade_roll_that_can_fail() -> None:
+    won = _move("move_away", _state(0), dice=Scripted(1))
+    assert won.success and _orc_distance(won) == 10 and "moves away" in won.summary
+    lost = _move("move_away", _state(0), dice=Scripted(20))
+    assert not lost.success and lost.deltas == [] and "fails" in lost.summary
+    assert lost.summary.startswith("Wren tries to break away")
+
+
+def test_moving_away_from_a_foe_who_is_not_in_melee_needs_no_roll() -> None:
+    dice = Scripted()
+    result = _move("move_away", _state(3), dice=dice)
+    assert _orc_distance(result) == 13 and dice.log == []
+
+
+def test_a_foe_out_of_reach_closes_in_and_attacks_only_once_there() -> None:
+    state = _state(25)
+    action = Action("hold", "pc", foes=(Foe("orc"),))
+    far = RS.resolve_attacks(action, None, state, Dice(1))
+    assert far.details["attacks"] == [] and far.details["moves"] == [{"name": "Orc", "meters": 15}]
+    state["fight"] = fights.with_distance(state["fight"], "orc", 5)
+    near = RS.resolve_attacks(action, None, state, Dice(1))
+    assert near.details["moves"] == [{"name": "Orc", "meters": 0}]
+    assert len(near.details["attacks"]) == 1  # it got there and struck
+
+
+def test_the_panel_shows_how_far_a_foe_is() -> None:
+    rows = {row.id: row.detail for row in RS.panel("pc", _state(25)).rows}
+    assert "25 m away" in rows["orc"] and "away" not in rows["pc"]
+
+
+def test_a_pack_without_movement_greys_the_buttons_and_keeps_foes_in_melee() -> None:
+    bare = D20(replace(load_rules_pack(SAMPLE), movement=None))
+    state = _state(25)
+    buttons = {b.id: b for b in bare.panel("pc", state).buttons}
+    assert not buttons["move_in"].enabled and "no movement rules" in buttons["move_in"].reason
+    with pytest.raises(IntentError):
+        bare.press("pc", "move_in", "orc", state)
+    action = Action("hold", "pc", foes=(Foe("orc"),))
+    assert len(bare.resolve_attacks(action, None, state, Dice(1)).details["attacks"]) == 1
+
+
+def test_only_a_foe_can_be_moved_toward() -> None:
+    with pytest.raises(IntentError):
+        RS.resolve(Action("move", "pc", {"toward": "pc"}), _state(5), Dice(1))
+    with pytest.raises(IntentError):
+        RS.press("pc", "move_in", "ghost", _state(5))
+
+
+def test_the_packs_combat_table_is_checked(tmp_path: Path) -> None:
+    text = (SAMPLE / "rules.toml").read_text()
+    folder = tmp_path / "bad"
+    folder.mkdir()
+    for broken, error in [
+        (text.replace("movement = 10", "movement = 0"), "movement"),
+        (text.replace('evade_skill = "Evading"', 'evade_skill = "Juggling"'), "evade_skill"),
+    ]:
+        (folder / "rules.toml").write_text(broken)
+        with pytest.raises(RulesPackError, match=error):
+            load_rules_pack(folder)
+    shutil.rmtree(folder)
+    shutil.copytree(SAMPLE, folder)
+    assert load_rules_pack(folder).movement == 10

@@ -34,6 +34,14 @@ fight. Attacks and damage are still the contract's minimal shape (D-033) until t
 combat issues replace them: a foe's first fight gives it HP, an attack chance and a
 damage die from its danger word, and each foe still up rolls one attack.
 
+Distances (D-035, issue #151): code keeps how far each foe stands from the party, in
+meters, with no map; a foe not listed is in melee. A pack with a ``[combat]`` table gives
+the meters moved in a turn (a dash is double) and the skill rolled to leave melee. A
+character can move closer to one foe or away from all of them; moving away from a foe
+in melee takes an evade roll and a failure keeps them there. A foe out of reach closes
+in on its turn and attacks only if it gets there. Without a ``movement`` entry there
+are no distances and every foe stays in melee, as before.
+
 Game clock (D-035, D-039): a round is 10 seconds, a stretch 15 minutes, a shift
 6 hours and a day 4 shifts. Each turn of fighting adds one round. Outside a
 fight the clock moves only when a rule says so, and none does yet.
@@ -343,6 +351,8 @@ class D20:
         if action.kind == "hold":
             char = state["entities"][action.actor]
             return Resolution(True, f"{entity_title(char) or action.actor} holds back and watches")
+        if action.kind == "move":
+            return self._move(action, state, dice)
         if action.kind != "test":
             raise ValueError(f"unknown action kind {action.kind!r}")
         entities = state["entities"]
@@ -547,6 +557,7 @@ class D20:
             # Foes act in card order; one who has just joined has no card until next round.
             place = {eid: i for i, eid in enumerate(fights.acting_order(fight))}
             foes = sorted((f for f in foes if f.id in place), key=lambda f: place[f.id])
+        moves: list[JSON] = []
         for foe in foes:
             char = changes[foe.id]
             name = changes.name(foe.id)
@@ -554,6 +565,14 @@ class D20:
                 break  # the defender has fled, surrendered or is bound: no target, no roll
             if not fights.can_fight(fight, foe.id, char) or _hp(char, name) == 0:
                 continue  # down, fled, surrendered or bound: no attack
+            apart = fights.distance(fight, foe.id)
+            if apart and self.pack.movement:
+                # A foe out of reach closes in; it attacks only if it gets there.
+                apart = max(0, apart - self.pack.movement)
+                fight = fights.with_distance(fight, foe.id, apart)
+                moves.append({"name": name, "meters": apart})
+                if apart:
+                    continue
             roll = roll_under(char["attack"], [], [], dice, f"{name} attack")
             damage = (
                 sum(dice.roll(1, char["damage"], label=f"{name} damage")) if roll.success else 0
@@ -577,6 +596,7 @@ class D20:
             changes.deltas.append(StateDelta("add", CLOCK_TARGET, "", 1))  # one combat round
             details["round"] = fight["round"]
             details["order"] = [changes.name(e) for e in fights.acting_order(fight)]
+            details["moves"] = moves
             chars = {
                 e: changes[e]
                 for e in (*pcs, *fight["fighters"], *fight["joining"])
@@ -601,6 +621,36 @@ class D20:
         }
         return Resolution(base.success, base.summary, [*base.deltas, *changes.deltas], details)
 
+    def _move(self, action: Action, state: JSON, dice: Dice) -> Resolution:
+        """Move toward one foe or away from all of them; leaving melee takes an evade roll."""
+        fight, chars, pack = state.get("fight"), state["entities"], self.pack
+        if not fight or not pack.movement:
+            raise IntentError("there is nowhere to move in this fight")
+        char = chars[action.actor]
+        name = entity_title(char) or action.actor
+        meters = pack.movement * (2 if action.params.get("dash") else 1)
+        toward = action.params.get("toward")
+        up = self._foes_up(state)
+        if toward is not None and toward not in up:
+            raise IntentError(f"{toward!r} is not a foe to move toward")
+        if toward is None and any(fights.distance(fight, f) == 0 for f in up) and pack.evade_skill:
+            attribute, chance = self._target(char, pack.evade_skill, name)
+            banes = self._condition_banes(char, attribute)
+            roll = roll_under(chance, [], banes, dice, f"{pack.evade_skill} roll")
+            if not roll.success:
+                return Resolution(False, f"{name} tries to break away from melee but fails")
+        sign = -1 if toward else 1
+        for foe in [toward] if toward else up:
+            fight = fights.with_distance(fight, foe, fights.distance(fight, foe) + sign * meters)
+        word = "closes in on" if toward else "moves away from"
+        target = (entity_title(chars[toward]) or toward) if toward else "the foes"
+        return Resolution(
+            True,
+            f"{name} {word} {target}",
+            [StateDelta("set", FIGHT_TARGET, "", fight)],
+            {"moved": meters},
+        )
+
     def _foes_up(self, state: JSON) -> list[str]:
         """The foes of the fight in progress who can still fight."""
         fight = state["fight"]
@@ -624,7 +674,10 @@ class D20:
             PanelRow(
                 eid,
                 entity_title(chars[eid]) or eid,
-                f"card {fight['cards'][eid]}, {fights.state_word(fight, eid, chars[eid])}",
+                f"card {fight['cards'][eid]}, {fights.state_word(fight, eid, chars[eid])}"
+                + (
+                    f", {fights.distance(fight, eid)} m away" if fights.distance(fight, eid) else ""
+                ),
                 self.health(chars[eid]),
             )
             for eid in fights.acting_order(fight)
@@ -633,8 +686,14 @@ class D20:
         up = fights.can_fight(fight, actor, chars[actor]) if "hp" in chars[actor] else False
         why = "" if up else f"{entity_title(chars[actor]) or actor} can't act now."
         targets = tuple((eid, entity_title(chars[eid]) or eid) for eid in self._foes_up(state))
+        can_move = up and bool(self.pack.movement)
+        no_move = why or "This rules pack has no movement rules."
         buttons = (
             Button("attack", "Attack", False, "The attack rules aren't built yet.", targets),
+            Button("move_in", "Move closer", can_move, no_move, targets),
+            Button("dash_in", "Dash closer", can_move, no_move, targets),
+            Button("move_away", "Move away", can_move, no_move),
+            Button("dash_away", "Dash away", can_move, no_move),
             Button("hold", "Hold back", up, why),
         )
         return Panel(f"Round {fight['round']}", rows, buttons)
@@ -651,7 +710,13 @@ class D20:
             raise IntentError(f"pick one of {', '.join(dict(pressed.options))}")
         chars = state["entities"]
         foes = tuple(Foe(eid, chars[eid].get("danger")) for eid in self._foes_up(state))
-        return Action("hold", actor, foes=foes)
+        if button == "hold":
+            return Action("hold", actor, foes=foes)
+        params = {
+            "dash": button.startswith("dash"),
+            "toward": option if button.endswith("_in") else None,
+        }
+        return Action("move", actor, params, foes)
 
     def clock_units(self) -> tuple[ClockUnit, ...]:
         return CLOCK_UNITS

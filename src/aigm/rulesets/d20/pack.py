@@ -3,7 +3,8 @@
 A pack is a folder with a ``rules.toml``: the six attribute IDs, which ones give
 HP and WP, the skill list with each skill's attribute, the base-chance table,
 the six conditions with their attributes, the chance an NPC has in a skill its
-stats don't list, and the starting character. Pack
+stats don't list, the starting character, and an optional ``[combat]`` table: meters
+moved in a turn and the skill rolled to leave melee. Pack
 content stays off GitHub, except the made-up sample pack used by tests.
 """
 
@@ -36,6 +37,10 @@ class RulesPack:
     """The starting character: ``attributes`` and ``trained`` skills."""
     npc_skill: int
     """The chance an NPC without the skill or its attribute on its sheet rolls under."""
+    movement: int | None = None
+    """Meters a character moves in a turn, or ``None`` for a pack without distances (D-035)."""
+    evade_skill: str | None = None
+    """The skill rolled to leave melee, or ``None`` when leaving needs no roll."""
 
     @property
     def max_attribute(self) -> int:
@@ -111,8 +116,25 @@ def _pack(data: dict[str, Any]) -> RulesPack:
     npc_skill = data["npc_skill"]
     if type(npc_skill) is not int or not 1 <= npc_skill <= SIDES:
         raise ValueError(f"npc_skill must be a whole number from 1 to {SIDES}")
+    combat = data.get("combat", {})
+    movement = combat.get("movement")
+    if movement is not None and (type(movement) is not int or movement < 1):
+        raise ValueError("combat.movement must be a whole number of meters, at least 1")
+    evade = combat.get("evade_skill")
+    if evade is not None and evade not in skills:
+        raise ValueError("combat.evade_skill must come from the skill list")
     return RulesPack(
-        name, attributes, hp, wp, skills, tuple(rows), conditions, character, npc_skill
+        name,
+        attributes,
+        hp,
+        wp,
+        skills,
+        tuple(rows),
+        conditions,
+        character,
+        npc_skill,
+        movement,
+        evade,
     )
 
 

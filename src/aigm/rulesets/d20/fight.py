@@ -155,8 +155,11 @@ def next_round(fight: JSON, dice: Dice) -> JSON:
 
 def takes_turn(fight: JSON, eid: str, char: JSON) -> bool:
     """Whether a fighter still gets a turn this round: they have a card, are alive and still in
-    the fight. A player character at 0 HP does: they may try to rally."""
-    return eid in fight["cards"] and not char.get("dead") and not is_out(fight, eid)
+    the fight, and can act. A player character at 0 HP making death rolls does: they may try
+    to rally. Without death rules, someone at 0 HP has nothing to do and is skipped."""
+    if eid not in fight["cards"] or char.get("dead") or is_out(fight, eid):
+        return False
+    return can_fight(fight, eid, char) or char.get("death") is not None
 
 
 def next_pc(fight: JSON, chars: dict[str, JSON]) -> str | None:

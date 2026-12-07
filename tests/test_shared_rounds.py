@@ -208,3 +208,12 @@ def test_the_log_takes_an_attack_from_its_final_record() -> None:
     attack = {"name": "Wren", "target": "Orc", "hit": True, "damage": 7}
     resolution = Resolution(True, "Wren hits Orc for 13 damage", [], {"attack": attack})
     assert _summary_of(resolution) == "Wren hits Orc for 7 damage"
+
+
+def test_a_character_at_0_hp_without_death_rules_gets_no_turn() -> None:
+    fight = {"pcs": ["p", "q"], "fighters": ["p", "q"], "cards": {"p": 1, "q": 2}, "acted": []}
+    down = {"hp": 0, "max_hp": 10}
+    up = {"hp": 5, "max_hp": 10}
+    assert fights.next_pc(fight, {"p": down, "q": up}) == "q"
+    rolling = {**down, "death": {"ok": 0, "fail": 0}}
+    assert fights.next_pc(fight, {"p": rolling, "q": up}) == "p"  # may try to rally

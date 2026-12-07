@@ -183,7 +183,7 @@ def test_in_a_fight_the_panel_is_for_the_character_whose_turn_it_is(
         state["entities"]["orc"] = dict(ORC)
         state["scene"]["present"].append("orc")
         state["entities"]["player"]["hp"] = 0  # the first character is down
-        state["fight"] = fights.join(None, ["player", "orc"], ["player", "pc2"], Dice(1))
+        state["fight"] = fights.join(None, ["player", "orc", "pc2"], ["player", "pc2"], Dice(1))
         db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
     monkeypatch.setenv("AIGM_PASSWORD", "pw")
     monkeypatch.setenv("AIGM_SECRET_KEY", "key")
@@ -195,7 +195,8 @@ def test_in_a_fight_the_panel_is_for_the_character_whose_turn_it_is(
         token = re.search(r'name="csrf" value="([^"]+)"', client.get("/login").text)[1]
         client.post("/login", data={"password": "pw", "csrf": token})
         first = client.get("/campaigns/trio").text
-        assert 'name="actor" value="player"' in first and first.count("data-locked") == 10
+        assert 'name="actor" value="pc2"' in first
         # In a fight the buttons are for the character whose card is next (D-044).
-        other = client.get("/campaigns/trio?actor=pc2").text
-        assert 'name="actor" value="player"' in other and "Your turn: <strong>Wren" in other
+        # Wren is down with no death rolls to make, so Bram's card is the next turn.
+        other = client.get("/campaigns/trio?actor=player").text
+        assert 'name="actor" value="pc2"' in other and "Your turn: <strong>Bram" in other

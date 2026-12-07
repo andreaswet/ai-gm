@@ -641,10 +641,11 @@ class D20:
             return []
         char, attacker = pending["defender"], pending["attacker"]
         weapon = self._weapon(char)
-        parry = weapon is not None and not self._too_weak(char, weapon)
-        dodge = bool(self.pack.evade_skill)
         who = entity_title(char) or "The character"
-        no_parry = (
+        spent = f"{who} has already used their action this round." if pending["reacted"] else ""
+        parry = not spent and weapon is not None and not self._too_weak(char, weapon)
+        dodge = not spent and bool(self.pack.evade_skill)
+        no_parry = spent or (
             f"{who} has no weapon to parry with."
             if weapon is None
             else f"{who} is not strong enough to use that weapon."
@@ -664,10 +665,18 @@ class D20:
                 "Dodge",
                 f"Roll {self.pack.evade_skill} to get out of the way.{crit}",
                 enabled=dodge,
-                reason="This rules pack has no dodge rule.",
+                reason=spent or "This rules pack has no dodge rule.",
             ),
             Choice("take", "Take it", f"Let {attacker}'s blow land."),
         ]
+
+    @staticmethod
+    def _can_react(action: Action) -> bool:
+        """Whether the character still has their action for a parry or dodge: they held back,
+        only moved (a dash is an action) or did nothing with the rules this turn."""
+        if action.kind == "move":
+            return not action.params.get("dash")
+        return action.kind not in ("attack", "test", "pick_up")
 
     def _attacks(
         self,
@@ -680,7 +689,11 @@ class D20:
         """The foes' attacks. With ``ask``, stop at the first hit on the defender that has no
         defence pick yet, and return what is pending instead of going on."""
         picks = resolution.details.get("picks", []) if resolution else []
-        defences = [p["choice"] for p in picks if p["choice"] in DEFENCES]
+        # A defence skipped without a pick takes the blow.
+        defences = [
+            p["choice"] or "take" for p in picks if p["choice"] in DEFENCES or p.get("defence")
+        ]
+        reacted = not self._can_react(action)
         hits = 0
         changes = _Changes(state)
         defender = action.actor
@@ -730,8 +743,13 @@ class D20:
                         "attacker": name,
                         "defender": changes[defender],
                         "crit": roll.natural == NATURAL_SUCCESS,
+                        "reacted": reacted,
                     }
                 hits += 1
+                if defence in ("parry", "dodge") and reacted:
+                    defence = "take"  # the character's action is spent: no reaction left
+                if defence in ("parry", "dodge"):
+                    reacted = True  # a parry or dodge uses up the character's action
                 defended = defence in ("parry", "dodge") and self._defend(
                     defence,
                     changes[defender],

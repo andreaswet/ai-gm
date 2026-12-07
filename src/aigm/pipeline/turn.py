@@ -411,11 +411,12 @@ class TurnPipeline:
         action, resolution = waiting.action, waiting.resolution
         # A copy, so a failed step can be retried with the same dice.
         dice, calls = copy.deepcopy(waiting.dice), list(waiting.calls)
-        if pick is None and waiting.defence:
-            pick = Pick("take")  # going on without a choice takes the blow
         if pick is None:
-            # A skipped pause is recorded too, so a replay skips it at the same step.
+            # A skipped pause is recorded too, so a replay skips it at the same step. A
+            # skipped defence is marked, and the ruleset applies its own default (D-035).
             skip = {"choice": None, "option": None, "text": ""}
+            if waiting.defence:
+                skip["defence"] = True
             details = {**resolution.details, "picks": [*waiting.picks, skip]}
             resolution = replace(resolution, details=details)
         if pick is not None:

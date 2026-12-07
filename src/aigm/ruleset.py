@@ -291,6 +291,8 @@ class Ruleset(Protocol):
         Asked after the player's own action, before the foes' attacks, with ``state`` as
         it stands after the action and ``dice`` a copy the ruleset may play on. The pick is
         written to ``resolution.details["picks"]``, and ``resolve_attacks`` reads it (D-035).
+        When the player goes on without a pick, the entry has ``choice`` ``None`` and
+        ``defence`` true, and the ruleset applies its own default.
         """
         ...
 

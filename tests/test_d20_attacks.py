@@ -315,3 +315,48 @@ def test_a_dropped_weapon_can_be_picked_up_with_an_action() -> None:
     ]
     with pytest.raises(IntentError):
         RS.resolve(Action("pick_up", "pc"), _state(), Dice(1))
+
+
+def _two_orcs() -> dict:
+    state = _order(_state())
+    state["entities"]["orc2"] = {**state["entities"]["orc"], "name": "Orc Two"}
+    state["scene"]["present"].append("orc2")
+    state["fight"] = {
+        **state["fight"],
+        "fighters": [*state["fight"]["fighters"], "orc2"],
+        "cards": {"pc": 3, "orc": 1, "orc2": 2},
+    }
+    return state
+
+
+def test_a_parry_or_dodge_spends_the_action_so_only_one_per_round() -> None:
+    action = Action("hold", "pc", foes=(Foe("orc"), Foe("orc2")))
+    picks = _with_picks(("parry",))
+    # Orc hits (5), parry succeeds (3); orc two hits (5): no reaction left.
+    offered = RS.defence_choices(action, picks, _two_orcs(), Scripted(5, 3, 5))
+    assert [(c.id, c.enabled) for c in offered] == [
+        ("parry", False),
+        ("dodge", False),
+        ("take", True),
+    ]
+    assert "already used their action" in offered[0].reason
+    both = RS.resolve_attacks(
+        action, _with_picks(("parry", "dodge")), _two_orcs(), Scripted(5, 3, 5, 4)
+    )
+    rows = both.details["attacks"]
+    assert rows[0]["defended"] and not rows[1]["defended"] and rows[1]["damage"] == 3
+
+
+def test_after_attacking_there_is_no_parry_or_dodge_left() -> None:
+    action = Action("attack", "pc", {"target": "orc"}, foes=(Foe("orc"),))
+    offered = RS.defence_choices(action, _with_picks(()), _order(_state()), Scripted(5))
+    assert [c.enabled for c in offered] == [False, False, True]
+
+
+def test_a_skipped_defence_pause_takes_the_blow() -> None:
+    action = Action("hold", "pc", foes=(Foe("orc"),))
+    skipped = Resolution(
+        True, "", details={"picks": [{"choice": None, "option": None, "defence": True}]}
+    )
+    result = RS.resolve_attacks(action, skipped, _order(_state()), Scripted(5, 4))
+    assert result.details["attacks"][0]["damage"] == 3

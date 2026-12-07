@@ -206,12 +206,16 @@ def _foe_hits(state: dict, *picks: str, ask: bool = False, dice: Dice | None = N
     base = _with_picks(picks)
     dice = dice or Scripted(5, 4, 1, 1, 1, 1, 1, 1)
     if ask:
-        return action, RS.defence_choices(action, base, state, dice)
-    return action, RS.resolve_attacks(action, base, state, dice)
+        return action, RS.defence_choices(action, base, state, dice, phase="before")
+    return action, RS.resolve_attacks(action, base, state, dice, phase="before")
 
 
 def _with_picks(picks: tuple[str, ...]) -> Resolution:
-    return Resolution(True, "", details={"picks": [{"choice": p, "option": None} for p in picks]})
+    return Resolution(
+        True,
+        "",
+        details={"picks": [{"choice": p, "option": None, "phase": "before"} for p in picks]},
+    )
 
 
 def _order(state: dict) -> dict:
@@ -338,7 +342,7 @@ def test_a_parry_or_dodge_spends_the_action_so_only_one_per_round() -> None:
     action = Action("hold", "pc", foes=(Foe("orc"), Foe("orc2")))
     picks = _with_picks(("parry",))
     # Orc hits (5), parry succeeds (3); orc two hits (5): no reaction left.
-    offered = RS.defence_choices(action, picks, _two_orcs(), Scripted(5, 3, 5))
+    offered = RS.defence_choices(action, picks, _two_orcs(), Scripted(5, 3, 5), phase="before")
     assert [(c.id, c.enabled) for c in offered] == [
         ("parry", False),
         ("dodge", False),
@@ -346,7 +350,7 @@ def test_a_parry_or_dodge_spends_the_action_so_only_one_per_round() -> None:
     ]
     assert "already used their action" in offered[0].reason
     both = RS.resolve_attacks(
-        action, _with_picks(("parry", "dodge")), _two_orcs(), Scripted(5, 3, 5, 4)
+        action, _with_picks(("parry", "dodge")), _two_orcs(), Scripted(5, 3, 5, 4), phase="before"
     )
     rows = both.details["attacks"]
     assert rows[0]["defended"] and not rows[1]["defended"] and rows[1]["damage"] == 3
@@ -379,9 +383,11 @@ def test_a_character_already_down_gets_no_defence_pause() -> None:
     state = _two_orcs()
     state["entities"]["pc"]["hp"] = 1
     action = Action("hold", "pc", foes=(Foe("orc"), Foe("orc2")))
+    take = _with_picks(("take",))
     # Orc hits (5), the blow is taken (d2: 2, less 1 = 1): Wren is down. Orc two hits (5).
-    assert RS.defence_choices(action, _with_picks(("take",)), state, Scripted(5, 2, 5)) == []
-    result = RS.resolve_attacks(action, _with_picks(("take",)), state, Scripted(5, 2, 5, 2))
+    offered = RS.defence_choices(action, take, state, Scripted(5, 2, 5), phase="before")
+    assert offered == []
+    result = RS.resolve_attacks(action, take, state, Scripted(5, 2, 5, 2), phase="before")
     rows = result.details["attacks"]
     assert [r["defence"] for r in rows] == [None, None] and not rows[1]["defended"]
 
@@ -437,3 +443,10 @@ def test_shove_needs_a_strength_bonus_at_least_the_targets() -> None:
     strong = _state(MIG=17)
     result = RS.resolve(action, strong, Scripted(5, 4, 3))
     assert "shove" not in [c.id for c in RS.choices(action, result, strong)]
+
+
+def test_a_turn_that_is_over_leaves_no_parry_or_dodge_even_after_a_move_or_a_hold() -> None:
+    for kind in ("hold", "move"):
+        action = Action(kind, "pc", foes=(Foe("orc"),))
+        offered = RS.defence_choices(action, _with_picks(()), _order(_state()), Scripted(5))
+        assert [c.enabled for c in offered] == [False, False, True], kind

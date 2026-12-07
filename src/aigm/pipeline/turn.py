@@ -173,12 +173,6 @@ class TurnResult:
     """How many of the first ``event.rolls`` the foes who acted before the action made."""
 
 
-def _unapplied(resolution: Resolution) -> list[StateDelta]:
-    """The resolution's deltas the state doesn't hold yet: the foes who acted before the
-    character (D-041) are already in it."""
-    return resolution.deltas[resolution.details.get("pre_deltas", 0) :]
-
-
 @dataclass(frozen=True)
 class _Plan:
     """What the intent step decided, kept while the foes who act first are played (D-041)."""
@@ -217,6 +211,8 @@ class Waiting:
     """The other characters' actions, resolved after this roll is settled (issue 164)."""
     phase: str = "after"
     """``"before"`` for a defence against a foe who acts before the character (D-041)."""
+    acting_state: GameState | None = None
+    """The state the character's own action saw: after the foes who went first (D-041)."""
     plan: _Plan | None = None
     """The turn's intent, kept while a ``before`` defence waits, to play the rest of the turn."""
 
@@ -395,10 +391,11 @@ class TurnPipeline:
         turn = state.turn + 1
         spent: str | None = None
         pre_rolls = len(dice.log)
-        if pre is not None:  # the foes who went first have already hit or missed
-            state, _ = self._apply_resolution(state.copy(), pre.deltas, turn)
+        acting_state = state  # what the character's own action sees: after the foes who went first
+        if pre is not None:
+            acting_state, _ = self._apply_resolution(state.copy(), pre.deltas, turn)
             if action is not None:  # still recorded, so a replay presses the same button
-                spent = self.ruleset.cannot_act(action, state.to_json())
+                spent = self.ruleset.cannot_act(action, acting_state.to_json())
 
         # 2. Resolve (deterministic, seeded)
         kept = len(dice.log)
@@ -408,7 +405,7 @@ class TurnPipeline:
         if action is not None and action.actor not in state.entities:
             intent_error = f"unknown actor {action.actor!r}"
         elif action is not None and spent is None:
-            state_json = state.to_json()
+            state_json = acting_state.to_json()
             try:
                 resolution = self.ruleset.resolve(action, state_json, dice)
             except UnknownTargetError as exc:
@@ -438,7 +435,6 @@ class TurnPipeline:
                 {
                     **pre.details,
                     **(mine.details if mine else {}),
-                    "pre_deltas": len(pre.deltas),
                     "pre_rolls": pre_rolls,
                 },
             )
@@ -451,7 +447,7 @@ class TurnPipeline:
             more = _parse_also(data, pcs, taken, turn)
             if action is not None and resolution is not None and more:
                 # The lead's roll may offer choices (a push): settle it first, then the others.
-                lead = tuple(self.ruleset.choices(action, resolution, state.to_json()))
+                lead = tuple(self.ruleset.choices(action, resolution, acting_state.to_json()))
                 if lead and action.actor in pcs:
                     return Waiting(
                         player_input,
@@ -464,6 +460,7 @@ class TurnPipeline:
                         calls,
                         recent,
                         pending=tuple(more),
+                        acting_state=acting_state,
                     )
             also = self._resolve_also(more, state, action, resolution, dice, turn)
             if action is None and also:
@@ -475,10 +472,19 @@ class TurnPipeline:
 
         # 2b. A waiting roll: the player's own roll may offer choices (D-038)
         if action is not None and resolution is not None and action.actor in pcs and not also:
-            choices = tuple(self.ruleset.choices(action, resolution, state.to_json()))
+            choices = tuple(self.ruleset.choices(action, resolution, acting_state.to_json()))
             if choices:
                 return Waiting(
-                    player_input, state, seed, action, resolution, choices, dice, calls, recent
+                    player_input,
+                    state,
+                    seed,
+                    action,
+                    resolution,
+                    choices,
+                    dice,
+                    calls,
+                    recent,
+                    acting_state=acting_state,
                 )
         waiting = self._defence(
             player_input,
@@ -490,6 +496,7 @@ class TurnPipeline:
             dice,
             calls,
             recent,
+            acting_state=acting_state,
         )
         if waiting is not None:
             return waiting
@@ -507,6 +514,7 @@ class TurnPipeline:
             resolution_failed=resolution_failed,
             acting=action.actor if action is not None else acting,
             also=also,
+            acting_state=acting_state,
         )
 
     def _resolve_also(
@@ -527,7 +535,7 @@ class TurnPipeline:
             return done
         scratch = state.copy()
         if resolution is not None:
-            scratch, _ = self._apply_resolution(scratch, _unapplied(resolution), turn)
+            scratch, _ = self._apply_resolution(scratch, resolution.deltas, turn)
         for action in actions:
             rolled = len(dice.log)
             try:
@@ -560,6 +568,7 @@ class TurnPipeline:
         recent: list[Event],
         phase: str = "after",
         plan: _Plan | None = None,
+        acting_state: GameState | None = None,
     ) -> Waiting | None:
         """A pause for the player's defence when a foe's attack is about to hit their character.
 
@@ -575,7 +584,7 @@ class TurnPipeline:
         try:
             ahead = copy.deepcopy(dice)  # the dry run plays the same rolls the turn will
             if phase == "after":  # the foes who go first (D-041) face the state as it stands
-                after, _ = self._apply_resolution(after, _unapplied(resolution), after.turn)
+                after, _ = self._apply_resolution(after, resolution.deltas, after.turn)
                 after, _ = self._upkeep(after, None, ahead, after.turn)
             choices = tuple(
                 self.ruleset.defence_choices(action, resolution, after.to_json(), ahead, phase)
@@ -600,6 +609,7 @@ class TurnPipeline:
             defence=True,
             phase=phase,
             plan=plan,
+            acting_state=acting_state,
         )
 
     def resume(self, waiting: Waiting, pick: Pick | None) -> TurnResult | Waiting:
@@ -650,7 +660,7 @@ class TurnPipeline:
                     calls=calls,
                     rejection=rejection,
                 )
-            state_json = waiting.state.to_json()
+            state_json = (waiting.acting_state or waiting.state).to_json()
             if not waiting.defence:  # a defence pick is read by the foes' attacks, not applied here
                 resolution = self.ruleset.choose(action, resolution, pick, state_json, dice)
             resolution = replace(resolution, details={**resolution.details, "picks": picks})
@@ -680,6 +690,7 @@ class TurnPipeline:
             waiting.recent,
             phase=waiting.phase,
             plan=waiting.plan,
+            acting_state=waiting.acting_state,
         )
         if again is not None:
             return again
@@ -706,6 +717,7 @@ class TurnPipeline:
             waiting.recent,
             acting=action.actor,
             pending=waiting.pending,
+            acting_state=waiting.acting_state,
         )
 
     def _judge(
@@ -751,6 +763,7 @@ class TurnPipeline:
         resolution_failed: bool = False,
         also: Sequence[tuple[Action, Resolution]] = (),
         pending: Sequence[Action] = (),
+        acting_state: GameState | None = None,
     ) -> TurnResult:
         """Steps 3 to 7: apply, the foes' attacks, narrate, extract and save."""
         turn = state.turn + 1
@@ -764,9 +777,8 @@ class TurnPipeline:
         new_state = state.copy()
         new_state.turn = turn
         if resolution is not None:
-            held = resolution.deltas[: len(resolution.deltas) - len(_unapplied(resolution))]
-            new_state, committed = self._apply_resolution(new_state, _unapplied(resolution), turn)
-            resolution = replace(resolution, deltas=[*held, *committed])
+            new_state, committed = self._apply_resolution(new_state, resolution.deltas, turn)
+            resolution = replace(resolution, deltas=committed)
         parts: list[Resolution] = []
         for _, extra in also:  # the other characters' results (issue 164)
             new_state, committed = self._apply_resolution(new_state, extra.deltas, turn)
@@ -857,7 +869,9 @@ class TurnPipeline:
 
         # 6b. Scene changes, after new entities exist; each is validated like any delta. A
         # character who can't act (at 0 HP) changes nothing in the scene.
-        blocked = self.ruleset.cannot_act(action or Action(FREEFORM, acting), state.to_json())
+        blocked = self.ruleset.cannot_act(
+            action or Action(FREEFORM, acting), (acting_state or state).to_json()
+        )
         report = _scene_report(output.get("scene") if isinstance(output, dict) else None, dropped)
         if blocked is not None:
             report = None

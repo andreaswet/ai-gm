@@ -121,3 +121,20 @@ def test_the_foes_rolls_before_the_action_are_not_the_players(tmp_path: Path) ->
         view = session.choose("take")
     assert "Orc attack" in _labels(view)
     assert view.player_rolled is False
+
+
+def test_a_hit_before_the_action_is_saved_with_the_character(tmp_path: Path) -> None:
+    session = _session(tmp_path, orc_first=True)
+    view = session.press_turn("hold")
+    while isinstance(view, WaitingView):
+        view = session.choose("take")
+    hurt = session.summary().sheet["hp"]
+    assert hurt < 13
+    reopened = CampaignSession.open(
+        session.path, providers_factory=fake_providers, data_dir=tmp_path / "data"
+    )
+    assert reopened.summary().sheet["hp"] == hurt
+    with MemoryStore(session.path) as store:  # the entity table, which the models read
+        found = store.retrieve(session._state.scene, "Wren", 4)  # noqa: SLF001
+    (record,) = [r for r in found.scene_entities if r.entity.id == "player"]
+    assert record.entity.attrs["hp"] == hurt

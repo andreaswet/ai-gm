@@ -450,3 +450,35 @@ def test_a_turn_that_is_over_leaves_no_parry_or_dodge_even_after_a_move_or_a_hol
         action = Action(kind, "pc", foes=(Foe("orc"),))
         offered = RS.defence_choices(action, _with_picks(()), _order(_state()), Scripted(5))
         assert [c.enabled for c in offered] == [False, False, True], kind
+
+
+def test_find_weak_spot_needs_a_piercing_weapon_and_ignores_armor_at_a_bane() -> None:
+    state = _state(armor="Plate")
+    action = Action("attack", "pc", {"target": "orc", "weak_spot": True})
+    with pytest.raises(IntentError, match="piercing"):
+        RS.resolve(action, state, Dice(1))
+    state["entities"]["pc"]["weapon"] = "Spear"
+    # Blades 12 with a bane keeps the higher of 5 and 9: a hit. d8 4 and d4 3, no armor taken.
+    result = RS.resolve(action, state, Scripted(5, 9, 4, 3))
+    assert ["Bane", "Weak spot"] in result.details["slip"]
+    assert result.details["attack"]["damage"] == 7 and _hp_after(result) == 12 - 7
+    assert "weak spot" in RS.narration_brief(result)
+    plain = RS.resolve(Action("attack", "pc", {"target": "orc"}), state, Scripted(5, 4, 3))
+    assert plain.details["attack"]["damage"] == 7 - 3  # Plate takes 3 off an ordinary blow
+    missed = RS.resolve(action, state, Scripted(5, 15))
+    assert not missed.success
+
+
+def test_a_toppling_weapon_gives_a_boon_to_topple() -> None:
+    state = _state()
+    state["entities"]["pc"]["weapon"] = "Club"
+    result = RS.resolve(
+        Action("attack", "pc", {"target": "orc", "topple": True}), state, Scripted(15, 4, 19)
+    )
+    assert ["Boon", "Toppling weapon"] in result.details["slip"]
+    assert result.details["topple"]  # the boon keeps the lower of 15 and 4
+    state["entities"]["pc"]["weapon"] = "Sword"
+    result = RS.resolve(
+        Action("attack", "pc", {"target": "orc", "topple": True}), state, Scripted(15, 19)
+    )
+    assert ["Boon", "Toppling weapon"] not in result.details["slip"]

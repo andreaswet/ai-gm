@@ -37,7 +37,9 @@ class Weapon:
     """The least value of the pack's strength attribute that wields it without a bane;
     under half of it, the weapon can't be used."""
     piercing: bool = False
-    """A piercing weapon may ignore armor on a critical hit."""
+    """A piercing weapon may ignore armor on a critical hit, or find a weak spot."""
+    toppling: bool = False
+    """A toppling weapon gives a boon when the wielder tries to topple a foe."""
 
 
 @dataclass(frozen=True)
@@ -262,6 +264,7 @@ def _combat(
             None if kind is None else _text(kind, "type"),
             requires,
             row.get("piercing", False) is True,
+            row.get("toppling", False) is True,
         )
     armor: dict[str, Armor] = {}
     for name, row in data.get("armor", {}).items():

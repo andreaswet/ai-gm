@@ -138,7 +138,7 @@ def test_the_play_page_shows_the_panel_and_a_press_plays_a_turn(
         page = client.get("/campaigns/fight")
         assert "Fight · Round 1" in page.text and "Hold back" in page.text
         assert (
-            "Attack" in page.text and page.text.count("data-locked") == 2
+            "Attack" in page.text and page.text.count("data-locked") == 3
         )  # no dropped weapon to pick up
         done = client.post(
             "/campaigns/fight/press", data={"button": "hold", "csrf": token}, follow_redirects=False
@@ -195,6 +195,6 @@ def test_the_panel_can_be_shown_for_another_party_member(
         token = re.search(r'name="csrf" value="([^"]+)"', client.get("/login").text)[1]
         client.post("/login", data={"password": "pw", "csrf": token})
         first = client.get("/campaigns/trio").text
-        assert 'name="actor" value="player"' in first and first.count("data-locked") == 9
+        assert 'name="actor" value="player"' in first and first.count("data-locked") == 10
         other = client.get("/campaigns/trio?actor=pc2").text
-        assert 'name="actor" value="pc2"' in other and other.count("data-locked") == 2
+        assert 'name="actor" value="pc2"' in other and other.count("data-locked") == 3

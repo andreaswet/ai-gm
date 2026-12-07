@@ -55,7 +55,7 @@ RULES_ERROR_MESSAGE = "The rules couldn't resolve that action, so it was narrate
 WAITING_MESSAGE = "Your last roll is waiting: choose what to do, or continue."
 OPENING_SCENE = "Your adventure begins. What do you do?"
 PLAYER_ID = "player"
-MAX_PARTY = 3
+MAX_PARTY = 6
 """Player characters at the start of a campaign (D-035)."""
 
 ProvidersFactory = Callable[[str], Providers]

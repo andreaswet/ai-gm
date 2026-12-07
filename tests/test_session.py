@@ -384,12 +384,24 @@ def test_a_party_campaign_keeps_its_party_across_reopening(tmp_path: Path) -> No
     session.play_turn('{"kind":"freeform","foes":[]}', actor="pc2")
     reopened = CampaignSession.open(path, providers_factory=fake_providers)
     assert [pc for pc, _, _ in reopened.summary().party] == ["player", "pc2"]
-    with pytest.raises(ValueError, match="at most 3"):
+    with pytest.raises(ValueError, match="at most 6"):
         CampaignSession.create(
             tmp_path / "big.sqlite3",
             "simple_d6",
             "A",
             1,
             providers_factory=fake_providers,
-            more_names=("B", "C", "D"),
+            more_names=("B", "C", "D", "E", "F", "G"),
         )
+
+
+def test_a_party_of_six_is_allowed(tmp_path: Path) -> None:
+    session = CampaignSession.create(
+        tmp_path / "six.sqlite3",
+        "simple_d6",
+        "A",
+        1,
+        providers_factory=fake_providers,
+        more_names=("B", "C", "D", "E", "F"),
+    )
+    assert len(session.summary().party) == 6

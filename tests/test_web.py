@@ -1533,8 +1533,8 @@ def test_a_party_is_created_from_comma_separated_names_and_an_actor_is_chosen(
 ) -> None:
     token = login(client)
     data = {"csrf": token, "name": "trio", "ruleset": "simple_d6"}
-    too_many = client.post("/campaigns", data={**data, "character": "A, B, C, D"})
-    assert too_many.status_code == 400 and "1 to 3 character names" in too_many.text
+    too_many = client.post("/campaigns", data={**data, "character": "A, B, C, D, E, F, G"})
+    assert too_many.status_code == 400 and "1 to 6 character names" in too_many.text
     created = client.post(
         "/campaigns", data={**data, "character": "Ash, Bram"}, follow_redirects=False
     )

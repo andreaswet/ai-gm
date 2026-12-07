@@ -1,0 +1,249 @@
+"""Attacks and damage in the d20 ruleset: weapons, armor, criticals, mishaps, shoves and the
+defence pause (D-035, D-036)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from aigm import registry
+from aigm.core import FIGHT_TARGET
+from aigm.dice import Dice, Roll
+from aigm.ruleset import Action, Foe, IntentError, Pick, Resolution, RulesPackError
+from aigm.rulesets.d20 import D20
+from aigm.rulesets.d20 import fight as fights
+from aigm.rulesets.d20.pack import load_rules_pack
+
+SAMPLE = Path(__file__).resolve().parents[1] / "playtests" / "rules" / "sample"
+RS = registry.load("d20", SAMPLE)
+assert isinstance(RS, D20)
+
+
+class Scripted(Dice):
+    def __init__(self, *results: int) -> None:
+        super().__init__(0)
+        self._results = list(results)
+
+    def roll(self, count: int, sides: int, label: str = "") -> tuple[int, ...]:
+        if not self._results:
+            return super().roll(count, sides, label)
+        rolled = tuple(self._results.pop(0) for _ in range(count))
+        self.log.append(Roll(label, sides, rolled))
+        return rolled
+
+
+def _state(**orc: object) -> dict:
+    fight = fights.join(None, ["pc", "orc"], ["pc"], Dice(1))
+    foe = {"kind": "character", "name": "Orc", "hp": 12, "max_hp": 12, "attack": 20, "damage": 4}
+    return {
+        "scene": {"location": None, "present": ["pc", "orc"], "summary": ""},
+        "fight": fight,
+        "entities": {
+            "pc": {"kind": "character", **RS.new_character({"name": "Wren"})},
+            "orc": {**foe, **orc},
+        },
+    }
+
+
+def _attack(state: dict, dice: Dice, option: str = "orc", button: str = "attack"):
+    return RS.resolve(RS.press("pc", button, option, state), state, dice)
+
+
+def _hp_after(result, eid: str = "orc") -> int:
+    (delta,) = [d for d in result.deltas if d.target == eid and d.path == "hp"]
+    return delta.value
+
+
+def test_a_hit_does_the_weapons_die_plus_the_bonus() -> None:
+    # Wren: Blades 12, MIG 11 gives +1. Rolls 5 against 12 hits, the d8 gives 4.
+    result = _attack(_state(), Scripted(5, 4))
+    assert result.success and _hp_after(result) == 12 - 5
+    assert result.details["attack"] == {"name": "Wren", "target": "Orc", "hit": True, "damage": 5}
+    assert "hits Orc for 5 damage" in result.summary
+    miss = _attack(_state(), Scripted(15))
+    assert not miss.success and miss.deltas == [] and miss.details["attack"]["damage"] == 0
+
+
+def test_the_same_seed_gives_the_same_attack() -> None:
+    first, second = (_attack(_state(), Dice(7)) for _ in range(2))
+    assert first == second
+
+
+def test_armor_takes_damage_off_only_the_types_it_protects_against() -> None:
+    state = _state(armor="Plate")  # value 3 against slash and pierce
+    assert _hp_after(_attack(state, Scripted(5, 4))) == 12 - 2  # 5 slash, less 3
+    state["entities"]["pc"]["weapon"] = "Club"  # blunt: not stopped
+    assert _hp_after(_attack(state, Scripted(5, 4))) == 12 - 5
+    state = _state(armor="Leather")  # value 1, no types listed: stops every kind
+    assert _hp_after(_attack(state, Scripted(5, 4))) == 12 - 4
+    heavy = _state(armor="Plate")
+    result = _attack(heavy, Scripted(5, 1))  # 1 + 1 bonus, less 3: nothing gets through
+    assert result.success and result.details["attack"]["damage"] == 0 and _hp_after(result) == 12
+
+
+def test_a_weapon_too_heavy_or_damaged_gives_a_bane_and_a_prone_foe_a_boon() -> None:
+    state = _state()
+    state["entities"]["pc"]["weapon"] = "Greataxe"  # needs MIG 14, Wren has 11
+    assert _attack(state, Scripted(5, 12, 4)).details["slip"][0] == [
+        "Bane",
+        "a weapon too heavy for them",
+    ]
+    state = _state()
+    state["entities"]["pc"]["weapon_damaged"] = True
+    assert ["Bane", "a damaged weapon"] in _attack(state, Scripted(5, 12, 4)).details["slip"]
+    state = _state()
+    state["fight"] = fights.with_prone(state["fight"], "orc", True)
+    result = _attack(state, Scripted(5, 14, 4))  # a boon keeps the lower die: 5
+    assert ["Boon", "Orc is prone"] in result.details["slip"] and result.success
+
+
+def test_a_critical_hit_lets_the_attacker_pick_more_damage_or_a_knock_down() -> None:
+    state = _state()
+    action = RS.press("pc", "attack", "orc", state)
+    result = RS.resolve(action, state, Scripted(1, 4))
+    assert result.details["crit"] and _hp_after(result) == 12 - 5
+    offered = RS.choices(action, result, state)
+    assert [c.id for c in offered] == ["crit_damage", "crit_prone"]
+    more = RS.choose(action, result, Pick("crit_damage"), state, Scripted(6))
+    assert _hp_after(more) == 12 - (5 + 6) and more.details["attack"]["damage"] == 11
+    assert RS.choices(action, more, state) == []
+    down = RS.choose(action, result, Pick("crit_prone"), state, Scripted())
+    assert _hp_after(down) == 12 - 5
+    (fight_delta,) = [d for d in down.deltas if d.target == FIGHT_TARGET]
+    assert fights.is_prone(fight_delta.value, "orc")
+    with pytest.raises(IntentError):
+        RS.choose(action, result, Pick("push"), state, Scripted())
+
+
+def test_a_natural_20_draws_a_mishap_from_the_pack() -> None:
+    state = _state()
+    result = _attack(state, Scripted(20, 2))  # the second mishap: the weapon is damaged
+    assert not result.success and result.details["mishap"] == "the weapon is damaged"
+    assert [(d.target, d.path, d.value) for d in result.deltas] == [("pc", "weapon_damaged", True)]
+    assert "a mishap" in RS.narration_brief(result)
+    plain = _attack(state, Scripted(20, 1))
+    assert plain.deltas == [] and plain.details["mishap"]
+
+
+def test_a_shove_is_an_opposed_roll_and_a_prone_foe_spends_its_turn_getting_up() -> None:
+    state = _state()
+    won = _attack(state, Scripted(3, 18), button="shove")  # MIG 11 vs the orc's 5 (npc skill)
+    assert won.success and "to the ground" in won.summary
+    (delta,) = won.deltas
+    assert fights.is_prone(delta.value, "orc")
+    lost = _attack(state, Scripted(20, 3), button="shove")
+    assert not lost.success and lost.deltas == []
+    state["fight"] = delta.value
+    result = RS.resolve_attacks(Action("hold", "pc", foes=(Foe("orc"),)), None, state, Dice(1))
+    assert result.details["attacks"] == [] and result.details["stood"] == ["Orc"]
+    after = [d for d in result.deltas if d.target == FIGHT_TARGET][-1].value
+    assert not fights.is_prone(after, "orc")
+    assert "getting up" in RS.narration_brief(result)
+
+
+def test_attacks_are_refused_out_of_reach_without_a_weapon_or_at_a_non_foe() -> None:
+    far = _state()
+    far["fight"] = fights.with_distance(far["fight"], "orc", 5)
+    for action in (
+        Action("attack", "pc", {"target": "orc"}),  # out of reach
+        Action("attack", "pc", {"target": "pc"}),  # not a foe
+    ):
+        with pytest.raises(IntentError):
+            RS.resolve(action, far if action.params["target"] == "orc" else _state(), Dice(1))
+    unarmed = _state()
+    del unarmed["entities"]["pc"]["weapon"]
+    with pytest.raises(IntentError, match="no weapon"):
+        RS.resolve(Action("attack", "pc", {"target": "orc"}), unarmed, Dice(1))
+    panel = RS.panel("pc", far)
+    buttons = {b.id: b for b in panel.buttons}
+    assert not buttons["attack"].enabled and "closer" in buttons["attack"].reason
+    assert not buttons["shove"].enabled
+    assert not {b.id: b for b in RS.panel("pc", unarmed).buttons}["attack"].enabled
+    assert "no weapon" in {b.id: b for b in RS.panel("pc", unarmed).buttons}["attack"].reason
+
+
+def test_a_foe_dropped_to_zero_ends_the_fight_and_the_player_wins() -> None:
+    state = _state(hp=3)
+    action = RS.press("pc", "attack", "orc", state)
+    first = RS.resolve(action, state, Scripted(5, 6))
+    after = {
+        **state,
+        "entities": {**state["entities"], "orc": {**state["entities"]["orc"], "hp": 0}},
+    }
+    result = RS.resolve_attacks(action, first, after, Dice(1))
+    assert result.details["outcome"] == "won" and result.details["attacks"] == []
+
+
+def _foe_hits(state: dict, *picks: str, ask: bool = False, dice: Dice | None = None):
+    """The orc's attack hits (its chance is 20; roll 5), then a damage die of 4."""
+    action = Action("hold", "pc", foes=(Foe("orc"),))
+    base = _with_picks(picks)
+    dice = dice or Scripted(5, 4, 1, 1, 1, 1, 1, 1)
+    if ask:
+        return action, RS.defence_choices(action, base, state, dice)
+    return action, RS.resolve_attacks(action, base, state, dice)
+
+
+def _with_picks(picks: tuple[str, ...]) -> Resolution:
+    return Resolution(True, "", details={"picks": [{"choice": p, "option": None} for p in picks]})
+
+
+def _order(state: dict) -> dict:
+    """The orc acts, whatever cards were dealt."""
+    state["fight"] = {**state["fight"], "cards": {"pc": 2, "orc": 1}}
+    return state
+
+
+def test_a_hit_on_the_player_character_offers_parry_dodge_and_take_it() -> None:
+    state = _order(_state())
+    _, offered = _foe_hits(state, ask=True)
+    assert [(c.id, c.enabled) for c in offered] == [
+        ("parry", True),
+        ("dodge", True),
+        ("take", True),
+    ]
+    _, none = _foe_hits(_order(_state(attack=1)), ask=True, dice=Scripted(15))  # a miss
+    assert none == []
+    unarmed = _order(_state())
+    del unarmed["entities"]["pc"]["weapon"]
+    _, offered = _foe_hits(unarmed, ask=True)
+    parry = offered[0]
+    assert not parry.enabled and "no weapon" in parry.reason
+
+
+def test_take_it_lands_the_blow_less_armor_and_a_parry_or_dodge_can_stop_it() -> None:
+    _, taken = _foe_hits(_order(_state()), "take")
+    assert taken.details["attacks"][0]["damage"] == 3  # 4, less Leather's 1
+    assert taken.foe_attacks[0].hit
+    # Parry rolls Blades 12: 3 succeeds.
+    _, parried = _foe_hits(_order(_state()), "parry", dice=Scripted(5, 4, 3))
+    row = parried.details["attacks"][0]
+    assert row["defended"] and row["defence"] == "parry" and row["damage"] == 0
+    assert not parried.foe_attacks[0].hit
+    assert "parry succeeds" in RS.narration_brief(parried)
+    # Dodge rolls Evading 8 (FIN 14 gives a base of 8): 15 fails and the blow lands.
+    _, dodged = _foe_hits(_order(_state()), "dodge", dice=Scripted(5, 4, 15))
+    assert (
+        not dodged.details["attacks"][0]["defended"] and dodged.details["attacks"][0]["damage"] == 3
+    )
+    assert "dodge fails" in RS.narration_brief(dodged)
+
+
+def test_the_pack_must_name_known_weapons_and_armor(tmp_path: Path) -> None:
+    text = (SAMPLE / "rules.toml").read_text()
+    for bad in (
+        text.replace('weapon = "Sword"', 'weapon = "Spoon"'),
+        text.replace('skill = "Blades"\ndamage = 8', 'skill = "Cooking"\ndamage = 8'),
+        text.replace("value = 1", "value = 0"),
+        text.replace(
+            '{ text = "the weapon is damaged", effect = "damaged" }',
+            '{ text = "x", effect = "boom" }',
+        ),
+    ):
+        folder = tmp_path / "bad"
+        folder.mkdir(exist_ok=True)
+        (folder / "rules.toml").write_text(bad)
+        with pytest.raises(RulesPackError):
+            load_rules_pack(folder)
+    assert load_rules_pack(SAMPLE).weapons["Greataxe"].requires == 14

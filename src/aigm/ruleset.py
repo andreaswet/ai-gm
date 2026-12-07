@@ -123,6 +123,9 @@ class Choice:
     options: tuple[tuple[str, str], ...] = ()
     ask: str = ""
     judge: str = ""
+    enabled: bool = True
+    """False for a choice shown greyed, with ``reason`` why it can't be picked now."""
+    reason: str = ""
 
 
 @dataclass(frozen=True)
@@ -277,6 +280,17 @@ class Ruleset(Protocol):
         its deltas. Returns the whole turn's resolution: ``resolution``'s deltas first,
         unchanged, then the attacks'. Called when ``action.foes`` is not empty, and also
         when it is empty but ``state["fight"]`` is set, so the ruleset can end that fight.
+        """
+        ...
+
+    def defence_choices(
+        self, action: Action, resolution: Resolution, state: JSON, dice: Dice
+    ) -> list[Choice]:
+        """What the player's character may do when the next foe attack hits them, or ``[]``.
+
+        Asked after the player's own action, before the foes' attacks, with ``state`` as
+        it stands after the action and ``dice`` a copy the ruleset may play on. The pick is
+        written to ``resolution.details["picks"]``, and ``resolve_attacks`` reads it (D-035).
         """
         ...
 

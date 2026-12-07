@@ -42,6 +42,16 @@ in melee takes an evade roll and a failure keeps them there. A foe out of reach 
 in on its turn and attacks only if it gets there. Without a ``movement`` entry there
 are no distances and every foe stays in melee, as before.
 
+Attacks (D-035, D-036, issue #152): a character attacks with the weapon in hand, rolling
+the weapon's skill (a bane for a damaged weapon or one the character is too weak for,
+a boon against someone prone). A hit does the weapon's die plus the damage bonus the
+pack gives for an attribute, less the armor's value when it protects against that kind
+of damage. A natural 1 is a critical hit: the player picks extra damage or a knock-down.
+A natural 20 draws a mishap from the pack. A shove is an opposed roll that knocks a foe
+prone; a prone foe spends its turn getting up. When a foe's attack hits a player
+character the turn waits for Parry (the weapon's skill), Dodge (the pack's evade skill)
+or Take it; code rolls the defence. Only code writes harm: foes get no say in damage.
+
 Game clock (D-035, D-039): a round is 10 seconds, a stretch 15 minutes, a shift
 6 hours and a day 4 shifts. Each turn of fighting adds one round. Outside a
 fight the clock moves only when a rule says so, and none does yet.
@@ -73,7 +83,7 @@ from aigm.ruleset import (
     UnknownTargetError,
 )
 from aigm.rulesets.d20 import fight as fights
-from aigm.rulesets.d20.pack import SIDES, RulesPack, load_rules_pack
+from aigm.rulesets.d20.pack import SIDES, RulesPack, Weapon, load_rules_pack
 
 NATURAL_SUCCESS = 1
 NATURAL_FAILURE = 20
@@ -104,6 +114,7 @@ DANGER = {
 }
 DEFAULT_DANGER = "normal"
 NOT_FIGHTERS = ("place", "item")
+DEFENCES = ("parry", "dodge", "take")
 REASONS = "Circumstances in the scene that {verb} the attempt, one short plain reason each \
 (no numbers). Leave out conditions and help: the rules add those."
 
@@ -231,6 +242,9 @@ class D20:
                 "attack": {"type": "integer", "minimum": 1},
                 "damage": {"type": "integer", "minimum": 1},
                 "danger": {"enum": list(DANGER_WORDS)},
+                "weapon": {"enum": [*self.pack.weapons, None]},
+                "armor": {"enum": [*self.pack.armor, None]},
+                "weapon_damaged": {"type": "boolean"},
             },
         }
 
@@ -244,6 +258,7 @@ class D20:
             for skill, attribute in pack.skills.items()
         }
         hp, wp = values[pack.hp_attribute], values[pack.wp_attribute]
+        gear = {k: v for k, v in pack.character.items() if k in ("weapon", "armor")}
         return {
             "name": spec.get("name", "Nameless"),
             **values,
@@ -253,6 +268,7 @@ class D20:
             "wp": wp,
             "max_wp": wp,
             "conditions": [],
+            **gear,
         }
 
     def action_schema(self) -> JSON:
@@ -296,6 +312,26 @@ class D20:
                                         "skill": skill,
                                         "open": {"type": "boolean", "default": False},
                                     },
+                                },
+                            },
+                        },
+                    },
+                },
+                {
+                    "description": "Attack a foe in a fight (only while a fight is on) with "
+                    "the weapon in hand, or shove them to knock them down.",
+                    "properties": {
+                        "kind": {"const": "attack"},
+                        "params": {
+                            "required": ["target"],
+                            "properties": {
+                                "target": {
+                                    "type": "string",
+                                    "description": "The exact ID of the foe.",
+                                },
+                                "shove": {
+                                    "type": "boolean",
+                                    "description": "True to shove instead of striking.",
                                 },
                             },
                         },
@@ -373,6 +409,8 @@ class D20:
             return Resolution(True, f"{entity_title(char) or action.actor} holds back and watches")
         if action.kind == "move":
             return self._move(action, state, dice)
+        if action.kind == "attack":
+            return self._attack(action, state, dice)
         if action.kind != "test":
             raise ValueError(f"unknown action kind {action.kind!r}")
         entities = state["entities"]
@@ -470,6 +508,13 @@ class D20:
     def choices(self, action: Action, resolution: Resolution, state: JSON) -> list[Choice]:
         """Push, under the player's own failed roll that isn't a natural 20."""
         details = resolution.details
+        if action.kind == "attack":
+            if not details.get("crit"):
+                return []
+            return [
+                Choice("crit_damage", "Extra damage", "Roll the weapon's damage once more."),
+                Choice("crit_prone", "Knock down", "The foe is thrown to the ground."),
+            ]
         if action.kind != "test" or "pushed" in details or "roll" not in details:
             return []
         if _rolled(details["target"], details["roll"]).success:
@@ -499,6 +544,12 @@ class D20:
         self, action: Action, resolution: Resolution, pick: Pick, state: JSON, dice: Dice
     ) -> Resolution:
         offered = self.choices(action, resolution, state)
+        if (
+            offered
+            and action.kind == "attack"
+            and pick.choice in dict.fromkeys(c.id for c in offered)
+        ):
+            return self._crit(action, resolution, pick, state, dice)
         if not offered or pick.choice != "push":
             raise IntentError(f"no choice {pick.choice!r} now")
         if pick.option not in dict(offered[0].options):
@@ -559,6 +610,55 @@ class D20:
     def resolve_attacks(
         self, action: Action, resolution: Resolution | None, state: JSON, dice: Dice
     ) -> Resolution:
+        return self._attacks(action, resolution, state, dice, ask=False)[0]
+
+    def defence_choices(
+        self, action: Action, resolution: Resolution, state: JSON, dice: Dice
+    ) -> list[Choice]:
+        """Parry, Dodge and Take it, if the next foe's attack hits and has no answer yet.
+
+        Plays the attacks on ``dice`` up to that hit; the caller passes a copy (D-035).
+        """
+        pending = self._attacks(action, resolution, state, dice, ask=True)[1]
+        if pending is None:
+            return []
+        char, attacker = pending["defender"], pending["attacker"]
+        weapon = self._weapon(char)
+        parry = weapon is not None
+        dodge = bool(self.pack.evade_skill)
+        no_weapon = f"{entity_title(char) or 'The character'} has no weapon to parry with."
+        return [
+            Choice(
+                "parry",
+                "Parry",
+                f"Roll {weapon.skill if weapon else 'the weapon skill'} "
+                f"to turn {attacker}'s blow aside.",
+                enabled=parry,
+                reason=no_weapon,
+            ),
+            Choice(
+                "dodge",
+                "Dodge",
+                f"Roll {self.pack.evade_skill} to get out of the way.",
+                enabled=dodge,
+                reason="This rules pack has no dodge rule.",
+            ),
+            Choice("take", "Take it", f"Let {attacker}'s blow land."),
+        ]
+
+    def _attacks(
+        self,
+        action: Action,
+        resolution: Resolution | None,
+        state: JSON,
+        dice: Dice,
+        ask: bool,
+    ) -> tuple[Resolution, JSON | None]:
+        """The foes' attacks. With ``ask``, stop at the first hit on the defender that has no
+        defence pick yet, and return what is pending instead of going on."""
+        picks = resolution.details.get("picks", []) if resolution else []
+        defences = [p["choice"] for p in picks if p["choice"] in DEFENCES]
+        hits = 0
         changes = _Changes(state)
         defender = action.actor
         defender_name = changes.name(defender)
@@ -578,6 +678,7 @@ class D20:
             place = {eid: i for i, eid in enumerate(fights.acting_order(fight))}
             foes = sorted((f for f in foes if f.id in place), key=lambda f: place[f.id])
         moves: list[JSON] = []
+        stood: list[str] = []
         for foe in foes:
             char = changes[foe.id]
             name = changes.name(foe.id)
@@ -585,6 +686,10 @@ class D20:
                 break  # the defender has fled, surrendered or is bound: no target, no roll
             if not fights.can_fight(fight, foe.id, char) or _hp(char, name) == 0:
                 continue  # down, fled, surrendered or bound: no attack
+            if fights.is_prone(fight, foe.id):
+                fight = fights.with_prone(fight, foe.id, False)
+                stood.append(name)  # getting up takes the foe's turn
+                continue
             apart = fights.distance(fight, foe.id)
             if apart and self.pack.movement:
                 # A foe out of reach closes in; it attacks only if it gets there.
@@ -594,11 +699,33 @@ class D20:
                 if apart:
                     continue
             roll = roll_under(char["attack"], [], [], dice, f"{name} attack")
-            damage = (
-                sum(dice.roll(1, char["damage"], label=f"{name} damage")) if roll.success else 0
-            )
+            damage, defence, defended = 0, None, False
+            if roll.success:
+                damage = sum(dice.roll(1, char["damage"], label=f"{name} damage"))
+                if roll.natural == NATURAL_SUCCESS:  # a critical hit: the foe's blow is doubled
+                    damage += sum(dice.roll(1, char["damage"], label=f"{name} critical"))
+                if hits < len(defences):
+                    defence = defences[hits]
+                elif ask:
+                    return Resolution(True, ""), {"attacker": name, "defender": changes[defender]}
+                hits += 1
+                defended = defence in ("parry", "dodge") and self._defend(
+                    defence, changes[defender], defender_name, dice
+                )
+                damage = (
+                    0
+                    if defended
+                    else max(0, damage - self._armor(changes[defender], char.get("damage_type")))
+                )
             attacks.append(
-                {"attacker": foe.id, "name": name, "hit": roll.success, "damage": damage}
+                {
+                    "attacker": foe.id,
+                    "name": name,
+                    "hit": roll.success and not defended,
+                    "damage": damage,
+                    "defence": defence if defence != "take" else None,
+                    "defended": defended,
+                }
             )
             if damage:
                 changes.set(defender, "hp", max(0, _hp(changes[defender], defender_name) - damage))
@@ -617,6 +744,7 @@ class D20:
             details["round"] = fight["round"]
             details["order"] = [changes.name(e) for e in fights.acting_order(fight)]
             details["moves"] = moves
+            details["stood"] = stood
             details["distances"] = [
                 {"name": changes.name(f.id), "meters": fights.distance(fight, f.id)}
                 for f in action.foes
@@ -644,7 +772,8 @@ class D20:
             "attacks": attacks,
             "fight": shown,
         }
-        return Resolution(base.success, base.summary, [*base.deltas, *changes.deltas], details)
+        full = Resolution(base.success, base.summary, [*base.deltas, *changes.deltas], details)
+        return full, None
 
     def _move(self, action: Action, state: JSON, dice: Dice) -> Resolution:
         """Move toward one foe or away from all of them; leaving melee takes an evade roll."""
@@ -678,6 +807,141 @@ class D20:
             {"moved": meters},
         )
 
+    def _weapon(self, char: JSON) -> Weapon | None:
+        return self.pack.weapons.get(char.get("weapon"))
+
+    def _bonus(self, char: JSON) -> int:
+        """The damage bonus the pack gives for the character's bonus attribute."""
+        value = char.get(self.pack.bonus_attribute or "")
+        if not _whole(value, 1) or not self.pack.bonus:
+            return 0
+        return next((b for up_to, b in self.pack.bonus if value <= up_to), self.pack.bonus[-1][1])
+
+    def _armor(self, char: JSON, kind: str | None) -> int:
+        """What the character's armor takes off a hit of this kind of damage."""
+        armor = self.pack.armor.get(char.get("armor"))
+        return armor.value if armor and (not armor.protects or kind in armor.protects) else 0
+
+    def _defend(self, how: str, char: JSON, name: str, dice: Dice) -> bool:
+        """Roll a parry (the weapon's skill) or a dodge (the pack's evade skill)."""
+        weapon = self._weapon(char)
+        skill = weapon.skill if how == "parry" and weapon else self.pack.evade_skill
+        if skill is None or (how == "parry" and weapon is None):
+            return False
+        attribute, chance = self._target(char, skill, name)
+        banes = self._condition_banes(char, attribute)
+        return roll_under(chance, [], banes, dice, f"{name} {how}").success
+
+    def _attack(self, action: Action, state: JSON, dice: Dice) -> Resolution:
+        """Strike a foe in reach with the weapon in hand, or shove them."""
+        fight, chars, pack = state.get("fight"), state["entities"], self.pack
+        if not fight:
+            raise IntentError("there is no fight to attack in")
+        char = chars[action.actor]
+        name = entity_title(char) or action.actor
+        if not fights.can_fight(fight, action.actor, char):
+            raise IntentError(f"{name} can't attack now")
+        target = action.params.get("target")
+        if target not in self._foes_up(state):
+            raise IntentError(f"{target!r} is not a foe to attack")
+        foe = chars[target]
+        foe_name = entity_title(foe) or target
+        if pack.movement and fights.distance(fight, target):
+            raise IntentError(f"{foe_name} is out of reach")
+        if action.params.get("shove"):
+            return self._shove(action, state, dice, name, foe_name)
+        weapon = self._weapon(char)
+        if weapon is None:
+            raise IntentError(f"{name} has no weapon in hand")
+        attribute, chance = self._target(char, weapon.skill, name)
+        banes = self._condition_banes(char, attribute)
+        if weapon.requires > char.get(pack.bonus_attribute or "", 0):
+            banes.append("a weapon too heavy for them")
+        if char.get("weapon_damaged"):
+            banes.append("a damaged weapon")
+        boons = [f"{foe_name} is prone"] if fights.is_prone(fight, target) else []
+        roll = roll_under(chance, boons, banes, dice, f"{weapon.skill} attack")
+        slip = [["Boon", r] for r in boons] + [["Bane", r] for r in banes]
+        slip.append(["Roll", f"{roll.kept} against {chance}"])
+        hp = _hp(foe, foe_name)
+        raw = damage = 0
+        deltas: list[StateDelta] = []
+        details: JSON = {"skill": weapon.skill, "foe": target, "hp_before": hp, "slip": slip}
+        if roll.success:
+            raw = sum(dice.roll(1, weapon.damage, label=f"{name} damage")) + self._bonus(char)
+            damage = max(0, raw - self._armor(foe, weapon.type))
+            deltas.append(StateDelta("set", target, "hp", max(0, hp - damage)))
+            details["crit"] = roll.natural == NATURAL_SUCCESS
+        elif roll.natural == NATURAL_FAILURE and pack.mishaps:
+            (draw,) = dice.roll(1, len(pack.mishaps), label=f"{name} mishap")
+            mishap = pack.mishaps[draw - 1]
+            details["mishap"] = mishap.text
+            if mishap.effect == "damaged":
+                deltas.append(StateDelta("set", action.actor, "weapon_damaged", True))
+        details.update(
+            roll=roll.kept,
+            natural=roll.natural,
+            raw=raw,
+            attack={"name": name, "target": foe_name, "hit": roll.success, "damage": damage},
+        )
+        word = f"hits {foe_name} for {damage} damage" if roll.success else f"misses {foe_name}"
+        return Resolution(
+            roll.success, f"{name} {word} (rolled {roll.kept} against {chance})", deltas, details
+        )
+
+    def _shove(
+        self, action: Action, state: JSON, dice: Dice, name: str, foe_name: str
+    ) -> Resolution:
+        """An opposed roll on the bonus attribute; a win knocks the foe prone."""
+        attribute = self.pack.bonus_attribute
+        if attribute is None:
+            raise IntentError("this rules pack has no shove")
+        chars, target = state["entities"], action.params["target"]
+        char = chars[action.actor]
+        _, chance = self._target(char, attribute, name)
+        banes = self._condition_banes(char, attribute)
+
+        def mine() -> D20Roll:
+            return roll_under(chance, [], banes, dice, f"{name} shove")
+
+        roll, theirs, *_ = self._opposed({"id": target, "skill": attribute}, chars, mine, dice)
+        won = _wins(roll, theirs)
+        deltas = [
+            StateDelta("set", FIGHT_TARGET, "", fights.with_prone(state["fight"], target, True))
+        ]
+        slip = [
+            [name, f"{attribute} {roll.kept} against {chance}"],
+            [foe_name, f"{attribute} {theirs.kept} against {theirs.target}"],
+        ]
+        word = f"shoves {foe_name} to the ground" if won else f"fails to shove {foe_name} over"
+        return Resolution(
+            won, f"{name} {word}", deltas if won else [], {"slip": slip, "shove": won}
+        )
+
+    def _crit(
+        self, action: Action, resolution: Resolution, pick: Pick, state: JSON, dice: Dice
+    ) -> Resolution:
+        """The attacker's pick on a critical hit: roll the damage again, or knock the foe down."""
+        details = resolution.details
+        target = details["foe"]
+        char, foe = state["entities"][action.actor], state["entities"][target]
+        weapon = self._weapon(char)
+        name = entity_title(char) or action.actor
+        deltas = list(resolution.deltas)
+        new: JSON = {"crit": False, "crit_pick": pick.choice}
+        if pick.choice == "crit_damage" and weapon:
+            raw = details["raw"] + sum(dice.roll(1, weapon.damage, label=f"{name} critical"))
+            damage = max(0, raw - self._armor(foe, weapon.type))
+            hp = max(0, details["hp_before"] - damage)
+            deltas = [StateDelta("set", target, "hp", hp) if d.path == "hp" else d for d in deltas]
+            new.update(raw=raw, attack={**details["attack"], "damage": damage})
+            summary = f"{resolution.summary}. A critical hit: {damage} damage in all"
+        else:
+            fight = fights.with_prone(state["fight"], target, True)
+            deltas.append(StateDelta("set", FIGHT_TARGET, "", fight))
+            summary = f"{resolution.summary}. A critical hit knocks the foe down"
+        return Resolution(resolution.success, summary, deltas, {**details, **new})
+
     def _foes_up(self, state: JSON) -> list[str]:
         """The foes of the fight in progress who can still fight."""
         fight = state["fight"]
@@ -702,6 +966,7 @@ class D20:
                 eid,
                 entity_title(chars[eid]) or eid,
                 f"card {fight['cards'][eid]}, {fights.state_word(fight, eid, chars[eid])}"
+                + (", prone" if fights.is_prone(fight, eid) else "")
                 + (
                     f", {fights.distance(fight, eid)} m away" if fights.distance(fight, eid) else ""
                 ),
@@ -715,8 +980,30 @@ class D20:
         targets = tuple((eid, entity_title(chars[eid]) or eid) for eid in self._foes_up(state))
         can_move = up and bool(self.pack.movement)
         no_move = why or "This rules pack has no movement rules."
+        reach = tuple(
+            t for t in targets if not self.pack.movement or not fights.distance(fight, t[0])
+        )
+        weapon = self._weapon(chars[actor])
+        no_attack = why or (
+            f"{entity_title(chars[actor]) or actor} has no weapon in hand."
+            if weapon is None
+            else "No foe is within reach: move closer first."
+        )
+        can_hit = up and weapon is not None and bool(reach)
+        no_shove = why or (
+            "This rules pack has no shove."
+            if not self.pack.bonus_attribute
+            else "No foe is within reach: move closer first."
+        )
         buttons = (
-            Button("attack", "Attack", False, "The attack rules aren't built yet.", targets),
+            Button("attack", "Attack", can_hit, no_attack, reach),
+            Button(
+                "shove",
+                "Shove",
+                up and bool(self.pack.bonus_attribute) and bool(reach),
+                no_shove,
+                reach,
+            ),
             Button("move_in", "Move closer", can_move, no_move, targets),
             Button("dash_in", "Dash closer", can_move, no_move, targets),
             Button("move_away", "Move away", can_move, no_move),
@@ -739,6 +1026,8 @@ class D20:
         foes = tuple(Foe(eid, chars[eid].get("danger")) for eid in self._foes_up(state))
         if button == "hold":
             return Action("hold", actor, foes=foes)
+        if button in ("attack", "shove"):
+            return Action("attack", actor, {"target": option, "shove": button == "shove"}, foes)
         params = {
             "dash": button.startswith("dash"),
             "toward": option if button.endswith("_in") else None,
@@ -766,6 +1055,10 @@ class D20:
             return _whole(value, 0)
         if path in ("max_hp", "max_wp", "attack", "damage"):
             return _whole(value, 1)
+        if path in ("weapon", "armor"):
+            return value is None or value in (pack.weapons if path == "weapon" else pack.armor)
+        if path == "weapon_damaged":
+            return isinstance(value, bool)
         if path == "danger":
             return value in DANGER_WORDS
         if path in pack.attributes:
@@ -794,11 +1087,22 @@ class D20:
             lines.append("A natural 1: a special success, better than a plain one.")
         elif natural == NATURAL_FAILURE:
             lines.append("A natural 20: a special failure, worse than a plain one.")
+        if details.get("mishap"):
+            lines.append(f"A natural 20 on the attack, a mishap: {details['mishap']}.")
+        if details.get("crit"):
+            lines.append("A critical hit.")
         if "fight" not in details:
             return " ".join(lines)
-        for attack in resolution.foe_attacks:
+        rows = details.get("attacks", [])
+        for attack, row in zip(resolution.foe_attacks, rows, strict=False):
             outcome = f"hit for {attack.damage} damage" if attack.hit else "miss"
+            if row.get("defended"):
+                outcome = f"{row['defence']} succeeds, no damage"
+            elif row.get("defence") and attack.hit:
+                outcome = f"{row['defence']} fails, hit for {attack.damage} damage"
             lines.append(f"{attack.attacker} attacks {attack.target}: {outcome}.")
+        for name in details.get("stood", []):
+            lines.append(f"{name} is on the ground and spends the turn getting up.")
         for move in details.get("moves", []):
             name, meters = move["name"], move["meters"]
             lines.append(

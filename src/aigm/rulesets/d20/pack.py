@@ -4,14 +4,15 @@ A pack is a folder with a ``rules.toml``: the six attribute IDs, which ones give
 HP and WP, the skill list with each skill's attribute, the base-chance table,
 the six conditions with their attributes, the chance an NPC has in a skill its
 stats don't list, the starting character, and an optional ``[combat]`` table: meters
-moved in a turn and the skill rolled to leave melee. Pack
+moved in a turn, the skill rolled to leave melee, the damage bonus by attribute and the
+mishap table, plus ``[weapons]`` and ``[armor]`` (D-035). Pack
 content stays off GitHub, except the made-up sample pack used by tests.
 """
 
 from __future__ import annotations
 
 import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +20,36 @@ from aigm.ruleset import RulesPackError
 
 ATTRIBUTE_COUNT = 6
 SIDES = 20
+
+
+@dataclass(frozen=True)
+class Weapon:
+    skill: str
+    """The skill rolled to attack with it."""
+    damage: int
+    """Sides of the damage die."""
+    type: str | None = None
+    """What kind of damage it does; armor may stop only some kinds."""
+    requires: int = 0
+    """The least value of the pack's bonus attribute that wields it without a bane."""
+
+
+@dataclass(frozen=True)
+class Armor:
+    value: int
+    """Damage it takes off every hit it protects against."""
+    protects: tuple[str, ...] = ()
+    """The damage types it protects against; none listed means all of them."""
+
+
+@dataclass(frozen=True)
+class Mishap:
+    text: str
+    effect: str = "none"
+    """``none``, ``damaged`` (the weapon gives a bane until mended) or ``dropped``."""
+
+
+MISHAP_EFFECTS = ("none", "damaged", "dropped")
 
 
 @dataclass(frozen=True)
@@ -41,6 +72,14 @@ class RulesPack:
     """Meters a character moves in a turn, or ``None`` for a pack without distances (D-035)."""
     evade_skill: str | None = None
     """The skill rolled to leave melee, or ``None`` when leaving needs no roll."""
+    bonus_attribute: str | None = None
+    """The attribute that gives a damage bonus and a weapon's requirement."""
+    bonus: tuple[tuple[int, int], ...] = ()
+    """(highest attribute value, damage bonus) rows, in rising order."""
+    weapons: dict[str, Weapon] = field(default_factory=dict)
+    armor: dict[str, Armor] = field(default_factory=dict)
+    mishaps: tuple[Mishap, ...] = ()
+    """What a natural 20 on an attack can cause; one is drawn with seeded dice."""
 
     @property
     def max_attribute(self) -> int:
@@ -113,6 +152,7 @@ def _pack(data: dict[str, Any]) -> RulesPack:
     if not all(skill in skills for skill in trained):
         raise ValueError("character: trained skills must come from the skill list")
     character = {"attributes": values, "trained": trained}
+    character.update({k: raw[k] for k in ("weapon", "armor") if raw.get(k) is not None})
     npc_skill = data["npc_skill"]
     if type(npc_skill) is not int or not 1 <= npc_skill <= SIDES:
         raise ValueError(f"npc_skill must be a whole number from 1 to {SIDES}")
@@ -123,6 +163,7 @@ def _pack(data: dict[str, Any]) -> RulesPack:
     evade = combat.get("evade_skill")
     if evade is not None and evade not in skills:
         raise ValueError("combat.evade_skill must come from the skill list")
+    combat_data = _combat(combat, data, attributes, skills)
     return RulesPack(
         name,
         attributes,
@@ -135,7 +176,56 @@ def _pack(data: dict[str, Any]) -> RulesPack:
         npc_skill,
         movement,
         evade,
+        *combat_data,
     )
+
+
+def _combat(
+    combat: dict[str, Any],
+    data: dict[str, Any],
+    attributes: tuple[str, ...],
+    skills: dict[str, str],
+) -> tuple[Any, ...]:
+    """The attack rules of a pack: damage bonus, weapons, armor and mishaps."""
+    attribute = combat.get("bonus_attribute")
+    if attribute is not None and attribute not in attributes:
+        raise ValueError("combat.bonus_attribute must be one of the attributes")
+    bonus: list[tuple[int, int]] = []
+    for row in combat.get("bonus", []):
+        up_to, extra = row["up_to"], row["bonus"]
+        if type(up_to) is not int or type(extra) is not int or extra < 0:
+            raise ValueError("combat.bonus rows need whole numbers up_to and bonus")
+        if up_to <= (bonus[-1][0] if bonus else 0):
+            raise ValueError("combat.bonus rows must rise from an up_to of at least 1")
+        bonus.append((up_to, extra))
+    weapons: dict[str, Weapon] = {}
+    for name, row in data.get("weapons", {}).items():
+        skill, sides, requires = row["skill"], row["damage"], row.get("requires", 0)
+        if skill not in skills or type(sides) is not int or sides < 1:
+            raise ValueError(f"weapon {name}: needs a skill from the list and a damage die")
+        if type(requires) is not int or requires < 0 or (requires and attribute is None):
+            raise ValueError(f"weapon {name}: requires needs combat.bonus_attribute")
+        kind = row.get("type")
+        weapons[name] = Weapon(
+            skill, sides, None if kind is None else _text(kind, "type"), requires
+        )
+    armor: dict[str, Armor] = {}
+    for name, row in data.get("armor", {}).items():
+        value = row["value"]
+        if type(value) is not int or value < 1:
+            raise ValueError(f"armor {name}: value must be a whole number, at least 1")
+        armor[name] = Armor(value, tuple(_text(t, "protects") for t in row.get("protects", [])))
+    mishaps = tuple(
+        Mishap(_text(row["text"], "mishap"), row.get("effect", "none"))
+        for row in combat.get("mishaps", [])
+    )
+    if any(m.effect not in MISHAP_EFFECTS for m in mishaps):
+        raise ValueError(f"mishap effect must be one of {', '.join(MISHAP_EFFECTS)}")
+    raw = data["character"]
+    for key, table in (("weapon", weapons), ("armor", armor)):
+        if raw.get(key) is not None and raw[key] not in table:
+            raise ValueError(f"character {key} {raw[key]!r} is not in the pack's list")
+    return attribute, tuple(bonus), weapons, armor, mishaps
 
 
 def _text(value: object, where: str) -> str:

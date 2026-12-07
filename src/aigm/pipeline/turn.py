@@ -182,6 +182,8 @@ class Waiting:
     calls: list[LLMCall]
     recent: list[Event]
     rejection: str | None = None
+    defence: bool = False
+    """Waiting for the player's defence against a foe's hit, not for their own roll."""
 
     @property
     def turn(self) -> int:
@@ -319,6 +321,11 @@ class TurnPipeline:
                 return Waiting(
                     player_input, state, seed, action, resolution, choices, dice, calls, recent
                 )
+        waiting = self._defence(
+            player_input, state, seed, action, resolution, foes, dice, calls, recent
+        )
+        if waiting is not None:
+            return waiting
         return self._finish(
             player_input,
             state,
@@ -334,6 +341,56 @@ class TurnPipeline:
             acting=action.actor if action is not None else acting,
         )
 
+    def _defence(
+        self,
+        player_input: str,
+        state: GameState,
+        seed: int,
+        action: Action | None,
+        resolution: Resolution | None,
+        foes: tuple[Foe, ...],
+        dice: Dice,
+        calls: list[LLMCall],
+        recent: list[Event],
+    ) -> Waiting | None:
+        """A pause for the player's defence when a foe's attack is about to hit their character.
+
+        Asked only after the player's own resolved action. The ruleset plays the attacks on a
+        copy of the dice up to the hit and offers the choices (D-035); nothing is saved.
+        """
+        if action is None or resolution is None or action.actor not in state.pcs(self.player_id):
+            return None
+        if not (foes or state.fight):
+            return None
+        after = state.copy()
+        after.turn = state.turn + 1
+        try:
+            after, _ = self._apply_resolution(after, resolution.deltas, after.turn)
+            choices = tuple(
+                self.ruleset.defence_choices(
+                    action, resolution, after.to_json(), copy.deepcopy(dice)
+                )
+            )
+        except Exception:
+            log.exception(
+                "turn %d: ruleset %s failed to offer a defence", after.turn, self.ruleset.id
+            )
+            return None  # the attacks resolve without a pause
+        if not choices:
+            return None
+        return Waiting(
+            player_input,
+            state,
+            seed,
+            action,
+            resolution,
+            choices,
+            dice,
+            calls,
+            recent,
+            defence=True,
+        )
+
     def resume(self, waiting: Waiting, pick: Pick | None) -> TurnResult | Waiting:
         """Go on from a waiting roll with the player's pick, or with ``None`` to go on.
 
@@ -344,10 +401,14 @@ class TurnPipeline:
         action, resolution = waiting.action, waiting.resolution
         # A copy, so a failed step can be retried with the same dice.
         dice, calls = copy.deepcopy(waiting.dice), list(waiting.calls)
+        if pick is None and waiting.defence:
+            pick = Pick("take")  # going on without a choice takes the blow
         if pick is not None:
             choice = next((c for c in waiting.choices if c.id == pick.choice), None)
             if choice is None:
                 raise IntentError(f"no choice {pick.choice!r} now")
+            if not choice.enabled:
+                raise IntentError(choice.reason)
             labels = dict(choice.options)
             if choice.options and pick.option not in labels:
                 raise IntentError(f"pick one of {', '.join(labels)}")
@@ -368,9 +429,14 @@ class TurnPipeline:
                     rejection=rejection,
                 )
             state_json = waiting.state.to_json()
-            resolution = self.ruleset.choose(action, resolution, pick, state_json, dice)
+            if not waiting.defence:  # a defence pick is read by the foes' attacks, not applied here
+                resolution = self.ruleset.choose(action, resolution, pick, state_json, dice)
             resolution = replace(resolution, details={**resolution.details, "picks": picks})
-            choices = tuple(self.ruleset.choices(action, resolution, state_json))
+            choices = (
+                ()
+                if waiting.defence
+                else tuple(self.ruleset.choices(action, resolution, state_json))
+            )
             if choices:
                 return replace(
                     waiting,
@@ -380,6 +446,19 @@ class TurnPipeline:
                     calls=calls,
                     rejection=None,
                 )
+        again = self._defence(
+            waiting.player_input,
+            waiting.state,
+            waiting.seed,
+            action,
+            resolution,
+            action.foes,
+            dice,
+            calls,
+            waiting.recent,
+        )
+        if again is not None:
+            return again
         return self._finish(
             waiting.player_input,
             waiting.state,

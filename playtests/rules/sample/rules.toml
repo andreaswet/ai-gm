@@ -65,13 +65,18 @@ PRE = 12
 movement = 10
 evade_skill = "Evading"
 
-# Damage bonus: the first row whose up_to is at least the bonus attribute.
-bonus_attribute = "MIG"
+# Weapon requirements are measured against this attribute.
+strength = "MIG"
+# Damage bonus: a weapon whose skill uses one of these attributes adds the die of the first
+# row whose up_to is at least that attribute (0 = no bonus).
+bonus_attributes = ["MIG", "FIN"]
 bonus = [
-  { up_to = 10, bonus = 0 },
-  { up_to = 14, bonus = 1 },
-  { up_to = 20, bonus = 2 },
+  { up_to = 10, die = 0 },
+  { up_to = 14, die = 4 },
+  { up_to = 20, die = 6 },
 ]
+# Extra damage die against a prone target.
+prone_damage = 6
 # A natural 20 on an attack draws one of these.
 mishaps = [
   { text = "the blow goes wide and throws the attacker off balance" },
@@ -89,6 +94,12 @@ skill = "Blades"
 damage = 6
 type = "blunt"
 
+[weapons.Spear]
+skill = "Blades"
+damage = 8
+type = "pierce"
+piercing = true
+
 [weapons.Greataxe]
 skill = "Blades"
 damage = 10
@@ -97,7 +108,7 @@ requires = 14
 
 [armor.Leather]
 value = 1
+bonus = { blunt = 2 }
 
 [armor.Plate]
 value = 3
-protects = ["slash", "pierce"]

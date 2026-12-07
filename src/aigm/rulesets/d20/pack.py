@@ -4,8 +4,9 @@ A pack is a folder with a ``rules.toml``: the six attribute IDs, which ones give
 HP and WP, the skill list with each skill's attribute, the base-chance table,
 the six conditions with their attributes, the chance an NPC has in a skill its
 stats don't list, the starting character, and an optional ``[combat]`` table: meters
-moved in a turn, the skill rolled to leave melee, the damage bonus by attribute and the
-mishap table, plus ``[weapons]`` and ``[armor]`` (D-035). Pack
+moved in a turn, the skill rolled to leave melee, the attribute for weapon requirements,
+the damage bonus dice, the extra die against a prone target and the mishap table, plus
+``[weapons]`` and ``[armor]`` (D-035). Pack
 content stays off GitHub, except the made-up sample pack used by tests.
 """
 
@@ -31,15 +32,18 @@ class Weapon:
     type: str | None = None
     """What kind of damage it does; armor may stop only some kinds."""
     requires: int = 0
-    """The least value of the pack's bonus attribute that wields it without a bane."""
+    """The least value of the pack's strength attribute that wields it without a bane;
+    under half of it, the weapon can't be used."""
+    piercing: bool = False
+    """A piercing weapon may ignore armor on a critical hit."""
 
 
 @dataclass(frozen=True)
 class Armor:
     value: int
-    """Damage it takes off every hit it protects against."""
-    protects: tuple[str, ...] = ()
-    """The damage types it protects against; none listed means all of them."""
+    """Damage it takes off every hit."""
+    bonus: dict[str, int] = field(default_factory=dict)
+    """Extra armor against some damage types, by type."""
 
 
 @dataclass(frozen=True)
@@ -73,10 +77,14 @@ class RulesPack:
     """Meters a character moves in a turn, or ``None`` for a pack without distances (D-035)."""
     evade_skill: str | None = None
     """The skill rolled to leave melee, or ``None`` when leaving needs no roll."""
-    bonus_attribute: str | None = None
-    """The attribute that gives a damage bonus and a weapon's requirement."""
+    strength: str | None = None
+    """The attribute a weapon's requirement is measured against."""
+    bonus_attributes: tuple[str, ...] = ()
+    """Attributes that give a damage bonus to weapons whose skill uses them."""
     bonus: tuple[tuple[int, int], ...] = ()
-    """(highest attribute value, damage bonus) rows, in rising order."""
+    """(highest attribute value, sides of the bonus die or 0 for none) rows, rising."""
+    prone_damage: int = 0
+    """Sides of the extra damage die against a prone target, or 0 for none."""
     weapons: dict[str, Weapon] = field(default_factory=dict)
     armor: dict[str, Armor] = field(default_factory=dict)
     mishaps: tuple[Mishap, ...] = ()
@@ -187,35 +195,47 @@ def _combat(
     attributes: tuple[str, ...],
     skills: dict[str, str],
 ) -> tuple[Any, ...]:
-    """The attack rules of a pack: damage bonus, weapons, armor and mishaps."""
-    attribute = combat.get("bonus_attribute")
-    if attribute is not None and attribute not in attributes:
-        raise ValueError("combat.bonus_attribute must be one of the attributes")
+    """The attack rules of a pack: strength, damage bonus, weapons, armor and mishaps."""
+    strength = combat.get("strength")
+    if strength is not None and strength not in attributes:
+        raise ValueError("combat.strength must be one of the attributes")
+    bonus_attributes = tuple(combat.get("bonus_attributes", []))
+    if not all(a in attributes for a in bonus_attributes):
+        raise ValueError("combat.bonus_attributes must be attributes")
     bonus: list[tuple[int, int]] = []
     for row in combat.get("bonus", []):
-        up_to, extra = row["up_to"], row["bonus"]
-        if type(up_to) is not int or type(extra) is not int or extra < 0:
-            raise ValueError("combat.bonus rows need whole numbers up_to and bonus")
+        up_to, die = row["up_to"], row["die"]
+        if type(up_to) is not int or type(die) is not int or die < 0:
+            raise ValueError("combat.bonus rows need whole numbers up_to and die")
         if up_to <= (bonus[-1][0] if bonus else 0):
             raise ValueError("combat.bonus rows must rise from an up_to of at least 1")
-        bonus.append((up_to, extra))
+        bonus.append((up_to, die))
+    prone = combat.get("prone_damage", 0)
+    if type(prone) is not int or prone < 0:
+        raise ValueError("combat.prone_damage must be the sides of a die, or 0")
     weapons: dict[str, Weapon] = {}
     for name, row in data.get("weapons", {}).items():
         skill, sides, requires = row["skill"], row["damage"], row.get("requires", 0)
         if skill not in skills or type(sides) is not int or sides < 1:
             raise ValueError(f"weapon {name}: needs a skill from the list and a damage die")
-        if type(requires) is not int or requires < 0 or (requires and attribute is None):
-            raise ValueError(f"weapon {name}: requires needs combat.bonus_attribute")
+        if type(requires) is not int or requires < 0 or (requires and strength is None):
+            raise ValueError(f"weapon {name}: requires needs combat.strength")
         kind = row.get("type")
         weapons[name] = Weapon(
-            skill, sides, None if kind is None else _text(kind, "type"), requires
+            skill,
+            sides,
+            None if kind is None else _text(kind, "type"),
+            requires,
+            row.get("piercing", False) is True,
         )
     armor: dict[str, Armor] = {}
     for name, row in data.get("armor", {}).items():
-        value = row["value"]
+        value, extra = row["value"], row.get("bonus", {})
         if type(value) is not int or value < 1:
             raise ValueError(f"armor {name}: value must be a whole number, at least 1")
-        armor[name] = Armor(value, tuple(_text(t, "protects") for t in row.get("protects", [])))
+        if not all(type(v) is int and v > 0 for v in extra.values()):
+            raise ValueError(f"armor {name}: bonus must give whole numbers by damage type")
+        armor[name] = Armor(value, {_text(k, "bonus"): v for k, v in extra.items()})
     mishaps = tuple(
         Mishap(_text(row["text"], "mishap"), row.get("effect", "none"))
         for row in combat.get("mishaps", [])
@@ -226,7 +246,7 @@ def _combat(
     for key, table in (("weapon", weapons), ("armor", armor)):
         if raw.get(key) is not None and raw[key] not in table:
             raise ValueError(f"character {key} {raw[key]!r} is not in the pack's list")
-    return attribute, tuple(bonus), weapons, armor, mishaps
+    return strength, bonus_attributes, tuple(bonus), prone, weapons, armor, mishaps
 
 
 def _text(value: object, where: str) -> str:

@@ -1,4 +1,4 @@
-"""Attacks and damage in the d20 ruleset: weapons, armor, criticals, mishaps, shoves and the
+"""Attacks and damage in the d20 ruleset: weapons, armor, criticals, mishaps, topple and the
 defence pause (D-035, D-036)."""
 
 from __future__ import annotations
@@ -55,12 +55,12 @@ def _hp_after(result, eid: str = "orc") -> int:
     return delta.value
 
 
-def test_a_hit_does_the_weapons_die_plus_the_bonus() -> None:
-    # Wren: Blades 12, MIG 11 gives +1. Rolls 5 against 12 hits, the d8 gives 4.
-    result = _attack(_state(), Scripted(5, 4))
-    assert result.success and _hp_after(result) == 12 - 5
-    assert result.details["attack"] == {"name": "Wren", "target": "Orc", "hit": True, "damage": 5}
-    assert "hits Orc for 5 damage" in result.summary
+def test_a_hit_does_the_weapons_die_plus_the_bonus_die() -> None:
+    # Wren: Blades 12; MIG 11 gives a d4 bonus. Rolls 5 against 12, the d8 gives 4, the d4 3.
+    result = _attack(_state(), Scripted(5, 4, 3))
+    assert result.success and _hp_after(result) == 12 - 7
+    assert result.details["attack"] == {"name": "Wren", "target": "Orc", "hit": True, "damage": 7}
+    assert "hits Orc for 7 damage" in result.summary
     miss = _attack(_state(), Scripted(15))
     assert not miss.success and miss.deltas == [] and miss.details["attack"]["damage"] == 0
 
@@ -70,48 +70,57 @@ def test_the_same_seed_gives_the_same_attack() -> None:
     assert first == second
 
 
-def test_armor_takes_damage_off_only_the_types_it_protects_against() -> None:
-    state = _state(armor="Plate")  # value 3 against slash and pierce
-    assert _hp_after(_attack(state, Scripted(5, 4))) == 12 - 2  # 5 slash, less 3
-    state["entities"]["pc"]["weapon"] = "Club"  # blunt: not stopped
-    assert _hp_after(_attack(state, Scripted(5, 4))) == 12 - 5
-    state = _state(armor="Leather")  # value 1, no types listed: stops every kind
-    assert _hp_after(_attack(state, Scripted(5, 4))) == 12 - 4
-    heavy = _state(armor="Plate")
-    result = _attack(heavy, Scripted(5, 1))  # 1 + 1 bonus, less 3: nothing gets through
+def test_armor_takes_off_its_value_plus_its_bonus_against_a_damage_type() -> None:
+    assert _hp_after(_attack(_state(armor="Plate"), Scripted(5, 4, 3))) == 12 - 4  # 7 less 3
+    leather = _state(armor="Leather")  # 1, and 2 more against blunt
+    assert _hp_after(_attack(leather, Scripted(5, 4, 3))) == 12 - 6  # slash: 7 less 1
+    leather["entities"]["pc"]["weapon"] = "Club"
+    assert _hp_after(_attack(leather, Scripted(5, 4, 3))) == 12 - 4  # blunt: 7 less 3
+    result = _attack(_state(armor="Plate"), Scripted(5, 1, 1))  # 2, less 3: nothing gets through
     assert result.success and result.details["attack"]["damage"] == 0 and _hp_after(result) == 12
 
 
-def test_a_weapon_too_heavy_or_damaged_gives_a_bane_and_a_prone_foe_a_boon() -> None:
+def test_a_heavy_or_damaged_weapon_gives_a_bane_and_under_half_it_cannot_be_used() -> None:
     state = _state()
     state["entities"]["pc"]["weapon"] = "Greataxe"  # needs MIG 14, Wren has 11
-    assert _attack(state, Scripted(5, 12, 4)).details["slip"][0] == [
+    assert _attack(state, Scripted(5, 12, 4, 3)).details["slip"][0] == [
         "Bane",
         "a weapon too heavy for them",
     ]
+    state["entities"]["pc"]["MIG"] = 6  # under half of 14
+    with pytest.raises(IntentError, match="not strong enough"):
+        _attack(state, Scripted(5))
     state = _state()
     state["entities"]["pc"]["weapon_damaged"] = True
-    assert ["Bane", "a damaged weapon"] in _attack(state, Scripted(5, 12, 4)).details["slip"]
-    state = _state()
+    assert ["Bane", "a damaged weapon"] in _attack(state, Scripted(5, 12, 4, 3)).details["slip"]
+
+
+def test_a_prone_foe_gives_a_boon_and_an_extra_die_of_damage() -> None:
+    state = _state(hp=20, max_hp=20)
     state["fight"] = fights.with_prone(state["fight"], "orc", True)
-    result = _attack(state, Scripted(5, 14, 4))  # a boon keeps the lower die: 5
+    result = _attack(state, Scripted(5, 14, 4, 3, 6))  # a boon keeps the lower die: 5
     assert ["Boon", "Orc is prone"] in result.details["slip"] and result.success
+    assert result.details["attack"]["damage"] == 4 + 3 + 6
 
 
-def test_a_critical_hit_lets_the_attacker_pick_more_damage_or_a_knock_down() -> None:
-    state = _state()
+def test_a_critical_hit_offers_double_dice_or_ignoring_armor_with_a_piercing_weapon() -> None:
+    state = _state(hp=20, max_hp=20, armor="Plate")
     action = RS.press("pc", "attack", "orc", state)
-    result = RS.resolve(action, state, Scripted(1, 4))
-    assert result.details["crit"] and _hp_after(result) == 12 - 5
+    result = RS.resolve(action, state, Scripted(1, 4, 3))
+    assert result.details["crit"] and _hp_after(result) == 20 - 4  # 7 less 3
     offered = RS.choices(action, result, state)
-    assert [c.id for c in offered] == ["crit_damage", "crit_prone"]
-    more = RS.choose(action, result, Pick("crit_damage"), state, Scripted(6))
-    assert _hp_after(more) == 12 - (5 + 6) and more.details["attack"]["damage"] == 11
-    assert RS.choices(action, more, state) == []
-    down = RS.choose(action, result, Pick("crit_prone"), state, Scripted())
-    assert _hp_after(down) == 12 - 5
-    (fight_delta,) = [d for d in down.deltas if d.target == FIGHT_TARGET]
-    assert fights.is_prone(fight_delta.value, "orc")
+    assert [(c.id, c.enabled) for c in offered] == [("crit_damage", True), ("crit_armor", False)]
+    assert "piercing" in offered[1].reason
+    double = RS.choose(action, result, Pick("crit_damage"), state, Scripted(6))
+    assert _hp_after(double) == 20 - (4 + 6 + 3 - 3)  # the weapon's dice doubled, not the bonus
+    assert double.details["attack"]["damage"] == 10 and RS.choices(action, double, state) == []
+    with pytest.raises(IntentError, match="piercing"):
+        RS.choose(action, result, Pick("crit_armor"), state, Scripted())
+    state["entities"]["pc"]["weapon"] = "Spear"
+    result = RS.resolve(action, state, Scripted(1, 4, 3))
+    assert RS.choices(action, result, state)[1].enabled
+    through = RS.choose(action, result, Pick("crit_armor"), state, Scripted())
+    assert _hp_after(through) == 20 - 7
     with pytest.raises(IntentError):
         RS.choose(action, result, Pick("push"), state, Scripted())
 
@@ -131,20 +140,21 @@ def test_a_natural_20_draws_a_mishap_from_the_pack() -> None:
     assert plain.deltas == [] and plain.details["mishap"]
 
 
-def test_a_shove_is_an_opposed_roll_and_a_prone_foe_spends_its_turn_getting_up() -> None:
+def test_topple_is_the_weapon_skill_against_evading_and_standing_up_is_free() -> None:
     state = _state()
-    won = _attack(state, Scripted(3, 18), button="shove")  # MIG 11 vs the orc's 5 (npc skill)
-    assert won.success and "to the ground" in won.summary
+    won = _attack(state, Scripted(3, 18), button="topple")  # Blades 12 vs the orc's 5
+    assert won.success and "topples Orc" in won.summary
     (delta,) = won.deltas
     assert fights.is_prone(delta.value, "orc")
-    lost = _attack(state, Scripted(20, 3), button="shove")
+    lost = _attack(state, Scripted(20, 3), button="topple")
     assert not lost.success and lost.deltas == []
-    state["fight"] = delta.value
-    result = RS.resolve_attacks(Action("hold", "pc", foes=(Foe("orc"),)), None, state, Dice(1))
-    assert result.details["attacks"] == [] and result.details["stood"] == ["Orc"]
+    state["fight"] = {**delta.value, "cards": {"pc": 2, "orc": 1}}
+    action = Action("hold", "pc", foes=(Foe("orc"),))
+    result = RS.resolve_attacks(action, None, state, Scripted(15))
+    assert result.details["stood"] == ["Orc"] and len(result.details["attacks"]) == 1
     after = [d for d in result.deltas if d.target == FIGHT_TARGET][-1].value
     assert not fights.is_prone(after, "orc")
-    assert "getting up" in RS.narration_brief(result)
+    assert "gets back on its feet" in RS.narration_brief(result)
 
 
 def test_attacks_are_refused_out_of_reach_without_a_weapon_or_at_a_non_foe() -> None:
@@ -163,7 +173,7 @@ def test_attacks_are_refused_out_of_reach_without_a_weapon_or_at_a_non_foe() -> 
     panel = RS.panel("pc", far)
     buttons = {b.id: b for b in panel.buttons}
     assert not buttons["attack"].enabled and "closer" in buttons["attack"].reason
-    assert not buttons["shove"].enabled
+    assert not buttons["topple"].enabled
     assert not {b.id: b for b in RS.panel("pc", unarmed).buttons}["attack"].enabled
     assert "no weapon" in {b.id: b for b in RS.panel("pc", unarmed).buttons}["attack"].reason
 
@@ -171,7 +181,7 @@ def test_attacks_are_refused_out_of_reach_without_a_weapon_or_at_a_non_foe() -> 
 def test_a_foe_dropped_to_zero_ends_the_fight_and_the_player_wins() -> None:
     state = _state(hp=3)
     action = RS.press("pc", "attack", "orc", state)
-    first = RS.resolve(action, state, Scripted(5, 6))
+    first = RS.resolve(action, state, Scripted(5, 6, 1))
     after = {
         **state,
         "entities": {**state["entities"], "orc": {**state["entities"]["orc"], "hp": 0}},
@@ -263,3 +273,14 @@ def test_a_damaged_or_heavy_weapon_is_a_bane_on_the_parry_too() -> None:
     state["entities"]["pc"]["weapon_damaged"] = False
     _, dodged = _foe_hits(state, "dodge", dice=Scripted(5, 4, 3))  # a dodge has no weapon bane
     assert dodged.details["attacks"][0]["defended"]
+
+
+def test_only_a_natural_1_stops_a_critical_hit() -> None:
+    state = _order(_state())
+    _, offered = _foe_hits(state, ask=True, dice=Scripted(1, 4, 4))
+    assert "only a 1" in offered[0].hint
+    _, parried = _foe_hits(_order(_state()), "parry", dice=Scripted(1, 4, 4, 3))
+    assert not parried.details["attacks"][0]["defended"]  # 3 would stop a plain hit
+    assert parried.details["attacks"][0]["damage"] == 8 - 1
+    _, dragon = _foe_hits(_order(_state()), "parry", dice=Scripted(1, 4, 4, 1))
+    assert dragon.details["attacks"][0]["defended"]

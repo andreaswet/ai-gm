@@ -36,11 +36,14 @@ def reconcile(fight: JSON, present: list[str]) -> JSON:
     }
 
 
+def is_out(fight: JSON | None, eid: str) -> bool:
+    """Whether a character has fled, surrendered or is bound: no target, and no attacker."""
+    return eid in (fight or {}).get("out", {}) or eid in (fight or {}).get("prisoners", [])
+
+
 def can_fight(fight: JSON | None, eid: str, char: JSON) -> bool:
     """Whether a character still takes part: up, and neither out nor a prisoner."""
-    out = (fight or {}).get("out", {})
-    prisoners = (fight or {}).get("prisoners", [])
-    return char.get("hp", 0) > 0 and eid not in out and eid not in prisoners
+    return char.get("hp", 0) > 0 and not is_out(fight, eid)
 
 
 def state_word(fight: JSON | None, eid: str, char: JSON) -> str:

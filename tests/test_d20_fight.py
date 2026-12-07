@@ -163,3 +163,21 @@ def test_a_new_fight_forgets_those_who_are_no_longer_in_the_scene() -> None:
     assert result.details.get("outcome") is None  # the orc left behind doesn't keep it going
     assert {a["attacker"] for a in result.details["attacks"]} <= {"imp"}
     assert "orc" not in _fight_delta(result).value["fighters"]
+
+
+def test_nobody_attacks_a_defender_who_has_fled_or_surrendered() -> None:
+    for word in fights.OUT_WORDS:
+        state = _state()
+        state["entities"]["orc"].update(attack=20, damage=50)
+        state["fight"] = {
+            "round": 1,
+            "pcs": ["pc"],
+            "fighters": ["pc", "orc"],
+            "cards": {"pc": 1, "orc": 2},
+            "joining": [],
+            "out": {"pc": word},
+        }
+        result = _attack(state, "orc")
+        assert result.details["attacks"] == []
+        assert not [d for d in result.deltas if d.target == "pc"]  # no damage
+        assert result.details["fight"][0]["state"] == word

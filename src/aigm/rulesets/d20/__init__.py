@@ -544,6 +544,8 @@ class D20:
         for foe in foes:
             char = changes[foe.id]
             name = changes.name(foe.id)
+            if fights.is_out(fight, defender):
+                break  # the defender has fled, surrendered or is bound: no target, no roll
             if not fights.can_fight(fight, foe.id, char) or _hp(char, name) == 0:
                 continue  # down, fled, surrendered or bound: no attack
             roll = roll_under(char["attack"], [], [], dice, f"{name} attack")

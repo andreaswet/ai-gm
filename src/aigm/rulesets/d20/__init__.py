@@ -190,6 +190,38 @@ def _hp(char: JSON, name: str) -> int:
     return hp
 
 
+SIZE_WORDS = (
+    (10, "a scratch"),
+    (25, "a light wound"),
+    (50, "a solid wound"),
+    (75, "a heavy wound"),
+    (100, "a terrible wound"),
+)
+"""How big a hit is, by its share of the target's full HP: the narrator hears the word, not
+the number (D-035)."""
+
+FIGHT_RULES = (
+    "Narrate this fight by these rules. Anyone who falls, dies, flees or surrenders does "
+    "nothing more after that moment. Each fighter keeps the weapon they started with: a "
+    "shooter stands off, a melee fighter closes in. An attack this brief gives no result "
+    "for is shown starting, never landing. Describe harm only with the size words given "
+    "here, never as numbers. These rules are no reason to start or prolong a fight."
+)
+
+
+def _size(damage: int, top: int) -> str:
+    """The size word for ``damage`` against a target of ``top`` full HP."""
+    if damage <= 0:
+        return "no harm"
+    share = damage * 100 / max(top, 1)
+    return next((word for limit, word in SIZE_WORDS if share <= limit), SIZE_WORDS[-1][1])
+
+
+def _top(char: JSON) -> int:
+    """A character's full HP, for judging how big a hit is."""
+    return max(char.get("max_hp", 0), char.get("hp", 0), 1)
+
+
 def _comeback(row: JSON) -> list[str]:
     lines = [f"{row['name']} is back above 0 HP and no longer making death rolls."]
     if row["injury"]:
@@ -881,6 +913,7 @@ class D20:
             "attacks": attacks,
             "fight": shown,
             "harm": [*base.details.get("harm", []), *harm],  # the action's, then the foes'
+            "pc_max": _top(changes[defender]),
         }
         full = Resolution(base.success, base.summary, [*base.deltas, *changes.deltas], details)
         return full, None
@@ -934,7 +967,7 @@ class D20:
                         False,
                         f"{name} fails to break away and falls",
                         deltas,
-                        {"free": free, "harm": harm},
+                        {"free": free, "harm": harm, "pc_max": _top(char)},
                     )
         sign = -1 if toward else 1
         for foe in [toward] if toward else up:
@@ -946,7 +979,7 @@ class D20:
             not free,
             f"{name} {word} {target}{failed}",
             [*deltas, StateDelta("set", FIGHT_TARGET, "", fight)],
-            {"moved": meters, "free": free, "harm": harm},
+            {"moved": meters, "free": free, "harm": harm, "pc_max": _top(char)},
         )
 
     def _hurt(
@@ -1238,6 +1271,7 @@ class D20:
         damage = 0
         deltas: list[StateDelta] = list(closed)
         details: JSON = {"skill": weapon.skill, "foe": target, "hp_before": hp, "slip": slip}
+        details["foe_max"] = _top(foe)
         if roll.success:
             # Weapon dice and bonus dice are kept apart: a critical hit doubles only the first.
             weapon_dice = sum(dice.roll(1, weapon.damage, label=f"{name} damage"))
@@ -1562,8 +1596,15 @@ class D20:
         return lines
 
     def narration_brief(self, resolution: Resolution) -> str:
-        lines = [resolution.summary + "."] if resolution.summary else []
         details = resolution.details
+        summary = resolution.summary
+        if (strike := details.get("attack")) is not None and "foe_max" in details:
+            # The size of the blow in words; the numbers stay on the slip (D-035).
+            hit = f"hits {strike['target']}: {_size(strike['damage'], details['foe_max'])}"
+            summary = f"{strike['name']} {hit if strike['hit'] else 'misses ' + strike['target']}"
+            if strike["hit"] and not strike["damage"]:
+                summary = f"{strike['name']} hits {strike['target']} but the armor stops the blow"
+        lines = [summary + "."] if summary else []
         natural = details.get("natural")
         if natural == NATURAL_SUCCESS:
             lines.append("A natural 1: a special success, better than a plain one.")
@@ -1573,19 +1614,25 @@ class D20:
             lines.append(f"A natural 20 on the attack, a mishap: {details['mishap']}.")
         if details.get("crit"):
             lines.append("A critical hit.")
+        if details.get("crit_pick") == "crit_damage":
+            lines.append("A critical hit: the blow lands with double force.")
+        elif details.get("crit_pick") == "crit_armor":
+            lines.append("A critical hit: the blow goes through the armor.")
+        top = details.get("pc_max", 1)
         for row in details.get("free", []):
-            outcome = f"hit for {row['damage']} damage" if row["hit"] else "miss"
+            outcome = f"hit, {_size(row['damage'], top)}" if row["hit"] else "miss"
             lines.append(f"{row['name']} gets a free attack as they break away: {outcome}.")
         lines += self._death_lines(details)
         if "fight" not in details:
             return " ".join(lines)
         rows = details.get("attacks", [])
         for attack, row in zip(resolution.foe_attacks, rows, strict=False):
-            outcome = f"hit for {attack.damage} damage" if attack.hit else "miss"
+            size = _size(attack.damage, top)
+            outcome = f"hit, {size}" if attack.hit else "miss"
             if row.get("defended"):
-                outcome = f"{row['defence']} succeeds, no damage"
+                outcome = f"{row['defence']} succeeds, no harm"
             elif row.get("defence") and attack.hit:
-                outcome = f"{row['defence']} fails, hit for {attack.damage} damage"
+                outcome = f"{row['defence']} fails, hit, {size}"
             lines.append(f"{attack.attacker} attacks {attack.target}: {outcome}.")
         for name in details.get("stood", []):
             lines.append(f"{name} gets back on its feet.")
@@ -1612,6 +1659,7 @@ class D20:
         if details["fight"]:
             states = "; ".join(f"{f['name']} is {f['state']}" for f in details["fight"])
             lines.append(f"Now: {states}.")
+        lines.append(FIGHT_RULES)
         return " ".join(lines)
 
 

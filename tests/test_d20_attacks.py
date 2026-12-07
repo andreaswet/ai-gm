@@ -498,3 +498,45 @@ def test_a_dragon_on_a_parry_counterattacks_unless_the_foe_rolled_one_too() -> N
     assert both.details["attacks"][0]["counter"] is None  # a critical hit: only a 1 parries it
     dodge = _foe_hits(_order(_state()), "dodge", dice=Scripted(5, 1, 4, 3))[1]
     assert dodge.details["attacks"][0]["counter"] is None  # only a parry counterattacks
+
+
+def test_a_failed_attack_can_be_pushed_for_one_new_try() -> None:
+    state = _state()
+    action = Action("attack", "pc", {"target": "orc"})
+    missed = RS.resolve(action, state, Scripted(15))  # Blades 12: a miss
+    (push,) = RS.choices(action, missed, state)
+    assert push.id == "push" and "worn" in dict(push.options)
+    pushed = RS.choose(
+        action, missed, Pick("push", "worn", "one more try"), state, Scripted(5, 4, 3)
+    )
+    assert pushed.success and pushed.details["attack"]["damage"] == 7
+    assert pushed.details["pushed"]["condition"] == "worn" and _hp_after(pushed) == 12 - 7
+    assert any(d.path == "conditions" and d.value == "worn" for d in pushed.deltas)
+    assert RS.choices(action, pushed, state) == []  # only one push
+    again = RS.choose(action, missed, Pick("push", "worn", "x"), state, Scripted(16))
+    assert not again.success and RS.choices(action, again, state) == []
+    with pytest.raises(IntentError):
+        RS.choose(action, missed, Pick("push", "nonsense", "x"), state, Scripted(5))
+
+
+def test_a_hit_or_a_natural_20_or_no_free_condition_offers_no_push() -> None:
+    state = _state()
+    action = Action("attack", "pc", {"target": "orc"})
+    hit = RS.resolve(action, state, Scripted(5, 4, 3))
+    assert "push" not in [c.id for c in RS.choices(action, hit, state)]
+    demon = RS.resolve(action, state, Scripted(20, 1))
+    assert RS.choices(action, demon, state) == []
+    state["entities"]["pc"]["conditions"] = list(RS.pack.conditions)
+    missed = RS.resolve(action, state, Scripted(*[15] * 12))  # six banes: many dice
+    assert RS.choices(action, missed, state) == []
+
+
+def test_a_failed_topple_can_be_pushed_too() -> None:
+    state = _state()
+    action = Action("attack", "pc", {"target": "orc", "topple": True})
+    # Blades 12 against the orc's Evade: 15 loses to any success of theirs.
+    lost = RS.resolve(action, state, Scripted(15, 3))
+    assert not lost.success
+    (push,) = RS.choices(action, lost, state)
+    won = RS.choose(action, lost, Pick("push", "worn", "again"), state, Scripted(2, 18))
+    assert won.success and won.details["pushed"]["condition"] == "worn"

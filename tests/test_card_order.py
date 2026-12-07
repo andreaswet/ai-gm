@@ -63,7 +63,7 @@ def test_a_foe_with_a_higher_card_attacks_after_the_players_action(tmp_path: Pat
     if isinstance(view, WaitingView):  # the defence is asked after the player's own attack
         assert [r.label for r in view.turn.rolls][0] == "Blades attack"
     while isinstance(view, WaitingView):
-        view = session.choose("take")
+        view = session.choose(None)
     labels = _labels(view)
     assert labels.count("Orc attack") == 1
     assert labels.index("Blades attack") < labels.index("Orc attack")
@@ -73,7 +73,7 @@ def test_a_foe_with_a_lower_card_attacks_first_and_only_once(tmp_path: Path) -> 
     session = _session(tmp_path, orc_first=True)
     view = session.press_turn("attack", "orc")
     while isinstance(view, WaitingView):
-        view = session.choose("take")
+        view = session.choose(None)
     labels = _labels(view)
     assert labels.count("Orc attack") == 1
     assert labels.index("Orc attack") < labels.index("Blades attack")
@@ -85,7 +85,7 @@ def test_a_parry_before_the_action_spends_it(tmp_path: Path) -> None:
     assert isinstance(waiting, WaitingView) and waiting.defence
     view = session.choose("parry")
     while isinstance(view, WaitingView):
-        view = session.choose("take")
+        view = session.choose(None)
     labels = _labels(view)
     assert "Wren parry" in labels and "Blades attack" not in labels
     assert "used their action" in (view.outcome or "") or "parry" in (view.outcome or "")
@@ -117,7 +117,7 @@ def test_a_fall_before_the_action_starts_death_rolls_next_turn(tmp_path: Path) -
     session = _session(tmp_path, orc_first=True, hp=1)
     view = session.press_turn("hold")
     while isinstance(view, WaitingView):
-        view = session.choose("take")
+        view = session.choose(None)
     labels = _labels(view)
     assert "Orc damage" in labels and "Wren death roll" not in labels
     assert session._state.entities["player"].attrs["hp"] == 0  # noqa: SLF001
@@ -127,7 +127,7 @@ def test_the_foes_rolls_before_the_action_are_not_the_players(tmp_path: Path) ->
     session = _session(tmp_path, orc_first=True)
     view = session.press_turn("hold")
     while isinstance(view, WaitingView):
-        view = session.choose("take")
+        view = session.choose(None)
     assert "Orc attack" in _labels(view)
     assert view.player_rolled is False
 
@@ -136,7 +136,7 @@ def test_a_hit_before_the_action_is_saved_with_the_character(tmp_path: Path) -> 
     session = _session(tmp_path, orc_first=True)
     view = session.press_turn("hold")
     while isinstance(view, WaitingView):
-        view = session.choose("take")
+        view = session.choose(None)
     hurt = session.summary().sheet["hp"]
     assert hurt < 13
     reopened = CampaignSession.open(
@@ -163,7 +163,7 @@ def test_wait_swaps_cards_so_the_foe_acts_now_and_the_player_later(tmp_path: Pat
     assert wait.enabled and [o[0] for o in wait.options] == ["orc"]
     view = session.press_turn("wait", "orc")
     while isinstance(view, WaitingView):
-        view = session.choose("take")
+        view = session.choose(None)
     assert _cards(session) == {"player": 2, "orc": 1}
     assert _labels(view).count("Orc attack") == 1  # the orc went now
     fight = session._state.fight  # noqa: SLF001
@@ -171,7 +171,7 @@ def test_wait_swaps_cards_so_the_foe_acts_now_and_the_player_later(tmp_path: Pat
     # The player's own action now comes later in the same round, and the orc doesn't act twice.
     view = session.press_turn("attack", "orc")
     while isinstance(view, WaitingView):
-        view = session.choose("take")
+        view = session.choose(None)
     assert _labels(view).count("Orc attack") == 0
     assert session._state.fight["round"] == 2  # noqa: SLF001
     assert session._state.fight["waited"] == []  # noqa: SLF001
@@ -184,7 +184,7 @@ def test_wait_is_greyed_when_nobody_acts_later_or_after_waiting(tmp_path: Path) 
     again = _session(tmp_path / "again", orc_first=False)
     again.press_turn("wait", "orc")
     while again.waiting() is not None:
-        again.choose("take")
+        again.choose(None)
     wait = next(b for b in again.panel("player").buttons if b.id == "wait")
     assert not wait.enabled and "already waited" in wait.reason
 
@@ -195,7 +195,7 @@ def test_a_wait_cancelled_by_a_parry_does_not_open_the_round(tmp_path: Path) -> 
     assert isinstance(waiting, WaitingView) and waiting.defence  # the early foe hits first
     view = session.choose("parry")
     while isinstance(view, WaitingView):
-        view = session.choose("take")
+        view = session.choose(None)
     fight = session._state.fight  # noqa: SLF001
     assert fight["waited"] == [] and fight["round"] == 2  # the round ended, as for any turn
 

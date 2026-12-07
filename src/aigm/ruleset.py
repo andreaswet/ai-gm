@@ -271,9 +271,20 @@ class Ruleset(Protocol):
         ...
 
     def resolve_attacks(
-        self, action: Action, resolution: Resolution | None, state: JSON, dice: Dice
+        self,
+        action: Action,
+        resolution: Resolution | None,
+        state: JSON,
+        dice: Dice,
+        phase: str = "after",
     ) -> Resolution:
         """Resolve the attacks of ``action.foes`` on ``action.actor``, after the actor's action.
+
+        ``phase`` is ``"before"`` for the foes who act ahead of the actor in the round's card
+        order (D-041): called first, with ``resolution`` ``None``, it returns only their
+        attacks, and the ruleset records who has acted so the ``"after"`` call, which gets the
+        actor's action with these deltas first, runs the rest and ends the round. A ruleset
+        with no card order returns an empty resolution for ``"before"``.
 
         ``resolution`` is the actor's own resolved action, or ``None`` when it had no
         mechanics (``action.kind`` is then ``"freeform"``); ``state`` already includes
@@ -284,9 +295,16 @@ class Ruleset(Protocol):
         ...
 
     def defence_choices(
-        self, action: Action, resolution: Resolution, state: JSON, dice: Dice
+        self,
+        action: Action,
+        resolution: Resolution,
+        state: JSON,
+        dice: Dice,
+        phase: str = "after",
     ) -> list[Choice]:
         """What the player's character may do when the next foe attack hits them, or ``[]``.
+
+        ``phase`` is the one of the ``resolve_attacks`` call this pause is for (D-041).
 
         Asked after the player's own action, before the foes' attacks, with ``state`` as
         it stands after the action and ``dice`` a copy the ruleset may play on. The pick is

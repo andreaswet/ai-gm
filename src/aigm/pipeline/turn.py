@@ -22,7 +22,7 @@ import json
 import logging
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field, replace
-from typing import Protocol
+from typing import Any, Protocol
 
 from aigm.core import (
     SCENE_TARGET,
@@ -172,6 +172,19 @@ class TurnResult:
 
 
 @dataclass(frozen=True)
+class _Plan:
+    """What the intent step decided, kept while the foes who act first are played (D-041)."""
+
+    actor: str | None
+    pressed: Action | None
+    pcs: list[str]
+    data: Any
+    action: Action | None
+    foes: tuple[Foe, ...]
+    acting: str
+
+
+@dataclass(frozen=True)
 class Waiting:
     """A turn paused after the player's roll, until the player picks a choice or goes on.
 
@@ -194,6 +207,10 @@ class Waiting:
     """Waiting for the player's defence against a foe's hit, not for their own roll."""
     pending: tuple[Action, ...] = ()
     """The other characters' actions, resolved after this roll is settled (issue 164)."""
+    phase: str = "after"
+    """``"before"`` for a defence against a foe who acts before the character (D-041)."""
+    plan: _Plan | None = None
+    """The turn's intent, kept while a ``before`` defence waits, to play the rest of the turn."""
 
     @property
     def turn(self) -> int:
@@ -270,6 +287,7 @@ class TurnPipeline:
         scene_text = _render_scene(state)
         recent = self.memory.recent_events(RECENT_TURNS)[::-1]
 
+        data: Any = None
         if pressed is None:
             # 1. Intent, with the IDs and names of the entities the player may mean
             known = self.memory.retrieve(state.scene, player_input, self.retrieve_k)
@@ -302,14 +320,87 @@ class TurnPipeline:
             # A button press: the ruleset already made the action, so there is no intent step.
             acting, action, foes = pressed.actor, pressed, pressed.foes
 
+        who = action.actor if action is not None else acting
+        plan = _Plan(actor, pressed, pcs, data, action, foes, acting)
+        if who in pcs and (foes or state.fight):
+            stub = Resolution(True, "")
+            pause = self._defence(
+                player_input,
+                state,
+                seed,
+                Action(FREEFORM, who, foes=foes),
+                stub,
+                foes,
+                dice,
+                calls,
+                recent,
+                phase="before",
+                plan=plan,
+            )
+            if pause is not None:
+                return pause
+            return self._before(plan, player_input, state, seed, stub, dice, calls, recent)
+        return self._act(plan, player_input, state, seed, recent, None, dice, calls)
+
+    def _before(
+        self,
+        plan: _Plan,
+        player_input: str,
+        state: GameState,
+        seed: int,
+        stub: Resolution,
+        dice: Dice,
+        calls: list[LLMCall],
+        recent: list[Event],
+    ) -> TurnResult | Waiting:
+        """Play the foes who act before the character, then the character's own action."""
+        turn = state.turn + 1
+        rolled = len(dice.log)
+        pre: Resolution | None = None
+        who = plan.action.actor if plan.action is not None else plan.acting
+        try:
+            action = Action(FREEFORM, who, foes=plan.foes)
+            first = self.ruleset.resolve_attacks(action, stub, state.to_json(), dice, "before")
+            _, committed = self._apply_resolution(state.copy(), first.deltas, turn)
+            pre = replace(first, deltas=committed) if committed else None
+        except TurnError:
+            raise
+        except Exception:
+            log.exception("turn %d: ruleset %s failed on the foes first", turn, self.ruleset.id)
+            del dice.log[rolled:]
+        return self._act(plan, player_input, state, seed, recent, pre, dice, calls)
+
+    def _act(
+        self,
+        plan: _Plan,
+        player_input: str,
+        state: GameState,
+        seed: int,
+        recent: list[Event],
+        pre: Resolution | None,
+        dice: Dice,
+        calls: list[LLMCall],
+    ) -> TurnResult | Waiting:
+        """Steps 2 on: the character's action, then the rest of the round (D-041)."""
+        actor, pressed, pcs, data = plan.actor, plan.pressed, plan.pcs, plan.data
+        action, foes, acting = plan.action, plan.foes, plan.acting
+        turn = state.turn + 1
+        spent: str | None = None
+        act_state = state
+        if pre is not None:  # the foes who went first have already hit or missed
+            act_state, _ = self._apply_resolution(state.copy(), pre.deltas, turn)
+            if action is not None:  # still recorded, so a replay presses the same button
+                spent = self.ruleset.cannot_act(action, act_state.to_json())
+
         # 2. Resolve (deterministic, seeded)
+        kept = len(dice.log)
         resolution: Resolution | None = None
         intent_error: str | None = None
         resolution_failed = False
         if action is not None and action.actor not in state.entities:
             intent_error = f"unknown actor {action.actor!r}"
-        elif action is not None:
-            state_json = state.to_json()
+        elif action is not None and spent is None:
+            state_json = act_state.to_json()
             try:
                 resolution = self.ruleset.resolve(action, state_json, dice)
             except UnknownTargetError as exc:
@@ -325,7 +416,19 @@ class TurnPipeline:
             log.warning("turn %d: intent failure, %s, in %r", turn, intent_error, action)
         first_actor = action.actor if action is not None else None
         if intent_error is not None or resolution_failed:
-            action, dice = None, Dice(seed)
+            action = None
+            if pre is None:
+                dice = Dice(seed)
+            else:
+                del dice.log[kept:]  # keep the foes' rolls, drop the failed action's
+        if pre is not None:
+            mine = resolution
+            resolution = Resolution(
+                mine.success if mine else True,
+                mine.summary if mine else (spent or ""),
+                [*pre.deltas, *(mine.deltas if mine else [])],
+                {**pre.details, **(mine.details if mine else {})},
+            )
 
         # 2a. Other player characters' actions in the same message, outside fights (issue 164).
         # Each is resolved with its own roll; the first action that resolves leads the turn.
@@ -442,6 +545,8 @@ class TurnPipeline:
         dice: Dice,
         calls: list[LLMCall],
         recent: list[Event],
+        phase: str = "after",
+        plan: _Plan | None = None,
     ) -> Waiting | None:
         """A pause for the player's defence when a foe's attack is about to hit their character.
 
@@ -455,11 +560,12 @@ class TurnPipeline:
         after = state.copy()
         after.turn = state.turn + 1
         try:
-            after, _ = self._apply_resolution(after, resolution.deltas, after.turn)
             ahead = copy.deepcopy(dice)  # the dry run plays the same rolls the turn will
-            after, _ = self._upkeep(after, None, ahead, after.turn)
+            if phase == "after":  # the foes who go first (D-041) face the state as it stands
+                after, _ = self._apply_resolution(after, resolution.deltas, after.turn)
+                after, _ = self._upkeep(after, None, ahead, after.turn)
             choices = tuple(
-                self.ruleset.defence_choices(action, resolution, after.to_json(), ahead)
+                self.ruleset.defence_choices(action, resolution, after.to_json(), ahead, phase)
             )
         except Exception:
             log.exception(
@@ -479,6 +585,8 @@ class TurnPipeline:
             calls,
             recent,
             defence=True,
+            phase=phase,
+            plan=plan,
         )
 
     def resume(self, waiting: Waiting, pick: Pick | None) -> TurnResult | Waiting:
@@ -497,6 +605,8 @@ class TurnPipeline:
             skip = {"choice": None, "option": None, "text": ""}
             if waiting.defence:
                 skip["defence"] = True
+                if waiting.phase == "before":
+                    skip["phase"] = "before"
             details = {**resolution.details, "picks": [*waiting.picks, skip]}
             resolution = replace(resolution, details=details)
         if pick is not None:
@@ -512,7 +622,10 @@ class TurnPipeline:
             if choice.ask and not 1 <= len(text) <= ANSWER_LIMIT:
                 raise IntentError(f"answer in 1 to {ANSWER_LIMIT} characters")
             pick = Pick(choice.id, pick.option if choice.options else None, text)
-            picks = [*waiting.picks, {"choice": pick.choice, "option": pick.option, "text": text}]
+            entry = {"choice": pick.choice, "option": pick.option, "text": text}
+            if waiting.phase == "before":
+                entry["phase"] = "before"
+            picks = [*waiting.picks, entry]
             rejection = None
             if choice.judge:
                 rejection = self._judge(waiting, choice, labels.get(pick.option or ""), text, calls)
@@ -552,9 +665,22 @@ class TurnPipeline:
             dice,
             calls,
             waiting.recent,
+            phase=waiting.phase,
+            plan=waiting.plan,
         )
         if again is not None:
             return again
+        if waiting.plan is not None:  # the foes who go first are settled: now the action
+            return self._before(
+                waiting.plan,
+                waiting.player_input,
+                waiting.state,
+                waiting.seed,
+                resolution,
+                dice,
+                calls,
+                waiting.recent,
+            )
         return self._finish(
             waiting.player_input,
             waiting.state,

@@ -29,7 +29,7 @@ USAGE = Usage(1, 1, 0.001)
 
 
 def _session(
-    tmp_path: Path, seed: int = 5, factory=fake_providers, **orc: object
+    tmp_path: Path, seed: int = 5, factory=fake_providers, orc_first: bool = True, **orc: object
 ) -> CampaignSession:
     data = tmp_path / "data"
     shutil.copytree(SAMPLE, data / "rules" / "sample")
@@ -43,7 +43,8 @@ def _session(
         state["entities"]["orc"] = {**ORC, **orc}
         state["scene"]["present"].append("orc")
         fight = fights.join(None, ["player", "orc"], ["player"], Dice(1))
-        state["fight"] = {**fight, "cards": {"player": 2, "orc": 1}}  # the orc acts first
+        cards = {"player": 2, "orc": 1} if orc_first else {"player": 1, "orc": 2}
+        state["fight"] = {**fight, "cards": cards}
         db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
     return CampaignSession.open(path, providers_factory=factory, data_dir=data)
 
@@ -173,7 +174,7 @@ def test_a_skipped_push_then_a_defence_still_replays(tmp_path: Path) -> None:
         '{"kind":"test","params":{"skill":"Climbing","banes":["wet rock"]},"foes":[{"id":"orc"}]}'
     )
     for seed in range(1, 40):
-        session = _session(tmp_path / str(seed), seed, _typed(intent))
+        session = _session(tmp_path / str(seed), seed, _typed(intent), orc_first=False)
         first = session.start_turn("climb away")
         if isinstance(first, WaitingView) and [c.id for c in first.choices] == ["push"]:
             second = session.choose(None)  # decline to push
@@ -204,7 +205,7 @@ def test_the_non_interactive_runner_declines_every_pause(tmp_path: Path) -> None
         '{"kind":"test","params":{"skill":"Climbing","banes":["wet rock"]},"foes":[{"id":"orc"}]}'
     )
     for seed in range(1, 40):
-        session = _session(tmp_path / str(seed), seed, _typed(intent))
+        session = _session(tmp_path / str(seed), seed, _typed(intent), orc_first=False)
         first = session.start_turn("climb away")
         if isinstance(first, WaitingView) and [c.id for c in first.choices] == ["push"]:
             second = session.choose(None)
@@ -212,5 +213,5 @@ def test_the_non_interactive_runner_declines_every_pause(tmp_path: Path) -> None
                 break
     else:
         raise AssertionError("no seed gave a failed roll and a hit")
-    again = _session(tmp_path / "again", seed, _typed(intent))
+    again = _session(tmp_path / "again", seed, _typed(intent), orc_first=False)
     assert isinstance(again.play_turn("climb away"), TurnView)  # push, then the blow, declined

@@ -78,10 +78,16 @@
           {% endif %}
           {% for turn in history %}
             {% if not loop.first %}<div class="ornament" aria-hidden="true"><span class="imprint"></span></div>{% endif %}
-            <article class="turn" aria-label="Turn {{ turn.turn }}"{% if loop.last %} id="latest-turn"{% endif %}>
+            <article class="turn" aria-label="Turn {{ turn.turn }}"{% if loop.last and not waiting %} id="latest-turn"{% endif %}>
               {{ story_turn(turn, summary.player_name) }}
             </article>
           {% endfor %}
+          {% if waiting %}
+            {% if history %}<div class="ornament" aria-hidden="true"><span class="imprint"></span></div>{% endif %}
+            <article class="turn waiting-turn" aria-label="Turn {{ waiting.turn.turn }}, waiting" id="latest-turn">
+              {{ story_turn(waiting.turn, summary.player_name) }}
+            </article>
+          {% endif %}
         </section>
         {% if testing %}
         <details class="diagnostics diagnostics-fold">
@@ -161,17 +167,54 @@
         {% endif %}
         {% endif %}
       </main>
-      <form id="composer" class="composer" method="post" action="{{ url_for('turn', name=name).path }}">
+      {% if waiting %}
+      <section id="waiting" class="composer waiting-panel" aria-labelledby="waiting-heading">
+        {% if error %}<p class="notice" role="alert">{{ error }}</p>{% endif %}
+        {% if waiting.rejection %}<p class="notice" role="alert">The GM turned that down: {{ waiting.rejection }}</p>{% endif %}
+        <p class="field-label" id="waiting-heading">Your roll is waiting. What do you do?</p>
+        {% for choice in waiting.choices %}
+        <details class="choice"{% if waiting.rejection or error %} open{% endif %}>
+          <summary class="button">{{ choice.label }}</summary>
+          <form method="post" action="{{ url_for('choose', name=name).path }}" data-turn>
+            <input type="hidden" name="csrf" value="{{ session.csrf }}">
+            <input type="hidden" name="choice" value="{{ choice.id }}">
+            {% if choice.hint %}<p class="muted choice-hint">{{ choice.hint }}</p>{% endif %}
+            {% if choice.options %}
+            <fieldset class="choice-options">
+              <legend class="field-label">Choose one</legend>
+              {% for value, label in choice.options %}
+              <label><input type="radio" name="option" value="{{ value }}" required> {{ label }}</label>
+              {% endfor %}
+            </fieldset>
+            {% endif %}
+            {% if choice.ask %}
+            <label class="field-label" for="answer-{{ choice.id }}">{{ choice.ask }}</label>
+            <textarea id="answer-{{ choice.id }}" name="text" rows="2" maxlength="300" required></textarea>
+            {% endif %}
+            <button class="button" type="submit">{{ choice.label }}</button>
+            <span class="thinking" role="status"></span>
+          </form>
+        </details>
+        {% endfor %}
+        <form method="post" action="{{ url_for('choose', name=name).path }}" data-turn>
+          <input type="hidden" name="csrf" value="{{ session.csrf }}">
+          <button class="button secondary" type="submit">Continue</button>
+          <span class="thinking" role="status"></span>
+        </form>
+      </section>
+      {% else %}
+      <form id="composer" class="composer" method="post" action="{{ url_for('turn', name=name).path }}" data-turn>
         {% if error or intent_error %}<p class="notice" role="alert">{{ error or intent_error }}</p>{% endif %}
         <input type="hidden" name="csrf" value="{{ session.csrf }}">
         <label class="field-label" for="action">What do you do?</label>
         <textarea id="action" name="action" rows="2" maxlength="8000" required>{{ action }}</textarea>
         <div class="composer-controls">
           {% if summary %}<button class="button secondary" id="open-sheet" type="button" aria-controls="character-sheet" aria-haspopup="dialog">Character sheet</button>{% endif %}
-          <span id="thinking" role="status"></span>
+          <span id="thinking" class="thinking" role="status"></span>
           <button class="button" type="submit">Send turn</button>
         </div>
       </form>
+      {% endif %}
       {% if summary %}
       <dialog class="drawer" id="character-sheet" aria-labelledby="sheet-label character-name">
         <header class="sheet-heading">

@@ -1466,7 +1466,62 @@ def test_d20_campaign_uses_a_rules_pack_from_the_data_directory(
     action = '{"kind":"test","params":{"skill":"Climbing","banes":["wet <rock>"]}}'
     played = client.post(f"{play_url}/turn", data={"action": action, "csrf": token})
     assert played.status_code == 200
+    if "Your roll is waiting" in played.text:  # a failed roll waits for Push or Continue
+        played = client.post(f"{play_url}/choose", data={"csrf": token})
     assert "Climbing roll (2d20)" in played.text
     assert "<dt>Bane</dt><dd>wet &lt;rock&gt;</dd>" in played.text
     assert re.search(r"<dt>Roll</dt><dd>\d+ against 16</dd>", played.text)
     assert "<dt>Odds</dt>" not in played.text
+
+
+def test_waiting_roll_shows_push_and_continue(client: TestClient, tmp_path: Path) -> None:
+    data = tmp_path / "campaigns"
+    shutil.copytree(
+        Path(__file__).parents[1] / "playtests" / "rules" / "sample", data / "rules" / "sample"
+    )
+    for name in ("push", "fall"):
+        # Seed 10: the first Climbing roll fails with a 17 (D-038).
+        CampaignSession.create(
+            data / f"{name}.sqlite3",
+            "d20",
+            "Wren",
+            10,
+            providers_factory=fake_providers,
+            rules_pack="sample",
+            data_dir=data,
+        )
+    token = login(client)
+    climb = '{"kind":"test","params":{"skill":"Climbing","banes":["wet rock"]}}'
+    played = client.post("/campaigns/push/turn", data={"action": climb, "csrf": token})
+    assert played.status_code == 200
+    page = played.text
+    assert "Your roll is waiting. What do you do?" in page
+    assert "<dt>Roll</dt><dd>17 against 16</dd>" in page
+    assert '<summary class="button">Push</summary>' in page
+    assert page.count('type="radio" name="option"') == 6
+    assert 'name="text"' in page and ">Continue</button>" in page
+    assert 'id="action"' not in page  # the text box waits too
+
+    again = client.post("/campaigns/push/turn", data={"action": climb, "csrf": token})
+    assert again.status_code == 409 and "Your last roll is waiting" in again.text
+    no_option = client.post(
+        "/campaigns/push/choose", data={"choice": "push", "text": "sore arms", "csrf": token}
+    )
+    assert no_option.status_code == 400 and "Pick one of the options" in no_option.text
+    assert "Your roll is waiting" in no_option.text
+
+    pushed = client.post(
+        "/campaigns/push/choose",
+        data={"choice": "push", "option": "worn", "text": "<b>sore</b> arms", "csrf": token},
+    )
+    assert pushed.status_code == 200
+    assert "<dt>Pushed</dt><dd>Worn: &lt;b&gt;sore&lt;/b&gt; arms</dd>" in pushed.text
+    assert "<dt>Re-roll</dt><dd>16 against 16</dd>" in pushed.text
+    assert "<dt>Conditions</dt><dd>worn</dd>" in pushed.text
+    assert 'id="action"' in pushed.text and "Your roll is waiting" not in pushed.text
+
+    client.post("/campaigns/fall/turn", data={"action": climb, "csrf": token})
+    fell = client.post("/campaigns/fall/choose", data={"csrf": token})
+    assert fell.status_code == 200 and "Your roll is waiting" not in fell.text
+    assert "<dt>Result</dt><dd><strong>Failure</strong></dd>" in fell.text
+    assert "<dt>Conditions</dt><dd>None</dd>" in fell.text

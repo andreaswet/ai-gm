@@ -31,14 +31,18 @@ from aigm.session import (
     INTENT_ERROR_MESSAGE,
     RULES_ERROR_MESSAGE,
     SETTING_UPLOAD_LIMIT,
+    WAITING_MESSAGE,
     CampaignBusyError,
     CampaignSession,
+    IntentError,
     OldCampaignError,
     ProvidersFactory,
     RulesPackError,
     SettingPackError,
     SettingUploadNoSpace,
     SettingUploadTooLarge,
+    TurnView,
+    TurnWaitingError,
     campaign_access,
     config_path,
     data_directory,
@@ -75,6 +79,7 @@ TESTING_SECONDS = 365 * 24 * 60 * 60
 LOG = logging.getLogger(__name__)
 Field = Annotated[str, Form()]
 SETTING_FORM_LIMIT = SETTING_UPLOAD_LIMIT + 64 * 1024  # Multipart framing and CSRF field.
+BAD_PICK_MESSAGE = "Pick one of the options and write a short answer, then try again."
 
 
 def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
@@ -413,6 +418,7 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
             name=name,
             summary=summary,
             history=history,
+            waiting=session.waiting(),
             latest=latest,
             usage=session.usage(),
             narrator=session.narrator_input(),
@@ -481,27 +487,41 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
                 story = session.story(story.pages, STORY_PAGE_SIZE)
             return render(request, "story.html", name=name, story=story, summary=session.summary())
 
+    def storage_refusal(request: Request, name: str, action: str = "") -> Response | None:
+        """The page to show when there is too little storage to save a turn, else ``None``."""
+        storage = storage_monitor.read()
+        if storage is not None and storage.free_percent >= storage_monitor.limits.min_free_percent:
+            return None
+        error = (
+            "The server could not check its free storage. Try again later."
+            if storage is None
+            else "Server storage is too full to save a new turn. Free up space or "
+            "increase the server's storage, then try again."
+        )
+        return render(
+            request,
+            "play.html",
+            name=name,
+            action=action,
+            error=error,
+            storage=storage,
+            status_code=503 if storage is None else 507,
+        )
+
+    def after_turn(request: Request, name: str, result: object) -> Response:
+        location = request.url_for("play", name=name).path
+        if isinstance(result, TurnView) and result.intent_error == RULES_ERROR_MESSAGE:
+            location += f"?rules_turn={result.turn}"
+        elif isinstance(result, TurnView) and result.intent_error:
+            location += f"?intent_turn={result.turn}"
+        return RedirectResponse(f"{location}#latest-turn", status_code=303)
+
     @app.post("/campaigns/{name}/turn")
     def turn(request: Request, name: str, action: Field = "", csrf: Field = "") -> Response:
         verify_form(request, csrf)
         path = existing_campaign_path(name)
-        storage = storage_monitor.read()
-        if storage is None or storage.free_percent < storage_monitor.limits.min_free_percent:
-            error = (
-                "The server could not check its free storage. Try again later."
-                if storage is None
-                else "Server storage is too full to save a new turn. Free up space or "
-                "increase the server's storage, then try again."
-            )
-            return render(
-                request,
-                "play.html",
-                name=name,
-                action=action,
-                error=error,
-                storage=storage,
-                status_code=503 if storage is None else 507,
-            )
+        if (refusal := storage_refusal(request, name, action)) is not None:
+            return refusal
         with open_campaign(path) as session:
             text = action.strip()
             if not 1 <= len(text) <= 8000:
@@ -514,7 +534,9 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
                     error="Enter an action of up to 8,000 characters.",
                 )
             try:
-                result = session.play_turn(text)
+                result = session.start_turn(text)
+            except TurnWaitingError:
+                return play_page(request, name, session, status_code=409, error=WAITING_MESSAGE)
             except Exception as exc:
                 # Provider SDK failures can also cross this request boundary.
                 LOG.warning("Turn failed for campaign %s: %s", name, exc)
@@ -526,12 +548,39 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
                     status_code=503,
                     error="The turn could not be completed. Try again.",
                 )
-        location = request.url_for("play", name=name).path
-        if result.intent_error == RULES_ERROR_MESSAGE:
-            location += f"?rules_turn={result.turn}"
-        elif result.intent_error:
-            location += f"?intent_turn={result.turn}"
-        return RedirectResponse(f"{location}#latest-turn", status_code=303)
+        return after_turn(request, name, result)
+
+    @app.post("/campaigns/{name}/choose")
+    def choose(
+        request: Request,
+        name: str,
+        choice: Field = "",
+        option: Field = "",
+        text: Field = "",
+        csrf: Field = "",
+    ) -> Response:
+        """Go on from a waiting roll with a choice, or with none to take the roll (D-038)."""
+        verify_form(request, csrf)
+        path = existing_campaign_path(name)
+        if (refusal := storage_refusal(request, name)) is not None:
+            return refusal
+        with open_campaign(path) as session:
+            try:
+                result = session.choose(choice or None, option or None, text)
+            except LookupError:
+                return after_turn(request, name, None)  # nothing waits: show the page
+            except IntentError:
+                return play_page(request, name, session, status_code=400, error=BAD_PICK_MESSAGE)
+            except Exception as exc:
+                LOG.warning("Waiting roll failed for campaign %s: %s", name, exc)
+                return play_page(
+                    request,
+                    name,
+                    session,
+                    status_code=503,
+                    error="The turn could not be completed. Try again.",
+                )
+        return after_turn(request, name, result)
 
     return app
 

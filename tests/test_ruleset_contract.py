@@ -105,3 +105,9 @@ def test_health_is_current_and_max_or_none(rs):
 def test_same_seed_same_rolls():
     a, b = Dice(42), Dice(42)
     assert [a.roll(3, 6) for _ in range(5)] == [b.roll(3, 6) for _ in range(5)]
+
+
+def test_choices_are_a_list_and_empty_without_a_roll(rs):
+    state = _fight(rs)
+    choices = rs.choices(Action("freeform", "pc"), Resolution(success=True, summary=""), state)
+    assert choices == []

@@ -20,7 +20,10 @@ from aigm.ruleset import (
     DANGER_WORDS,
     JSON,
     Action,
+    Choice,
     Foe,
+    IntentError,
+    Pick,
     Resolution,
     StateDelta,
     UnknownTargetError,
@@ -265,6 +268,14 @@ class SimpleD6:
                 details={"rested": True},
             )
         raise ValueError(f"unknown action kind {action.kind!r}")
+
+    def choices(self, action: Action, resolution: Resolution, state: JSON) -> list[Choice]:
+        return []  # Simple d6 never pauses after a roll.
+
+    def choose(
+        self, action: Action, resolution: Resolution, pick: Pick, state: JSON, dice: Dice
+    ) -> Resolution:
+        raise IntentError(f"Simple d6 offers no choice {pick.choice!r}")
 
     def resolve_attacks(
         self, action: Action, resolution: Resolution | None, state: JSON, dice: Dice

@@ -50,13 +50,30 @@ SNAPSHOT_CASES = [
     ),
     ("narrator", 4, RENDER_CASES["narrator"]),
     ("extractor", 8, RENDER_CASES["extractor"]),
+    (
+        "judge",
+        1,
+        {
+            "scene": SCENE,
+            "player_input": PLAYER_INPUT,
+            "question": "Is the explanation reasonable for that condition?",
+            "option": "Scared",
+            "answer": "Rowan's glare unsettles Mira.",
+        },
+    ),
 ]
 
 
 def test_only_the_loaded_prompt_versions_are_kept() -> None:
     kept = {path.name for path in Path(__file__).parents[1].joinpath("prompts").glob("*.v*.md")}
     loaded = TurnPrompts.load()
-    assert kept == {"intent.v5.md", "narrator.v4.md", "extractor.v8.md", "anthropic-respond.v1.md"}
+    assert kept == {
+        "intent.v5.md",
+        "narrator.v4.md",
+        "extractor.v8.md",
+        "judge.v1.md",
+        "anthropic-respond.v1.md",
+    }
     assert loaded == TurnPrompts(
         *(load_prompt(name, version) for name, version, _ in SNAPSHOT_CASES)
     )

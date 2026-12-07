@@ -8,6 +8,7 @@ from aigm.pipeline.turn import (
     TurnPipeline,
     TurnPrompts,
     TurnResult,
+    Waiting,
     replay,
     turn_seed,
 )
@@ -20,6 +21,7 @@ __all__ = [
     "TurnPipeline",
     "TurnPrompts",
     "TurnResult",
+    "Waiting",
     "replay",
     "turn_seed",
 ]

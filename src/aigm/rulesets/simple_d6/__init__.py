@@ -280,8 +280,15 @@ class SimpleD6:
         raise IntentError(f"Simple d6 offers no choice {pick.choice!r}")
 
     def resolve_attacks(
-        self, action: Action, resolution: Resolution | None, state: JSON, dice: Dice
+        self,
+        action: Action,
+        resolution: Resolution | None,
+        state: JSON,
+        dice: Dice,
+        phase: str = "after",
     ) -> Resolution:
+        if phase == "before":
+            return Resolution(True, "")  # simple d6 has no card order: the player acts first
         changes = _Changes(state)
         defender = action.actor
         attacks: list[JSON] = []
@@ -331,7 +338,12 @@ class SimpleD6:
         return ()  # no game clock
 
     def defence_choices(
-        self, action: Action, resolution: Resolution, state: JSON, dice: Dice
+        self,
+        action: Action,
+        resolution: Resolution,
+        state: JSON,
+        dice: Dice,
+        phase: str = "after",
     ) -> list[Choice]:
         return []
 

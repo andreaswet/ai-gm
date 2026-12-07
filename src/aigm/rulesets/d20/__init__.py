@@ -717,18 +717,28 @@ class D20:
         changes.set(foe.id, "danger", word)
 
     def resolve_attacks(
-        self, action: Action, resolution: Resolution | None, state: JSON, dice: Dice
+        self,
+        action: Action,
+        resolution: Resolution | None,
+        state: JSON,
+        dice: Dice,
+        phase: str = "after",
     ) -> Resolution:
-        return self._attacks(action, resolution, state, dice, ask=False)[0]
+        return self._attacks(action, resolution, state, dice, ask=False, phase=phase)[0]
 
     def defence_choices(
-        self, action: Action, resolution: Resolution, state: JSON, dice: Dice
+        self,
+        action: Action,
+        resolution: Resolution,
+        state: JSON,
+        dice: Dice,
+        phase: str = "after",
     ) -> list[Choice]:
         """Parry, Dodge and Take it, if the next foe's attack hits and has no answer yet.
 
         Plays the attacks on ``dice`` up to that hit; the caller passes a copy (D-035).
         """
-        pending = self._attacks(action, resolution, state, dice, ask=True)[1]
+        pending = self._attacks(action, resolution, state, dice, ask=True, phase=phase)[1]
         if pending is None:
             return []
         char, attacker = pending["defender"], pending["attacker"]
@@ -777,20 +787,30 @@ class D20:
         state: JSON,
         dice: Dice,
         ask: bool,
+        phase: str = "after",
     ) -> tuple[Resolution, JSON | None]:
         """The foes' attacks. With ``ask``, stop at the first hit on the defender that has no
-        defence pick yet, and return what is pending instead of going on."""
+        defence pick yet, and return what is pending instead of going on.
+
+        The round runs in card order around the defender's own action (D-041): in the
+        ``before`` phase the foes with a lower card than the defender's attack first and the
+        round goes on; in the ``after`` phase the rest attack and the round ends.
+        """
         picks = resolution.details.get("picks", []) if resolution else []
+        picks = [p for p in picks if p.get("phase", "after") == phase]
         # A defence skipped without a pick takes the blow.
         defences = [
             p["choice"] or "take" for p in picks if p["choice"] in DEFENCES or p.get("defence")
         ]
-        reacted = not self._can_react(action)
+        before = phase == "before"
+        reacted = False if before else not self._can_react(action)
         hits = 0
         changes = _Changes(state)
         defender = action.actor
         defender_name = changes.name(defender)
         _hp(changes[defender], defender_name)
+        if defender in (state.get("fight") or {}).get("reacted", []):
+            reacted = True  # the character already parried or dodged earlier this round
         attacks: list[JSON] = []
         foes = [f for f in action.foes if changes[f.id].get("kind") not in NOT_FIGHTERS]
         for foe in foes:
@@ -800,11 +820,20 @@ class D20:
         existing = state.get("fight")
         if existing and foes:
             existing = fights.reconcile(existing, state["scene"]["present"])
+        if before and not foes:
+            return Resolution(True, ""), None
         if foes:
             fight = fights.join(existing, [defender, *(f.id for f in foes)], pcs, dice)
             # Foes act in card order; one who has just joined has no card until next round.
             place = {eid: i for i, eid in enumerate(fights.acting_order(fight))}
             foes = sorted((f for f in foes if f.id in place), key=lambda f: place[f.id])
+            # Around the defender's own action (D-041): those with a lower card are first.
+            mine = fight["cards"].get(defender)
+            done = fight.get("acted", [])
+            foes = [f for f in foes if f.id not in done]
+            if before:  # the rest attack after the action; with no card the character is first
+                foes = [f for f in foes if mine is not None and fight["cards"][f.id] < mine]
+            fight = {**fight, "acted": [*done, *(f.id for f in foes)]}
         moves: list[JSON] = []
         stood: list[str] = []
         harm: list[JSON] = []
@@ -869,7 +898,9 @@ class D20:
                     "defended": defended,
                 }
             )
-            self._hurt(changes, defender, damage, True, False, harm)
+            self._hurt(
+                changes, defender, damage, True, before, harm
+            )  # before: this turn's upkeep skips it
         shown = [
             {
                 "id": eid,
@@ -880,37 +911,42 @@ class D20:
             if "hp" in changes[eid]
         ]
         details: JSON = {}
+        base = resolution or Resolution(success=True, summary="")
         if fight is not None:
-            changes.deltas.append(StateDelta("add", CLOCK_TARGET, "", 1))  # one combat round
             details["round"] = fight["round"]
             details["order"] = [changes.name(e) for e in fights.acting_order(fight)]
-            details["moves"] = moves
-            details["stood"] = stood
+            details["moves"] = [*base.details.get("moves", []), *moves]
+            details["stood"] = [*base.details.get("stood", []), *stood]
             details["distances"] = [
                 {"name": changes.name(f.id), "meters": fights.distance(fight, f.id)}
                 for f in action.foes
                 if fights.distance(fight, f.id)
             ]
-            chars = {
-                e: changes[e]
-                for e in (*pcs, *fight["fighters"], *fight["joining"])
-                if "hp" in changes[e]
-            }
-            result = fights.outcome(fight, chars, pcs)
-            if result is not None:
-                details["outcome"] = result
-            after = None if result else fights.next_round(fight, dice)
-            changes.deltas.append(StateDelta("set", FIGHT_TARGET, "", after))
-        elif existing:
+            if before:  # the round goes on with the character's own action
+                if reacted:
+                    fight = {**fight, "reacted": [*fight.get("reacted", []), defender]}
+                changes.deltas.append(StateDelta("set", FIGHT_TARGET, "", fight))
+            else:
+                changes.deltas.append(StateDelta("add", CLOCK_TARGET, "", 1))  # one combat round
+                chars = {
+                    e: changes[e]
+                    for e in (*pcs, *fight["fighters"], *fight["joining"])
+                    if "hp" in changes[e]
+                }
+                result = fights.outcome(fight, chars, pcs)
+                if result is not None:
+                    details["outcome"] = result
+                after = None if result else fights.next_round(fight, dice)
+                changes.deltas.append(StateDelta("set", FIGHT_TARGET, "", after))
+        elif existing and not before:
             # Nobody fights this turn: a fight left over from earlier is over.
             details["outcome"] = "ended"
             changes.deltas.append(StateDelta("set", FIGHT_TARGET, "", None))
-        base = resolution or Resolution(success=True, summary="")
         details = {
             **base.details,
             **details,
             "defender": defender_name,
-            "attacks": attacks,
+            "attacks": [*base.details.get("attacks", []), *attacks],  # the first phase's, then ours
             "fight": shown,
             "harm": [*base.details.get("harm", []), *harm],  # the action's, then the foes'
             "pc_max": _top(changes[defender]),
@@ -1137,9 +1173,15 @@ class D20:
     def cannot_act(self, action: Action, state: JSON) -> str | None:
         """A dead character, or one at 0 HP who hasn't rallied, can only rally or be tended."""
         actor = state["entities"].get(action.actor)
-        if self.pack.death is None or actor is None or action.kind in ("rally", "save_life"):
+        if actor is None:
             return None
         who = entity_title(actor) or action.actor
+        if action.kind != "freeform" and action.actor in (state.get("fight") or {}).get(
+            "reacted", []
+        ):
+            return f"{who} used their action to parry or dodge this round"
+        if self.pack.death is None or action.kind in ("rally", "save_life"):
+            return None
         if actor.get("dead"):
             return f"{who} is dead"
         if actor.get("hp") == 0 and not fights.can_fight(None, action.actor, actor):

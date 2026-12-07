@@ -105,7 +105,8 @@ def test_the_defence_pause_matches_the_rolls_the_turn_makes(tmp_path: Path) -> N
     assert isinstance(waiting, WaitingView) and waiting.defence
     view = session.choose("parry")
     labels = [r.label for r in view.rolls]
-    assert labels.index("Ash death roll") < labels.index("Orc attack") < labels.index("Wren parry")
+    # The orc has the lower card: it attacks first, then the round goes on (D-041).
+    assert labels.index("Orc attack") < labels.index("Wren parry") < labels.index("Ash death roll")
     event, again = _replayed(session, tmp_path)
     assert again.event.rolls == event.rolls and again.event.resolution == event.resolution
 

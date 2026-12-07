@@ -4,7 +4,11 @@ The fight is a dict the engine only stores (``GameState.fight``)::
 
     {"round": 1, "pcs": [ids], "fighters": [ids], "cards": {id: number}, "joining": [ids],
      "out": {id: "fled" | "surrendered"}, "prisoners": [ids], "distance": {id: meters},
-     "prone": [ids]}
+     "prone": [ids], "acted": [foe ids], "reacted": [pc ids]}
+
+``acted`` are the foes who have already acted this round (those with a lower card than the
+acting character's go first) and ``reacted`` the characters who spent their action on a
+parry or dodge (D-041); both start empty each round.
 
 ``distance`` is how far each foe stands from the party, in meters; a foe not listed is in
 melee (0). Melee is distance 0 (D-035: code keeps distances, there is no map).
@@ -138,6 +142,8 @@ def next_round(fight: JSON, dice: Dice) -> JSON:
         "round": fight["round"] + 1,
         "fighters": fighters,
         "joining": [],
+        "acted": [],
+        "reacted": [],
         "cards": draw_cards(fighters, pcs, dice),
     }
 

@@ -34,6 +34,7 @@ from aigm.core import (
     NarratorInput,
     Scene,
 )
+from aigm.core.names import entity_title
 from aigm.dice import Dice
 from aigm.llm import Completion, FakeProvider, Message, PromptTemplate, Provider, Usage, load_prompt
 from aigm.memory import RetrievedMemory
@@ -285,6 +286,11 @@ class TurnPipeline:
             actor = pressed.actor
         if actor is not None and actor not in pcs:
             raise ValueError(f"{actor!r} is not a player character")
+        due = self.ruleset.turn_of(state.to_json())
+        if due is not None:  # in a fight, the character whose card is next acts (D-044)
+            if pressed is not None and pressed.actor != due:
+                raise IntentError(f"it is {entity_title(state.entities[due].attrs) or due}'s turn")
+            actor = due
         turn = state.turn + 1
         dice = Dice(seed)
         calls: list[LLMCall] = []

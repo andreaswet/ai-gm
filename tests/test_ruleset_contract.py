@@ -132,3 +132,9 @@ def test_upkeep_and_campaign_over_leave_a_healthy_party_alone(rs):
 
 def test_clock_units_are_valid(rs):
     check_units(rs.clock_units())
+
+
+def test_turn_of_is_none_without_a_fight(rs):
+    state = _fight(rs)
+    state = {**state, "fight": None}
+    assert rs.turn_of(state) is None

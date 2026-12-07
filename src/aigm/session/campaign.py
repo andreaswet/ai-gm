@@ -521,7 +521,7 @@ class CampaignSession:
             action = None
             if pressed is not None:
                 # A button press goes straight to the ruleset: no intent step (D-035).
-                actor = actor or self._state.pcs(self._player_id)[0]
+                actor = actor or self._due(self._state)
                 action = self.ruleset.press(actor, *pressed, self._state.to_json())
             pipeline = self._pipeline(store, text)
             seed = turn_seed(self._campaign_seed, self._state.turn + 1)
@@ -529,10 +529,19 @@ class CampaignSession:
             return self._after(run(text, self._state, seed, actor, action))
 
     def panel(self, actor: str | None = None) -> Panel | None:
-        """The fight panel for ``actor`` (the first player character by default), if any."""
+        """The fight panel for ``actor``, if any. By default it is for the character whose turn
+        it is in a fight, else the first player character."""
         with self._open():
             state = self._state
-        return self.ruleset.panel(actor or state.pcs(self._player_id)[0], state.to_json())
+        return self.ruleset.panel(actor or self._due(state), state.to_json())
+
+    def turn_of(self) -> str | None:
+        """The player character whose turn it is in a fight, or ``None`` (D-044)."""
+        with self._open():
+            return self.ruleset.turn_of(self._state.to_json())
+
+    def _due(self, state: GameState) -> str:
+        return self.ruleset.turn_of(state.to_json()) or state.pcs(self._player_id)[0]
 
     def press_turn(
         self, button: str, option: str | None = None, actor: str | None = None

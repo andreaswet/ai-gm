@@ -10,4 +10,4 @@
 
 **Why:** The book lets a character wait to act later in the round (an optional rule, in by D-035). With one turn per round the swap would mean nothing, so the round has to survive a Wait turn. Keeping it in the ruleset's fight state needs no new engine call. This rules out ending the round on a Wait and swapping with player characters.
 
-**Status:** proposed
+**Status:** partly superseded by D-044 (swapping with player characters, when the round ends)

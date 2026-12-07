@@ -1055,13 +1055,11 @@ class D20:
             ids = [*dict.fromkeys([actor, *party]), *(f.id for f in foes)]
             groups = _groups(changes, foes)
             taken: dict[str, int] = {}
-            if existing is None and action.surprise:
-                taken, pending = self._surprise_cards(
-                    action, party_surprise, card_picks, groups, ask
-                )
+            if existing is None and party_surprise:
+                taken, pending = self._surprise_cards(party_surprise, card_picks, ask)
                 if pending is not None:
                     return Resolution(True, ""), {**pending, "name": changes.name(pending["pc"])}
-                surprise = [changes.name(e) for e in action.surprise]
+                surprise = [changes.name(e) for e in party_surprise]
             fight = fights.join(existing, ids, pcs, dice, groups, taken)
             foes, done, round_over = self._turns(fight, actor, foes, changes, before, waited)
         # Who can no longer parry or dodge this round: they have had their turn or spent it
@@ -1239,7 +1237,7 @@ class D20:
     @staticmethod
     def _party_surprise(action: Action, state: JSON) -> list[str]:
         """The player characters who attack by surprise as a new fight begins (D-047): in
-        the party, present, alive and with HP. Empty when foes surprise, or a fight is on."""
+        the party, present, alive and with HP. Empty when a fight is on."""
         if not action.foes or state.get("fight"):
             return []
         party = state.get("party") or [action.actor]
@@ -1256,45 +1254,27 @@ class D20:
 
     @staticmethod
     def _surprise_cards(
-        action: Action,
-        party: list[str],
-        picks: list[JSON],
-        groups: dict[str, str],
-        ask: bool,
+        party: list[str], picks: list[JSON], ask: bool
     ) -> tuple[dict[str, int], JSON | None]:
-        """The round 1 cards of those who attack by surprise (book p. 41, D-047).
+        """The round 1 cards of the player characters who attack by surprise (book p. 41,
+        D-047).
 
-        Each surprising player character picks any card still free, in the order the AI as
-        GM named them; a pick skipped, or not a free card, takes the lowest free card. With
-        ``ask``, the first one without a pick is returned as pending instead. Surprising
-        foes take the lowest free cards, a group of common foes one card together.
+        Each picks any card still free, in the order the AI as GM named them; a pick skipped,
+        or not a free card, takes the lowest free card. With ``ask``, the first one without a
+        pick is returned as pending instead.
         """
         free = list(range(1, fights.CARDS + 1))
         chosen: dict[str, int] = {}
-        if party:
-            for i, pc in enumerate(party):
-                if i >= len(picks):
-                    if ask:
-                        return chosen, {"kind": "card", "pc": pc, "free": free}
-                    option = None
-                else:
-                    option = picks[i].get("option")
-                card = int(option) if option in [str(n) for n in free] else free[0]
-                chosen[pc] = card
-                free.remove(card)
-            return chosen, None
-        foe_ids = [f.id for f in action.foes]
-        dealt: dict[str, int] = {}
-        for foe in (e for e in action.surprise if e in foe_ids):
-            group = groups.get(foe)
-            if group in dealt:
-                chosen[foe] = dealt[group]
-                continue
-            if not free:
-                break
-            chosen[foe] = free.pop(0)
-            if group is not None:
-                dealt[group] = chosen[foe]
+        for i, pc in enumerate(party):
+            if i >= len(picks):
+                if ask:
+                    return chosen, {"kind": "card", "pc": pc, "free": free}
+                option = None
+            else:
+                option = picks[i].get("option")
+            card = int(option) if option in [str(n) for n in free] else free[0]
+            chosen[pc] = card
+            free.remove(card)
         return chosen, None
 
     @staticmethod

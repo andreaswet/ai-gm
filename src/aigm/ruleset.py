@@ -54,9 +54,9 @@ class Action:
     """Present characters fighting the actor this turn. Checked by the pipeline: each
     is an existing character in the scene, other than the actor."""
     surprise: tuple[str, ...] = ()
-    """The characters who make a surprise attack as a new fight begins, as the AI as GM
-    deemed it (D-047): all player characters or all foes, never both. Checked by the
-    pipeline; empty when there is no surprise or a fight is already on."""
+    """The player characters who make a surprise attack as a new fight begins, as the AI
+    as GM deemed it (D-047). Checked by the pipeline; empty when there is no surprise or a
+    fight is already on."""
 
 
 @dataclass(frozen=True)

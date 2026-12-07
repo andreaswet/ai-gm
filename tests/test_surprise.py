@@ -13,18 +13,17 @@ from aigm.dice import Dice
 from aigm.memory import MemoryStore
 from aigm.pipeline import TurnPrompts, replay
 from aigm.pipeline.intent import _parse_surprise
-from aigm.ruleset import Action, Foe
-from aigm.rulesets.d20 import D20
+from aigm.ruleset import Foe
 from aigm.rulesets.d20 import fight as fights
 from aigm.session import CampaignSession, WaitingView
 
 
-def _intent(surprise: list[str], foes: tuple[str, ...] = ("orc",)) -> str:
+def _intent(surprise: list[str]) -> str:
     return json.dumps(
         {
             "kind": "freeform",
             "actor": "player",
-            "foes": [{"id": f} for f in foes],
+            "foes": [{"id": "orc"}],
             "surprise": surprise,
         }
     )
@@ -71,32 +70,6 @@ def test_round_two_draws_as_usual() -> None:
     assert sorted(later["cards"]) == ["orc", "p"]  # dealt again; nothing kept from round 1
 
 
-def test_surprising_foes_take_the_lowest_cards_and_act_first(tmp_path: Path) -> None:
-    session = _session(tmp_path, fight=False)
-    view = session.start_turn(_intent(["orc", "orc2"], ("orc", "orc2")))
-    while isinstance(view, WaitingView):
-        assert view.choices[0].id != "card"  # the party picks nothing
-        view = session.choose(None)
-    attacks = [r.label for r in view.rolls if r.label.endswith(" attack")]
-    fight = session._state.fight  # noqa: SLF001
-    assert {fight["cards"]["orc"], fight["cards"]["orc2"]} == {1, 2}
-    assert attacks[:2] == ["Orc attack", "Early attack"]  # both before any of the party
-
-
-def test_a_group_that_surprises_takes_one_card() -> None:
-    taken, pending = D20._surprise_cards(  # noqa: SLF001
-        Action(
-            "hold", "p", foes=(Foe("g1"), Foe("g2"), Foe("boss")), surprise=("g1", "g2", "boss")
-        ),
-        [],
-        [],
-        {"g1": "goblin", "g2": "goblin"},
-        ask=True,
-    )
-    assert pending is None
-    assert taken == {"g1": 1, "g2": 1, "boss": 2}
-
-
 def _state(fight: dict | None = None) -> GameState:
     ids = ("player", "pc2", "orc")
     return GameState.from_json(
@@ -113,7 +86,7 @@ def test_the_pipeline_keeps_a_surprise_only_when_it_is_sound() -> None:
     pcs = ["player", "pc2"]
     good = _parse_surprise({"surprise": ["player", "pc2"]}, _state(), pcs, foes, 1)
     assert good == ("player", "pc2")
-    assert _parse_surprise({"surprise": ["orc"]}, _state(), pcs, foes, 1) == ("orc",)
+    assert _parse_surprise({"surprise": ["orc"]}, _state(), pcs, foes, 1) == ()  # PCs only
     assert _parse_surprise({"surprise": ["player", "orc"]}, _state(), pcs, foes, 1) == ()
     assert _parse_surprise({"surprise": ["ghost"]}, _state(), pcs, foes, 1) == ()
     assert _parse_surprise({"surprise": ["player"]}, _state(), pcs, (), 1) == ()  # no fight

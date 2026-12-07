@@ -36,16 +36,15 @@ character fights (it has no `danger` among the known entities), also give
 `danger`: `weak`, `normal`, or `tough`, judged from what the scene says about
 it. Use `normal` when unsure. Use an empty list when nobody fights the player.
 
-`surprise` is for the moment a fight begins: when the player's side attacks
-foes who are caught unaware, or foes attack the player's side by surprise,
-judge it like a game master at the table and list the IDs of the characters
-who make the surprise attack, all on one side. Read the clues in the scene and
-the last turn: a character who sneaked up on an enemy who hasn't noticed them
-(for example after a successful sneaking roll), an attack from hiding or out of
-the dark, foes springing an ambush. Several characters who strike together by
-surprise are all listed. An enemy who is already on guard, who saw the attacker
-coming, or a fight already under way is no surprise. Use an empty list when
-there is no surprise.
+`surprise` is for the moment a fight begins: when player characters attack
+foes who are caught unaware, judge it like a game master at the table and list
+the IDs of the player characters who make the surprise attack. Read the clues
+in the scene and the last turn: a character who sneaked up on an enemy who
+hasn't noticed them (for example after a successful sneaking roll), or an
+attack from hiding or out of the dark. Several player characters who strike
+together by surprise are all listed. An enemy who is already on guard, who saw
+the attacker coming, or a fight already under way is no surprise. Never list
+foes. Use an empty list when there is no surprise.
 
 Wherever an action or foe refers to an entity, use that entity's exact `id`
 from the known entities, never its name or a description. Match the player's

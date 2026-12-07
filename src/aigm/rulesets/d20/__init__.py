@@ -128,6 +128,8 @@ DANGER = {
 }
 DEFAULT_DANGER = "normal"
 NOT_FIGHTERS = ("place", "item")
+CODE_ONLY = ("dead", "death", "rallied", "injuries", "bandages", "weapon_damaged", "dropped_weapon")
+"""Sheet entries the rules write; the extractor may not create them (D-036)."""
 DEFENCES = ("parry", "dodge", "take")
 REASONS = "Circumstances in the scene that {verb} the attempt, one short plain reason each \
 (no numbers). Leave out conditions and help: the rules add those."
@@ -1015,7 +1017,7 @@ class D20:
         if not downed or self.pack.death is None:
             return ()
         chars, me = state["entities"], state["entities"][actor]
-        acts = fights.can_fight(None, actor, me)
+        acts = fights.can_fight(state.get("fight"), actor, me)
         alone = self._alone(state, actor)
         rally = [t for t in downed if not chars[t].get("rallied") and (t == actor or acts)]
         save = [t for t in downed if (t == actor and alone) or (t != actor and acts)]
@@ -1052,7 +1054,7 @@ class D20:
         alone = self._alone(state, actor_id)
         if rally and chars[target].get("rallied"):
             raise IntentError(f"{theirs} has already rallied")
-        if target != actor_id and not fights.can_fight(None, actor_id, actor):
+        if target != actor_id and not fights.can_fight(state.get("fight"), actor_id, actor):
             raise IntentError(f"{name} can't act now")
         if target == actor_id and not rally and not alone:
             raise IntentError(f"{name} can't save their own life with others around")
@@ -1473,6 +1475,8 @@ class D20:
             return path != "" or (
                 delta.op == "set" and (delta.value is None or isinstance(delta.value, dict))
             )
+        if path in CODE_ONLY and delta.op == "create":
+            return False  # only code writes these; a model can only create what is missing
         if path in ("hp", "wp"):
             return _whole(value, 0)
         if path in ("max_hp", "max_wp", "attack", "damage"):

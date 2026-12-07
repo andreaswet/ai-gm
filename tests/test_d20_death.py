@@ -312,3 +312,29 @@ def test_a_rallied_character_at_0_hp_can_still_parry_or_dodge() -> None:
     # Not rallied: nobody offers a defence to someone lying down.
     state["entities"]["pc"]["rallied"] = False
     assert RS.defence_choices(action, Resolution(True, ""), state, Scripted(5, 4)) == []
+
+
+def test_the_extractor_cannot_create_death_state() -> None:
+    from aigm.ruleset import StateDelta
+
+    state = _state()
+    for path, value in (
+        ("dead", True),
+        ("death", {"ok": 0, "fail": 0}),
+        ("rallied", True),
+        ("injuries", []),
+        ("bandages", True),
+    ):
+        assert not RS.validate_delta(StateDelta("create", "pc", path, value), state)
+        assert RS.validate_delta(StateDelta("set", "pc", path, value), state)
+
+
+def test_a_bound_character_cannot_save_a_life_or_rally() -> None:
+    state = _state(fight=True, **DOWN)
+    state["fight"] = {**state["fight"], "prisoners": ["ash"]}
+    with pytest.raises(IntentError, match="can't act now"):
+        RS.resolve(Action("save_life", "ash", {"target": "pc"}), state, Dice(1))
+    with pytest.raises(IntentError, match="can't act now"):
+        RS.resolve(Action("rally", "ash", {"target": "pc"}), state, Dice(1))
+    buttons = RS.panel("ash", state).buttons[-2:]
+    assert not buttons[0].enabled and not buttons[1].enabled

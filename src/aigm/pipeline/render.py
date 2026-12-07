@@ -247,12 +247,21 @@ def _pc_title(state: GameState, pc: str) -> str | None:
     return entity_title(entity.attrs) if entity else None
 
 
-def _passive_pcs(state: GameState, default: str, acting: str) -> str:
+def _acting_pcs(state: GameState, actors: list[str]) -> str:
+    """Brief text for the narrator when several characters act in one message (issue 164)."""
+    names = [display_name(pc, _pc_title(state, pc)) for pc in actors]
+    return (
+        f"\nThese characters each acted this turn, in this order: {', '.join(names)}. Narrate "
+        'each result in turn. Call every one by name, never "you".'
+    )
+
+
+def _passive_pcs(state: GameState, default: str, acting: set[str]) -> str:
     """Brief text for the narrator: the party members who didn't act do nothing (D-036)."""
     passive = [
         display_name(pc, _pc_title(state, pc))
         for pc in state.pcs(default)
-        if pc != acting and pc in state.scene.present
+        if pc not in acting and pc in state.scene.present
     ]
     if not passive:
         return ""

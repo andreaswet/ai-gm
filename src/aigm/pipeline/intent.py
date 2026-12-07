@@ -34,6 +34,19 @@ def _intent_schema() -> JSON:
             },
             "actor": {"type": "string"},
             "params": {"type": "object"},
+            "also": {
+                "type": "array",
+                "description": "Actions by other player characters in the same message.",
+                "items": {
+                    "type": "object",
+                    "required": ["kind", "actor"],
+                    "properties": {
+                        "kind": {"type": "string"},
+                        "actor": {"type": "string"},
+                        "params": {"type": "object"},
+                    },
+                },
+            },
             "foes": {
                 "type": "array",
                 "description": "Present characters fighting the player this turn.",
@@ -68,6 +81,37 @@ def _parse_action(data: Any, player_id: str) -> Action | None:
         log.warning("intent output is malformed; treating turn as freeform: %r", data)
         return None
     return Action(kind=data["kind"], actor=actor, params=params)
+
+
+def _parse_also(data: Any, pcs: list[str], taken: set[str], turn: int) -> list[Action]:
+    """The other player characters' actions in the same message, checked (issue 164).
+
+    An entry must name a player character who has not acted yet this turn and a real
+    action kind. Bad entries are dropped and logged; the rest keep their written order.
+    """
+    raw = data.get("also") if isinstance(data, dict) else None
+    if not raw:
+        return []
+    if not isinstance(raw, list):
+        log.warning("turn %d: dropped intent also, not a list: %r", turn, raw)
+        return []
+    actions: list[Action] = []
+    for item in raw:
+        kind = item.get("kind") if isinstance(item, dict) else None
+        actor = item.get("actor") if isinstance(item, dict) else None
+        params = item.get("params") or {} if isinstance(item, dict) else {}
+        if not isinstance(kind, str) or kind == FREEFORM or not isinstance(params, dict):
+            reason = "not an action"
+        elif actor not in pcs:
+            reason = "not a player character"
+        elif actor in taken:
+            reason = "already acting"
+        else:
+            taken.add(actor)
+            actions.append(Action(kind=kind, actor=actor, params=params))
+            continue
+        log.warning("turn %d: dropped intent also %r: %s", turn, item, reason)
+    return actions
 
 
 def _intent_data(text: str) -> Any:

@@ -51,8 +51,16 @@ from aigm.pipeline.extraction import (
     _proposals,
     _scene_report,
 )
-from aigm.pipeline.intent import FREEFORM, _intent_data, _intent_schema, _parse_action, _parse_foes
+from aigm.pipeline.intent import (
+    FREEFORM,
+    _intent_data,
+    _intent_schema,
+    _parse_action,
+    _parse_also,
+    _parse_foes,
+)
 from aigm.pipeline.render import (
+    _acting_pcs,
     _narrator_input,
     _overlay,
     _passive_pcs,
@@ -127,7 +135,7 @@ class TurnPrompts:
 
     @classmethod
     def load(
-        cls, *, intent: int = 5, narrator: int = 5, extractor: int = 8, judge: int = 1
+        cls, *, intent: int = 6, narrator: int = 5, extractor: int = 8, judge: int = 1
     ) -> TurnPrompts:
         """Load the given revision of each prompt from ``prompts/``; defaults are the latest."""
         return cls(
@@ -184,6 +192,8 @@ class Waiting:
     rejection: str | None = None
     defence: bool = False
     """Waiting for the player's defence against a foe's hit, not for their own roll."""
+    pending: tuple[Action, ...] = ()
+    """The other characters' actions, resolved after this roll is settled (issue 164)."""
 
     @property
     def turn(self) -> int:
@@ -313,11 +323,42 @@ class TurnPipeline:
                 resolution_failed = True
         if intent_error is not None:
             log.warning("turn %d: intent failure, %s, in %r", turn, intent_error, action)
+        first_actor = action.actor if action is not None else None
         if intent_error is not None or resolution_failed:
             action, dice = None, Dice(seed)
 
+        # 2a. Other player characters' actions in the same message, outside fights (issue 164).
+        # Each is resolved with its own roll; the first action that resolves leads the turn.
+        also: list[tuple[Action, Resolution]] = []
+        if pressed is None and not (foes or state.fight):
+            taken = {first_actor} if first_actor else set()
+            more = _parse_also(data, pcs, taken, turn)
+            if action is not None and resolution is not None and more:
+                # The lead's roll may offer choices (a push): settle it first, then the others.
+                lead = tuple(self.ruleset.choices(action, resolution, state.to_json()))
+                if lead and action.actor in pcs:
+                    return Waiting(
+                        player_input,
+                        state,
+                        seed,
+                        action,
+                        resolution,
+                        lead,
+                        dice,
+                        calls,
+                        recent,
+                        pending=tuple(more),
+                    )
+            also = self._resolve_also(more, state, action, resolution, dice, turn)
+            if action is None and also:
+                action, resolution = also.pop(0)
+                acting = action.actor
+                # A replay must parse the intent the same way, not force this actor on it.
+                details = {**resolution.details, "lead_chosen": actor or ""}
+                resolution = replace(resolution, details=details)
+
         # 2b. A waiting roll: the player's own roll may offer choices (D-038)
-        if action is not None and resolution is not None and action.actor in pcs:
+        if action is not None and resolution is not None and action.actor in pcs and not also:
             choices = tuple(self.ruleset.choices(action, resolution, state.to_json()))
             if choices:
                 return Waiting(
@@ -349,7 +390,46 @@ class TurnPipeline:
             intent_error=intent_error,
             resolution_failed=resolution_failed,
             acting=action.actor if action is not None else acting,
+            also=also,
         )
+
+    def _resolve_also(
+        self,
+        actions: list[Action],
+        state: GameState,
+        first: Action | None,
+        resolution: Resolution | None,
+        dice: Dice,
+        turn: int,
+    ) -> list[tuple[Action, Resolution]]:
+        """Resolve the other characters' actions in order, each on the state the last left.
+
+        An action the ruleset refuses or fails on is dropped and logged; the others still act.
+        """
+        done: list[tuple[Action, Resolution]] = []
+        if not actions:
+            return done
+        scratch = state.copy()
+        if resolution is not None:
+            scratch, _ = self._apply_resolution(scratch, resolution.deltas, turn)
+        for action in actions:
+            rolled = len(dice.log)
+            try:
+                if action.actor not in scratch.entities:
+                    raise IntentError(f"unknown actor {action.actor!r}")
+                result = self.ruleset.resolve(action, scratch.to_json(), dice)
+                scratch, _ = self._apply_resolution(scratch, result.deltas, turn)
+            except (IntentError, UnknownTargetError) as exc:
+                log.warning("turn %d: dropped also action %r: %s", turn, action, exc)
+            except TurnError:
+                raise
+            except Exception:
+                log.exception("turn %d: ruleset %s failed on %r", turn, self.ruleset.id, action)
+            else:
+                done.append((action, result))
+                continue
+            del dice.log[rolled:]
+        return done
 
     def _defence(
         self,
@@ -486,6 +566,7 @@ class TurnPipeline:
             calls,
             waiting.recent,
             acting=action.actor,
+            pending=waiting.pending,
         )
 
     def _judge(
@@ -529,9 +610,13 @@ class TurnPipeline:
         acting: str,
         intent_error: str | None = None,
         resolution_failed: bool = False,
+        also: Sequence[tuple[Action, Resolution]] = (),
+        pending: Sequence[Action] = (),
     ) -> TurnResult:
         """Steps 3 to 7: apply, the foes' attacks, narrate, extract and save."""
         turn = state.turn + 1
+        if pending:  # the others act once the lead's own roll is settled (issue 164)
+            also = self._resolve_also(list(pending), state, action, resolution, dice, turn)
         defender = action.actor if action is not None else acting
         action_rolls = len(dice.log)
         dropped: list[DroppedDelta] = []
@@ -542,6 +627,13 @@ class TurnPipeline:
         if resolution is not None:
             new_state, committed = self._apply_resolution(new_state, resolution.deltas, turn)
             resolution = replace(resolution, deltas=committed)
+        parts: list[Resolution] = []
+        for _, extra in also:  # the other characters' results (issue 164)
+            new_state, committed = self._apply_resolution(new_state, extra.deltas, turn)
+            parts.append(replace(extra, deltas=committed))
+        if resolution is not None and parts:  # saved in order, so a reopened campaign restores them
+            deltas = [*resolution.deltas, *(d for part in parts for d in part.deltas)]
+            resolution = replace(resolution, deltas=deltas)
 
         # 3a. Rules that run every turn, such as death rolls (D-035)
         new_state, resolution = self._upkeep(new_state, resolution, dice, turn)
@@ -559,10 +651,20 @@ class TurnPipeline:
         if resolution is not None and len(state.pcs(self.player_id)) > 1:
             # The pipeline records who acted, so a replay picks the same character (D-035).
             resolution = replace(resolution, details={**resolution.details, "actor": acting})
+        if resolution is not None and parts:
+            rows = [
+                {"actor": a.actor, "kind": a.kind, "success": r.success, "summary": r.summary}
+                for (a, _), r in zip(also, parts, strict=True)
+            ]
+            resolution = replace(resolution, details={**resolution.details, "also": rows})
 
         # 4. Retrieve memory for this scene
         brief = self.ruleset.narration_brief(resolution) if resolution else NO_MECHANICS
-        brief += _passive_pcs(new_state, self.player_id, acting)
+        if parts:
+            names = [a.actor for a in (action, *(a for a, _ in also)) if a is not None]
+            brief = "\n\n".join([brief, *(self.ruleset.narration_brief(r) for r in parts)])
+            brief += _acting_pcs(new_state, names)
+        brief += _passive_pcs(new_state, self.player_id, {acting, *(a.actor for a, _ in also)})
         query = " ".join([player_input, resolution.summary if resolution else ""])
         memory = _overlay(
             self.memory.retrieve(new_state.scene, query, self.retrieve_k), state, new_state
@@ -769,7 +871,13 @@ def replay(
     pipeline = TurnPipeline(ruleset, providers, memory, prompts, player_id, retrieve_k)
     actor = event.action.actor if event.action else None
     if event.resolution is not None:
-        actor = actor or event.resolution.details.get("actor")
+        details = event.resolution.details
+        # A promoted action: the player's original choice, not the actor who ended up acting.
+        actor = (
+            (details["lead_chosen"] or None)
+            if "lead_chosen" in details
+            else (actor or details.get("actor"))
+        )
     if actor not in state.pcs(player_id):
         actor = None  # a model-named non-PC actor was never a choice of the player's
     no_intent = not any(call.role == "intent" for call in event.llm_calls)

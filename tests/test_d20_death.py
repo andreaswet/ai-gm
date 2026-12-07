@@ -300,3 +300,15 @@ def test_a_bad_death_table_is_a_pack_error(tmp_path: Path, change: tuple[str, st
     (tmp_path / "rules.toml").write_text((SAMPLE / "rules.toml").read_text().replace(*change, 1))
     with pytest.raises(RulesPackError):
         load_rules_pack(tmp_path)
+
+
+def test_a_rallied_character_at_0_hp_can_still_parry_or_dodge() -> None:
+    state = _state(fight=True, **DOWN)
+    state["entities"]["pc"]["rallied"] = True
+    state["entities"]["orc"].update(attack=20, damage=4)
+    action = Action("hold", "pc", foes=(Foe("orc"),))
+    offered = RS.defence_choices(action, Resolution(True, ""), state, Scripted(5, 4))
+    assert [c.id for c in offered] == ["parry", "dodge", "take"]
+    # Not rallied: nobody offers a defence to someone lying down.
+    state["entities"]["pc"]["rallied"] = False
+    assert RS.defence_choices(action, Resolution(True, ""), state, Scripted(5, 4)) == []

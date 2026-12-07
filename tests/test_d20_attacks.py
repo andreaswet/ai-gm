@@ -218,6 +218,15 @@ def _with_picks(picks: tuple[str, ...]) -> Resolution:
     )
 
 
+def _with_steps(*picks: str) -> Resolution:
+    """Picks in order; "step:2" is a move of 2 m after a good defence."""
+    rows = []
+    for p in picks:
+        choice, _, option = p.partition(":")
+        rows.append({"choice": choice, "option": option or None, "phase": "before"})
+    return Resolution(True, "", details={"picks": rows})
+
+
 def _order(state: dict) -> dict:
     """The orc acts, whatever cards were dealt."""
     state["fight"] = {**state["fight"], "cards": {"pc": 2, "orc": 1}}
@@ -340,7 +349,7 @@ def _two_orcs() -> dict:
 
 def test_a_parry_or_dodge_spends_the_action_so_only_one_per_round() -> None:
     action = Action("hold", "pc", foes=(Foe("orc"), Foe("orc2")))
-    picks = _with_picks(("parry",))
+    picks = _with_steps("parry", "step:0")
     # Orc hits (5), parry succeeds (3); orc two hits (5): no reaction left.
     offered = RS.defence_choices(action, picks, _two_orcs(), Scripted(5, 3, 5), phase="before")
     assert [(c.id, c.enabled) for c in offered] == [
@@ -350,7 +359,11 @@ def test_a_parry_or_dodge_spends_the_action_so_only_one_per_round() -> None:
     ]
     assert "already used their action" in offered[0].reason
     both = RS.resolve_attacks(
-        action, _with_picks(("parry", "dodge")), _two_orcs(), Scripted(5, 3, 5, 4), phase="before"
+        action,
+        _with_steps("parry", "step:0", "dodge"),
+        _two_orcs(),
+        Scripted(5, 3, 5, 4),
+        phase="before",
     )
     rows = both.details["attacks"]
     assert rows[0]["defended"] and not rows[1]["defended"] and rows[1]["damage"] == 3
@@ -579,3 +592,36 @@ def test_the_pushed_condition_is_a_bane_on_a_later_critical_extra_attack() -> No
     # Worn (MIG) is a bane on Blades (MIG): two d20 are rolled for the extra attack (3, 19: a miss).
     extra = RS.choose(action, pushed, Pick("crit_attack", "imp"), state, Scripted(3, 19))
     assert not extra.details["free_attack"]["hit"]
+
+
+def test_a_good_parry_or_dodge_lets_the_player_move_up_to_two_or_four_metres() -> None:
+    def pause(*picks: str, distance: int = 2, defence: str = "parry", dice=None):
+        state = _order(_state())
+        state["fight"] = fights.with_distance(state["fight"], "orc", distance)
+        action = Action("hold", "pc", foes=(Foe("orc"),))
+        base = _with_steps(*picks)
+        dice = dice or Scripted(5, 3)
+        return action, state, base, RS.defence_choices(action, base, state, dice, phase="before")
+
+    # The orc hits (5); the parry succeeds (3): a move is offered, 4 m either way for a parry.
+    _, _, _, offered = pause("parry")
+    (move,) = offered
+    assert move.id == "step" and [v for v, _ in move.options] == ["-2", "0", "2", "4"]
+    assert "(4 m apart)" in dict(move.options)["2"]
+    _, _, _, offered = pause("dodge", dice=Scripted(5, 3))
+    assert [v for v, _ in offered[0].options] == ["-2", "0", "2"]  # a dodge: 2 m
+    # A failed parry offers no move.
+    _, _, _, offered = pause("parry", dice=Scripted(5, 15))
+    assert offered == [] or offered[0].id != "step"
+    # The pick moves the orc's distance; a skipped pick means none.
+    action, state, base, _ = pause("parry", "step:2")
+    result = RS.resolve_attacks(action, base, state, Scripted(5, 3), phase="before")
+    fight = [d.value for d in result.deltas if d.target == FIGHT_TARGET][-1]
+    assert fights.distance(fight, "orc") == 4 and result.details["attacks"][0]["step"] == 2
+    skipped = _with_steps("parry")
+    skipped.details["picks"].append(
+        {"choice": None, "option": None, "step": True, "defence": True, "phase": "before"}
+    )
+    result = RS.resolve_attacks(action, skipped, state, Scripted(5, 3), phase="before")
+    fight = [d.value for d in result.deltas if d.target == FIGHT_TARGET][-1]
+    assert fights.distance(fight, "orc") == 2 and "step" in result.details["attacks"][0]

@@ -628,6 +628,8 @@ class TurnPipeline:
             skip = {"choice": None, "option": None, "text": ""}
             if waiting.defence:
                 skip["defence"] = True
+                if any(c.id == "step" for c in waiting.choices):
+                    skip["step"] = True  # a skipped move: none
                 if waiting.phase == "before":
                     skip["phase"] = "before"
             details = {**resolution.details, "picks": [*waiting.picks, skip]}

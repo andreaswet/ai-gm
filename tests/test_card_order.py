@@ -138,3 +138,43 @@ def test_a_hit_before_the_action_is_saved_with_the_character(tmp_path: Path) -> 
         found = store.retrieve(session._state.scene, "Wren", 4)  # noqa: SLF001
     (record,) = [r for r in found.scene_entities if r.entity.id == "player"]
     assert record.entity.attrs["hp"] == hurt
+
+
+# --- Wait (D-041) ---
+
+
+def _cards(session: CampaignSession) -> dict[str, int]:
+    return session._state.fight["cards"]  # noqa: SLF001
+
+
+def test_wait_swaps_cards_so_the_foe_acts_now_and_the_player_later(tmp_path: Path) -> None:
+    session = _session(tmp_path, orc_first=False)  # the player has card 1, the orc card 2
+    panel = session.panel("player")
+    wait = next(b for b in panel.buttons if b.id == "wait")
+    assert wait.enabled and [o[0] for o in wait.options] == ["orc"]
+    view = session.press_turn("wait", "orc")
+    while isinstance(view, WaitingView):
+        view = session.choose("take")
+    assert _cards(session) == {"player": 2, "orc": 1}
+    assert _labels(view).count("Orc attack") == 1  # the orc went now
+    fight = session._state.fight  # noqa: SLF001
+    assert fight["round"] == 1 and fight["waited"] == ["player"]  # the round goes on
+    # The player's own action now comes later in the same round, and the orc doesn't act twice.
+    view = session.press_turn("attack", "orc")
+    while isinstance(view, WaitingView):
+        view = session.choose("take")
+    assert _labels(view).count("Orc attack") == 0
+    assert session._state.fight["round"] == 2  # noqa: SLF001
+    assert session._state.fight["waited"] == []  # noqa: SLF001
+
+
+def test_wait_is_greyed_when_nobody_acts_later_or_after_waiting(tmp_path: Path) -> None:
+    session = _session(tmp_path, orc_first=True)  # the orc already has the lower card
+    wait = next(b for b in session.panel("player").buttons if b.id == "wait")
+    assert not wait.enabled and "Nobody acts later" in wait.reason
+    again = _session(tmp_path / "again", orc_first=False)
+    again.press_turn("wait", "orc")
+    while again.waiting() is not None:
+        again.choose("take")
+    wait = next(b for b in again.panel("player").buttons if b.id == "wait")
+    assert not wait.enabled and "already waited" in wait.reason

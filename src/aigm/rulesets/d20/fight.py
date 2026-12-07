@@ -4,7 +4,7 @@ The fight is a dict the engine only stores (``GameState.fight``)::
 
     {"round": 1, "pcs": [ids], "fighters": [ids], "cards": {id: number}, "joining": [ids],
      "out": {id: "fled" | "surrendered"}, "prisoners": [ids], "distance": {id: meters},
-     "prone": [ids], "acted": [foe ids], "reacted": [pc ids]}
+     "prone": [ids], "acted": [foe ids], "reacted": [pc ids], "waited": [pc ids]}
 
 ``acted`` are the foes who have already acted this round (those with a lower card than the
 acting character's go first) and ``reacted`` the characters who spent their action on a
@@ -144,6 +144,7 @@ def next_round(fight: JSON, dice: Dice) -> JSON:
         "joining": [],
         "acted": [],
         "reacted": [],
+        "waited": [],
         "cards": draw_cards(fighters, pcs, dice),
     }
 

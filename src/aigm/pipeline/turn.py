@@ -192,6 +192,8 @@ class Waiting:
     rejection: str | None = None
     defence: bool = False
     """Waiting for the player's defence against a foe's hit, not for their own roll."""
+    pending: tuple[Action, ...] = ()
+    """The other characters' actions, resolved after this roll is settled (issue 164)."""
 
     @property
     def turn(self) -> int:
@@ -330,9 +332,24 @@ class TurnPipeline:
         also: list[tuple[Action, Resolution]] = []
         if pressed is None and not (foes or state.fight):
             taken = {first_actor} if first_actor else set()
-            also = self._resolve_also(
-                _parse_also(data, pcs, taken, turn), state, action, resolution, dice, turn
-            )
+            more = _parse_also(data, pcs, taken, turn)
+            if action is not None and resolution is not None and more:
+                # The lead's roll may offer choices (a push): settle it first, then the others.
+                lead = tuple(self.ruleset.choices(action, resolution, state.to_json()))
+                if lead and action.actor in pcs:
+                    return Waiting(
+                        player_input,
+                        state,
+                        seed,
+                        action,
+                        resolution,
+                        lead,
+                        dice,
+                        calls,
+                        recent,
+                        pending=tuple(more),
+                    )
+            also = self._resolve_also(more, state, action, resolution, dice, turn)
             if action is None and also:
                 action, resolution = also.pop(0)
                 acting = action.actor
@@ -549,6 +566,7 @@ class TurnPipeline:
             calls,
             waiting.recent,
             acting=action.actor,
+            pending=waiting.pending,
         )
 
     def _judge(
@@ -593,9 +611,12 @@ class TurnPipeline:
         intent_error: str | None = None,
         resolution_failed: bool = False,
         also: Sequence[tuple[Action, Resolution]] = (),
+        pending: Sequence[Action] = (),
     ) -> TurnResult:
         """Steps 3 to 7: apply, the foes' attacks, narrate, extract and save."""
         turn = state.turn + 1
+        if pending:  # the others act once the lead's own roll is settled (issue 164)
+            also = self._resolve_also(list(pending), state, action, resolution, dice, turn)
         defender = action.actor if action is not None else acting
         action_rolls = len(dice.log)
         dropped: list[DroppedDelta] = []

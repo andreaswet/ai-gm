@@ -245,3 +245,26 @@ def test_a_replay_parses_a_promoted_action_the_same_way() -> None:
     )
     assert again.event.rolls == result.event.rolls and again.event.rolls
     assert again.event.action == result.event.action
+
+
+def test_the_lead_keeps_its_choices_and_the_others_act_after_them(monkeypatch) -> None:
+    from aigm.pipeline import Waiting
+    from aigm.ruleset import Choice
+
+    monkeypatch.setattr(
+        RS, "choices", lambda action, resolution, state: [Choice("push", "Push")], raising=False
+    )
+    also = [{"kind": "test", "actor": "bram", "params": {"attribute": "mind"}}]
+    providers = Providers(
+        intent=FakeProvider([Completion(json.dumps(_two(also)), PRICE.usage(1, 1))]),
+        narrator=FakeProvider([Completion("Prose.", PRICE.usage(1, 1))]),
+        extractor=FakeProvider([Completion('{"deltas": []}', PRICE.usage(1, 1))]),
+    )
+    pipeline = TurnPipeline(RS, providers, _Memory(), PROMPTS, "ash")
+    waiting = pipeline.start("go", _state(), 1, None)
+    assert isinstance(waiting, Waiting) and waiting.choices[0].id == "push"
+    assert [a.actor for a in waiting.pending] == ["bram"]
+    assert len(waiting.dice.log) == 1  # only the lead has rolled so far
+    result = pipeline.resume(waiting, None)
+    assert len(result.event.rolls) == 2
+    assert [row["actor"] for row in result.event.resolution.details["also"]] == ["bram"]

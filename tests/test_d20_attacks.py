@@ -413,6 +413,9 @@ def test_a_critical_hit_can_trade_for_a_free_attack_on_another_foe() -> None:
     missed = RS.choose(action, result, Pick("crit_attack", "imp"), state, Scripted(19))
     assert not missed.details["free_attack"]["hit"]
     assert not [d for d in missed.deltas if d.target == "imp" and d.path == "hp"]
+    fumbled = RS.choose(action, result, Pick("crit_attack", "imp"), state, Scripted(20, 1))
+    assert fumbled.details["free_attack"]["mishap"]
+    assert "a mishap" in RS.narration_brief(fumbled)
     with pytest.raises(IntentError):
         RS.choose(action, result, Pick("crit_attack", "orc"), state, Scripted())
 

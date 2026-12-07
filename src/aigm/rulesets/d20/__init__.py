@@ -1825,6 +1825,8 @@ class D20:
             lines.append(
                 f"{free_hit['name']} gets a free extra attack on {free_hit['target']}: {word}."
             )
+            if free_hit.get("mishap"):
+                lines.append(f"A natural 20 on the free attack, a mishap: {free_hit['mishap']}.")
         if details.get("shoved"):
             lines.append(f"{details['shoved']} is shoved back 2 m.")
         top = details.get("pc_max", 1)

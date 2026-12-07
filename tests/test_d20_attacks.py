@@ -361,3 +361,11 @@ def test_a_skipped_defence_pause_takes_the_blow() -> None:
     )
     result = RS.resolve_attacks(action, skipped, _order(_state()), Scripted(5, 4))
     assert result.details["attacks"][0]["damage"] == 3
+
+
+def test_closing_in_to_attack_moves_only_the_packs_meters() -> None:
+    state = _state()
+    state["fight"] = fights.with_distance(state["fight"], "orc", 12)  # a 10 m move leaves 2 m
+    result = _attack(state, Scripted(5, 4, 3))
+    moved = [d for d in result.deltas if d.target == FIGHT_TARGET]
+    assert result.success and fights.distance(moved[0].value, "orc") == 2

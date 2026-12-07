@@ -946,7 +946,7 @@ class D20:
             if apart - pack.movement > pack.reach:
                 raise IntentError(f"{foe_name} is out of reach")
             # Movement is not an action: close in, then strike.
-            fight = fights.with_distance(fight, target, 0)
+            fight = fights.with_distance(fight, target, apart - pack.movement)
             state = {**state, "fight": fight}
             closed.append(StateDelta("set", FIGHT_TARGET, "", fight))
         weapon = self._weapon(char)

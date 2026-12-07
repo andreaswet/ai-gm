@@ -230,17 +230,27 @@ def _comeback(row: JSON) -> list[str]:
     return lines
 
 
-def _action_lines(resolution: Resolution | None) -> list[str]:
-    """The round log lines for the character's own action: an attack, and a critical hit's
-    free extra attack, from their final records (a choice after the roll may change the
-    damage); anything else from its summary."""
+def _action_lines(resolution: Resolution | None, actor: str) -> list[str]:
+    """The round log lines for the character's own action (D-043): an attack and a critical
+    hit's free extra attack from their final records (a choice after the roll may change the
+    damage), anything else from its summary; then the foes' free attacks on ``actor`` as they
+    leave melee, and this turn's death rolls."""
     if resolution is None:
         return []
+    details = resolution.details
     attack = resolution.player_attack
     if attack is None:
-        return [resolution.summary] if resolution.summary else []
-    rows = [attack, AttackRecord.from_json(resolution.details.get("free_attack"))]
-    return [_hit_line(row.attacker, row.target, row.hit, row.damage) for row in rows if row]
+        lines = [resolution.summary] if resolution.summary else []
+    else:
+        rows = [attack, AttackRecord.from_json(details.get("free_attack"))]
+        lines = [_hit_line(r.attacker, r.target, r.hit, r.damage) for r in rows if r]
+    for row in details.get("free", []):
+        lines.append(_hit_line(row["name"], actor, row["hit"], row["damage"]))
+    for row in details.get("deaths", []):
+        word = "passes" if row["success"] else "fails"
+        end = {"dead": " and dies", "recovered": " and recovers"}.get(row.get("outcome", ""), "")
+        lines.append(f"{row['name']} {word} a death roll{end}")
+    return lines
 
 
 def _hit_line(attacker: str, target: str, hit: bool, damage: int) -> str:
@@ -1009,7 +1019,7 @@ class D20:
         harm: list[JSON] = []
         log: list[str] = []  # the round so far (D-043): the action's result, then the foes'
         if not before:
-            log += _action_lines(resolution)
+            log += _action_lines(resolution, defender_name)
         for foe in foes:
             char = changes[foe.id]
             name = changes.name(foe.id)

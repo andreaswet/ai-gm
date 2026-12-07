@@ -209,7 +209,19 @@ def test_the_log_takes_an_attack_from_its_final_record() -> None:
     free = {"name": "Wren", "target": "Imp", "hit": True, "damage": 7}
     details = {"attack": attack, "free_attack": free}
     resolution = Resolution(True, "Wren hits Orc for 13 damage", [], details)
-    assert _action_lines(resolution) == ["Wren hits Orc for 7 damage", "Wren hits Imp for 7 damage"]
+    lines = ["Wren hits Orc for 7 damage", "Wren hits Imp for 7 damage"]
+    assert _action_lines(resolution, "Wren") == lines
+
+
+def test_the_log_has_free_attacks_on_a_move_and_death_rolls() -> None:
+    free = [{"name": "Orc", "hit": True, "damage": 1}]
+    deaths = [{"name": "Bram", "success": False, "outcome": "dead"}]
+    moved = Resolution(True, "Wren moves away", [], {"free": free, "deaths": deaths})
+    assert _action_lines(moved, "Wren") == [
+        "Wren moves away",
+        "Orc hits Wren for 1 damage",
+        "Bram fails a death roll and dies",
+    ]
 
 
 def test_foes_who_lose_their_target_keep_their_turn() -> None:

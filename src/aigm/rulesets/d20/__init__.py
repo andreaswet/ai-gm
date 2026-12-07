@@ -78,7 +78,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from aigm.core.delta import CLOCK_TARGET, FIGHT_TARGET
-from aigm.core.names import entity_title
+from aigm.core.names import entity_label, entity_name, entity_title
 from aigm.dice import Dice
 from aigm.ruleset import (
     DANGER_WORDS,
@@ -252,6 +252,18 @@ def _action_lines(resolution: Resolution | None, actor: str) -> list[str]:
         end = {"dead": " and dies", "recovered": " and recovers"}.get(row.get("outcome", ""), "")
         lines.append(f"{row['name']} {word} a death roll{end}")
     return lines
+
+
+def _groups(changes: _Changes, foes: list[Foe]) -> dict[str, str]:
+    """The group key of each common foe: foes the story hasn't named, by their label, so
+    three "goblin"s share a card (D-046). A named foe acts on its own card."""
+    keys = {}
+    for foe in foes:
+        char = changes[foe.id]
+        label = entity_label(char)
+        if label and not entity_name(char):
+            keys[foe.id] = " ".join(label.lower().split())
+    return keys
 
 
 def _hit_line(attacker: str, target: str, hit: bool, damage: int) -> str:
@@ -1025,7 +1037,7 @@ class D20:
                 p for p in pcs if p in here and "hp" in changes[p] and not changes[p].get("dead")
             ]
             ids = [*dict.fromkeys([actor, *party]), *(f.id for f in foes)]
-            fight = fights.join(existing, ids, pcs, dice)
+            fight = fights.join(existing, ids, pcs, dice, _groups(changes, foes))
             foes, done, round_over = self._turns(fight, actor, foes, changes, before, waited)
         # Who can no longer parry or dodge this round: they have had their turn or spent it
         # (D-041, D-044). A character who waits has not had their turn yet.
@@ -1223,23 +1235,27 @@ class D20:
     ) -> tuple[list[Foe], list[str], bool]:
         """The foes who act now, who has had their turn, and whether the round ends (D-044).
 
-        ``before`` the defender's action: the foes still to act with a lower card. After it:
-        the defender has had their turn (unless they waited), and the foes still to act go in
-        card order until a player character who still has a turn is next. When none is, the
-        round ends. A foe who has just joined has no card until the next round.
+        ``before`` the defender's action: the foes still to act with a lower card than the
+        first player character still to act, normally the defender. After it: the defender has
+        had their turn if it was theirs (not when they waited, or when a fight they started
+        has another character's card first, D-046), and the foes still to act go in card
+        order until a player character who still has a turn is next. When none is, the round
+        ends. A foe who has just joined has no card until the next round.
         """
         named = {f.id: f for f in foes}
         done = list(fight.get("acted", []))
         order = fights.acting_order(fight)
+        chars = {p: changes[p] for p in fight["pcs"] if p in fight["cards"]}
+        first = fights.next_pc(fight, chars)
         if before:
-            mine = fight["cards"].get(defender)
+            mine = fight["cards"].get(first or defender)
             now = [
                 e
                 for e in order
                 if e in named and e not in done and mine is not None and fight["cards"][e] < mine
             ]
             return [named[e] for e in now], done, False
-        if not waited and defender not in done:
+        if not waited and defender not in done and first == defender:
             done.append(defender)
         now = []
         for eid in order:
@@ -1479,6 +1495,12 @@ class D20:
             state.get("fight") or {}
         ).get("reacted", []):
             return f"{who} used their action this round (to parry, dodge or help)"
+        due = self.turn_of(state)
+        cards = (state.get("fight") or {}).get("cards", {})
+        if action.kind != "freeform" and action.actor in cards and due not in (None, action.actor):
+            # A fight this character's order started: everyone acts on their card (D-046).
+            first = entity_title(state["entities"][due]) or due
+            return f"the fight begins, and {first}'s card comes before {who}'s"
         if self.pack.death is None or action.kind in ("rally", "save_life"):
             return None
         if actor.get("dead"):
@@ -1866,7 +1888,7 @@ class D20:
             for p in fight["pcs"]
             if p != actor and p in here and p in chars and fights.takes_turn(fight, p, chars[p])
         ]
-        return [
+        later = [
             f
             for f in fights.acting_order(fight)
             if (f in pcs or f in self._foes_up(state))
@@ -1874,6 +1896,11 @@ class D20:
             and f not in fight.get("acted", [])
             and f not in fight.get("waited", [])
         ]
+        # A group sharing a card is one choice: the swap moves the whole group (D-046).
+        firsts: dict[int, str] = {}
+        for f in later:
+            firsts.setdefault(fight["cards"][f], f)
+        return list(firsts.values())
 
     def _wait(self, action: Action, state: JSON) -> Resolution:
         """Wait: swap cards with a foe who acts later, so the foe acts now and the character
@@ -1888,7 +1915,9 @@ class D20:
         if other not in self._waitable(state, action.actor):
             raise IntentError(f"{name} can't swap cards with {other!r} now")
         cards = fight["cards"]
-        swapped = {**cards, action.actor: cards[other], other: cards[action.actor]}
+        group = [f for f, n in cards.items() if n == cards[other] and f not in fight["pcs"]]
+        group = group if other not in fight["pcs"] else [other]
+        swapped = {**cards, action.actor: cards[other], **dict.fromkeys(group, cards[action.actor])}
         waited = [*fight.get("waited", []), action.actor]
         deltas = [
             StateDelta("set", FIGHT_TARGET, "", {**fight, "cards": swapped, "waited": waited})
@@ -1966,9 +1995,14 @@ class D20:
             if weak
             else "No foe is within reach: move closer first."
         )
-        later = tuple(
-            (eid, entity_title(chars[eid]) or eid) for eid in self._waitable(state, actor)
-        )
+        cards = fight["cards"]
+
+        def card_of(eid: str) -> str:  # a group sharing a card is named once, with its size
+            name = entity_title(chars[eid]) or eid
+            size = sum(1 for n in cards.values() if n == cards[eid])
+            return f"{name} and {size - 1} more" if size > 1 else name
+
+        later = tuple((eid, card_of(eid)) for eid in self._waitable(state, actor))
         no_wait = (
             f"{who} has already waited this round."
             if actor in fight.get("waited", [])
@@ -2001,7 +2035,7 @@ class D20:
     def turn_of(self, state: JSON) -> str | None:
         """The player character whose card is next this round, in a fight (D-044)."""
         fight = state.get("fight")
-        return fights.next_pc(fight, state["entities"]) if fight else None
+        return fights.next_pc(fight, state["entities"]) if fight and "cards" in fight else None
 
     def press(self, actor: str, button: str, option: str | None, state: JSON) -> Action:
         panel = self.panel(actor, state)

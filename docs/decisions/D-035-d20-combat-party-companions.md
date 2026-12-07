@@ -55,4 +55,4 @@
 
 **Why:** The human's rule for the d20 ruleset is to recreate the book as accurately as possible, and D-033's simple shape (one exchange per turn, no death) doesn't do that. Code applies every fixed rule so fights stay consistent (golden rules 1 and 7); the AI only makes the calls the book gives the GM, and the reasons let the player check them. Companions are the one deliberate addition: with one player running the party, they must feel like real party members, and death rolls turn a sudden drop to 0 HP into a rescue instead of an abrupt death. Buttons make combat exact, cheaper and faster than reading typed text; the text box keeps the game open to anything else. This rules out house rules, the AI deciding results, an improvised-weapon list, a combat map in Milestone 1, and companions handed out at the start.
 
-**Status:** proposed
+**Status:** proposed; partly superseded by D-046 (when NPCs share a card)

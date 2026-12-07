@@ -89,6 +89,8 @@ class GameState:
     has_map: bool = False
     clock: int = 0
     """Game time in the ruleset's smallest clock unit (D-039)."""
+    fight: JSON | None = None
+    """The fight in progress, or ``None``. Its shape belongs to the ruleset (D-035)."""
     party: list[str] = field(default_factory=list)
     """Ids of the player characters the player plays, in order; empty for a lone character
     (D-035). Fixed at the start; splitting and joining come later."""
@@ -148,6 +150,7 @@ class GameState:
             **({"has_map": True} if self.has_map else {}),
             **({"clock": self.clock} if self.clock else {}),
             **({"party": list(self.party)} if self.party else {}),
+            **({"fight": copy.deepcopy(self.fight)} if self.fight else {}),
             "scene": self.scene.to_json(),
             "entities": {eid: e.to_json() for eid, e in self.entities.items()},
         }
@@ -163,6 +166,7 @@ class GameState:
             has_map=data.get("has_map", False),
             clock=int(data.get("clock", 0)),
             party=list(data.get("party", [])),
+            fight=copy.deepcopy(data["fight"]) if data.get("fight") else None,
         )
 
     def copy(self) -> GameState:

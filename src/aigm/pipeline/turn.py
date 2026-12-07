@@ -432,7 +432,7 @@ class TurnPipeline:
             resolution = replace(resolution, deltas=committed)
 
         # 3b. The foes' attacks, after the player's action (D-033)
-        if foes:
+        if foes or new_state.fight:  # a fight in progress is reconciled even with no foes
             new_state, resolution = self._resolve_attacks(
                 action or Action(FREEFORM, defender, foes=foes),
                 resolution,

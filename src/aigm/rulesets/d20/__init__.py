@@ -25,10 +25,14 @@ Characters have six attributes, skills (a base chance from the attribute,
 double when trained), HP, WP and conditions. The skill list, attribute links,
 base-chance table, conditions and starting character come from a rules pack.
 
-Combat is not built yet. Foes' attacks follow the contract's minimal shape
-(D-033) until the combat issues replace it: a foe's first fight gives it HP, an
-attack chance and a damage die from its danger word, and each foe still up
-rolls one attack.
+Fights (D-035, issue #149): a fight starts when the intent model lists foes. Code keeps
+it in ``GameState.fight`` (see :mod:`aigm.rulesets.d20.fight`): who is in it, numbered
+cards dealt each round, who has fled, surrendered or been bound, and the end. Foes act
+in card order and a foe who is down, out or bound doesn't attack; someone joining waits
+for the next round. The fight ends, won or lost, when no foe or no player character can
+fight. Attacks and damage are still the contract's minimal shape (D-033) until the next
+combat issues replace them: a foe's first fight gives it HP, an attack chance and a
+damage die from its danger word, and each foe still up rolls one attack.
 
 Game clock (D-035, D-039): a round is 10 seconds, a stretch 15 minutes, a shift
 6 hours and a day 4 shifts. Each turn of fighting adds one round. Outside a
@@ -41,7 +45,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from aigm.core.delta import CLOCK_TARGET
+from aigm.core.delta import CLOCK_TARGET, FIGHT_TARGET
 from aigm.core.names import entity_title
 from aigm.dice import Dice
 from aigm.ruleset import (
@@ -57,6 +61,7 @@ from aigm.ruleset import (
     StateDelta,
     UnknownTargetError,
 )
+from aigm.rulesets.d20 import fight as fights
 from aigm.rulesets.d20.pack import SIDES, RulesPack, load_rules_pack
 
 NATURAL_SUCCESS = 1
@@ -523,16 +528,26 @@ class D20:
         defender_name = changes.name(defender)
         _hp(changes[defender], defender_name)
         attacks: list[JSON] = []
-        fought = False
-        for foe in action.foes:
-            if changes[foe.id].get("kind") in NOT_FIGHTERS:
-                continue
-            fought = True
+        foes = [f for f in action.foes if changes[f.id].get("kind") not in NOT_FIGHTERS]
+        for foe in foes:
             self._first_fight(changes, foe, dice)
+        pcs: list[str] = state.get("party") or [defender]
+        fight = None
+        existing = state.get("fight")
+        if existing and foes:
+            existing = fights.reconcile(existing, state["scene"]["present"])
+        if foes:
+            fight = fights.join(existing, [defender, *(f.id for f in foes)], pcs, dice)
+            # Foes act in card order; one who has just joined has no card until next round.
+            place = {eid: i for i, eid in enumerate(fights.acting_order(fight))}
+            foes = sorted((f for f in foes if f.id in place), key=lambda f: place[f.id])
+        for foe in foes:
             char = changes[foe.id]
             name = changes.name(foe.id)
-            if _hp(char, name) == 0:
-                continue  # down: no attack
+            if fights.is_out(fight, defender):
+                break  # the defender has fled, surrendered or is bound: no target, no roll
+            if not fights.can_fight(fight, foe.id, char) or _hp(char, name) == 0:
+                continue  # down, fled, surrendered or bound: no attack
             roll = roll_under(char["attack"], [], [], dice, f"{name} attack")
             damage = (
                 sum(dice.roll(1, char["damage"], label=f"{name} damage")) if roll.success else 0
@@ -542,15 +557,42 @@ class D20:
             )
             if damage:
                 changes.set(defender, "hp", max(0, _hp(changes[defender], defender_name) - damage))
-        fight = [
-            {"id": eid, "name": changes.name(eid), "state": _condition(changes[eid])}
+        shown = [
+            {
+                "id": eid,
+                "name": changes.name(eid),
+                "state": fights.state_word(fight, eid, changes[eid]),
+            }
             for eid in (defender, *(foe.id for foe in action.foes))
             if "hp" in changes[eid]
         ]
-        if fought:
+        details: JSON = {}
+        if fight is not None:
             changes.deltas.append(StateDelta("add", CLOCK_TARGET, "", 1))  # one combat round
+            details["round"] = fight["round"]
+            details["order"] = [changes.name(e) for e in fights.acting_order(fight)]
+            chars = {
+                e: changes[e]
+                for e in (*pcs, *fight["fighters"], *fight["joining"])
+                if "hp" in changes[e]
+            }
+            result = fights.outcome(fight, chars, pcs)
+            if result is not None:
+                details["outcome"] = result
+            after = None if result else fights.next_round(fight, dice)
+            changes.deltas.append(StateDelta("set", FIGHT_TARGET, "", after))
+        elif existing:
+            # Nobody fights this turn: a fight left over from earlier is over.
+            details["outcome"] = "ended"
+            changes.deltas.append(StateDelta("set", FIGHT_TARGET, "", None))
         base = resolution or Resolution(success=True, summary="")
-        details = {**base.details, "defender": defender_name, "attacks": attacks, "fight": fight}
+        details = {
+            **base.details,
+            **details,
+            "defender": defender_name,
+            "attacks": attacks,
+            "fight": shown,
+        }
         return Resolution(base.success, base.summary, [*base.deltas, *changes.deltas], details)
 
     def clock_units(self) -> tuple[ClockUnit, ...]:
@@ -565,6 +607,11 @@ class D20:
 
     def validate_delta(self, delta: StateDelta, state: JSON) -> bool:
         pack, path, value = self.pack, delta.path, delta.value
+        if delta.target == FIGHT_TARGET:
+            # The whole fight is checked here; its parts arrive as paths and are not.
+            return path != "" or (
+                delta.op == "set" and (delta.value is None or isinstance(delta.value, dict))
+            )
         if path in ("hp", "wp"):
             return _whole(value, 0)
         if path in ("max_hp", "max_wp", "attack", "damage"):
@@ -602,6 +649,16 @@ class D20:
         for attack in resolution.foe_attacks:
             outcome = f"hit for {attack.damage} damage" if attack.hit else "miss"
             lines.append(f"{attack.attacker} attacks {attack.target}: {outcome}.")
+        if "round" in details:
+            lines.append(
+                f"Fight, round {details['round']}. Order of action: {', '.join(details['order'])}."
+            )
+        if details.get("outcome") == "won":
+            lines.append("The fight is over: every foe is down, gone or has given up.")
+        elif details.get("outcome") == "ended":
+            lines.append("The fight has ended: nobody is fighting now.")
+        elif details.get("outcome") == "lost":
+            lines.append("The fight is over: nobody on the player's side can fight.")
         if details["fight"]:
             states = "; ".join(f"{f['name']} is {f['state']}" for f in details["fight"])
             lines.append(f"Now: {states}.")

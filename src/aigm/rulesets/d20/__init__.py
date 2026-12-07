@@ -300,7 +300,27 @@ class D20:
                             },
                         },
                     },
-                }
+                },
+                {
+                    "description": "Move in a fight (only while a fight is on): toward one "
+                    "foe, or away from all of them when no foe is named. Leaving melee takes "
+                    "a roll, which the rules call for.",
+                    "properties": {
+                        "kind": {"const": "move"},
+                        "params": {
+                            "properties": {
+                                "toward": {
+                                    "type": "string",
+                                    "description": "The exact ID of the foe to close in on.",
+                                },
+                                "dash": {
+                                    "type": "boolean",
+                                    "description": "True to dash: twice as far.",
+                                },
+                            },
+                        },
+                    },
+                },
             ]
         }
 
@@ -597,6 +617,11 @@ class D20:
             details["round"] = fight["round"]
             details["order"] = [changes.name(e) for e in fights.acting_order(fight)]
             details["moves"] = moves
+            details["distances"] = [
+                {"name": changes.name(f.id), "meters": fights.distance(fight, f.id)}
+                for f in action.foes
+                if fights.distance(fight, f.id)
+            ]
             chars = {
                 e: changes[e]
                 for e in (*pcs, *fight["fighters"], *fight["joining"])
@@ -772,6 +797,16 @@ class D20:
         for attack in resolution.foe_attacks:
             outcome = f"hit for {attack.damage} damage" if attack.hit else "miss"
             lines.append(f"{attack.attacker} attacks {attack.target}: {outcome}.")
+        for move in details.get("moves", []):
+            name, meters = move["name"], move["meters"]
+            lines.append(
+                f"{name} closes in, {meters} m away now."
+                if meters
+                else f"{name} closes in and reaches melee."
+            )
+        if details.get("distances"):
+            apart = ", ".join(f"{d['name']} {d['meters']} m" for d in details["distances"])
+            lines.append(f"Distance from the party: {apart}.")
         if "round" in details:
             lines.append(
                 f"Fight, round {details['round']}. Order of action: {', '.join(details['order'])}."

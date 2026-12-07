@@ -123,3 +123,22 @@ def test_the_packs_combat_table_is_checked(tmp_path: Path) -> None:
     shutil.rmtree(folder)
     shutil.copytree(SAMPLE, folder)
     assert load_rules_pack(folder).movement == 10
+
+
+def test_the_narrator_brief_tells_foe_moves_and_distances() -> None:
+    action = Action("hold", "pc", foes=(Foe("orc"),))
+    far = RS.resolve_attacks(action, None, _state(25), Dice(1))
+    brief = RS.narration_brief(far)
+    assert (
+        "Orc closes in, 15 m away now." in brief and "Distance from the party: Orc 15 m." in brief
+    )
+    near = RS.resolve_attacks(action, None, _state(5), Dice(1))
+    assert "Orc closes in and reaches melee." in RS.narration_brief(near)
+    assert "Distance from the party" not in RS.narration_brief(near)
+
+
+def test_typed_movement_is_in_the_action_schema_and_resolves_like_the_button() -> None:
+    kinds = [a["properties"]["kind"]["const"] for a in RS.action_schema()["oneOf"]]
+    assert kinds == ["test", "move"]
+    typed = Action("move", "pc", {"toward": "orc", "dash": True})
+    assert _orc_distance(RS.resolve(typed, _state(25), Dice(1))) == 5

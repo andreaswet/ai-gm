@@ -605,7 +605,9 @@ class CampaignSession:
             self._view(result.event),
             facts_saved=result.facts_saved,
             rejected=tuple(result.dropped),
-            player_rolled=any(roll.results for roll in result.event.rolls[: result.action_rolls]),
+            player_rolled=any(
+                roll.results for roll in result.event.rolls[result.pre_rolls : result.action_rolls]
+            ),
         )
         if result.intent_error is not None:
             view = replace(view, intent_error=INTENT_ERROR_MESSAGE)

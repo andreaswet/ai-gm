@@ -112,3 +112,12 @@ def test_a_fall_before_the_action_starts_death_rolls_next_turn(tmp_path: Path) -
     labels = _labels(view)
     assert "Orc damage" in labels and "Wren death roll" not in labels
     assert session._state.entities["player"].attrs["hp"] == 0  # noqa: SLF001
+
+
+def test_the_foes_rolls_before_the_action_are_not_the_players(tmp_path: Path) -> None:
+    session = _session(tmp_path, orc_first=True)
+    view = session.press_turn("hold")
+    while isinstance(view, WaitingView):
+        view = session.choose("take")
+    assert "Orc attack" in _labels(view)
+    assert view.player_rolled is False

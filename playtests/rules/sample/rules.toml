@@ -1,0 +1,54 @@
+# A small made-up rules pack for the d20 ruleset, for tests and play-tests.
+# Real packs live under AIGM_DATA_DIR/rules/<pack>/rules.toml, never on GitHub (D-024).
+name = "Sample rules"
+
+# Six attribute IDs. HP comes from one of them, WP from another.
+attributes = ["MIG", "GRT", "FIN", "WIT", "RES", "PRE"]
+hp_attribute = "GRT"
+wp_attribute = "RES"
+
+# A skill's base chance: the first row whose up_to is at least the skill's
+# attribute. Trained skills get double. The last up_to is the highest attribute.
+base_chance = [
+  { up_to = 4, chance = 2 },
+  { up_to = 8, chance = 4 },
+  { up_to = 12, chance = 6 },
+  { up_to = 16, chance = 8 },
+  { up_to = 20, chance = 10 },
+]
+
+# Skill name = the attribute it uses.
+[skills]
+Climbing = "FIN"
+Lifting = "MIG"
+Mending = "WIT"
+Noticing = "WIT"
+Pleading = "PRE"
+Riding = "FIN"
+Sneaking = "FIN"
+Stories = "WIT"
+Swimming = "GRT"
+Tracking = "WIT"
+Blades = "MIG"
+Slings = "FIN"
+
+# One condition per attribute: a bane on that attribute and its skills.
+[conditions]
+worn = "MIG"
+feverish = "GRT"
+clumsy = "FIN"
+muddled = "WIT"
+fearful = "RES"
+glum = "PRE"
+
+# The starting character, until character creation has its own decision.
+[character]
+trained = ["Climbing", "Noticing", "Sneaking", "Blades", "Pleading", "Tracking"]
+
+[character.attributes]
+MIG = 11
+GRT = 13
+FIN = 14
+WIT = 10
+RES = 9
+PRE = 12

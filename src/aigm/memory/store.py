@@ -65,13 +65,22 @@ class MemoryStore:
         state: GameState,
         *,
         setting_id: str | None = None,
+        rules_pack: str | None = None,
     ) -> None:
         """Save the starting state and index its entities in one transaction."""
         with self._connection:
             self._connection.execute(
-                "INSERT INTO campaign (id, ruleset, seed, player_id, initial_state, setting_id) "
-                "VALUES (1, ?, ?, ?, ?, ?)",
-                (ruleset, str(seed), player_id, json.dumps(state.to_json()), setting_id),
+                "INSERT INTO campaign "
+                "(id, ruleset, seed, player_id, initial_state, setting_id, rules_pack) "
+                "VALUES (1, ?, ?, ?, ?, ?, ?)",
+                (
+                    ruleset,
+                    str(seed),
+                    player_id,
+                    json.dumps(state.to_json()),
+                    setting_id,
+                    rules_pack,
+                ),
             )
             for entity in state.entities.values():
                 self._write_entity(entity, state.turn)
@@ -90,6 +99,11 @@ class MemoryStore:
     def campaign_setting_id(self) -> str | None:
         row = self._connection.execute("SELECT setting_id FROM campaign WHERE id = 1").fetchone()
         return row["setting_id"] if row is not None else None
+
+    def campaign_rules_pack(self) -> str | None:
+        """The rules data pack the campaign was created with (D-024), if any."""
+        row = self._connection.execute("SELECT rules_pack FROM campaign WHERE id = 1").fetchone()
+        return row["rules_pack"] if row is not None else None
 
     def iter_events(self, after_turn: int = 0) -> Iterator[Event]:
         """Read recorded turns after ``after_turn`` in order, from a single database snapshot."""

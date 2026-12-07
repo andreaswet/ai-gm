@@ -1,5 +1,7 @@
 """Every registered ruleset must pass these tests."""
 
+from pathlib import Path
+
 import pytest
 
 from aigm import registry
@@ -7,11 +9,14 @@ from aigm.dice import Dice
 from aigm.ruleset import DANGER_WORDS, Action, AttackRecord, Foe, Resolution, Ruleset
 
 IDS = registry.available()
+SAMPLE_RULES = Path(__file__).resolve().parents[1] / "playtests" / "rules" / "sample"
+"""The made-up rules pack in the repo, for rulesets that read one (D-024)."""
 
 
 @pytest.fixture(params=IDS)
 def rs(request) -> Ruleset:
-    return registry.load(request.param)
+    pack = SAMPLE_RULES if registry.uses_rules_pack(request.param) else None
+    return registry.load(request.param, pack)
 
 
 def test_at_least_one_ruleset():

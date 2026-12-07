@@ -1441,3 +1441,29 @@ def test_an_old_save_shows_a_clear_message(client: TestClient, web_config: Path)
     assert response.status_code == 409
     assert "saved by an older version of aigm" in response.json()["detail"]
     assert "first" in client.get("/").text  # still listed, so it can be deleted
+
+
+def test_d20_campaign_uses_a_rules_pack_from_the_data_directory(
+    client: TestClient, tmp_path: Path
+) -> None:
+    shutil.copytree(
+        Path(__file__).parents[1] / "playtests" / "rules" / "sample",
+        tmp_path / "campaigns" / "rules" / "sample",
+    )
+    token = login(client)
+    assert '<option value="sample">sample</option>' in client.get("/").text
+    form = {"csrf": token, "name": "d20", "ruleset": "d20", "character": "Wren"}
+    missing = client.post("/campaigns", data=form, follow_redirects=False)
+    assert missing.status_code == 400 and "needs a rules pack" in missing.text
+
+    created = client.post("/campaigns", data={**form, "rules": "sample"}, follow_redirects=False)
+    assert created.status_code == 303
+    play_url = created.headers["location"]
+    sheet = client.get(play_url).text
+    assert "<dt>Skills</dt><dd>Climbing 16, " in sheet
+    assert "<dt>Conditions</dt><dd>None</dd>" in sheet
+    set_testing_mode(client, token, True, "d20")
+    action = '{"kind":"test","params":{"skill":"Climbing"}}'
+    played = client.post(f"{play_url}/turn", data={"action": action, "csrf": token})
+    assert played.status_code == 200
+    assert "Climbing roll (1d20)" in played.text

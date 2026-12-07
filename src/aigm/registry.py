@@ -1,21 +1,43 @@
-"""Load rulesets by id. Core code uses this instead of importing rulesets."""
+"""Load rulesets by id. Core code uses this instead of importing rulesets.
+
+A ruleset package exposes ``RULESET``, or, if it reads a rules data pack
+(D-024), ``with_rules_pack(folder)`` that returns the ruleset for that pack.
+"""
 
 from __future__ import annotations
 
 import importlib
 import pkgutil
+from pathlib import Path
+from types import ModuleType
 
 from aigm import rulesets as _pkg
-from aigm.ruleset import Ruleset
+from aigm.ruleset import Ruleset, RulesPackError
 
 
 def available() -> list[str]:
     return sorted(m.name for m in pkgutil.iter_modules(_pkg.__path__) if m.ispkg)
 
 
-def load(ruleset_id: str) -> Ruleset:
-    module = importlib.import_module(f"aigm.rulesets.{ruleset_id}")
-    rs = module.RULESET
+def _module(ruleset_id: str) -> ModuleType:
+    return importlib.import_module(f"aigm.rulesets.{ruleset_id}")
+
+
+def uses_rules_pack(ruleset_id: str) -> bool:
+    return hasattr(_module(ruleset_id), "with_rules_pack")
+
+
+def load(ruleset_id: str, rules_pack: Path | None = None) -> Ruleset:
+    """The ruleset, with the rules pack in folder ``rules_pack`` if it uses one."""
+    module = _module(ruleset_id)
+    if hasattr(module, "with_rules_pack"):
+        if rules_pack is None:
+            raise RulesPackError(f"Ruleset {ruleset_id} needs a rules pack.")
+        rs = module.with_rules_pack(rules_pack)
+    elif rules_pack is not None:
+        raise RulesPackError(f"Ruleset {ruleset_id} doesn't use a rules pack.")
+    else:
+        rs = module.RULESET
     if not isinstance(rs, Ruleset):
-        raise TypeError(f"{ruleset_id}.RULESET does not implement Ruleset")
+        raise TypeError(f"{ruleset_id} does not implement Ruleset")
     return rs

@@ -35,6 +35,7 @@ from aigm.session import (
     CampaignSession,
     OldCampaignError,
     ProvidersFactory,
+    RulesPackError,
     SettingPackError,
     SettingUploadNoSpace,
     SettingUploadTooLarge,
@@ -43,6 +44,7 @@ from aigm.session import (
     data_directory,
     delete_campaign,
     install_setting_archive,
+    list_rules_packs,
     list_settings,
     live_providers,
 )
@@ -206,6 +208,7 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
             campaign_sizes=dict(sorted(sizes.items())),
             folder_sizes=folders,
             rulesets=available(),
+            rules_packs=list_rules_packs(data_dir),
             settings=settings,
             setting_errors=setting_errors,
             upload_errors=upload_errors,
@@ -293,6 +296,7 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
         ruleset: Field = "",
         character: Field = "",
         setting: Field = "",
+        rules: Field = "",
         csrf: Field = "",
     ) -> Response:
         verify_form(request, csrf)
@@ -312,9 +316,10 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
                 character,
                 providers_factory=factory,
                 setting_id=setting or None,
+                rules_pack=rules or None,
                 data_dir=data_dir,
             )
-        except SettingPackError as exc:
+        except (SettingPackError, RulesPackError) as exc:
             return campaign_list(request, error=str(exc), status_code=400)
         except FileExistsError:
             return campaign_list(request, error="That campaign already exists.", status_code=409)
@@ -372,7 +377,7 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
         with campaign_access(path):
             try:
                 session = CampaignSession.open(path, providers_factory=factory, data_dir=data_dir)
-            except SettingPackError as exc:
+            except (SettingPackError, RulesPackError) as exc:
                 raise HTTPException(409, str(exc)) from exc
             except FileNotFoundError as exc:
                 raise HTTPException(404, "Campaign not found.") from exc

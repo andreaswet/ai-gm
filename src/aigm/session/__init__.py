@@ -5,6 +5,7 @@ Front ends handle input and output only. This package must never import
 """
 
 from aigm.memory import OldCampaignError
+from aigm.ruleset import RulesPackError
 from aigm.session.campaign import (
     INTENT_ERROR_MESSAGE,
     RULES_ERROR_MESSAGE,
@@ -26,6 +27,7 @@ from aigm.session.campaign import (
     campaign_access,
     create_campaign,
     delete_campaign,
+    load_ruleset,
 )
 from aigm.session.providers import config_path, fake_providers, live_providers
 from aigm.session.setting_upload import (
@@ -38,6 +40,7 @@ from aigm.session.settings import (
     SettingPack,
     SettingPackError,
     data_directory,
+    list_rules_packs,
     list_settings,
     load_setting_pack,
 )
@@ -53,6 +56,7 @@ __all__ = [
     "OldCampaignError",
     "ProvidersFactory",
     "RoleCost",
+    "RulesPackError",
     "RollView",
     "SceneSnapshot",
     "SceneView",
@@ -73,7 +77,9 @@ __all__ = [
     "delete_campaign",
     "fake_providers",
     "install_setting_archive",
+    "list_rules_packs",
     "list_settings",
     "live_providers",
+    "load_ruleset",
     "load_setting_pack",
 ]

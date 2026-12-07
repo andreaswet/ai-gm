@@ -39,7 +39,7 @@ from aigm.core.delta import apply_recorded_delta
 from aigm.memory import MemoryStore
 from aigm.pipeline import DroppedDelta, Providers, TurnPipeline, TurnPrompts, turn_seed
 from aigm.ruleset import JSON, AttackRecord, Ruleset
-from aigm.session.settings import SettingPack, load_setting, place_position
+from aigm.session.settings import SettingPack, load_setting, place_position, rules_pack_folder
 
 INTENT_ERROR_MESSAGE = "I couldn't resolve that action. Try rephrasing or naming your target."
 RULES_ERROR_MESSAGE = "The rules couldn't resolve that action, so it was narrated without dice."
@@ -233,17 +233,31 @@ def create_campaign(
     seed: int,
     *,
     setting_id: str | None = None,
+    rules_pack: str | None = None,
     data_dir: Path | None = None,
 ) -> Ruleset:
     """Create a campaign file. Never overwrites a file."""
-    ruleset = registry.load(ruleset_id)
+    ruleset = load_ruleset(ruleset_id, rules_pack, data_dir)
     setting = load_setting(setting_id, data_dir) if setting_id is not None else None
-    _initialize_campaign(path, ruleset, name, seed, setting)
+    _initialize_campaign(path, ruleset, name, seed, setting, rules_pack)
     return ruleset
 
 
+def load_ruleset(
+    ruleset_id: str, rules_pack: str | None = None, data_dir: Path | None = None
+) -> Ruleset:
+    """The ruleset, with rules pack ``rules_pack`` from the data directory if given (D-024)."""
+    folder = None if rules_pack is None else rules_pack_folder(rules_pack, data_dir)
+    return registry.load(ruleset_id, folder)
+
+
 def _initialize_campaign(
-    path: Path, ruleset: Ruleset, name: str, seed: int, setting: SettingPack | None
+    path: Path,
+    ruleset: Ruleset,
+    name: str,
+    seed: int,
+    setting: SettingPack | None,
+    rules_pack: str | None = None,
 ) -> GameState:
     player = Entity(PLAYER_ID, "character", ruleset.new_character({"name": name}))
     scene = Scene(present=[player.id], summary=OPENING_SCENE)
@@ -259,7 +273,12 @@ def _initialize_campaign(
         try:
             with MemoryStore(path) as store:
                 store.initialize_campaign(
-                    ruleset.id, seed, player.id, state, setting_id=setting.id if setting else None
+                    ruleset.id,
+                    seed,
+                    player.id,
+                    state,
+                    setting_id=setting.id if setting else None,
+                    rules_pack=rules_pack,
                 )
         except BaseException:
             path.unlink()
@@ -374,7 +393,7 @@ class CampaignSession:
             ruleset_id, campaign_seed, player_id, state = store.load_campaign()
             if ruleset_id not in registry.available():
                 raise ValueError(f"Campaign ruleset is unavailable: {ruleset_id}")
-            ruleset = registry.load(ruleset_id)
+            ruleset = load_ruleset(ruleset_id, store.campaign_rules_pack(), data_dir)
             setting_id = store.campaign_setting_id()
             setting = load_setting(setting_id, data_dir) if setting_id is not None else None
             state.has_map = setting is not None and setting.picture is not None
@@ -394,13 +413,14 @@ class CampaignSession:
         *,
         providers_factory: ProvidersFactory,
         setting_id: str | None = None,
+        rules_pack: str | None = None,
         data_dir: Path | None = None,
     ) -> CampaignSession:
         """Create and open a campaign, generating a seed when none is supplied."""
-        ruleset = registry.load(ruleset_id)
+        ruleset = load_ruleset(ruleset_id, rules_pack, data_dir)
         setting = load_setting(setting_id, data_dir) if setting_id is not None else None
         campaign_seed = secrets.randbits(63) if seed is None else seed
-        state = _initialize_campaign(path, ruleset, name, campaign_seed, setting)
+        state = _initialize_campaign(path, ruleset, name, campaign_seed, setting, rules_pack)
         return cls(
             path, ruleset, campaign_seed, PLAYER_ID, state, providers_factory, setting=setting
         )

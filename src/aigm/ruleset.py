@@ -17,6 +17,10 @@ DANGER_WORDS = ("weak", "normal", "tough")
 """How dangerous a character is the first time it fights, in words (D-033)."""
 
 
+class RulesPackError(ValueError):
+    """A rules data pack that is missing, invalid, or wrong for the ruleset (D-024)."""
+
+
 class UnknownTargetError(KeyError):
     """The action names a target ID that is absent from the game state."""
 

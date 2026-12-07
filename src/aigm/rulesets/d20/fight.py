@@ -3,7 +3,10 @@
 The fight is a dict the engine only stores (``GameState.fight``)::
 
     {"round": 1, "pcs": [ids], "fighters": [ids], "cards": {id: number}, "joining": [ids],
-     "out": {id: "fled" | "surrendered"}, "prisoners": [ids]}
+     "out": {id: "fled" | "surrendered"}, "prisoners": [ids], "distance": {id: meters}}
+
+``distance`` is how far each foe stands from the party, in meters; a foe not listed is in
+melee (0). Melee is distance 0 (D-035: code keeps distances, there is no map).
 
 Each round code draws numbered cards, one per fighter, without repeats; a lower number
 acts first. Player characters always get their own card; NPCs share one only once the
@@ -34,6 +37,16 @@ def reconcile(fight: JSON, present: list[str]) -> JSON:
         "joining": keep(fight.get("joining", [])),
         "cards": {eid: n for eid, n in fight["cards"].items() if eid in fighters},
     }
+
+
+def distance(fight: JSON, eid: str) -> int:
+    """Meters between a foe and the party; 0 is melee."""
+    return fight.get("distance", {}).get(eid, 0)
+
+
+def with_distance(fight: JSON, eid: str, meters: int) -> JSON:
+    """The fight with ``eid`` standing ``meters`` from the party."""
+    return {**fight, "distance": {**fight.get("distance", {}), eid: max(0, meters)}}
 
 
 def is_out(fight: JSON | None, eid: str) -> bool:

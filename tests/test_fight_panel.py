@@ -41,9 +41,10 @@ def test_the_panel_lists_the_order_the_hp_and_the_buttons() -> None:
     assert panel is not None and panel.heading == "Round 1"
     assert {row.id for row in panel.rows} == {"player", "orc"}
     assert all(row.hp and "card" in row.detail for row in panel.rows)
-    attack, hold = panel.buttons
+    buttons = {b.id: b for b in panel.buttons}
+    attack, hold = buttons["attack"], buttons["hold"]
     assert not attack.enabled and attack.reason and attack.options == (("orc", "Orc"),)
-    assert hold.enabled and hold.id == "hold"
+    assert hold.enabled and buttons["move_in"].options == (("orc", "Orc"),)
 
 
 def test_no_panel_without_a_fight_and_none_for_simple_d6() -> None:
@@ -56,7 +57,7 @@ def test_no_panel_without_a_fight_and_none_for_simple_d6() -> None:
 def test_a_character_who_cannot_act_has_a_greyed_hold_with_a_reason() -> None:
     state = _fight_state()
     state["entities"]["player"]["hp"] = 0
-    hold = RS.panel("player", state).buttons[1]
+    hold = RS.panel("player", state).buttons[-1]
     assert not hold.enabled and "can't act" in hold.reason
 
 
@@ -195,6 +196,6 @@ def test_the_panel_can_be_shown_for_another_party_member(
         token = re.search(r'name="csrf" value="([^"]+)"', client.get("/login").text)[1]
         client.post("/login", data={"password": "pw", "csrf": token})
         first = client.get("/campaigns/trio").text
-        assert 'name="actor" value="player"' in first and first.count("data-locked") == 2
+        assert 'name="actor" value="player"' in first and first.count("data-locked") == 6
         other = client.get("/campaigns/trio?actor=pc2").text
         assert 'name="actor" value="pc2"' in other and other.count("data-locked") == 1

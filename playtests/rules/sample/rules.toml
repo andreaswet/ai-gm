@@ -33,6 +33,7 @@ Stories = "WIT"
 Swimming = "GRT"
 Tracking = "WIT"
 Blades = "MIG"
+Evading = "FIN"
 Slings = "FIN"
 
 # One condition per attribute: a bane on that attribute and its skills.
@@ -55,3 +56,8 @@ FIN = 14
 WIT = 10
 RES = 9
 PRE = 12
+
+# Optional: distances in a fight. Meters moved in a turn, and the skill rolled to leave melee.
+[combat]
+movement = 10
+evade_skill = "Evading"

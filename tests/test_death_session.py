@@ -144,3 +144,40 @@ def test_the_last_blow_that_kills_ends_the_campaign_on_the_next_turn(tmp_path: P
     view = session.choose("take") if isinstance(waiting, WaitingView) else waiting
     assert isinstance(view, TurnView) and session.ended
     assert session._state.entities["player"].attrs["dead"] is True  # noqa: SLF001
+
+
+def _moving(intent: str):
+    extraction = json.dumps(
+        {
+            "deltas": [
+                {
+                    "op": "create",
+                    "target": "yard",
+                    "path": "",
+                    "value": {"kind": "place", "name": "Courtyard", "scale": "location"},
+                }
+            ],
+            "scene": {"location": "yard", "came_along": ["player", "pc2"]},
+        }
+    )
+
+    def factory(_text: str) -> Providers:
+        return Providers(
+            FakeProvider([Completion(intent, USAGE)]),
+            FakeProvider([Completion("Ash drags themselves to the courtyard.", USAGE)]),
+            FakeProvider([Completion(extraction, USAGE)]),
+        )
+
+    return factory
+
+
+def test_a_character_at_0_hp_cannot_move_the_scene_by_a_typed_freeform_turn(
+    tmp_path: Path,
+) -> None:
+    freeform = '{"kind":"freeform","params":{},"actor":"pc2"}'
+    down = _session(tmp_path / "down", DOWN, factory=_moving(freeform))
+    down.play_turn("Ash walks to the courtyard", actor="pc2")
+    assert down._state.scene.location is None  # noqa: SLF001
+    up = _session(tmp_path / "up", factory=_moving(freeform))
+    up.play_turn("Ash walks to the courtyard", actor="pc2")
+    assert up._state.scene.location == "yard"  # noqa: SLF001

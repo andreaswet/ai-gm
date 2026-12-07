@@ -127,6 +127,7 @@ def test_upkeep_and_campaign_over_leave_a_healthy_party_alone(rs):
     result = rs.upkeep(state, Dice(1))
     assert result is None or isinstance(result, Resolution)
     assert rs.campaign_over(state, ["pc"]) is False
+    assert rs.cannot_act(Action("freeform", "pc"), state) is None
 
 
 def test_clock_units_are_valid(rs):

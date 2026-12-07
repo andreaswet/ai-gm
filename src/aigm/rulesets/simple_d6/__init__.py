@@ -335,6 +335,9 @@ class SimpleD6:
     ) -> list[Choice]:
         return []
 
+    def cannot_act(self, action: Action, state: JSON) -> str | None:
+        return None
+
     def upkeep(self, state: JSON, dice: Dice) -> Resolution | None:
         return None  # nothing runs on its own
 

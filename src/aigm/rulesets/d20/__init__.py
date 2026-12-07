@@ -464,13 +464,8 @@ class D20:
         return eid
 
     def resolve(self, action: Action, state: JSON, dice: Dice) -> Resolution:
-        actor = state["entities"][action.actor]
-        if self.pack.death and action.kind not in ("rally", "save_life"):
-            who = entity_title(actor) or action.actor
-            if actor.get("dead"):
-                raise IntentError(f"{who} is dead")
-            if actor.get("hp") == 0 and not fights.can_fight(None, action.actor, actor):
-                raise IntentError(f"{who} is at 0 HP and can only try to rally")
+        if (reason := self.cannot_act(action, state)) is not None:
+            raise IntentError(reason)
         if action.kind in ("rally", "save_life"):
             return self._tend(action, state, dice)
         if action.kind == "hold":
@@ -1105,6 +1100,18 @@ class D20:
             changes.set(eid, "injuries", [*char.get("injuries", []), injury])
             out["injury"] = row.text
         return out
+
+    def cannot_act(self, action: Action, state: JSON) -> str | None:
+        """A dead character, or one at 0 HP who hasn't rallied, can only rally or be tended."""
+        actor = state["entities"].get(action.actor)
+        if self.pack.death is None or actor is None or action.kind in ("rally", "save_life"):
+            return None
+        who = entity_title(actor) or action.actor
+        if actor.get("dead"):
+            return f"{who} is dead"
+        if actor.get("hp") == 0 and not fights.can_fight(None, action.actor, actor):
+            return f"{who} is at 0 HP and can only try to rally"
+        return None
 
     def upkeep(self, state: JSON, dice: Dice) -> Resolution | None:
         """Death rolls: each player character at 0 HP rolls once a turn, from the turn after

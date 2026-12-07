@@ -613,8 +613,12 @@ class TurnPipeline:
             log.warning("turn %d: dropped extracted delta %r: %s", turn, proposal, reason)
             dropped.append(DroppedDelta(proposal, reason or "invalid"))
 
-        # 6b. Scene changes, after new entities exist; each is validated like any delta
+        # 6b. Scene changes, after new entities exist; each is validated like any delta. A
+        # character who can't act (at 0 HP) changes nothing in the scene.
+        blocked = self.ruleset.cannot_act(action or Action(FREEFORM, acting), state.to_json())
         report = _scene_report(output.get("scene") if isinstance(output, dict) else None, dropped)
+        if blocked is not None:
+            report = None
         if report is not None:
             # The move goes first: who is left behind depends on whether it applied.
             moves = []

@@ -296,6 +296,12 @@ class Ruleset(Protocol):
         """
         ...
 
+    def cannot_act(self, action: Action, state: JSON) -> str | None:
+        """Why the actor can't do this now (such as lying at 0 HP), or ``None``. Asked for a
+        typed turn with no mechanics too (``action.kind`` is ``"freeform"``): a character who
+        can't act changes nothing in the scene."""
+        ...
+
     def upkeep(self, state: JSON, dice: Dice) -> Resolution | None:
         """Rules that run once every turn whatever the player does, such as death rolls.
 

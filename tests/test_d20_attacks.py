@@ -115,8 +115,12 @@ def test_a_critical_hit_doubles_the_dice_unless_a_piercing_weapon_ignores_armor(
     result = RS.resolve(action, state, Scripted(1, 4, 6, 3))
     assert result.details["crit"] and _hp_after(result) == 20 - 10  # also the skipped default
     offered = RS.choices(action, result, state)
-    assert [(c.id, c.enabled) for c in offered] == [("crit_damage", True), ("crit_armor", False)]
-    assert "piercing" in offered[1].reason
+    assert [(c.id, c.enabled) for c in offered] == [
+        ("crit_damage", True),
+        ("crit_attack", False),
+        ("crit_armor", False),
+    ]
+    assert "piercing" in offered[2].reason
     double = RS.choose(action, result, Pick("crit_damage"), state, Scripted())
     assert _hp_after(double) == 20 - 10 and double.details["attack"]["damage"] == 10
     assert RS.choices(action, double, state) == []
@@ -124,7 +128,7 @@ def test_a_critical_hit_doubles_the_dice_unless_a_piercing_weapon_ignores_armor(
         RS.choose(action, result, Pick("crit_armor"), state, Scripted())
     state["entities"]["pc"]["weapon"] = "Spear"
     result = RS.resolve(action, state, Scripted(1, 4, 6, 3))
-    assert RS.choices(action, result, state)[1].enabled
+    assert RS.choices(action, result, state)[2].enabled
     through = RS.choose(action, result, Pick("crit_armor"), state, Scripted())
     assert _hp_after(through) == 20 - 7  # single dice, no armor
     with pytest.raises(IntentError):
@@ -380,3 +384,52 @@ def test_a_character_already_down_gets_no_defence_pause() -> None:
     result = RS.resolve_attacks(action, _with_picks(("take",)), state, Scripted(5, 2, 5, 2))
     rows = result.details["attacks"]
     assert [r["defence"] for r in rows] == [None, None] and not rows[1]["defended"]
+
+
+def _two_foes(**second: object) -> dict:
+    state = _state()
+    fight = fights.join(None, ["pc", "orc", "imp"], ["pc"], Dice(1))
+    state["fight"] = fight
+    state["scene"]["present"] = ["pc", "orc", "imp"]
+    state["entities"]["imp"] = {
+        "kind": "character", "name": "Imp", "hp": 9, "max_hp": 9, "attack": 20, "damage": 2,
+        **second,
+    }  # fmt: skip
+    return state
+
+
+def test_a_critical_hit_can_trade_for_a_free_attack_on_another_foe() -> None:
+    state = _two_foes()
+    action = RS.press("pc", "attack", "orc", state)
+    result = RS.resolve(action, state, Scripted(1, 4, 6, 3))
+    extra = {c.id: c for c in RS.choices(action, result, state)}["crit_attack"]
+    assert extra.enabled and [o[0] for o in extra.options] == ["imp"]
+    done = RS.choose(action, result, Pick("crit_attack", "imp"), state, Scripted(5, 4, 3))
+    free = done.details["free_attack"]
+    assert free["hit"] and free["target"] == "Imp" and not done.details["crit"]
+    assert _hp_after(done, "imp") == 9 - 7  # d8 4 + d4 3, no armor
+    assert RS.choices(action, done, state) == []  # no further critical pick
+    missed = RS.choose(action, result, Pick("crit_attack", "imp"), state, Scripted(19))
+    assert not missed.details["free_attack"]["hit"]
+    assert not [d for d in missed.deltas if d.target == "imp" and d.path == "hp"]
+    with pytest.raises(IntentError):
+        RS.choose(action, result, Pick("crit_attack", "orc"), state, Scripted())
+
+
+def test_shove_needs_a_strength_bonus_at_least_the_targets() -> None:
+    state = _state(MIG=11)  # the same bonus die as Wren's
+    action = RS.press("pc", "attack", "orc", state)
+    result = RS.resolve(action, state, Scripted(5, 4, 3))
+    assert "shove" in [c.id for c in RS.choices(action, result, state)]
+    before = fights.distance(state["fight"], "orc")
+    shoved = RS.choose(action, result, Pick("shove"), state, Scripted())
+    fight = [d.value for d in shoved.deltas if d.target == FIGHT_TARGET][-1]
+    assert fights.distance(fight, "orc") == before + 2 and shoved.details["shoved"] == "Orc"
+    assert "shove" not in [c.id for c in RS.choices(action, shoved, state)]
+    # A foe with no strength can't be shoved; a stronger one can't either.
+    plain = _state()
+    result = RS.resolve(action, plain, Scripted(5, 4, 3))
+    assert "shove" not in [c.id for c in RS.choices(action, result, plain)]
+    strong = _state(MIG=17)
+    result = RS.resolve(action, strong, Scripted(5, 4, 3))
+    assert "shove" not in [c.id for c in RS.choices(action, result, strong)]

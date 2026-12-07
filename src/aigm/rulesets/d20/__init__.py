@@ -609,23 +609,7 @@ class D20:
         """Push, under the player's own failed roll that isn't a natural 20."""
         details = resolution.details
         if action.kind == "attack":
-            if not details.get("crit"):
-                return []
-            weapon = self._weapon(state["entities"][action.actor])
-            return [
-                Choice(
-                    "crit_damage",
-                    "Double dice",
-                    "Keep the doubled weapon dice already rolled. Continue does the same.",
-                ),
-                Choice(
-                    "crit_armor",
-                    "Ignore armor",
-                    "The blow goes straight through the foe's armor.",
-                    enabled=bool(weapon and weapon.piercing),
-                    reason="Only a piercing weapon can ignore armor.",
-                ),
-            ]
+            return self._attack_choices(action, details, state)
         if action.kind != "test" or "pushed" in details or "roll" not in details:
             return []
         if _rolled(details["target"], details["roll"]).success:
@@ -651,6 +635,46 @@ class D20:
             )
         ]
 
+    def _attack_choices(self, action: Action, details: JSON, state: JSON) -> list[Choice]:
+        """After a hit: the critical hit's pick, and a shove when the rules allow one."""
+        if "foe" not in details or not details["attack"]["hit"]:
+            return []
+        out: list[Choice] = []
+        chars = state["entities"]
+        weapon = self._weapon(chars[action.actor])
+        if details.get("crit"):
+            fight = state.get("fight") or {}
+            others = tuple(
+                (f, entity_title(chars[f]) or f)
+                for f in self._foes_up(state)
+                if f != details["foe"] and fights.distance(fight, f) <= self.pack.reach
+            )
+            out += [
+                Choice(
+                    "crit_damage",
+                    "Double dice",
+                    "Keep the doubled weapon dice already rolled. Continue does the same.",
+                ),
+                Choice(
+                    "crit_attack",
+                    "Extra attack",
+                    "A free attack on another foe within reach.",
+                    options=others,
+                    enabled=bool(others),
+                    reason="No other foe is within reach.",
+                ),
+                Choice(
+                    "crit_armor",
+                    "Ignore armor",
+                    "The blow goes straight through the foe's armor.",
+                    enabled=bool(weapon and weapon.piercing),
+                    reason="Only a piercing weapon can ignore armor.",
+                ),
+            ]
+        if "shoved" not in details and self._can_shove(state, action.actor, details["foe"]):
+            out.append(Choice("shove", "Shove", "Push the foe back 2 m. No free attacks."))
+        return out
+
     def choose(
         self, action: Action, resolution: Resolution, pick: Pick, state: JSON, dice: Dice
     ) -> Resolution:
@@ -660,6 +684,8 @@ class D20:
             and action.kind == "attack"
             and pick.choice in dict.fromkeys(c.id for c in offered)
         ):
+            if pick.choice == "shove":
+                return self._shove(resolution, state)
             return self._crit(action, resolution, pick, state, dice)
         if not offered or pick.choice != "push":
             raise IntentError(f"no choice {pick.choice!r} now")
@@ -1243,15 +1269,27 @@ class D20:
     def _weapon(self, char: JSON) -> Weapon | None:
         return self.pack.weapons.get(char.get("weapon"))
 
-    def _bonus(self, char: JSON, weapon: Weapon, dice: Dice, name: str) -> int:
-        """The damage bonus die for the attribute the weapon's skill uses, rolled, or 0."""
-        attribute = self.pack.skills.get(weapon.skill)
+    def _bonus_sides(self, char: JSON, attribute: str | None) -> int | None:
+        """The sides of the damage bonus die an attribute gives (0 for none), or ``None`` when
+        the character has no such attribute or it gives no bonus."""
         value = char.get(attribute or "")
         if attribute not in self.pack.bonus_attributes or not _whole(value, 1):
-            return 0
+            return None
         rows = self.pack.bonus
-        sides = next((die for up_to, die in rows if value <= up_to), rows[-1][1] if rows else 0)
+        return next((die for up_to, die in rows if value <= up_to), rows[-1][1] if rows else 0)
+
+    def _bonus(self, char: JSON, weapon: Weapon, dice: Dice, name: str) -> int:
+        """The damage bonus die for the attribute the weapon's skill uses, rolled, or 0."""
+        sides = self._bonus_sides(char, self.pack.skills.get(weapon.skill))
         return sum(dice.roll(1, sides, label=f"{name} damage bonus")) if sides else 0
+
+    def _can_shove(self, state: JSON, actor: str, target: str) -> bool:
+        """Shove (optional rule): the attacker's strength damage bonus must be at least the
+        target's. A target with no known strength can't be shoved."""
+        strength = self.pack.strength
+        mine = self._bonus_sides(state["entities"][actor], strength)
+        theirs = self._bonus_sides(state["entities"][target], strength)
+        return mine is not None and theirs is not None and mine >= theirs
 
     def _armor(self, char: JSON, kind: str | None) -> int:
         """What the character's armor takes off a hit of this kind of damage."""
@@ -1399,6 +1437,8 @@ class D20:
         weapon = self._weapon(state["entities"][action.actor])
         if weapon is None:
             raise IntentError("no weapon for a critical hit")
+        if pick.choice == "crit_attack":
+            return self._free_attack(action, resolution, pick, state, dice)
         if pick.choice == "crit_damage":  # already rolled with the attack: keep it
             return replace(
                 resolution,
@@ -1421,6 +1461,44 @@ class D20:
         }
         summary = f"{resolution.summary}. A critical hit: {word}, {damage} damage in all"
         return Resolution(resolution.success, summary, deltas, {**details, **new})
+
+    def _free_attack(
+        self, action: Action, resolution: Resolution, pick: Pick, state: JSON, dice: Dice
+    ) -> Resolution:
+        """A critical hit's free attack on another foe within reach: an ordinary attack that
+        costs nothing and offers no further critical pick."""
+        allowed = [o for c in self.choices(action, resolution, state) for o, _ in c.options]
+        if pick.option not in allowed:
+            raise IntentError("pick another foe within reach for the free attack")
+        extra = self._attack(Action("attack", action.actor, {"target": pick.option}), state, dice)
+        hit = extra.details["attack"]
+        free = {**hit, "foe_max": extra.details["foe_max"], "mishap": extra.details.get("mishap")}
+        new: JSON = {
+            "crit": False,
+            "crit_pick": pick.choice,
+            "free_attack": free,
+            "harm": [*resolution.details.get("harm", []), *extra.details.get("harm", [])],
+        }
+        summary = f"{resolution.summary}. A critical hit: a free extra attack. {extra.summary}"
+        deltas = [*resolution.deltas, *extra.deltas]
+        return Resolution(resolution.success, summary, deltas, {**resolution.details, **new})
+
+    def _shove(self, resolution: Resolution, state: JSON) -> Resolution:
+        """Push the foe just hit 2 m back: no movement cost and no free attacks."""
+        target = resolution.details["foe"]
+        fight = state["fight"]
+        for delta in reversed(resolution.deltas):  # the attack may already have closed in
+            if delta.target == FIGHT_TARGET and isinstance(delta.value, dict):
+                fight = delta.value
+                break
+        moved = fights.with_distance(fight, target, fights.distance(fight, target) + 2)
+        foe = state["entities"][target]
+        name = entity_title(foe) or target
+        deltas = [*resolution.deltas, StateDelta("set", FIGHT_TARGET, "", moved)]
+        summary = f"{resolution.summary}. {name} is shoved back 2 m"
+        return Resolution(
+            resolution.success, summary, deltas, {**resolution.details, "shoved": name}
+        )
 
     @staticmethod
     def _killed(deltas: list[StateDelta], name: str) -> list[JSON]:
@@ -1719,6 +1797,17 @@ class D20:
             lines.append("A critical hit: the blow lands with double force.")
         elif details.get("crit_pick") == "crit_armor":
             lines.append("A critical hit: the blow goes through the armor.")
+        if (free_hit := details.get("free_attack")) is not None:
+            word = (
+                f"hit, {_size(free_hit['damage'], free_hit['foe_max'])}"
+                if free_hit["hit"]
+                else "miss"
+            )
+            lines.append(
+                f"{free_hit['name']} gets a free extra attack on {free_hit['target']}: {word}."
+            )
+        if details.get("shoved"):
+            lines.append(f"{details['shoved']} is shoved back 2 m.")
         top = details.get("pc_max", 1)
         for row in details.get("free", []):
             outcome = f"hit, {_size(row['damage'], top)}" if row["hit"] else "miss"

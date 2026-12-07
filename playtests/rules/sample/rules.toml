@@ -114,3 +114,21 @@ bonus = { blunt = 2 }
 
 [armor.Plate]
 value = 3
+
+# What happens at 0 HP: this many death rolls (against the HP attribute) end it either way,
+# a character who is saved gets back a die of HP, and rallying and saving use these skills.
+[death]
+rolls = 3
+recover = 6
+rally_skill = "Pleading"
+heal_skill = "Mending"
+# A survivor who fails an HP-attribute roll draws a d20 injury: the first row that fits.
+# days = [dice, sides] of healing time; no days = lasting. bane = attributes hit by a bane.
+injuries = [
+  { up_to = 4, text = "ringing head and blurred sight", days = [1, 6], bane = ["WIT"] },
+  { up_to = 8, text = "cracked ribs", days = [1, 6], bane = ["MIG", "FIN"] },
+  { up_to = 12, text = "a deep gash across the arm", days = [2, 6], bane = ["MIG"] },
+  { up_to = 16, text = "a twisted knee", days = [3, 6], bane = ["FIN"] },
+  { up_to = 19, text = "a lasting scar" },
+  { up_to = 20, text = "a gap in their memory, to be played out", days = [1, 6] },
+]

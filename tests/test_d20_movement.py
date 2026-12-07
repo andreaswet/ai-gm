@@ -142,7 +142,7 @@ def test_the_narrator_brief_tells_foe_moves_and_distances() -> None:
 
 def test_typed_movement_is_in_the_action_schema_and_resolves_like_the_button() -> None:
     kinds = [a["properties"]["kind"]["const"] for a in RS.action_schema()["oneOf"]]
-    assert kinds == ["test", "attack", "pick_up", "move"]
+    assert kinds == ["test", "attack", "rally", "save_life", "pick_up", "move"]
     typed = Action("move", "pc", {"toward": "orc", "dash": True})
     assert _orc_distance(RS.resolve(typed, _state(25), Dice(1))) == 5
 
@@ -154,5 +154,5 @@ def test_a_character_who_cannot_fight_cannot_move_even_when_typed() -> None:
     bound = _state(25)
     bound["fight"] = {**bound["fight"], "prisoners": ["pc"]}
     for state in (down, bound):
-        with pytest.raises(IntentError, match="can't move now"):
+        with pytest.raises(IntentError, match="can't move now|can only try to rally"):
             RS.resolve(typed, state, Dice(1))

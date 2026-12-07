@@ -296,6 +296,18 @@ class Ruleset(Protocol):
         """
         ...
 
+    def upkeep(self, state: JSON, dice: Dice) -> Resolution | None:
+        """Rules that run once every turn whatever the player does, such as death rolls.
+
+        Called after the player's action has been applied and before the foes' attacks, with
+        ``state`` as it stands then. Returns the facts and deltas, or ``None`` when nothing runs.
+        """
+        ...
+
+    def campaign_over(self, state: JSON, pcs: list[str]) -> bool:
+        """Whether the campaign has ended: no player character is left to play (D-035)."""
+        ...
+
     def health(self, character: JSON) -> tuple[int, int] | None:
         """A character's current and maximum HP, or ``None`` if it has none."""
         ...

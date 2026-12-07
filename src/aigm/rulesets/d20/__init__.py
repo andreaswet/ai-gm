@@ -56,6 +56,16 @@ and standing up is free on its turn. When a foe's attack hits a player character
 turn waits for Parry (the weapon's skill), Dodge (the pack's evade skill) or Take it;
 code rolls the defence, and only a natural 1 stops a critical hit. Only code writes harm.
 
+At 0 HP (D-035, issue #153): a player character drops, can't act except to rally, and rolls
+under the HP attribute each turn: enough successes bring them back with a die of HP (and a
+roll for a severe injury), enough failures kill them; a natural 1 counts twice and so does a
+natural 20 the other way. More damage at 0 HP is a failed roll, and a blow that takes HP to
+minus the full HP kills anyone outright. A rally (the pack's skill, or the attribute with a
+bane for oneself) lets them act again but they keep rolling; saving a life takes the healing
+skill, with a bane without bandages. A character alone may rally and save themselves. Other
+foes make no death rolls: the AI as GM decides, with a reason. The campaign ends when no
+player character is left.
+
 Game clock (D-035, D-039): a round is 10 seconds, a stretch 15 minutes, a shift
 6 hours and a day 4 shifts. Each turn of fighting adds one round. Outside a
 fight the clock moves only when a rule says so, and none does yet.
@@ -178,6 +188,13 @@ def _hp(char: JSON, name: str) -> int:
     return hp
 
 
+def _comeback(row: JSON) -> list[str]:
+    lines = [f"{row['name']} is back above 0 HP and no longer making death rolls."]
+    if row["injury"]:
+        lines.append(f"{row['name']} has a severe injury: {row['injury']}.")
+    return lines
+
+
 def _condition(char: JSON) -> str:
     hp = char["hp"]
     max_hp = char.get("max_hp", hp)
@@ -249,6 +266,11 @@ class D20:
                 "weapon": {"enum": [*self.pack.weapons, None]},
                 "armor": {"enum": [*self.pack.armor, None]},
                 "weapon_damaged": {"type": "boolean"},
+                "death": {"type": ["object", "null"]},
+                "dead": {"type": "boolean"},
+                "rallied": {"type": "boolean"},
+                "bandages": {"type": "boolean"},
+                "injuries": {"type": "array"},
             },
         }
 
@@ -342,6 +364,30 @@ class D20:
                     },
                 },
                 {
+                    "description": "Rally a character at 0 HP so they can act again (the "
+                    "actor, or another player character).",
+                    "properties": {
+                        "kind": {"const": "rally"},
+                        "params": {
+                            "properties": {
+                                "target": {"type": "string", "description": "Their exact ID."}
+                            }
+                        },
+                    },
+                },
+                {
+                    "description": "Tend a character at 0 HP to save their life.",
+                    "properties": {
+                        "kind": {"const": "save_life"},
+                        "params": {
+                            "required": ["target"],
+                            "properties": {
+                                "target": {"type": "string", "description": "Their exact ID."}
+                            },
+                        },
+                    },
+                },
+                {
                     "description": "Pick up the weapon the character dropped in a fight.",
                     "properties": {"kind": {"const": "pick_up"}, "params": {"properties": {}}},
                 },
@@ -396,6 +442,10 @@ class D20:
             f"{condition} condition"
             for condition in char.get("conditions", [])
             if self.pack.conditions.get(condition) == attribute
+        ] + [
+            f"injury: {injury['text']}"
+            for injury in char.get("injuries", [])
+            if attribute in injury.get("bane", [])
         ]
 
     def _present(self, state: JSON, eid: object, role: str, taken: tuple[str, ...]) -> str:
@@ -412,6 +462,15 @@ class D20:
         return eid
 
     def resolve(self, action: Action, state: JSON, dice: Dice) -> Resolution:
+        actor = state["entities"][action.actor]
+        if self.pack.death and action.kind not in ("rally", "save_life"):
+            who = entity_title(actor) or action.actor
+            if actor.get("dead"):
+                raise IntentError(f"{who} is dead")
+            if actor.get("hp") == 0 and not fights.can_fight(None, action.actor, actor):
+                raise IntentError(f"{who} is at 0 HP and can only try to rally")
+        if action.kind in ("rally", "save_life"):
+            return self._tend(action, state, dice)
         if action.kind == "hold":
             char = state["entities"][action.actor]
             return Resolution(True, f"{entity_title(char) or action.actor} holds back and watches")
@@ -680,7 +739,7 @@ class D20:
         only moved (a dash is an action) or did nothing with the rules this turn."""
         if action.kind == "move":
             return not action.params.get("dash")
-        return action.kind not in ("attack", "test", "pick_up")
+        return action.kind not in ("attack", "test", "pick_up", "rally", "save_life")
 
     def _attacks(
         self,
@@ -719,10 +778,11 @@ class D20:
             foes = sorted((f for f in foes if f.id in place), key=lambda f: place[f.id])
         moves: list[JSON] = []
         stood: list[str] = []
+        harm: list[JSON] = []
         for foe in foes:
             char = changes[foe.id]
             name = changes.name(foe.id)
-            if fights.is_out(fight, defender):
+            if fights.is_out(fight, defender) or changes[defender].get("dead"):
                 break  # the defender has fled, surrendered or is bound: no target, no roll
             if not fights.can_fight(fight, foe.id, char) or _hp(char, name) == 0:
                 continue  # down, fled, surrendered or bound: no attack
@@ -776,8 +836,7 @@ class D20:
                     "defended": defended,
                 }
             )
-            if damage:
-                changes.set(defender, "hp", max(0, _hp(changes[defender], defender_name) - damage))
+            self._hurt(changes, defender, damage, True, False, harm)
         shown = [
             {
                 "id": eid,
@@ -820,6 +879,7 @@ class D20:
             "defender": defender_name,
             "attacks": attacks,
             "fight": shown,
+            "harm": harm,
         }
         full = Resolution(base.success, base.summary, [*base.deltas, *changes.deltas], details)
         return full, None
@@ -848,13 +908,14 @@ class D20:
         close = [f for f in up if fights.distance(fight, f) <= pack.reach]
         deltas: list[StateDelta] = []
         free: list[JSON] = []
+        harm: list[JSON] = []
         if toward is None and close and pack.evade_skill:
             attribute, chance = self._target(char, pack.evade_skill, name)
             banes = self._condition_banes(char, attribute)
             roll = roll_under(chance, [], banes, dice, f"{pack.evade_skill} roll")
             if not roll.success:
                 # Each foe left behind gets a free attack that can't be parried or dodged.
-                hp = _hp(char, name)
+                changes = _Changes(state)
                 for foe in close:
                     foe_char, foe_name = chars[foe], entity_title(chars[foe]) or foe
                     if "attack" not in foe_char:
@@ -863,13 +924,15 @@ class D20:
                     damage = (
                         self._foe_damage(foe_char, char, hit, dice, foe_name) if hit.success else 0
                     )
-                    hp = max(0, hp - damage)
+                    self._hurt(changes, action.actor, damage, True, True, harm)
                     free.append({"name": foe_name, "hit": hit.success, "damage": damage})
-                if hp != char["hp"]:
-                    deltas.append(StateDelta("set", action.actor, "hp", hp))
-                if hp == 0:
+                deltas = changes.deltas
+                if changes[action.actor]["hp"] == 0:
                     return Resolution(
-                        False, f"{name} fails to break away and falls", deltas, {"free": free}
+                        False,
+                        f"{name} fails to break away{' and falls' if char['hp'] else ''}",
+                        deltas,
+                        {"free": free, "harm": harm},
                     )
         sign = -1 if toward else 1
         for foe in [toward] if toward else up:
@@ -881,8 +944,198 @@ class D20:
             not free,
             f"{name} {word} {target}{failed}",
             [*deltas, StateDelta("set", FIGHT_TARGET, "", fight)],
-            {"moved": meters, "free": free},
+            {"moved": meters, "free": free, "harm": harm},
         )
+
+    def _hurt(
+        self, changes: _Changes, eid: str, damage: int, pc: bool, fresh: bool, harm: list[JSON]
+    ) -> None:
+        """Damage lands on ``eid``: HP goes down, and the rules for 0 HP follow (D-035).
+
+        ``pc`` marks a player character, who drops and rolls for death; anyone else only dies
+        outright. ``fresh`` says the first death roll is not due until next turn."""
+        char, rules, name = changes[eid], self.pack.death, changes.name(eid)
+        hp = _hp(char, name)
+        if not damage or char.get("dead"):
+            return
+        changes.set(eid, "hp", max(0, hp - damage))
+        if rules is None:
+            return
+        if damage - hp >= char.get("max_hp", hp):  # down to minus the full HP: dead at once
+            changes.set(eid, "dead", True)
+            harm.append({"name": name, "what": "dies instantly"})
+        elif not pc:
+            return
+        elif hp > damage:
+            return
+        elif hp > 0:
+            changes.set(eid, "death", {"ok": 0, "fail": 0, "fresh": fresh})
+            harm.append({"name": name, "what": "falls"})
+        else:  # more damage at 0 HP is a failed death roll
+            death = {"ok": 0, **(char.get("death") or {})}
+            death["fail"] = death.get("fail", 0) + 1
+            changes.set(eid, "death", death)
+            died = death["fail"] >= rules.rolls
+            if died:
+                changes.set(eid, "dead", True)
+            harm.append({"name": name, "what": "dies" if died else "fails a death roll"})
+
+    def _hit_deltas(self, eid: str, char: JSON, damage: int) -> list[StateDelta]:
+        """What a hit does to a foe: HP down, and dead if it takes them to minus the full HP."""
+        hp = char["hp"]
+        deltas = [StateDelta("set", eid, "hp", max(0, hp - damage))]
+        if self.pack.death and damage and damage - hp >= char.get("max_hp", hp):
+            deltas.append(StateDelta("set", eid, "dead", True))
+        return deltas
+
+    @staticmethod
+    def _downed(state: JSON) -> list[str]:
+        """Player characters at 0 HP who are still alive and rolling for death."""
+        return [
+            eid
+            for eid, char in state["entities"].items()
+            if char.get("death") is not None and char.get("hp") == 0 and not char.get("dead")
+        ]
+
+    @staticmethod
+    def _alone(state: JSON, pc: str) -> bool:
+        """Whether no other living player character is with ``pc`` (the solo rules)."""
+        chars, here = state["entities"], state["scene"]["present"]
+        return not any(
+            o != pc and o in here and not chars[o].get("dead") for o in state.get("party", [])
+        )
+
+    def _death_buttons(self, actor: str, state: JSON) -> tuple[Button, ...]:
+        """Rally and Save life, offered while someone is at 0 HP."""
+        downed = self._downed(state)
+        if not downed or self.pack.death is None:
+            return ()
+        chars, me = state["entities"], state["entities"][actor]
+        acts = fights.can_fight(None, actor, me)
+        alone = self._alone(state, actor)
+        rally = [t for t in downed if not chars[t].get("rallied") and (t == actor or acts)]
+        save = [t for t in downed if (t == actor and alone) or (t != actor and acts)]
+        who = entity_title(me) or actor
+
+        def named(ids: list[str]) -> tuple[tuple[str, str], ...]:
+            return tuple((e, entity_title(chars[e]) or e) for e in ids)
+
+        stuck = f"{who} can't act now." if not acts and actor not in downed else ""
+        return (
+            Button("rally", "Rally", bool(rally), stuck or "No one can be rallied.", named(rally)),
+            Button(
+                "save_life",
+                "Save life",
+                bool(save),
+                stuck or f"{who} can't save anyone now.",
+                named(save),
+            ),
+        )
+
+    def _tend(self, action: Action, state: JSON, dice: Dice) -> Resolution:
+        """Rally or save the life of a player character at 0 HP; either takes the action."""
+        rules = self.pack.death
+        if rules is None:
+            raise IntentError("this rules pack has no death rules")
+        chars, actor_id = state["entities"], action.actor
+        actor = chars[actor_id]
+        name = entity_title(actor) or actor_id
+        rally = action.kind == "rally"
+        target = action.params.get("target") or (actor_id if rally else None)
+        if target not in self._downed(state):
+            raise IntentError(f"{target!r} is not at 0 HP")
+        theirs = entity_title(chars[target]) or target
+        alone = self._alone(state, actor_id)
+        if rally and chars[target].get("rallied"):
+            raise IntentError(f"{theirs} has already rallied")
+        if target != actor_id and not fights.can_fight(None, actor_id, actor):
+            raise IntentError(f"{name} can't act now")
+        if target == actor_id and not rally and not alone:
+            raise IntentError(f"{name} can't save their own life with others around")
+        if not rally:
+            skill, banes = (
+                rules.heal_skill,
+                [] if actor.get("bandages") is True else ["no bandages"],
+            )
+        elif target == actor_id:
+            skill, banes = self.pack.wp_attribute, [] if alone else ["rallying without help"]
+        else:
+            skill, banes = rules.rally_skill, []
+        attribute, chance = self._target(actor, skill, name)
+        banes += self._condition_banes(actor, attribute)
+        roll = roll_under(chance, [], banes, dice, f"{name} {'rally' if rally else 'save'} roll")
+        slip = [["Bane", r] for r in banes] + [["Roll", f"{roll.kept} against {chance}"]]
+        details: JSON = {"slip": slip, "natural": roll.natural, "roll": roll.kept}
+        deltas: list[StateDelta] = []
+        verb = "rallies" if rally else "tries to save"
+        if roll.success and rally:
+            deltas.append(StateDelta("set", target, "rallied", True))
+        elif roll.success:
+            changes = _Changes(state)
+            details["saved"] = self._recover(changes, target, dice)
+            deltas = changes.deltas
+        details["tend"] = {"name": name, "target": theirs, "rally": rally, "ok": roll.success}
+        word = "succeeds" if roll.success else "fails"
+        return Resolution(roll.success, f"{name} {verb} {theirs} and {word}", deltas, details)
+
+    def _recover(self, changes: _Changes, eid: str, dice: Dice) -> JSON:
+        """A character back from 0 HP: a die of HP, and a roll for a severe injury."""
+        rules, char, name = self.pack.death, changes[eid], changes.name(eid)
+        assert rules is not None
+        (back,) = dice.roll(1, rules.recover, label=f"{name} HP back")
+        changes.set(eid, "hp", back)
+        changes.set(eid, "death", None)
+        changes.set(eid, "rallied", False)
+        attribute, chance = self._target(char, self.pack.hp_attribute, name)
+        banes = self._condition_banes(char, attribute)
+        check = roll_under(chance, [], banes, dice, f"{name} injury check")
+        out: JSON = {"name": name, "injury": None}
+        if not check.success:
+            (draw,) = dice.roll(1, SIDES, label=f"{name} injury")
+            row = next(r for r in rules.injuries if draw <= r.up_to)
+            days = sum(dice.roll(*row.days, label=f"{name} healing time")) if row.days else None
+            injury = {"text": row.text, "days": days, "bane": list(row.bane)}
+            changes.set(eid, "injuries", [*char.get("injuries", []), injury])
+            out["injury"] = row.text
+        return out
+
+    def upkeep(self, state: JSON, dice: Dice) -> Resolution | None:
+        """Death rolls: each player character at 0 HP rolls once a turn, from the turn after
+        they fell (D-035)."""
+        rules = self.pack.death
+        if rules is None:
+            return None
+        changes, rows = _Changes(state), []
+        for eid in self._downed(state):
+            char, name = state["entities"][eid], changes.name(eid)
+            death = char["death"]
+            if death.get("fresh"):
+                changes.set(eid, "death", {**death, "fresh": False})
+                continue
+            attribute, chance = self._target(char, self.pack.hp_attribute, name)
+            banes = self._condition_banes(char, attribute)
+            roll = roll_under(chance, [], banes, dice, f"{name} death roll")
+            twice = roll.natural in (NATURAL_SUCCESS, NATURAL_FAILURE)
+            key = "ok" if roll.success else "fail"
+            new = {**death, key: death[key] + (2 if twice else 1)}
+            row: JSON = {"name": name, "success": roll.success, "twice": twice, **new}
+            if new["fail"] >= rules.rolls:
+                changes.set(eid, "death", new)
+                changes.set(eid, "dead", True)
+                row["outcome"] = "dead"
+            elif new["ok"] >= rules.rolls:
+                row.update(self._recover(changes, eid, dice), outcome="recovered")
+            else:
+                changes.set(eid, "death", new)
+            rows.append(row)
+        if not changes.deltas:
+            return None
+        return Resolution(True, "", changes.deltas, {"deaths": rows})
+
+    def campaign_over(self, state: JSON, pcs: list[str]) -> bool:
+        """The campaign ends when every player character is dead."""
+        chars = state["entities"]
+        return bool(pcs) and all(chars[p].get("dead") is True for p in pcs if p in chars)
 
     def _weapon(self, char: JSON) -> Weapon | None:
         return self.pack.weapons.get(char.get("weapon"))
@@ -981,8 +1234,9 @@ class D20:
             if prone and pack.prone_damage:
                 extra += sum(dice.roll(1, pack.prone_damage, label=f"{name} prone damage"))
             damage = max(0, weapon_dice + doubled + extra - self._armor(foe, weapon.type))
-            deltas.append(StateDelta("set", target, "hp", max(0, hp - damage)))
+            deltas += self._hit_deltas(target, foe, damage)
             details.update(weapon_dice=weapon_dice, extra=extra, crit=crit)
+            details["harm"] = self._killed(deltas, foe_name)
         elif roll.natural == NATURAL_FAILURE and pack.mishaps:
             (draw,) = dice.roll(1, len(pack.mishaps), label=f"{name} mishap")
             mishap = pack.mishaps[draw - 1]
@@ -1051,18 +1305,26 @@ class D20:
             raise IntentError("only a piercing weapon can ignore armor")
         weapon_dice, word = details["weapon_dice"], "it pierces the armor"
         damage = weapon_dice + details["extra"]
-        hp = max(0, details["hp_before"] - damage)
+        foe = state["entities"][target]
         deltas = [
-            StateDelta("set", target, "hp", hp) if d.target == target and d.path == "hp" else d
-            for d in resolution.deltas
-        ]
+            d for d in resolution.deltas if not (d.target == target and d.path in ("hp", "dead"))
+        ] + self._hit_deltas(target, foe, damage)
         new: JSON = {
+            "harm": self._killed(deltas, entity_title(foe) or target),
             "crit": False,
             "crit_pick": pick.choice,
             "attack": {**details["attack"], "damage": damage},
         }
         summary = f"{resolution.summary}. A critical hit: {word}, {damage} damage in all"
         return Resolution(resolution.success, summary, deltas, {**details, **new})
+
+    @staticmethod
+    def _killed(deltas: list[StateDelta], name: str) -> list[JSON]:
+        return (
+            [{"name": name, "what": "dies instantly"}]
+            if any(d.path == "dead" for d in deltas)
+            else []
+        )
 
     def _pick_up(self, action: Action, state: JSON) -> Resolution:
         """Pick up the weapon a mishap knocked away; it takes the character's action."""
@@ -1096,8 +1358,22 @@ class D20:
     def panel(self, actor: str, state: JSON) -> Panel | None:
         fight = state.get("fight")
         chars = state["entities"]
-        if not fight or actor not in chars:
+        if actor not in chars:
             return None
+        if not fight:  # no fight, but someone may be at 0 HP
+            tend = self._death_buttons(actor, state)
+            ids = dict.fromkeys([*(state.get("party") or [actor]), *self._downed(state)])
+            rows = tuple(
+                PanelRow(
+                    e,
+                    entity_title(chars[e]) or e,
+                    fights.state_word(None, e, chars[e]),
+                    self.health(chars[e]),
+                )
+                for e in ids
+                if e in chars and "hp" in chars[e]
+            )
+            return Panel("Someone is down", rows, tend) if tend else None
         rows = tuple(
             PanelRow(
                 eid,
@@ -1147,6 +1423,7 @@ class D20:
                 why or "No dropped weapon to pick up.",
             ),
             Button("hold", "Hold back", up, why),
+            *self._death_buttons(actor, state),
         )
         return Panel(f"Round {fight['round']}", rows, buttons)
 
@@ -1161,9 +1438,12 @@ class D20:
         if pressed.options and option not in dict(pressed.options):
             raise IntentError(f"pick one of {', '.join(dict(pressed.options))}")
         chars = state["entities"]
-        foes = tuple(Foe(eid, chars[eid].get("danger")) for eid in self._foes_up(state))
+        up = self._foes_up(state) if state.get("fight") else []
+        foes = tuple(Foe(eid, chars[eid].get("danger")) for eid in up)
         if button in ("hold", "pick_up"):
             return Action(button, actor, foes=foes)
+        if button in ("rally", "save_life"):
+            return Action(button, actor, {"target": option}, foes)
         if button in ("attack", "topple"):
             return Action("attack", actor, {"target": option, "topple": button == "topple"}, foes)
         params = {
@@ -1197,8 +1477,16 @@ class D20:
             return value is None or value in (pack.weapons if path == "weapon" else pack.armor)
         if path == "dropped_weapon":
             return value is None or value in pack.weapons
-        if path == "weapon_damaged":
+        if path in ("weapon_damaged", "dead", "rallied", "bandages"):
             return isinstance(value, bool)
+        if path == "death":
+            return value is None or (
+                isinstance(value, dict)
+                and _whole(value.get("ok"), 0)
+                and _whole(value.get("fail"), 0)
+            )
+        if path == "injuries":
+            return isinstance(value, list) and all(isinstance(i, dict) for i in value)
         if path == "danger":
             return value in DANGER_WORDS
         if path in pack.attributes:
@@ -1219,6 +1507,44 @@ class D20:
             )
         return True
 
+    @staticmethod
+    def _death_lines(details: JSON) -> list[str]:
+        """The facts of 0 HP for the narrator: fixed words, no numbers (D-035)."""
+        lines: list[str] = []
+        what = {
+            "falls": "drops to 0 HP and starts making death rolls",
+            "fails a death roll": "takes more damage at 0 HP, which counts as a failed death roll",
+            "dies": "is dead",
+            "dies instantly": "is killed outright and is dead",
+        }
+        lines += [f"{h['name']} {what[h['what']]}." for h in details.get("harm", [])]
+        if (tend := details.get("tend")) is not None:
+            if tend["rally"]:
+                kept = " They can act again but keep making death rolls." if tend["ok"] else ""
+                lines.append(
+                    f"{tend['name']} tries to rally {tend['target']}: "
+                    f"{'success' if tend['ok'] else 'failure'}.{kept}"
+                )
+            else:
+                lines.append(
+                    f"{tend['name']} tries to save {tend['target']}'s life: "
+                    + ("success, they are no longer at 0 HP." if tend["ok"] else "failure.")
+                )
+        if (saved := details.get("saved")) is not None:
+            lines += _comeback(saved)
+        for row in details.get("deaths", []):
+            twice = " and it counts twice" if row["twice"] else ""
+            result = "a success" if row["success"] else "a failure"
+            lines.append(
+                f"{row['name']} makes a death roll: {result}{twice} "
+                f"({row['ok']} successes, {row['fail']} failures so far)."
+            )
+            if row.get("outcome") == "dead":
+                lines.append(f"{row['name']} is dead.")
+            elif row.get("outcome") == "recovered":
+                lines += _comeback(row)
+        return lines
+
     def narration_brief(self, resolution: Resolution) -> str:
         lines = [resolution.summary + "."] if resolution.summary else []
         details = resolution.details
@@ -1234,6 +1560,7 @@ class D20:
         for row in details.get("free", []):
             outcome = f"hit for {row['damage']} damage" if row["hit"] else "miss"
             lines.append(f"{row['name']} gets a free attack as they break away: {outcome}.")
+        lines += self._death_lines(details)
         if "fight" not in details:
             return " ".join(lines)
         rows = details.get("attacks", [])

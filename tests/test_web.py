@@ -1548,3 +1548,27 @@ def test_a_party_is_created_from_comma_separated_names_and_an_actor_is_chosen(
     assert played.status_code == 200
     solo = client.post("/campaigns", data={**data, "name": "solo", "character": "Ash"})
     assert 'name="actor"' not in client.get(solo.history[0].headers["location"]).text
+
+
+def test_an_ended_campaign_shows_the_story_and_refuses_turns(
+    client: TestClient, tmp_path: Path
+) -> None:
+    data = tmp_path / "campaigns"
+    shutil.copytree(
+        Path(__file__).parents[1] / "playtests" / "rules" / "sample", data / "rules" / "sample"
+    )
+    path = data / "over.sqlite3"
+    CampaignSession.create(
+        path, "d20", "Wren", 3, providers_factory=fake_providers, rules_pack="sample", data_dir=data
+    )
+    with sqlite3.connect(path) as db:
+        (raw,) = db.execute("SELECT initial_state FROM campaign").fetchone()
+        state = json.loads(raw)
+        state["entities"]["player"].update(hp=0, dead=True)
+        db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
+    token = login(client)
+    page = client.get("/campaigns/over")
+    assert page.status_code == 200 and "The campaign has ended" in page.text
+    assert 'id="action"' not in page.text
+    refused = client.post("/campaigns/over/turn", data={"action": "I wake", "csrf": token})
+    assert refused.status_code == 409 and "The campaign has ended" in refused.text

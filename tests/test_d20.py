@@ -313,9 +313,9 @@ def test_foes_first_fight_numbers_are_kept_and_hp_floors_at_zero() -> None:
     result = RS.resolve_attacks(action, None, state, ScriptedDice(1, 1, 8))
     numbers = {d.path: d.value for d in result.deltas if d.target == "foe"}
     assert numbers == {"hp": 10, "max_hp": 10, "attack": 14, "damage": 8, "danger": "tough"}
-    assert [d.value for d in result.deltas if d.target == "pc"] == [0]
-    assert result.details["fight"][0]["state"] == "at 0 HP"
-    assert "Wren is at 0 HP" in RS.narration_brief(result)
+    assert [d.value for d in result.deltas if d.target == "pc" and d.path == "hp"] == [0]
+    assert result.details["fight"][0]["state"] == "at 0 HP and making death rolls"
+    assert "Wren is at 0 HP and making death rolls" in RS.narration_brief(result)
 
 
 def test_bad_rules_packs_are_refused(tmp_path: Path) -> None:

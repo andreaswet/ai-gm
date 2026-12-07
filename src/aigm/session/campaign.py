@@ -123,6 +123,13 @@ class WaitingView:
     """The wait is for a defence against a foe's hit, not for the player's own roll."""
 
 
+class CampaignEndedError(RuntimeError):
+    """The campaign has ended: no player character is left to play (D-035)."""
+
+    def __init__(self) -> None:
+        super().__init__("The campaign has ended: no player character is left.")
+
+
 class TurnWaitingError(RuntimeError):
     """A new turn was asked for while the last roll waits for the player's choice."""
 
@@ -507,6 +514,8 @@ class CampaignSession:
         pressed: tuple[str, str | None] | None = None,
     ) -> TurnView | WaitingView:
         with self._open() as store:
+            if self._ended():
+                raise CampaignEndedError
             if self._waiting_turn() is not None:
                 raise TurnWaitingError
             action = None
@@ -535,6 +544,15 @@ class CampaignSession:
             next((b.label for b in panel.buttons if b.id == button), button) if panel else button
         )
         return self._play(label, wait=True, actor=actor, pressed=(button, option))
+
+    @property
+    def ended(self) -> bool:
+        """Whether the campaign is over: the story stays readable, but no turn can be played."""
+        with self._open():
+            return self._ended()
+
+    def _ended(self) -> bool:
+        return self.ruleset.campaign_over(self._state.to_json(), self._state.pcs(self._player_id))
 
     def waiting(self) -> WaitingView | None:
         """The turn waiting for the player's choice, if any."""

@@ -34,6 +34,7 @@ from aigm.session import (
     SETTING_UPLOAD_LIMIT,
     WAITING_MESSAGE,
     CampaignBusyError,
+    CampaignEndedError,
     CampaignSession,
     IntentError,
     OldCampaignError,
@@ -432,6 +433,7 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
             summary=summary,
             history=history,
             waiting=session.waiting(),
+            ended=session.ended,
             panel=session.panel(panel_actor),
             panel_actor=panel_actor,
             latest=latest,
@@ -555,6 +557,8 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
                 result = session.start_turn(text, actor if actor in party else None)
             except TurnWaitingError:
                 return play_page(request, name, session, status_code=409, error=WAITING_MESSAGE)
+            except CampaignEndedError as exc:
+                return play_page(request, name, session, status_code=409, error=str(exc))
             except Exception as exc:
                 # Provider SDK failures can also cross this request boundary.
                 LOG.warning("Turn failed for campaign %s: %s", name, exc)
@@ -590,6 +594,8 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
                 )
             except TurnWaitingError:
                 return play_page(request, name, session, status_code=409, error=WAITING_MESSAGE)
+            except CampaignEndedError as exc:
+                return play_page(request, name, session, status_code=409, error=str(exc))
             except IntentError as exc:
                 return play_page(request, name, session, status_code=400, error=str(exc))
             except Exception as exc:

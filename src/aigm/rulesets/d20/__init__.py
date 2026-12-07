@@ -1350,6 +1350,11 @@ class D20:
             return replace(toppled, deltas=[*closed, *toppled.deltas])
         attribute, chance = self._target(char, weapon.skill, name)
         banes = self._condition_banes(char, attribute) + self._weapon_banes(char, weapon)
+        weak = bool(action.params.get("weak_spot"))
+        if weak:  # a special attack, declared before the roll: a bane, then armor is ignored
+            if not weapon.piercing:
+                raise IntentError("only a piercing weapon can find a weak spot")
+            banes = [*banes, "Weak spot"]
         prone = fights.is_prone(fight, target)
         boons = [f"{foe_name} is prone"] if prone else []
         roll = roll_under(chance, boons, banes, dice, f"{weapon.skill} attack")
@@ -1369,9 +1374,10 @@ class D20:
             extra = self._bonus(char, weapon, dice, name)
             if prone and pack.prone_damage:
                 extra += sum(dice.roll(1, pack.prone_damage, label=f"{name} prone damage"))
-            damage = max(0, weapon_dice + doubled + extra - self._armor(foe, weapon.type))
+            armor = 0 if weak else self._armor(foe, weapon.type)
+            damage = max(0, weapon_dice + doubled + extra - armor)
             deltas += self._hit_deltas(target, foe, damage)
-            details.update(weapon_dice=weapon_dice, extra=extra, crit=crit)
+            details.update(weapon_dice=weapon_dice, extra=extra, crit=crit, weak_spot=weak)
             details["harm"] = self._killed(deltas, foe_name)
         elif roll.natural == NATURAL_FAILURE and pack.mishaps:
             (draw,) = dice.roll(1, len(pack.mishaps), label=f"{name} mishap")
@@ -1404,8 +1410,10 @@ class D20:
         attribute, chance = self._target(char, weapon.skill, name)
         banes = self._condition_banes(char, attribute) + self._weapon_banes(char, weapon)
 
+        boons = ["Toppling weapon"] if weapon.toppling else []
+
         def mine() -> D20Roll:
-            return roll_under(chance, [], banes, dice, f"{name} topple")
+            return roll_under(chance, boons, banes, dice, f"{name} topple")
 
         roll, theirs, *_ = self._opposed({"id": target, "skill": evade}, chars, mine, dice)
         won = _wins(roll, theirs)
@@ -1413,6 +1421,7 @@ class D20:
             StateDelta("set", FIGHT_TARGET, "", fights.with_prone(state["fight"], target, True))
         ]
         slip = [
+            *(["Boon", b] for b in boons),
             [name, f"{weapon.skill} {roll.kept} against {chance}"],
             [foe_name, f"{evade} {theirs.kept} against {theirs.target}"],
         ]
@@ -1465,7 +1474,8 @@ class D20:
         assert weapon is not None
         target = details["foe"]
         foe = state["entities"][target]
-        damage = max(0, details["weapon_dice"] + details["extra"] - self._armor(foe, weapon.type))
+        armor = 0 if details.get("weak_spot") else self._armor(foe, weapon.type)
+        damage = max(0, details["weapon_dice"] + details["extra"] - armor)
         deltas = [
             d for d in resolution.deltas if not (d.target == target and d.path in ("hp", "dead"))
         ] + self._hit_deltas(target, foe, damage)
@@ -1646,9 +1656,12 @@ class D20:
         )
         can_hit = up and weapon is not None and not weak and bool(reach)
         no_topple = no_attack if self.pack.evade_skill else "This rules pack has no topple."
+        piercing = bool(weapon and weapon.piercing)
+        no_weak = no_attack if piercing else "Only a piercing weapon can find a weak spot."
         buttons = (
             Button("attack", "Attack", can_hit, no_attack, reach),
             Button("topple", "Topple", can_hit and bool(self.pack.evade_skill), no_topple, reach),
+            Button("weak_spot", "Find weak spot", can_hit and piercing, no_weak, reach),
             Button("move_in", "Move closer", can_move, no_move, targets),
             Button("dash_in", "Dash closer", can_move, no_move, targets),
             Button("move_away", "Move away", can_move, no_move),
@@ -1684,8 +1697,9 @@ class D20:
             return Action(button, actor, {"target": option}, foes)
         if button == "wait":
             return Action("wait", actor, {"with": option}, foes)
-        if button in ("attack", "topple"):
-            return Action("attack", actor, {"target": option, "topple": button == "topple"}, foes)
+        if button in ("attack", "topple", "weak_spot"):
+            params = {"target": option, "topple": button == "topple"}
+            return Action("attack", actor, {**params, "weak_spot": button == "weak_spot"}, foes)
         params = {
             "dash": button.startswith("dash"),
             "toward": option if button.endswith("_in") else None,
@@ -1804,6 +1818,8 @@ class D20:
             lines.append("A natural 20: a special failure, worse than a plain one.")
         if details.get("mishap"):
             lines.append(f"A natural 20 on the attack, a mishap: {details['mishap']}.")
+        if details.get("weak_spot") and (details.get("attack") or {}).get("hit"):
+            lines.append("The blow found a weak spot in the foe's armor.")
         if details.get("crit"):
             lines.append("A critical hit.")
         if details.get("crit_pick") == "crit_damage":

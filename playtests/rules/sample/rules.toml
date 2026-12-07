@@ -95,6 +95,7 @@ type = "slash"
 skill = "Blades"
 damage = 6
 type = "blunt"
+toppling = true
 
 [weapons.Spear]
 skill = "Blades"

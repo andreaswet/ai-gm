@@ -254,7 +254,10 @@ def _hit_line(attacker: str, target: str, hit: bool, damage: int) -> str:
 def _attack_line(row: JSON, defender: str) -> str:
     """One round log line for a foe's attack (D-043)."""
     if row["defended"]:
-        return f"{row['name']} attacks {defender}, who stops it with a {row['defence']}"
+        line = f"{row['name']} attacks {defender}, who stops it with a {row['defence']}"
+        if row.get("counter") is not None:
+            line += f" and strikes back for {row['counter']} damage"
+        return line
     return _hit_line(row["name"], defender, row["hit"], row["damage"])
 
 
@@ -1126,6 +1129,8 @@ class D20:
                 result = fights.outcome(fight, chars, pcs)
                 if result is not None:
                     details["outcome"] = result
+                    if not round_over:  # the fight's last round counts, cut short or not
+                        changes.deltas.append(StateDelta("add", CLOCK_TARGET, "", 1))
                 after = (
                     None if result else (fights.next_round(fight, dice) if round_over else fight)
                 )

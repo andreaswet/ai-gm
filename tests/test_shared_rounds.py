@@ -16,7 +16,7 @@ from aigm.dice import Dice
 from aigm.memory import MemoryStore
 from aigm.pipeline import TurnPrompts, replay
 from aigm.ruleset import Action, Foe, IntentError, Resolution
-from aigm.rulesets.d20 import _action_lines, with_rules_pack
+from aigm.rulesets.d20 import _action_lines, _attack_line, with_rules_pack
 from aigm.rulesets.d20 import fight as fights
 from aigm.session import CampaignSession, TurnView, WaitingView, fake_providers
 
@@ -241,3 +241,27 @@ def test_a_character_at_0_hp_without_death_rules_gets_no_turn() -> None:
     assert fights.next_pc(fight, {"p": down, "q": up}) == "q"
     rolling = {**down, "death": {"ok": 0, "fail": 0}}
     assert fights.next_pc(fight, {"p": rolling, "q": up}) == "p"  # may try to rally
+
+
+def test_a_parry_counterattack_is_in_the_log() -> None:
+    row = {"name": "Orc", "hit": False, "damage": 0, "defence": "parry", "defended": True}
+    line = _attack_line({**row, "counter": 7}, "Wren")
+    assert line == "Orc attacks Wren, who stops it with a parry and strikes back for 7 damage"
+
+
+def test_a_fight_won_before_every_character_acts_still_counts_its_round() -> None:
+    ruleset = with_rules_pack(SAMPLE)
+    pc = {"kind": "character", **ruleset.new_character({"name": "Wren"})}
+    state = {
+        "entities": {"p": pc, "q": {**pc, "name": "Bram"}, "orc": {**ORC, "hp": 0}},
+        "scene": {"location": None, "present": ["p", "q", "orc"], "summary": ""},
+        "party": ["p", "q"],
+        "fight": {
+            "round": 1, "pcs": ["p", "q"], "fighters": ["p", "q", "orc"], "joining": [],
+            "cards": {"p": 1, "orc": 2, "q": 3}, "acted": [],
+        },
+    }  # fmt: skip
+    action = Action("hold", "p", foes=(Foe("orc"),))
+    result = ruleset.resolve_attacks(action, Resolution(True, ""), state, Dice(1))
+    assert result.details["outcome"] == "won"
+    assert [d.value for d in result.deltas if d.target == "@clock"] == [1]

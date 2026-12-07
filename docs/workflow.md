@@ -41,3 +41,14 @@ Lanes keep the two agents from editing the same files at the same time. Interfac
 ## Triggering the agents
 - **Claude Code:** start a session at claude.ai/code (or locally) against the repo. This uses the Claude subscription, not API credit. There is deliberately no `@claude` GitHub Action. For reviews, ask it to post the review as a PR comment.
 - **Codex:** connect the repo in Codex, then comment `@codex` on an issue or PR, or start a task from Codex pointing at the issue.
+
+## Merge checklist (for the human)
+Merge a PR only when every line is true. If any line fails, it is "not yet": send the PR back to its agent with the failing line.
+
+1. **CI is green** on the latest commit (both the `test` and `docker` jobs).
+2. **The other agent reviewed the latest commit** and left no open findings. Codex's review summary shows no unresolved findings; Claude's review is a PR comment.
+3. **Every finding is fixed or answered** in its review thread. If the agents still disagree after one round, the PR has `needs:human` and waits for you.
+4. **Not a draft, no merge conflicts, no `needs:human` or `blocked` label.**
+5. **One issue:** the body says `Closes #N` and the changes match that issue.
+6. **Decisions fit:** nothing contradicts `docs/design/` or `docs/decisions/`. A changed decision is a new `D-NNN` file that says `Supersedes D-NNN`, and its number is not taken on `main` or by another open PR.
+7. **Explained in the PR body:** any edit to the other agent's lane, any new dependency, and any change over about 500 lines of non-test code.

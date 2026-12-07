@@ -122,5 +122,13 @@ def test_defence_choices_are_a_list_and_leave_the_dice_to_the_caller(rs):
         assert isinstance(offered, list) and all(isinstance(c, Choice) for c in offered)
 
 
+def test_upkeep_and_campaign_over_leave_a_healthy_party_alone(rs):
+    state = _fight(rs)
+    result = rs.upkeep(state, Dice(1))
+    assert result is None or isinstance(result, Resolution)
+    assert rs.campaign_over(state, ["pc"]) is False
+    assert rs.cannot_act(Action("freeform", "pc"), state) is None
+
+
 def test_clock_units_are_valid(rs):
     check_units(rs.clock_units())

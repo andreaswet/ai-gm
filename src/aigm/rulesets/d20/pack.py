@@ -6,7 +6,9 @@ the six conditions with their attributes, the chance an NPC has in a skill its
 stats don't list, the starting character, and an optional ``[combat]`` table: meters
 moved in a turn, the skill rolled to leave melee, the attribute for weapon requirements,
 the damage bonus dice, the extra die against a prone target and the mishap table, plus
-``[weapons]`` and ``[armor]`` (D-035). Pack
+``[weapons]`` and ``[armor]`` (D-035), and an optional ``[death]`` table: how many death
+rolls end it either way, the die of HP a character gets back, the skills for rallying and
+saving a life, and the table of severe injuries. Pack
 content stays off GitHub, except the made-up sample pack used by tests.
 """
 
@@ -58,6 +60,29 @@ MISHAP_EFFECTS = ("none", "damaged", "dropped")
 
 
 @dataclass(frozen=True)
+class Injury:
+    """A row of the severe-injury table, rolled on a d20 (the first row whose ``up_to`` fits)."""
+
+    up_to: int
+    text: str
+    days: tuple[int, int] | None = None
+    """Dice of healing time as (count, sides), or ``None`` for a lasting injury."""
+    bane: tuple[str, ...] = ()
+    """Attributes whose rolls (and their skills') get a bane until the injury heals."""
+
+
+@dataclass(frozen=True)
+class Death:
+    rolls: int
+    """Successes or failures at which death rolls end the same way."""
+    recover: int
+    """Sides of the die of HP a character gets back."""
+    rally_skill: str
+    heal_skill: str
+    injuries: tuple[Injury, ...]
+
+
+@dataclass(frozen=True)
 class RulesPack:
     name: str
     attributes: tuple[str, ...]
@@ -91,6 +116,8 @@ class RulesPack:
     armor: dict[str, Armor] = field(default_factory=dict)
     mishaps: tuple[Mishap, ...] = ()
     """What a natural 20 on an attack can cause; one is drawn with seeded dice."""
+    death: Death | None = None
+    """The rules for 0 HP, or ``None`` for a pack without them."""
 
     @property
     def max_attribute(self) -> int:
@@ -178,6 +205,7 @@ def _pack(data: dict[str, Any]) -> RulesPack:
     if type(reach) is not int or reach < 0:
         raise ValueError("combat.reach must be a whole number of meters")
     combat_data = _combat(combat, data, attributes, skills)
+    death = _death(data.get("death"), attributes, skills)
     return RulesPack(
         name,
         attributes,
@@ -192,6 +220,7 @@ def _pack(data: dict[str, Any]) -> RulesPack:
         evade,
         reach,
         *combat_data,
+        death,
     )
 
 
@@ -253,6 +282,38 @@ def _combat(
         if raw.get(key) is not None and raw[key] not in table:
             raise ValueError(f"character {key} {raw[key]!r} is not in the pack's list")
     return strength, bonus_attributes, tuple(bonus), prone, weapons, armor, mishaps
+
+
+def _death(
+    raw: dict[str, Any] | None, attributes: tuple[str, ...], skills: dict[str, str]
+) -> Death | None:
+    """The 0 HP rules of a pack, if it has them."""
+    if raw is None:
+        return None
+    rolls, recover = raw["rolls"], raw["recover"]
+    if type(rolls) is not int or rolls < 1 or type(recover) is not int or recover < 1:
+        raise ValueError("death.rolls and death.recover must be whole numbers, at least 1")
+    for key in ("rally_skill", "heal_skill"):
+        if raw[key] not in skills:
+            raise ValueError(f"death.{key} must come from the skill list")
+    injuries: list[Injury] = []
+    for row in raw["injuries"]:
+        up_to, days = row["up_to"], row.get("days")
+        if type(up_to) is not int or up_to <= (injuries[-1].up_to if injuries else 0):
+            raise ValueError("death.injuries rows must rise from an up_to of at least 1")
+        if days is not None and not (
+            len(days) == 2 and all(type(n) is int and n >= 1 for n in days)
+        ):
+            raise ValueError("an injury's days are [dice, sides], both at least 1")
+        bane = tuple(row.get("bane", []))
+        if not all(a in attributes for a in bane):
+            raise ValueError("an injury's bane must name attributes")
+        injuries.append(
+            Injury(up_to, _text(row["text"], "injury"), None if days is None else tuple(days), bane)
+        )
+    if not injuries or injuries[-1].up_to < SIDES:
+        raise ValueError(f"death.injuries must cover every roll up to {SIDES}")
+    return Death(rolls, recover, raw["rally_skill"], raw["heal_skill"], tuple(injuries))
 
 
 def _text(value: object, where: str) -> str:

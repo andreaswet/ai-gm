@@ -206,6 +206,8 @@
           <span class="thinking" role="status"></span>
         </form>
       </section>
+      {% elif ended %}
+      <p class="notice" role="status">The campaign has ended: no player character is left. The story stays readable above.</p>
       {% else %}
       {% if panel %}
       <section class="fight-panel" aria-labelledby="fight-heading">

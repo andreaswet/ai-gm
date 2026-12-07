@@ -335,6 +335,15 @@ class SimpleD6:
     ) -> list[Choice]:
         return []
 
+    def cannot_act(self, action: Action, state: JSON) -> str | None:
+        return None
+
+    def upkeep(self, state: JSON, dice: Dice) -> Resolution | None:
+        return None  # nothing runs on its own
+
+    def campaign_over(self, state: JSON, pcs: list[str]) -> bool:
+        return False  # the player is defeated, not killed (D-033)
+
     def health(self, character: JSON) -> tuple[int, int] | None:
         hp = character.get("hp")
         if not isinstance(hp, int):

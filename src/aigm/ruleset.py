@@ -296,6 +296,24 @@ class Ruleset(Protocol):
         """
         ...
 
+    def cannot_act(self, action: Action, state: JSON) -> str | None:
+        """Why the actor can't do this now (such as lying at 0 HP), or ``None``. Asked for a
+        typed turn with no mechanics too (``action.kind`` is ``"freeform"``): a character who
+        can't act changes nothing in the scene."""
+        ...
+
+    def upkeep(self, state: JSON, dice: Dice) -> Resolution | None:
+        """Rules that run once every turn whatever the player does, such as death rolls.
+
+        Called after the player's action has been applied and before the foes' attacks, with
+        ``state`` as it stands then. Returns the facts and deltas, or ``None`` when nothing runs.
+        """
+        ...
+
+    def campaign_over(self, state: JSON, pcs: list[str]) -> bool:
+        """Whether the campaign has ended: no player character is left to play (D-035)."""
+        ...
+
     def health(self, character: JSON) -> tuple[int, int] | None:
         """A character's current and maximum HP, or ``None`` if it has none."""
         ...

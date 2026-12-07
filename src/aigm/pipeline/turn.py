@@ -376,10 +376,10 @@ class TurnPipeline:
         after.turn = state.turn + 1
         try:
             after, _ = self._apply_resolution(after, resolution.deltas, after.turn)
+            ahead = copy.deepcopy(dice)  # the dry run plays the same rolls the turn will
+            after, _ = self._upkeep(after, None, ahead, after.turn)
             choices = tuple(
-                self.ruleset.defence_choices(
-                    action, resolution, after.to_json(), copy.deepcopy(dice)
-                )
+                self.ruleset.defence_choices(action, resolution, after.to_json(), ahead)
             )
         except Exception:
             log.exception(
@@ -543,6 +543,9 @@ class TurnPipeline:
             new_state, committed = self._apply_resolution(new_state, resolution.deltas, turn)
             resolution = replace(resolution, deltas=committed)
 
+        # 3a. Rules that run every turn, such as death rolls (D-035)
+        new_state, resolution = self._upkeep(new_state, resolution, dice, turn)
+
         # 3b. The foes' attacks, after the player's action (D-033)
         if foes or new_state.fight:  # a fight in progress is reconciled even with no foes
             new_state, resolution = self._resolve_attacks(
@@ -610,8 +613,12 @@ class TurnPipeline:
             log.warning("turn %d: dropped extracted delta %r: %s", turn, proposal, reason)
             dropped.append(DroppedDelta(proposal, reason or "invalid"))
 
-        # 6b. Scene changes, after new entities exist; each is validated like any delta
+        # 6b. Scene changes, after new entities exist; each is validated like any delta. A
+        # character who can't act (at 0 HP) changes nothing in the scene.
+        blocked = self.ruleset.cannot_act(action or Action(FREEFORM, acting), state.to_json())
         report = _scene_report(output.get("scene") if isinstance(output, dict) else None, dropped)
+        if blocked is not None:
+            report = None
         if report is not None:
             # The move goes first: who is left behind depends on whether it applied.
             moves = []
@@ -658,6 +665,19 @@ class TurnPipeline:
             facts_saved,
             action_rolls,
         )
+
+    def _upkeep(
+        self, state: GameState, resolution: Resolution | None, dice: Dice, turn: int
+    ) -> tuple[GameState, Resolution | None]:
+        """Apply what the ruleset runs every turn, and add its facts to the turn's resolution."""
+        extra = self.ruleset.upkeep(state.to_json(), dice)
+        if extra is None:
+            return state, resolution
+        state, committed = self._apply_resolution(state, extra.deltas, turn)
+        if resolution is None:
+            return state, Resolution(True, "", committed, extra.details)
+        merged = {**resolution.details, **extra.details}
+        return state, replace(resolution, deltas=[*resolution.deltas, *committed], details=merged)
 
     def _apply_resolution(
         self, state: GameState, deltas: list[StateDelta], turn: int

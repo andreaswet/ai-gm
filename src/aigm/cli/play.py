@@ -5,7 +5,13 @@ from pathlib import Path
 
 from aigm.llm import CompletionError
 from aigm.pipeline import TurnError
-from aigm.session import CampaignSession, TurnView, fake_providers, live_providers
+from aigm.session import (
+    CampaignEndedError,
+    CampaignSession,
+    TurnView,
+    fake_providers,
+    live_providers,
+)
 
 
 def play(path: Path, *, fake: bool, config: Path | None) -> None:
@@ -46,6 +52,9 @@ def play(path: Path, *, fake: bool, config: Path | None) -> None:
         else:
             try:
                 view = session.play_turn(line)
+            except CampaignEndedError as exc:
+                print(exc)  # the story and /rolls stay readable
+                continue
             except (CompletionError, TurnError) as exc:
                 print(f"Turn could not be completed. Try again. ({exc})", file=sys.stderr)
                 continue

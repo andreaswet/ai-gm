@@ -33,6 +33,7 @@ player text
   │   a waiting roll: if Ruleset.choices(...) offers any for the player's roll,
   │   the turn pauses until the player picks (Ruleset.choose) or continues (D-038)
   │   then, if anyone fights the player:
+  │   Ruleset.upkeep(state, dice) ── rules that run every turn (death rolls)
   │   Ruleset.resolve_attacks(action, resolution, state, dice) ── the foes' attacks
   ▼
 3. Apply deltas → GameState; write Event to memory
@@ -58,6 +59,10 @@ A ruleset provides:
 - `choose(action, resolution, pick, state, dice) -> Resolution` — apply the player's pick
 - `resolve_attacks(action, resolution, state, dice) -> Resolution` — the foes in
   `action.foes` attack the actor after its action; returns the whole turn's resolution
+- `upkeep(state, dice) -> Resolution | None` — rules that run once a turn whatever the
+  player does, after their action and before the foes' attacks, such as death rolls
+- `campaign_over(state, pcs) -> bool` — no player character is left; the story stays
+  readable but no turn can be played
 - `health(character) -> (hp, max_hp) | None` — for display and play-test checks
 - `validate_delta(delta, state)` — reject impossible state changes
 - `narration_brief(resolution) -> str` — plain-language facts for the narrator

@@ -60,9 +60,9 @@ from aigm.pipeline.intent import (
     _parse_foes,
 )
 from aigm.pipeline.render import (
+    _acting_pcs,
     _narrator_input,
     _overlay,
-    _acting_pcs,
     _passive_pcs,
     _render_actor,
     _render_intent_entities,
@@ -321,14 +321,15 @@ class TurnPipeline:
                 resolution_failed = True
         if intent_error is not None:
             log.warning("turn %d: intent failure, %s, in %r", turn, intent_error, action)
+        first_actor = action.actor if action is not None else None
         if intent_error is not None or resolution_failed:
             action, dice = None, Dice(seed)
 
         # 2a. Other player characters' actions in the same message, outside fights (issue 164).
         # Each is resolved with its own roll; the first action that resolves leads the turn.
         also: list[tuple[Action, Resolution]] = []
-        if pressed is None and not (intent_error or resolution_failed or foes or state.fight):
-            taken = {action.actor} if action is not None else set()
+        if pressed is None and not (foes or state.fight):
+            taken = {first_actor} if first_actor else set()
             also = self._resolve_also(
                 _parse_also(data, pcs, taken, turn), state, action, resolution, dice, turn
             )

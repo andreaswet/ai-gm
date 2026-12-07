@@ -212,7 +212,9 @@
       {% if panel %}
       <section class="fight-panel" aria-labelledby="fight-heading">
         <h2 id="fight-heading">Fight · {{ panel.heading }}</h2>
-        {% if summary and summary.party %}
+        {% if turn_of and summary and summary.party %}
+        <p class="fight-actors">Your turn: <strong>{{ (summary.party | selectattr(0, "equalto", turn_of) | map(attribute=1) | first) or turn_of }}</strong></p>
+        {% elif summary and summary.party %}
         <p class="fight-actors">Buttons for:
           {% for pc_id, pc_name, _ in summary.party %}
             {% if pc_id == panel_actor %}<strong>{{ pc_name }}</strong>{% else %}<a href="{{ url_for('play', name=name).path }}?actor={{ pc_id }}">{{ pc_name }}</a>{% endif %}{{ " · " if not loop.last }}
@@ -224,6 +226,12 @@
           <li>{{ row.name }} <span class="fight-detail">{{ row.detail }}</span>{% if row.hp %} <span class="fight-hp">{{ row.hp[0] }} / {{ row.hp[1] }} HP</span>{% endif %}</li>
           {% endfor %}
         </ol>
+        {% if panel.log %}
+        <h3 class="fight-log-heading">This round so far</h3>
+        <ol class="fight-log">
+          {% for line in panel.log %}<li>{{ line }}</li>{% endfor %}
+        </ol>
+        {% endif %}
         {% for button in panel.buttons %}
         <form class="fight-button" method="post" action="{{ url_for('press', name=name).path }}" data-turn>
           <input type="hidden" name="csrf" value="{{ session.csrf }}">

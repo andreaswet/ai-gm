@@ -11,4 +11,4 @@
 
 **Why:** The book resolves a round by card order, and a parry or dodge costs the character's turn. With the player always acting first, foes with an earlier card never got to hit before the action, and a parry cost nothing. The `phase` argument keeps the engine's contract small and rules-agnostic (golden rule 2): the core only knows that some attacks come before the action and some after. This rules out the pipeline knowing about cards, and a separate "initiative" call per foe.
 
-**Status:** proposed
+**Status:** partly superseded by D-044 (one turn is one round)

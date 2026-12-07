@@ -108,9 +108,10 @@ def test_a_parry_also_spends_rally_and_save_life() -> None:
         "entities": {"p": {"kind": "character", "name": "Wren", "hp": 5, "max_hp": 10}},
         "fight": {"reacted": ["p"]},
     }
-    for kind in ("rally", "save_life", "attack", "hold"):
+    for kind in ("rally", "save_life", "attack"):
         assert "used their action" in (ruleset.cannot_act(Action(kind, "p"), state) or "")
-    assert ruleset.cannot_act(Action("freeform", "p"), state) is None
+    for kind in ("freeform", "hold"):  # doing nothing is still allowed (D-044)
+        assert ruleset.cannot_act(Action(kind, "p"), state) is None
 
 
 def test_a_fall_before_the_action_starts_death_rolls_next_turn(tmp_path: Path) -> None:

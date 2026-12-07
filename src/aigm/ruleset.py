@@ -170,6 +170,8 @@ class Panel:
     heading: str
     rows: tuple[PanelRow, ...]
     buttons: tuple[Button, ...] = ()
+    log: tuple[str, ...] = ()
+    """The round so far: each result in the order it happened (D-043)."""
 
 
 @dataclass(frozen=True)
@@ -263,6 +265,12 @@ class Ruleset(Protocol):
     def panel(self, actor: str, state: JSON) -> Panel | None:
         """The fight panel for ``actor``'s turn, or ``None`` when there is no fight or the
         ruleset has no panel. The buttons are the only way the panel acts (D-035)."""
+        ...
+
+    def turn_of(self, state: JSON) -> str | None:
+        """The player character whose turn it is in a fight in progress, or ``None`` when the
+        player may choose who acts (no fight, or a ruleset without a turn order). The
+        pipeline plays the next turn for that character (D-044)."""
         ...
 
     def press(self, actor: str, button: str, option: str | None, state: JSON) -> Action:

@@ -4,11 +4,14 @@ The fight is a dict the engine only stores (``GameState.fight``)::
 
     {"round": 1, "pcs": [ids], "fighters": [ids], "cards": {id: number}, "joining": [ids],
      "out": {id: "fled" | "surrendered"}, "prisoners": [ids], "distance": {id: meters},
-     "prone": [ids], "acted": [foe ids], "reacted": [pc ids], "waited": [pc ids], "upkept": round}
+     "prone": [ids], "acted": [ids], "reacted": [pc ids], "waited": [pc ids], "upkept": round,
+     "log": [lines]}
 
-``acted`` are the foes who have already acted this round (those with a lower card than the
-acting character's go first) and ``reacted`` the characters who spent their action on a
-parry or dodge (D-041); both start empty each round.
+Every player character present and every foe has a card, and a round is everyone taking one
+turn in card order (D-043, D-044). ``acted`` are those who have had their turn this round,
+player characters and foes; ``reacted`` the characters who spent their turn on a parry,
+dodge or help (D-041). ``log`` is the round so far, one line per result (D-043). All of
+them start empty each round.
 
 ``distance`` is how far each foe stands from the party, in meters; a foe not listed is in
 melee (0). Melee is distance 0 (D-035: code keeps distances, there is no map).
@@ -145,8 +148,25 @@ def next_round(fight: JSON, dice: Dice) -> JSON:
         "acted": [],
         "reacted": [],
         "waited": [],
+        "log": [],
         "cards": draw_cards(fighters, pcs, dice),
     }
+
+
+def takes_turn(fight: JSON, eid: str, char: JSON) -> bool:
+    """Whether a fighter still gets a turn this round: they have a card, are alive and still in
+    the fight. A player character at 0 HP does: they may try to rally."""
+    return eid in fight["cards"] and not char.get("dead") and not is_out(fight, eid)
+
+
+def next_pc(fight: JSON, chars: dict[str, JSON]) -> str | None:
+    """The first player character in card order who has yet to take their turn this round."""
+    done = fight.get("acted", [])
+    for eid in acting_order(fight):
+        if eid in fight["pcs"] and eid not in done and eid in chars:
+            if takes_turn(fight, eid, chars[eid]):
+                return eid
+    return None
 
 
 def outcome(fight: JSON, chars: dict[str, JSON], pcs: list[str]) -> str | None:

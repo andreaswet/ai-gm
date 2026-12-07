@@ -331,6 +331,9 @@ class SimpleD6:
     def panel(self, actor: str, state: JSON) -> Panel | None:
         return None  # Simple d6 has no fight panel.
 
+    def turn_of(self, state: JSON) -> str | None:
+        return None  # no turn order: the player chooses who acts
+
     def press(self, actor: str, button: str, option: str | None, state: JSON) -> Action:
         raise IntentError(f"Simple d6 has no button {button!r}")
 

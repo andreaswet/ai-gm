@@ -13,7 +13,7 @@ A text-first AI game master that runs a campaign for one player over hundreds or
 
 ## Player experience (MVP)
 - Start a campaign: pick a ruleset and a setting pack, create a character.
-- Each turn: player types what they do → engine resolves any mechanics → narrator describes the result.
+- Each turn: player types what they do → engine resolves any mechanics → narrator describes the result. In combat a ruleset can also offer buttons; the text box stays open (D-035).
 - Rolls and their results are always visible on request (`/rolls`).
 - Save, quit, resume later with full continuity.
 

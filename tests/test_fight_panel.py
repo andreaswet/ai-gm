@@ -137,6 +137,7 @@ def test_the_play_page_shows_the_panel_and_a_press_plays_a_turn(
         page = client.get("/campaigns/fight")
         assert "Fight · Round 1" in page.text and "Hold back" in page.text
         assert "The attack rules aren&#39;t built yet." in page.text
+        assert page.text.count("data-locked") == 1  # play.js keeps the greyed Attack disabled
         done = client.post(
             "/campaigns/fight/press", data={"button": "hold", "csrf": token}, follow_redirects=False
         )

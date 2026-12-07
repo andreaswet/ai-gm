@@ -222,7 +222,7 @@
             {% for value, label in button.options %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
           </select>
           {% endif %}
-          <button class="button secondary" type="submit"{% if not button.enabled %} disabled aria-describedby="why-{{ button.id }}"{% endif %}>{{ button.label }}</button>
+          <button class="button secondary" type="submit"{% if not button.enabled %} disabled data-locked aria-describedby="why-{{ button.id }}"{% endif %}>{{ button.label }}</button>
           {% if not button.enabled %}<span class="fight-why" id="why-{{ button.id }}">{{ button.reason }}</span>{% endif %}
         </form>
         {% endfor %}

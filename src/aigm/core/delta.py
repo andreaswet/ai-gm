@@ -34,6 +34,9 @@ IDs may not start with ``@``. See D-019.
 ``remove`` ``present``
     Entity ``value`` (which must be present) leaves the scene. Its record stays.
 
+The fight has the reserved ID :data:`FIGHT_TARGET` (``"@fight"``). Its only delta is
+``set`` with path ``""`` and a dict (the ruleset's own shape) or ``None`` for no fight.
+
 The game clock has the reserved ID :data:`CLOCK_TARGET` (``"@clock"``). Its only
 delta is ``add`` with path ``""`` and a positive whole ``value``, counted in the
 ruleset's smallest clock unit. Only a ruleset moves the clock (D-039).
@@ -52,6 +55,8 @@ SCENE_TARGET = "@scene"
 """Reserved delta target for the scene's location and who is present."""
 CLOCK_TARGET = "@clock"
 """Reserved delta target for the game clock (D-039)."""
+FIGHT_TARGET = "@fight"
+"""Reserved delta target for the fight in progress (D-035). Only a ruleset writes it."""
 RESERVED_PREFIX = "@"
 
 
@@ -65,7 +70,7 @@ class PlaceLinkError(DeltaError):
 
 def apply_delta(state: GameState, delta: StateDelta) -> GameState:
     new = apply_recorded_delta(state, delta)
-    if delta.target in (SCENE_TARGET, CLOCK_TARGET):
+    if delta.target in (SCENE_TARGET, CLOCK_TARGET, FIGHT_TARGET):
         return new
 
     entity = new.entities.get(delta.target)
@@ -108,6 +113,12 @@ def apply_recorded_delta(state: GameState, delta: StateDelta) -> GameState:
     new = state.copy()
     if delta.target == SCENE_TARGET:
         _apply_scene(new, delta)
+    elif delta.target == FIGHT_TARGET:
+        if (delta.op, delta.path) != ("set", "") or not (
+            delta.value is None or isinstance(delta.value, dict)
+        ):
+            raise DeltaError("the fight is set whole, to a dict or to nothing")
+        new.fight = copy.deepcopy(delta.value) or None
     elif delta.target == CLOCK_TARGET:
         if (delta.op, delta.path) != ("add", "") or type(delta.value) is not int or delta.value < 1:
             raise DeltaError("the clock only moves forward by a whole number")

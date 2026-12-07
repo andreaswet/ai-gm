@@ -1,0 +1,104 @@
+"""The shape and rules of a fight in the d20 ruleset (D-035): who is in it, the cards and the end.
+
+The fight is a dict the engine only stores (``GameState.fight``)::
+
+    {"round": 1, "pcs": [ids], "fighters": [ids], "cards": {id: number}, "joining": [ids],
+     "out": {id: "fled" | "surrendered"}, "prisoners": [ids]}
+
+Each round code draws numbered cards, one per fighter, without repeats; a lower number
+acts first. Player characters always get their own card; NPCs share one only once the
+ten cards are used up. Someone who joins mid-round waits in ``joining`` and gets a card
+from the next round. ``out`` and ``prisoners`` are written by code only (D-036): a
+fighter who fled or surrendered, and one who is bound and no longer fights.
+"""
+
+from __future__ import annotations
+
+from aigm.dice import Dice
+from aigm.ruleset import JSON
+
+CARDS = 10
+OUT_WORDS = ("fled", "surrendered")
+
+
+def can_fight(fight: JSON | None, eid: str, char: JSON) -> bool:
+    """Whether a character still takes part: up, and neither out nor a prisoner."""
+    out = (fight or {}).get("out", {})
+    prisoners = (fight or {}).get("prisoners", [])
+    return char.get("hp", 0) > 0 and eid not in out and eid not in prisoners
+
+
+def state_word(fight: JSON | None, eid: str, char: JSON) -> str:
+    """One fixed word for how a character stands, the only ones the narrator hears."""
+    if eid in (fight or {}).get("prisoners", []):
+        return "a prisoner"
+    out = (fight or {}).get("out", {}).get(eid)
+    if out:
+        return out
+    hp = char["hp"]
+    return "at 0 HP" if hp == 0 else "wounded" if hp < char.get("max_hp", hp) else "unhurt"
+
+
+def join(fight: JSON | None, ids: list[str], pcs: list[str], dice: Dice) -> JSON:
+    """The fight with ``ids`` in it: new at round 1, or the joiners waiting for the next round."""
+    if fight is None:
+        fresh: JSON = {
+            "round": 1,
+            "pcs": list(pcs),
+            "fighters": list(ids),
+            "cards": {},
+            "joining": [],
+        }
+        fresh["cards"] = draw_cards(fresh["fighters"], pcs, dice)
+        return fresh
+    joined = {**fight, "joining": list(fight.get("joining", []))}
+    for eid in ids:
+        if eid not in fight["fighters"] and eid not in joined["joining"]:
+            joined["joining"].append(eid)
+    return joined
+
+
+def draw_cards(fighters: list[str], pcs: list[str], dice: Dice) -> dict[str, int]:
+    """Deal a card to each fighter. NPCs beyond the tenth card share the last one dealt."""
+    deck = list(range(1, CARDS + 1))
+    cards: dict[str, int] = {}
+    last = 0
+    ordered = [*(f for f in fighters if f in pcs), *(f for f in fighters if f not in pcs)]
+    for eid in ordered:
+        if not deck:
+            if eid in pcs:
+                continue  # more player characters than cards; the rules pack never allows it
+            cards[eid] = last
+            continue
+        (pick,) = dice.roll(1, len(deck), label="initiative card")
+        last = cards[eid] = deck.pop(pick - 1)
+    return cards
+
+
+def acting_order(fight: JSON) -> list[str]:
+    """The fighters with a card this round, first to act first (ties keep the fighters' order)."""
+    cards: dict[str, int] = fight["cards"]
+    return sorted((f for f in fight["fighters"] if f in cards), key=lambda f: cards[f])
+
+
+def next_round(fight: JSON, dice: Dice) -> JSON:
+    """The following round: joiners are in, the cards are dealt again."""
+    fighters = [*fight["fighters"], *fight.get("joining", [])]
+    pcs = fight["pcs"]
+    return {
+        **fight,
+        "round": fight["round"] + 1,
+        "fighters": fighters,
+        "joining": [],
+        "cards": draw_cards(fighters, pcs, dice),
+    }
+
+
+def outcome(fight: JSON, chars: dict[str, JSON], pcs: list[str]) -> str | None:
+    """``"won"`` when no foe can fight, ``"lost"`` when no player character can, else ``None``."""
+    pcs_up = any(can_fight(fight, p, chars[p]) for p in pcs if p in chars)
+    waiting = [*fight["fighters"], *fight.get("joining", [])]
+    foes_up = any(can_fight(fight, f, chars[f]) for f in waiting if f not in pcs and f in chars)
+    if not pcs_up:
+        return "lost"
+    return None if foes_up else "won"

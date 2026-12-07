@@ -2,7 +2,8 @@
 
 A pack is a folder with a ``rules.toml``: the six attribute IDs, which ones give
 HP and WP, the skill list with each skill's attribute, the base-chance table,
-the six conditions with their attributes, and the starting character. Pack
+the six conditions with their attributes, the chance an NPC has in a skill its
+stats don't list, and the starting character. Pack
 content stays off GitHub, except the made-up sample pack used by tests.
 """
 
@@ -16,6 +17,7 @@ from typing import Any
 from aigm.ruleset import RulesPackError
 
 ATTRIBUTE_COUNT = 6
+SIDES = 20
 
 
 @dataclass(frozen=True)
@@ -32,6 +34,8 @@ class RulesPack:
     """Condition name → the attribute it gives a bane on."""
     character: dict[str, Any]
     """The starting character: ``attributes`` and ``trained`` skills."""
+    npc_skill: int
+    """The chance an NPC without the skill or its attribute on its sheet rolls under."""
 
     @property
     def max_attribute(self) -> int:
@@ -104,7 +108,12 @@ def _pack(data: dict[str, Any]) -> RulesPack:
     if not all(skill in skills for skill in trained):
         raise ValueError("character: trained skills must come from the skill list")
     character = {"attributes": values, "trained": trained}
-    return RulesPack(name, attributes, hp, wp, skills, tuple(rows), conditions, character)
+    npc_skill = data["npc_skill"]
+    if type(npc_skill) is not int or not 1 <= npc_skill <= SIDES:
+        raise ValueError(f"npc_skill must be a whole number from 1 to {SIDES}")
+    return RulesPack(
+        name, attributes, hp, wp, skills, tuple(rows), conditions, character, npc_skill
+    )
 
 
 def _text(value: object, where: str) -> str:

@@ -94,6 +94,8 @@ class TurnView:
     """Whether the player's own action rolled dice on a live turn; foes' attacks don't count."""
     attacks: tuple[AttackRecord, ...] = ()
     combat_test: str | None = None
+    slip: tuple[tuple[str, str], ...] = ()
+    """Rows the ruleset adds to the roll slip, such as each boon with its reason (D-037)."""
 
 
 @dataclass(frozen=True)
@@ -600,12 +602,14 @@ class CampaignSession:
         roll_odds = None
         roll_success = None
         combat_test = None
+        slip: tuple[tuple[str, str], ...] = ()
         if event.rolls and resolution and event.action is not None:
             # Without a player action, the rolls are only the foes' attacks (D-033).
             roll_success = resolution.success
             odds = resolution.details.get("odds")
             roll_odds = odds if odds in ("easier", "normal", "harder") else None
-            if foe_attacks and player_attack is None and roll_odds is not None:
+            slip = _slip(resolution.details.get("slip"))
+            if foe_attacks and player_attack is None and (roll_odds is not None or slip):
                 # A test or flee in a fight: the player's roll comes before the attacks.
                 combat_test = event.rolls[0].label
         chain = self._locations.get(event.turn, ())
@@ -627,7 +631,21 @@ class CampaignSession:
             place_chain=chain,
             attacks=(player_attack, *foe_attacks) if player_attack else foe_attacks,
             combat_test=combat_test,
+            slip=slip,
         )
+
+
+def _slip(rows: object) -> tuple[tuple[str, str], ...]:
+    """The ruleset's roll slip rows; anything not a pair of texts is left out."""
+    if not isinstance(rows, list):
+        return ()
+    return tuple(
+        (row[0], row[1])
+        for row in rows
+        if isinstance(row, list | tuple)
+        and len(row) == 2
+        and all(isinstance(text, str) and text for text in row)
+    )
 
 
 def _cost_by_role(event: Event) -> tuple[RoleCost, ...]:

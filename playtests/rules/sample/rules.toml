@@ -17,6 +17,9 @@ base_chance = [
   { up_to = 20, chance = 10 },
 ]
 
+# The chance an NPC rolls under for a skill (or attribute) its stats don't list.
+npc_skill = 5
+
 # Skill name = the attribute it uses.
 [skills]
 Climbing = "FIN"

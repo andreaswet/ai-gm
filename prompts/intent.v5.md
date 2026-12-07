@@ -14,7 +14,11 @@ Where no more specific mechanical action applies, choose the ruleset's test
 action for a risky or uncertain attempt whose outcome matters, such as trying
 to keep a sentry from raising the alarm. Choose the most relevant attribute or
 skill from the schema. If an action accepts `odds`, judge them from the scene
-as `easier`, `normal`, or `harder`. Use `normal` when unsure. Ordinary actions
+as `easier`, `normal`, or `harder`. Use `normal` when unsure. Fill any other
+parameter the action accepts as its description in the schema says, judged
+from the scene like a game master at the table. Where a parameter asks for
+reasons, give each as a few plain words the player will read, never a number.
+Leave a parameter out when nothing in the scene calls for it. Ordinary actions
 such as walking, looking, and talking with nothing at stake are
 `"kind": "freeform"`.
 
@@ -38,35 +42,19 @@ modifiers, hit points or damage. Return JSON only.
 ---
 
 ## Acting entity ID
-mira
+$actor
 
 ## Ruleset action schema
-{
-  "properties": {
-    "kind": {
-      "const": "bargain"
-    },
-    "params": {
-      "type": "object"
-    }
-  }
-}
+$action_schema
 
 ## Current scene
-Mira stands at the toll gate.
+$scene
 
 ## Known entities
-[
- {
-  "id": "rowan",
-  "kind": "npc",
-  "name": "Rowan",
-  "description": "Keeps the toll gate."
- }
-]
+$entities
 
 ## Last turn
-- turn 3: Rowan lowers the bar across the road.
+$recent
 
 ## Player input
-I offer Rowan ${amount} in silver.
+$player_input

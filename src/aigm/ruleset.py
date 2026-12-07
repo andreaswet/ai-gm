@@ -25,6 +25,12 @@ class UnknownTargetError(KeyError):
     """The action names a target ID that is absent from the game state."""
 
 
+class IntentError(ValueError):
+    """The action chooses something the ruleset doesn't offer, such as an unknown skill
+    or a helper who isn't present. The pipeline counts it as an intent failure (D-037).
+    """
+
+
 @dataclass(frozen=True)
 class Foe:
     """A present character fighting the actor this turn, as the intent model named it.
@@ -69,6 +75,10 @@ class Resolution:
     ``resolve_attacks`` preserves that record and adds ``details["attacks"]``
     in resolution order. Those rows have the same ``name``, ``hit`` and
     ``damage`` fields and share the target name in ``details["defender"]``.
+
+    For the roll slip, ``details["slip"]`` may list ``[label, text]`` pairs the
+    player sees under the test, in order, such as each boon with its reason
+    (D-037). A ruleset that sends it for a test sends at least one row.
     """
 
     success: bool

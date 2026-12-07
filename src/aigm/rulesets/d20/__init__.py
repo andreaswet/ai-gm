@@ -898,7 +898,9 @@ class D20:
                     "defended": defended,
                 }
             )
-            self._hurt(changes, defender, damage, True, False, harm)
+            self._hurt(
+                changes, defender, damage, True, before, harm
+            )  # before: this turn's upkeep skips it
         shown = [
             {
                 "id": eid,
@@ -1171,17 +1173,19 @@ class D20:
     def cannot_act(self, action: Action, state: JSON) -> str | None:
         """A dead character, or one at 0 HP who hasn't rallied, can only rally or be tended."""
         actor = state["entities"].get(action.actor)
-        if self.pack.death is None or actor is None or action.kind in ("rally", "save_life"):
+        if actor is None:
             return None
         who = entity_title(actor) or action.actor
-        if actor.get("dead"):
-            return f"{who} is dead"
-        if actor.get("hp") == 0 and not fights.can_fight(None, action.actor, actor):
-            return f"{who} is at 0 HP and can only try to rally"
         if action.kind != "freeform" and action.actor in (state.get("fight") or {}).get(
             "reacted", []
         ):
             return f"{who} used their action to parry or dodge this round"
+        if self.pack.death is None or action.kind in ("rally", "save_life"):
+            return None
+        if actor.get("dead"):
+            return f"{who} is dead"
+        if actor.get("hp") == 0 and not fights.can_fight(None, action.actor, actor):
+            return f"{who} is at 0 HP and can only try to rally"
         return None
 
     def upkeep(self, state: JSON, dice: Dice) -> Resolution | None:

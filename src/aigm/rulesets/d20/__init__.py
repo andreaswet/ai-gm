@@ -533,8 +533,11 @@ class D20:
             self._first_fight(changes, foe, dice)
         pcs: list[str] = state.get("party") or [defender]
         fight = None
+        existing = state.get("fight")
+        if existing and foes:
+            existing = fights.reconcile(existing, state["scene"]["present"])
         if foes:
-            fight = fights.join(state.get("fight"), [defender, *(f.id for f in foes)], pcs, dice)
+            fight = fights.join(existing, [defender, *(f.id for f in foes)], pcs, dice)
             # Foes act in card order; one who has just joined has no card until next round.
             place = {eid: i for i, eid in enumerate(fights.acting_order(fight))}
             foes = sorted((f for f in foes if f.id in place), key=lambda f: place[f.id])
@@ -576,6 +579,10 @@ class D20:
                 details["outcome"] = result
             after = None if result else fights.next_round(fight, dice)
             changes.deltas.append(StateDelta("set", FIGHT_TARGET, "", after))
+        elif existing:
+            # Nobody fights this turn: a fight left over from earlier is over.
+            details["outcome"] = "ended"
+            changes.deltas.append(StateDelta("set", FIGHT_TARGET, "", None))
         base = resolution or Resolution(success=True, summary="")
         details = {
             **base.details,
@@ -646,6 +653,8 @@ class D20:
             )
         if details.get("outcome") == "won":
             lines.append("The fight is over: every foe is down, gone or has given up.")
+        elif details.get("outcome") == "ended":
+            lines.append("The fight has ended: nobody is fighting now.")
         elif details.get("outcome") == "lost":
             lines.append("The fight is over: nobody on the player's side can fight.")
         if details["fight"]:

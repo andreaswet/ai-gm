@@ -144,3 +144,22 @@ def test_the_fight_is_state_the_extractor_cannot_write() -> None:
         with pytest.raises(DeltaError):
             apply_delta(state, bad)
     assert not RS.validate_delta(StateDelta("set", FIGHT_TARGET, "", [1]), {})
+
+
+def test_a_peaceful_turn_ends_a_fight_left_over() -> None:
+    state = _state()
+    state["fight"] = fights.join(None, ["pc", "orc"], ["pc"], Dice(1))
+    result = RS.resolve_attacks(Action("freeform", "pc"), None, state, Dice(1))
+    assert result.details["outcome"] == "ended" and _fight_delta(result).value is None
+    assert "The fight has ended" in RS.narration_brief(result)
+    assert not [d for d in result.deltas if d.target == "@clock"]
+
+
+def test_a_new_fight_forgets_those_who_are_no_longer_in_the_scene() -> None:
+    state = _state()
+    state["fight"] = fights.join(None, ["pc", "orc"], ["pc"], Dice(1))
+    state["scene"]["present"] = ["pc", "imp"]  # the party moved on; the orc stayed behind
+    result = _attack(state, "imp")
+    assert result.details.get("outcome") is None  # the orc left behind doesn't keep it going
+    assert {a["attacker"] for a in result.details["attacks"]} <= {"imp"}
+    assert "orc" not in _fight_delta(result).value["fighters"]

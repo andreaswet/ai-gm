@@ -230,7 +230,8 @@ class Ruleset(Protocol):
         ``resolution`` is the actor's own resolved action, or ``None`` when it had no
         mechanics (``action.kind`` is then ``"freeform"``); ``state`` already includes
         its deltas. Returns the whole turn's resolution: ``resolution``'s deltas first,
-        unchanged, then the attacks'. Called only when ``action.foes`` is not empty.
+        unchanged, then the attacks'. Called when ``action.foes`` is not empty, and also
+        when it is empty but ``state["fight"]`` is set, so the ruleset can end that fight.
         """
         ...
 

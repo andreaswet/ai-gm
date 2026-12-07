@@ -21,6 +21,21 @@ CARDS = 10
 OUT_WORDS = ("fled", "surrendered")
 
 
+def reconcile(fight: JSON, present: list[str]) -> JSON:
+    """The fight without anyone who is no longer in the scene (they left or were left behind)."""
+
+    def keep(ids: list[str]) -> list[str]:
+        return [eid for eid in ids if eid in present]
+
+    fighters = keep(fight["fighters"])
+    return {
+        **fight,
+        "fighters": fighters,
+        "joining": keep(fight.get("joining", [])),
+        "cards": {eid: n for eid, n in fight["cards"].items() if eid in fighters},
+    }
+
+
 def can_fight(fight: JSON | None, eid: str, char: JSON) -> bool:
     """Whether a character still takes part: up, and neither out nor a prisoner."""
     out = (fight or {}).get("out", {})

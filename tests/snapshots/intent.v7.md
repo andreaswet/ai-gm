@@ -36,16 +36,16 @@ character fights (it has no `danger` among the known entities), also give
 `danger`: `weak`, `normal`, or `tough`, judged from what the scene says about
 it. Use `normal` when unsure. Use an empty list when nobody fights the player.
 
-`surprise` is for the moment a fight begins: when player characters attack
-foes who are caught unaware, judge it like a game master at the table and list
-the IDs of the player characters who make the surprise attack. Read the clues
-in the scene and the last turn, such as a character who sneaked up on an enemy
-who hasn't noticed them (for example after a successful sneaking roll).
-Several player characters who strike together by surprise are all listed. An
-enemy who is already on guard, who saw the attacker coming, or a fight already
-under way is no surprise. Lying in wait or in hiding and attacking someone as
-they pass by is an ambush, not a surprise: leave it out. Never list foes. Use
-an empty list when there is no surprise.
+`surprise` is for the moment a fight begins: when one side attacks the other
+and catches it unaware, judge it like a game master at the table and list the
+IDs of the characters who make the surprise attack, all on one side (player
+characters, or foes). Read the clues in the scene and the last turn, such as a
+character who sneaked up on an enemy who hasn't noticed them (for example after
+a successful sneaking roll). Several characters who strike together by surprise
+are all listed. An enemy who is already on guard, who saw the attacker coming,
+or a fight already under way is no surprise. Lying in wait or in hiding and
+attacking someone as they pass by is an ambush, not a surprise: leave it out.
+Use an empty list when there is no surprise.
 
 Wherever an action or foe refers to an entity, use that entity's exact `id`
 from the known entities, never its name or a description. Match the player's

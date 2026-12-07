@@ -3,7 +3,8 @@
 The fight is a dict the engine only stores (``GameState.fight``)::
 
     {"round": 1, "pcs": [ids], "fighters": [ids], "cards": {id: number}, "joining": [ids],
-     "out": {id: "fled" | "surrendered"}, "prisoners": [ids], "distance": {id: meters}}
+     "out": {id: "fled" | "surrendered"}, "prisoners": [ids], "distance": {id: meters},
+     "prone": [ids]}
 
 ``distance`` is how far each foe stands from the party, in meters; a foe not listed is in
 melee (0). Melee is distance 0 (D-035: code keeps distances, there is no map).
@@ -47,6 +48,16 @@ def distance(fight: JSON, eid: str) -> int:
 def with_distance(fight: JSON, eid: str, meters: int) -> JSON:
     """The fight with ``eid`` standing ``meters`` from the party."""
     return {**fight, "distance": {**fight.get("distance", {}), eid: max(0, meters)}}
+
+
+def is_prone(fight: JSON | None, eid: str) -> bool:
+    return eid in (fight or {}).get("prone", [])
+
+
+def with_prone(fight: JSON, eid: str, prone: bool) -> JSON:
+    """The fight with ``eid`` knocked down (or back on their feet)."""
+    others = [e for e in fight.get("prone", []) if e != eid]
+    return {**fight, "prone": [*others, eid] if prone else others}
 
 
 def is_out(fight: JSON | None, eid: str) -> bool:

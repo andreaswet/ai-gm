@@ -7,7 +7,7 @@ import pytest
 from aigm import registry
 from aigm.core.clock import check_units
 from aigm.dice import Dice
-from aigm.ruleset import DANGER_WORDS, Action, AttackRecord, Foe, Resolution, Ruleset
+from aigm.ruleset import DANGER_WORDS, Action, AttackRecord, Choice, Foe, Resolution, Ruleset
 
 IDS = registry.available()
 SAMPLE_RULES = Path(__file__).resolve().parents[1] / "playtests" / "rules" / "sample"
@@ -112,6 +112,14 @@ def test_choices_are_a_list_and_empty_without_a_roll(rs):
     state = _fight(rs)
     choices = rs.choices(Action("freeform", "pc"), Resolution(success=True, summary=""), state)
     assert choices == []
+
+
+def test_defence_choices_are_a_list_and_leave_the_dice_to_the_caller(rs):
+    state = _fight(rs)
+    action = Action("freeform", "pc", foes=(Foe("foe"),))
+    for seed in range(5):
+        offered = rs.defence_choices(action, Resolution(True, ""), state, Dice(seed))
+        assert isinstance(offered, list) and all(isinstance(c, Choice) for c in offered)
 
 
 def test_clock_units_are_valid(rs):

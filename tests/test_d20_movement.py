@@ -61,12 +61,15 @@ def test_moving_closer_and_dashing_use_the_packs_meters() -> None:
     assert _orc_distance(_move("dash_in", _state(12), "orc")) == 0  # never past the foe
 
 
-def test_leaving_melee_takes_an_evade_roll_that_can_fail() -> None:
+def test_leaving_melee_takes_an_evade_roll_and_a_failure_gives_a_free_attack() -> None:
     won = _move("move_away", _state(0), dice=Scripted(1))
     assert won.success and _orc_distance(won) == 10 and "moves away" in won.summary
-    lost = _move("move_away", _state(0), dice=Scripted(20))
-    assert not lost.success and lost.deltas == [] and "fails" in lost.summary
-    assert lost.summary.startswith("Wren tries to break away")
+    # A failed evade: the orc (attack 20, d2) hits for 2, less Leather's 1; Wren still moves.
+    lost = _move("move_away", _state(0), dice=Scripted(20, 5, 2))
+    assert not lost.success and _orc_distance(lost) == 10
+    assert lost.details["free"] == [{"name": "Orc", "hit": True, "damage": 1}]
+    assert [(d.target, d.path, d.value) for d in lost.deltas][0] == ("pc", "hp", 12)
+    assert "free attack" in RS.narration_brief(lost)
 
 
 def test_moving_away_from_a_foe_who_is_not_in_melee_needs_no_roll() -> None:
@@ -139,7 +142,7 @@ def test_the_narrator_brief_tells_foe_moves_and_distances() -> None:
 
 def test_typed_movement_is_in_the_action_schema_and_resolves_like_the_button() -> None:
     kinds = [a["properties"]["kind"]["const"] for a in RS.action_schema()["oneOf"]]
-    assert kinds == ["test", "move"]
+    assert kinds == ["test", "attack", "pick_up", "move"]
     typed = Action("move", "pc", {"toward": "orc", "dash": True})
     assert _orc_distance(RS.resolve(typed, _state(25), Dice(1))) == 5
 

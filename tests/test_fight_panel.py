@@ -43,7 +43,7 @@ def test_the_panel_lists_the_order_the_hp_and_the_buttons() -> None:
     assert all(row.hp and "card" in row.detail for row in panel.rows)
     buttons = {b.id: b for b in panel.buttons}
     attack, hold = buttons["attack"], buttons["hold"]
-    assert not attack.enabled and attack.reason and attack.options == (("orc", "Orc"),)
+    assert attack.enabled and attack.options == (("orc", "Orc"),)
     assert hold.enabled and buttons["move_in"].options == (("orc", "Orc"),)
 
 
@@ -66,7 +66,7 @@ def test_pressing_a_button_makes_the_action_and_refuses_what_is_not_offered() ->
     assert RS.press("player", "hold", None, state) == Action(
         "hold", "player", foes=(Foe("orc", None),)
     )
-    for button, option in (("attack", "orc"), ("dance", None)):
+    for button, option in (("attack", "ghost"), ("dance", None)):
         with pytest.raises(IntentError):
             RS.press("player", button, option, state)
     with pytest.raises(IntentError, match="no button"):
@@ -115,7 +115,7 @@ def test_a_press_plays_a_turn_with_no_intent_call_and_replays(tmp_path: Path) ->
     again = CampaignSession.open(path, providers_factory=fake_providers, data_dir=data)
     assert again.history() == session.history()
     with pytest.raises(IntentError):
-        session.press_turn("attack", "orc")
+        session.press_turn("dance")
 
 
 def test_the_play_page_shows_the_panel_and_a_press_plays_a_turn(
@@ -137,16 +137,15 @@ def test_the_play_page_shows_the_panel_and_a_press_plays_a_turn(
         token = re.search(r'name="csrf" value="([^"]+)"', client.get("/").text)[1]
         page = client.get("/campaigns/fight")
         assert "Fight · Round 1" in page.text and "Hold back" in page.text
-        assert "The attack rules aren&#39;t built yet." in page.text
-        assert page.text.count("data-locked") == 1  # play.js keeps the greyed Attack disabled
+        assert (
+            "Attack" in page.text and page.text.count("data-locked") == 1
+        )  # no dropped weapon to pick up
         done = client.post(
             "/campaigns/fight/press", data={"button": "hold", "csrf": token}, follow_redirects=False
         )
         assert done.status_code == 303
-        bad = client.post(
-            "/campaigns/fight/press", data={"button": "attack", "option": "orc", "csrf": token}
-        )
-        assert bad.status_code == 400 and "attack rules" in bad.text
+        bad = client.post("/campaigns/fight/press", data={"button": "dance", "csrf": token})
+        assert bad.status_code == 400 and "no button" in bad.text
 
 
 def test_a_foe_who_is_no_longer_in_the_scene_is_not_in_a_buttons_action() -> None:
@@ -196,6 +195,6 @@ def test_the_panel_can_be_shown_for_another_party_member(
         token = re.search(r'name="csrf" value="([^"]+)"', client.get("/login").text)[1]
         client.post("/login", data={"password": "pw", "csrf": token})
         first = client.get("/campaigns/trio").text
-        assert 'name="actor" value="player"' in first and first.count("data-locked") == 6
+        assert 'name="actor" value="player"' in first and first.count("data-locked") == 8
         other = client.get("/campaigns/trio?actor=pc2").text
         assert 'name="actor" value="pc2"' in other and other.count("data-locked") == 1

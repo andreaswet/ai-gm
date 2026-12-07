@@ -172,8 +172,11 @@
       <section id="waiting" class="composer waiting-panel" aria-labelledby="waiting-heading">
         {% if error %}<p class="notice" role="alert">{{ error }}</p>{% endif %}
         {% if waiting.rejection %}<p class="notice" role="alert">The GM turned that down: {{ waiting.rejection }}</p>{% endif %}
-        <p class="field-label" id="waiting-heading">Your roll is waiting. What do you do?</p>
-        {% for choice in waiting.choices %}
+        <p class="field-label" id="waiting-heading">{% if waiting.defence %}A blow lands. How do you meet it?{% else %}Your roll is waiting. What do you do?{% endif %}</p>
+        {% for choice in waiting.choices if not choice.enabled %}
+        <p class="muted choice-hint"><button class="button secondary" type="button" disabled data-locked>{{ choice.label }}</button> {{ choice.reason }}</p>
+        {% endfor %}
+        {% for choice in waiting.choices if choice.enabled %}
         <details class="choice"{% if waiting.rejection or error %} open{% endif %}>
           <summary class="button">{{ choice.label }}</summary>
           <form method="post" action="{{ url_for('choose', name=name).path }}" data-turn>

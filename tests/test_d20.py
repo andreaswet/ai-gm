@@ -286,7 +286,7 @@ def test_rolls_are_seeded_and_logged() -> None:
     [
         (Action("test", "pc", {"skill": "Juggling"}), "unknown skill"),
         (Action("test", "pc", {}), "needs a skill"),
-        (Action("attack", "pc", {"target": "pc"}), "unknown action kind"),
+        (Action("juggle", "pc", {"target": "pc"}), "unknown action kind"),
     ],
 )
 def test_unknown_actions_and_skills_raise(action: Action, error: str) -> None:

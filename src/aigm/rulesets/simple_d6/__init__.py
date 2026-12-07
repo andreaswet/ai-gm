@@ -330,6 +330,11 @@ class SimpleD6:
     def clock_units(self) -> tuple[ClockUnit, ...]:
         return ()  # no game clock
 
+    def defence_choices(
+        self, action: Action, resolution: Resolution, state: JSON, dice: Dice
+    ) -> list[Choice]:
+        return []
+
     def health(self, character: JSON) -> tuple[int, int] | None:
         hp = character.get("hp")
         if not isinstance(hp, int):

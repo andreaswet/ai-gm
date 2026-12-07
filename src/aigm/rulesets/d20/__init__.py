@@ -1438,7 +1438,9 @@ class D20:
         if weapon is None:
             raise IntentError("no weapon for a critical hit")
         if pick.choice == "crit_attack":
-            return self._free_attack(action, resolution, pick, state, dice)
+            return self._free_attack(
+                action, self._single(action, resolution, state), pick, state, dice
+            )
         if pick.choice == "crit_damage":  # already rolled with the attack: keep it
             return replace(
                 resolution,
@@ -1461,6 +1463,23 @@ class D20:
         }
         summary = f"{resolution.summary}. A critical hit: {word}, {damage} damage in all"
         return Resolution(resolution.success, summary, deltas, {**details, **new})
+
+    def _single(self, action: Action, resolution: Resolution, state: JSON) -> Resolution:
+        """The critical hit again with the weapon's dice counted once, not doubled."""
+        details = resolution.details
+        weapon = self._weapon(state["entities"][action.actor])
+        assert weapon is not None
+        target = details["foe"]
+        foe = state["entities"][target]
+        damage = max(0, details["weapon_dice"] + details["extra"] - self._armor(foe, weapon.type))
+        deltas = [
+            d for d in resolution.deltas if not (d.target == target and d.path in ("hp", "dead"))
+        ] + self._hit_deltas(target, foe, damage)
+        new: JSON = {
+            "harm": self._killed(deltas, entity_title(foe) or target),
+            "attack": {**details["attack"], "damage": damage},
+        }
+        return replace(resolution, deltas=deltas, details={**details, **new})
 
     def _free_attack(
         self, action: Action, resolution: Resolution, pick: Pick, state: JSON, dice: Dice

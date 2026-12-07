@@ -408,6 +408,7 @@ def test_a_critical_hit_can_trade_for_a_free_attack_on_another_foe() -> None:
     free = done.details["free_attack"]
     assert free["hit"] and free["target"] == "Imp" and not done.details["crit"]
     assert _hp_after(done, "imp") == 9 - 7  # d8 4 + d4 3, no armor
+    assert _hp_after(done) == 12 - 7 and done.details["attack"]["damage"] == 7  # not doubled
     assert RS.choices(action, done, state) == []  # no further critical pick
     missed = RS.choose(action, result, Pick("crit_attack", "imp"), state, Scripted(19))
     assert not missed.details["free_attack"]["hit"]

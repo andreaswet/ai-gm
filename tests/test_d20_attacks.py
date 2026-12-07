@@ -567,3 +567,15 @@ def test_a_topple_the_player_rolled_well_but_lost_cannot_be_pushed() -> None:
     action = Action("attack", "pc", {"target": "orc", "topple": True})
     lost = RS.resolve(action, state, Scripted(4, 3))  # 4 succeeds but the foe's 3 is better
     assert not lost.success and RS.choices(action, lost, state) == []
+
+
+def test_the_pushed_condition_is_a_bane_on_a_later_critical_extra_attack() -> None:
+    state = _two_foes()
+    action = Action("attack", "pc", {"target": "orc"})
+    missed = RS.resolve(action, state, Scripted(15))
+    # The push re-roll: a natural 1 (a critical hit), a d8, a d4 and the doubled d8.
+    pushed = RS.choose(action, missed, Pick("push", "worn", "z"), state, Scripted(1, 4, 6, 3))
+    assert pushed.details["crit"]
+    # Worn (MIG) is a bane on Blades (MIG): two d20 are rolled for the extra attack (3, 19: a miss).
+    extra = RS.choose(action, pushed, Pick("crit_attack", "imp"), state, Scripted(3, 19))
+    assert not extra.details["free_attack"]["hit"]

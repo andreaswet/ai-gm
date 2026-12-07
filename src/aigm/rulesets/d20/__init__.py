@@ -1642,6 +1642,13 @@ class D20:
         allowed = [o for c in self.choices(action, resolution, state) for o, _ in c.options]
         if pick.option not in allowed:
             raise IntentError("pick another foe within reach for the free attack")
+        if pushed := resolution.details.get("pushed"):  # the push's condition is not saved yet
+            me = state["entities"][action.actor]
+            held = [*me.get("conditions", []), pushed["condition"]]
+            state = {
+                **state,
+                "entities": {**state["entities"], action.actor: {**me, "conditions": held}},
+            }
         extra = self._attack(Action("attack", action.actor, {"target": pick.option}), state, dice)
         hit = extra.details["attack"]
         free = {**hit, "foe_max": extra.details["foe_max"], "mishap": extra.details.get("mishap")}

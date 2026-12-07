@@ -9,7 +9,7 @@ from aigm import registry
 from aigm.core import Entity, Event, GameState, Scene
 from aigm.llm import Completion, FakeProvider, Pricing, PromptTemplate
 from aigm.memory import RetrievedMemory
-from aigm.pipeline import Providers, TurnPipeline, TurnPrompts
+from aigm.pipeline import Providers, TurnPipeline, TurnPrompts, replay
 
 RS = registry.load("simple_d6")
 PRICE = Pricing(1, 2)
@@ -124,3 +124,23 @@ def test_foes_fight_the_character_the_model_named_even_without_an_action() -> No
     result, _ = _run(foe, state)
     rows = result.event.resolution.foe_attacks
     assert rows and {row.target for row in rows} == {"Bram"}
+
+
+def test_a_replay_picks_the_character_the_player_chose() -> None:
+    state = _state()
+    state.add(Entity("orc", "character", RS.new_character({"name": "Orc", "reflex": 6})))
+    state.scene.present.append("orc")
+    foe = {"kind": "freeform", "actor": "ash", "foes": [{"id": "orc", "danger": "tough"}]}
+    result, _ = _run(foe, state, actor="bram")
+    assert {row.target for row in result.event.resolution.foe_attacks} == {"Bram"}
+    assert result.event.resolution.details["actor"] == "bram"
+    again = replay(
+        result.event,
+        state,
+        ruleset=RS,
+        memory=_Memory(),
+        prompts=PROMPTS,
+        player_id="ash",
+    )
+    assert again.event.resolution == result.event.resolution
+    assert again.state.to_json() == result.state.to_json()

@@ -441,6 +441,10 @@ class TurnPipeline:
                 dropped,
             )
 
+        if resolution is not None and len(state.pcs(self.player_id)) > 1:
+            # The pipeline records who acted, so a replay picks the same character (D-035).
+            resolution = replace(resolution, details={**resolution.details, "actor": acting})
+
         # 4. Retrieve memory for this scene
         brief = self.ruleset.narration_brief(resolution) if resolution else NO_MECHANICS
         brief += _passive_pcs(new_state, self.player_id, acting)
@@ -631,7 +635,12 @@ def replay(
         )
     providers = Providers(*(FakeProvider(scripted[role]) for role in ROLES))
     pipeline = TurnPipeline(ruleset, providers, memory, prompts, player_id, retrieve_k)
-    result = pipeline.start(event.player_input, state, event.seed)
+    actor = event.action.actor if event.action else None
+    if event.resolution is not None:
+        actor = actor or event.resolution.details.get("actor")
+    if actor not in state.pcs(player_id):
+        actor = None  # a model-named non-PC actor was never a choice of the player's
+    result = pipeline.start(event.player_input, state, event.seed, actor)
     picks = event.resolution.details.get("picks", []) if event.resolution else []
     for pick in picks:
         if isinstance(result, TurnResult):

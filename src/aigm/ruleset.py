@@ -82,6 +82,8 @@ class Resolution:
 
     ``details["picks"]`` is written by the pipeline, not the ruleset: the
     player's picks at a waiting roll, in order, so the turn can be replayed (D-038).
+    ``details["actor"]`` is also the pipeline's: who acted, written only when the player
+    plays a party, so a replay picks the same character (D-035).
     """
 
     success: bool

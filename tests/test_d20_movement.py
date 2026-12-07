@@ -142,3 +142,14 @@ def test_typed_movement_is_in_the_action_schema_and_resolves_like_the_button() -
     assert kinds == ["test", "move"]
     typed = Action("move", "pc", {"toward": "orc", "dash": True})
     assert _orc_distance(RS.resolve(typed, _state(25), Dice(1))) == 5
+
+
+def test_a_character_who_cannot_fight_cannot_move_even_when_typed() -> None:
+    typed = Action("move", "pc", {"dash": True})
+    down = _state(25)
+    down["entities"]["pc"]["hp"] = 0
+    bound = _state(25)
+    bound["fight"] = {**bound["fight"], "prisoners": ["pc"]}
+    for state in (down, bound):
+        with pytest.raises(IntentError, match="can't move now"):
+            RS.resolve(typed, state, Dice(1))

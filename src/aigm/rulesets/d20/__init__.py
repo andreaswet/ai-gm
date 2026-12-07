@@ -653,6 +653,8 @@ class D20:
             raise IntentError("there is nowhere to move in this fight")
         char = chars[action.actor]
         name = entity_title(char) or action.actor
+        if not fights.can_fight(fight, action.actor, char):
+            raise IntentError(f"{name} can't move now")
         meters = pack.movement * (2 if action.params.get("dash") else 1)
         toward = action.params.get("toward")
         up = self._foes_up(state)

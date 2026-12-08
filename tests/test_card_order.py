@@ -26,6 +26,7 @@ def _session(
     seed: int = 5,
     hp: int | None = None,
     early_foe: bool = False,
+    late_foe: bool = False,
 ) -> CampaignSession:
     data = tmp_path / "data"
     shutil.copytree(SAMPLE, data / "rules" / "sample")
@@ -48,6 +49,11 @@ def _session(
             state["scene"]["present"].append("orc2")
             fight["fighters"].append("orc2")
             cards = {"player": 2, "orc": 3, "orc2": 1}
+        if late_foe:  # a second orc with the highest card, after the player and the first orc
+            state["entities"]["orc3"] = {**ORC, "name": "Late"}
+            state["scene"]["present"].append("orc3")
+            fight["fighters"].append("orc3")
+            cards = {"player": 1, "orc": 2, "orc3": 3}
         state["fight"] = {**fight, "cards": cards}
         db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
     return CampaignSession.open(path, providers_factory=fake_providers, data_dir=data)
@@ -178,7 +184,7 @@ def test_wait_swaps_cards_so_the_foe_acts_now_and_the_player_later(tmp_path: Pat
     assert session._state.fight["waited"] == []  # noqa: SLF001
 
 
-def test_wait_is_greyed_when_nobody_acts_later_or_after_waiting(tmp_path: Path) -> None:
+def test_wait_is_greyed_when_nobody_acts_later(tmp_path: Path) -> None:
     session = _session(tmp_path, orc_first=True)  # the orc already has the lower card
     wait = next(b for b in session.panel("player").buttons if b.id == "wait")
     assert not wait.enabled and "Nobody acts later" in wait.reason
@@ -187,7 +193,27 @@ def test_wait_is_greyed_when_nobody_acts_later_or_after_waiting(tmp_path: Path) 
     while again.waiting() is not None:
         again.choose(None)
     wait = next(b for b in again.panel("player").buttons if b.id == "wait")
-    assert not wait.enabled and "already waited" in wait.reason
+    assert not wait.enabled and "Nobody acts later" in wait.reason
+
+
+def test_a_character_may_wait_twice_in_a_round(tmp_path: Path) -> None:
+    session = _session(tmp_path, orc_first=False, late_foe=True)
+    session.press_turn("wait", "orc")
+    while session.waiting() is not None:
+        session.choose(None)
+    wait = next(b for b in session.panel("player").buttons if b.id == "wait")
+    assert wait.enabled and [eid for eid, _ in wait.options] == ["orc3"]
+    view = session.press_turn("wait", "orc3")
+    while isinstance(view, WaitingView):
+        view = session.choose(None)
+    fight = session._state.fight  # noqa: SLF001
+    assert fight["round"] == 1 and fight["waited"] == ["player"]
+    assert fight["cards"] == {"player": 3, "orc": 1, "orc3": 2}
+    view = session.press_turn("attack", "orc")
+    while isinstance(view, WaitingView):
+        view = session.choose(None)
+    assert _labels(view).count("Orc attack") == 0  # both orcs already acted this round
+    assert session._state.fight["round"] == 2  # noqa: SLF001
 
 
 def test_a_wait_cancelled_by_a_parry_does_not_open_the_round(tmp_path: Path) -> None:

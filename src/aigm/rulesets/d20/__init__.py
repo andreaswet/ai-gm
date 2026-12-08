@@ -1967,11 +1967,11 @@ class D20:
 
     def _waitable(self, state: JSON, actor: str) -> list[str]:
         """Who the character may swap cards with: a foe or another player character still to
-        act this round, with a later card, who hasn't waited, while the character has not
-        waited yet (the Wait rule, D-042, D-044)."""
+        act this round, with a later card, who hasn't waited. A character who has waited
+        may wait again (the Wait rule, D-042, D-044, D-048)."""
         fight = state.get("fight") or {}
         mine = fight.get("cards", {}).get(actor)
-        if mine is None or actor in fight.get("waited", []):
+        if mine is None:
             return []
         chars, here = state["entities"], state["scene"]["present"]
         pcs = [
@@ -2000,8 +2000,6 @@ class D20:
         name = entity_title(chars[action.actor]) or action.actor
         if not fight:
             raise IntentError("there is no fight to wait in")
-        if action.actor in fight.get("waited", []):
-            raise IntentError(f"{name} has already waited this round")
         other = action.params.get("with")
         if other not in self._waitable(state, action.actor):
             raise IntentError(f"{name} can't swap cards with {other!r} now")
@@ -2009,7 +2007,7 @@ class D20:
         group = [f for f, n in cards.items() if n == cards[other] and f not in fight["pcs"]]
         group = group if other not in fight["pcs"] else [other]
         swapped = {**cards, action.actor: cards[other], **dict.fromkeys(group, cards[action.actor])}
-        waited = [*fight.get("waited", []), action.actor]
+        waited = [*dict.fromkeys([*fight.get("waited", []), action.actor])]
         deltas = [
             StateDelta("set", FIGHT_TARGET, "", {**fight, "cards": swapped, "waited": waited})
         ]
@@ -2094,11 +2092,7 @@ class D20:
             return f"{name} and {size - 1} more" if size > 1 else name
 
         later = tuple((eid, card_of(eid)) for eid in self._waitable(state, actor))
-        no_wait = (
-            f"{who} has already waited this round."
-            if actor in fight.get("waited", [])
-            else "Nobody acts later this round."
-        )
+        no_wait = "Nobody acts later this round."
         can_hit = up and weapon is not None and not weak and bool(reach)
         no_topple = no_attack if self.pack.evade_skill else "This rules pack has no topple."
         piercing = bool(weapon and weapon.piercing)

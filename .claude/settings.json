@@ -1,0 +1,13 @@
+{
+  "extraKnownMarketplaces": {
+    "ravenseat": {
+      "source": {
+        "source": "github",
+        "repo": "vegardjorg/ravenseat"
+      }
+    }
+  },
+  "enabledPlugins": {
+    "ravenseat@ravenseat": true
+  }
+}

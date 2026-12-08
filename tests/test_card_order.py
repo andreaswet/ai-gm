@@ -63,6 +63,13 @@ def _labels(view: TurnView) -> list[str]:
     return [roll.label for roll in view.rolls]
 
 
+def _play(session: CampaignSession, button: str, option: str | None = None) -> TurnView:
+    view = session.press_turn(button, option)
+    while isinstance(view, WaitingView):
+        view = session.choose(None)
+    return view
+
+
 def test_a_foe_with_a_higher_card_attacks_after_the_players_action(tmp_path: Path) -> None:
     session = _session(tmp_path, orc_first=False)
     view = session.press_turn("attack", "orc")
@@ -70,7 +77,8 @@ def test_a_foe_with_a_higher_card_attacks_after_the_players_action(tmp_path: Pat
         assert [r.label for r in view.turn.rolls][0] == "Blades attack"
     while isinstance(view, WaitingView):
         view = session.choose(None)
-    labels = _labels(view)
+    assert "Orc attack" not in _labels(view)  # the player still has movement: the turn goes on
+    labels = [*_labels(view), *_labels(_play(session, "hold"))]  # Done
     assert labels.count("Orc attack") == 1
     assert labels.index("Blades attack") < labels.index("Orc attack")
 
@@ -176,9 +184,8 @@ def test_wait_swaps_cards_so_the_foe_acts_now_and_the_player_later(tmp_path: Pat
     fight = session._state.fight  # noqa: SLF001
     assert fight["round"] == 1 and fight["waited"] == ["player"]  # the round goes on
     # The player's own action now comes later in the same round, and the orc doesn't act twice.
-    view = session.press_turn("attack", "orc")
-    while isinstance(view, WaitingView):
-        view = session.choose(None)
+    view = _play(session, "attack", "orc")
+    view = _play(session, "hold")  # Done
     assert _labels(view).count("Orc attack") == 0
     assert session._state.fight["round"] == 2  # noqa: SLF001
     assert session._state.fight["waited"] == []  # noqa: SLF001
@@ -209,9 +216,8 @@ def test_a_character_may_wait_twice_in_a_round(tmp_path: Path) -> None:
     fight = session._state.fight  # noqa: SLF001
     assert fight["round"] == 1 and fight["waited"] == ["player"]
     assert fight["cards"] == {"player": 3, "orc": 1, "orc3": 2}
-    view = session.press_turn("attack", "orc")
-    while isinstance(view, WaitingView):
-        view = session.choose(None)
+    _play(session, "attack", "orc")
+    view = _play(session, "hold")  # Done
     assert _labels(view).count("Orc attack") == 0  # both orcs already acted this round
     assert session._state.fight["round"] == 2  # noqa: SLF001
 

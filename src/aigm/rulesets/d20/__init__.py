@@ -396,7 +396,9 @@ class D20:
                 "creature": {"enum": list(CREATURE_WORDS)},
                 "damage_bonus": {"type": "integer", "minimum": 0},
                 "persuadable": {"type": "boolean"},
-                "weapon": {"enum": [*self.pack.weapons, None]},
+                "weapon": {
+                    "enum": [*(w for w in self.pack.weapons if w != self.pack.unarmed), None]
+                },
                 "armor": {"enum": [*self.pack.armor, None]},
                 "weapon_damaged": {"type": "boolean"},
                 "death": {"type": ["object", "null"]},
@@ -1908,8 +1910,9 @@ class D20:
         return bool(pcs) and all(chars[p].get("dead") is True for p in pcs if p in chars)
 
     def _weapon(self, char: JSON) -> Weapon | None:
-        """The weapon in the character's hand, if any."""
-        return self.pack.weapons.get(char.get("weapon"))
+        """The weapon in the character's hand, if any. The unarmed entry is never one."""
+        name = char.get("weapon")
+        return None if name == self.pack.unarmed else self.pack.weapons.get(name)
 
     def _wielded(self, char: JSON) -> Weapon | None:
         """What the character attacks with: the weapon in hand, else the pack's unarmed
@@ -2447,6 +2450,8 @@ class D20:
             return _whole(value, 0)
         if path in ("max_hp", "max_wp", "attack", "damage"):
             return _whole(value, 1)
+        if path in ("weapon", "dropped_weapon") and value is not None and value == pack.unarmed:
+            return False  # bare hands are not a weapon to hold or drop
         if path in ("weapon", "armor"):
             return value is None or value in (pack.weapons if path == "weapon" else pack.armor)
         if path == "dropped_weapon":

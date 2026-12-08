@@ -118,6 +118,20 @@ def test_unarmed_cannot_parry() -> None:
     assert choices["dodge"].enabled
 
 
+def test_the_unarmed_entry_is_never_a_weapon_in_hand() -> None:
+    state = _fight()
+    state["entities"]["pc"]["weapon"] = "Fists"
+    state["fight"] = {**state["fight"], "cards": {"pc": 2, "orc": 1}}
+    action = Action("hold", "pc", foes=(Foe("orc"),))
+    offered = RS.defence_choices(action, Resolution(True, ""), state, Scripted(5), phase="before")
+    assert not {c.id: c for c in offered}["parry"].enabled
+    dice = Scripted(20, 1)
+    result = RS.resolve(RS.press("pc", "attack", "orc", state), state, dice)
+    assert dice.log[-1].sides == 1 and result.deltas == []
+    assert not RS.validate_delta(StateDelta("set", "pc", "weapon", "Fists"), state)
+    assert RS.validate_delta(StateDelta("set", "pc", "weapon", "Club"), state)
+
+
 def test_an_unarmed_mishap_never_damages_or_drops_a_weapon() -> None:
     state = _fight()
     del state["entities"]["pc"]["weapon"]

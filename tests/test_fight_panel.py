@@ -140,7 +140,7 @@ def test_the_play_page_shows_the_panel_and_a_press_plays_a_turn(
         page = client.get("/campaigns/fight")
         assert "Fight · Round 1" in page.text and "Hold back" in page.text
         assert (
-            "Attack" in page.text and page.text.count("data-locked") == 6
+            "Attack" in page.text and "Not possible now (6)" in page.text
         )  # no dropped weapon, not prone, and the orc is already close
         done = client.post(
             "/campaigns/fight/press", data={"button": "hold", "csrf": token}, follow_redirects=False

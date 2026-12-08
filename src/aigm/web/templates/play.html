@@ -212,12 +212,13 @@
       {% if panel %}
       {% set locked = panel.buttons|rejectattr("enabled")|list %}
       {% set me = panel_actor or turn_of %}
+      {% set heading = ("Fight · " if turn_of else "") ~ panel.heading %}
+      {% set my_hp = panel.rows|selectattr("id", "equalto", me)|selectattr("hp")|first %}
       <details class="fight-panel" open>
-        <summary>
-          <h2 id="fight-heading">{% if turn_of %}Fight · {% endif %}{{ panel.heading }}</h2>
-          {% for row in panel.rows if row.id == me and row.hp %}<span class="fight-summary-hp">{{ row.name }} {{ row.hp[0] }} / {{ row.hp[1] }} HP</span>{% endfor %}
-        </summary>
-        <div class="fight-body" role="group" aria-labelledby="fight-heading">
+        <summary>{{ heading }}{% if my_hp %}<span class="fight-summary-hp">{{ my_hp.name }} {{ my_hp.hp[0] }} / {{ my_hp.hp[1] }} HP</span>{% endif %}</summary>
+        <div class="fight-body">
+        <section class="fight-controls" aria-labelledby="fight-heading">
+        <h2 id="fight-heading">{{ heading }}</h2>
         {% if turn_of and summary and summary.party %}
         <p class="fight-actors">Your turn: <strong>{{ (summary.party | selectattr(0, "equalto", turn_of) | map(attribute=1) | first) or turn_of }}</strong></p>
         {% elif summary and summary.party %}
@@ -233,12 +234,13 @@
           <input type="hidden" name="csrf" value="{{ session.csrf }}">
           <input type="hidden" name="button" value="{{ button.id }}">
           {% if panel_actor %}<input type="hidden" name="actor" value="{{ panel_actor }}">{% endif %}
+          <button class="button secondary" type="submit">{{ button.label }}</button>
           {% if button.options %}
+          <span class="fight-at" aria-hidden="true">at</span>
           <select name="option" aria-label="{{ button.label }} target" required>
             {% for value, label in button.options %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
           </select>
           {% endif %}
-          <button class="button secondary" type="submit">{{ button.label }}</button>
         </form>
         {% endfor %}
         </div>
@@ -247,27 +249,32 @@
           <summary>Not possible now ({{ locked|length }})</summary>
           <ul>
           {% for button in locked %}
-            <li><button class="button secondary" type="button" disabled data-locked aria-describedby="why-{{ button.id }}">{{ button.label }}</button>
-              <span class="fight-why" id="why-{{ button.id }}">{{ button.reason }}</span></li>
+            <li><strong>{{ button.label }}:</strong> <span class="fight-why">{{ button.reason }}</span></li>
           {% endfor %}
           </ul>
         </details>
         {% endif %}
-        <h3 class="kicker fight-log-heading">Order this round</h3>
-        <ol class="fight-order">
-          {% for row in panel.rows %}
-          <li{% if row.id == me %} class="is-actor"{% endif %}>
-            <span class="fight-name">{{ row.name }}</span>
-            {% if row.detail %}<span class="fight-detail">{{ row.detail }}</span>{% endif %}
-            {% if row.hp %}<span class="fight-hp{% if row.hp[0] == 0 %} down{% endif %}">{{ row.hp[0] }} / {{ row.hp[1] }} HP</span>{% endif %}
-          </li>
-          {% endfor %}
-        </ol>
-        {% if panel.log %}
-        <h3 class="kicker fight-log-heading">This round so far</h3>
-        <ol class="fight-log">
-          {% for line in panel.log %}<li>{{ line }}</li>{% endfor %}
-        </ol>
+        </section>
+        {% if turn_of %}
+        <details class="fight-status" data-wide-open>
+          <summary>Order and this round</summary>
+          <h3 class="kicker">Order this round</h3>
+          <ol class="fight-order">
+            {% for row in panel.rows %}
+            <li{% if row.id == me %} class="is-actor"{% endif %}>
+              <span class="fight-name">{{ row.name }}</span>
+              {% if row.detail %}<span class="fight-detail">{{ row.detail }}</span>{% endif %}
+              {% if row.hp %}<span class="fight-hp{% if row.hp[0] == 0 %} down{% endif %}">{{ row.hp[0] }} / {{ row.hp[1] }} HP</span>{% endif %}
+            </li>
+            {% endfor %}
+          </ol>
+          {% if panel.log %}
+          <h3 class="kicker">This round so far</h3>
+          <ol class="fight-log">
+            {% for line in panel.log %}<li>{{ line }}</li>{% endfor %}
+          </ol>
+          {% endif %}
+        </details>
         {% endif %}
         </div>
       </details>

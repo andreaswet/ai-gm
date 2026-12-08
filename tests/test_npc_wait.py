@@ -161,3 +161,15 @@ def test_the_gm_pick_can_be_a_wait(tmp_path: Path) -> None:
     assert schema is not None
     assert schema["properties"]["target"]["enum"] == ["p", "q", "wait:troll"]
     assert "wait:troll: Troll" in intent.calls[0].messages[-1]["content"]
+
+
+def test_nobody_waits_for_a_character_whose_turn_went_on_a_reaction() -> None:
+    """Book p. 41: no swap with anyone who has had their turn; a parry, dodge or help uses
+    it up (p. 42)."""
+    state = _state({"orc": 1, "p": 2, "troll": 3, "q": 4})
+    state["fight"]["reacted"] = ["q"]  # Bram parried earlier this round
+    turn = RS.foe_target(HOLD, _picked(), state, Dice(1))
+    assert turn is not None and turn.waits == (("troll", "Troll"),)
+    state = _state({"p": 1, "orc": 2, "q": 3, "troll": 4})
+    state["fight"]["reacted"] = ["q"]
+    assert RS._waitable(state, "p") == ["orc", "troll"]  # noqa: SLF001

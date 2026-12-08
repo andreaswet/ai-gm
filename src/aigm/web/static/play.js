@@ -64,3 +64,14 @@ const latest = document.querySelector("#latest-turn");
 if (latest && (!window.location.hash || window.location.hash === "#latest-turn")) {
   latest.scrollIntoView({ block: "start" });
 }
+
+// Wide screens show the fight panel's order beside the story, so its fold must be open there.
+const wide = window.matchMedia("(min-width: 80rem)");
+function openOnWide() {
+  if (!wide.matches) return;
+  document.querySelectorAll(".fight-panel, [data-wide-open]").forEach((fold) => {
+    fold.open = true;
+  });
+}
+wide.addEventListener("change", openOnWide);
+openOnWide();

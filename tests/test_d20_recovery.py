@@ -448,3 +448,15 @@ def test_bad_recovery_data_is_rejected_at_load(tmp_path: Path, old: str, new: st
     (tmp_path / "rules.toml").write_text((SAMPLE / "rules.toml").read_text().replace(old, new))
     with pytest.raises(RulesPackError):
         load_rules_pack(tmp_path)
+
+
+def test_the_rest_action_makes_the_gm_judge_interruption_and_safety() -> None:
+    """A rest button sends only "Stretch rest" to the GM; the schema must ask for the
+    judgments ``_rest`` refuses to go without, or the press does nothing."""
+    (rest,) = [
+        spec
+        for spec in RULES.action_schema()["oneOf"]
+        if spec["properties"]["kind"] == {"const": "rest"}
+    ]
+    required = rest["properties"]["params"]["required"]
+    assert {"unit", "interrupted", "reason", "safe", "safety_reason"} <= set(required)

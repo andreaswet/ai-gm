@@ -714,7 +714,9 @@ class D20:
                     "rest",
                     "A requested rest. Round rests are for fights. Outside fights judge whether "
                     "something interrupts the rest and explain why it completes or stops. For a "
-                    "shift rest also judge whether the place is safe, with a reason.",
+                    "shift rest also judge whether the place is safe, with a reason. Always fill "
+                    "interrupted, reason, safe and safety_reason; a round rest is never "
+                    "interrupted, and safety only counts for a shift rest.",
                     {
                         "unit": {"enum": ["round", "stretch", "shift"]},
                         "safe": {"type": "boolean"},
@@ -732,6 +734,10 @@ class D20:
                         },
                     },
                     "unit",
+                    "interrupted",
+                    "reason",
+                    "safe",
+                    "safety_reason",
                 )
             )
         if self.pack.rest or self.pack.death:

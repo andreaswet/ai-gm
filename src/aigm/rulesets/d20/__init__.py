@@ -203,6 +203,11 @@ def roll_under(target: int, boons: list[str], banes: list[str], dice: Dice, labe
     return D20Roll(target, results, kept, success, tuple(banes))
 
 
+def _is_step(pick: JSON) -> bool:
+    """A move pick, or a skipped pause that offered one."""
+    return pick["choice"] == "step" or (pick["choice"] is None and "step" in pick.get("asked", []))
+
+
 def _rolled(target: int, kept: int) -> D20Roll:
     """A roll already made, from its kept die."""
     success = kept == NATURAL_SUCCESS or (kept != NATURAL_FAILURE and kept <= target)
@@ -1400,6 +1405,8 @@ class D20:
                     options=tuple((str(n), str(n)) for n in pending["free"]),
                 )
             ]
+        if pending is not None and pending["kind"] == "step":
+            return [self._step_choice(pending)]
         if pending is None or pending["kind"] != "defence":
             return []
         char, attacker = pending["defender"], pending["attacker"]
@@ -1430,6 +1437,30 @@ class D20:
             ),
             Choice("take", "Take it", f"{whom}Let {attacker}'s blow land."),
         ]
+
+    @staticmethod
+    def _step_choice(pending: JSON) -> Choice:
+        """After a good parry (both move 2 m) or dodge (you move 2 m): change the distance to the
+        attacker. No movement cost and no free attacks."""
+        parry = pending["move"] == "parry"
+        reach, apart = (4 if parry else 2), pending["apart"]
+        gaps = [c for c in range(-reach, reach + 1, 2) if apart + c >= 0]
+        label = {0: "Stay put"}
+        options = tuple(
+            (
+                str(c),
+                label.get(c, f"{'Farther' if c > 0 else 'Closer'} by {abs(c)} m")
+                + f" ({apart + c} m apart)",
+            )
+            for c in gaps
+        )
+        who = "you move 2 m and so may the attacker" if parry else "you may move up to 2 m"
+        return Choice(
+            "step",
+            "Move",
+            f"{pending['attacker']}'s blow is turned aside; {who}. No free attacks.",
+            options=options,
+        )
 
     def foe_target(
         self,
@@ -1473,8 +1504,15 @@ class D20:
         picks = picks[len(card_picks) :]
         # A defence skipped without a pick takes the blow.
         defences = [
-            p["choice"] or "take" for p in picks if p["choice"] in DEFENCES or p.get("defence")
+            p["choice"] or "take"
+            for p in picks
+            if (p["choice"] in DEFENCES or p.get("defence")) and not _is_step(p)
         ]
+        # After a good parry or dodge the player may move: one pick each, skipped means none.
+        steps = [
+            int(p["option"] or 0) if p["choice"] == "step" else 0 for p in picks if _is_step(p)
+        ]
+        stepped = 0
         # The AI as GM's pick of each foe's target, in the order the foes act (D-045).
         chosen = [t for t in details_in.get("targets", []) if t.get("phase", "after") == phase]
         before = phase == "before"
@@ -1613,7 +1651,7 @@ class D20:
             low = fights.is_prone(fight, target)  # a crouching character is easier to hit
             boons = [f"{target_name} is prone"] if low else []
             roll = roll_under(char["attack"], boons, [], dice, f"{name} attack")
-            damage, defence, defended, counter_damage = 0, None, False, None
+            damage, defence, defended, counter_damage, moved_by = 0, None, False, None, 0
             if roll.success:
                 # Someone down (at 0 HP and not rallied) can't parry or dodge: no pause.
                 down = _hp(changes[target], target_name) == 0 and not changes[target].get("rallied")
@@ -1651,6 +1689,21 @@ class D20:
                     if defended and defence == "parry" and natural and not crit:
                         counter_damage = self._counter(changes[target], char, dice, target_name)
                         self._hurt(changes, foe.id, counter_damage, False, before, harm)
+                if defended:
+                    if stepped < len(steps):
+                        apart = fights.distance(fight, foe.id)
+                        step = max(-apart, steps[stepped])
+                        stepped += 1
+                        if step:
+                            fight = fights.with_distance(fight, foe.id, apart + step)
+                            moved_by = step
+                    elif ask:
+                        return Resolution(True, ""), {
+                            "kind": "step",
+                            "move": defence,
+                            "attacker": name,
+                            "apart": fights.distance(fight, foe.id),
+                        }
                 if not defended:  # the defence is declared before the damage roll
                     damage = self._foe_damage(char, changes[target], roll, dice, name, low)
             attacks.append(
@@ -1663,6 +1716,7 @@ class D20:
                     "defence": defence if defence != "take" else None,
                     "defended": defended,
                     "counter": counter_damage,
+                    "step": moved_by,
                     "foe_max": _top(changes[foe.id]),
                     "target_max": _top(changes[target]),
                 }
@@ -3475,6 +3529,9 @@ class D20:
             outcome = f"hit, {size}" if attack.hit else "miss"
             if row.get("defended"):
                 outcome = f"{row['defence']} succeeds, no harm"
+                if row.get("step"):
+                    way = "farther" if row["step"] > 0 else "closer"
+                    outcome += f", and they end up {abs(row['step'])} m {way} away"
                 if row.get("counter") is not None:
                     outcome += (
                         f", and the parry counterattacks: {_size(row['counter'], row['foe_max'])}"

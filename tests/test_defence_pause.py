@@ -222,3 +222,37 @@ def test_the_non_interactive_runner_declines_every_pause(tmp_path: Path) -> None
         raise AssertionError("no seed gave a failed roll and a hit")
     again = _session(tmp_path / "again", seed, _typed(intent), orc_first=False, movement=0)
     assert isinstance(again.play_turn("climb away"), TurnView)  # push, then the blow, declined
+
+
+def test_a_good_parry_waits_for_the_move_and_the_turn_replays(tmp_path: Path) -> None:
+    session = _session(tmp_path, seed=1)
+    waiting = session.press_turn("hold")
+    assert isinstance(waiting, WaitingView)
+    step = session.choose("parry")  # this seed's parry succeeds
+    assert isinstance(step, WaitingView) and [c.id for c in step.choices] == ["step"]
+    assert session.history() == []  # nothing is saved until the turn finishes
+    with pytest.raises(IntentError):
+        session.choose("step", "3")  # not one of the offered distances
+    view = session.choose("step", "2")
+    assert isinstance(view, TurnView)
+    assert fights.distance(session._state.fight, "orc") == 2  # noqa: SLF001
+    with MemoryStore(session.path) as store:
+        (event,) = store.iter_events()
+        _, _, player, before = store.load_campaign()
+    assert [p["choice"] for p in event.resolution.details["picks"]] == ["parry", "step"]
+    with MemoryStore(session.path.parent / "scratch.sqlite3") as scratch:
+        again = replay(
+            event,
+            before,
+            ruleset=session.ruleset,
+            memory=scratch,
+            prompts=TurnPrompts.load(),
+            player_id=player,
+        )
+    assert again.event.rolls == event.rolls and again.event.resolution == event.resolution
+    skipped = _session(tmp_path / "skip", seed=1)
+    skipped.press_turn("hold")
+    skipped.choose("parry")
+    done = skipped.choose(None)  # skipping the move leaves the distance alone
+    assert isinstance(done, TurnView)
+    assert fights.distance(skipped._state.fight, "orc") == 0  # noqa: SLF001

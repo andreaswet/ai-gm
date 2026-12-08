@@ -6,6 +6,7 @@ Core code must depend on these types only, never on a concrete ruleset.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any, Protocol, runtime_checkable
 
@@ -156,7 +157,7 @@ class Pick:
 
 @dataclass(frozen=True)
 class Button:
-    """A button the ruleset offers the player's character in a fight (D-035).
+    """A button the ruleset offers the player's character (D-035).
 
     The engine draws it without knowing what it means. A greyed button (``enabled`` false)
     says why in ``reason``. ``options`` are ``(value, label)`` pairs, such as targets; when
@@ -168,6 +169,8 @@ class Button:
     enabled: bool = True
     reason: str = ""
     options: tuple[tuple[str, str], ...] = ()
+    intent: bool = False
+    """Send its label and selected option as player intent for a GM judgment (D-057)."""
 
 
 @dataclass(frozen=True)
@@ -247,6 +250,17 @@ class AttackRecord:
         ):
             return None
         return cls(attacker, target, hit, damage)
+
+
+@runtime_checkable
+class RelatedActions(Protocol):
+    """Optional ruleset support for actions that share an interval in one message."""
+
+    def resolve_followup(
+        self, action: Action, state: JSON, dice: Dice, earlier: Sequence[tuple[JSON, Resolution]]
+    ) -> Resolution:
+        """Resolve an `also` action with earlier results and their before states."""
+        ...
 
 
 @runtime_checkable

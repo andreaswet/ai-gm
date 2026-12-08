@@ -52,3 +52,20 @@ to `$AIGM_DATA_DIR/rules/sample`.
   optional `bonus` table mapping damage types to additional protection, an
   optional `bane` list of skill names, and an optional boolean `metal`.
   Protection and skill banes from both equipped pieces stack.
+- `[rest]` gives the die sides for `round_wp`, `stretch_hp`, `stretch_wp`, and
+  `care_hp` (extra HP when the carer succeeds). `heal_skill` names a skill for
+  care, and `push_wp` and `push_hp` give the resource costs for pushing while
+  all conditions are marked. The dice sides and costs are positive integers.
+- `[hazards]` maps a source of harm, such as a fall or trap, to `[dice, sides]`.
+  The GM can name a source outside combat. Code rolls its damage and checks
+  the target's HP.
+- A severe injury in `[death]` can give `days = [dice, sides]` for its duration,
+  `bane` for the affected attributes, and `play` for a narrator-facing effect.
+  A lasting injury can also give `loss` as a table of positive reductions to
+  attributes, `max_hp` or `max_wp`.
+
+The intent model can propose a `pass_time` action or a test with a `time`
+object. Both take a `unit` of `stretch` or `shift` and a brief `reason`.
+Stretch and shift rests require the GM's `interrupted` judgment and `reason`.
+Shift rests also require a `safe` judgment and `safety_reason`. The ruleset
+updates the clock and sheet once an activity completes.

@@ -161,6 +161,21 @@ monster_evade = 13
 # A monster can't be swayed with this skill unless its sheet says persuadable = true.
 persuasion = "Pleading"
 
+# Made-up die sizes and costs for the recovery rules.
+[rest]
+round_wp = 3
+stretch_hp = 5
+stretch_wp = 7
+care_hp = 9
+heal_skill = "Mending"
+push_wp = 2
+push_hp = 3
+
+# Damage for sources of harm the GM can name outside a fight.
+[hazards]
+fall = [2, 5]
+trap = [1, 7]
+
 # What happens at 0 HP: this many death rolls (against the HP attribute) end it either way,
 # a character who is saved gets back a die of HP, and rallying and saving use these skills.
 [death]
@@ -175,6 +190,6 @@ injuries = [
   { up_to = 8, text = "cracked ribs", days = [1, 6], bane = ["MIG", "FIN"] },
   { up_to = 12, text = "a deep gash across the arm", days = [2, 6], bane = ["MIG"] },
   { up_to = 16, text = "a twisted knee", days = [3, 6], bane = ["FIN"] },
-  { up_to = 19, text = "a lasting scar" },
-  { up_to = 20, text = "a gap in their memory, to be played out", days = [1, 6] },
+  { up_to = 19, text = "a lasting scar", loss = { max_wp = 1 } },
+  { up_to = 20, text = "a gap in their memory, to be played out", days = [1, 6], play = "They have trouble recognizing familiar faces." },
 ]

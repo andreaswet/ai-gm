@@ -81,6 +81,7 @@ from aigm.ruleset import (
     FoeTurn,
     IntentError,
     Pick,
+    RelatedActions,
     Resolution,
     Ruleset,
     StateDelta,
@@ -487,7 +488,7 @@ class TurnPipeline:
                         pending=tuple(more),
                         acting_state=acting_state,
                     )
-            also = self._resolve_also(more, state, action, resolution, dice, turn)
+            also = self._resolve_also(more, state, resolution, dice, turn)
             if action is None and also:
                 action, resolution = also.pop(0)
                 acting = action.actor
@@ -548,27 +549,34 @@ class TurnPipeline:
         self,
         actions: list[Action],
         state: GameState,
-        first: Action | None,
         resolution: Resolution | None,
         dice: Dice,
         turn: int,
     ) -> list[tuple[Action, Resolution]]:
         """Resolve the other characters' actions in order, each on the state the last left.
 
-        An action the ruleset refuses or fails on is dropped and logged; the others still act.
+        A ruleset can use the earlier results to coordinate shared intervals. An action the
+        ruleset refuses or fails on is dropped and logged; the others still act.
         """
         done: list[tuple[Action, Resolution]] = []
         if not actions:
             return done
         scratch = state.copy()
+        earlier = []
         if resolution is not None:
+            earlier.append((scratch.to_json(), resolution))
             scratch, _ = self._apply_resolution(scratch, resolution.deltas, turn)
+        ruleset = self.ruleset
         for action in actions:
             rolled = len(dice.log)
             try:
                 if action.actor not in scratch.entities:
                     raise IntentError(f"unknown actor {action.actor!r}")
-                result = self.ruleset.resolve(action, scratch.to_json(), dice)
+                before = scratch.to_json()
+                if isinstance(ruleset, RelatedActions):
+                    result = ruleset.resolve_followup(action, before, dice, earlier)
+                else:
+                    result = ruleset.resolve(action, before, dice)
                 scratch, _ = self._apply_resolution(scratch, result.deltas, turn)
             except (IntentError, UnknownTargetError) as exc:
                 log.warning("turn %d: dropped also action %r: %s", turn, action, exc)
@@ -578,6 +586,7 @@ class TurnPipeline:
                 log.exception("turn %d: ruleset %s failed on %r", turn, self.ruleset.id, action)
             else:
                 done.append((action, result))
+                earlier.append((before, result))
                 continue
             del dice.log[rolled:]
         return done
@@ -843,7 +852,7 @@ class TurnPipeline:
         """Steps 3 to 7: apply, the foes' attacks, narrate, extract and save."""
         turn = state.turn + 1
         if pending:  # the others act once the lead's own roll is settled (issue 164)
-            also = self._resolve_also(list(pending), state, action, resolution, dice, turn)
+            also = self._resolve_also(list(pending), state, resolution, dice, turn)
         defender = action.actor if action is not None else acting
         action_rolls = len(dice.log)
         dropped: list[DroppedDelta] = []

@@ -46,8 +46,20 @@ def test_set_whole_entity_keeps_kind():
 
 
 def test_set_whole_entity_can_change_kind():
-    s = apply_delta(_state(), d("set", "npc", "", {"kind": "corpse", "name": "Guard"}))
-    assert s.entities["npc"].kind == "corpse"
+    s = apply_delta(_state(), d("set", "npc", "", {"kind": "item", "name": "Guard"}))
+    assert s.entities["npc"].kind == "item"
+
+
+def test_set_whole_entity_rejects_a_kind_that_is_not_allowed():
+    with pytest.raises(DeltaError, match="entity kind 'dragon' is not allowed"):
+        apply_delta(_state(), d("set", "npc", "", {"kind": "dragon", "name": "Guard"}))
+
+
+def test_set_whole_entity_keeps_an_older_kind():
+    state = _state()
+    state.add(Entity("old", "npc", {"name": "Old"}))
+    s = apply_delta(state, d("set", "old", "", {"name": "Older"}))
+    assert s.entities["old"].kind == "npc"
 
 
 def test_set_kind_by_path_rejected():
@@ -282,3 +294,87 @@ def test_mutating_delta_value_after_apply_does_not_change_state(op, path):
 def test_whole_entity_create_rejects_bad_kind(kind: object) -> None:
     with pytest.raises(DeltaError, match="kind"):
         apply_delta(GameState(), StateDelta("create", "x", "", {"kind": kind}))
+
+
+# --- value depth (#193) ---
+
+
+def _nested(depth: int) -> object:
+    value: object = 1
+    for _ in range(depth):
+        value = [value]
+    return value
+
+
+@pytest.mark.parametrize("op, target, path", [("set", "pc", "loot"), ("create", "x", "")])
+def test_deeply_nested_value_is_a_delta_error(op: str, target: str, path: str) -> None:
+    value = {"kind": "item", "deep": _nested(600)} if not path else _nested(600)
+    with pytest.raises(DeltaError, match="nested deeper"):
+        apply_delta(_state(), d(op, target, path, value))
+
+
+def test_value_at_the_depth_limit_applies():
+    s = apply_delta(_state(), d("set", "pc", "loot", _nested(20)))
+    assert s.entities["pc"].attrs["loot"] == _nested(20)
+    with pytest.raises(DeltaError):
+        apply_delta(_state(), d("set", "pc", "loot", _nested(21)))
+
+
+# --- scene values must be IDs (#194) ---
+
+
+@pytest.mark.parametrize("value", [{"id": "pc"}, ["pc"]])
+@pytest.mark.parametrize(
+    "op, path", [("set", "location"), ("add", "present"), ("remove", "present")]
+)
+def test_scene_delta_with_a_non_string_value_is_a_delta_error(op, path, value) -> None:
+    with pytest.raises(DeltaError):
+        apply_delta(_state(), d(op, "@scene", path, value))
+
+
+# --- entity ID and text limits (#195, D-050) ---
+
+
+@pytest.mark.parametrize("eid", ["bad\nid ignore previous", "Innkeeper", "a" * 65, "-x", "a b"])
+def test_new_entity_id_must_be_short_lowercase(eid: str) -> None:
+    with pytest.raises(DeltaError, match="entity ID"):
+        apply_delta(_state(), d("create", eid, "", {"kind": "item"}))
+
+
+@pytest.mark.parametrize("eid", ["innkeeper", "pc2", "old-mill", "a" * 64])
+def test_new_entity_id_in_the_pattern_is_created(eid: str) -> None:
+    assert eid in apply_delta(_state(), d("create", eid, "", {"kind": "item"})).entities
+
+
+def test_existing_entity_with_an_old_id_can_still_change():
+    state = _state()
+    state.add(Entity("Old Mill", "item", {"name": "Mill"}))
+    s = apply_delta(state, d("set", "Old Mill", "name", "Mill ruin"))
+    assert s.entities["Old Mill"].attrs["name"] == "Mill ruin"
+
+
+@pytest.mark.parametrize(
+    "delta",
+    [
+        d("create", "x", "", {"kind": "item", "name": "a" * 2001}),
+        d("create", "x", "", {"kind": "item", "notes": ["a" * 2001]}),
+        d("create", "x", "", {"kind": "item", "a" * 2001: 1}),
+        d("set", "pc", "name", "a" * 2001),
+        d("add", "pc", "inv", "a" * 2001),
+        d("set", "pc", "a" * 2001, 1),
+    ],
+)
+def test_text_longer_than_the_limit_is_rejected(delta: StateDelta) -> None:
+    with pytest.raises(DeltaError, match="longer than 2000"):
+        apply_delta(_state(), delta)
+
+
+def test_text_at_the_limit_applies():
+    s = apply_delta(_state(), d("set", "pc", "name", "a" * 2000))
+    assert len(s.entities["pc"].attrs["name"]) == 2000
+
+
+def test_long_place_word_is_rejected():
+    value = {"kind": "place", "name": "Pit", "description": "a" * 5000}
+    with pytest.raises(DeltaError, match="longer than"):
+        apply_delta(_state(), d("create", "pit", "", value))

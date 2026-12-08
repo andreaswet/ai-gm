@@ -124,7 +124,7 @@ def _parse_also(data: Any, pcs: list[str], taken: set[str], turn: int) -> list[A
 def _intent_data(text: str) -> Any:
     try:
         return json.loads(text)
-    except json.JSONDecodeError:
+    except (json.JSONDecodeError, RecursionError):  # too deeply nested to parse
         log.warning("intent output is not JSON; treating turn as freeform: %r", text)
         return _NOT_JSON
 

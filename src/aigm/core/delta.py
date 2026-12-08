@@ -13,8 +13,8 @@ the whole entity):
     making intermediate dicts. Fails if it already exists.
 ``set``
     ``path == ""``: replace all attributes with ``value`` (kind is kept unless
-    ``value`` has ``"kind"``). Otherwise set the attribute, making intermediate
-    dicts.
+    ``value`` has ``"kind"``; a changed kind must be allowed). Otherwise set the
+    attribute, making intermediate dicts.
 ``add``
     Numbers are incremented by ``value``; lists get ``value`` appended; a
     missing attribute is created with ``value``. Not valid on ``""``.
@@ -22,6 +22,11 @@ the whole entity):
     ``path == ""``: remove the entity (and drop it from the scene). On a list
     with a non-``None`` ``value``: remove that element. Otherwise delete the
     attribute.
+
+A value may nest lists and dicts at most :data:`MAX_VALUE_DEPTH` deep. A new
+entity's ID must match :data:`ENTITY_ID`, and text in an entity delta is at most
+:data:`MAX_TEXT` characters (D-050). Recorded deltas and saved state are not
+rechecked, so older campaigns still load.
 
 Scene deltas target the reserved ID :data:`SCENE_TARGET` (``"@scene"``); entity
 IDs may not start with ``@``. See D-019.
@@ -45,6 +50,7 @@ ruleset's smallest clock unit. Only a ruleset moves the clock (D-039).
 from __future__ import annotations
 
 import copy
+import re
 from typing import Any
 
 from aigm.core.state import ENTITY_KINDS, KIND_KEY, PLACE_SCALES, Entity, GameState
@@ -58,6 +64,12 @@ CLOCK_TARGET = "@clock"
 FIGHT_TARGET = "@fight"
 """Reserved delta target for the fight in progress (D-035). Only a ruleset writes it."""
 RESERVED_PREFIX = "@"
+MAX_VALUE_DEPTH = 20
+"""How deeply a delta's value may nest lists and dicts. Deeper values crash copying."""
+ENTITY_ID = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
+"""A new entity's ID: short, lowercase, no spaces or line breaks (D-050)."""
+MAX_TEXT = 2000
+"""The longest text an entity value or attribute name may hold, in characters (D-050)."""
 
 
 class DeltaError(ValueError):
@@ -68,10 +80,43 @@ class PlaceLinkError(DeltaError):
     """An invalid `inside` link that extraction may omit and retry."""
 
 
+def check_value_depth(value: Any) -> None:
+    """Reject a value nested deeper than :data:`MAX_VALUE_DEPTH`, without recursing."""
+    stack = [(value, 1)]
+    while stack:
+        node, depth = stack.pop()
+        if isinstance(node, dict | list):
+            if depth > MAX_VALUE_DEPTH:
+                raise DeltaError(f"value is nested deeper than {MAX_VALUE_DEPTH} levels")
+            children = node.values() if isinstance(node, dict) else node
+            stack.extend((child, depth + 1) for child in children)
+
+
+def _check_text(delta: StateDelta) -> None:
+    """Reject over-long text anywhere in an entity delta's path or value (D-050)."""
+    stack: list[Any] = [delta.path, delta.value]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, str) and len(node) > MAX_TEXT:
+            raise DeltaError(f"text longer than {MAX_TEXT} characters")
+        if isinstance(node, dict):
+            stack.extend(node.keys())
+            stack.extend(node.values())
+        elif isinstance(node, list):
+            stack.extend(node)
+
+
 def apply_delta(state: GameState, delta: StateDelta) -> GameState:
-    new = apply_recorded_delta(state, delta)
+    check_value_depth(delta.value)
     if delta.target in (SCENE_TARGET, CLOCK_TARGET, FIGHT_TARGET):
-        return new
+        return apply_recorded_delta(state, delta)
+    _check_text(delta)
+    if (delta.op, delta.path) == ("create", "") and delta.target not in state.entities:
+        if not delta.target.startswith(RESERVED_PREFIX) and not ENTITY_ID.fullmatch(delta.target):
+            raise DeltaError(
+                f"entity ID {delta.target[:80]!r} must be 1-64 lowercase letters, digits, _ or -"
+            )
+    new = apply_recorded_delta(state, delta)
 
     entity = new.entities.get(delta.target)
     before = state.entities.get(delta.target)
@@ -95,6 +140,8 @@ def apply_delta(state: GameState, delta: StateDelta) -> GameState:
                 )
     else:
         assert before is not None
+        if entity is not None and entity.kind != before.kind and entity.kind not in ENTITY_KINDS:
+            raise DeltaError(f"entity kind {entity.kind!r} is not allowed")
         if entity is not None and entity.kind == before.kind == "place":
             if before.attrs.get("description") != entity.attrs.get("description"):
                 raise DeltaError("a place's description cannot change")
@@ -238,9 +285,13 @@ def _apply_whole(state: GameState, delta: StateDelta) -> None:
 def _apply_scene(state: GameState, delta: StateDelta) -> None:
     scene, op, path, value = state.scene, delta.op, delta.path, delta.value
     if (op, path) == ("set", "location"):
+        if value is not None and not isinstance(value, str):
+            raise DeltaError("the location must be an entity ID or None")
         if value is not None and value not in state.entities:
             raise DeltaError(f"no entity {value!r} for the location")
         scene.location = value
+    elif (op, path) in (("add", "present"), ("remove", "present")) and not isinstance(value, str):
+        raise DeltaError(f"{op} present needs an entity ID")
     elif (op, path) == ("add", "present"):
         if value not in state.entities:
             raise DeltaError(f"no entity {value!r} to add to the scene")

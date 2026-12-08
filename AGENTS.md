@@ -22,7 +22,7 @@ Read `docs/design/00-vision.md` and `docs/design/01-architecture.md` before your
 - Work only on issues labelled for you: `agent:claude` or `agent:codex`. Unlabelled or `agent:any` — comment to claim it first.
 - Stay inside your issue's scope. If you must touch another lane's files, say why in the PR.
 - Branch name: `<agent>/<issue-number>-<slug>`, e.g. `codex/4-llm-providers`.
-- One issue → one PR. PR body uses the template and links `Closes #N`.
+- One issue → one PR. PR body uses the template and links `Closes #N`. Exception: Claude's Ravenseat queue sends one PR per batch, listing `Closes #N` for each issue (D-051).
 - The *other* agent reviews every PR. The human merges. Codex reviews automatically on every push; see `docs/workflow.md`.
 - Don't start play-test runs; the human runs them.
 - Record any design decision a future agent could undo by accident as a new file in `docs/decisions/` (see its README for numbering).

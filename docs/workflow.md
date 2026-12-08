@@ -43,6 +43,13 @@ Lanes keep the two agents from editing the same files at the same time. Interfac
 - **Codex:** connect the repo in Codex, then comment `@codex` on an issue or PR, or start a task from Codex pointing at the issue.
 - **Codex reviews are automatic.** Codex reviews every PR when it opens and again after every new push. Don't comment `@codex review` and don't give the human a review prompt to paste. Wait for the review of the latest commit before calling a PR safe to merge. Ask for a review by hand (`@codex review`) only if none arrives for the latest commit.
 
+## Ravenseat (Claude's task queue, D-051)
+Claude Code may work through the Ravenseat plugin once the human has run `/ravenseat:setup` with the settings in D-051.
+- Ravenseat runs one Claude agent per task in its own worktree, runs ruff and pytest on each finished task, and merges passing tasks into the local `main`.
+- It never pushes `main`. When the human says "push", it pushes a `ravenseat/batch-<date>` branch and opens one draft PR for the batch. The PR lists `Closes #N` for every issue in it.
+- Claude marks that PR ready for review, then it goes through the normal loop: CI, the automatic Codex review, then the merge checklist below. Merge it with **Create a merge commit**, not squash.
+- Codex does not use Ravenseat.
+
 ## Merge checklist (for the human)
 Merge a PR only when every line is true. If any line fails, it is "not yet": send the PR back to its agent with the failing line.
 
@@ -50,6 +57,6 @@ Merge a PR only when every line is true. If any line fails, it is "not yet": sen
 2. **The other agent reviewed the latest commit** and left no open findings. Codex's review summary shows no unresolved findings; Claude's review is a PR comment.
 3. **Every finding is fixed or answered** in its review thread. If the agents still disagree after one round, the PR has `needs:human` and waits for you.
 4. **Not a draft, no merge conflicts, no `needs:human` or `blocked` label.**
-5. **One issue:** the body says `Closes #N` and the changes match that issue.
+5. **One issue:** the body says `Closes #N` and the changes match that issue. A Ravenseat batch PR lists one `Closes #N` per issue, and the changes match those issues.
 6. **Decisions fit:** nothing contradicts `docs/design/` or `docs/decisions/`. A changed decision is a new `D-NNN` file that says `Supersedes D-NNN`, and its number is not taken on `main` or by another open PR.
 7. **Explained in the PR body:** any edit to the other agent's lane, any new dependency, and any change over about 500 lines of non-test code.

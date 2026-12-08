@@ -202,3 +202,27 @@ def test_in_a_fight_the_panel_is_for_the_character_whose_turn_it_is(
         # Wren is down with no death rolls to make, so Bram's card is the next turn.
         other = client.get("/campaigns/trio?actor=player").text
         assert 'name="actor" value="pc2"' in other and "Your turn: <strong>Bram" in other
+
+
+def test_status_rows_show_outside_a_fight(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A panel outside a fight (rests, someone down) still lists each character's state."""
+    import re
+
+    path, data = _campaign(tmp_path)
+    with sqlite3.connect(path) as db:
+        (raw,) = db.execute("SELECT initial_state FROM campaign").fetchone()
+        state = json.loads(raw)
+        del state["fight"]
+        db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
+    monkeypatch.setenv("AIGM_PASSWORD", "pw")
+    monkeypatch.setenv("AIGM_SECRET_KEY", "key")
+    monkeypatch.setenv("AIGM_DATA_DIR", str(data))
+    monkeypatch.setenv("AIGM_CONFIG", str(tmp_path / "aigm.toml"))
+    with TestClient(
+        create_app(providers_factory=fake_providers), base_url="https://testserver"
+    ) as client:
+        token = re.search(r'name="csrf" value="([^"]+)"', client.get("/login").text)[1]
+        client.post("/login", data={"password": "pw", "csrf": token})
+        page = client.get("/campaigns/fight").text
+    assert "Stretch rest" in page and "Who is here" in page
+    assert 'class="fight-name">Wren<' in page

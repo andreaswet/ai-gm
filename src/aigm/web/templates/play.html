@@ -255,10 +255,9 @@
         </details>
         {% endif %}
         </section>
-        {% if turn_of %}
         <details class="fight-status" data-wide-open>
-          <summary>Order and this round</summary>
-          <h3 class="kicker">Order this round</h3>
+          <summary>{{ "Order and this round" if turn_of else "Who is here" }}</summary>
+          <h3 class="kicker">{{ "Order this round" if turn_of else "Who is here" }}</h3>
           <ol class="fight-order">
             {% for row in panel.rows %}
             <li{% if row.id == me %} class="is-actor"{% endif %}>
@@ -275,7 +274,6 @@
           </ol>
           {% endif %}
         </details>
-        {% endif %}
         </div>
       </details>
       {% endif %}

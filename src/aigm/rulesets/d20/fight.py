@@ -5,13 +5,18 @@ The fight is a dict the engine only stores (``GameState.fight``)::
     {"round": 1, "pcs": [ids], "fighters": [ids], "cards": {id: number}, "joining": [ids],
      "out": {id: "fled" | "surrendered"}, "prisoners": [ids], "distance": {id: meters},
      "prone": [ids], "acted": [ids], "reacted": [pc ids], "waited": [ids], "upkept": round,
-     "log": [lines]}
+     "log": [lines], "turn": {"pc": id, "moved": meters, "action": bool, "dash": bool,
+     "free": [kinds]} | None}
 
 Every player character present and every foe has a card, and a round is everyone taking one
 turn in card order (D-043, D-044). ``acted`` are those who have had their turn this round,
 player characters and foes; ``reacted`` the characters who spent their turn on a parry,
 dodge or help (D-041). ``log`` is the round so far, one line per result (D-043). All of
 them start empty each round.
+
+``turn`` is what the player character whose turn it is has used so far (D-056): a turn holds
+one movement and one action in any order, the movement split around the action if need be,
+and the free actions once each. It is ``None`` between turns.
 
 ``distance`` is how far each foe stands from the party, in meters; a foe not listed is in
 melee (0). Melee is distance 0 (D-035: code keeps distances, there is no map).
@@ -182,8 +187,17 @@ def next_round(fight: JSON, dice: Dice) -> JSON:
         "reacted": [],
         "waited": [],
         "log": [],
+        "turn": None,
         "cards": draw_cards(fighters, pcs, dice, fight.get("groups")),
     }
+
+
+def turn_used(fight: JSON | None, eid: str) -> JSON:
+    """What ``eid`` has used of their turn so far: nothing unless the turn under way is theirs."""
+    turn = (fight or {}).get("turn") or {}
+    if turn.get("pc") != eid:
+        return {"pc": eid, "moved": 0, "action": False, "dash": False, "free": []}
+    return dict(turn)
 
 
 def takes_turn(fight: JSON, eid: str, char: JSON) -> bool:

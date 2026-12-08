@@ -360,10 +360,19 @@ def test_a_parry_or_dodge_spends_the_action_so_only_one_per_round() -> None:
     assert rows[0]["defended"] and not rows[1]["defended"] and rows[1]["damage"] == 3
 
 
+def _moved(state: dict, action: bool = False) -> dict:
+    """Wren has used all her movement this turn (and her action, with ``action``)."""
+    turn = {"pc": "pc", "moved": 10, "action": action, "dash": False, "free": []}
+    state["fight"] = {**state["fight"], "turn": turn}
+    return state
+
+
 def test_after_attacking_there_is_no_parry_or_dodge_left() -> None:
     action = Action("attack", "pc", {"target": "orc"}, foes=(Foe("orc"),))
-    offered = RS.defence_choices(action, _with_picks(()), _order(_state()), Scripted(5))
+    offered = RS.defence_choices(action, _with_picks(()), _order(_moved(_state())), Scripted(5))
     assert [c.enabled for c in offered] == [False, False, True]
+    # With movement left the turn goes on (D-056): the orc doesn't strike yet.
+    assert RS.defence_choices(action, _with_picks(()), _order(_state()), Scripted(5)) == []
 
 
 def test_a_skipped_defence_pause_takes_the_blow() -> None:
@@ -436,7 +445,7 @@ def test_shove_needs_a_strength_bonus_at_least_the_targets() -> None:
     result = RS.resolve(action, state, Scripted(5, 4, 3))
     assert "shove" in [c.id for c in RS.choices(action, result, state)]
     before = fights.distance(state["fight"], "orc")
-    shoved = RS.choose(action, result, Pick("shove"), state, Scripted())
+    shoved = RS.choose(action, result, Pick("shove", "farther"), state, Scripted())
     fight = [d.value for d in shoved.deltas if d.target == FIGHT_TARGET][-1]
     assert fights.distance(fight, "orc") == before + 2 and shoved.details["shoved"] == "Orc"
     assert "shove" not in [c.id for c in RS.choices(action, shoved, state)]
@@ -452,7 +461,8 @@ def test_shove_needs_a_strength_bonus_at_least_the_targets() -> None:
 def test_a_turn_that_is_over_leaves_no_parry_or_dodge_even_after_a_move_or_a_hold() -> None:
     for kind in ("hold", "move"):
         action = Action(kind, "pc", foes=(Foe("orc"),))
-        offered = RS.defence_choices(action, _with_picks(()), _order(_state()), Scripted(5))
+        state = _order(_moved(_state(), action=True))
+        offered = RS.defence_choices(action, _with_picks(()), state, Scripted(5))
         assert [c.enabled for c in offered] == [False, False, True], kind
 
 

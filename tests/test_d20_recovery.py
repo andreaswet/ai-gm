@@ -195,8 +195,14 @@ def test_round_rest_spends_the_action_and_is_limited_by_the_shift() -> None:
     result = _replayed(state, 2, action=action)
     pc = result.state.entities["pc"].attrs
     assert 1 < pc["wp"] <= 1 + REST.round_wp and pc["hp"] == state.entities["pc"].attrs["hp"]
-    assert pc["rested"] == {"round": 0} and result.state.clock == 1
-    assert pc["injuries"] == []
+    assert pc["rested"] == {"round": 0} and result.state.clock == 0
+    assert fights.turn_used(result.state.fight, "pc")["action"]
+    buttons = {b.id: b for b in RULES.panel("pc", result.state.to_json()).buttons}
+    assert not buttons["attack"].enabled and not buttons["rest_round"].enabled
+    assert buttons["move_away"].enabled and buttons["hold"].label == "Done"
+    done = RULES.press("pc", "hold", None, result.state.to_json())
+    ended = _replayed(result.state, 3, action=done)
+    assert ended.state.clock == 1 and ended.state.entities["pc"].attrs["injuries"] == []
     same_shift = state.to_json()
     same_shift["entities"]["pc"].update(pc)
     with pytest.raises(IntentError, match="already took"):

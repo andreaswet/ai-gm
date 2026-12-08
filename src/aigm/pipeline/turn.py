@@ -458,6 +458,9 @@ class TurnPipeline:
                     **pre.details,
                     **(mine.details if mine else {}),
                     "pre_rolls": pre_rolls,
+                    # An order the rules refused or failed on: the ruleset may keep the
+                    # character's turn going (D-056).
+                    **({"refused": True} if intent_error or resolution_failed else {}),
                 },
             )
 

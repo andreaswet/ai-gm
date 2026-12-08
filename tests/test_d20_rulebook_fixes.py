@@ -12,16 +12,34 @@ import pytest
 from aigm import registry
 from aigm.core import Entity, GameState, Scene
 from aigm.dice import Dice, Roll
-from aigm.llm import Completion, FakeProvider, Pricing
-from aigm.pipeline import Providers, TurnPipeline, TurnResult
+from aigm.llm import Completion, FakeProvider, Pricing, PromptTemplate
+from aigm.memory import RetrievedMemory
+from aigm.pipeline import Providers, TurnPipeline, TurnPrompts, TurnResult
 from aigm.ruleset import Action, Foe, IntentError, Pick, Resolution, StateDelta
 from aigm.rulesets.d20 import D20
 from aigm.rulesets.d20 import fight as fights
-from tests.test_party import PROMPTS, _Memory
 
 SAMPLE = Path(__file__).resolve().parents[1] / "playtests" / "rules" / "sample"
 RS = registry.load("d20", SAMPLE)
 assert isinstance(RS, D20)
+PROMPTS = TurnPrompts(
+    intent=PromptTemplate("Intent.", "$action_schema\n[$actor @ $scene] $player_input"),
+    narrator=PromptTemplate("Narrate.", "Facts: $brief\n$memory\n$scene\n$player_input"),
+    extractor=PromptTemplate("Extract.", "$entities\n$scene\n$narration"),
+    judge=PromptTemplate("Judge.", "$question [$option] $answer"),
+    foe=PromptTemplate("Foe.", "$foe: $targets\n$log"),
+)
+
+
+class _Memory:
+    def save_turn(self, event, entities, *, tokens=0, cost=0.0, narrator_input=None) -> None:
+        pass
+
+    def retrieve(self, scene: Scene, query: str, k: int) -> RetrievedMemory:
+        return RetrievedMemory((), ())
+
+    def recent_events(self, limit: int, offset: int = 0) -> list:
+        return []
 
 
 class Scripted(Dice):

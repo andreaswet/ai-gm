@@ -35,6 +35,7 @@ Tracking = "WIT"
 Blades = "MIG"
 Evading = "FIN"
 Slings = "FIN"
+Brawling = "MIG"
 
 # One condition per attribute: a bane on that attribute and its skills.
 [conditions]
@@ -77,6 +78,8 @@ bonus = [
   { up_to = 14, die = 4 },
   { up_to = 20, die = 6 },
 ]
+# The weapon entry a character with nothing in hand attacks with. It can't parry.
+unarmed = "Fists"
 # Extra damage die against a prone target.
 prone_damage = 6
 # A natural 20 on an attack draws one of these.
@@ -85,6 +88,11 @@ mishaps = [
   { text = "the weapon is damaged", effect = "damaged" },
   { text = "the weapon flies from the attacker's hand", effect = "dropped" },
 ]
+
+[weapons.Fists]
+skill = "Brawling"
+damage = 3
+type = "blunt"
 
 [weapons.Sword]
 skill = "Blades"
@@ -109,12 +117,64 @@ damage = 10
 type = "slash"
 requires = 14
 
+# A made-up weapon to exercise the optional gear fields.
+[weapons.Hookblade]
+skill = "Blades"
+damage = [2, 5]
+types = ["slash", "blunt"]
+grip = 2
+reach = 4
+durability = 9
+subtle = false
+long = true
+no_parry = true
+no_damage_bonus = false
+metal = true
+
 [armor.Leather]
 value = 1
 bonus = { blunt = 2 }
 
 [armor.Plate]
 value = 3
+bane = ["Sneaking"]
+metal = true
+
+[helmets.Visor]
+value = 2
+bane = ["Noticing", "Slings"]
+metal = true
+
+# Optional: numbers for non-player characters whose sheets leave things out.
+[npc]
+# An attribute the sheet doesn't list. The HP attribute is read from max HP and the WP
+# attribute from max WP instead, and a damage-bonus attribute from the damage bonus.
+attribute = 9
+# A damage-bonus attribute, by the sides of the sheet's damage_bonus die (0 = none).
+from_bonus = [
+  { die = 0, value = 9 },
+  { die = 4, value = 13 },
+  { die = 6, value = 16 },
+]
+# A monster keeps its feet against a topple by rolling under this.
+monster_evade = 13
+# A monster can't be swayed with this skill unless its sheet says persuadable = true.
+persuasion = "Pleading"
+
+# Made-up die sizes and costs for the recovery rules.
+[rest]
+round_wp = 3
+stretch_hp = 5
+stretch_wp = 7
+care_hp = 9
+heal_skill = "Mending"
+push_wp = 2
+push_hp = 3
+
+# Damage for sources of harm the GM can name outside a fight.
+[hazards]
+fall = [2, 5]
+trap = [1, 7]
 
 # What happens at 0 HP: this many death rolls (against the HP attribute) end it either way,
 # a character who is saved gets back a die of HP, and rallying and saving use these skills.
@@ -130,6 +190,6 @@ injuries = [
   { up_to = 8, text = "cracked ribs", days = [1, 6], bane = ["MIG", "FIN"] },
   { up_to = 12, text = "a deep gash across the arm", days = [2, 6], bane = ["MIG"] },
   { up_to = 16, text = "a twisted knee", days = [3, 6], bane = ["FIN"] },
-  { up_to = 19, text = "a lasting scar" },
-  { up_to = 20, text = "a gap in their memory, to be played out", days = [1, 6] },
+  { up_to = 19, text = "a lasting scar", loss = { max_wp = 1 } },
+  { up_to = 20, text = "a gap in their memory, to be played out", days = [1, 6], play = "They have trouble recognizing familiar faces." },
 ]

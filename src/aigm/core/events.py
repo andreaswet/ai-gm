@@ -70,7 +70,7 @@ class Event:
 def action_to_json(a: Action) -> JSON:
     data: JSON = {"kind": a.kind, "actor": a.actor, "params": a.params}
     if a.foes:
-        data["foes"] = [{"id": f.id, "danger": f.danger} for f in a.foes]
+        data["foes"] = [_foe_to_json(f) for f in a.foes]
     return data
 
 
@@ -79,8 +79,16 @@ def action_from_json(d: JSON) -> Action:
         kind=d["kind"],
         actor=d["actor"],
         params=dict(d.get("params", {})),
-        foes=tuple(Foe(f["id"], f.get("danger")) for f in d.get("foes", [])),
+        foes=tuple(Foe(f["id"], f.get("danger"), f.get("creature")) for f in d.get("foes", [])),
     )
+
+
+def _foe_to_json(f: Foe) -> JSON:
+    """A foe as the event log keeps it; the creature word only when there is one (D-049)."""
+    data: JSON = {"id": f.id, "danger": f.danger}
+    if f.creature is not None:
+        data["creature"] = f.creature
+    return data
 
 
 def delta_to_json(d: StateDelta) -> JSON:

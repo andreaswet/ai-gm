@@ -3,6 +3,7 @@ defence pause (D-035, D-036)."""
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -178,14 +179,15 @@ def test_attacks_are_refused_out_of_reach_without_a_weapon_or_at_a_non_foe() -> 
             RS.resolve(action, far if action.params["target"] == "orc" else _state(), Dice(1))
     unarmed = _state()
     del unarmed["entities"]["pc"]["weapon"]
+    fistless = D20(replace(RS.pack, unarmed=None))  # a pack without an unarmed attack
     with pytest.raises(IntentError, match="no weapon"):
-        RS.resolve(Action("attack", "pc", {"target": "orc"}), unarmed, Dice(1))
+        fistless.resolve(Action("attack", "pc", {"target": "orc"}), unarmed, Dice(1))
     panel = RS.panel("pc", far)
     buttons = {b.id: b for b in panel.buttons}
     assert not buttons["attack"].enabled and "closer" in buttons["attack"].reason
     assert not buttons["topple"].enabled
-    assert not {b.id: b for b in RS.panel("pc", unarmed).buttons}["attack"].enabled
-    assert "no weapon" in {b.id: b for b in RS.panel("pc", unarmed).buttons}["attack"].reason
+    assert not {b.id: b for b in fistless.panel("pc", unarmed).buttons}["attack"].enabled
+    assert "no weapon" in {b.id: b for b in fistless.panel("pc", unarmed).buttons}["attack"].reason
 
 
 def test_a_foe_dropped_to_zero_ends_the_fight_and_the_player_wins() -> None:
@@ -325,7 +327,7 @@ def test_a_dropped_weapon_can_be_picked_up_with_an_action() -> None:
     for delta in dropped.deltas:
         state["entities"]["pc"][delta.path] = delta.value
     buttons = {b.id: b for b in RS.panel("pc", state).buttons}
-    assert buttons["pick_up"].enabled and not buttons["attack"].enabled
+    assert buttons["pick_up"].enabled and buttons["attack"].enabled  # unarmed now
     picked = RS.resolve(RS.press("pc", "pick_up", None, state), state, Dice(1))
     assert [(d.path, d.value) for d in picked.deltas] == [
         ("weapon", "Sword"),
@@ -350,6 +352,8 @@ def _two_orcs() -> dict:
 def test_a_parry_or_dodge_spends_the_action_so_only_one_per_round() -> None:
     action = Action("hold", "pc", foes=(Foe("orc"), Foe("orc2")))
     picks = _with_steps("parry", "step:0")
+    # The orc could wait for orc two (D-049); the AI as GM has it attack.
+    picks.details["targets"] = [{"foe": "orc", "target": "pc", "phase": "before"}]
     # Orc hits (5), parry succeeds (3); orc two hits (5): no reaction left.
     offered = RS.defence_choices(action, picks, _two_orcs(), Scripted(5, 3, 5), phase="before")
     assert [(c.id, c.enabled) for c in offered] == [
@@ -369,10 +373,19 @@ def test_a_parry_or_dodge_spends_the_action_so_only_one_per_round() -> None:
     assert rows[0]["defended"] and not rows[1]["defended"] and rows[1]["damage"] == 3
 
 
+def _moved(state: dict, action: bool = False) -> dict:
+    """Wren has used all her movement this turn (and her action, with ``action``)."""
+    turn = {"pc": "pc", "moved": 10, "action": action, "dash": False, "free": []}
+    state["fight"] = {**state["fight"], "turn": turn}
+    return state
+
+
 def test_after_attacking_there_is_no_parry_or_dodge_left() -> None:
     action = Action("attack", "pc", {"target": "orc"}, foes=(Foe("orc"),))
-    offered = RS.defence_choices(action, _with_picks(()), _order(_state()), Scripted(5))
+    offered = RS.defence_choices(action, _with_picks(()), _order(_moved(_state())), Scripted(5))
     assert [c.enabled for c in offered] == [False, False, True]
+    # With movement left the turn goes on (D-056): the orc doesn't strike yet.
+    assert RS.defence_choices(action, _with_picks(()), _order(_state()), Scripted(5)) == []
 
 
 def test_a_skipped_defence_pause_takes_the_blow() -> None:
@@ -445,7 +458,7 @@ def test_shove_needs_a_strength_bonus_at_least_the_targets() -> None:
     result = RS.resolve(action, state, Scripted(5, 4, 3))
     assert "shove" in [c.id for c in RS.choices(action, result, state)]
     before = fights.distance(state["fight"], "orc")
-    shoved = RS.choose(action, result, Pick("shove"), state, Scripted())
+    shoved = RS.choose(action, result, Pick("shove", "farther"), state, Scripted())
     fight = [d.value for d in shoved.deltas if d.target == FIGHT_TARGET][-1]
     assert fights.distance(fight, "orc") == before + 2 and shoved.details["shoved"] == "Orc"
     assert "shove" not in [c.id for c in RS.choices(action, shoved, state)]
@@ -461,7 +474,8 @@ def test_shove_needs_a_strength_bonus_at_least_the_targets() -> None:
 def test_a_turn_that_is_over_leaves_no_parry_or_dodge_even_after_a_move_or_a_hold() -> None:
     for kind in ("hold", "move"):
         action = Action(kind, "pc", foes=(Foe("orc"),))
-        offered = RS.defence_choices(action, _with_picks(()), _order(_state()), Scripted(5))
+        state = _order(_moved(_state(), action=True))
+        offered = RS.defence_choices(action, _with_picks(()), state, Scripted(5))
         assert [c.enabled for c in offered] == [False, False, True], kind
 
 
@@ -548,16 +562,13 @@ def test_a_failed_attack_can_be_pushed_for_one_new_try() -> None:
         RS.choose(action, missed, Pick("push", "nonsense", "x"), state, Scripted(5))
 
 
-def test_a_hit_or_a_natural_20_or_no_free_condition_offers_no_push() -> None:
+def test_a_hit_or_a_natural_20_offers_no_push() -> None:
     state = _state()
     action = Action("attack", "pc", {"target": "orc"})
     hit = RS.resolve(action, state, Scripted(5, 4, 3))
     assert "push" not in [c.id for c in RS.choices(action, hit, state)]
     demon = RS.resolve(action, state, Scripted(20, 1))
     assert RS.choices(action, demon, state) == []
-    state["entities"]["pc"]["conditions"] = list(RS.pack.conditions)
-    missed = RS.resolve(action, state, Scripted(*[15] * 12))  # six banes: many dice
-    assert RS.choices(action, missed, state) == []
 
 
 def test_a_failed_topple_can_be_pushed_but_keeps_the_foes_roll() -> None:

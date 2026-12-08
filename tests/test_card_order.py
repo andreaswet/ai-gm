@@ -26,6 +26,7 @@ def _session(
     seed: int = 5,
     hp: int | None = None,
     early_foe: bool = False,
+    late_foe: bool = False,
 ) -> CampaignSession:
     data = tmp_path / "data"
     shutil.copytree(SAMPLE, data / "rules" / "sample")
@@ -48,6 +49,11 @@ def _session(
             state["scene"]["present"].append("orc2")
             fight["fighters"].append("orc2")
             cards = {"player": 2, "orc": 3, "orc2": 1}
+        if late_foe:  # a second orc with the highest card, after the player and the first orc
+            state["entities"]["orc3"] = {**ORC, "name": "Late"}
+            state["scene"]["present"].append("orc3")
+            fight["fighters"].append("orc3")
+            cards = {"player": 1, "orc": 2, "orc3": 3}
         state["fight"] = {**fight, "cards": cards}
         db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
     return CampaignSession.open(path, providers_factory=fake_providers, data_dir=data)
@@ -57,6 +63,13 @@ def _labels(view: TurnView) -> list[str]:
     return [roll.label for roll in view.rolls]
 
 
+def _play(session: CampaignSession, button: str, option: str | None = None) -> TurnView:
+    view = session.press_turn(button, option)
+    while isinstance(view, WaitingView):
+        view = session.choose(None)
+    return view
+
+
 def test_a_foe_with_a_higher_card_attacks_after_the_players_action(tmp_path: Path) -> None:
     session = _session(tmp_path, orc_first=False)
     view = session.press_turn("attack", "orc")
@@ -64,7 +77,8 @@ def test_a_foe_with_a_higher_card_attacks_after_the_players_action(tmp_path: Pat
         assert [r.label for r in view.turn.rolls][0] == "Blades attack"
     while isinstance(view, WaitingView):
         view = session.choose(None)
-    labels = _labels(view)
+    assert "Orc attack" not in _labels(view)  # the player still has movement: the turn goes on
+    labels = [*_labels(view), *_labels(_play(session, "hold"))]  # Done
     assert labels.count("Orc attack") == 1
     assert labels.index("Blades attack") < labels.index("Orc attack")
 
@@ -108,9 +122,10 @@ def test_a_parry_also_spends_rally_and_save_life() -> None:
         "entities": {"p": {"kind": "character", "name": "Wren", "hp": 5, "max_hp": 10}},
         "fight": {"reacted": ["p"]},
     }
-    for kind in ("rally", "save_life", "attack", "hold"):
+    for kind in ("rally", "save_life", "attack"):
         assert "used their action" in (ruleset.cannot_act(Action(kind, "p"), state) or "")
-    assert ruleset.cannot_act(Action("freeform", "p"), state) is None
+    for kind in ("freeform", "hold"):  # doing nothing is still allowed (D-044)
+        assert ruleset.cannot_act(Action(kind, "p"), state) is None
 
 
 def test_a_fall_before_the_action_starts_death_rolls_next_turn(tmp_path: Path) -> None:
@@ -169,15 +184,14 @@ def test_wait_swaps_cards_so_the_foe_acts_now_and_the_player_later(tmp_path: Pat
     fight = session._state.fight  # noqa: SLF001
     assert fight["round"] == 1 and fight["waited"] == ["player"]  # the round goes on
     # The player's own action now comes later in the same round, and the orc doesn't act twice.
-    view = session.press_turn("attack", "orc")
-    while isinstance(view, WaitingView):
-        view = session.choose(None)
+    view = _play(session, "attack", "orc")
+    view = _play(session, "hold")  # Done
     assert _labels(view).count("Orc attack") == 0
     assert session._state.fight["round"] == 2  # noqa: SLF001
     assert session._state.fight["waited"] == []  # noqa: SLF001
 
 
-def test_wait_is_greyed_when_nobody_acts_later_or_after_waiting(tmp_path: Path) -> None:
+def test_wait_is_greyed_when_nobody_acts_later(tmp_path: Path) -> None:
     session = _session(tmp_path, orc_first=True)  # the orc already has the lower card
     wait = next(b for b in session.panel("player").buttons if b.id == "wait")
     assert not wait.enabled and "Nobody acts later" in wait.reason
@@ -186,7 +200,26 @@ def test_wait_is_greyed_when_nobody_acts_later_or_after_waiting(tmp_path: Path) 
     while again.waiting() is not None:
         again.choose(None)
     wait = next(b for b in again.panel("player").buttons if b.id == "wait")
-    assert not wait.enabled and "already waited" in wait.reason
+    assert not wait.enabled and "Nobody acts later" in wait.reason
+
+
+def test_a_character_may_wait_twice_in_a_round(tmp_path: Path) -> None:
+    session = _session(tmp_path, orc_first=False, late_foe=True)
+    session.press_turn("wait", "orc")
+    while session.waiting() is not None:
+        session.choose(None)
+    wait = next(b for b in session.panel("player").buttons if b.id == "wait")
+    assert wait.enabled and [eid for eid, _ in wait.options] == ["orc3"]
+    view = session.press_turn("wait", "orc3")
+    while isinstance(view, WaitingView):
+        view = session.choose(None)
+    fight = session._state.fight  # noqa: SLF001
+    assert fight["round"] == 1 and fight["waited"] == ["player"]
+    assert fight["cards"] == {"player": 3, "orc": 1, "orc3": 2}
+    _play(session, "attack", "orc")
+    view = _play(session, "hold")  # Done
+    assert _labels(view).count("Orc attack") == 0  # both orcs already acted this round
+    assert session._state.fight["round"] == 2  # noqa: SLF001
 
 
 def test_a_wait_cancelled_by_a_parry_does_not_open_the_round(tmp_path: Path) -> None:

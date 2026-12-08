@@ -10,7 +10,7 @@ import pytest
 from aigm import registry
 from aigm.dice import Dice, Roll
 from aigm.ruleset import Action, Foe, IntentError, Resolution, RulesPackError
-from aigm.rulesets.d20 import D20
+from aigm.rulesets.d20 import D20, DAY
 from aigm.rulesets.d20 import fight as fights
 from aigm.rulesets.d20.pack import load_rules_pack
 
@@ -102,7 +102,7 @@ def test_a_failed_check_on_coming_back_draws_an_injury_that_gives_a_bane() -> No
     # healing time D6 = 4.
     state, result = _death_rolls(state, 4, 2, 17, 6, 4)
     (injury,) = state["entities"]["pc"]["injuries"]
-    assert injury == {"text": "cracked ribs", "days": 4, "bane": ["MIG", "FIN"]}
+    assert injury == {"text": "cracked ribs", "days": 4, "until": 4 * DAY, "bane": ["MIG", "FIN"]}
     assert result.details["deaths"][0]["injury"] == "cracked ribs"
     attribute, _ = RS._target(state["entities"]["pc"], "Blades", "Wren")  # noqa: SLF001
     assert RS._condition_banes(state["entities"]["pc"], attribute) == [  # noqa: SLF001
@@ -254,8 +254,9 @@ def test_a_downed_helper_cannot_save_anyone() -> None:
 
 
 def test_the_buttons_offer_rally_and_save_life_only_when_someone_is_down() -> None:
-    assert RS.panel("ash", _state(fight=True)).buttons[-1].id == "hold"
-    assert RS.panel("ash", _state()) is None  # no fight, nobody down
+    for fight in (True, False):
+        buttons = RS.panel("ash", _state(fight=fight)).buttons
+        assert all(button.id not in ("rally", "save_life") for button in buttons)
     for fight in (True, False):
         panel = RS.panel("ash", _state(fight=fight, **DOWN))
         rally, save = panel.buttons[-2:]
@@ -291,7 +292,7 @@ def test_a_pack_without_death_rules_keeps_the_old_behaviour(tmp_path: Path) -> N
     [
         ("rolls = 3", "rolls = 0"),
         ('rally_skill = "Pleading"', 'rally_skill = "Nothing"'),
-        ('{ up_to = 20, text = "a gap in their memory, to be played out", days = [1, 6] },', ""),
+        ('{ up_to = 20, text = "a gap', '{ up_to = 19, text = "a gap'),
         ('days = [1, 6], bane = ["WIT"]', 'days = [0, 6], bane = ["WIT"]'),
         ('bane = ["WIT"]', 'bane = ["LUCK"]'),
     ],
@@ -307,7 +308,8 @@ def test_a_rallied_character_at_0_hp_can_still_parry_or_dodge() -> None:
     state["entities"]["pc"]["rallied"] = True
     state["entities"]["orc"].update(attack=20, damage=4)
     action = Action("hold", "pc", foes=(Foe("orc"),))
-    offered = RS.defence_choices(action, Resolution(True, ""), state, Scripted(5, 4))
+    picked = {"targets": [{"foe": "orc", "target": "pc", "phase": "after"}]}  # Ash is there too
+    offered = RS.defence_choices(action, Resolution(True, "", [], picked), state, Scripted(5, 4))
     assert [c.id for c in offered] == ["parry", "dodge", "take"]
     # Not rallied: nobody offers a defence to someone lying down.
     state["entities"]["pc"]["rallied"] = False

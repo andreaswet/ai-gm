@@ -66,7 +66,7 @@ _NOT_JSON = object()
 def _extractor_output(text: str, dropped: list[DroppedDelta]) -> Any:
     try:
         return json.loads(text)
-    except json.JSONDecodeError:
+    except (json.JSONDecodeError, RecursionError):  # too deeply nested to parse
         log.warning("extractor output is not JSON; no facts extracted: %r", text)
         dropped.append(DroppedDelta(text, "extractor output is not JSON"))
         return _NOT_JSON

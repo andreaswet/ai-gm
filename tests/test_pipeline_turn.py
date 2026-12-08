@@ -1,7 +1,7 @@
 import json
 import logging
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import pytest
@@ -33,6 +33,7 @@ PROMPTS = TurnPrompts(
     ),
     extractor=PromptTemplate("Extract.", "Entities: $entities\nScene: $scene\n$narration"),
     judge=PromptTemplate("Judge.", "$question [$option] $answer"),
+    foe=PromptTemplate("Foe.", "$foe: $targets\n$log"),
 )
 
 
@@ -380,6 +381,26 @@ def test_malformed_extractor_output_extracts_nothing(output: object) -> None:
     assert memory.entities == []
 
 
+@pytest.mark.parametrize("depth", [600, 990])
+def test_deeply_nested_extracted_delta_is_dropped_and_the_turn_goes_on(depth: int) -> None:
+    deep: object = "x"
+    for _ in range(depth):
+        deep = [deep]
+    bad = {**NEW_NPC, "target": "pit", "value": {"kind": "item", "deep": deep}}
+    memory = SpyMemory()
+    providers = _providers({"kind": "freeform"}, "Mora waves.", {"deltas": [bad, NEW_NPC]})
+    result = TurnPipeline(RS, providers, memory, PROMPTS, "pc").run("hi", _state(), 1)
+    assert result.event.extracted == [StateDelta(**NEW_NPC)]
+    assert len(result.dropped) == 1 and "nested deeper" in result.dropped[0].reason
+    assert [e.id for e in memory.entities] == ["innkeeper"]
+
+
+def test_extractor_output_too_deep_to_parse_extracts_nothing() -> None:
+    providers = _providers({"kind": "freeform"}, "Quiet.", "[" * 100_000 + "]" * 100_000)
+    result = TurnPipeline(RS, providers, SpyMemory(), PROMPTS, "pc").run("wait", _state(), 1)
+    assert result.event.extracted == [] and len(result.dropped) == 1
+
+
 def test_resolution_delta_failing_validation_aborts_turn_and_saves_nothing() -> None:
     class Strict:
         """simple_d6 that refuses every hp change, so its own attack delta is invalid."""
@@ -571,7 +592,7 @@ def test_intent_entities_include_retrieved_ones_present_first() -> None:
 
     providers = _providers({"kind": "freeform"}, "Hm.", {"deltas": []})
     intent_prompt = PromptTemplate("Intent.", "$entities")
-    prompts = TurnPrompts(intent_prompt, PROMPTS.narrator, PROMPTS.extractor, PROMPTS.judge)
+    prompts = replace(PROMPTS, intent=intent_prompt)
     TurnPipeline(RS, providers, Retrieving(), prompts, "pc").run("Rowan?", state, 1)
     listed = json.loads(providers.intent.calls[0].messages[1]["content"])
     assert [e["id"] for e in listed] == ["pc", "npc", "hall", "rowan"]

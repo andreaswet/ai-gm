@@ -6,7 +6,7 @@ from dataclasses import replace
 from typing import Any
 
 from aigm.core import DeltaError, GameState, apply_delta
-from aigm.core.delta import PlaceLinkError
+from aigm.core.delta import PlaceLinkError, check_value_depth
 from aigm.core.state import KIND_KEY
 from aigm.ruleset import Ruleset, StateDelta
 
@@ -19,6 +19,7 @@ def _apply_checked(ruleset: Ruleset, state: GameState, delta: StateDelta) -> Gam
     delta with the same op, so rulesets that check attributes by path also see the
     ones inside a new or replaced entity.
     """
+    check_value_depth(delta.value)  # before the ruleset or the attribute split recurse into it
     current = state.to_json()
     if not ruleset.validate_delta(delta, current):
         raise DeltaError("rejected by ruleset.validate_delta")

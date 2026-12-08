@@ -44,13 +44,15 @@ def test_the_panel_lists_the_order_the_hp_and_the_buttons() -> None:
     buttons = {b.id: b for b in panel.buttons}
     attack, hold = buttons["attack"], buttons["hold"]
     assert attack.enabled and attack.options == (("orc", "Orc"),)
-    assert hold.enabled and buttons["move_in"].options == (("orc", "Orc"),)
+    assert hold.enabled and buttons["move_in"].options == ()  # the orc is already close
+    assert not buttons["move_in"].enabled and "already close" in buttons["move_in"].reason
 
 
-def test_no_panel_without_a_fight_and_none_for_simple_d6() -> None:
+def test_d20_offers_rests_outside_a_fight_and_simple_d6_has_no_panel() -> None:
     state = _fight_state()
     del state["fight"]
-    assert RS.panel("player", state) is None
+    panel = RS.panel("player", state)
+    assert [b.id for b in panel.buttons] == ["rest_stretch", "rest_shift"]
     assert registry.load("simple_d6").panel("player", state) is None
 
 
@@ -138,8 +140,8 @@ def test_the_play_page_shows_the_panel_and_a_press_plays_a_turn(
         page = client.get("/campaigns/fight")
         assert "Fight · Round 1" in page.text and "Hold back" in page.text
         assert (
-            "Attack" in page.text and page.text.count("data-locked") == 3
-        )  # no dropped weapon to pick up
+            "Attack" in page.text and page.text.count("data-locked") == 6
+        )  # no dropped weapon, not prone, and the orc is already close
         done = client.post(
             "/campaigns/fight/press", data={"button": "hold", "csrf": token}, follow_redirects=False
         )
@@ -159,7 +161,7 @@ def test_a_foe_who_is_no_longer_in_the_scene_is_not_in_a_buttons_action() -> Non
     assert RS.panel("player", state).buttons[0].options == (("imp", "Orc"),)
 
 
-def test_the_panel_can_be_shown_for_another_party_member(
+def test_in_a_fight_the_panel_is_for_the_character_whose_turn_it_is(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     import re
@@ -183,7 +185,7 @@ def test_the_panel_can_be_shown_for_another_party_member(
         state["entities"]["orc"] = dict(ORC)
         state["scene"]["present"].append("orc")
         state["entities"]["player"]["hp"] = 0  # the first character is down
-        state["fight"] = fights.join(None, ["player", "orc"], ["player", "pc2"], Dice(1))
+        state["fight"] = fights.join(None, ["player", "orc", "pc2"], ["player", "pc2"], Dice(1))
         db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
     monkeypatch.setenv("AIGM_PASSWORD", "pw")
     monkeypatch.setenv("AIGM_SECRET_KEY", "key")
@@ -195,6 +197,8 @@ def test_the_panel_can_be_shown_for_another_party_member(
         token = re.search(r'name="csrf" value="([^"]+)"', client.get("/login").text)[1]
         client.post("/login", data={"password": "pw", "csrf": token})
         first = client.get("/campaigns/trio").text
-        assert 'name="actor" value="player"' in first and first.count("data-locked") == 10
-        other = client.get("/campaigns/trio?actor=pc2").text
-        assert 'name="actor" value="pc2"' in other and other.count("data-locked") == 3
+        assert 'name="actor" value="pc2"' in first
+        # In a fight the buttons are for the character whose card is next (D-044).
+        # Wren is down with no death rolls to make, so Bram's card is the next turn.
+        other = client.get("/campaigns/trio?actor=player").text
+        assert 'name="actor" value="pc2"' in other and "Your turn: <strong>Bram" in other

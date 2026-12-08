@@ -6,6 +6,7 @@ Core code must depend on these types only, never on a concrete ruleset.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any, Protocol, runtime_checkable
 
@@ -15,6 +16,10 @@ JSON = dict[str, Any]
 
 DANGER_WORDS = ("weak", "normal", "tough")
 """How dangerous a character is the first time it fights, in words (D-033)."""
+
+CREATURE_WORDS = ("humanoid", "animal", "monster")
+"""What kind of creature a non-player character is (D-049). A ruleset decides what each
+kind may do; a character without one counts as ``humanoid``."""
 
 
 class RulesPackError(ValueError):
@@ -36,11 +41,13 @@ class Foe:
     """A present character fighting the actor this turn, as the intent model named it.
 
     ``danger`` is one of :data:`DANGER_WORDS`, or ``None`` when the model gave
-    none. A ruleset uses it only on the character's first fight (D-033).
+    none. A ruleset uses it only on the character's first fight (D-033). ``creature``
+    is one of :data:`CREATURE_WORDS`, or ``None``, used the same way (D-049).
     """
 
     id: str
     danger: str | None = None
+    creature: str | None = None
 
 
 @dataclass(frozen=True)
@@ -53,6 +60,10 @@ class Action:
     foes: tuple[Foe, ...] = ()
     """Present characters fighting the actor this turn. Checked by the pipeline: each
     is an existing character in the scene, other than the actor."""
+    surprise: tuple[str, ...] = ()
+    """The characters who make a surprise attack as a new fight begins, as the AI as GM
+    deemed it (D-047): all player characters or all foes, never both. Checked by the
+    pipeline; empty when there is no surprise or a fight is already on."""
 
 
 @dataclass(frozen=True)
@@ -80,6 +91,10 @@ class Resolution:
     player sees under the test, in order, such as each boon with its reason
     (D-037). A ruleset that sends it for a test sends at least one row.
 
+    ``details["acting"]`` may list the IDs of other characters who took part in the
+    action, such as a group making one attempt together; the narrator is not told that
+    they did nothing this turn.
+
     ``details["picks"]`` is written by the pipeline, not the ruleset: the
     player's picks at a waiting roll, in order, so the turn can be replayed (D-038).
     ``details["actor"]`` is also the pipeline's: who acted, written only when the player
@@ -101,8 +116,11 @@ class Resolution:
         defender = self.details.get("defender")
         if not isinstance(rows, list) or not isinstance(defender, str) or not defender:
             return ()
-        return tuple(
-            attack for row in rows if (attack := AttackRecord.from_json(row, defender)) is not None
+        return tuple(  # a row names its own target when foes choose whom to attack (D-045)
+            attack
+            for row in rows
+            if (attack := AttackRecord.from_json(row, None if row.get("target") else defender))
+            is not None
         )
 
 
@@ -139,7 +157,7 @@ class Pick:
 
 @dataclass(frozen=True)
 class Button:
-    """A button the ruleset offers the player's character in a fight (D-035).
+    """A button the ruleset offers the player's character (D-035).
 
     The engine draws it without knowing what it means. A greyed button (``enabled`` false)
     says why in ``reason``. ``options`` are ``(value, label)`` pairs, such as targets; when
@@ -151,6 +169,8 @@ class Button:
     enabled: bool = True
     reason: str = ""
     options: tuple[tuple[str, str], ...] = ()
+    intent: bool = False
+    """Send its label and selected option as player intent for a GM judgment (D-057)."""
 
 
 @dataclass(frozen=True)
@@ -170,6 +190,25 @@ class Panel:
     heading: str
     rows: tuple[PanelRow, ...]
     buttons: tuple[Button, ...] = ()
+    log: tuple[str, ...] = ()
+    """The round so far: each result in the order it happened (D-043)."""
+
+
+@dataclass(frozen=True)
+class FoeTurn:
+    """A foe about to act who has a choice: among several player characters to attack
+    (D-045), or to wait instead (D-049).
+
+    ``targets`` are ``(id, name)`` pairs, the default first; ``waits`` are the ``(id,
+    name)`` pairs the foe may swap cards with, empty when it can't wait; ``log`` is the
+    round so far (D-043), which the AI as GM reads before it picks.
+    """
+
+    foe: str
+    name: str
+    targets: tuple[tuple[str, str], ...]
+    log: tuple[str, ...] = ()
+    waits: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -211,6 +250,17 @@ class AttackRecord:
         ):
             return None
         return cls(attacker, target, hit, damage)
+
+
+@runtime_checkable
+class RelatedActions(Protocol):
+    """Optional ruleset support for actions that share an interval in one message."""
+
+    def resolve_followup(
+        self, action: Action, state: JSON, dice: Dice, earlier: Sequence[tuple[JSON, Resolution]]
+    ) -> Resolution:
+        """Resolve an `also` action with earlier results and their before states."""
+        ...
 
 
 @runtime_checkable
@@ -265,6 +315,12 @@ class Ruleset(Protocol):
         ruleset has no panel. The buttons are the only way the panel acts (D-035)."""
         ...
 
+    def turn_of(self, state: JSON) -> str | None:
+        """The player character whose turn it is in a fight in progress, or ``None`` when the
+        player may choose who acts (no fight, or a ruleset without a turn order). The
+        pipeline plays the next turn for that character (D-044)."""
+        ...
+
     def press(self, actor: str, button: str, option: str | None, state: JSON) -> Action:
         """The action a button press means, with no AI step. Raises ``IntentError`` for a
         button that isn't offered, is greyed, or lacks (or has a wrong) option."""
@@ -312,6 +368,22 @@ class Ruleset(Protocol):
         When the player goes on without a pick, the entry has ``choice`` ``None`` and
         ``defence`` true, and the ruleset applies its own default.
         """
+        ...
+
+    def foe_target(
+        self,
+        action: Action,
+        resolution: Resolution,
+        state: JSON,
+        dice: Dice,
+        phase: str = "after",
+    ) -> FoeTurn | None:
+        """The next foe in this phase that has a choice (whom to attack, or to wait) and no
+        pick yet, or ``None`` (D-045, D-049). Asked like :meth:`defence_choices`, before it,
+        with a copy of the dice. The pipeline writes the AI as GM's pick to
+        ``resolution.details["targets"]`` as ``{"foe", "target", "phase"}``, or ``{"foe",
+        "wait", "phase"}`` when the foe waits, in order, and ``resolve_attacks`` reads it. A
+        ruleset whose foes have no choice returns ``None``."""
         ...
 
     def cannot_act(self, action: Action, state: JSON) -> str | None:

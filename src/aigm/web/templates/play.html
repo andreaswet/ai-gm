@@ -172,7 +172,7 @@
       <section id="waiting" class="composer waiting-panel" aria-labelledby="waiting-heading">
         {% if error %}<p class="notice" role="alert">{{ error }}</p>{% endif %}
         {% if waiting.rejection %}<p class="notice" role="alert">The GM turned that down: {{ waiting.rejection }}</p>{% endif %}
-        <p class="field-label" id="waiting-heading">{% if waiting.defence %}A blow lands. How do you meet it?{% else %}Your roll is waiting. What do you do?{% endif %}</p>
+        <p class="field-label" id="waiting-heading">{% if waiting.defence and waiting.choices|selectattr('options')|list %}Make your pick before the fight goes on.{% elif waiting.defence %}A blow lands. How do you meet it?{% else %}Your roll is waiting. What do you do?{% endif %}</p>
         {% for choice in waiting.choices if not choice.enabled %}
         <p class="muted choice-hint"><button class="button secondary" type="button" disabled data-locked>{{ choice.label }}</button> {{ choice.reason }}</p>
         {% endfor %}
@@ -212,7 +212,9 @@
       {% if panel %}
       <section class="fight-panel" aria-labelledby="fight-heading">
         <h2 id="fight-heading">Fight · {{ panel.heading }}</h2>
-        {% if summary and summary.party %}
+        {% if turn_of and summary and summary.party %}
+        <p class="fight-actors">Your turn: <strong>{{ (summary.party | selectattr(0, "equalto", turn_of) | map(attribute=1) | first) or turn_of }}</strong></p>
+        {% elif summary and summary.party %}
         <p class="fight-actors">Buttons for:
           {% for pc_id, pc_name, _ in summary.party %}
             {% if pc_id == panel_actor %}<strong>{{ pc_name }}</strong>{% else %}<a href="{{ url_for('play', name=name).path }}?actor={{ pc_id }}">{{ pc_name }}</a>{% endif %}{{ " · " if not loop.last }}
@@ -224,6 +226,12 @@
           <li>{{ row.name }} <span class="fight-detail">{{ row.detail }}</span>{% if row.hp %} <span class="fight-hp">{{ row.hp[0] }} / {{ row.hp[1] }} HP</span>{% endif %}</li>
           {% endfor %}
         </ol>
+        {% if panel.log %}
+        <h3 class="fight-log-heading">This round so far</h3>
+        <ol class="fight-log">
+          {% for line in panel.log %}<li>{{ line }}</li>{% endfor %}
+        </ol>
+        {% endif %}
         {% for button in panel.buttons %}
         <form class="fight-button" method="post" action="{{ url_for('press', name=name).path }}" data-turn>
           <input type="hidden" name="csrf" value="{{ session.csrf }}">

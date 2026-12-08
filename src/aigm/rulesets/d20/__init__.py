@@ -150,6 +150,7 @@ DANGER = {
 DEFAULT_DANGER = "normal"
 NOT_FIGHTERS = ("place", "item")
 CODE_ONLY = (
+    "movement",
     "dead",
     "death",
     "rallied",
@@ -1748,10 +1749,12 @@ class D20:
         rule (said or tried something the rules don't cover), can no longer act, or have used
         their action and have no movement left."""
         actor, kind = action.actor, action.kind
+        details = resolution.details if resolution else {}
+        used = fights.turn_used(fight, actor)
+        if details.get("refused") and fights.can_fight(fight, actor, changes[actor]):
+            return used  # a refused order uses nothing and ends nothing
         if kind not in (*ACTIONS, *FREE_ACTIONS, "move"):
             return None
-        used = fights.turn_used(fight, actor)
-        details = resolution.details if resolution else {}
         if kind == "move":
             used["moved"] += details.get("moved", 0)
             if details.get("dash"):
@@ -2242,6 +2245,8 @@ class D20:
             helper = self._present(state, helper, "helper", (action.actor, target))
             if helper in self._foes_up(state):
                 raise IntentError(f"{helper!r} is a foe and can't help")
+            if not fights.can_fight(fight, helper, {"hp": 1, **chars[helper]}):
+                raise IntentError(f"{entity_title(chars[helper]) or helper} can't help now")
             help_boon = [f"help from {entity_title(chars[helper]) or helper}"]
             if not again:  # helping uses up the helper's turn this round
                 if helper in fight.get("reacted", []) or helper in fight.get("acted", []):

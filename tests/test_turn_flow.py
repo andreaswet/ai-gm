@@ -11,8 +11,9 @@ import pytest
 
 from aigm.core import FIGHT_TARGET
 from aigm.dice import Dice, Roll
+from aigm.llm import Completion, FakeProvider, Usage
 from aigm.memory import MemoryStore
-from aigm.pipeline import TurnPrompts, replay
+from aigm.pipeline import Providers, TurnPrompts, replay
 from aigm.ruleset import Action, Foe, IntentError, Pick, Resolution, StateDelta
 from aigm.rulesets.d20 import fight as fights
 from aigm.rulesets.d20 import with_rules_pack
@@ -36,13 +37,15 @@ class Scripted(Dice):
         return rolled
 
 
-def _session(tmp_path: Path, meters: int, **player: object) -> CampaignSession:
+def _session(
+    tmp_path: Path, meters: int, factory=fake_providers, **player: object
+) -> CampaignSession:
     """Wren (card 1) against an orc (card 2) ``meters`` away."""
     data = tmp_path / "data"
     shutil.copytree(SAMPLE, data / "rules" / "sample")
     path = data / "fight.sqlite3"
     CampaignSession.create(
-        path, "d20", "Wren", 5, providers_factory=fake_providers, rules_pack="sample",
+        path, "d20", "Wren", 5, providers_factory=factory, rules_pack="sample",
         data_dir=data,
     )  # fmt: skip
     with sqlite3.connect(path) as db:
@@ -55,7 +58,7 @@ def _session(tmp_path: Path, meters: int, **player: object) -> CampaignSession:
         fight = fights.with_distance({**fight, "cards": {"player": 1, "orc": 2}}, "orc", meters)
         state["fight"] = fight
         db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
-    return CampaignSession.open(path, providers_factory=fake_providers, data_dir=data)
+    return CampaignSession.open(path, providers_factory=factory, data_dir=data)
 
 
 def _play(session: CampaignSession, button: str, option: str | None = None) -> list[str]:
@@ -251,3 +254,30 @@ def _delta(path: str, value: object) -> StateDelta:
 
 def _resolution(details: dict) -> Resolution:
     return Resolution(True, "", details=details)
+
+
+def test_a_refused_typed_order_keeps_the_turn(tmp_path: Path) -> None:
+    intent = '{"kind":"attack","params":{"target":"ghost"},"foes":[{"id":"orc"}]}'
+
+    def typed(_text: str) -> Providers:
+        usage = Usage(1, 1, 0.001)
+        return Providers(
+            FakeProvider([Completion(intent, usage)]),
+            FakeProvider([Completion("It happens.", usage)]),
+            FakeProvider([Completion('{"deltas":[]}', usage)]),
+        )
+
+    session = _session(tmp_path, 0, factory=typed)
+    _play(session, "crouch")
+    view = session.start_turn("I stab the ghost")
+    assert isinstance(view, TurnView) and "Orc attack" not in [r.label for r in view.rolls]
+    assert _fight(session)["round"] == 1 and _fight(session)["turn"]["free"] == ["crouch"]
+
+
+def test_a_helper_who_cannot_fight_cannot_help() -> None:
+    state = _state(meters=0, friend=True)
+    state["entities"]["bram"]["hp"] = 0
+    action = Action("attack", "pc", {"target": "orc", "helper": "bram"})
+    with pytest.raises(IntentError, match="can't help"):
+        RS.resolve(action, state, Dice(1))
+    assert not RS.validate_delta(StateDelta("create", "pc", "movement", 99), state)

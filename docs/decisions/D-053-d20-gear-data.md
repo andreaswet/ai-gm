@@ -1,4 +1,4 @@
-# D-052 · d20 weapon and armor data
+# D-053 · d20 weapon and armor data
 
 **Date:** 2026-12-08
 

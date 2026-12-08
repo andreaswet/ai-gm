@@ -341,6 +341,8 @@ def _two_orcs() -> dict:
 def test_a_parry_or_dodge_spends_the_action_so_only_one_per_round() -> None:
     action = Action("hold", "pc", foes=(Foe("orc"), Foe("orc2")))
     picks = _with_picks(("parry",))
+    # The orc could wait for orc two (D-049); the AI as GM has it attack.
+    picks.details["targets"] = [{"foe": "orc", "target": "pc", "phase": "before"}]
     # Orc hits (5), parry succeeds (3); orc two hits (5): no reaction left.
     offered = RS.defence_choices(action, picks, _two_orcs(), Scripted(5, 3, 5), phase="before")
     assert [(c.id, c.enabled) for c in offered] == [

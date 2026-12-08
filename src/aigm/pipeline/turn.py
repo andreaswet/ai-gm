@@ -144,11 +144,11 @@ class TurnPrompts:
     def load(
         cls,
         *,
-        intent: int = 7,
+        intent: int = 8,
         narrator: int = 5,
         extractor: int = 8,
         judge: int = 1,
-        foe: int = 1,
+        foe: int = 2,
     ) -> TurnPrompts:
         """Load the given revision of each prompt from ``prompts/``; defaults are the latest."""
         return cls(
@@ -617,8 +617,7 @@ class TurnPipeline:
                     action, resolution, after.to_json(), copy.deepcopy(upkept), phase
                 )
             ) is not None:
-                target = self._pick_target(turn, after, calls)
-                entry = {"foe": turn.foe, "target": target, "phase": phase}
+                entry = {"foe": turn.foe, **self._pick_target(turn, after, calls), "phase": phase}
                 details = {**resolution.details}
                 details["targets"] = [*details.get("targets", []), entry]
                 resolution = replace(resolution, details=details)
@@ -648,13 +647,15 @@ class TurnPipeline:
             acting_state=acting_state,
         ), resolution
 
-    def _pick_target(self, turn: FoeTurn, state: GameState, calls: list[LLMCall]) -> str:
-        """The AI as GM's pick of whom a foe attacks, from the round so far (D-045).
+    def _pick_target(self, turn: FoeTurn, state: GameState, calls: list[LLMCall]) -> JSON:
+        """The AI as GM's pick for a foe's turn, from the round so far: ``{"target": id}``,
+        whom it attacks (D-045), or ``{"wait": id}``, whom it lets go first (D-049).
 
-        Anything but one of the offered IDs, or a failed call, gives the first, the default.
-        A failed call is logged with no text, so a replay makes the same pick.
+        Anything but one of the offered choices, or a failed call, gives the first target,
+        the default. A failed call is logged with no text, so a replay makes the same pick.
         """
         ids = [eid for eid, _ in turn.targets]
+        waits = {f"wait:{eid}": eid for eid, _ in turn.waits}
         try:
             completion = self._call(
                 "foe",
@@ -662,22 +663,26 @@ class TurnPipeline:
                     scene=_render_scene(state),
                     foe=turn.name,
                     targets="\n".join(f"{eid}: {name}" for eid, name in turn.targets),
+                    waits="\n".join(f"wait:{eid}: {name}" for eid, name in turn.waits)
+                    or "(the foe can't wait)",
                     log="\n".join(turn.log) or "(nothing yet this round)",
                 ),
                 calls,
                 json_schema={
                     "type": "object",
-                    "properties": {"target": {"type": "string", "enum": ids}},
+                    "properties": {"target": {"type": "string", "enum": [*ids, *waits]}},
                     "required": ["target"],
                 },
             )
         except Exception:
             log.exception("turn %d: the foe target call failed", state.turn)
             calls.append(LLMCall("foe", "", 0, 0, 0.0))
-            return ids[0]
+            return {"target": ids[0]}
         data = _intent_data(completion.text)
         target = data.get("target") if isinstance(data, dict) else None
-        return target if target in ids else ids[0]
+        if isinstance(target, str) and target in waits:
+            return {"wait": waits[target]}
+        return {"target": target if target in ids else ids[0]}
 
     def resume(self, waiting: Waiting, pick: Pick | None) -> TurnResult | Waiting:
         """Go on from a waiting roll with the player's pick, or with ``None`` to go on.

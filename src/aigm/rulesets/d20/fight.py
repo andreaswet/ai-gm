@@ -4,7 +4,7 @@ The fight is a dict the engine only stores (``GameState.fight``)::
 
     {"round": 1, "pcs": [ids], "fighters": [ids], "cards": {id: number}, "joining": [ids],
      "out": {id: "fled" | "surrendered"}, "prisoners": [ids], "distance": {id: meters},
-     "prone": [ids], "acted": [ids], "reacted": [pc ids], "waited": [pc ids], "upkept": round,
+     "prone": [ids], "acted": [ids], "reacted": [pc ids], "waited": [ids], "upkept": round,
      "log": [lines]}
 
 Every player character present and every foe has a card, and a round is everyone taking one

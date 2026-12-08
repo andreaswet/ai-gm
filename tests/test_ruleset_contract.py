@@ -153,4 +153,4 @@ def test_foe_target_is_none_or_a_choice_of_characters(rs):
     state = _fight(rs)
     action = Action("freeform", "pc", foes=(Foe("foe"),))
     turn = rs.foe_target(action, Resolution(True, ""), state, Dice(1))
-    assert turn is None or (isinstance(turn, FoeTurn) and len(turn.targets) > 1)
+    assert turn is None or (isinstance(turn, FoeTurn) and (len(turn.targets) > 1 or turn.waits))

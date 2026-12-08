@@ -7,7 +7,7 @@ import logging
 from typing import Any
 
 from aigm.core import GameState
-from aigm.ruleset import DANGER_WORDS, JSON, Action, Foe
+from aigm.ruleset import CREATURE_WORDS, DANGER_WORDS, JSON, Action, Foe
 
 log = logging.getLogger("aigm.pipeline.turn")  # one logger for the whole turn, as before
 
@@ -56,6 +56,7 @@ def _intent_schema() -> JSON:
                     "properties": {
                         "id": {"type": "string"},
                         "danger": {"enum": list(DANGER_WORDS)},
+                        "creature": {"enum": list(CREATURE_WORDS)},
                     },
                 },
             },
@@ -132,7 +133,8 @@ def _parse_foes(data: Any, state: GameState, defender: str, turn: int) -> tuple[
     """The intent model's ``foes``, checked. Bad entries are dropped and logged (D-033).
 
     A foe must be present in the scene and not the defender. A danger word that
-    isn't one of :data:`DANGER_WORDS` is dropped, leaving the foe without one.
+    isn't one of :data:`DANGER_WORDS` is dropped, leaving the foe without one; so is a
+    creature word that isn't one of :data:`CREATURE_WORDS` (D-049).
     """
     raw = data.get("foes") if isinstance(data, dict) else None
     if raw is None:
@@ -156,7 +158,11 @@ def _parse_foes(data: Any, state: GameState, defender: str, turn: int) -> tuple[
             if danger is not None and danger not in DANGER_WORDS:
                 log.warning("turn %d: dropped danger word %r for foe %r", turn, danger, eid)
                 danger = None
-            foes.setdefault(eid, Foe(eid, danger))
+            creature = item.get("creature")
+            if creature is not None and creature not in CREATURE_WORDS:
+                log.warning("turn %d: dropped creature word %r for foe %r", turn, creature, eid)
+                creature = None
+            foes.setdefault(eid, Foe(eid, danger, creature))
             continue
         log.warning("turn %d: dropped intent foe %r: %s", turn, item, reason)
     return tuple(foes.values())

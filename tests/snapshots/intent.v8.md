@@ -34,7 +34,10 @@ the player's attack. A character who only threatens, talks, watches or runs
 away is not a foe. Each foe is an object with its `id`. The first time a
 character fights (it has no `danger` among the known entities), also give
 `danger`: `weak`, `normal`, or `tough`, judged from what the scene says about
-it. Use `normal` when unsure. Use an empty list when nobody fights the player.
+it. Use `normal` when unsure. At the same time give `creature`: `humanoid` for
+people and other beings who think and talk like people, `animal` for ordinary
+beasts, or `monster` for unnatural or monstrous creatures. Use `humanoid` when
+unsure. Use an empty list when nobody fights the player.
 
 `surprise` is for the moment a fight begins: when one side attacks the other
 and catches it unaware, judge it like a game master at the table and list the

@@ -935,6 +935,16 @@ class D20:
         Plays the attacks on ``dice`` up to that hit; the caller passes a copy (D-035).
         """
         pending = self._attacks(action, resolution, state, dice, ask=True, phase=phase)[1]
+        if pending is not None and pending["kind"] == "card":  # a surprise attack (D-047)
+            return [
+                Choice(
+                    "card",
+                    "Pick a card",
+                    f"Surprise! {pending['name']} picks any initiative card for this first "
+                    "round; the lower the card, the sooner they act.",
+                    options=tuple((str(n), str(n)) for n in pending["free"]),
+                )
+            ]
         if pending is None or pending["kind"] != "defence":
             return []
         char, attacker = pending["defender"], pending["attacker"]
@@ -1004,6 +1014,11 @@ class D20:
         """
         details_in = resolution.details if resolution else {}
         picks = [p for p in details_in.get("picks", []) if p.get("phase", "after") == phase]
+        # A surprise by the party as a fight begins: the first picks before anyone acts are
+        # the surprising characters' cards (D-047), the rest are defences.
+        party_surprise = self._party_surprise(action, state)
+        card_picks = picks[: len(party_surprise)] if phase == "before" else []
+        picks = picks[len(card_picks) :]
         # A defence skipped without a pick takes the blow.
         defences = [
             p["choice"] or "take" for p in picks if p["choice"] in DEFENCES or p.get("defence")
@@ -1030,6 +1045,7 @@ class D20:
             return Resolution(True, ""), None
         round_over = False
         done: list[str] = []
+        surprise: list[str] = []  # who attacked by surprise as the fight began (D-047)
         if foes:
             # Every player character present fights, whoever the player commands (D-044).
             here = (state.get("scene") or {}).get("present", pcs)
@@ -1037,7 +1053,16 @@ class D20:
                 p for p in pcs if p in here and "hp" in changes[p] and not changes[p].get("dead")
             ]
             ids = [*dict.fromkeys([actor, *party]), *(f.id for f in foes)]
-            fight = fights.join(existing, ids, pcs, dice, _groups(changes, foes))
+            groups = _groups(changes, foes)
+            taken: dict[str, int] = {}
+            if existing is None and action.surprise:
+                taken, pending = self._surprise_cards(
+                    action, party_surprise, card_picks, groups, ask, sum(e in pcs for e in ids)
+                )
+                if pending is not None:
+                    return Resolution(True, ""), {**pending, "name": changes.name(pending["pc"])}
+                surprise = [changes.name(e) for e in action.surprise]
+            fight = fights.join(existing, ids, pcs, dice, groups, taken)
             foes, done, round_over = self._turns(fight, actor, foes, changes, before, waited)
         # Who can no longer parry or dodge this round: they have had their turn or spent it
         # (D-041, D-044). A character who waits has not had their turn yet.
@@ -1157,6 +1182,8 @@ class D20:
         base = resolution or Resolution(success=True, summary="")
         if fight is not None:
             details["round"] = fight["round"]
+            if surprise:
+                details["surprise"] = surprise
             details["order"] = [changes.name(e) for e in fights.acting_order(fight)]
             details["moves"] = [*base.details.get("moves", []), *moves]
             details["stood"] = [*base.details.get("stood", []), *stood]
@@ -1208,6 +1235,70 @@ class D20:
         }
         full = Resolution(base.success, base.summary, [*base.deltas, *changes.deltas], details)
         return full, None
+
+    @staticmethod
+    def _party_surprise(action: Action, state: JSON) -> list[str]:
+        """The player characters who attack by surprise as a new fight begins (D-047): in
+        the party, present, alive and with HP. Empty when foes surprise, or a fight is on."""
+        if not action.foes or state.get("fight"):
+            return []
+        party = state.get("party") or [action.actor]
+        here = (state.get("scene") or {}).get("present", party)
+        ents = state["entities"]
+        return [
+            e
+            for e in action.surprise
+            if e in party
+            and (e == action.actor or e in here)
+            and "hp" in ents[e]
+            and not ents[e].get("dead")
+        ]
+
+    @staticmethod
+    def _surprise_cards(
+        action: Action,
+        party: list[str],
+        picks: list[JSON],
+        groups: dict[str, str],
+        ask: bool,
+        heroes: int = 0,
+    ) -> tuple[dict[str, int], JSON | None]:
+        """The round 1 cards of those who attack by surprise (book p. 41, D-047).
+
+        Each surprising player character picks any card still free, in the order the AI as
+        GM named them; a pick skipped, or not a free card, takes the lowest free card. With
+        ``ask``, the first one without a pick is returned as pending instead. Surprising
+        foes take the lowest free cards, a group of common foes one card together, but leave
+        one card for each of the ``heroes`` player characters in the fight; any left over
+        draw as usual (and share the last card past ten, D-046).
+        """
+        free = list(range(1, fights.CARDS + 1))
+        chosen: dict[str, int] = {}
+        if party:
+            for i, pc in enumerate(party):
+                if i >= len(picks):
+                    if ask:
+                        return chosen, {"kind": "card", "pc": pc, "free": free}
+                    option = None
+                else:
+                    option = picks[i].get("option")
+                card = int(option) if option in [str(n) for n in free] else free[0]
+                chosen[pc] = card
+                free.remove(card)
+            return chosen, None
+        foe_ids = [f.id for f in action.foes]
+        dealt: dict[str, int] = {}
+        for foe in (e for e in action.surprise if e in foe_ids):
+            group = groups.get(foe)
+            if group in dealt:
+                chosen[foe] = dealt[group]
+                continue
+            if len(free) <= heroes:
+                break  # every player character still gets a card of their own
+            chosen[foe] = free.pop(0)
+            if group is not None:
+                dealt[group] = chosen[foe]
+        return chosen, None
 
     @staticmethod
     def _targets(fight: JSON | None, actor: str, changes: _Changes, state: JSON) -> list[str]:
@@ -2236,6 +2327,11 @@ class D20:
         if details.get("distances"):
             apart = ", ".join(f"{d['name']} {d['meters']} m" for d in details["distances"])
             lines.append(f"Distance from the party: {apart}.")
+        if details.get("surprise"):
+            who = ", ".join(details["surprise"])
+            lines.append(
+                f"Surprise attack by {who}: the fight begins with the enemy caught off guard."
+            )
         if "round" in details:
             lines.append(
                 f"Fight, round {details['round']}. Order of action: {', '.join(details['order'])}."

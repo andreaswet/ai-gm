@@ -101,10 +101,12 @@ def join(
     pcs: list[str],
     dice: Dice,
     groups: dict[str, str] | None = None,
+    chosen: dict[str, int] | None = None,
 ) -> JSON:
     """The fight with ``ids`` in it: new at round 1, or the joiners waiting for the next round.
 
-    ``groups`` gives a group key to each common foe; foes with the same key share a card."""
+    ``groups`` gives a group key to each common foe; foes with the same key share a card.
+    ``chosen`` are round 1 cards already taken by a surprise attack (D-047)."""
     groups = {**(fight or {}).get("groups", {}), **(groups or {})}
     if fight is None:
         fresh: JSON = {
@@ -115,7 +117,7 @@ def join(
             "joining": [],
             "groups": groups,
         }
-        fresh["cards"] = draw_cards(fresh["fighters"], pcs, dice, groups)
+        fresh["cards"] = draw_cards(fresh["fighters"], pcs, dice, groups, chosen)
         return fresh
     joined = {**fight, "joining": list(fight.get("joining", [])), "groups": groups}
     for eid in ids:
@@ -125,16 +127,26 @@ def join(
 
 
 def draw_cards(
-    fighters: list[str], pcs: list[str], dice: Dice, groups: dict[str, str] | None = None
+    fighters: list[str],
+    pcs: list[str],
+    dice: Dice,
+    groups: dict[str, str] | None = None,
+    chosen: dict[str, int] | None = None,
 ) -> dict[str, int]:
     """Deal a card to each fighter; a group of common foes gets one card to share (D-046).
-    NPCs beyond the tenth card share the last one dealt."""
-    deck = list(range(1, CARDS + 1))
-    cards: dict[str, int] = {}
+    NPCs beyond the tenth card share the last one dealt. Fighters in ``chosen`` keep the card
+    they took by surprise, and the others draw from the cards left (D-047)."""
+    cards = {eid: n for eid, n in (chosen or {}).items() if eid in fighters}
+    deck = [n for n in range(1, CARDS + 1) if n not in cards.values()]
     dealt: dict[str, int] = {}  # each group's card
+    for eid, n in cards.items():
+        if eid not in pcs and (group := (groups or {}).get(eid)) is not None:
+            dealt.setdefault(group, n)
     last = 0
     ordered = [*(f for f in fighters if f in pcs), *(f for f in fighters if f not in pcs)]
     for eid in ordered:
+        if eid in cards:
+            continue
         group = (groups or {}).get(eid) if eid not in pcs else None
         if group in dealt:
             cards[eid] = dealt[group]

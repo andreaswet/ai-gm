@@ -3,6 +3,7 @@ defence pause (D-035, D-036)."""
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -178,14 +179,15 @@ def test_attacks_are_refused_out_of_reach_without_a_weapon_or_at_a_non_foe() -> 
             RS.resolve(action, far if action.params["target"] == "orc" else _state(), Dice(1))
     unarmed = _state()
     del unarmed["entities"]["pc"]["weapon"]
+    fistless = D20(replace(RS.pack, unarmed=None))  # a pack without an unarmed attack
     with pytest.raises(IntentError, match="no weapon"):
-        RS.resolve(Action("attack", "pc", {"target": "orc"}), unarmed, Dice(1))
+        fistless.resolve(Action("attack", "pc", {"target": "orc"}), unarmed, Dice(1))
     panel = RS.panel("pc", far)
     buttons = {b.id: b for b in panel.buttons}
     assert not buttons["attack"].enabled and "closer" in buttons["attack"].reason
     assert not buttons["topple"].enabled
-    assert not {b.id: b for b in RS.panel("pc", unarmed).buttons}["attack"].enabled
-    assert "no weapon" in {b.id: b for b in RS.panel("pc", unarmed).buttons}["attack"].reason
+    assert not {b.id: b for b in fistless.panel("pc", unarmed).buttons}["attack"].enabled
+    assert "no weapon" in {b.id: b for b in fistless.panel("pc", unarmed).buttons}["attack"].reason
 
 
 def test_a_foe_dropped_to_zero_ends_the_fight_and_the_player_wins() -> None:
@@ -316,7 +318,7 @@ def test_a_dropped_weapon_can_be_picked_up_with_an_action() -> None:
     for delta in dropped.deltas:
         state["entities"]["pc"][delta.path] = delta.value
     buttons = {b.id: b for b in RS.panel("pc", state).buttons}
-    assert buttons["pick_up"].enabled and not buttons["attack"].enabled
+    assert buttons["pick_up"].enabled and buttons["attack"].enabled  # unarmed now
     picked = RS.resolve(RS.press("pc", "pick_up", None, state), state, Dice(1))
     assert [(d.path, d.value) for d in picked.deltas] == [
         ("weapon", "Sword"),

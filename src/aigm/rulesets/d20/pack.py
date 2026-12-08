@@ -8,8 +8,10 @@ moved in a turn, the skill rolled to leave melee, the attribute for weapon requi
 the damage bonus dice, the extra die against a prone target and the mishap table, plus
 ``[weapons]`` and ``[armor]`` (D-035), and an optional ``[death]`` table: how many death
 rolls end it either way, the die of HP a character gets back, the skills for rallying and
-saving a life, and the table of severe injuries. Pack
-content stays off GitHub, except the made-up sample pack used by tests.
+saving a life, and the table of severe injuries. ``combat.unarmed`` names the weapon entry
+used by a character with nothing in hand, and an optional ``[npc]`` table gives the numbers
+for non-player characters (issue #201). Pack content stays off GitHub, except the made-up
+sample pack used by tests.
 """
 
 from __future__ import annotations
@@ -85,6 +87,21 @@ class Death:
 
 
 @dataclass(frozen=True)
+class NpcRules:
+    """Numbers for non-player characters whose sheets leave things out (issue #201)."""
+
+    attribute: int
+    """An attribute the sheet doesn't list and no other rule gives."""
+    from_bonus: tuple[tuple[int, int], ...] = ()
+    """(sides of the damage bonus die or 0 for none, attribute value) rows: the value of a
+    damage-bonus attribute the sheet doesn't list, read from its ``damage_bonus``."""
+    monster_evade: int | None = None
+    """The fixed chance a monster rolls under to keep its feet against a topple."""
+    persuasion: str | None = None
+    """The skill that can't sway a monster unless its sheet says it can be persuaded."""
+
+
+@dataclass(frozen=True)
 class RulesPack:
     name: str
     attributes: tuple[str, ...]
@@ -120,6 +137,10 @@ class RulesPack:
     """What a natural 20 on an attack can cause; one is drawn with seeded dice."""
     death: Death | None = None
     """The rules for 0 HP, or ``None`` for a pack without them."""
+    unarmed: str | None = None
+    """The weapon entry a character with nothing in hand attacks with, or ``None``."""
+    npc: NpcRules | None = None
+    """Numbers for non-player characters, or ``None`` to use ``npc_skill`` for everything."""
 
     @property
     def max_attribute(self) -> int:
@@ -208,6 +229,9 @@ def _pack(data: dict[str, Any]) -> RulesPack:
         raise ValueError("combat.reach must be a whole number of meters")
     combat_data = _combat(combat, data, attributes, skills)
     death = _death(data.get("death"), attributes, skills)
+    unarmed = combat.get("unarmed")
+    if unarmed is not None and unarmed not in data.get("weapons", {}):
+        raise ValueError("combat.unarmed must name a weapon in the pack's list")
     return RulesPack(
         name,
         attributes,
@@ -223,6 +247,8 @@ def _pack(data: dict[str, Any]) -> RulesPack:
         reach,
         *combat_data,
         death,
+        unarmed=unarmed,
+        npc=_npc(data.get("npc"), skills),
     )
 
 
@@ -317,6 +343,28 @@ def _death(
     if not injuries or injuries[-1].up_to < SIDES:
         raise ValueError(f"death.injuries must cover every roll up to {SIDES}")
     return Death(rolls, recover, raw["rally_skill"], raw["heal_skill"], tuple(injuries))
+
+
+def _npc(raw: dict[str, Any] | None, skills: dict[str, str]) -> NpcRules | None:
+    """The numbers for non-player characters, if the pack has them."""
+    if raw is None:
+        return None
+    attribute = raw["attribute"]
+    if type(attribute) is not int or not 1 <= attribute <= SIDES:
+        raise ValueError(f"npc.attribute must be a whole number from 1 to {SIDES}")
+    rows: list[tuple[int, int]] = []
+    for row in raw.get("from_bonus", []):
+        die, value = row["die"], row["value"]
+        if type(die) is not int or die < 0 or type(value) is not int or not 1 <= value <= SIDES:
+            raise ValueError("npc.from_bonus rows need a die (0 for none) and a value")
+        rows.append((die, value))
+    evade = raw.get("monster_evade")
+    if evade is not None and (type(evade) is not int or not 1 <= evade <= SIDES):
+        raise ValueError(f"npc.monster_evade must be a whole number from 1 to {SIDES}")
+    persuasion = raw.get("persuasion")
+    if persuasion is not None and persuasion not in skills:
+        raise ValueError("npc.persuasion must come from the skill list")
+    return NpcRules(attribute, tuple(rows), evade, persuasion)
 
 
 def _text(value: object, where: str) -> str:

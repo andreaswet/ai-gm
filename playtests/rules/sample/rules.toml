@@ -35,6 +35,7 @@ Tracking = "WIT"
 Blades = "MIG"
 Evading = "FIN"
 Slings = "FIN"
+Brawling = "MIG"
 
 # One condition per attribute: a bane on that attribute and its skills.
 [conditions]
@@ -77,6 +78,8 @@ bonus = [
   { up_to = 14, die = 4 },
   { up_to = 20, die = 6 },
 ]
+# The weapon entry a character with nothing in hand attacks with. It can't parry.
+unarmed = "Fists"
 # Extra damage die against a prone target.
 prone_damage = 6
 # A natural 20 on an attack draws one of these.
@@ -85,6 +88,11 @@ mishaps = [
   { text = "the weapon is damaged", effect = "damaged" },
   { text = "the weapon flies from the attacker's hand", effect = "dropped" },
 ]
+
+[weapons.Fists]
+skill = "Brawling"
+damage = 3
+type = "blunt"
 
 [weapons.Sword]
 skill = "Blades"
@@ -115,6 +123,22 @@ bonus = { blunt = 2 }
 
 [armor.Plate]
 value = 3
+
+# Optional: numbers for non-player characters whose sheets leave things out.
+[npc]
+# An attribute the sheet doesn't list. The HP attribute is read from max HP and the WP
+# attribute from max WP instead, and a damage-bonus attribute from the damage bonus.
+attribute = 9
+# A damage-bonus attribute, by the sides of the sheet's damage_bonus die (0 = none).
+from_bonus = [
+  { die = 0, value = 9 },
+  { die = 4, value = 13 },
+  { die = 6, value = 16 },
+]
+# A monster keeps its feet against a topple by rolling under this.
+monster_evade = 13
+# A monster can't be swayed with this skill unless its sheet says persuadable = true.
+persuasion = "Pleading"
 
 # What happens at 0 HP: this many death rolls (against the HP attribute) end it either way,
 # a character who is saved gets back a die of HP, and rallying and saving use these skills.

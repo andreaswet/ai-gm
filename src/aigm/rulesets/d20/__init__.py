@@ -1380,8 +1380,9 @@ class D20:
         before: bool,
     ) -> list[str]:
         """Who a non-player character may swap cards with on its turn (D-049): someone with
-        a later card who hasn't acted or waited, a group sharing a card once. A monster never
-        waits, nor does anyone sharing its card, nor a group once one of it has acted. Before
+        a later card who hasn't acted, reacted or waited, a group sharing a card once. A
+        monster never waits, nor does anyone sharing its card, nor a group once one of it has
+        acted. Before
         the player character's own action it swaps only with other foes, so that character's
         turn stays theirs."""
         if fight is None:
@@ -1398,6 +1399,8 @@ class D20:
         for e in fights.acting_order(fight):
             if cards[e] <= mine or e in done or e in fight.get("waited", []):
                 continue
+            if e in fight.get("reacted", []):
+                continue  # a parry, dodge or help used up their turn: they have had it
             if e in fight["pcs"]:
                 ok = not before and fights.takes_turn(fight, e, changes[e])
             else:
@@ -2058,7 +2061,8 @@ class D20:
 
     def _waitable(self, state: JSON, actor: str) -> list[str]:
         """Who the character may swap cards with: a foe or another player character still to
-        act this round, with a later card, who hasn't waited. A character who has waited
+        act this round (not one whose turn went on a parry, dodge or help), with a later card,
+        who hasn't waited. A character who has waited
         may wait again (the Wait rule, D-042, D-044, D-048)."""
         fight = state.get("fight") or {}
         mine = fight.get("cards", {}).get(actor)
@@ -2076,6 +2080,7 @@ class D20:
             if (f in pcs or f in self._foes_up(state))
             and fight["cards"][f] > mine
             and f not in fight.get("acted", [])
+            and f not in fight.get("reacted", [])  # a reaction or help used up their turn
             and f not in fight.get("waited", [])
         ]
         # A group sharing a card is one choice: the swap moves the whole group (D-046).

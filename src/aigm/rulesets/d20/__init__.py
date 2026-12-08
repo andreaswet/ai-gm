@@ -34,6 +34,11 @@ fight. Attacks and damage are still the contract's minimal shape (D-033) until t
 combat issues replace them: a foe's first fight gives it HP, an attack chance and a
 damage die from its danger word, and each foe still up rolls one attack.
 
+Waiting (D-042, D-044, D-048, D-049): on their turn a player character, or a non-player
+character the AI as GM runs, may swap cards with someone later who hasn't acted or
+waited. A character tagged ``monster`` (the creature word from its first fight) never
+waits.
+
 Distances (D-035, issue #151): code keeps how far each foe stands from the party, in
 meters, with no map; a foe not listed is at 0. A pack with a ``[combat]`` table gives the
 meters moved in a turn (a dash is double), the melee reach and the skill rolled to leave
@@ -81,6 +86,7 @@ from aigm.core.delta import CLOCK_TARGET, FIGHT_TARGET
 from aigm.core.names import entity_label, entity_name, entity_title
 from aigm.dice import Dice
 from aigm.ruleset import (
+    CREATURE_WORDS,
     DANGER_WORDS,
     JSON,
     Action,
@@ -266,6 +272,20 @@ def _groups(changes: _Changes, foes: list[Foe]) -> dict[str, str]:
     return keys
 
 
+def _swap(fight: JSON, who: str, other: str) -> JSON:
+    """The fight after ``who`` waits and swaps cards with ``other`` (D-042, D-049). A group of
+    foes sharing a card moves as one; ``who`` (with its group) is marked as having waited."""
+    cards, pcs = fight["cards"], fight["pcs"]
+
+    def group(e: str) -> list[str]:
+        return [e] if e in pcs else [f for f, n in cards.items() if n == cards[e] and f not in pcs]
+
+    mine, theirs = group(who), group(other)
+    swapped = {**cards, **dict.fromkeys(mine, cards[other]), **dict.fromkeys(theirs, cards[who])}
+    waited = [*dict.fromkeys([*fight.get("waited", []), *mine])]
+    return {**fight, "cards": swapped, "waited": waited}
+
+
 def _hit_line(attacker: str, target: str, hit: bool, damage: int) -> str:
     if hit and damage:
         return f"{attacker} hits {target} for {damage} damage"
@@ -352,6 +372,7 @@ class D20:
                 "attack": {"type": "integer", "minimum": 1},
                 "damage": {"type": "integer", "minimum": 1},
                 "danger": {"enum": list(DANGER_WORDS)},
+                "creature": {"enum": list(CREATURE_WORDS)},
                 "weapon": {"enum": [*self.pack.weapons, None]},
                 "armor": {"enum": [*self.pack.armor, None]},
                 "weapon_damaged": {"type": "boolean"},
@@ -911,6 +932,8 @@ class D20:
         changes.set(foe.id, "attack", danger.attack)
         changes.set(foe.id, "damage", danger.damage)
         changes.set(foe.id, "danger", word)
+        if foe.creature in CREATURE_WORDS:
+            changes.set(foe.id, "creature", foe.creature)
 
     def resolve_attacks(
         self,
@@ -994,7 +1017,9 @@ class D20:
         pending = self._attacks(action, resolution, state, dice, ask=True, phase=phase)[1]
         if pending is None or pending["kind"] != "target":
             return None
-        return FoeTurn(pending["foe"], pending["name"], pending["options"], pending["log"])
+        return FoeTurn(
+            pending["foe"], pending["name"], pending["options"], pending["log"], pending["waits"]
+        )
 
     def _attacks(
         self,
@@ -1034,6 +1059,7 @@ class D20:
         _hp(changes[actor], actor_name)
         attacks: list[JSON] = []
         foes = [f for f in action.foes if changes[f.id].get("kind") not in NOT_FIGHTERS]
+        fighting = foes
         for foe in foes:
             self._first_fight(changes, foe, dice)
         pcs: list[str] = state.get("party") or [actor]
@@ -1077,14 +1103,40 @@ class D20:
         log: list[str] = []  # the round so far (D-043): the action's result, then the foes'
         if not before:
             log += _action_lines(resolution, actor_name)
-        for foe in foes:
+        queue = list(foes)
+        while queue:
+            foe = queue.pop(0)
             char = changes[foe.id]
             name = changes.name(foe.id)
             options = self._targets(fight, actor, changes, state)
             if not options:
                 break  # no one to attack, no roll: the foes left keep their turn for later
+            up = fights.can_fight(fight, foe.id, char) and _hp(char, name) > 0
+            waits = self._npc_waits(fight, foe.id, changes, done, fighting, before) if up else []
+            # A non-player character who may wait first chooses: wait, or whom to attack
+            # (D-049). The pick also stands as the target when it attacks.
+            planned: JSON | None = None
+            if waits:
+                if not chosen and ask:
+                    return Resolution(True, ""), {
+                        "kind": "target",
+                        "foe": foe.id,
+                        "name": name,
+                        "options": tuple((t, changes.name(t)) for t in options),
+                        "log": (*(fight or {}).get("log", []), *log),
+                        "waits": tuple((w, changes.name(w)) for w in waits),
+                    }
+                planned = chosen.pop(0) if chosen else {}
+                other = planned.get("wait")
+                if fight is not None and other in waits:
+                    fight = _swap({**fight, "acted": done}, foe.id, other)
+                    log.append(f"{name} waits and lets {changes.name(other)} go first")
+                    queue, done, round_over = self._turns(
+                        fight, actor, fighting, changes, before, True
+                    )
+                    continue
             done.append(foe.id)
-            if not fights.can_fight(fight, foe.id, char) or _hp(char, name) == 0:
+            if not up:
                 continue  # down, fled, surrendered or bound: no attack
             if fights.is_prone(fight, foe.id):
                 fight = fights.with_prone(fight, foe.id, False)
@@ -1100,15 +1152,18 @@ class D20:
                 if apart > self.pack.reach:
                     continue
             # The target: the only one there is, else the AI as GM's pick (D-045).
-            if len(options) > 1 and not chosen and ask:
-                return Resolution(True, ""), {
-                    "kind": "target",
-                    "foe": foe.id,
-                    "name": name,
-                    "options": tuple((t, changes.name(t)) for t in options),
-                    "log": (*(fight or {}).get("log", []), *log),
-                }
-            pick = chosen.pop(0).get("target") if len(options) > 1 and chosen else None
+            if planned is None and len(options) > 1:
+                if not chosen and ask:
+                    return Resolution(True, ""), {
+                        "kind": "target",
+                        "foe": foe.id,
+                        "name": name,
+                        "options": tuple((t, changes.name(t)) for t in options),
+                        "log": (*(fight or {}).get("log", []), *log),
+                        "waits": (),
+                    }
+                planned = chosen.pop(0) if chosen else None
+            pick = planned.get("target") if planned else None
             target = pick if pick in options else options[0]
             target_name = changes.name(target)
             hit.append(target)
@@ -1314,6 +1369,38 @@ class D20:
             and not changes[p].get("dead")
             and not fights.is_out(fight, p)
         ]
+
+    @staticmethod
+    def _npc_waits(
+        fight: JSON | None,
+        foe: str,
+        changes: _Changes,
+        done: list[str],
+        fighting: list[Foe],
+        before: bool,
+    ) -> list[str]:
+        """Who a non-player character may swap cards with on its turn (D-049): someone with
+        a later card who hasn't acted or waited, a group sharing a card once. A monster never
+        waits, nor does a group once one of it has acted. Before the player character's own
+        action it swaps only with other foes, so that character's turn stays theirs."""
+        if fight is None or changes[foe].get("creature") == "monster":
+            return []
+        cards = fight["cards"]
+        mine = cards.get(foe)
+        if mine is None or any(n == mine and e in done for e, n in cards.items()):
+            return []
+        foes = {f.id for f in fighting}
+        firsts: dict[int, str] = {}
+        for e in fights.acting_order(fight):
+            if cards[e] <= mine or e in done or e in fight.get("waited", []):
+                continue
+            if e in fight["pcs"]:
+                ok = not before and fights.takes_turn(fight, e, changes[e])
+            else:
+                ok = e in foes and fights.can_fight(fight, e, changes[e])
+            if ok:
+                firsts.setdefault(cards[e], e)
+        return list(firsts.values())
 
     @staticmethod
     def _turns(
@@ -1994,7 +2081,7 @@ class D20:
         return list(firsts.values())
 
     def _wait(self, action: Action, state: JSON) -> Resolution:
-        """Wait: swap cards with a foe who acts later, so the foe acts now and the character
+        """Wait: swap cards with someone who acts later, so they act now and the character
         later in the round. It is not the character's action; they still have it."""
         fight, chars = state.get("fight"), state["entities"]
         name = entity_title(chars[action.actor]) or action.actor
@@ -2003,14 +2090,7 @@ class D20:
         other = action.params.get("with")
         if other not in self._waitable(state, action.actor):
             raise IntentError(f"{name} can't swap cards with {other!r} now")
-        cards = fight["cards"]
-        group = [f for f, n in cards.items() if n == cards[other] and f not in fight["pcs"]]
-        group = group if other not in fight["pcs"] else [other]
-        swapped = {**cards, action.actor: cards[other], **dict.fromkeys(group, cards[action.actor])}
-        waited = [*dict.fromkeys([*fight.get("waited", []), action.actor])]
-        deltas = [
-            StateDelta("set", FIGHT_TARGET, "", {**fight, "cards": swapped, "waited": waited})
-        ]
+        deltas = [StateDelta("set", FIGHT_TARGET, "", _swap(fight, action.actor, other))]
         who = entity_title(chars[other]) or other
         return Resolution(True, f"{name} waits and lets {who} go first", deltas, {"wait": other})
 
@@ -2134,7 +2214,7 @@ class D20:
             raise IntentError(f"pick one of {', '.join(dict(pressed.options))}")
         chars = state["entities"]
         up = self._foes_up(state) if state.get("fight") else []
-        foes = tuple(Foe(eid, chars[eid].get("danger")) for eid in up)
+        foes = tuple(Foe(eid, chars[eid].get("danger"), chars[eid].get("creature")) for eid in up)
         if button in ("hold", "pick_up"):
             return Action(button, actor, foes=foes)
         if button in ("rally", "save_life"):
@@ -2189,6 +2269,8 @@ class D20:
             return isinstance(value, list) and all(isinstance(i, dict) for i in value)
         if path == "danger":
             return value in DANGER_WORDS
+        if path == "creature":
+            return value in CREATURE_WORDS
         if path in pack.attributes:
             return _whole(value, 1) and value <= pack.max_attribute
         if path == "skills":

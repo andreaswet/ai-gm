@@ -16,6 +16,10 @@ JSON = dict[str, Any]
 DANGER_WORDS = ("weak", "normal", "tough")
 """How dangerous a character is the first time it fights, in words (D-033)."""
 
+CREATURE_WORDS = ("humanoid", "animal", "monster")
+"""What kind of creature a non-player character is (D-049). A ruleset decides what each
+kind may do; a character without one counts as ``humanoid``."""
+
 
 class RulesPackError(ValueError):
     """A rules data pack that is missing, invalid, or wrong for the ruleset (D-024)."""
@@ -36,11 +40,13 @@ class Foe:
     """A present character fighting the actor this turn, as the intent model named it.
 
     ``danger`` is one of :data:`DANGER_WORDS`, or ``None`` when the model gave
-    none. A ruleset uses it only on the character's first fight (D-033).
+    none. A ruleset uses it only on the character's first fight (D-033). ``creature``
+    is one of :data:`CREATURE_WORDS`, or ``None``, used the same way (D-049).
     """
 
     id: str
     danger: str | None = None
+    creature: str | None = None
 
 
 @dataclass(frozen=True)
@@ -183,16 +189,19 @@ class Panel:
 
 @dataclass(frozen=True)
 class FoeTurn:
-    """A foe about to attack who may choose among several player characters (D-045).
+    """A foe about to act who has a choice: among several player characters to attack
+    (D-045), or to wait instead (D-049).
 
-    ``targets`` are ``(id, name)`` pairs, the default first; ``log`` is the round so far
-    (D-043), which the AI as GM reads before it picks.
+    ``targets`` are ``(id, name)`` pairs, the default first; ``waits`` are the ``(id,
+    name)`` pairs the foe may swap cards with, empty when it can't wait; ``log`` is the
+    round so far (D-043), which the AI as GM reads before it picks.
     """
 
     foe: str
     name: str
     targets: tuple[tuple[str, str], ...]
     log: tuple[str, ...] = ()
+    waits: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -351,11 +360,12 @@ class Ruleset(Protocol):
         dice: Dice,
         phase: str = "after",
     ) -> FoeTurn | None:
-        """The next foe in this phase that has a choice of player character to attack and no
-        pick yet, or ``None`` (D-045). Asked like :meth:`defence_choices`, before it, with a
-        copy of the dice. The pipeline writes the AI as GM's pick to
-        ``resolution.details["targets"]`` as ``{"foe", "target", "phase"}``, in order, and
-        ``resolve_attacks`` reads it. A ruleset whose foes have no choice returns ``None``."""
+        """The next foe in this phase that has a choice (whom to attack, or to wait) and no
+        pick yet, or ``None`` (D-045, D-049). Asked like :meth:`defence_choices`, before it,
+        with a copy of the dice. The pipeline writes the AI as GM's pick to
+        ``resolution.details["targets"]`` as ``{"foe", "target", "phase"}``, or ``{"foe",
+        "wait", "phase"}`` when the foe waits, in order, and ``resolve_attacks`` reads it. A
+        ruleset whose foes have no choice returns ``None``."""
         ...
 
     def cannot_act(self, action: Action, state: JSON) -> str | None:

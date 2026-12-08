@@ -31,10 +31,10 @@ SIDES = 20
 class Weapon:
     skill: str
     """The skill rolled to attack with it."""
-    damage: int
-    """Sides of the damage die."""
-    type: str | None = None
-    """What kind of damage it does; armor may stop only some kinds."""
+    damage: tuple[int, int]
+    """Damage dice as (count, sides)."""
+    types: tuple[str, ...] = ()
+    """Damage types the attacker can choose from."""
     requires: int = 0
     """The least value of the pack's strength attribute that wields it without a bane;
     under half of it, the weapon can't be used."""
@@ -42,6 +42,14 @@ class Weapon:
     """A piercing weapon may ignore armor on a critical hit, or find a weak spot."""
     toppling: bool = False
     """A toppling weapon gives a boon when the wielder tries to topple a foe."""
+    grip: int = 1
+    reach: int | None = None
+    durability: int | None = None
+    subtle: bool = False
+    long: bool = False
+    no_parry: bool = False
+    no_damage_bonus: bool = False
+    metal: bool = False
 
 
 @dataclass(frozen=True)
@@ -50,6 +58,9 @@ class Armor:
     """Damage it takes off every hit."""
     bonus: dict[str, int] = field(default_factory=dict)
     """Extra armor against some damage types, by type."""
+    bane: tuple[str, ...] = ()
+    """Skills that get a bane when this piece is worn."""
+    metal: bool = False
 
 
 @dataclass(frozen=True)
@@ -141,6 +152,7 @@ class RulesPack:
     """The weapon entry a character with nothing in hand attacks with, or ``None``."""
     npc: NpcRules | None = None
     """Numbers for non-player characters, or ``None`` to use ``npc_skill`` for everything."""
+    helmets: dict[str, Armor] = field(default_factory=dict)
 
     @property
     def max_attribute(self) -> int:
@@ -213,7 +225,7 @@ def _pack(data: dict[str, Any]) -> RulesPack:
     if not all(skill in skills for skill in trained):
         raise ValueError("character: trained skills must come from the skill list")
     character = {"attributes": values, "trained": trained}
-    character.update({k: raw[k] for k in ("weapon", "armor") if raw.get(k) is not None})
+    character.update({k: raw[k] for k in ("weapon", "armor", "helmet") if raw.get(k) is not None})
     npc_skill = data["npc_skill"]
     if type(npc_skill) is not int or not 1 <= npc_skill <= SIDES:
         raise ValueError(f"npc_skill must be a whole number from 1 to {SIDES}")
@@ -227,11 +239,17 @@ def _pack(data: dict[str, Any]) -> RulesPack:
     reach = combat.get("reach", 0)
     if type(reach) is not int or reach < 0:
         raise ValueError("combat.reach must be a whole number of meters")
-    combat_data = _combat(combat, data, attributes, skills)
+    strength, bonus_attributes, bonus, prone, weapons, armor, mishaps = _combat(
+        combat, data, attributes, skills
+    )
     death = _death(data.get("death"), attributes, skills)
     unarmed = combat.get("unarmed")
-    if unarmed is not None and unarmed not in data.get("weapons", {}):
+    if unarmed is not None and unarmed not in weapons:
         raise ValueError("combat.unarmed must name a weapon in the pack's list")
+    helmets = _armor(data.get("helmets", {}), skills)
+    for key, table in (("weapon", weapons), ("armor", armor), ("helmet", helmets)):
+        if key in character and character[key] not in table:
+            raise ValueError(f"character {key} {character[key]!r} is not in the pack's list")
     return RulesPack(
         name,
         attributes,
@@ -245,8 +263,15 @@ def _pack(data: dict[str, Any]) -> RulesPack:
         movement,
         evade,
         reach,
-        *combat_data,
-        death,
+        strength,
+        bonus_attributes,
+        bonus,
+        prone,
+        weapons,
+        armor,
+        mishaps,
+        death=death,
+        helmets=helmets,
         unarmed=unarmed,
         npc=_npc(data.get("npc"), skills),
     )
@@ -276,41 +301,94 @@ def _combat(
     prone = combat.get("prone_damage", 0)
     if type(prone) is not int or prone < 0:
         raise ValueError("combat.prone_damage must be the sides of a die, or 0")
-    weapons: dict[str, Weapon] = {}
-    for name, row in data.get("weapons", {}).items():
-        skill, sides, requires = row["skill"], row["damage"], row.get("requires", 0)
-        if skill not in skills or type(sides) is not int or sides < 1:
-            raise ValueError(f"weapon {name}: needs a skill from the list and a damage die")
-        if type(requires) is not int or requires < 0 or (requires and strength is None):
-            raise ValueError(f"weapon {name}: requires needs combat.strength")
-        kind = row.get("type")
-        weapons[name] = Weapon(
-            skill,
-            sides,
-            None if kind is None else _text(kind, "type"),
-            requires,
-            row.get("piercing", False) is True,
-            row.get("toppling", False) is True,
-        )
-    armor: dict[str, Armor] = {}
-    for name, row in data.get("armor", {}).items():
-        value, extra = row["value"], row.get("bonus", {})
-        if type(value) is not int or value < 1:
-            raise ValueError(f"armor {name}: value must be a whole number, at least 1")
-        if not all(type(v) is int and v > 0 for v in extra.values()):
-            raise ValueError(f"armor {name}: bonus must give whole numbers by damage type")
-        armor[name] = Armor(value, {_text(k, "bonus"): v for k, v in extra.items()})
+    weapons = {
+        name: _weapon(name, row, skills, strength) for name, row in data.get("weapons", {}).items()
+    }
+    armor = _armor(data.get("armor", {}), skills)
     mishaps = tuple(
         Mishap(_text(row["text"], "mishap"), row.get("effect", "none"))
         for row in combat.get("mishaps", [])
     )
     if any(m.effect not in MISHAP_EFFECTS for m in mishaps):
         raise ValueError(f"mishap effect must be one of {', '.join(MISHAP_EFFECTS)}")
-    raw = data["character"]
-    for key, table in (("weapon", weapons), ("armor", armor)):
-        if raw.get(key) is not None and raw[key] not in table:
-            raise ValueError(f"character {key} {raw[key]!r} is not in the pack's list")
     return strength, bonus_attributes, tuple(bonus), prone, weapons, armor, mishaps
+
+
+def _weapon(name: str, row: dict[str, Any], skills: dict[str, str], strength: str | None) -> Weapon:
+    where = f"weapon {name}"
+    skill, damage, requires = row["skill"], row["damage"], row.get("requires", 0)
+    if skill not in skills:
+        raise ValueError(f"{where}: skill must come from the skill list")
+    if type(damage) is int:
+        damage = [1, damage]  # older packs gave only the sides
+    if not (
+        isinstance(damage, list)
+        and len(damage) == 2
+        and all(type(n) is int and n >= 1 for n in damage)
+    ):
+        raise ValueError(f"{where}: damage needs [dice, sides], both at least 1")
+    if type(requires) is not int or requires < 0 or (requires and strength is None):
+        raise ValueError(f"{where}: requires needs a nonnegative integer and combat.strength")
+    types = row.get("types")
+    if "types" in row:
+        if "type" in row or not isinstance(types, list) or not types:
+            raise ValueError(f"{where}: give a non-empty types list or a single type")
+    else:
+        types = [row["type"]] if "type" in row else []
+    kinds = tuple(_text(kind, f"{where} damage type") for kind in types)
+    if len(set(kinds)) != len(kinds):
+        raise ValueError(f"{where}: damage types must be distinct")
+    grip, reach, durability = row.get("grip", 1), row.get("reach"), row.get("durability")
+    if type(grip) is not int or grip not in (1, 2):
+        raise ValueError(f"{where}: grip must be 1 or 2 hands")
+    if reach is not None and (type(reach) is not int or reach < 0):
+        raise ValueError(f"{where}: reach must be a nonnegative whole number of meters")
+    if durability is not None and (type(durability) is not int or durability < 1):
+        raise ValueError(f"{where}: durability must be a positive whole number")
+    return Weapon(
+        skill=skill,
+        damage=(damage[0], damage[1]),
+        types=kinds,
+        requires=requires,
+        piercing=row.get("piercing", False) is True,
+        toppling=row.get("toppling", False) is True,
+        grip=grip,
+        reach=reach,
+        durability=durability,
+        **{
+            key: _flag(row, key, where)
+            for key in ("subtle", "long", "no_parry", "no_damage_bonus", "metal")
+        },
+    )
+
+
+def _armor(rows: dict[str, Any], skills: dict[str, str]) -> dict[str, Armor]:
+    armor: dict[str, Armor] = {}
+    for name, row in rows.items():
+        where = f"armor or helmet {name}"
+        value, extra, bane = row["value"], row.get("bonus", {}), row.get("bane", [])
+        if type(value) is not int or value < 1:
+            raise ValueError(f"{where}: value must be a whole number, at least 1")
+        if not all(type(v) is int and v > 0 for v in extra.values()):
+            raise ValueError(f"{where}: bonus must give whole numbers by damage type")
+        if not isinstance(bane, list) or not all(isinstance(s, str) and s in skills for s in bane):
+            raise ValueError(f"{where}: bane must list skills from the skill list")
+        if len(set(bane)) != len(bane):
+            raise ValueError(f"{where}: bane must list distinct skills")
+        armor[name] = Armor(
+            value,
+            {_text(k, where): v for k, v in extra.items()},
+            tuple(bane),
+            _flag(row, "metal", where),
+        )
+    return armor
+
+
+def _flag(row: dict[str, Any], key: str, where: str) -> bool:
+    value = row.get(key, False)
+    if type(value) is not bool:
+        raise ValueError(f"{where}: {key} must be a boolean")
+    return value
 
 
 def _death(

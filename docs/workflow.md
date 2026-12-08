@@ -13,7 +13,7 @@ Pull request  ── "Closes #N", template filled in
    ▼
 CI (ruff + pytest)  must be green
    ▼
-Other agent reviews  (Codex: automatic / @codex review;  Claude: requested in Claude Code)
+Other agent reviews  (Codex: automatic on every push;  Claude: requested in Claude Code)
    ▼
 Human merges
 ```
@@ -41,6 +41,7 @@ Lanes keep the two agents from editing the same files at the same time. Interfac
 ## Triggering the agents
 - **Claude Code:** start a session at claude.ai/code (or locally) against the repo. This uses the Claude subscription, not API credit. There is deliberately no `@claude` GitHub Action. For reviews, ask it to post the review as a PR comment.
 - **Codex:** connect the repo in Codex, then comment `@codex` on an issue or PR, or start a task from Codex pointing at the issue.
+- **Codex reviews are automatic.** Codex reviews every PR when it opens and again after every new push. Don't comment `@codex review` and don't give the human a review prompt to paste. Wait for the review of the latest commit before calling a PR safe to merge. Ask for a review by hand (`@codex review`) only if none arrives for the latest commit.
 
 ## Merge checklist (for the human)
 Merge a PR only when every line is true. If any line fails, it is "not yet": send the PR back to its agent with the failing line.

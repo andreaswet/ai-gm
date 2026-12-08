@@ -44,7 +44,8 @@ def test_the_panel_lists_the_order_the_hp_and_the_buttons() -> None:
     buttons = {b.id: b for b in panel.buttons}
     attack, hold = buttons["attack"], buttons["hold"]
     assert attack.enabled and attack.options == (("orc", "Orc"),)
-    assert hold.enabled and buttons["move_in"].options == (("orc", "Orc"),)
+    assert hold.enabled and buttons["move_in"].options == ()  # the orc is already close
+    assert not buttons["move_in"].enabled and "already close" in buttons["move_in"].reason
 
 
 def test_no_panel_without_a_fight_and_none_for_simple_d6() -> None:
@@ -138,8 +139,8 @@ def test_the_play_page_shows_the_panel_and_a_press_plays_a_turn(
         page = client.get("/campaigns/fight")
         assert "Fight · Round 1" in page.text and "Hold back" in page.text
         assert (
-            "Attack" in page.text and page.text.count("data-locked") == 3
-        )  # no dropped weapon to pick up
+            "Attack" in page.text and page.text.count("data-locked") == 6
+        )  # no dropped weapon, not prone, and the orc is already close
         done = client.post(
             "/campaigns/fight/press", data={"button": "hold", "csrf": token}, follow_redirects=False
         )

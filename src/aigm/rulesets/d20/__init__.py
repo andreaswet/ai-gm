@@ -1381,13 +1381,17 @@ class D20:
     ) -> list[str]:
         """Who a non-player character may swap cards with on its turn (D-049): someone with
         a later card who hasn't acted or waited, a group sharing a card once. A monster never
-        waits, nor does a group once one of it has acted. Before the player character's own
-        action it swaps only with other foes, so that character's turn stays theirs."""
-        if fight is None or changes[foe].get("creature") == "monster":
+        waits, nor does anyone sharing its card, nor a group once one of it has acted. Before
+        the player character's own action it swaps only with other foes, so that character's
+        turn stays theirs."""
+        if fight is None:
             return []
         cards = fight["cards"]
         mine = cards.get(foe)
-        if mine is None or any(n == mine and e in done for e, n in cards.items()):
+        # Everyone on the card moves with it (``_swap``), so one monster among them, or one
+        # who has acted, keeps the whole card where it is.
+        card = [e for e, n in cards.items() if n == mine and e not in fight["pcs"]]
+        if mine is None or any(e in done or changes[e].get("creature") == "monster" for e in card):
             return []
         foes = {f.id for f in fighting}
         firsts: dict[int, str] = {}

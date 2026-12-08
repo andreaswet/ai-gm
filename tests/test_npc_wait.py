@@ -100,6 +100,13 @@ def test_a_monster_never_waits() -> None:
     assert _fight(result).get("waited", []) == []
 
 
+def test_an_npc_sharing_a_card_with_a_monster_cant_wait() -> None:
+    state = _state({"p": 1, "orc": 2, "troll": 2, "q": 4})
+    state["entities"]["troll"]["creature"] = "monster"
+    turn = RS.foe_target(HOLD, _picked(), state, Dice(1))
+    assert turn is not None and turn.waits == ()
+
+
 def test_a_foe_who_has_waited_cant_be_swapped_with() -> None:
     state = _state({"p": 1, "orc": 2, "troll": 3, "q": 4})
     state["fight"]["waited"] = ["troll"]
@@ -138,6 +145,7 @@ def test_an_unknown_creature_word_is_dropped() -> None:
 def test_the_gm_pick_can_be_a_wait(tmp_path: Path) -> None:
     price = Pricing(1, 2)
     answers = [json.dumps({"target": "wait:troll"}), "{}", json.dumps({"target": "q"})]
+    answers.append(json.dumps({"target": []}))
     intent = FakeProvider([Completion(text, price.usage(1, 1)) for text in answers])
     providers = Providers(intent, FakeProvider(), FakeProvider())
     state = GameState.from_json(_state({"p": 1, "q": 2}))
@@ -148,6 +156,7 @@ def test_the_gm_pick_can_be_a_wait(tmp_path: Path) -> None:
         assert pipeline._pick_target(turn, state, calls) == {"wait": "troll"}  # noqa: SLF001
         assert pipeline._pick_target(turn, state, calls) == {"target": "p"}  # noqa: SLF001
         assert pipeline._pick_target(turn, state, calls) == {"target": "q"}  # noqa: SLF001
+        assert pipeline._pick_target(turn, state, calls) == {"target": "p"}  # noqa: SLF001
     schema = intent.calls[0].json_schema
     assert schema is not None
     assert schema["properties"]["target"]["enum"] == ["p", "q", "wait:troll"]

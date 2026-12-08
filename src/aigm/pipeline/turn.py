@@ -680,7 +680,7 @@ class TurnPipeline:
             return {"target": ids[0]}
         data = _intent_data(completion.text)
         target = data.get("target") if isinstance(data, dict) else None
-        if target in waits:
+        if isinstance(target, str) and target in waits:
             return {"wait": waits[target]}
         return {"target": target if target in ids else ids[0]}
 

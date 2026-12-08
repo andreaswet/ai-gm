@@ -47,10 +47,11 @@ def test_the_panel_lists_the_order_the_hp_and_the_buttons() -> None:
     assert hold.enabled and buttons["move_in"].options == (("orc", "Orc"),)
 
 
-def test_no_panel_without_a_fight_and_none_for_simple_d6() -> None:
+def test_d20_offers_rests_outside_a_fight_and_simple_d6_has_no_panel() -> None:
     state = _fight_state()
     del state["fight"]
-    assert RS.panel("player", state) is None
+    panel = RS.panel("player", state)
+    assert [b.id for b in panel.buttons] == ["rest_stretch", "rest_shift"]
     assert registry.load("simple_d6").panel("player", state) is None
 
 

@@ -520,9 +520,17 @@ class CampaignSession:
                 raise TurnWaitingError
             action = None
             if pressed is not None:
-                # A button press goes straight to the ruleset: no intent step (D-035).
                 actor = actor or self._due(self._state)
-                action = self.ruleset.press(actor, *pressed, self._state.to_json())
+                state = self._state.to_json()
+                action = self.ruleset.press(actor, *pressed, state)
+                panel = self.ruleset.panel(actor, state)
+                button = (
+                    next((b for b in panel.buttons if b.id == pressed[0]), None) if panel else None
+                )
+                if button is not None and button.intent:
+                    option = dict(button.options).get(pressed[1])
+                    text = f"{button.label} ({option})" if option else button.label
+                    action = None  # the GM judges the scene via the ordinary intent step
             pipeline = self._pipeline(store, text)
             seed = turn_seed(self._campaign_seed, self._state.turn + 1)
             run = pipeline.start if wait else pipeline.run

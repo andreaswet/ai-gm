@@ -421,7 +421,6 @@ def test_push_is_offered_under_a_failed_roll_with_the_conditions_not_held() -> N
     [
         (16, {}),  # a success
         (20, {"skills": {"Climbing": 25}}),  # a natural 20 can't be pushed
-        (18, {"conditions": CONDITIONS}),  # every condition: no pushing
     ],
 )
 def test_push_is_not_offered(rolled: int, sheet: dict) -> None:

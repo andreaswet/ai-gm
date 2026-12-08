@@ -539,16 +539,13 @@ def test_a_failed_attack_can_be_pushed_for_one_new_try() -> None:
         RS.choose(action, missed, Pick("push", "nonsense", "x"), state, Scripted(5))
 
 
-def test_a_hit_or_a_natural_20_or_no_free_condition_offers_no_push() -> None:
+def test_a_hit_or_a_natural_20_offers_no_push() -> None:
     state = _state()
     action = Action("attack", "pc", {"target": "orc"})
     hit = RS.resolve(action, state, Scripted(5, 4, 3))
     assert "push" not in [c.id for c in RS.choices(action, hit, state)]
     demon = RS.resolve(action, state, Scripted(20, 1))
     assert RS.choices(action, demon, state) == []
-    state["entities"]["pc"]["conditions"] = list(RS.pack.conditions)
-    missed = RS.resolve(action, state, Scripted(*[15] * 12))  # six banes: many dice
-    assert RS.choices(action, missed, state) == []
 
 
 def test_a_failed_topple_can_be_pushed_but_keeps_the_foes_roll() -> None:

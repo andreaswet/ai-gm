@@ -1,4 +1,4 @@
-# D-056 · d20 time, rests and healing
+# D-057 · d20 time, rests and healing
 
 **Date:** 2026-12-08
 

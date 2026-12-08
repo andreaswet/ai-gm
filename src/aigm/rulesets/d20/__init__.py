@@ -76,9 +76,8 @@ skill, with a bane without bandages. A character alone may rally and save themse
 foes make no death rolls: the AI as GM decides, with a reason. The campaign ends when no
 player character is left.
 
-Game clock (D-035, D-039): a round is 10 seconds, a stretch 15 minutes, a shift
-6 hours and a day 4 shifts. Each turn of fighting adds one round. Outside a
-fight the clock moves only when a rule says so, and none does yet.
+Game clock (D-057): fights advance a round at a time. Outside fights the rules
+advance time for activities, rests and injury care.
 """
 
 from __future__ import annotations
@@ -122,6 +121,13 @@ CLOCK_UNITS = (
     ClockUnit("day", 90 * 24 * 4),
 )
 """Rounds of 10 seconds; 90 make a stretch, 24 stretches a shift, 4 shifts a day."""
+ROUND, STRETCH, SHIFT, DAY = (unit.size for unit in CLOCK_UNITS)
+ACTIVITY_TIME = {"stretch": STRETCH, "shift": SHIFT}
+SHIFT_NAMES = ("morning", "day", "evening", "night")
+TIME_FIELDS = {
+    "unit": {"enum": list(ACTIVITY_TIME)},
+    "reason": {"type": "string", "description": "Why this activity takes that long."},
+}
 
 
 @dataclass(frozen=True)
@@ -151,6 +157,7 @@ CODE_ONLY = (
     "weapon_damaged",
     "dropped_weapon",
     "persuadable",
+    "rested",
 )
 """Sheet entries the rules write; the extractor may not create them (D-036)."""
 DEFENCES = ("parry", "dodge", "take")
@@ -214,6 +221,40 @@ def _whole(value: object, low: int) -> bool:
     return type(value) is int and value >= low
 
 
+def _reason(params: JSON, key: str) -> str:
+    value = params.get(key)
+    if not isinstance(value, str) or not value.strip():
+        raise IntentError(f"{key} must name a reason")
+    return value.strip()
+
+
+def _injury_deadline(injury: JSON, clock: int) -> int | None:
+    if _whole(injury.get("until"), 0):
+        return injury["until"]
+    days = injury.get("days")
+    return clock + days * DAY if _whole(days, 0) else None
+
+
+def _push_reason(pushed: JSON) -> str:
+    return f" ({pushed['reason']})" if pushed["reason"] else ""
+
+
+def _push_label(pushed: JSON) -> str:
+    if "condition" in pushed:
+        return f"{pushed['condition'].capitalize()}: {pushed['reason']}"
+    return f"{pushed['cost']} {pushed['resource'].upper()}{_push_reason(pushed)}"
+
+
+def _action_spec(kind: str, description: str, fields: JSON, *required: str) -> JSON:
+    return {
+        "description": description,
+        "properties": {
+            "kind": {"const": kind},
+            "params": {"properties": fields, "required": list(required)},
+        },
+    }
+
+
 def _hp(char: JSON, name: str) -> int:
     hp = char.get("hp")
     if not _whole(hp, 0):
@@ -257,6 +298,8 @@ def _comeback(row: JSON) -> list[str]:
     lines = [f"{row['name']} is back above 0 HP and no longer making death rolls."]
     if row["injury"]:
         lines.append(f"{row['name']} has a severe injury: {row['injury']}.")
+    if row.get("play"):
+        lines.append(row["play"])
     return lines
 
 
@@ -340,6 +383,7 @@ class _Changes:
         self._entities: dict[str, JSON] = state["entities"]
         self._copies: dict[str, JSON] = {}
         self.deltas: list[StateDelta] = []
+        self.clock: int = state.get("clock", 0)
 
     def __getitem__(self, entity_id: str) -> JSON:
         if entity_id not in self._copies:
@@ -472,6 +516,12 @@ class D20:
                             "required": ["skill"],
                             "properties": {
                                 "skill": skill,
+                                "time": {
+                                    "type": "object",
+                                    "description": "Outside a fight, when the attempt takes time.",
+                                    "properties": TIME_FIELDS,
+                                    "required": list(TIME_FIELDS),
+                                },
                                 "boons": {
                                     "type": "array",
                                     "items": {"type": "string"},
@@ -590,8 +640,67 @@ class D20:
                         },
                     },
                 },
+                *self._recovery_actions(),
             ]
         }
+
+    def _recovery_actions(self) -> list[JSON]:
+        actions = [
+            _action_spec(
+                "pass_time",
+                "An activity outside fights takes time without a skill roll.",
+                TIME_FIELDS,
+                "unit",
+                "reason",
+            ),
+        ]
+        if self.pack.hazards:
+            actions.append(
+                _action_spec(
+                    "hazard",
+                    "The actor suffers harm from the scene outside a fight.",
+                    {"source": {"enum": list(self.pack.hazards)}, "reason": {"type": "string"}},
+                    "source",
+                    "reason",
+                )
+            )
+        if self.pack.rest:
+            actions.append(
+                _action_spec(
+                    "rest",
+                    "A requested rest. Round rests are for fights. Outside fights judge whether "
+                    "something interrupts the rest and explain why it completes or stops. For a "
+                    "shift rest also judge whether the place is safe, with a reason.",
+                    {
+                        "unit": {"enum": ["round", "stretch", "shift"]},
+                        "safe": {"type": "boolean"},
+                        "safety_reason": {"type": "string"},
+                        "interrupted": {"type": "boolean"},
+                        "reason": {"type": "string"},
+                        "condition": {
+                            "enum": list(self.pack.conditions),
+                            "description": "The condition the player chooses to clear, if any.",
+                        },
+                        "carer": {
+                            "type": "string",
+                            "description": "Exact ID of a separate character present who "
+                            "tends the actor during a stretch rest, if any.",
+                        },
+                    },
+                    "unit",
+                )
+            )
+        if self.pack.rest or self.pack.death:
+            actions.append(
+                _action_spec(
+                    "care_injury",
+                    "Spend a day tending one temporary injury of another character. "
+                    "Use the injury's exact text if the player names one.",
+                    {"target": {"type": "string"}, "injury": {"type": "string"}},
+                    "target",
+                )
+            )
+        return actions
 
     def _target(self, char: JSON, skill: str, name: str, npc: bool = False) -> tuple[str, int]:
         """The attribute a roll uses and the chance to roll under.
@@ -668,8 +777,19 @@ class D20:
         return eid
 
     def resolve(self, action: Action, state: JSON, dice: Dice) -> Resolution:
+        if action.kind == "hazard":
+            return self._hazard(action, state, dice)
         if (reason := self.cannot_act(action, state)) is not None:
             raise IntentError(reason)
+        if action.kind == "pass_time":
+            changes = _Changes(state)
+            unit, reason = self._activity_time(action, state, action.params)
+            details = self._elapse(state, changes, ACTIVITY_TIME[unit])
+            return Resolution(True, f"A {unit} passes because {reason}", changes.deltas, details)
+        if action.kind == "rest":
+            return self._rest(action, state, dice)
+        if action.kind == "care_injury":
+            return self._care_injury(action, state, dice)
         if action.kind in ("rally", "save_life"):
             return self._tend(action, state, dice)
         if action.kind == "hold":
@@ -689,6 +809,7 @@ class D20:
         char = entities[action.actor]
         name = entity_title(char) or action.actor
         params = action.params
+        time = self._activity_time(action, state, params["time"]) if "time" in params else None
         skill = params.get("skill")
         if not isinstance(skill, str):
             raise IntentError("a test needs a skill or attribute")
@@ -784,6 +905,12 @@ class D20:
             )
             success, summary = _group_result(success, rows, summary)
         details.update(roll=roll.kept, dice=list(roll.dice), natural=roll.natural, slip=slip)
+        if time:
+            unit, reason = time
+            changes = _Changes(state)
+            details.update(self._elapse(state, changes, ACTIVITY_TIME[unit]))
+            helped += changes.deltas
+            summary += f". A {unit} passes because {reason}"
         return Resolution(success=success, summary=summary, deltas=helped, details=details)
 
     def _unswayed(self, char: JSON, skill: str, other: JSON) -> Resolution | None:
@@ -906,12 +1033,15 @@ class D20:
         return self._push_choice(action, details, state)
 
     def _push_choice(self, action: Action, details: JSON, state: JSON) -> list[Choice]:
-        """The Push choice for a failed roll, if the character has a condition left to take."""
+        """The Push choice and its condition or resource cost."""
         char = state["entities"][action.actor]
         name = entity_title(char) or action.actor
         free = [c for c in self.pack.conditions if c not in char.get("conditions", [])]
         if not free:
-            return []
+            if self.pack.rest is None:
+                return []
+            resource, cost = self._last_push_cost(char)
+            return [Choice("push", "Push", f"Roll again once, spending {cost} {resource.upper()}.")]
         return [
             Choice(
                 id="push",
@@ -926,9 +1056,43 @@ class D20:
             )
         ]
 
+    def _last_push_cost(self, char: JSON) -> tuple[str, int]:
+        rules = self.pack.rest
+        assert rules is not None
+        wp = char.get("wp", 0)
+        return ("wp", min(wp, rules.push_wp)) if wp else ("hp", rules.push_hp)
+
+    def _pay_push(
+        self, actor: str, pick: Pick, offered: Choice, state: JSON
+    ) -> tuple[list[StateDelta], JSON, str, list[JSON]]:
+        pushed: JSON = {"reason": pick.text}
+        harm: list[JSON] = []
+        if offered.options:
+            if pick.option not in dict(offered.options):
+                raise IntentError(f"{pick.option!r} isn't a condition you can take")
+            return (
+                [StateDelta("add", actor, "conditions", pick.option)],
+                {**pushed, "condition": pick.option},
+                f"becoming {pick.option}",
+                harm,
+            )
+        if pick.option is not None:
+            raise IntentError("this push spends a resource")
+        changes = _Changes(state)
+        char = changes[actor]
+        resource, cost = self._last_push_cost(char)
+        if resource == "wp":
+            changes.set(actor, "wp", char["wp"] - cost)
+        else:
+            self._hurt(changes, actor, cost, True, True, harm)
+        pushed.update(resource=resource, cost=cost, down=char["hp"] == 0)
+        return changes.deltas, pushed, f"spending {cost} {resource.upper()}", harm
+
     def _attack_choices(self, action: Action, details: JSON, state: JSON) -> list[Choice]:
         """After a hit: the critical hit's pick, and a shove when the rules allow one. After a
         failed attack or topple that isn't a natural 20: Push."""
+        if (details.get("pushed") or {}).get("down"):
+            return []
         if "topple" in details:  # push only if the player's own roll failed (D-038)
             own = _rolled(details["target"], details["roll"]).success
             if own or "pushed" in details or details["natural"] == NATURAL_FAILURE:
@@ -980,7 +1144,12 @@ class D20:
         self, action: Action, resolution: Resolution, pick: Pick, state: JSON, dice: Dice
     ) -> Resolution:
         offered = self.choices(action, resolution, state)
-        if offered and action.kind == "attack" and pick.choice == "push":
+        if (
+            action.kind == "attack"
+            and pick.choice == "push"
+            and offered
+            and offered[0].id == "push"
+        ):
             return self._push_attack(action, resolution, pick, state, dice, offered[0])
         if (
             offered
@@ -990,19 +1159,20 @@ class D20:
             if pick.choice == "shove":
                 return self._shove(resolution, state)
             return self._crit(action, resolution, pick, state, dice)
-        if not offered or pick.choice != "push":
+        if not offered or offered[0].id != "push" or pick.choice != "push":
             raise IntentError(f"no choice {pick.choice!r} now")
-        if pick.option not in dict(offered[0].options):
-            raise IntentError(f"{pick.option!r} isn't a condition you can take")
-        condition, details = pick.option, resolution.details
+        paid, pushed, cost, harm = self._pay_push(action.actor, pick, offered[0], state)
+        details = resolution.details
         entities = state["entities"]
         name = entity_title(entities[action.actor]) or action.actor
         skill, target = details["skill"], details["target"]
         boons, banes = details["boons"], details["banes"]
         first = details["roll"]
         roll = roll_under(target, boons, banes, dice, f"{skill} push")
-        slip = [*details["slip"], ["Pushed", f"{condition.capitalize()}: {pick.text}"]]
-        new: JSON = {"pushed": {"condition": condition, "reason": pick.text, "first_roll": first}}
+        slip = [*details["slip"], ["Pushed", _push_label(pushed)]]
+        new: JSON = {"pushed": {**pushed, "first_roll": first}}
+        if harm:
+            new["harm"] = [*details.get("harm", []), *harm]
         theirs_json = details.get("opponent")
         if theirs_json is None:
             success = roll.success
@@ -1023,8 +1193,8 @@ class D20:
                 slip.append([oname, f"{theirs.kept} against {theirs.target} after a tie"])
                 new["opponent"] = {**theirs_json, "roll": theirs.kept}
         summary = (
-            f"{resolution.summary}. {name} pushes the roll, becoming {condition} "
-            f"({pick.text}), and re-rolls: {outcome} (rolled {roll.kept} against {target}). "
+            f"{resolution.summary}. {name} pushes the roll, {cost}{_push_reason(pushed)}, "
+            f"and re-rolls: {outcome} (rolled {roll.kept} against {target}). "
             "The pushed result stands"
         )
         if details.get("group"):  # the others' rolls stand; one failure still fails them all
@@ -1033,7 +1203,7 @@ class D20:
             else:
                 success, summary = _group_result(success, details["group"], summary)
         new.update(roll=roll.kept, dice=list(roll.dice), natural=roll.natural, slip=slip)
-        deltas = [*resolution.deltas, StateDelta("add", action.actor, "conditions", condition)]
+        deltas = [*resolution.deltas, *paid]
         return Resolution(success, summary, deltas, {**details, **new})
 
     def _push_attack(
@@ -1047,30 +1217,32 @@ class D20:
     ) -> Resolution:
         """Push a failed attack or topple: take the condition and make the attack once more.
         The new result stands."""
-        if pick.option not in dict(offered.options):
-            raise IntentError(f"{pick.option!r} isn't a condition you can take")
+        paid, pushed, cost, push_harm = self._pay_push(action.actor, pick, offered, state)
         for delta in reversed(resolution.deltas):  # the first try may have closed in
             if delta.target == FIGHT_TARGET and isinstance(delta.value, dict):
                 state = {**state, "fight": delta.value}
                 break
         name = entity_title(state["entities"][action.actor]) or action.actor
-        pushed = {"condition": pick.option, "reason": pick.text}
         if "topple" in resolution.details:
-            return self._push_topple(action, resolution, pick, state, dice, name, pushed)
+            topped = self._push_topple(resolution, state, dice, name, pushed, cost)
+            harm = [*topped.details.get("harm", []), *push_harm]
+            return replace(
+                topped, deltas=[*topped.deltas, *paid], details={**topped.details, "harm": harm}
+            )
         again = self._attack(action, state, dice)
         summary = (
-            f"{resolution.summary}. {name} pushes the roll, becoming {pick.option} "
-            f"({pick.text}), and tries again: {again.summary}. The pushed result stands"
+            f"{resolution.summary}. {name} pushes the roll, {cost}{_push_reason(pushed)}, "
+            f"and tries again: {again.summary}. The pushed result stands"
         )
         deltas = [
             *resolution.deltas,
-            StateDelta("add", action.actor, "conditions", pick.option),
             *again.deltas,
+            *paid,
         ]
-        slip = [*resolution.details["slip"], ["Pushed", f"{pick.option.capitalize()}: {pick.text}"]]
+        slip = [*resolution.details["slip"], ["Pushed", _push_label(pushed)]]
         # Keep what the turn had already added (earlier foes' attacks and harm), and replace
         # the player's own attack result.
-        harm = [*resolution.details.get("harm", []), *again.details.get("harm", [])]
+        harm = [*resolution.details.get("harm", []), *again.details.get("harm", []), *push_harm]
         details = {
             **resolution.details,
             **again.details,
@@ -1083,13 +1255,12 @@ class D20:
 
     def _push_topple(
         self,
-        action: Action,
         resolution: Resolution,
-        pick: Pick,
         state: JSON,
         dice: Dice,
         name: str,
         pushed: JSON,
+        cost: str,
     ) -> Resolution:
         """Push a failed topple: only the player's dice are rolled again, against the foe's
         original Evade roll (D-038)."""
@@ -1097,7 +1268,7 @@ class D20:
         roll = roll_under(d["target"], d["boons"], d["banes"], dice, f"{d['skill']} topple push")
         theirs = _rolled(d["foe_roll"]["target"], d["foe_roll"]["roll"])
         won = _wins(roll, theirs)
-        deltas = [*resolution.deltas, StateDelta("add", action.actor, "conditions", pick.option)]
+        deltas = list(resolution.deltas)
         if won:
             fight = state["fight"]
             for delta in reversed(resolution.deltas):  # the first try may have closed in
@@ -1109,13 +1280,13 @@ class D20:
             )
         slip = [
             *d["slip"],
-            ["Pushed", f"{pick.option.capitalize()}: {pick.text}"],
+            ["Pushed", _push_label(pushed)],
             ["Re-roll", f"{d['skill']} {roll.kept} against {d['target']}"],
         ]
         word = "topples the foe" if won else "still fails to topple the foe"
         summary = (
-            f"{resolution.summary}. {name} pushes the roll, becoming {pick.option} "
-            f"({pick.text}), and tries again: {name} {word}. The pushed result stands"
+            f"{resolution.summary}. {name} pushes the roll, {cost}{_push_reason(pushed)}, "
+            f"and tries again: {name} {word}. The pushed result stands"
         )
         new = {
             "topple": won,
@@ -1465,8 +1636,6 @@ class D20:
                 if not round_over:  # the PC whose turn was next may have fallen just now
                     alive = {p: changes[p] for p in fight["pcs"] if p in fight["cards"]}
                     round_over = fights.next_pc(fight, alive) is None
-                if round_over:
-                    changes.deltas.append(StateDelta("add", CLOCK_TARGET, "", 1))  # one round
                 chars = {
                     e: changes[e]
                     for e in (*pcs, *fight["fighters"], *fight["joining"])
@@ -1475,8 +1644,11 @@ class D20:
                 result = fights.outcome(fight, chars, pcs)
                 if result is not None:
                     details["outcome"] = result
-                    if not round_over:  # the fight's last round counts, cut short or not
-                        changes.deltas.append(StateDelta("add", CLOCK_TARGET, "", 1))
+                if round_over or result is not None:  # the fight's last round counts
+                    elapsed = self._elapse(state, changes, ROUND)
+                    if changes.clock // SHIFT == (changes.clock + ROUND) // SHIFT:
+                        elapsed.pop("time_of_day")
+                    details.update(elapsed)
                 after = (
                     None if result else (fights.next_round(fight, dice) if round_over else fight)
                 )
@@ -1871,7 +2043,7 @@ class D20:
         rules, char, name = self.pack.death, changes[eid], changes.name(eid)
         assert rules is not None
         (back,) = dice.roll(1, rules.recover, label=f"{name} HP back")
-        changes.set(eid, "hp", back)
+        changes.set(eid, "hp", min(back, char.get("max_hp", back)))
         changes.set(eid, "death", None)
         changes.set(eid, "rallied", False)
         attribute, chance = self._target(char, self.pack.hp_attribute, name)
@@ -1883,6 +2055,18 @@ class D20:
             row = next(r for r in rules.injuries if draw <= r.up_to)
             days = sum(dice.roll(*row.days, label=f"{name} healing time")) if row.days else None
             injury = {"text": row.text, "days": days, "bane": list(row.bane)}
+            if days is not None:
+                injury["until"] = changes.clock + days * DAY
+            if row.play is not None:
+                injury["play"] = row.play
+                out["play"] = row.play
+            for path, amount in row.loss.items():
+                if _whole(char.get(path), 1):
+                    changes.set(eid, path, max(1, char[path] - amount))
+                    if path in ("max_hp", "max_wp"):
+                        resource = path.removeprefix("max_")
+                        if char.get(resource, 0) > char[path]:
+                            changes.set(eid, resource, char[path])
             changes.set(eid, "injuries", [*char.get("injuries", []), injury])
             out["injury"] = row.text
         return out
@@ -2268,9 +2452,9 @@ class D20:
         allowed = [o for c in self.choices(action, resolution, state) for o, _ in c.options]
         if pick.option not in allowed:
             raise IntentError("pick another foe within reach for the free attack")
-        if pushed := resolution.details.get("pushed"):  # the push's condition is not saved yet
+        if condition := (resolution.details.get("pushed") or {}).get("condition"):
             me = state["entities"][action.actor]
-            held = [*me.get("conditions", []), pushed["condition"]]
+            held = [*me.get("conditions", []), condition]
             state = {
                 **state,
                 "entities": {**state["entities"], action.actor: {**me, "conditions": held}},
@@ -2405,7 +2589,15 @@ class D20:
                 for e in ids
                 if e in chars and "hp" in chars[e]
             )
-            return Panel("Someone is down", rows, tend) if tend else None
+            if tend:
+                return Panel("Someone is down", rows, tend)
+            if self.pack.rest and _whole(chars[actor].get("hp"), 1):
+                return Panel(
+                    "Rest",
+                    rows,
+                    tuple(self._rest_button(actor, unit, state) for unit in ACTIVITY_TIME),
+                )
+            return None
         rows = tuple(
             PanelRow(
                 eid,
@@ -2482,6 +2674,7 @@ class D20:
             ),
             Button("wait", "Wait", up and bool(later), why or no_wait, later),
             Button("hold", "Hold back", can, why),
+            *((self._rest_button(actor, "round", state, why),) if self.pack.rest else ()),
             *self._death_buttons(actor, state),
         )
         return Panel(f"Round {fight['round']}", rows, buttons, tuple(fight.get("log", [])))
@@ -2506,6 +2699,10 @@ class D20:
         foes = tuple(Foe(eid, chars[eid].get("danger"), chars[eid].get("creature")) for eid in up)
         if button in ("hold", "pick_up"):
             return Action(button, actor, foes=foes)
+        if button.startswith("rest_"):
+            return Action(
+                "rest", actor, {"unit": button.removeprefix("rest_"), "condition": option}, foes
+            )
         if button in ("rally", "save_life"):
             return Action(button, actor, {"target": option}, foes)
         if button == "wait":
@@ -2528,6 +2725,225 @@ class D20:
 
     def clock_units(self) -> tuple[ClockUnit, ...]:
         return CLOCK_UNITS
+
+    @staticmethod
+    def _outside_fight(action: Action, state: JSON) -> None:
+        if state.get("fight") or action.foes:
+            raise IntentError("this action is only for time outside a fight")
+
+    def _activity_time(self, action: Action, state: JSON, params: object) -> tuple[str, str]:
+        self._outside_fight(action, state)
+        if not isinstance(params, dict) or params.get("unit") not in ("stretch", "shift"):
+            raise IntentError("choose a stretch or a shift of activity")
+        return params["unit"], _reason(params, "reason")
+
+    def _elapse(self, state: JSON, changes: _Changes, rounds: int) -> JSON:
+        """Advance the clock and expire injuries at their deadlines, even away from the party."""
+        end = changes.clock + rounds
+        changes.deltas.append(StateDelta("add", CLOCK_TARGET, "", rounds))
+        healed: list[str] = []
+        for eid, before in state["entities"].items():
+            if not before.get("injuries"):
+                continue
+            char = changes[eid]
+            injuries = []
+            for injury in char["injuries"]:
+                until = _injury_deadline(injury, changes.clock)
+                if until is None:
+                    injuries.append(injury)
+                elif until > end:
+                    days = (until - end + DAY - 1) // DAY
+                    injuries.append({**injury, "days": days, "until": until})
+                elif eid in state.get("scene", {}).get("present", []):
+                    healed.append(f"{changes.name(eid)} recovers from {injury['text']}")
+            if injuries != char["injuries"]:
+                changes.set(eid, "injuries", injuries)
+        day, shift = end // DAY + 1, (end // SHIFT) % len(SHIFT_NAMES)
+        return {
+            "time_of_day": f"Day {day}, {SHIFT_NAMES[shift]}",
+            **({"injuries_healed": healed} if healed else {}),
+        }
+
+    def _hazard(self, action: Action, state: JSON, dice: Dice) -> Resolution:
+        self._outside_fight(action, state)
+        changes = _Changes(state)
+        char, name = changes[action.actor], changes.name(action.actor)
+        if char.get("dead"):
+            raise IntentError(f"{name} is dead")
+        source = action.params.get("source")
+        if not isinstance(source, str) or source not in self.pack.hazards:
+            raise IntentError("choose a source of harm from the rules pack")
+        reason = _reason(action.params, "reason")
+        damage = sum(dice.roll(*self.pack.hazards[source], label=f"{name} {source} damage"))
+        harm: list[JSON] = []
+        top = _top(char)
+        self._hurt(changes, action.actor, damage, True, True, harm)
+        return Resolution(
+            True,
+            f"{name} suffers {_size(damage, top)} because {reason}",
+            changes.deltas,
+            {"harm": harm, "slip": [["Damage", str(damage)]]},
+        )
+
+    def _rest_reason(self, actor: str, unit: object, state: JSON) -> str:
+        if unit not in ("round", "stretch", "shift") or self.pack.rest is None:
+            return "This rules pack does not offer that rest."
+        char = state["entities"][actor]
+        if char.get("dead") or not _whole(char.get("hp"), 1) or not _whole(char.get("wp"), 0):
+            return "The character cannot rest now."
+        if (unit == "round") != bool(state.get("fight")):
+            return "Round rests are for fights. Stretch and shift rests are outside fights."
+        shift = state.get("clock", 0) // SHIFT
+        if char.get("rested", {}).get(unit) == shift:
+            return f"The character already took a {unit} rest this shift."
+        return ""
+
+    def _rest_button(self, actor: str, unit: str, state: JSON, why: str = "") -> Button:
+        reason = why or self._rest_reason(actor, unit, state)
+        conditions = state["entities"][actor].get("conditions", []) if unit == "stretch" else []
+        return Button(
+            f"rest_{unit}",
+            f"{unit.capitalize()} rest",
+            not reason,
+            reason,
+            tuple((c, c.capitalize()) for c in conditions),
+            intent=unit != "round",
+        )
+
+    def _rest(self, action: Action, state: JSON, dice: Dice) -> Resolution:
+        actor, params = action.actor, action.params
+        unit = params.get("unit")
+        if why := self._rest_reason(actor, unit, state):
+            raise IntentError(why)
+        rules = self.pack.rest
+        assert rules is not None
+        changes = _Changes(state)
+        char, name = changes[actor], changes.name(actor)
+        reason = ""
+        if unit != "round":
+            self._outside_fight(action, state)
+            if type(params.get("interrupted")) is not bool:
+                raise IntentError("the GM must say whether the rest is interrupted")
+            reason = _reason(params, "reason")
+            if unit == "shift":
+                if type(params.get("safe")) is not bool:
+                    raise IntentError("the GM must say whether the place is safe")
+                safety = _reason(params, "safety_reason")
+                if not params["safe"]:
+                    return Resolution(False, f"{name} can't take a shift rest because {safety}")
+                reason = f"{safety}. {reason}"
+            if params["interrupted"]:
+                return Resolution(False, f"{name}'s {unit} rest is interrupted. {reason}")
+        details: JSON = {"slip": []}
+        conditions = char.get("conditions", [])
+        condition = params.get("condition")
+        if unit == "stretch":
+            if condition is None:
+                condition = next(iter(conditions), None)
+            if condition is not None and condition not in conditions:
+                raise IntentError("choose a condition the resting character has")
+        if params.get("carer") is not None and unit != "stretch":
+            raise IntentError("a carer can help with a stretch rest")
+        if unit == "shift":
+            recovery = (("hp", None), ("wp", None))
+        elif unit == "stretch":
+            recovery = (("hp", rules.stretch_hp), ("wp", rules.stretch_wp))
+        else:
+            recovery = (("wp", rules.round_wp),)
+        bonus = 0
+        if params.get("carer") is not None:
+            carer = self._present(state, params["carer"], "carer", (actor,))
+            roll = self._care_roll(state, carer, dice, details["slip"])
+            details["acting"] = [carer]
+            if roll.success:
+                bonus = sum(dice.roll(1, rules.care_hp, label=f"{name} extra HP from care"))
+            outcome = "succeeds" if roll.success else "fails"
+            reason += f". {changes.name(carer)} tends {name} and {outcome}"
+        gains = []
+        for resource, sides in recovery:
+            current, maximum = char[resource], char[f"max_{resource}"]
+            rolled = (
+                sum(dice.roll(1, sides, label=f"{name} rest {resource.upper()}"))
+                if sides
+                else maximum
+            )
+            healed = min(maximum, current + rolled + (bonus if resource == "hp" else 0))
+            if healed > current:
+                changes.set(actor, resource, healed)
+                gains.append(f"{healed - current} {resource.upper()}")
+        if unit == "shift" and conditions:
+            changes.set(actor, "conditions", [])
+            gains.append("recovery from all conditions")
+        elif unit == "stretch" and condition is not None:
+            changes.set(actor, "conditions", [c for c in conditions if c != condition])
+            gains.append(f"recovery from {condition}")
+        changes.set(actor, "rested", {**char.get("rested", {}), unit: changes.clock // SHIFT})
+        if unit != "round":
+            details.update(self._elapse(state, changes, ACTIVITY_TIME[unit]))
+        summary = f"{name} completes a {unit} rest"
+        if reason:
+            summary += f". {reason}"
+        if gains:
+            summary += f". {name} gains {', '.join(gains)}"
+        return Resolution(True, summary, changes.deltas, details)
+
+    def _care_roll(self, state: JSON, carer: str, dice: Dice, slip: list[list[str]]) -> D20Roll:
+        rules = self.pack.rest or self.pack.death
+        assert rules is not None
+        char = state["entities"][carer]
+        name = entity_title(char) or carer
+        if char.get("dead") or not _whole(char.get("hp"), 1):
+            raise IntentError(f"{name} cannot tend someone now")
+        skill = rules.heal_skill
+        attribute, chance = self._target(char, skill, name, npc=True)
+        banes = self._condition_banes(char, attribute, skill)
+        roll = roll_under(chance, [], banes, dice, f"{name} {skill} care")
+        slip.extend(["Bane", reason] for reason in banes)
+        slip.append([name, f"{skill} {roll.kept} against {chance}"])
+        return roll
+
+    def _care_injury(self, action: Action, state: JSON, dice: Dice) -> Resolution:
+        self._outside_fight(action, state)
+        if self.pack.death is None and self.pack.rest is None:
+            raise IntentError("this rules pack has no injury care")
+        changes = _Changes(state)
+        target = self._present(state, action.params.get("target"), "patient", (action.actor,))
+        patient, name = changes[target], changes.name(target)
+        if patient.get("dead") or not _whole(patient.get("hp"), 1):
+            raise IntentError(f"{name} cannot receive injury care now")
+        injury_text = action.params.get("injury")
+        end = changes.clock + DAY
+        injuries = patient.get("injuries", [])
+        eligible = (
+            (index, injury, until)
+            for index, injury in enumerate(injuries)
+            if (injury_text is None or injury_text == injury["text"])
+            and (until := _injury_deadline(injury, changes.clock)) is not None
+            and until > end
+            and not injury.get("cared")
+        )
+        selected = next(eligible, None)
+        if selected is None:
+            raise IntentError(
+                f"{name} has no matching injury that would benefit from a day of care"
+            )
+        index, injury, until = selected
+        slip: list[list[str]] = []
+        roll = self._care_roll(state, action.actor, dice, slip)
+        if roll.success:
+            shortened = {**injury, "until": end + (until - end + 1) // 2, "cared": True}
+            changes.set(target, "injuries", [*injuries[:index], shortened, *injuries[index + 1 :]])
+        details = self._elapse(state, changes, DAY)
+        details.update(slip=slip, acting=[target])
+        word = (
+            "and shortens its recovery time"
+            if roll.success
+            else "without shortening its recovery time"
+        )
+        summary = (
+            f"{changes.name(action.actor)} spends a day tending {name}'s {injury['text']} {word}"
+        )
+        return Resolution(roll.success, summary, changes.deltas, details)
 
     def health(self, character: JSON) -> tuple[int, int] | None:
         hp = character.get("hp")
@@ -2568,6 +2984,11 @@ class D20:
             )
         if path == "injuries":
             return isinstance(value, list) and all(isinstance(i, dict) for i in value)
+        if path == "rested":
+            return isinstance(value, dict) and all(
+                unit in ("round", "stretch", "shift") and _whole(shift, 0)
+                for unit, shift in value.items()
+            )
         if path == "danger":
             return value in DANGER_WORDS
         if path == "creature":
@@ -2649,10 +3070,15 @@ class D20:
                 summary = f"{strike['name']} hits {strike['target']} but the armor stops the blow"
         lines = [summary + "."] if summary else []
         if (push := details.get("pushed")) and details.get("first_try"):
+            cost = (
+                f"becoming {push['condition']}"
+                if "condition" in push
+                else f"spending {push['cost']} {push['resource'].upper()}"
+            )
             lines.insert(
                 0,
-                f"The first try failed ({details['first_try']}). The player pushed, becoming "
-                f"{push['condition']} ({push['reason']}), and tried again.",
+                f"The first try failed ({details['first_try']}). The player pushed, "
+                f"{cost}{_push_reason(push)}, and tried again.",
             )
         natural = details.get("natural")
         if natural == NATURAL_SUCCESS:
@@ -2687,6 +3113,9 @@ class D20:
             outcome = f"hit, {_size(row['damage'], top)}" if row["hit"] else "miss"
             lines.append(f"{row['name']} gets a free attack as they break away: {outcome}.")
         lines += self._death_lines(details)
+        if time := details.get("time_of_day"):
+            lines.append(f"Game time is now {time}.")
+        lines.extend(f"{healed}." for healed in details.get("injuries_healed", []))
         if "fight" not in details:
             return " ".join(lines)
         rows = details.get("attacks", [])

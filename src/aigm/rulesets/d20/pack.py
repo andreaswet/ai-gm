@@ -84,6 +84,10 @@ class Injury:
     """Dice of healing time as (count, sides), or ``None`` for a lasting injury."""
     bane: tuple[str, ...] = ()
     """Attributes whose rolls (and their skills') get a bane until the injury heals."""
+    loss: dict[str, int] = field(default_factory=dict)
+    """Permanent reductions to attributes or maximum resources."""
+    play: str | None = None
+    """An effect the narrator needs to carry into later scenes."""
 
 
 @dataclass(frozen=True)
@@ -95,6 +99,17 @@ class Death:
     rally_skill: str
     heal_skill: str
     injuries: tuple[Injury, ...]
+
+
+@dataclass(frozen=True)
+class Rest:
+    round_wp: int
+    stretch_hp: int
+    stretch_wp: int
+    care_hp: int
+    heal_skill: str
+    push_wp: int
+    push_hp: int
 
 
 @dataclass(frozen=True)
@@ -153,6 +168,8 @@ class RulesPack:
     npc: NpcRules | None = None
     """Numbers for non-player characters, or ``None`` to use ``npc_skill`` for everything."""
     helmets: dict[str, Armor] = field(default_factory=dict)
+    rest: Rest | None = None
+    hazards: dict[str, tuple[int, int]] = field(default_factory=dict)
 
     @property
     def max_attribute(self) -> int:
@@ -274,6 +291,11 @@ def _pack(data: dict[str, Any]) -> RulesPack:
         helmets=helmets,
         unarmed=unarmed,
         npc=_npc(data.get("npc"), skills),
+        rest=_rest(data.get("rest"), skills),
+        hazards={
+            name: _dice_pair(dice, f"hazards.{name}")
+            for name, dice in data.get("hazards", {}).items()
+        },
     )
 
 
@@ -391,6 +413,31 @@ def _flag(row: dict[str, Any], key: str, where: str) -> bool:
     return value
 
 
+def _rest(raw: dict[str, Any] | None, skills: dict[str, str]) -> Rest | None:
+    if raw is None:
+        return None
+    skill = raw["heal_skill"]
+    if skill not in skills:
+        raise ValueError("rest.heal_skill must come from the skill list")
+    numbers = {
+        key: raw[key]
+        for key in ("round_wp", "stretch_hp", "stretch_wp", "care_hp", "push_wp", "push_hp")
+    }
+    if any(type(n) is not int or n < 1 for n in numbers.values()):
+        raise ValueError("rest dice sides and push costs must be positive whole numbers")
+    return Rest(heal_skill=skill, **numbers)
+
+
+def _dice_pair(value: object, where: str) -> tuple[int, int]:
+    if not (
+        isinstance(value, list)
+        and len(value) == 2
+        and all(type(n) is int and n >= 1 for n in value)
+    ):
+        raise ValueError(f"{where} needs [dice, sides], both at least 1")
+    return value[0], value[1]
+
+
 def _death(
     raw: dict[str, Any] | None, attributes: tuple[str, ...], skills: dict[str, str]
 ) -> Death | None:
@@ -408,15 +455,28 @@ def _death(
         up_to, days = row["up_to"], row.get("days")
         if type(up_to) is not int or up_to <= (injuries[-1].up_to if injuries else 0):
             raise ValueError("death.injuries rows must rise from an up_to of at least 1")
-        if days is not None and not (
-            len(days) == 2 and all(type(n) is int and n >= 1 for n in days)
-        ):
-            raise ValueError("an injury's days are [dice, sides], both at least 1")
         bane = tuple(row.get("bane", []))
         if not all(a in attributes for a in bane):
             raise ValueError("an injury's bane must name attributes")
+        loss, play = row.get("loss", {}), row.get("play")
+        if (
+            not isinstance(loss, dict)
+            or (loss and days is not None)
+            or any(
+                key not in (*attributes, "max_hp", "max_wp") or type(n) is not int or n < 1
+                for key, n in loss.items()
+            )
+        ):
+            raise ValueError("injury loss must reduce attributes or maxima on a lasting injury")
         injuries.append(
-            Injury(up_to, _text(row["text"], "injury"), None if days is None else tuple(days), bane)
+            Injury(
+                up_to,
+                _text(row["text"], "injury"),
+                None if days is None else _dice_pair(days, "injury days"),
+                bane,
+                loss,
+                None if play is None else _text(play, "injury play"),
+            )
         )
     if not injuries or injuries[-1].up_to < SIDES:
         raise ValueError(f"death.injuries must cover every roll up to {SIDES}")

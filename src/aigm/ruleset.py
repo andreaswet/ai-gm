@@ -6,6 +6,7 @@ Core code must depend on these types only, never on a concrete ruleset.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any, Protocol, runtime_checkable
 
@@ -249,6 +250,17 @@ class AttackRecord:
         ):
             return None
         return cls(attacker, target, hit, damage)
+
+
+@runtime_checkable
+class RelatedActions(Protocol):
+    """Optional ruleset support for actions that share an interval in one message."""
+
+    def resolve_followup(
+        self, action: Action, state: JSON, dice: Dice, earlier: Sequence[tuple[JSON, Resolution]]
+    ) -> Resolution:
+        """Resolve an `also` action with earlier results and their before states."""
+        ...
 
 
 @runtime_checkable

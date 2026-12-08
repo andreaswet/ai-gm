@@ -90,7 +90,7 @@ advance time for activities, rests and injury care.
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -3094,7 +3094,29 @@ class D20:
             {"harm": harm, "slip": [["Damage", str(damage)]]},
         )
 
-    def _rest_reason(self, actor: str, unit: object, state: JSON) -> str:
+    def resolve_followup(
+        self, action: Action, state: JSON, dice: Dice, earlier: Sequence[tuple[JSON, Resolution]]
+    ) -> Resolution:
+        """Party members declaring rests together start at the same game time."""
+        if action.kind == "rest" and action.params.get("unit") in ("stretch", "shift"):
+            clock = state.get("clock", 0)
+            for _, result in reversed(earlier):
+                interval = result.details.get("rest_interval")
+                if interval is not None and interval["end"] == clock:
+                    start_state = next(
+                        before
+                        for before, prior in earlier
+                        if before.get("clock", 0) == interval["start"]
+                        and "rest_interval" in prior.details
+                    )
+                    return self._rest(
+                        action, state, dice, interval=interval, start_state=start_state
+                    )
+        return self.resolve(action, state, dice)
+
+    def _rest_reason(
+        self, actor: str, unit: object, state: JSON, *, start: int | None = None
+    ) -> str:
         if unit not in ("round", "stretch", "shift") or self.pack.rest is None:
             return "This rules pack does not offer that rest."
         char = state["entities"][actor]
@@ -3102,7 +3124,7 @@ class D20:
             return "The character cannot rest now."
         if (unit == "round") != bool(state.get("fight")):
             return "Round rests are for fights. Stretch and shift rests are outside fights."
-        shift = state.get("clock", 0) // SHIFT
+        shift = (state.get("clock", 0) if start is None else start) // SHIFT
         if char.get("rested", {}).get(unit) == shift:
             return f"The character already took a {unit} rest this shift."
         return ""
@@ -3119,14 +3141,24 @@ class D20:
             intent=unit != "round",
         )
 
-    def _rest(self, action: Action, state: JSON, dice: Dice) -> Resolution:
+    def _rest(
+        self,
+        action: Action,
+        state: JSON,
+        dice: Dice,
+        *,
+        interval: JSON | None = None,
+        start_state: JSON | None = None,
+    ) -> Resolution:
         actor, params = action.actor, action.params
         unit = params.get("unit")
-        if why := self._rest_reason(actor, unit, state):
+        changes = _Changes(state)
+        start = interval["start"] if interval is not None else changes.clock
+        participants = interval["participants"] if interval is not None else []
+        if why := self._rest_reason(actor, unit, state, start=start):
             raise IntentError(why)
         rules = self.pack.rest
         assert rules is not None
-        changes = _Changes(state)
         char, name = changes[actor], changes.name(actor)
         reason = ""
         if unit != "round":
@@ -3153,6 +3185,8 @@ class D20:
                 raise IntentError("choose a condition the resting character has")
         if params.get("carer") is not None and unit != "stretch":
             raise IntentError("a carer can help with a stretch rest")
+        if actor in participants or params.get("carer") in participants:
+            raise IntentError("a character can only rest or care for someone once in the interval")
         if unit == "shift":
             recovery = (("hp", None), ("wp", None))
         elif unit == "stretch":
@@ -3162,7 +3196,7 @@ class D20:
         bonus = 0
         if params.get("carer") is not None:
             carer = self._present(state, params["carer"], "carer", (actor,))
-            roll = self._care_roll(state, carer, dice, details["slip"])
+            roll = self._care_roll(start_state or state, carer, dice, details["slip"])
             details["acting"] = [carer]
             if roll.success:
                 bonus = sum(dice.roll(1, rules.care_hp, label=f"{name} extra HP from care"))
@@ -3186,9 +3220,16 @@ class D20:
         elif unit == "stretch" and condition is not None:
             changes.set(actor, "conditions", [c for c in conditions if c != condition])
             gains.append(f"recovery from {condition}")
-        changes.set(actor, "rested", {**char.get("rested", {}), unit: changes.clock // SHIFT})
+        changes.set(actor, "rested", {**char.get("rested", {}), unit: start // SHIFT})
         if unit != "round":
-            details.update(self._elapse(state, changes, ACTIVITY_TIME[unit]))
+            end = max(changes.clock, start + ACTIVITY_TIME[unit])
+            if end > changes.clock:
+                details.update(self._elapse(state, changes, end - changes.clock))
+            details["rest_interval"] = {
+                "start": start,
+                "end": end,
+                "participants": [*participants, actor, *details.get("acting", [])],
+            }
         summary = f"{name} completes a {unit} rest"
         if reason:
             summary += f". {reason}"

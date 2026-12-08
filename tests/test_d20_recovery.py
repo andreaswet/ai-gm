@@ -252,6 +252,59 @@ def test_safe_shift_rest_restores_resources_to_maxima_and_clears_all_conditions(
         RULES.resolve(action, prior_start.to_json(), Dice(2))
 
 
+@pytest.mark.parametrize(
+    ("lead", "other"), [("shift", "shift"), ("stretch", "shift"), ("shift", "stretch")]
+)
+def test_party_rests_in_one_message_share_the_interval(lead: str, other: str) -> None:
+    start = SHIFT - STRETCH
+    state = _state(clock=start, hp=2, wp=1, conditions=["worn"])
+    state.party = ["pc", "ash"]
+    deadline = start + SHIFT + STRETCH
+    injury = {"text": "bruise", "days": 1, "until": deadline, "bane": ["MIG"]}
+    state.entities["ash"].attrs.update(hp=2, wp=1, conditions=["worn"], injuries=[injury])
+    safe = {"safe": True, "safety_reason": "the door is barred"}
+    result = _replayed(
+        state,
+        5,
+        intent={
+            "kind": "rest",
+            "params": _rest(lead, **safe).params,
+            "also": [{"actor": "ash", "kind": "rest", "params": _rest(other, **safe).params}],
+        },
+    )
+    assert result.state.clock == start + SHIFT
+    clock_deltas = [d for d in result.event.resolution.deltas if d.target == CLOCK_TARGET]
+    if lead == other:
+        assert clock_deltas == [StateDelta("add", CLOCK_TARGET, "", SHIFT)]
+    for actor, unit in (("pc", lead), ("ash", other)):
+        sheet = result.state.entities[actor].attrs
+        assert sheet["rested"] == {unit: 0}
+        assert not sheet["conditions"] and sheet["hp"] > 2 and sheet["wp"] > 1
+        if unit == "shift":
+            assert sheet["hp"] == sheet["max_hp"] and sheet["wp"] == sheet["max_wp"]
+    assert result.state.entities["ash"].attrs["injuries"] == [injury]
+
+
+def test_shared_rest_checks_cooldown_at_the_start_of_the_interval() -> None:
+    start = SHIFT - STRETCH
+    state = _state(clock=start, hp=2)
+    state.party = ["pc", "ash"]
+    state.entities["ash"].attrs.update(hp=2, rested={"shift": 0})
+    params = _rest("shift", safe=True, safety_reason="the door is barred").params
+    result = _replayed(
+        state,
+        5,
+        intent={
+            "kind": "rest",
+            "params": params,
+            "also": [{"actor": "ash", "kind": "rest", "params": params}],
+        },
+    )
+    assert result.state.clock == start + SHIFT
+    assert result.state.entities["pc"].attrs["hp"] > 2
+    assert result.state.entities["ash"].attrs["hp"] == 2
+
+
 @pytest.mark.parametrize(("wp", "hp"), [(REST.push_wp + 1, 5), (1, 5), (0, 2)])
 def test_a_seventh_push_uses_wp_or_hp_and_the_retry_still_counts(wp: int, hp: int) -> None:
     state = _state(hp=hp, wp=wp, conditions=list(PACK.conditions))

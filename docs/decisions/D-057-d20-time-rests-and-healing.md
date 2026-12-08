@@ -22,6 +22,9 @@
   Longer rests are allowed outside combat and spend the character's activity
   for the stated interval. An unsafe shift rest or an interrupted rest gives
   no recovery and commits no full rest interval. The GM gives the reason.
+  Party members resting together in one message share a starting shift and
+  advance the clock by the longest completed rest. The turn loop passes the
+  ruleset the earlier results and their starting states for related actions.
 - A button may opt into the existing intent step for a scene judgment. The
   outside-combat rest buttons use it for safety and interruption. The round
   rest button resolves directly through the ruleset. Typed rests use the same

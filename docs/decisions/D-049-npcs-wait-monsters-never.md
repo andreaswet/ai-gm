@@ -12,6 +12,6 @@
 - **Monsters never wait.** Code never offers Wait to a character tagged `monster` and ignores a wait pick for one.
 - **Engine contract.** `Foe` gets `creature`; `FoeTurn` gets `waits`, the `(id, name)` pairs the foe may swap with; a pick in `resolution.details["targets"]` is `{"foe", "wait", "phase"}` when the foe waits. Simple d6 has no Wait and is unchanged.
 
-**Why:** The book (p. 41) lets anyone in the fight wait, except monsters (Andreas, 2026-12-08). Whether an NPC waits is a judgement, so the AI makes it, but code keeps the cards and checks the swap (golden rules 1 and 7). Folding the choice into the existing target call keeps the cost to one short call per NPC that has a choice (about $0.0002); an NPC with a later card now always has one. This rules out a fixed code rule for when NPCs wait, and a separate call for waiting.
+**Why:** The book (p. 41) lets anyone in the fight wait, except monsters (Andreas, 2026-12-08). Common animals are NPCs here, not monsters: their stats (p. 99) have an attack skill and Evade, with no Ferocity or monster attack table. Whether an NPC waits is a judgement, so the AI makes it, but code keeps the cards and checks the swap (golden rules 1 and 7). Folding the choice into the existing target call keeps the cost to one short call per NPC that has a choice (about $0.0002); an NPC with a later card now always has one. This rules out a fixed code rule for when NPCs wait, and a separate call for waiting.
 
 **Status:** proposed

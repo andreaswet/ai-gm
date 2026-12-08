@@ -36,8 +36,8 @@ damage die from its danger word, and each foe still up rolls one attack.
 
 Waiting (D-042, D-044, D-048, D-049): on their turn a player character, or a non-player
 character the AI as GM runs, may swap cards with someone later who hasn't acted or
-waited. A character tagged ``monster`` (the creature word from its first fight) never
-waits.
+waited. A character tagged ``animal`` or ``monster`` (the creature word from its first
+fight) never waits.
 
 Distances (D-035, issue #151): code keeps how far each foe stands from the party, in
 meters, with no map; a foe not listed is at 0. A pack with a ``[combat]`` table gives the
@@ -139,6 +139,8 @@ NOT_FIGHTERS = ("place", "item")
 CODE_ONLY = ("dead", "death", "rallied", "injuries", "bandages", "weapon_damaged", "dropped_weapon")
 """Sheet entries the rules write; the extractor may not create them (D-036)."""
 DEFENCES = ("parry", "dodge", "take")
+NO_WAIT = ("animal", "monster")
+"""Creature words of non-player characters who never wait (D-049)."""
 REASONS = "Circumstances in the scene that {verb} the attempt, one short plain reason each \
 (no numbers). Leave out conditions and help: the rules add those."
 
@@ -1380,18 +1382,18 @@ class D20:
         before: bool,
     ) -> list[str]:
         """Who a non-player character may swap cards with on its turn (D-049): someone with
-        a later card who hasn't acted or waited, a group sharing a card once. A monster never
-        waits, nor does anyone sharing its card, nor a group once one of it has acted. Before
-        the player character's own action it swaps only with other foes, so that character's
-        turn stays theirs."""
+        a later card who hasn't acted or waited, a group sharing a card once. An animal or a
+        monster never waits, nor does anyone sharing its card, nor a group once one of it has
+        acted. Before the player character's own action it swaps only with other foes, so that
+        character's turn stays theirs."""
         if fight is None:
             return []
         cards = fight["cards"]
         mine = cards.get(foe)
-        # Everyone on the card moves with it (``_swap``), so one monster among them, or one
-        # who has acted, keeps the whole card where it is.
+        # Everyone on the card moves with it (``_swap``), so one animal or monster among them,
+        # or one who has acted, keeps the whole card where it is.
         card = [e for e, n in cards.items() if n == mine and e not in fight["pcs"]]
-        if mine is None or any(e in done or changes[e].get("creature") == "monster" for e in card):
+        if mine is None or any(e in done or changes[e].get("creature") in NO_WAIT for e in card):
             return []
         foes = {f.id for f in fighting}
         firsts: dict[int, str] = {}

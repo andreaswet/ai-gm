@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
 from test_d20 import ScriptedDice
 
 from aigm.core import GameState
@@ -89,8 +90,9 @@ def test_an_npc_who_waits_for_a_character_ends_the_foes_turns() -> None:
     assert RS.turn_of({**state, "fight": fight}) == "q"
 
 
-def test_a_monster_never_waits() -> None:
-    state = _state({"p": 1, "orc": 2, "troll": 3, "q": 4}, creature="monster")
+@pytest.mark.parametrize("creature", ["monster", "animal"])
+def test_monsters_and_animals_never_wait(creature: str) -> None:
+    state = _state({"p": 1, "orc": 2, "troll": 3, "q": 4}, creature=creature)
     turn = RS.foe_target(HOLD, _picked(), state, Dice(1))
     assert turn is not None and turn.foe == "orc" and turn.waits == ()
     # Even a wait pick is ignored: the monster attacks.

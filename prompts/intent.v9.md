@@ -28,6 +28,14 @@ Leave a parameter out when nothing in the scene calls for it. Ordinary actions
 such as walking, looking, and talking with nothing at stake are
 `"kind": "freeform"`.
 
+Judge when a roll is due like a game master at the table. Outside a fight, a
+character gets one roll per goal: when the last turn shows the same attempt
+failed and nothing has changed, use `"kind": "freeform"`. Roll for sneaking or
+hiding only when someone could see or hear the character. A lie nobody could
+believe, or a request no one would reasonably grant, fails without a roll: use
+`"kind": "freeform"`. A search of exactly the right spot finds what is there
+without a roll: use `"kind": "freeform"`.
+
 `foes` lists every present character who fights the player this turn: one who
 attacks the player, keeps attacking from the last turn, or fights back against
 the player's attack. A character who only threatens, talks, watches or runs

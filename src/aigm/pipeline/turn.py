@@ -144,8 +144,8 @@ class TurnPrompts:
     def load(
         cls,
         *,
-        intent: int = 8,
-        narrator: int = 5,
+        intent: int = 9,
+        narrator: int = 6,
         extractor: int = 8,
         judge: int = 1,
         foe: int = 2,
@@ -888,7 +888,11 @@ class TurnPipeline:
             names = [a.actor for a in (action, *(a for a, _ in also)) if a is not None]
             brief = "\n\n".join([brief, *(self.ruleset.narration_brief(r) for r in parts)])
             brief += _acting_pcs(new_state, names)
-        brief += _passive_pcs(new_state, self.player_id, {acting, *(a.actor for a, _ in also)})
+        took_part = {acting, *(a.actor for a, _ in also)}
+        for done in (resolution, *parts):  # others the ruleset says took part (issue #201)
+            if done is not None:
+                took_part.update(str(e) for e in done.details.get("acting", []))
+        brief += _passive_pcs(new_state, self.player_id, took_part)
         query = " ".join([player_input, resolution.summary if resolution else ""])
         memory = _overlay(
             self.memory.retrieve(new_state.scene, query, self.retrieve_k), state, new_state

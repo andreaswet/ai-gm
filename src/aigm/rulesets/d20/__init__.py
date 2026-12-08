@@ -13,7 +13,10 @@ each, one helper and an opponent (D-035, D-037). Code adds the rule-given ones
 the active side wins when it succeeds and the opponent fails, or both succeed
 and its number is equal or lower. In an open roll (no active side) both
 re-roll while both fail or both succeed with the same number. An NPC without a
-skill or its attribute on its sheet uses the pack's ``npc_skill``.
+skill or its attribute on its sheet uses the pack's ``npc_skill``; an attribute it
+lacks comes from the pack's ``[npc]`` rule when there is one (D-052). A monster can't
+be persuaded unless its sheet says so. A passive roll (the GM calls for it) can't be
+pushed or helped; a group attempt fails for all if any one of them fails (D-052).
 
 Pushing (D-035, D-038): after the player's own failed roll that isn't a
 natural 20, the player may push once. They take a condition they don't have,
@@ -49,7 +52,8 @@ an attack on a foe within a move plus reach closes in first. A foe out of reach 
 on its turn and attacks only if it gets within reach. Without a ``movement`` entry there
 are no distances and every foe stays in melee, as before.
 
-Attacks (D-035, D-036, issue #152): a character attacks with the weapon in hand, rolling
+Attacks (D-035, D-036, issue #152): a character attacks with the weapon in hand, or unarmed
+with the pack's unarmed entry when the hand is empty (issue #201), rolling
 the weapon's skill (a bane for a damaged weapon or one heavier than the character's
 strength allows, and no use at all under half of it; a boon against someone prone).
 A hit does the weapon's die, plus the pack's bonus die when the skill's attribute gives
@@ -105,7 +109,7 @@ from aigm.ruleset import (
     UnknownTargetError,
 )
 from aigm.rulesets.d20 import fight as fights
-from aigm.rulesets.d20.pack import SIDES, RulesPack, Weapon, load_rules_pack
+from aigm.rulesets.d20.pack import SIDES, Mishap, RulesPack, Weapon, load_rules_pack
 
 NATURAL_SUCCESS = 1
 NATURAL_FAILURE = 20
@@ -136,7 +140,16 @@ DANGER = {
 }
 DEFAULT_DANGER = "normal"
 NOT_FIGHTERS = ("place", "item")
-CODE_ONLY = ("dead", "death", "rallied", "injuries", "bandages", "weapon_damaged", "dropped_weapon")
+CODE_ONLY = (
+    "dead",
+    "death",
+    "rallied",
+    "injuries",
+    "bandages",
+    "weapon_damaged",
+    "dropped_weapon",
+    "persuadable",
+)
 """Sheet entries the rules write; the extractor may not create them (D-036)."""
 DEFENCES = ("parry", "dodge", "take")
 REASONS = "Circumstances in the scene that {verb} the attempt, one short plain reason each \
@@ -178,6 +191,14 @@ def _ties(mine: D20Roll, theirs: D20Roll) -> bool:
 
 def _wins(mine: D20Roll, theirs: D20Roll) -> bool:
     return mine.success and (not theirs.success or mine.kept <= theirs.kept)
+
+
+def _group_result(success: bool, rows: list[JSON], summary: str) -> tuple[bool, str]:
+    """A group attempt succeeds only if everyone does: one failure gives them all away."""
+    failed = [r["name"] for r in rows if not r["success"]]
+    if success and not failed:
+        return True, summary
+    return False, f"{summary}. One failure gives the whole group away: they all fail"
 
 
 def _reasons(params: JSON, key: str) -> list[str]:
@@ -373,6 +394,8 @@ class D20:
                 "damage": {"type": "integer", "minimum": 1},
                 "danger": {"enum": list(DANGER_WORDS)},
                 "creature": {"enum": list(CREATURE_WORDS)},
+                "damage_bonus": {"type": "integer", "minimum": 0},
+                "persuadable": {"type": "boolean"},
                 "weapon": {"enum": [*self.pack.weapons, None]},
                 "armor": {"enum": [*self.pack.armor, None]},
                 "weapon_damaged": {"type": "boolean"},
@@ -409,6 +432,12 @@ class D20:
 
     def action_schema(self) -> JSON:
         skill = {"enum": [*self.pack.skills, *self.pack.attributes]}
+        costly = ""
+        if self.pack.npc and self.pack.npc.persuasion:
+            costly = (
+                f" Someone asked with {self.pack.npc.persuasion} for something that costs them "
+                f"dearly resists with {self.pack.wp_attribute}."
+            )
         return {
             "oneOf": [
                 {
@@ -435,6 +464,22 @@ class D20:
                                     "description": "One character present who helps "
                                     "the actor with this attempt, if any: their exact ID.",
                                 },
+                                "passive": {
+                                    "type": "boolean",
+                                    "description": "True when the game master calls for "
+                                    "the roll rather than the player trying something, such "
+                                    "as noticing a threat in time. It can't be pushed and "
+                                    "nobody helps; each player character concerned rolls "
+                                    "on their own (the others in also).",
+                                },
+                                "group": {
+                                    "type": "array",
+                                    "items": {"type": "string"},
+                                    "description": "Outside fights: the exact IDs of the "
+                                    "other player characters who make the same attempt "
+                                    "together with the actor in one go, such as sneaking "
+                                    "past as a group. Each rolls; one failure fails them all.",
+                                },
                                 "opponent": {
                                     "type": "object",
                                     "required": ["id", "skill"],
@@ -442,7 +487,7 @@ class D20:
                                     "actively works against the attempt, such as a guard "
                                     "searching for a sneaking thief: their exact ID and "
                                     "the skill or attribute they roll. Set open to true "
-                                    "when neither side acts first, such as a race.",
+                                    "when neither side acts first, such as a race." + costly,
                                     "properties": {
                                         "id": {"type": "string"},
                                         "skill": skill,
@@ -528,7 +573,8 @@ class D20:
         """The attribute a roll uses and the chance to roll under.
 
         With ``npc``, a character without the skill or its attribute uses the
-        pack's ``npc_skill`` instead of failing.
+        pack's ``npc_skill`` instead of failing, and a roll of an attribute the sheet
+        doesn't list uses the pack's ``[npc]`` rule when it has one (issue #201).
         """
         pack = self.pack
         if skill in pack.attributes:
@@ -542,10 +588,28 @@ class D20:
             raise IntentError(f"unknown skill {skill!r}")
         value = char.get(attribute)
         if not _whole(value, 1):
+            if npc and skill == attribute and pack.npc is not None:
+                return attribute, self._npc_attribute(char, attribute)
             if npc:
                 return attribute, pack.npc_skill
             raise ValueError(f"{name} has no {attribute}")
         return attribute, value if skill == attribute else pack.base(value)
+
+    def _npc_attribute(self, char: JSON, attribute: str) -> int:
+        """An attribute a non-player character's sheet doesn't list: the HP attribute from
+        its max HP, the WP attribute from its max WP, a damage-bonus attribute from its
+        ``damage_bonus`` die (none listed is no bonus), anything else the pack's default."""
+        pack, rules = self.pack, self.pack.npc
+        assert rules is not None
+        value = rules.attribute
+        if attribute == pack.hp_attribute and _whole(char.get("max_hp"), 1):
+            value = char["max_hp"]
+        elif attribute == pack.wp_attribute and _whole(char.get("max_wp"), 1):
+            value = char["max_wp"]
+        elif attribute in pack.bonus_attributes and rules.from_bonus:
+            die = char.get("damage_bonus", 0)
+            value = next((v for sides, v in rules.from_bonus if sides == die), value)
+        return min(value, pack.max_attribute)
 
     def _condition_banes(self, char: JSON, attribute: str) -> list[str]:
         return [
@@ -604,8 +668,14 @@ class D20:
         taken = (action.actor,)
         if opponent is not None:
             taken += (self._present(state, opponent.get("id"), "opponent", taken),)
+            if (refused := self._unswayed(char, skill, entities[opponent["id"]])) is not None:
+                return refused
+        passive = params.get("passive") is True
+        group = self._group(params.get("group"), state, taken, opponent, passive)
+        taken += tuple(group)
+        shared = (list(boons), list(banes))  # the scene's reasons, before help and conditions
         helper, helped = None, []
-        if params.get("helper") is not None:
+        if params.get("helper") is not None and not passive:  # no help on a passive roll
             helper = self._present(state, params["helper"], "helper", taken)
             boons.append(f"help from {entity_title(entities[helper]) or helper}")
             fight = state.get("fight")
@@ -629,6 +699,9 @@ class D20:
         details: JSON = {"skill": skill, "target": target, "boons": boons, "banes": banes}
         if helper:
             details["helper"] = helper
+        if passive:
+            details["passive"] = True
+        theirs: D20Roll | None = None
         if opponent is None:
             roll = mine()
             success = roll.success
@@ -665,19 +738,105 @@ class D20:
             ]
             if rerolls:
                 slip.append(["Re-rolls", f"{rerolls}, after a tie in an open roll"])
+        if group:
+            rows = self._group_rolls(group, entities, skill, shared, theirs, dice)
+            details["group"] = rows
+            details["acting"] = group
+            slip += [[r["name"], f"{skill} {r['roll']} against {r['target']}"] for r in rows]
+            summary += "".join(
+                f"; {r['name']} {'succeeds' if r['success'] else 'fails'} "
+                f"(rolled {r['roll']} against {r['target']})"
+                for r in rows
+            )
+            success, summary = _group_result(success, rows, summary)
         details.update(roll=roll.kept, dice=list(roll.dice), natural=roll.natural, slip=slip)
         return Resolution(success=success, summary=summary, deltas=helped, details=details)
 
+    def _unswayed(self, char: JSON, skill: str, other: JSON) -> Resolution | None:
+        """A failed roll without dice when the skill is the pack's persuasion and the other
+        side is a monster whose sheet doesn't say it can be persuaded (issue #201)."""
+        rules = self.pack.npc
+        if rules is None or skill != rules.persuasion or other.get("creature") != "monster":
+            return None
+        if other.get("persuadable") is True:
+            return None
+        name, oname = entity_title(char) or "The character", entity_title(other) or "the monster"
+        why = f"{oname} is a monster and can't be persuaded"
+        return Resolution(
+            False,
+            f"{name} can't sway {oname} with {skill}: {why}, so there is no roll",
+            details={"skill": skill, "refused": why, "slip": [["No roll", why]]},
+        )
+
+    def _group(
+        self,
+        raw: object,
+        state: JSON,
+        taken: tuple[str, ...],
+        opponent: JSON | None,
+        passive: bool,
+    ) -> list[str]:
+        """The other player characters who make the attempt together with the actor."""
+        if raw is None or raw == []:
+            return []
+        if not isinstance(raw, list):
+            raise IntentError("the group must be a list of IDs")
+        if state.get("fight"):
+            raise IntentError("a group roll is not for fights")
+        if passive:
+            raise IntentError("on a passive roll each character rolls on their own")
+        if opponent is not None and opponent.get("open") is True:
+            raise IntentError("a group roll can't be an open roll")
+        party = state.get("party") or []
+        group: list[str] = []
+        for eid in raw:
+            self._present(state, eid, "group member", (*taken, *group))
+            if eid not in party:
+                raise IntentError(f"{eid!r} isn't a player character")
+            group.append(eid)
+        return group
+
+    def _group_rolls(
+        self,
+        group: list[str],
+        entities: JSON,
+        skill: str,
+        shared: tuple[list[str], list[str]],
+        theirs: D20Roll | None,
+        dice: Dice,
+    ) -> list[JSON]:
+        """Each group member rolls the same skill with the scene's boons and banes and their
+        own conditions; against an opponent, each must beat the opponent's one roll."""
+        rows = []
+        for eid in group:
+            char = entities[eid]
+            name = entity_title(char) or eid
+            attribute, target = self._target(char, skill, name)
+            banes = [*shared[1], *self._condition_banes(char, attribute)]
+            roll = roll_under(target, shared[0], banes, dice, f"{name} {skill} roll")
+            ok = roll.success if theirs is None else _wins(roll, theirs)
+            rows.append(
+                {"id": eid, "name": name, "target": target, "roll": roll.kept, "success": ok}
+            )
+        return rows
+
     def _opposed(
-        self, opponent: JSON, entities: JSON, mine: Callable[[], D20Roll], dice: Dice
+        self,
+        opponent: JSON,
+        entities: JSON,
+        mine: Callable[[], D20Roll],
+        dice: Dice,
+        chance: int | None = None,
     ) -> tuple[D20Roll, D20Roll, int, str, str, bool]:
-        """Roll both sides; in an open roll, again while they tie."""
+        """Roll both sides; in an open roll, again while they tie. ``chance`` fixes the
+        opponent's number instead of reading it from their sheet."""
         oid, oskill = opponent["id"], opponent.get("skill")
         if not isinstance(oskill, str):
             raise IntentError("the opponent needs a skill or attribute")
         char = entities[oid]
         oname = entity_title(char) or oid
         attribute, target = self._target(char, oskill, oname, npc=True)
+        target = target if chance is None else chance
         banes = self._condition_banes(char, attribute)
         is_open = opponent.get("open") is True
         rerolls = -1
@@ -695,6 +854,8 @@ class D20:
             return self._attack_choices(action, details, state)
         if action.kind != "test" or "pushed" in details or "roll" not in details:
             return []
+        if details.get("passive"):
+            return []  # a roll the GM called for can't be pushed (issue #201)
         if _rolled(details["target"], details["roll"]).success:
             return []  # won, or lost an opposed roll with a success: nothing to push
         if details["natural"] == NATURAL_FAILURE:
@@ -738,7 +899,7 @@ class D20:
             return self._push_choice(action, details, state)
         out: list[Choice] = []
         chars = state["entities"]
-        weapon = self._weapon(chars[action.actor])
+        weapon = self._wielded(chars[action.actor])
         if details.get("crit"):
             fight = state.get("fight") or {}
             others = tuple(
@@ -823,6 +984,11 @@ class D20:
             f"({pick.text}), and re-rolls: {outcome} (rolled {roll.kept} against {target}). "
             "The pushed result stands"
         )
+        if details.get("group"):  # the others' rolls stand; one failure still fails them all
+            if all(r["success"] for r in details["group"]) and success:
+                summary += ". With the pushed roll the whole group gets through"
+            else:
+                success, summary = _group_result(success, details["group"], summary)
         new.update(roll=roll.kept, dice=list(roll.dice), natural=roll.natural, slip=slip)
         deltas = [*resolution.deltas, StateDelta("add", action.actor, "conditions", condition)]
         return Resolution(success, summary, deltas, {**details, **new})
@@ -1740,7 +1906,13 @@ class D20:
         return bool(pcs) and all(chars[p].get("dead") is True for p in pcs if p in chars)
 
     def _weapon(self, char: JSON) -> Weapon | None:
+        """The weapon in the character's hand, if any."""
         return self.pack.weapons.get(char.get("weapon"))
+
+    def _wielded(self, char: JSON) -> Weapon | None:
+        """What the character attacks with: the weapon in hand, else the pack's unarmed
+        entry (issue #201). Unarmed can't parry, so defences use ``_weapon``."""
+        return self._weapon(char) or self.pack.weapons.get(self.pack.unarmed or "")
 
     def _bonus_sides(self, char: JSON, attribute: str | None) -> int | None:
         """The sides of the damage bonus die an attribute gives (0 for none), or ``None`` when
@@ -1805,9 +1977,15 @@ class D20:
         banes = []
         if weapon.requires > char.get(self.pack.strength or "", 0):
             banes.append("a weapon too heavy for them")
-        if char.get("weapon_damaged"):
+        if char.get("weapon_damaged") and weapon is self._weapon(char):
             banes.append("a damaged weapon")
         return banes
+
+    def _mishaps(self, char: JSON) -> tuple[Mishap, ...]:
+        """The mishaps a natural 20 on an attack can draw: unarmed, none that harm a weapon."""
+        if self._weapon(char) is not None:
+            return self.pack.mishaps
+        return tuple(m for m in self.pack.mishaps if m.effect == "none")
 
     def _attack(self, action: Action, state: JSON, dice: Dice) -> Resolution:
         """Strike a foe in reach with the weapon in hand, or topple them."""
@@ -1832,9 +2010,9 @@ class D20:
             fight = fights.with_distance(fight, target, apart - pack.movement)
             state = {**state, "fight": fight}
             closed.append(StateDelta("set", FIGHT_TARGET, "", fight))
-        weapon = self._weapon(char)
+        weapon = self._wielded(char)
         if weapon is None:
-            raise IntentError(f"{name} has no weapon in hand")
+            raise IntentError(f"{name} has no weapon in hand and this pack has no unarmed attack")
         if self._too_weak(char, weapon):
             raise IntentError(f"{name} is not strong enough to use that weapon")
         if action.params.get("topple"):
@@ -1871,9 +2049,9 @@ class D20:
             deltas += self._hit_deltas(target, foe, damage)
             details.update(weapon_dice=weapon_dice, extra=extra, crit=crit, weak_spot=weak)
             details["harm"] = self._killed(deltas, foe_name)
-        elif roll.natural == NATURAL_FAILURE and pack.mishaps:
-            (draw,) = dice.roll(1, len(pack.mishaps), label=f"{name} mishap")
-            mishap = pack.mishaps[draw - 1]
+        elif roll.natural == NATURAL_FAILURE and (mishaps := self._mishaps(char)):
+            (draw,) = dice.roll(1, len(mishaps), label=f"{name} mishap")
+            mishap = mishaps[draw - 1]
             details["mishap"] = mishap.text
             if mishap.effect == "damaged":
                 deltas.append(StateDelta("set", action.actor, "weapon_damaged", True))
@@ -1907,7 +2085,12 @@ class D20:
         def mine() -> D20Roll:
             return roll_under(chance, boons, banes, dice, f"{name} topple")
 
-        roll, theirs, *_ = self._opposed({"id": target, "skill": evade}, chars, mine, dice)
+        fixed = self.pack.npc.monster_evade if self.pack.npc else None
+        if chars[target].get("creature") != "monster":
+            fixed = None  # a monster keeps its feet on the pack's fixed number (issue #201)
+        roll, theirs, *_ = self._opposed(
+            {"id": target, "skill": evade}, chars, mine, dice, chance=fixed
+        )
         won = _wins(roll, theirs)
         deltas = [
             StateDelta("set", FIGHT_TARGET, "", fights.with_prone(state["fight"], target, True))
@@ -1943,7 +2126,7 @@ class D20:
         with a piercing weapon."""
         details = resolution.details
         target = details["foe"]
-        weapon = self._weapon(state["entities"][action.actor])
+        weapon = self._wielded(state["entities"][action.actor])
         if weapon is None:
             raise IntentError("no weapon for a critical hit")
         if pick.choice == "crit_attack":
@@ -1976,7 +2159,7 @@ class D20:
     def _single(self, action: Action, resolution: Resolution, state: JSON) -> Resolution:
         """The critical hit again with the weapon's dice counted once, not doubled."""
         details = resolution.details
-        weapon = self._weapon(state["entities"][action.actor])
+        weapon = self._wielded(state["entities"][action.actor])
         assert weapon is not None
         target = details["foe"]
         foe = state["entities"][target]
@@ -2163,11 +2346,11 @@ class D20:
         reach = tuple(
             t for t in targets if not self.pack.movement or fights.distance(fight, t[0]) <= span
         )
-        weapon = self._weapon(chars[actor])
+        weapon = self._wielded(chars[actor])
         who = entity_title(chars[actor]) or actor
         weak = weapon is not None and self._too_weak(chars[actor], weapon)
         no_attack = why or (
-            f"{who} has no weapon in hand."
+            f"{who} has no weapon in hand and no unarmed attack."
             if weapon is None
             else f"{who} is not strong enough to use that weapon."
             if weak
@@ -2266,7 +2449,9 @@ class D20:
             return value is None or value in (pack.weapons if path == "weapon" else pack.armor)
         if path == "dropped_weapon":
             return value is None or value in pack.weapons
-        if path in ("weapon_damaged", "dead", "rallied", "bandages"):
+        if path == "damage_bonus":
+            return _whole(value, 0)
+        if path in ("weapon_damaged", "dead", "rallied", "bandages", "persuadable"):
             return isinstance(value, bool)
         if path == "death":
             return value is None or (

@@ -90,6 +90,10 @@ class Resolution:
     player sees under the test, in order, such as each boon with its reason
     (D-037). A ruleset that sends it for a test sends at least one row.
 
+    ``details["acting"]`` may list the IDs of other characters who took part in the
+    action, such as a group making one attempt together; the narrator is not told that
+    they did nothing this turn.
+
     ``details["picks"]`` is written by the pipeline, not the ruleset: the
     player's picks at a waiting roll, in order, so the turn can be replayed (D-038).
     ``details["actor"]`` is also the pipeline's: who acted, written only when the player

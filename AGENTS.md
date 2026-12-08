@@ -23,7 +23,7 @@ Read `docs/design/00-vision.md` and `docs/design/01-architecture.md` before your
 - Stay inside your issue's scope. If you must touch another lane's files, say why in the PR.
 - Branch name: `<agent>/<issue-number>-<slug>`, e.g. `codex/4-llm-providers`.
 - One issue → one PR. PR body uses the template and links `Closes #N`.
-- The *other* agent reviews every PR. The human merges.
+- The *other* agent reviews every PR. The human merges. Codex reviews automatically on every push; see `docs/workflow.md`.
 - Don't start play-test runs; the human runs them.
 - Record any design decision a future agent could undo by accident as a new file in `docs/decisions/` (see its README for numbering).
 - Questions for the human: open an issue labelled `needs:human` and stop work on that point.

@@ -210,8 +210,14 @@
       <p class="notice" role="status">The campaign has ended: no player character is left. The story stays readable above.</p>
       {% else %}
       {% if panel %}
-      <section class="fight-panel" aria-labelledby="fight-heading">
-        <h2 id="fight-heading">Fight · {{ panel.heading }}</h2>
+      {% set locked = panel.buttons|rejectattr("enabled")|list %}
+      {% set me = panel_actor or turn_of %}
+      <details class="fight-panel" open>
+        <summary>
+          <h2 id="fight-heading">{% if turn_of %}Fight · {% endif %}{{ panel.heading }}</h2>
+          {% for row in panel.rows if row.id == me and row.hp %}<span class="fight-summary-hp">{{ row.name }} {{ row.hp[0] }} / {{ row.hp[1] }} HP</span>{% endfor %}
+        </summary>
+        <div class="fight-body" role="group" aria-labelledby="fight-heading">
         {% if turn_of and summary and summary.party %}
         <p class="fight-actors">Your turn: <strong>{{ (summary.party | selectattr(0, "equalto", turn_of) | map(attribute=1) | first) or turn_of }}</strong></p>
         {% elif summary and summary.party %}
@@ -221,32 +227,50 @@
           {% endfor %}
         </p>
         {% endif %}
-        <ol class="fight-order">
-          {% for row in panel.rows %}
-          <li>{{ row.name }} <span class="fight-detail">{{ row.detail }}</span>{% if row.hp %} <span class="fight-hp">{{ row.hp[0] }} / {{ row.hp[1] }} HP</span>{% endif %}</li>
-          {% endfor %}
-        </ol>
-        {% if panel.log %}
-        <h3 class="fight-log-heading">This round so far</h3>
-        <ol class="fight-log">
-          {% for line in panel.log %}<li>{{ line }}</li>{% endfor %}
-        </ol>
-        {% endif %}
-        {% for button in panel.buttons %}
-        <form class="fight-button" method="post" action="{{ url_for('press', name=name).path }}" data-turn>
+        <div class="fight-actions">
+        {% for button in panel.buttons if button.enabled %}
+        <form class="fight-button{% if button.options %} has-target{% endif %}" method="post" action="{{ url_for('press', name=name).path }}" data-turn>
           <input type="hidden" name="csrf" value="{{ session.csrf }}">
           <input type="hidden" name="button" value="{{ button.id }}">
           {% if panel_actor %}<input type="hidden" name="actor" value="{{ panel_actor }}">{% endif %}
-          {% if button.options and button.enabled %}
+          {% if button.options %}
           <select name="option" aria-label="{{ button.label }} target" required>
             {% for value, label in button.options %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
           </select>
           {% endif %}
-          <button class="button secondary" type="submit"{% if not button.enabled %} disabled data-locked aria-describedby="why-{{ button.id }}"{% endif %}>{{ button.label }}</button>
-          {% if not button.enabled %}<span class="fight-why" id="why-{{ button.id }}">{{ button.reason }}</span>{% endif %}
+          <button class="button secondary" type="submit">{{ button.label }}</button>
         </form>
         {% endfor %}
-      </section>
+        </div>
+        {% if locked %}
+        <details class="fight-locked">
+          <summary>Not possible now ({{ locked|length }})</summary>
+          <ul>
+          {% for button in locked %}
+            <li><button class="button secondary" type="button" disabled data-locked aria-describedby="why-{{ button.id }}">{{ button.label }}</button>
+              <span class="fight-why" id="why-{{ button.id }}">{{ button.reason }}</span></li>
+          {% endfor %}
+          </ul>
+        </details>
+        {% endif %}
+        <h3 class="kicker fight-log-heading">Order this round</h3>
+        <ol class="fight-order">
+          {% for row in panel.rows %}
+          <li{% if row.id == me %} class="is-actor"{% endif %}>
+            <span class="fight-name">{{ row.name }}</span>
+            {% if row.detail %}<span class="fight-detail">{{ row.detail }}</span>{% endif %}
+            {% if row.hp %}<span class="fight-hp{% if row.hp[0] == 0 %} down{% endif %}">{{ row.hp[0] }} / {{ row.hp[1] }} HP</span>{% endif %}
+          </li>
+          {% endfor %}
+        </ol>
+        {% if panel.log %}
+        <h3 class="kicker fight-log-heading">This round so far</h3>
+        <ol class="fight-log">
+          {% for line in panel.log %}<li>{{ line }}</li>{% endfor %}
+        </ol>
+        {% endif %}
+        </div>
+      </details>
       {% endif %}
       <form id="composer" class="composer" method="post" action="{{ url_for('turn', name=name).path }}" data-turn>
         {% if error or intent_error %}<p class="notice" role="alert">{{ error or intent_error }}</p>{% endif %}

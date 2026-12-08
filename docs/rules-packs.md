@@ -27,7 +27,7 @@ to `$AIGM_DATA_DIR/rules/sample`.
 - `hp_attribute`, `wp_attribute`: the attributes that give starting HP and WP.
 - `base_chance`: rows of `up_to` and `chance`, rising. A skill's base chance is
   the first row whose `up_to` is at least its attribute. The last `up_to` is the
-  highest attribute allowed.
+  highest value allowed for an attribute or a skill.
 - `npc_skill`: the chance (1 to 20) an NPC rolls under in an opposed roll for a
   skill or attribute its stats don't list. A character with the skill's
   attribute on its sheet uses the base chance instead.
@@ -36,4 +36,19 @@ to `$AIGM_DATA_DIR/rules/sample`.
   A condition gives a bane on its attribute and that attribute's skills.
 - `[character]`: the starting character until character creation is built:
   `trained` skills (double base chance) and `[character.attributes]` with every
-  attribute.
+  attribute. Optional `weapon`, `armor` and `helmet` entries name equipped
+  gear from the corresponding tables.
+- `[weapons.<name>]`: `skill` names a skill and `damage = [dice, sides]` gives
+  the two positive integers for its damage roll. An older integer `damage` is
+  the sides of a single die. Use `type` for one damage type or `types` for a
+  list of distinct types. With several types, select one for each declared
+  strike. Armor uses that choice. A critical extra attack keeps the same type.
+  An automatic counterattack uses the first listed type.
+- A weapon can also give `grip` (1 or 2 hands), `reach` (whole meters, falling
+  back to `combat.reach`), and `durability` (a positive whole number).
+  Boolean fields include `subtle`, `long`, `no_parry`, `no_damage_bonus`,
+  and `metal`. Reach, parry and damage bonus affect current combat.
+- `[armor.<name>]` and `[helmets.<name>]`: each piece has an armor `value`, an
+  optional `bonus` table mapping damage types to additional protection, an
+  optional `bane` list of skill names, and an optional boolean `metal`.
+  Protection and skill banes from both equipped pieces stack.

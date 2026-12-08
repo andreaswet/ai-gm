@@ -11,4 +11,4 @@
 
 **Why:** D-035 needs a clock for rests, hazards and day-based effects, and golden rule 7 says code keeps game state. A single count with ruleset-given units keeps the engine rules-agnostic (golden rule 2) and makes rollover plain arithmetic. This rules out the AI telling the time, a clock with fixed unit names in core, and time moving on turns where no rule says so.
 
-**Status:** proposed
+**Status:** superseded by D-056

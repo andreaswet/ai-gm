@@ -266,6 +266,15 @@ def test_a_group_has_only_other_player_characters(group: object, match: str) -> 
         RS.resolve(_test(skill="Sneaking", group=group), _calm(), Dice(1))
 
 
+def test_a_group_member_must_be_able_to_act() -> None:
+    action = _test(skill="Sneaking", group=["pc2"])
+    for sheet, match in (({"dead": True, "hp": 0}, "dead"), ({"hp": 0}, "0 HP")):
+        state = _calm()
+        state["entities"]["pc2"].update(sheet)
+        with pytest.raises(IntentError, match=match):
+            RS.resolve(action, state, Dice(1))
+
+
 def test_a_group_roll_is_not_for_fights_or_open_rolls() -> None:
     fight = fights.join(None, ["pc", "pc2", "npc"], ["pc", "pc2"], Dice(1))
     state = {**_calm(), "fight": {**fight, "cards": {"pc": 1, "pc2": 2, "npc": 3}}}

@@ -793,6 +793,8 @@ class D20:
             self._present(state, eid, "group member", (*taken, *group))
             if eid not in party:
                 raise IntentError(f"{eid!r} isn't a player character")
+            if (reason := self.cannot_act(Action("test", eid), state)) is not None:
+                raise IntentError(reason)  # dead, or at 0 HP and not rallied
             group.append(eid)
         return group
 

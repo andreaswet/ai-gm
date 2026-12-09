@@ -314,3 +314,11 @@ extra_skills = 2
 [creation.ages.old]
 extra_skills = 3
 changes = { MIG = -2, WIT = 1 }
+
+# Optional: items with a rule effect or a usage example (#228, #229). Made up.
+[items."Healing draught"]
+heal = [1, 6]
+say = "I drink the healing draught"
+
+[items."Flask of oil"]
+say = "I throw the flask of oil at the wolf"

@@ -15,22 +15,27 @@ SPECIAL = {1: "natural 1, a special success", 20: "natural 20, a special failure
 
 
 def roll_cards(resolution: Resolution) -> list[RollCard]:
+    """In the order rolled: foes who acted ahead of the player (D-041), the player's own
+    roll, then the foes after them."""
     details = resolution.details
-    cards: list[RollCard] = []
+    own: list[RollCard] = []
     attack = details.get("attack")
     if isinstance(attack, dict) and isinstance(details.get("roll"), int):
-        cards.append(_attack_card(details, attack))
+        own.append(_attack_card(details, attack))
     elif isinstance(details.get("roll"), int) and isinstance(details.get("target"), int):
-        cards.append(_test_card(details, resolution.success))
+        own.append(_test_card(details, resolution.success))
     free = details.get("free_attack")
     if isinstance(free, dict) and isinstance(free.get("name"), str):
-        cards.append(_free_card(free))
+        own.append(_free_card(free))
+    before: list[RollCard] = []
+    after: list[RollCard] = []
     rows = details.get("attacks")
     defender = details.get("defender")
     for row in rows if isinstance(rows, list) else ():
         if isinstance(row, dict) and isinstance(row.get("name"), str):
-            cards.append(_foe_card(row, row.get("target") or defender or "?"))
-    return cards
+            card = _foe_card(row, row.get("target") or defender or "?")
+            (before if row.get("phase") == "before" else after).append(card)
+    return [*before, *own, *after]
 
 
 def _versus(roll: int, target: int) -> CardVersus:

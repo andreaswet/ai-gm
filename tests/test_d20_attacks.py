@@ -718,5 +718,14 @@ def test_an_old_save_without_the_new_facts_still_gets_cards() -> None:
 def test_foe_attack_cards_come_after_the_players_own() -> None:
     own = _attack(_state(), Scripted(5, 4, 3))
     _, taken = _foe_hits(_order(_state()), "take")
+    taken.details["attacks"][0]["phase"] = "after"
     both = Resolution(True, "", details={**taken.details, **own.details})
     assert [c.title for c in RS.roll_cards(both)] == ["Wren → Orc", "Orc → Wren"]
+
+
+def test_foes_who_acted_first_have_their_cards_first() -> None:
+    own = _attack(_state(), Scripted(5, 4, 3))
+    _, taken = _foe_hits(_order(_state()), "take")
+    assert taken.details["attacks"][0]["phase"] == "before"
+    both = Resolution(True, "", details={**taken.details, **own.details})
+    assert [c.title for c in RS.roll_cards(both)] == ["Orc → Wren", "Wren → Orc"]

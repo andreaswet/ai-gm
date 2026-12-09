@@ -2033,6 +2033,7 @@ class D20:
                     "foe_max": _top(changes[foe.id]),
                     "target_max": _top(changes[target]),
                     "hp_before": changes[target].get("hp"),
+                    "phase": phase,
                 }
             )
             if roll.dice:  # a monster's attack hits with no roll (D-054)

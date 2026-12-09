@@ -2301,7 +2301,9 @@ class D20:
                     return Resolution(
                         False,
                         f"{name} fails to break away and falls",
-                        [*deltas, StateDelta("set", FIGHT_TARGET, "", fight)],
+                        [*deltas, StateDelta("set", FIGHT_TARGET, "", fight)]
+                        if fight != state.get("fight")  # a row's effect moved someone
+                        else deltas,
                         details,
                     )
         sign = -1 if toward else 1

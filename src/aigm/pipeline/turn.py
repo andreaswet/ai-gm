@@ -145,6 +145,7 @@ from aigm.pipeline.story import (
     story_due,
     story_turns,
 )
+from aigm.pipeline.talk import talk_brief, talk_deltas
 from aigm.pipeline.wants import want_deltas
 from aigm.ruleset import (
     JSON,
@@ -1094,7 +1095,7 @@ class TurnPipeline:
             new_state, new_state.pcs(self.player_id), self.prompts.jobs, self.job_examples
         )
         brief += appointments_brief(new_state, self.ruleset.clock_units())
-        brief += items_brief(new_state)
+        brief += items_brief(new_state) + talk_brief(new_state)
         query = " ".join([player_input, resolution.summary if resolution else ""])
         memory = _overlay(
             self.memory.retrieve(new_state.scene, query, self.retrieve_k), state, new_state
@@ -1291,6 +1292,11 @@ class TurnPipeline:
         # Appointments the brief showed as passed are missed now, unless closed above.
         missed = missed_deltas(new_state)
         new_state = _apply_scene(self.ruleset, new_state, missed, turn, extracted, dropped)
+
+        # What places say about the player, after this turn's crimes are saved (D-090).
+        said, bad_said = talk_deltas(output, new_state)
+        dropped += [DroppedDelta(row, reason) for row, reason in bad_said]
+        new_state = _apply_scene(self.ruleset, new_state, said, turn, extracted, dropped)
 
         # 6d. People sheets (D-068): step 1 for the newly named, step 2 for those met again.
         new_state = self._people(state, new_state, narration, dice, calls, extracted, dropped)

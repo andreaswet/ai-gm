@@ -1742,7 +1742,7 @@ class D20:
         """The next foe to attack when it has more than one character to choose from and no
         pick yet (D-045). Plays the attacks on ``dice`` up to it; the caller passes a copy."""
         pending = self._attacks(action, resolution, state, dice, ask=True, phase=phase)[1]
-        if pending is None or pending["kind"] not in ("target", "critical", "area"):
+        if pending is None or pending["kind"] not in ("target", "critical", "area", "fate"):
             return None
         return FoeTurn(
             pending["foe"],
@@ -2295,13 +2295,24 @@ class D20:
                 )
                 if after is None:
                     _come_to(changes, chars)
+                    pending = self._fates(changes, fight, chosen, ask, [*fight["log"]], details)
+                    if pending is not None:
+                        return Resolution(True, ""), pending
                 changes.deltas.append(StateDelta("set", FIGHT_TARGET, "", after))
         elif existing and not before:
             # Nobody fights this turn: a fight left over from earlier is over.
             details["outcome"] = "ended"
             ids = [e for e in (*existing["pcs"], *existing["fighters"]) if e in state["entities"]]
             _come_to(changes, {e: changes[e] for e in ids})
+            pending = self._fates(
+                changes, existing, chosen, ask, [*existing.get("log", [])], details
+            )
+            if pending is not None:
+                return Resolution(True, ""), pending
             changes.deltas.append(StateDelta("set", FIGHT_TARGET, "", None))
+        for row in shown:  # a foe settled just now is dead or up again, no longer at 0 HP
+            if row["state"] == "at 0 HP":
+                row["state"] = fights.state_word(fight, row["id"], changes[row["id"]])
         if turned:
             details["brawl_turned"] = [*base.details.get("brawl_turned", []), *turned]
         details = {
@@ -2325,6 +2336,55 @@ class D20:
             ]
         full = Resolution(base.success, base.summary, [*base.deltas, *changes.deltas], details)
         return full, None
+
+    @staticmethod
+    def _fates(
+        changes: _Changes,
+        fight: JSON,
+        chosen: list[JSON],
+        ask: bool,
+        log: list[str],
+        details: JSON,
+    ) -> JSON | None:
+        """As a fight ends, every foe left at 0 HP dies or lives (D-035, issue #316): the AI as
+        GM picks with a reason, and a missing pick means death. A survivor gets 1 HP back.
+        With ``ask``, return the first pick still to make instead."""
+        fates: list[JSON] = []
+        for eid in dict.fromkeys([*fight["fighters"], *fight.get("joining", [])]):
+            char = changes[eid]
+            if (
+                eid in fight["pcs"]
+                or char.get("companion") is True
+                or char.get("hp") != 0
+                or char.get("dead")
+                or char.get(fights.KNOCKED_OUT)
+            ):
+                continue
+            name = changes.name(eid)
+            if not chosen and ask:
+                return {
+                    "kind": "fate",
+                    "foe": eid,
+                    "name": name,
+                    "options": (("dies", "Dies of their wounds"), ("lives", "Lives, badly hurt")),
+                    "log": tuple(log),
+                    "waits": (),
+                    "question": f"The fight is over and {name} lies at 0 HP. Do they die or "
+                    "live? Give a short reason.",
+                }
+            pick = chosen.pop(0) if chosen else {}
+            lives = pick.get("target") == "lives"
+            if lives:
+                changes.set(eid, "hp", 1)
+            else:
+                changes.set(eid, "dead", True)
+            fate: JSON = {"name": name, "fate": "lives" if lives else "dies"}
+            if isinstance(pick.get("reason"), str) and pick["reason"].strip():
+                fate["reason"] = pick["reason"].strip()
+            fates.append(fate)
+        if fates:
+            details["fates"] = fates
+        return None
 
     @staticmethod
     def _party_surprise(action: Action, state: JSON) -> list[str]:
@@ -4750,6 +4810,10 @@ class D20:
             lines.append("The fight has ended: nobody is fighting now.")
         elif details.get("outcome") == "lost":
             lines.append("The fight is over: nobody on the player's side can fight.")
+        for fate in details.get("fates", []):
+            word = "survives, badly hurt" if fate["fate"] == "lives" else "dies of their wounds"
+            why = f" ({fate['reason'].rstrip('.')})" if fate.get("reason") else ""
+            lines.append(f"{fate['name']} {word}{why}.")
         lines.extend(f"{line}." for line in details.get("brawl_turned", []))
         if details["fight"]:
             states = "; ".join(f"{f['name']} is {f['state']}" for f in details["fight"])

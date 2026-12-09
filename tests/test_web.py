@@ -1721,3 +1721,101 @@ def test_settings_offer_the_theme_switch_and_sign_out_on_every_signed_in_page(
         settings = page.split('<details class="settings">', 1)[1].split("</details>", 1)[0]
         assert "data-theme-switch" in settings and 'action="/logout"' in settings
         assert ("Testing mode" in settings) == (url == "/campaigns/first")
+
+
+class _TwoSteps:
+    """A made-up ruleset with two creation steps: the creator page knows no d20 names."""
+
+    def __init__(self, inner: object) -> None:
+        self._inner = inner
+
+    def __getattr__(self, name: str) -> object:
+        return getattr(self._inner, name)
+
+    def creation_steps(self, draft: dict) -> list:
+        from aigm.ruleset import CreationOption, CreationStep
+
+        picked = lambda key: (draft[key],) if key in draft else ()  # noqa: E731
+        colours = (
+            CreationOption("red", "Red", description="Warm."),
+            CreationOption("blue", "Blue"),
+        )
+        return [
+            CreationStep(
+                "colour", "Colour", colours, 0 if "colour" in draft else 1, picked("colour")
+            ),
+            CreationStep("motto", "Motto", (), 0 if "motto" in draft else 1, picked("motto"), True),
+        ]
+
+    def apply_creation_choice(self, draft: dict, step: str, choice: str, dice: object) -> dict:
+        from aigm.ruleset import CreationError
+
+        if step == "colour" and choice not in ("red", "blue"):
+            raise CreationError("pick red or blue")
+        return {**draft, step: choice}
+
+    def roll_rest(self, draft: dict, dice: object) -> dict:
+        return {"colour": "blue", "motto": "Onward", **draft}
+
+    def finish(self, draft: dict) -> dict:
+        sheet = self._inner.new_character({"name": draft["name"]})
+        return {**sheet, "colour": draft["colour"]}
+
+
+def test_characters_are_made_step_by_step_before_the_first_turn(
+    client: TestClient, web_config: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from aigm.session import campaign as campaign_module
+
+    real = campaign_module.load_ruleset
+    monkeypatch.setattr(campaign_module, "load_ruleset", lambda *a, **k: _TwoSteps(real(*a, **k)))
+    token = login(client)
+    form = {"csrf": token, "name": "made", "ruleset": "simple_d6", "character": "Rowan, Ash"}
+    created = client.post("/campaigns", data={**form, "build": "on"}, follow_redirects=False)
+    play = client.get(created.headers["location"], follow_redirects=False)
+    assert play.status_code == 303 and play.headers["location"] == "/campaigns/made/create/player"
+    page = client.get("/campaigns/made/create/player").text
+    assert "Colour" in page and "character 1 of 2" in page and "2 choices left" in page
+    assert 'aria-label="1 choices left">1</span>' in page
+    url = "/campaigns/made/create/player"
+    refused = client.post(
+        url, data={"csrf": token, "action": "choose", "step": "colour", "choice": "green"}
+    )
+    assert refused.status_code == 400 and "pick red or blue" in refused.text
+    client.post(url, data={"csrf": token, "action": "choose", "step": "colour", "choice": "red"})
+    # The draft is kept in the campaign file: a restarted server still has it.
+    with TestClient(
+        create_app(providers_factory=fake_providers), base_url="https://testserver"
+    ) as again:
+        token = login(again)
+        page = again.get(f"{url}?step=motto").text
+        assert "<dt>Colour</dt><dd>red</dd>" in page and "1 choice left" in page
+        again.post(
+            url, data={"csrf": token, "action": "choose", "step": "motto", "choice": "Hold fast"}
+        )
+        done = again.post(url, data={"csrf": token, "action": "finish"}, follow_redirects=False)
+        assert done.headers["location"] == "/campaigns/made"
+        nxt = again.get("/campaigns/made", follow_redirects=False)
+        assert nxt.headers["location"] == "/campaigns/made/create/pc2"
+        again.post("/campaigns/made/create/pc2", data={"csrf": token, "action": "roll_rest"})
+        again.post("/campaigns/made/create/pc2", data={"csrf": token, "action": "finish"})
+        assert again.get("/campaigns/made", follow_redirects=False).status_code == 200
+
+
+def test_a_d20_character_from_the_sample_pack(client: TestClient, tmp_path: Path) -> None:
+    shutil.copytree(
+        Path(__file__).parents[1] / "playtests" / "rules" / "sample",
+        tmp_path / "campaigns" / "rules" / "sample",
+    )
+    token = login(client)
+    form = {"csrf": token, "name": "made", "ruleset": "d20", "character": "Wren", "rules": "sample"}
+    client.post("/campaigns", data={**form, "build": "on"})
+    url = "/campaigns/made/create/player"
+    page = client.get(url).text
+    assert "marsh-folk" in page and "10 choices left" in page  # the name is typed
+    client.post(url, data={"csrf": token, "action": "roll_rest"})
+    assert "Ready" in client.get(url).text
+    client.post(url, data={"csrf": token, "action": "finish"})
+    sheet = client.get("/campaigns/made").text
+    assert "Wren" in sheet
+    assert client.get(url).status_code == 404

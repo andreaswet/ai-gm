@@ -53,6 +53,8 @@
       {% for pack in rules_packs %}<option value="{{ pack }}">{{ pack }}</option>{% endfor %}
     </select>
     <p class="section-note" id="rules-help">Only for rulesets that read a rules pack, such as d20.</p>
+    <label class="check-label"><input type="checkbox" name="build" checked> Make the characters step by step</label>
+    <p class="section-note">When the rules pack has character creation. Otherwise everyone starts from the pack's ready-made sheet.</p>
     <button class="button" type="submit">Create campaign</button>
   </form>
   <section class="campaign-section flow" aria-labelledby="settings-heading">

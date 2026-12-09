@@ -13,6 +13,7 @@ from math import ceil
 from pathlib import Path
 from threading import Lock
 from typing import Annotated, BinaryIO
+from urllib.parse import quote
 
 import uvicorn
 from fastapi import FastAPI, Form, HTTPException, Request, Response
@@ -38,6 +39,7 @@ from aigm.session import (
     CampaignBusyError,
     CampaignEndedError,
     CampaignSession,
+    CreationError,
     IntentError,
     OldCampaignError,
     PortraitError,
@@ -332,6 +334,7 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
         setting: Field = "",
         rules: Field = "",
         start: Field = "",
+        build: Field = "",
         csrf: Field = "",
     ) -> Response:
         verify_form(request, csrf)
@@ -361,6 +364,7 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
                 rules_pack=rules or None,
                 data_dir=data_dir,
                 start=start or None,
+                build=build == "on",
             )
         except KeyError:  # a start from another setting, or with none (#233)
             return campaign_list(
@@ -520,7 +524,66 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
         request: Request, name: str, intent_turn: int | None = None, rules_turn: int | None = None
     ) -> Response:
         with open_campaign(existing_campaign_path(name)) as session:
+            if (pc := session.creating()) is not None:  # characters first (#223)
+                return RedirectResponse(
+                    request.url_for("creator", name=name, pc=pc).path, status_code=303
+                )
             return play_page(request, name, session, intent_turn=intent_turn, rules_turn=rules_turn)
+
+    def creator_page(
+        request: Request, name: str, session: CampaignSession, pc: str, error: str = ""
+    ) -> Response:
+        try:
+            view = session.creation(pc)
+        except KeyError as exc:
+            raise HTTPException(404, "No character is being made here.") from exc
+        ids = [s.id for s in view.steps]
+        step_id = request.query_params.get("step")
+        if step_id not in ids:  # the first step with choices left, else the first
+            step_id = next((s.id for s in view.steps if s.open), ids[0])
+        step = view.steps[ids.index(step_id)]
+        pick = request.query_params.get("pick")
+        shown = next((o for o in step.options if o.id == pick), None)
+        return render(
+            request,
+            "creator.html",
+            name=name,
+            view=view,
+            step=step,
+            shown=shown,
+            error=error,
+            status_code=400 if error else 200,
+        )
+
+    @app.get("/campaigns/{name}/create/{pc}")
+    def creator(request: Request, name: str, pc: str) -> Response:
+        with open_campaign(existing_campaign_path(name)) as session:
+            return creator_page(request, name, session, pc)
+
+    @app.post("/campaigns/{name}/create/{pc}")
+    def create_step(
+        request: Request,
+        name: str,
+        pc: str,
+        action: Field = "",
+        step: Field = "",
+        choice: Field = "",
+        csrf: Field = "",
+    ) -> Response:
+        verify_form(request, csrf)
+        with open_campaign(existing_campaign_path(name)) as session:
+            try:
+                session.create_step(pc, action, step, choice)
+            except KeyError as exc:
+                raise HTTPException(404, "No character is being made here.") from exc
+            except CreationError as exc:
+                return creator_page(request, name, session, pc, error=str(exc))
+            if action == "finish":
+                location = request.url_for("play", name=name).path
+            else:
+                location = request.url_for("creator", name=name, pc=pc).path
+                location += f"?step={quote(step)}" if action == "choose" else ""
+            return RedirectResponse(location, status_code=303)
 
     @app.get("/campaigns/{name}/map")
     def campaign_map(request: Request, name: str) -> Response:
@@ -680,6 +743,10 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
         if (refusal := storage_refusal(request, name, action)) is not None:
             return refusal
         with open_campaign(path) as session:
+            if (pc := session.creating()) is not None:  # characters first (#223)
+                return RedirectResponse(
+                    request.url_for("creator", name=name, pc=pc).path, status_code=303
+                )
             text = action.strip()
             if not 1 <= len(text) <= 8000:
                 return play_page(

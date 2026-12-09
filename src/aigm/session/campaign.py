@@ -37,7 +37,7 @@ from aigm.core import (
 )
 from aigm.core.clock import clock_label
 from aigm.core.delta import apply_recorded_delta
-from aigm.dice import BACKGROUND
+from aigm.dice import BACKGROUND, Dice
 from aigm.memory import MemoryStore
 from aigm.pipeline import (
     DroppedDelta,
@@ -50,10 +50,23 @@ from aigm.pipeline import (
 )
 from aigm.pipeline.extraction import LAST_PLACE
 from aigm.pipeline.relations import relationship, step
-from aigm.ruleset import JSON, AttackRecord, Choice, Panel, Pick, RollCard, Ruleset
+from aigm.ruleset import (
+    JSON,
+    AttackRecord,
+    CharacterCreation,
+    Choice,
+    CreationError,
+    CreationStep,
+    Panel,
+    Pick,
+    RollCard,
+    Ruleset,
+)
 from aigm.session.settings import SettingPack, load_setting, place_position, rules_pack_folder
 
-HIDDEN = ("notes", "sheet", "relationship", "knows_player", "companionship")
+CREATION = "creation"
+"""A player character's unfinished creation: the ruleset's draft and the dice used (#223)."""
+HIDDEN = ("notes", "sheet", "relationship", "knows_player", "companionship", "creation")
 """Fields only the AI reads: hidden notes (D-032), the full people sheet (D-068), the raw
 relationship record (D-067; the People tab shows its step), what they know (D-070) and a
 companion's record (D-067)."""
@@ -222,6 +235,22 @@ class SceneSnapshot:
 
 
 @dataclass(frozen=True)
+class CreationView:
+    """One player character's creation, as the creator page shows it (#223)."""
+
+    pc: str
+    name: str
+    steps: tuple[CreationStep, ...]
+    number: int
+    """Which of the party's characters this is, from 1."""
+    of: int
+
+    @property
+    def open(self) -> int:
+        return sum(s.open for s in self.steps)
+
+
+@dataclass(frozen=True)
 class MapPoint:
     id: str
     name: str
@@ -307,6 +336,7 @@ def create_campaign(
     data_dir: Path | None = None,
     more_names: Sequence[str] = (),
     start: str | None = None,
+    build: bool = False,
 ) -> Ruleset:
     """Create a campaign file. Never overwrites a file.
 
@@ -314,7 +344,7 @@ def create_campaign(
     """
     ruleset = load_ruleset(ruleset_id, rules_pack, data_dir)
     setting = load_setting(setting_id, data_dir) if setting_id is not None else None
-    _initialize_campaign(path, ruleset, name, seed, setting, rules_pack, more_names, start)
+    _initialize_campaign(path, ruleset, name, seed, setting, rules_pack, more_names, start, build)
     return ruleset
 
 
@@ -335,6 +365,7 @@ def _initialize_campaign(
     rules_pack: str | None = None,
     more_names: Sequence[str] = (),
     start: str | None = None,
+    build: bool = False,
 ) -> GameState:
     if len(more_names) + 1 > MAX_PARTY:
         raise ValueError(f"a party has at most {MAX_PARTY} player characters")
@@ -346,6 +377,10 @@ def _initialize_campaign(
         Entity(f"pc{i}", "character", ruleset.new_character({"name": other}))
         for i, other in enumerate(more_names, start=2)
     ]
+    if build and isinstance(ruleset, CharacterCreation) and ruleset.creation_steps({}):
+        for member in members:  # each is made step by step before the first turn (#223)
+            draft = {"name": member.attrs["name"]}
+            member.attrs[CREATION] = {"draft": draft, "n": 0, "rolls": []}
     scene = Scene(present=[m.id for m in members], summary=OPENING_SCENE)
     state = GameState(entities={m.id: m for m in members}, scene=scene)
     if more_names:
@@ -513,17 +548,72 @@ class CampaignSession:
         data_dir: Path | None = None,
         more_names: Sequence[str] = (),
         start: str | None = None,
+        build: bool = False,
     ) -> CampaignSession:
         """Create and open a campaign, generating a seed when none is supplied."""
         ruleset = load_ruleset(ruleset_id, rules_pack, data_dir)
         setting = load_setting(setting_id, data_dir) if setting_id is not None else None
         campaign_seed = secrets.randbits(63) if seed is None else seed
         state = _initialize_campaign(
-            path, ruleset, name, campaign_seed, setting, rules_pack, more_names, start
+            path, ruleset, name, campaign_seed, setting, rules_pack, more_names, start, build
         )
         return cls(
             path, ruleset, campaign_seed, PLAYER_ID, state, providers_factory, setting=setting
         )
+
+    def creating(self) -> str | None:
+        """The first player character still being made step by step, if any (#223)."""
+        pcs = self._state.party or [self._player_id]
+        return next((pc for pc in pcs if CREATION in self._state.entities[pc].attrs), None)
+
+    def creation(self, pc: str) -> CreationView:
+        """What the creator page shows for ``pc``."""
+        with self._lock:
+            record = self._record(pc)
+            assert isinstance(self.ruleset, CharacterCreation)
+            steps = tuple(self.ruleset.creation_steps(record["draft"]))
+            pcs = self._state.party or [self._player_id]
+            return CreationView(
+                pc, record["draft"].get("name") or pc, steps, pcs.index(pc) + 1, len(pcs)
+            )
+
+    def create_step(self, pc: str, action: str, step: str = "", choice: str = "") -> None:
+        """Make a creation choice for ``pc``: ``choose``, ``roll_rest``, ``start_over`` or
+        ``finish``. Dice are seeded from the campaign and logged with the draft. Raises
+        :class:`CreationError` when the rules refuse it."""
+        with self._open() as store:
+            if self._state.turn:
+                raise CreationError("The campaign has already started.")
+            record = copy.deepcopy(self._record(pc))
+            assert isinstance(self.ruleset, CharacterCreation)
+            dice = Dice(self._campaign_seed + 7919 * (self._pcs().index(pc) + 1) + record["n"])
+            entity = self._state.entities[pc]
+            if action == "choose":
+                record["draft"] = self.ruleset.apply_creation_choice(
+                    record["draft"], step, choice, dice
+                )
+            elif action == "roll_rest":
+                record["draft"] = self.ruleset.roll_rest(record["draft"], dice)
+            elif action == "start_over":
+                record["draft"] = {"name": record["draft"].get("name") or entity.attrs["name"]}
+            elif action == "finish":
+                entity.attrs = self.ruleset.finish(record["draft"])
+                store.replace_initial_state(self._state)
+                return
+            else:
+                raise CreationError(f"unknown action {action!r}")
+            record["n"] += 1
+            record["rolls"] += [[r.label, r.sides, list(r.results)] for r in dice.log]
+            entity.attrs[CREATION] = record
+            store.replace_initial_state(self._state)
+
+    def _pcs(self) -> list[str]:
+        return self._state.party or [self._player_id]
+
+    def _record(self, pc: str) -> JSON:
+        if pc not in self._pcs() or CREATION not in self._state.entities[pc].attrs:
+            raise KeyError(pc)
+        return self._state.entities[pc].attrs[CREATION]
 
     def play_turn(self, text: str, actor: str | None = None) -> TurnView:
         """Run one turn and commit it, taking any waiting roll as it fell.

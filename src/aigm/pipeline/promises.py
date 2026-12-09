@@ -161,7 +161,9 @@ def promise_deltas(
         """Add an open promise. A job's reward (``owed``) is never refused for the limit;
         one already open with the same text is the same promise."""
         mine = own(eid)
-        if any(p.get("status") == "open" and p.get("what") == what for p in mine):
+        if any(
+            p.get("status") == "open" and p.get("what") == what and p.get("by") == by for p in mine
+        ):
             return "that promise is already open"
         if not owed and sum(p.get("status") == "open" for p in mine) >= MAX_OPEN:
             return f"{eid} already has {MAX_OPEN} open promises"

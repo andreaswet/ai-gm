@@ -21,6 +21,13 @@
     </dl>
     {% endif %}
     {% if dice and turn.rolls %}<button class="dice-link" type="button" data-dice-turn="{{ turn.turn }}" aria-controls="dice-panel" aria-haspopup="dialog">Show the dice</button>{% endif %}
+    {% if turn.item_changes %}
+    <ul class="item-notes" aria-label="Items this turn">
+      {% for change in turn.item_changes %}
+      <li class="{{ 'gain' if change.count > 0 else 'loss' }}">{{ "+" if change.count > 0 else "−" }} {{ change.count|abs }} {{ change.item }} <span class="muted">· {{ change.who }}</span></li>
+      {% endfor %}
+    </ul>
+    {% endif %}
   </figure>
   {{ turn.narration|narration_blocks }}
 {% endmacro %}

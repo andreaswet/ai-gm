@@ -1890,3 +1890,24 @@ def test_the_character_sheet_lists_items_with_usage_examples(
     assert "<summary>Flask of oil × 2</summary>" in page
     assert "I throw the flask of oil at the wolf" in page
     assert "<li>Rope</li>" in page and "<dt>Items</dt>" not in page
+
+
+def test_item_changes_show_under_the_turn(client: TestClient, tmp_path: Path) -> None:
+    shutil.copytree(
+        Path(__file__).parents[1] / "playtests" / "rules" / "sample",
+        tmp_path / "campaigns" / "rules" / "sample",
+    )
+    token = login(client)
+    form = {"csrf": token, "name": "sip", "ruleset": "d20", "character": "Wren", "rules": "sample"}
+    client.post("/campaigns", data=form)
+    with closing(sqlite3.connect(tmp_path / "campaigns" / "sip.sqlite3")) as db, db:
+        (raw,) = db.execute("SELECT initial_state FROM campaign").fetchone()
+        state = json.loads(raw)
+        state["entities"]["player"]["items"] = {"Healing draught": 2}
+        db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
+    set_testing_mode(client, token, True, "sip")
+    action = '{"kind":"use_item","params":{"item":"Healing draught"}}'
+    client.post("/campaigns/sip/turn", data={"action": action, "csrf": token})
+    page = client.get("/campaigns/sip").text
+    assert '<li class="loss">− 1 Healing draught <span class="muted">· Wren</span></li>' in page
+    assert "item-notes" in client.get("/campaigns/sip/story").text

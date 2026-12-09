@@ -136,6 +136,8 @@ class TurnView:
     """Rows the ruleset adds to the roll slip, such as each boon with its reason (D-037)."""
     cards: tuple[RollCard, ...] = ()
     """The dice panel's cards for this turn's rolls (D-065)."""
+    item_changes: tuple[ItemChange, ...] = ()
+    """What the party gained or lost this turn, from the deltas code applied (issue #283)."""
 
 
 @dataclass(frozen=True)
@@ -238,6 +240,15 @@ class SceneSnapshot:
             location=self.location.display_name if self.location else None,
             present=tuple(entity.display_name for entity in self.present),
         )
+
+
+@dataclass(frozen=True)
+class ItemChange:
+    """One item a party member gained (``count`` above 0) or lost in a turn (issue #283)."""
+
+    who: str
+    item: str
+    count: int
 
 
 @dataclass(frozen=True)
@@ -517,6 +528,7 @@ class CampaignSession:
         self._state = state
         self._latest: Event | None = None
         self._locations: dict[int, tuple[EntityView, ...]] = {}
+        self._item_changes: dict[int, tuple[ItemChange, ...]] = {}
         self._providers_factory = providers_factory
         self._prompts = TurnPrompts.load()
         self._lock = _campaign_lock(path)
@@ -960,10 +972,13 @@ class CampaignSession:
         """Apply turns committed since this session last looked, in order."""
         state = self._state
         for event in store.iter_events(after_turn=state.turn):
+            party = state.party or [self._player_id]
+            before = {pc: carried(state.entities[pc].attrs) for pc in party}
             for delta in event.resolution.deltas if event.resolution else ():
                 state = apply_recorded_delta(state, delta)
             for delta in event.extracted:
                 state = apply_recorded_delta(state, delta)
+            self._item_changes[event.turn] = _item_changes(state, before)
             state.turn = event.turn
             self._latest = event
             self._record_location(state)
@@ -1012,7 +1027,21 @@ class CampaignSession:
             combat_test=combat_test,
             slip=slip,
             cards=tuple(self.ruleset.roll_cards(resolution)) if resolution and event.rolls else (),
+            item_changes=self._item_changes.get(event.turn, ()),
         )
+
+
+def _item_changes(state: GameState, before: dict[str, dict[str, int]]) -> tuple[ItemChange, ...]:
+    """What each party member's items changed by in a turn, gains first (issue #283)."""
+    changes = []
+    for pc, had in before.items():
+        entity = state.entities.get(pc)
+        now = carried(entity.attrs) if entity else {}
+        name = (entity_title(entity.attrs) if entity else None) or pc
+        for item in dict.fromkeys([*had, *now]):
+            if (diff := now.get(item, 0) - had.get(item, 0)) != 0:
+                changes.append(ItemChange(name, item, diff))
+    return tuple(sorted(changes, key=lambda c: c.count < 0))
 
 
 def _slip(rows: object) -> tuple[tuple[str, str], ...]:

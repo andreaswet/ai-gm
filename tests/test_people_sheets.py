@@ -14,6 +14,7 @@ from aigm.llm import Completion, FakeProvider, Usage
 from aigm.memory import MemoryStore
 from aigm.pipeline import Providers, TurnPrompts, replay
 from aigm.pipeline.extraction import check_extracted
+from aigm.pipeline.minds import people_brief
 from aigm.pipeline.people import (
     MORE,
     PUBLIC,
@@ -23,6 +24,7 @@ from aigm.pipeline.people import (
     local_kin,
     need_more,
     pick_personality,
+    sheet_deltas,
 )
 from aigm.ruleset import PeopleSeeds, StateDelta
 from aigm.session import CampaignSession
@@ -44,6 +46,8 @@ SHEET_ONE = {
     "core": "Up before dawn, humming off key.",
     "wants": "To make one blade worth a song.",
     "moment_of_truth": "He bars the door and hands out every blade he has.",
+    "manner": "Gruff with strangers, gentle with apprentices, stammers when sincere.",
+    "offers": "Repairs and an introduction to the reeve.",
     "secret": "He still owes the reeve for the forge.",
     "romance": "guarded after an old hurt",
     "roots": ["forge"],
@@ -197,14 +201,15 @@ def _state() -> GameState:
 def test_code_checks_every_field_and_root() -> None:
     state = _state()
     assert check_sheet(SHEET_ONE, state, "brannoc") is None
-    for key in (*PUBLIC, "past", "core", "wants", "moment_of_truth", "roots"):
+    for key in (*PUBLIC, "past", "core", "wants", "moment_of_truth", "manner", "roots"):
         missing = {k: v for k, v in SHEET_ONE.items() if k != key}
         assert check_sheet(missing, state, "brannoc") is not None, key
     assert "root" in (check_sheet({**SHEET_ONE, "roots": ["nowhere"]}, state, "brannoc") or "")
     assert check_sheet({**SHEET_ONE, "roots": []}, state, "brannoc")
     assert check_sheet({**SHEET_ONE, "looks": "x " * 31}, state, "brannoc")
     assert check_sheet({**SHEET_ONE, "romance": "smitten"}, state, "brannoc")
-    no_extras = {k: v for k, v in SHEET_ONE.items() if k not in ("secret", "romance")}
+    assert check_sheet({**SHEET_ONE, "offers": "x " * 31}, state, "brannoc")
+    no_extras = {k: v for k, v in SHEET_ONE.items() if k not in ("secret", "romance", "offers")}
     assert check_sheet(no_extras, state, "brannoc") is None
     assert check_more(SHEET_TWO, state, "brannoc") is None
     assert check_more({**SHEET_TWO, "link": "brannoc"}, state, "brannoc")
@@ -315,3 +320,11 @@ rarity = "common"
     (only,) = pack.personalities["common"]
     assert only.name == "Shepherd"
     assert pick_personality(Dice(1), pack.personalities).name == "Shepherd"
+
+
+def test_the_brief_shows_manner_and_offers() -> None:  # issue #263
+    state = _state()
+    for delta in sheet_deltas("brannoc", SHEET_ONE, {}, 1):
+        state.entities["brannoc"].attrs[delta.path] = delta.value
+    brief = people_brief(state, ["pc"], {})
+    assert SHEET_ONE["manner"] in brief and SHEET_ONE["offers"] in brief

@@ -79,8 +79,17 @@ RARITY = (("common", 60), ("less common", 90), ("rare", 100))
 PUBLIC = {"looks": 30, "public_life": 30, "voice": 15, "fighting": 15, "temperament": 5}
 """Fields the player sees, with word limits; together they form ``description``, within
 its 100 words (D-032)."""
-HIDDEN = {"past": 80, "core": 40, "wants": 30, "moment_of_truth": 40}
-SECRET_LIMIT = 30
+HIDDEN = {
+    "past": 80,
+    "core": 40,
+    "wants": 30,
+    "moment_of_truth": 40,
+    "manner": 40,
+}
+"""Fields only the AI reads, with word limits. ``manner`` and the optional ``offers`` were
+added after comparing with hand-written NPC pages (#263)."""
+OPTIONAL = {"secret": 30, "offers": 30}
+"""Hidden fields the AI may leave out, with word limits."""
 ROMANCE = (
     "shy and flustered",
     "guarded after an old hurt",
@@ -105,7 +114,7 @@ SHEET_SCHEMA: JSON = {
     "type": "object",
     "required": [*PUBLIC, *HIDDEN, "roots"],
     "properties": {
-        **{k: STRING for k in (*PUBLIC, *HIDDEN, "secret")},
+        **{k: STRING for k in (*PUBLIC, *HIDDEN, *OPTIONAL)},
         "romance": {"enum": list(ROMANCE)},
         "roots": {"type": "array", "items": STRING},
     },
@@ -217,8 +226,9 @@ def check_sheet(data: object, state: GameState, eid: str) -> str | None:
     for key, limit in (*PUBLIC.items(), *HIDDEN.items()):
         if reason := _text(data, key, limit):
             return reason
-    if reason := _text(data, "secret", SECRET_LIMIT, required=False):
-        return reason
+    for key, limit in OPTIONAL.items():
+        if reason := _text(data, key, limit, required=False):
+            return reason
     if data.get("romance") is not None and data["romance"] not in ROMANCE:
         return "romance must be one of the listed attitudes"
     roots = data.get("roots")
@@ -255,7 +265,7 @@ def description(sheet: JSON) -> str:
 
 def sheet_deltas(eid: str, data: JSON, seed: JSON, turn: int) -> list[StateDelta]:
     """Deltas that save step 1: the hidden sheet, then the description it forms."""
-    keys = (*PUBLIC, *HIDDEN, "secret", "romance", "roots")
+    keys = (*PUBLIC, *HIDDEN, *OPTIONAL, "romance", "roots")
     sheet = {**seed, **{k: data[k] for k in keys if data.get(k) is not None}}
     sheet.update({STEP: 1, WRITTEN: turn})
     return [

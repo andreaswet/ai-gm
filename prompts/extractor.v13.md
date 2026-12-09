@@ -140,6 +140,21 @@ nothing done are not an act. At most one act per character; when unsure, leave
 it out. Never give a number; code decides how much it counts. Code keeps these; never write `knows_player`, a
 sheet or a `relationship` yourself.
 
+## Companions
+
+Add a `joins` list only when a character and a player character clearly agreed
+to travel together beyond this scene. Each entry has the character's `id`,
+`agreed_by` (the ID of the player character who agreed), and three short lines
+of up to 20 words: `approves` (what they like the party to do), `disapproves`
+(what they dislike the party doing) and `goal` (one thing they want for
+themselves). A job offer, a deal, a handshake or help for one scene is not
+joining. Add a `disapproved` list with the `id` of each companion (marked
+`companion` in Existing entities) who saw the party do something they
+disapprove of this turn, and a `parts` list with the `id` of each companion
+who leaves the party or is sent away. Leave these out when nothing like that
+happened. Code keeps these; never write `companion` or `companionship`
+yourself.
+
 The `scene` object says what changed in the current scene during this
 narration. People stay in the scene until the narration says otherwise, so
 report only changes:

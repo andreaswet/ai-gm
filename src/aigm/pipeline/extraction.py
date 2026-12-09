@@ -28,10 +28,18 @@ TEXT_LIMITS = {"description": 100, "notes": 200}
 hidden notes only the AI reads. Tuned here after play-tests."""
 LAST_PLACE = "last_place"
 """A character's last known place, kept by code only (D-032, golden rule 7)."""
-CODE_ONLY = (LAST_PLACE, "founder", "sheet", "knows_player", "relationship")
+CODE_ONLY = (
+    LAST_PLACE,
+    "founder",
+    "sheet",
+    "knows_player",
+    "relationship",
+    "companion",
+    "companionship",
+)
 """Fields only code writes: the last known place, a faction's founder, a person's sheet,
-what they know about the player and how they feel about them (D-032, D-059, D-067, D-068,
-D-070)."""
+what they know about the player, how they feel about them, and whether and how they travel
+with the party (D-032, D-059, D-067, D-068, D-070)."""
 EXTRACTOR_SCHEMA: JSON = {
     "type": "object",
     "required": ["deltas", "scene"],

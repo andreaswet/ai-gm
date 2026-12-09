@@ -1,0 +1,130 @@
+"""Companions who join by agreement and can leave (D-067, amending D-035).
+
+Code adds a companion only from the extractor's ``joins`` report, which must name the
+player character who agreed. A companion keeps what they approve and disapprove of and one
+goal. When the extractor reports the party did something a companion disapproves of, code
+moves them one step up the reaction ladder; on the last step, or when either side says
+they part ways (``parts``), code ends the companionship and the companion leaves the
+scene, staying in the world where they were left (D-032).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Collection
+
+from aigm.core import SCENE_TARGET, GameState
+from aigm.ruleset import JSON, StateDelta
+
+COMPANION = "companion"
+"""``True`` while a character travels with the party (the flag the rulesets read)."""
+BOND = "companionship"
+"""A companion's record, kept by code: ``agreed_by``, ``approves``, ``disapproves``,
+``goal`` and their ``step`` on the ladder."""
+LADDER = ("content", "argues", "goes quiet", "refuses to take part", "leaves")
+"""How a companion reacts to acts they disapprove of, one step per act; the last ends it."""
+LINE_LIMIT = 20
+"""Most words in an approves, disapproves or goal line."""
+
+ID_ROWS: JSON = {
+    "type": "array",
+    "items": {"type": "object", "required": ["id"], "properties": {"id": {"type": "string"}}},
+}
+JOINS_SCHEMA: JSON = {
+    "type": "array",
+    "description": "Characters who clearly agreed to travel with the party beyond this scene.",
+    "items": {
+        "type": "object",
+        "required": ["id", "agreed_by", "approves", "disapproves", "goal"],
+        "properties": {
+            k: {"type": "string"} for k in ("id", "agreed_by", "approves", "disapproves", "goal")
+        },
+    },
+}
+
+
+def bond(state: GameState, eid: str) -> JSON | None:
+    entity = state.entities.get(eid)
+    value = entity.attrs.get(BOND) if entity else None
+    if entity is None or entity.attrs.get(COMPANION) is not True or not isinstance(value, dict):
+        return None
+    return value
+
+
+def companion_line(state: GameState, eid: str) -> str | None:
+    """The people brief's line for a companion: what they care about and their step."""
+    record = bond(state, eid)
+    if record is None:
+        return None
+    return (
+        f"companion: approves of {record['approves']}; disapproves of "
+        f"{record['disapproves']}; goal: {record['goal']}; now {LADDER[record['step']]}. "
+        "Never strikes a player character, even when leaving."
+    )
+
+
+def _rows(data: JSON, key: str, bad: list[tuple[object, str]]) -> list:
+    rows = data.get(key, [])
+    if isinstance(rows, list):
+        return rows
+    bad.append((rows, f"{key} must be a list"))
+    return []
+
+
+def companion_deltas(
+    report: object, state: GameState, pcs: Collection[str]
+) -> tuple[list[StateDelta], list[tuple[object, str]]]:
+    """Code's changes from the extractor's ``joins``, ``disapproved`` and ``parts`` reports,
+    and the rejected entries with why. One change per character per turn."""
+    data = report if isinstance(report, dict) else {}
+    bad: list[tuple[object, str]] = []
+    deltas: list[StateDelta] = []
+    done: set[str] = set()
+
+    def person(eid: object) -> bool:
+        entity = state.entities.get(eid) if isinstance(eid, str) else None
+        return entity is not None and entity.kind == "character" and eid not in pcs
+
+    for row in _rows(data, "joins", bad):
+        eid = row.get("id") if isinstance(row, dict) else None
+        lines = {k: row.get(k) for k in ("approves", "disapproves", "goal")} if eid else {}
+        if not person(eid) or eid not in state.scene.present:
+            bad.append((row, "only a character present can join"))
+        elif bond(state, eid) is not None or eid in done:
+            bad.append((row, "already a companion"))
+        elif row.get("agreed_by") not in pcs:
+            bad.append((row, "agreed_by must name the player character who agreed"))
+        elif not all(
+            isinstance(v, str) and v.strip() and len(v.split()) <= LINE_LIMIT
+            for v in lines.values()
+        ):
+            bad.append((row, f"approves, disapproves and goal need up to {LINE_LIMIT} words"))
+        else:
+            record = {"agreed_by": row["agreed_by"], **lines, "step": 0}
+            deltas += [
+                StateDelta("set", eid, BOND, record),
+                StateDelta("set", eid, COMPANION, True),
+            ]
+            done.add(eid)
+
+    leaving: list[str] = []
+    for key in ("disapproved", "parts"):
+        for row in _rows(data, key, bad):
+            eid = row.get("id") if isinstance(row, dict) else None
+            record = bond(state, eid) if isinstance(eid, str) else None
+            if record is None:
+                bad.append((row, f"{key} needs a companion's ID"))
+            elif eid in done:
+                bad.append((row, "one change per companion per turn"))
+            else:
+                done.add(eid)
+                step = len(LADDER) - 1 if key == "parts" else record["step"] + 1
+                if step >= len(LADDER) - 1:
+                    leaving.append(eid)
+                else:
+                    deltas.append(StateDelta("set", eid, BOND, {**record, "step": step}))
+    for eid in leaving:  # they stay in the world, where they were left (D-032)
+        deltas.append(StateDelta("set", eid, COMPANION, False))
+        deltas.append(StateDelta("set", eid, BOND, None))
+        if eid in state.scene.present:
+            deltas.append(StateDelta("remove", SCENE_TARGET, "present", eid))
+    return deltas, bad

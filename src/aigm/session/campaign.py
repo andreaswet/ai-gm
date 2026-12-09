@@ -52,9 +52,10 @@ from aigm.pipeline.relations import relationship, step
 from aigm.ruleset import JSON, AttackRecord, Choice, Panel, Pick, RollCard, Ruleset
 from aigm.session.settings import SettingPack, load_setting, place_position, rules_pack_folder
 
-HIDDEN = ("notes", "sheet", "relationship", "knows_player")
+HIDDEN = ("notes", "sheet", "relationship", "knows_player", "companionship")
 """Fields only the AI reads: hidden notes (D-032), the full people sheet (D-068), the raw
-relationship record (D-067; the People tab shows its step) and what they know (D-070)."""
+relationship record (D-067; the People tab shows its step), what they know (D-070) and a
+companion's record (D-067)."""
 """A character's hidden text (D-032): the AI reads it, the player never sees it."""
 
 INTENT_ERROR_MESSAGE = "I couldn't resolve that action. Try rephrasing or naming your target."

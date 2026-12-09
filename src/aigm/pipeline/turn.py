@@ -39,6 +39,7 @@ from aigm.dice import Dice
 from aigm.llm import Completion, FakeProvider, Message, PromptTemplate, Provider, Usage, load_prompt
 from aigm.memory import EntityRecord, RetrievedMemory
 from aigm.pipeline.apply import _apply_checked, _committed_delta
+from aigm.pipeline.companions import bond, companion_deltas
 from aigm.pipeline.extraction import (
     MISSING_CAME_ALONG,
     DroppedDelta,
@@ -91,7 +92,7 @@ from aigm.pipeline.people import (
     sheet_deltas,
     sheet_slots,
 )
-from aigm.pipeline.relations import relation_deltas
+from aigm.pipeline.relations import relation_deltas, relationship, step
 from aigm.pipeline.render import (
     _acting_pcs,
     _narrator_input,
@@ -188,7 +189,7 @@ class TurnPrompts:
         *,
         intent: int = 11,
         narrator: int = 7,
-        extractor: int = 12,
+        extractor: int = 13,
         judge: int = 1,
         foe: int = 2,
         foe_choice: int = 2,
@@ -1134,9 +1135,12 @@ class TurnPipeline:
         pcs = new_state.pcs(self.player_id)
         learned, bad = knowledge_deltas(output, new_state, pcs)
         felt, bad_acts = relation_deltas(output, new_state, pcs)
-        dropped += [DroppedDelta(row, reason) for row, reason in (*bad, *bad_acts)]
+        # Companions join by agreement and walk the reaction ladder (D-067).
+        bonds, bad_bonds = companion_deltas(output, new_state, pcs)
+        bad += [*bad_acts, *bad_bonds]
+        dropped += [DroppedDelta(row, reason) for row, reason in bad]
         new_state = _apply_scene(
-            self.ruleset, new_state, [*learned, *felt], turn, extracted, dropped
+            self.ruleset, new_state, [*learned, *felt, *bonds], turn, extracted, dropped
         )
 
         # 6d. People sheets (D-068): step 1 for the newly named, step 2 for those met again.
@@ -1191,8 +1195,20 @@ class TurnPipeline:
             return state
         pcs = state.pcs(self.player_id)
         first = need_sheet(state, pcs)
+        # Step 2 is also due when a relationship moves a step or someone joins (D-068).
+        mattered = [
+            eid
+            for eid in state.scene.present
+            if eid in before.entities
+            and (
+                _felt(before, eid) != _felt(state, eid)
+                or (bond(state, eid) is not None and bond(before, eid) is None)
+            )
+        ]
         jobs = [(eid, True) for eid in first]
-        jobs += [(eid, False) for eid in need_more(before, state, pcs) if eid not in first]
+        jobs += [
+            (eid, False) for eid in need_more(before, state, pcs, mattered) if eid not in first
+        ]
         for eid, new in jobs[:SHEETS_PER_TURN]:
             if new:
                 seed: JSON = {"personality": asdict(pick_personality(dice, self.personalities))}
@@ -1344,6 +1360,12 @@ def replay(
     while not isinstance(result, TurnResult):
         result = pipeline.resume(result, None)
     return result
+
+
+def _felt(state: GameState, eid: str) -> str | None:
+    """The relationship step a character is on, if they have one (D-067)."""
+    rel = relationship(state, eid)
+    return step(rel["score"]) if rel else None
 
 
 def _provider_role(role: str) -> str:

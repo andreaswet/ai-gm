@@ -262,12 +262,7 @@ attacks = [
   { text = "It coils around its prey.", effect = "held", parry = true },
 ]
 
-# The tables a new person is rolled on (D-068). Made up for tests.
+# What a new person is rolled on (D-068). Made up for tests.
 [people]
 kin = { marsh-folk = 6, hill-folk = 3, river-folk = 1 }
 ages = ["young", "adult", "old"]
-professions = ["ferry hand", "hunter", "tinker"]
-motivations = ["pay a debt", "find a lost sister", "leave the marsh"]
-traits = ["hums when nervous", "counts everything", "never sits down"]
-attitudes = { hostile = "hostile", evasive = "wary", indifferent = "curious", friendly = "welcoming" }
-stats = { default = "cutpurse", hunter = "reeve" }

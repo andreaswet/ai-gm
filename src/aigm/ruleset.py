@@ -346,21 +346,15 @@ class RelatedActions(Protocol):
         ...
 
 
-FIRST_MEETINGS = ("afraid", "hostile", "wary", "curious", "welcoming")
-"""How a person first meets the player, which sets the starting relationship (D-067)."""
-
-
 @runtime_checkable
 class PeopleSeeds(Protocol):
     """Optional: who people are in this game (D-068). A ruleset without it still writes
     sheets, without these fields."""
 
     def person_seed(self, dice: Dice, local: Mapping[str, int]) -> dict[str, str]:
-        """Picks code makes with ``dice`` when a person first gets a sheet, such as kin,
-        profession and a stat type, as short texts the sheet writer reads. ``local`` holds
-        the place's own kin weights, if the setting gives any. A ``first_meeting`` entry,
-        one of :data:`FIRST_MEETINGS`, is how they first meet the player when the story
-        doesn't say."""
+        """Picks code makes with ``dice`` when a person first gets a sheet, such as kin and
+        age, as short texts the sheet writer reads. ``local`` holds the place's own kin
+        weights, if the setting gives any."""
         ...
 
 

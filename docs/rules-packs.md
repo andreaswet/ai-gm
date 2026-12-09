@@ -73,13 +73,10 @@ Stretch and shift rests require the GM's `interrupted` judgment and `reason`.
 Shift rests also require a `safe` judgment and `safety_reason`. The ruleset
 updates the clock and sheet once an activity completes.
 
-`[people]` is optional. It holds the tables a person is rolled on when the story
-first names them (D-068): `kin` weights by kin name (a setting place may weight
-kin locally), `ages`, `professions`, `motivations` and `traits` lists,
-`attitudes` mapping each attitude to how they first meet the player (afraid,
-hostile, wary, curious or welcoming; D-067), and `stats`, which maps a
-profession (or `default`) to a humanoid `[foes.<kind>]` sheet as their stat type.
-Code rolls each with the turn's dice; the AI writes the sheet to fit them.
+`[people]` is optional. It holds what a person is rolled on when the story first
+names them (D-068): `kin` weights by kin name (a setting place may weight kin
+locally) and an `ages` list. Code rolls both with the turn's dice; the AI writes
+the sheet to fit them.
 
 `combat.crafting_skill` names the skill used to repair an item broken while
 parrying. Put `crafting_tools = true` in the starting character's sheet if

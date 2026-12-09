@@ -13,8 +13,7 @@ used by a character with nothing in hand, and an optional ``[npc]`` table gives 
 for non-player characters (issue #201). Optional ``[foes.<kind>]`` tables are foe sheets
 (D-054): what a new foe of that kind starts with; a monster's sheet has a D6 ``attacks``
 table, natural armor, resistances and immunities (issue #211). An optional ``[people]``
-table holds the tables a new person is rolled on: kin weights, age, profession,
-motivation, trait and attitude, and a stat type per profession (D-068). Pack content stays off
+table holds kin weights and ages a new person is rolled on (D-068). Pack content stays off
 GitHub, except the made-up sample pack used by tests.
 """
 
@@ -25,7 +24,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
-from aigm.ruleset import FIRST_MEETINGS, RulesPackError
+from aigm.ruleset import RulesPackError
 from aigm.rulesets.d20.fear import FearRow, read_table
 
 ATTRIBUTE_COUNT = 6
@@ -200,13 +199,6 @@ class People:
     kin: dict[str, int]
     """Each kin's weight among new people."""
     ages: tuple[str, ...]
-    professions: tuple[str, ...]
-    motivations: tuple[str, ...]
-    traits: tuple[str, ...]
-    attitudes: dict[str, str]
-    """Each attitude's first meeting (D-067)."""
-    stats: dict[str, str]
-    """Stat type (a foe sheet) by profession, with a ``default``."""
 
 
 @dataclass(frozen=True)
@@ -420,56 +412,26 @@ def _pack(data: dict[str, Any]) -> RulesPack:
         },
         foes=foes,
         crafting_skill=crafting,
-        people=_people(data.get("people"), foes),
+        people=_people(data.get("people")),
     )
 
 
-def _people(table: object, foes: dict[str, FoeSheet]) -> People | None:
-    """The optional ``[people]`` table (D-068): ``kin`` weights; ``ages``, ``professions``,
-    ``motivations`` and ``traits`` lists; ``attitudes`` mapping each attitude to a first
-    meeting (D-067); and ``stats`` mapping a profession (or ``default``) to a humanoid foe
-    sheet."""
+def _people(table: object) -> People | None:
+    """The optional ``[people]`` table (D-068): ``kin`` weights and an ``ages`` list."""
     if table is None:
         return None
     if not isinstance(table, dict):
         raise ValueError("people must be a table")
-
-    def texts(key: str) -> tuple[str, ...]:
-        row = table.get(key)
-        if not isinstance(row, list) or not row:
-            raise ValueError(f"people.{key} must be a non-empty list")
-        return tuple(_text(v, f"people.{key}") for v in row)
-
     kin = table.get("kin")
     if not isinstance(kin, dict) or not kin:
         raise ValueError("people.kin needs a weight for at least one kin")
     for name, weight in kin.items():
         if type(weight) is not int or weight < 1:
             raise ValueError(f"people.kin.{name} must be a positive whole number")
-    attitudes = table.get("attitudes")
-    if not isinstance(attitudes, dict) or not attitudes:
-        raise ValueError("people.attitudes must map each attitude to a first meeting")
-    for name, meeting in attitudes.items():
-        if meeting not in FIRST_MEETINGS:
-            raise ValueError(f"people.attitudes.{name} must be one of {', '.join(FIRST_MEETINGS)}")
-    professions = texts("professions")
-    stats = table.get("stats")
-    if not isinstance(stats, dict) or "default" not in stats:
-        raise ValueError("people.stats needs a default foe sheet")
-    for key, kind in stats.items():
-        if key != "default" and key not in professions:
-            raise ValueError(f"people.stats.{key} is not a profession")
-        if kind not in foes or foes[kind].creature != "humanoid":
-            raise ValueError(f"people.stats.{key} must name a humanoid foe sheet")
-    return People(
-        dict(kin),
-        texts("ages"),
-        professions,
-        texts("motivations"),
-        texts("traits"),
-        dict(attitudes),
-        dict(stats),
-    )
+    ages = table.get("ages")
+    if not isinstance(ages, list) or not ages:
+        raise ValueError("people.ages must be a non-empty list")
+    return People(dict(kin), tuple(_text(a, "people.ages") for a in ages))
 
 
 def _combat(

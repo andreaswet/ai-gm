@@ -164,11 +164,10 @@ def test_the_same_seed_gives_the_same_type_kin_and_profession(tmp_path: Path) ->
         session = game(tmp_path / run, script, "d20")
         session.play_turn("I walk into the forge")
         sheet = session._state.entities["brannoc"].attrs[SHEET]
-        keys = ("personality", "kin", "age", "profession", "motivation", "trait", "attitude")
-        picks.append({k: sheet[k] for k in (*keys, "first_meeting", "stat_type")})
+        picks.append({k: sheet[k] for k in ("personality", "kin", "age")})
     assert picks[0] == picks[1]
     assert picks[0]["kin"] in ("marsh-folk", "hill-folk", "river-folk")
-    assert picks[0]["stat_type"] in ("cutpurse", "reeve")  # humanoid sheets only
+    assert picks[0]["age"] in ("young", "adult", "old")
 
 
 def test_the_d20_ruleset_seeds_people_from_its_pack() -> None:
@@ -176,11 +175,6 @@ def test_the_d20_ruleset_seeds_people_from_its_pack() -> None:
     assert isinstance(rs, PeopleSeeds)
     assert rs.person_seed(Dice(5), {}) == rs.person_seed(Dice(5), {})
     assert not isinstance(registry.load("simple_d6"), PeopleSeeds)
-    seeds = [rs.person_seed(Dice(n), {}) for n in range(60)]
-    meetings = {"hostile": "hostile", "evasive": "wary", "indifferent": "curious"}
-    for seed in seeds:
-        assert seed["first_meeting"] == {**meetings, "friendly": "welcoming"}[seed["attitude"]]
-        assert seed["stat_type"] == ("reeve" if seed["profession"] == "hunter" else "cutpurse")
     # A mostly-river town: the place's own weights come first; 0 rules a kin out.
     local = {"river-folk": 9, "marsh-folk": 0}
     kin = {rs.person_seed(Dice(n), local)["kin"] for n in range(60)}

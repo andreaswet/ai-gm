@@ -3900,9 +3900,8 @@ class D20:
         return CLOCK_UNITS
 
     def person_seed(self, dice: Dice, local: Mapping[str, int]) -> dict[str, str]:
-        """The book's way to make an NPC (D-068): kin (weighted, the place's own weights
-        first), age, profession, motivation, trait and attitude rolled from the pack's
-        tables; the attitude gives the first meeting (D-067), the profession the stat type."""
+        """A new person's kin (weighted, the place's own weights first) and age, rolled from
+        the pack's ``[people]`` tables (D-068)."""
         people = self.pack.people
         if people is None:
             return {}
@@ -3911,17 +3910,8 @@ class D20:
         (roll,) = dice.roll(1, sum(weights.values()), "person kin")
         totals = accumulate(weights.values())
         seed = {"kin": next(k for k, top in zip(weights, totals, strict=True) if roll <= top)}
-        for key, table in (
-            ("age", people.ages),
-            ("profession", people.professions),
-            ("motivation", people.motivations),
-            ("trait", people.traits),
-            ("attitude", tuple(people.attitudes)),
-        ):
-            (index,) = dice.roll(1, len(table), f"person {key}")
-            seed[key] = table[index - 1]
-        seed["first_meeting"] = people.attitudes[seed["attitude"]]
-        seed["stat_type"] = people.stats.get(seed["profession"], people.stats["default"])
+        (age,) = dice.roll(1, len(people.ages), "person age")
+        seed["age"] = people.ages[age - 1]
         return seed
 
     @staticmethod

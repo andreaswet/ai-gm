@@ -785,6 +785,9 @@ class CampaignSession:
             _waiting[key] = result
             return self._waiting_view(result)
         _waiting.pop(key, None)
+        party = self._state.party or [self._player_id]
+        before = {pc: carried(self._state.entities[pc].attrs) for pc in party}
+        self._item_changes[result.event.turn] = _item_changes(result.state, before)
         self._state, self._latest = result.state, result.event
         self._record_location(result.state)
         view = replace(

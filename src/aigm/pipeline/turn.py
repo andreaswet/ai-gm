@@ -1133,6 +1133,8 @@ class TurnPipeline:
             log.warning("turn %d: dropped extracted delta %r: %s", turn, proposal, reason)
             dropped.append(DroppedDelta(proposal, reason or "invalid"))
 
+        # Who was here before anyone left: a job can be offered by someone who then goes.
+        was_here = list(new_state.scene.present)
         # 6b. Scene changes, after new entities exist; each is validated like any delta. A
         # character who can't act (at 0 HP) changes nothing in the scene.
         report = _scene_report(output.get("scene") if isinstance(output, dict) else None, dropped)
@@ -1166,7 +1168,7 @@ class TurnPipeline:
         # Items change hands only through code (D-055, issue #271).
         moved, bad_items = item_deltas(output, new_state, pcs)
         # Jobs people offer, accepted only in the player's own words (D-064).
-        work, bad_jobs = job_deltas(output, new_state, pcs, player_input)
+        work, bad_jobs = job_deltas(output, new_state, pcs, player_input, was_here)
         bad += [*bad_acts, *bad_bonds, *bad_items, *bad_jobs]
         dropped += [DroppedDelta(row, reason) for row, reason in bad]
         new_state = _apply_scene(

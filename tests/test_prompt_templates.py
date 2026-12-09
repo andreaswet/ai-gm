@@ -51,7 +51,7 @@ SNAPSHOT_CASES = [
         },
     ),
     ("narrator", 8, {**RENDER_CASES["narrator"], "people": "(none)"}),
-    ("extractor", 15, RENDER_CASES["extractor"]),
+    ("extractor", 16, RENDER_CASES["extractor"]),
     (
         "judge",
         1,
@@ -114,7 +114,7 @@ def test_only_the_loaded_prompt_versions_are_kept() -> None:
         "intent.v11.md",
         "narrator.v8.md",
         "narrator.v10.md",  # a candidate until it beats v8 in play-tests (D-071)
-        "extractor.v15.md",
+        "extractor.v16.md",
         "judge.v1.md",
         "foe.v2.md",
         "foe_choice.v2.md",

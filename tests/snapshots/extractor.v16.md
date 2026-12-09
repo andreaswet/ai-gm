@@ -167,6 +167,31 @@ of who receives it in `to`. Use the item's name as the character's items list
 shows it. Worn armor and the weapon in hand are not items here. Code keeps the
 items; never write `items` yourself.
 
+## Jobs
+
+Code keeps jobs; never create or change an entity of kind `job` yourself. Report
+them in four lists, and leave each out when nothing like it happened:
+- `job_offers`: a character present in Current scene, not a player character,
+  asked the party to do something for them this turn. Give the `giver` (their
+  ID), `asked` (what they asked, in their terms, at most 40 words), `goal` (one
+  line), one to four `steps`, each with a `step` and a `done_when` line (the
+  simplest state that settles it, such as "dealt with = killed, captured,
+  driven off or talked down", with no trip back to the giver), and `reward`
+  (what was promised, or "nothing said"). A promise is not payment: coins or
+  items change hands only in `items`, when the story shows them handed over.
+  Add `quote` only when the player's input this turn already agrees to it.
+- `job_accepted`: the player's input this turn agrees to an offered job. Give
+  the `job` ID and `quote`: the player's exact words that agree. Narration alone
+  never accepts a job.
+- `job_steps`: a step of an accepted job is now done. Give the `job` ID, the
+  `step` number (from 1) and a one-line `reason`. Mark only what the narration
+  shows settled.
+- `job_failed`: an accepted job can no longer be done, such as the person to
+  rescue being dead. Give the `job` ID and a one-line `reason`.
+
+Open jobs appear in Existing entities with their status and steps. Don't offer a
+job that repeats one already open, and a giver has at most one open job.
+
 The `scene` object says what changed in the current scene during this
 narration. People stay in the scene until the narration says otherwise, so
 report only changes:

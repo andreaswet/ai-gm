@@ -72,6 +72,16 @@ SNAPSHOT_CASES = [
             "log": "Rowan hits Orc for 4 damage",
         },
     ),
+    (
+        "foe_choice",
+        1,
+        {
+            "question": "Choose a critical effect against Rowan.",
+            "foe": "Orc",
+            "options": "double: Double the weapon dice\narmor: Ignore armor",
+            "log": "Rowan hits Orc for 4 damage",
+        },
+    ),
 ]
 
 
@@ -84,6 +94,7 @@ def test_only_the_loaded_prompt_versions_are_kept() -> None:
         "extractor.v8.md",
         "judge.v1.md",
         "foe.v2.md",
+        "foe_choice.v1.md",
         "anthropic-respond.v1.md",
     }
     assert loaded == TurnPrompts(

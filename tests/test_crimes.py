@@ -7,10 +7,11 @@ import json
 from aigm import registry
 from aigm.core import Entity, GameState, Scene
 from aigm.llm import Completion, FakeProvider, Usage
-from aigm.memory import MemoryStore
+from aigm.memory import EntityRecord, MemoryStore
 from aigm.pipeline import Providers, TurnPipeline, TurnPrompts
 from aigm.pipeline.crimes import CRIMES, crime_deltas, crimes_brief
 from aigm.pipeline.minds import people_brief
+from aigm.pipeline.render import _entity_line
 
 RS = registry.load("simple_d6")
 THEFT = {"what": "Stole a purse from the baker", "place": "market", "victim": "baker"}
@@ -72,6 +73,9 @@ def test_a_crime_seen_by_nobody_is_listed_under_nobody() -> None:
     assert state.entities["market"].attrs[CRIMES][0]["status"] == "suspected"
     assert crimes_brief(state) == ""
     assert "crime" not in people_brief(state, ["pc"], {})
+    # Nor does the raw record reach the narrator through memory.
+    line = _entity_line(EntityRecord(state.entities["market"], 1))
+    assert "purse" not in line and "The Market" in line
 
 
 def test_a_witness_knows_and_telling_a_guard_makes_it_wanted() -> None:

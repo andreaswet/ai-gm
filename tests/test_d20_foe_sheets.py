@@ -151,6 +151,11 @@ def test_the_foe_kind_is_kept_in_the_event_log_and_parsed_from_intent() -> None:
         ('weapon = "Fangs"\nmovement', 'weapon = "Bite"\nmovement', "'Bite' is not in"),
         ('"animal"\nhp = 9', '"animal"\nhp = 0', "hp must be a whole number"),
         ("Tracking = 15 }", "Tracking = 25 }", "skills must map"),
+        (
+            'MIG = 15 }\nskills = { Blades = 14, Evading = 10, Pleading = 13 }\nweapon = "Sword"',
+            'MIG = 6 }\nskills = { Blades = 14, Evading = 10, Pleading = 13 }\nweapon = "Greataxe"',
+            "too weak to use its weapon",
+        ),
     ],
 )
 def test_a_bad_foe_sheet_is_rejected(tmp_path: Path, old: str, new: str, error: str) -> None:
@@ -173,3 +178,16 @@ def test_a_foe_sheet_without_a_weapon_needs_an_unarmed_attack(tmp_path: Path) ->
     (tmp_path / "rules.toml").write_text(text.replace('unarmed = "Fists"', ""))
     with pytest.raises(RulesPackError, match="without a weapon needs combat.unarmed"):
         load_rules_pack(tmp_path)
+
+
+def test_a_sheet_foe_attacks_as_far_as_its_weapon_reaches() -> None:
+    from aigm.rulesets.d20 import fight as fights
+
+    long = {"kind": "character", "foe_kind": "cutpurse", "weapon": "Hookblade", "hp": 7}
+    long |= {"skills": {"Blades": 20}, "movement": 0}
+    state = _state(rat=long)
+    fight = fights.join(None, ["pc", "rat"], ["pc"], Dice(1))
+    state["fight"] = fights.with_distance(fight, "rat", 3)  # Hookblade reaches 4 m
+    result = _fight(state, Foe("rat"))
+    assert [a["name"] for a in result.details["attacks"]] == ["rat"]
+    assert RS._foe_reach(long) == 4 and RS._foe_reach({"attack": 9}) == RS.pack.reach

@@ -1696,7 +1696,8 @@ class D20:
                 log.append(f"{name} gets up")
             apart = fights.distance(fight, foe.id)
             stride = self._movement(char)
-            if apart > self.pack.reach and stride is not None:
+            reach = self._foe_reach(char)
+            if apart > reach and stride is not None:
                 # A foe out of reach closes in on each of its turns; it attacks only if it
                 # gets there.
                 if stride:
@@ -1706,7 +1707,7 @@ class D20:
                     log.append(
                         f"{name} moves in, now {apart} m away" if apart else f"{name} closes in"
                     )
-                if apart > self.pack.reach:
+                if apart > reach:
                     continue
             # The target: the only one there is, else the AI as GM's pick (D-045).
             if planned is None and len(options) > 1:
@@ -2150,7 +2151,7 @@ class D20:
                 raise IntentError(
                     f"{name} is already next to {entity_title(chars[toward]) or toward}"
                 )
-        close = [f for f in up if fights.distance(fight, f) <= pack.reach]
+        close = [f for f in up if fights.distance(fight, f) <= self._foe_reach(chars[f])]
         deltas: list[StateDelta] = []
         free: list[JSON] = []
         harm: list[JSON] = []
@@ -2445,6 +2446,10 @@ class D20:
         """What the character attacks with: the weapon in hand, else the pack's unarmed
         entry (issue #201). Unarmed can't parry, so defences use ``_weapon``."""
         return self._weapon(char) or self.pack.weapons.get(self.pack.unarmed or "")
+
+    def _foe_reach(self, char: JSON) -> int:
+        """How far a foe attacks: a sheet foe's weapon reach, else the pack's (D-054)."""
+        return self.pack.reach if "attack" in char else self._reach(self._wielded(char))
 
     def _reach(self, weapon: Weapon | None) -> int:
         return weapon.reach if weapon is not None and weapon.reach is not None else self.pack.reach

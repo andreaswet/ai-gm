@@ -303,6 +303,11 @@ def _pack(data: dict[str, Any]) -> RulesPack:
     foes = {k: replace(s, weapon=None) if s.weapon == unarmed else s for k, s in foes.items()}
     if unarmed is None and any(sheet.weapon is None for sheet in foes.values()):
         raise ValueError("a foe sheet without a weapon needs combat.unarmed")
+    for kind, sheet in foes.items():
+        might = sheet.attributes.get(strength or "")
+        weapon = weapons.get(sheet.weapon or unarmed or "")
+        if might is not None and weapon is not None and 2 * might < weapon.requires:
+            raise ValueError(f"foe {kind}: too weak to use its weapon")
     for key, table in (("weapon", weapons), ("armor", armor), ("helmet", helmets)):
         if key in character and character[key] not in table:
             raise ValueError(f"character {key} {character[key]!r} is not in the pack's list")

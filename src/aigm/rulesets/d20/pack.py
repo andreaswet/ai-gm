@@ -54,6 +54,8 @@ class Weapon:
     no_parry: bool = False
     no_damage_bonus: bool = False
     metal: bool = False
+    brawl: bool = False
+    """Bare hands or something to hand: a fight begun with it is a brawl (issue #226)."""
 
 
 @dataclass(frozen=True)
@@ -514,7 +516,7 @@ def _weapon(name: str, row: dict[str, Any], skills: dict[str, str], strength: st
         durability=durability,
         **{
             key: _flag(row, key, where)
-            for key in ("subtle", "long", "no_parry", "no_damage_bonus", "metal")
+            for key in ("subtle", "long", "no_parry", "no_damage_bonus", "metal", "brawl")
         },
     )
 

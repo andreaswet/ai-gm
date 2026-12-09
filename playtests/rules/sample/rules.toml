@@ -106,6 +106,7 @@ mishaps = [
 skill = "Brawling"
 damage = 3
 type = "blunt"
+brawl = true
 
 [weapons.Sword]
 skill = "Blades"
@@ -117,6 +118,7 @@ skill = "Blades"
 damage = 6
 type = "blunt"
 toppling = true
+brawl = true
 
 [weapons.Spear]
 skill = "Blades"

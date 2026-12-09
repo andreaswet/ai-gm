@@ -340,6 +340,11 @@ class Waiting:
     """The state the character's own action saw: after the foes who went first (D-041)."""
     plan: _Plan | None = None
     """The turn's intent, kept while a ``before`` defence waits, to play the rest of the turn."""
+    lead: tuple[Action, Resolution, GameState | None] | None = None
+    """While another character in a grouped message settles their own roll (issue #167): the
+    lead's action, settled result and the state it saw. ``action`` is then that character's."""
+    done: tuple[tuple[Action, Resolution], ...] = ()
+    """The other characters whose rolls are settled already, in written order (issue #167)."""
 
     @property
     def turn(self) -> int:
@@ -626,7 +631,26 @@ class TurnPipeline:
                         pending=tuple(more),
                         acting_state=acting_state,
                     )
-            also = self._resolve_also(more, state, resolution, dice, turn)
+            if action is not None and resolution is not None and action.actor in pcs:
+                # Each other character's roll may offer a push too, in written order (#167).
+                walked = self._walk_also(
+                    player_input,
+                    state,
+                    seed,
+                    (action, resolution, acting_state),
+                    [],
+                    more,
+                    dice,
+                    calls,
+                    recent,
+                )
+                if isinstance(walked, Waiting):
+                    return walked
+                also = walked
+            else:
+                also = self._resolve_also(
+                    more, state, [resolution] if resolution else [], dice, turn
+                )
             if action is None and also:
                 action, resolution = also.pop(0)
                 acting = action.actor
@@ -683,11 +707,62 @@ class TurnPipeline:
             acting_state=acting_state,
         )
 
+    def _walk_also(
+        self,
+        player_input: str,
+        state: GameState,
+        seed: int,
+        lead: tuple[Action, Resolution, GameState | None],
+        done: list[tuple[Action, Resolution]],
+        rest: list[Action],
+        dice: Dice,
+        calls: list[LLMCall],
+        recent: list[Event],
+    ) -> Waiting | list[tuple[Action, Resolution]]:
+        """Resolve the other characters' actions one at a time, in written order. The first
+        whose roll offers a choice (a push) pauses the turn for that character (issue #167);
+        otherwise all of them, settled."""
+        turn = state.turn + 1
+        pcs = state.pcs(self.player_id)
+        picks = lead[1].details.get("picks", [])
+        done, rest = list(done), list(rest)
+        if done:
+            picks = done[-1][1].details.get("picks", picks)
+        while rest:
+            earlier = [lead[1], *(r for _, r in done)]
+            resolved = self._resolve_also([rest.pop(0)], state, earlier, dice, turn)
+            if not resolved:
+                continue
+            ((act, res),) = resolved
+            if act.actor in pcs:
+                seen = state.copy()
+                for part in earlier:
+                    seen, _ = self._apply_resolution(seen, part.deltas, turn)
+                choices = tuple(self.ruleset.choices(act, res, seen.to_json()))
+                if choices:
+                    return Waiting(
+                        player_input,
+                        state,
+                        seed,
+                        act,
+                        replace(res, details={**res.details, "picks": list(picks)}),
+                        choices,
+                        dice,
+                        calls,
+                        recent,
+                        pending=tuple(rest),
+                        acting_state=seen,
+                        lead=lead,
+                        done=tuple(done),
+                    )
+            done.append((act, res))
+        return done
+
     def _resolve_also(
         self,
         actions: list[Action],
         state: GameState,
-        resolution: Resolution | None,
+        before: Sequence[Resolution],
         dice: Dice,
         turn: int,
     ) -> list[tuple[Action, Resolution]]:
@@ -701,7 +776,7 @@ class TurnPipeline:
             return done
         scratch = state.copy()
         earlier = []
-        if resolution is not None:
+        for resolution in before:  # the lead's result, then the others' already settled
             earlier.append((scratch.to_json(), resolution))
             scratch, _ = self._apply_resolution(scratch, resolution.deltas, turn)
         ruleset = self.ruleset
@@ -950,6 +1025,8 @@ class TurnPipeline:
                     calls=calls,
                     rejection=None,
                 )
+        if waiting.lead is not None or (waiting.pending and not waiting.defence):
+            return self._after_lead(waiting, action, resolution, dice, calls)
         again, resolution = self._defence(
             waiting.player_input,
             waiting.state,
@@ -990,6 +1067,56 @@ class TurnPipeline:
             acting=action.actor,
             pending=waiting.pending,
             acting_state=waiting.acting_state,
+        )
+
+    def _after_lead(
+        self,
+        waiting: Waiting,
+        action: Action,
+        resolution: Resolution,
+        dice: Dice,
+        calls: list[LLMCall],
+    ) -> TurnResult | Waiting:
+        """A grouped message goes on once a roll is settled: the next character rolls, and
+        may push in turn (issue #167). When all are settled the turn finishes with every
+        pick on the lead's result, so a replay makes them again in order."""
+        if waiting.lead is None:
+            lead, done = (action, resolution, waiting.acting_state), []
+        else:
+            lead, done = waiting.lead, [*waiting.done, (action, resolution)]
+        walked = self._walk_also(
+            waiting.player_input,
+            waiting.state,
+            waiting.seed,
+            lead,
+            done,
+            list(waiting.pending),
+            dice,
+            calls,
+            waiting.recent,
+        )
+        if isinstance(walked, Waiting):
+            return walked
+        lead_action, lead_result, seen = lead
+        picks = (walked[-1][1] if walked else lead_result).details.get("picks", [])
+        lead_result = replace(lead_result, details={**lead_result.details, "picks": picks})
+        also = [
+            (a, replace(r, details={k: v for k, v in r.details.items() if k != "picks"}))
+            for a, r in walked
+        ]
+        return self._finish(
+            waiting.player_input,
+            waiting.state,
+            waiting.seed,
+            None if lead_action.kind == FREEFORM else lead_action,
+            lead_result,
+            lead_action.foes,
+            dice,
+            calls,
+            waiting.recent,
+            acting=lead_action.actor,
+            also=also,
+            acting_state=seen,
         )
 
     def _judge(
@@ -1040,7 +1167,9 @@ class TurnPipeline:
         """Steps 3 to 7: apply, the foes' attacks, narrate, extract and save."""
         turn = state.turn + 1
         if pending:  # the others act once the lead's own roll is settled (issue 164)
-            also = self._resolve_also(list(pending), state, resolution, dice, turn)
+            also = self._resolve_also(
+                list(pending), state, [resolution] if resolution else [], dice, turn
+            )
         defender = action.actor if action is not None else acting
         action_rolls = len(dice.log)
         dropped: list[DroppedDelta] = []

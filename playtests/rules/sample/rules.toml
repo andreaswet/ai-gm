@@ -809,3 +809,16 @@ text = "On a stretch rest, heals extra HP and WP and clears one more condition. 
 effect = "fear_immune"
 wp = 3
 text = "Resists fear without rolling."
+# Optional (#364): falls. One die of these sides per full `meters` of height; a success on
+# the skill halves the dice (rounded up); armor doesn't help. Made up.
+[falling]
+meters = 3
+sides = 6
+skill = "Evading"
+
+# Optional (#364): water. The skill to stay afloat (a roll each stretch, each round in heavy
+# armor, with a bane), and drowning damage each round once out of breath. Made up.
+[water]
+skill = "Swimming"
+heavy = ["Plate"]
+drowning = [1, 4]

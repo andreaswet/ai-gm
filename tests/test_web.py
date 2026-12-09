@@ -151,7 +151,15 @@ def test_health_and_login_required(client: TestClient) -> None:
 
 def test_login_loads_the_shared_theme_before_authentication(client: TestClient) -> None:
     page = client.get("/login")
-    assert 'href="/static/theme.css"' in page.text
+    # A version in the address makes browsers fetch a changed file despite the day-long cache.
+    version = re.search(r'href="/static/theme\.css\?v=([0-9a-f]{8})"', page.text)
+    assert version
+    # The theme script sits in the head, so the saved look applies before the page paints.
+    head = page.text.split("</head>", 1)[0]
+    assert f'<script src="/static/theme.js?v={version[1]}"></script>' in head
+    script = client.get("/static/theme.js", follow_redirects=False)
+    assert script.status_code == 200 and "data-theme-switch" in script.text
+    assert "data-theme-switch" not in page.text  # Settings need a signed-in player.
     stylesheet = client.get("/static/theme.css")
     assert stylesheet.status_code == 200
     fonts = re.findall(r'url\("(fonts/[^"]+\.woff2)"\)', stylesheet.text)
@@ -1700,3 +1708,16 @@ def test_the_start_screen_lists_starts_and_checks_the_setting(
         follow_redirects=False,
     )
     assert made.status_code == 303
+
+
+def test_settings_offer_the_theme_switch_and_sign_out_on_every_signed_in_page(
+    client: TestClient,
+) -> None:
+    token = login(client)
+    create_campaign(client, token)
+
+    for url in ("/", "/campaigns/first", "/campaigns/first/people", "/campaigns/first/story"):
+        page = client.get(url).text
+        settings = page.split('<details class="settings">', 1)[1].split("</details>", 1)[0]
+        assert "data-theme-switch" in settings and 'action="/logout"' in settings
+        assert ("Testing mode" in settings) == (url == "/campaigns/first")

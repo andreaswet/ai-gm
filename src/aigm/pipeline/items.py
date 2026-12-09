@@ -4,6 +4,10 @@ A character's ``items`` is a map of item name to count. Only code writes it: the
 reports what changed hands in its ``items`` list, and code checks each row before it moves
 anything (golden rule 7). Weapons at hand, armor, helmet and shield stay the ruleset's own
 fields (D-053).
+
+A place keeps ``items`` the same way (D-087): a dropped item stays where the player is, and
+can be ``picked up`` there later. A ``lent`` item moves to the borrower, who also gets a
+``borrowed`` row naming its owner, until it is ``returned``.
 """
 
 from __future__ import annotations
@@ -11,10 +15,14 @@ from __future__ import annotations
 from collections.abc import Collection
 
 from aigm.core import GameState
+from aigm.core.names import entity_title
 from aigm.ruleset import JSON, StateDelta
 
 ITEMS = "items"
-CHANGES = ("gained", "used", "dropped", "given")
+BORROWED = "borrowed"
+CHANGES = ("gained", "used", "dropped", "given", "picked up", "lent", "returned")
+SHOWN = 10
+"""The most items listed as lying at a place."""
 NAME_LIMIT = 6
 """Most words in an item's name."""
 MOST = 99
@@ -22,7 +30,8 @@ MOST = 99
 
 ITEMS_SCHEMA: JSON = {
     "type": "array",
-    "description": "Items a character gained, used up, dropped or gave away this turn.",
+    "description": "Items a character gained, used up, dropped, gave away, picked up, lent "
+    "or returned this turn.",
     "items": {
         "type": "object",
         "required": ["id", "item", "change"],
@@ -50,34 +59,59 @@ def _key(held: dict[str, int], name: str) -> str:
     return next((k for k in held if k.lower() == name.lower()), name)
 
 
+def borrowed(attrs: JSON) -> list[JSON]:
+    """What a character borrowed: rows of ``item``, ``count`` and ``owner``."""
+    rows = attrs.get(BORROWED)
+    return [r for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []
+
+
 def item_deltas(
     report: object, state: GameState, pcs: Collection[str]
 ) -> tuple[list[StateDelta], list[tuple[object, str]]]:
     """Code's changes from the extractor's ``items`` report, and the rejected rows with why.
 
-    A character must be present (or in the party) to gain, use, drop or give. Using,
-    dropping or giving needs the character to carry enough; giving needs someone present
-    to receive it."""
+    A character must be present (or in the party) to gain, use, drop, give, pick up, lend
+    or return. Using, dropping, giving or lending needs the character to carry enough, and
+    picking up needs the item to lie at the current place. Giving or lending needs someone
+    present to receive it; returning gives a borrowed item back to its owner, present."""
     rows = report.get(ITEMS) if isinstance(report, dict) else None
     if rows is None:
         return [], []
     if not isinstance(rows, list):
         return [], [(rows, "items must be a list")]
     here = {*state.scene.present, *pcs}
+    place = state.scene.location if state.scene.location in state.entities else None
     holdings: dict[str, dict[str, int]] = {}
+    loans: dict[str, list[JSON]] = {}
     bad: list[tuple[object, str]] = []
 
     def held(eid: str) -> dict[str, int]:
         return holdings.setdefault(eid, carried(state.entities[eid].attrs))
 
+    def owes(eid: str) -> list[JSON]:
+        return loans.setdefault(eid, [dict(r) for r in borrowed(state.entities[eid].attrs)])
+
     def person(eid: object) -> bool:
         entity = state.entities.get(eid) if isinstance(eid, str) else None
         return entity is not None and entity.kind == "character" and eid in here
 
+    def move(source: str, target: str | None, name: str, count: int) -> str:
+        """Moves ``count`` of ``name``; returns the key it had at ``source``."""
+        mine = held(source)
+        key = _key(mine, name)
+        mine[key] -= count
+        if not mine[key]:
+            del mine[key]
+        if target is not None:
+            theirs = held(target)
+            other = _key(theirs, key)
+            theirs[other] = theirs.get(other, 0) + count
+        return key
+
     for row in rows:
         data = row if isinstance(row, dict) else {}
         eid, name, change = data.get("id"), data.get("item"), data.get("change")
-        count = data.get("count", 1)
+        count, to = data.get("count", 1), data.get("to")
         name = " ".join(name.split()) if isinstance(name, str) else ""
         if not person(eid):
             bad.append((row, "only a character present can hold items"))
@@ -87,27 +121,78 @@ def item_deltas(
             bad.append((row, f"change must be one of {', '.join(CHANGES)}"))
         elif type(count) is not int or not 1 <= count <= MOST:
             bad.append((row, f"count must be a whole number from 1 to {MOST}"))
-        elif change == "given" and (not person(data.get("to")) or data.get("to") == eid):
-            bad.append((row, "an item is given to someone else who is present"))
-        else:
+        elif change in ("given", "lent", "returned") and (not person(to) or to == eid):
+            bad.append((row, f"an item is {change} to someone else who is present"))
+        elif change == "gained":
             mine = held(eid)
             key = _key(mine, name)
-            if change == "gained":
-                mine[key] = mine.get(key, 0) + count
+            mine[key] = mine.get(key, 0) + count
+        elif change == "picked up":
+            if place is None or held(place).get(_key(held(place), name), 0) < count:
+                bad.append((row, f"there is no {name} here to pick up"))
+            else:
+                move(place, eid, name, count)
+        elif held(eid).get(_key(held(eid), name), 0) < count:
+            bad.append((row, f"{eid} doesn't carry {count} {name}"))
+        elif change == "returned":
+            loan = next(
+                (
+                    r
+                    for r in owes(eid)
+                    if r.get("owner") == to and str(r.get("item", "")).lower() == name.lower()
+                ),
+                None,
+            )
+            if loan is None or loan.get("count", 1) < count:
+                bad.append((row, f"{eid} didn't borrow {count} {name} from {to}"))
                 continue
-            if mine.get(key, 0) < count:
-                bad.append((row, f"{eid} doesn't carry {count} {name}"))
-                continue
-            mine[key] -= count
-            if not mine[key]:
-                del mine[key]
-            if change == "given":
-                theirs = held(data["to"])
-                other = _key(theirs, key)
-                theirs[other] = theirs.get(other, 0) + count
+            move(eid, to, name, count)
+            left = loan.get("count", 1) - count
+            loans[eid] = [r for r in owes(eid) if r is not loan]
+            if left > 0:
+                loans[eid].append({**loan, "count": left})
+        else:
+            target = to if change in ("given", "lent") else place if change == "dropped" else None
+            key = move(eid, target, name, count)
+            if change == "lent":
+                owes(to).append({"item": key, "count": count, "owner": eid})
     deltas = [
         StateDelta("set", eid, ITEMS, dict(items))
         for eid, items in holdings.items()
         if items != carried(state.entities[eid].attrs)
     ]
+    deltas += [
+        StateDelta("set", eid, BORROWED, rows)
+        for eid, rows in loans.items()
+        if rows != borrowed(state.entities[eid].attrs)
+    ]
     return deltas, bad
+
+
+def items_brief(state: GameState) -> str:
+    """Narrator context: items lying where the player is, and loans between people here."""
+    lines = []
+    place = state.scene.location
+    if place in state.entities:
+        lying = [
+            f"{k} ({v})" if v > 1 else k for k, v in carried(state.entities[place].attrs).items()
+        ]
+        if lying:
+            lines.append(f"\nItems left here: {', '.join(lying[:SHOWN])}.")
+    here = set(state.scene.present)
+    loans = [
+        f"- {_title(state, eid)} has {row['item']}"
+        + (f" ({row['count']})" if row.get("count", 1) > 1 else "")
+        + f", lent by {_title(state, row['owner'])}, who expects it back"
+        for eid, entity in sorted(state.entities.items())
+        for row in borrowed(entity.attrs)
+        if eid in here or row.get("owner") in here
+    ]
+    if loans:
+        lines.append("\nLent items:\n" + "\n".join(loans))
+    return "".join(lines)
+
+
+def _title(state: GameState, eid: object) -> str:
+    entity = state.entities.get(eid) if isinstance(eid, str) else None
+    return (entity_title(entity.attrs) or entity.id) if entity is not None else str(eid)

@@ -1363,7 +1363,7 @@ class D20:
         if use.no_roll is not None:
             if group:
                 raise IntentError(f"{use.no_roll.name} works for {name} alone, not a group")
-            return self._no_roll(action, state, use, skill, name, helped, time)
+            return self._no_roll(action, state, use, skill, name, helped, time, dice)
 
         def mine() -> D20Roll:
             return roll_under(target, boons, banes, dice, f"{skill} roll")
@@ -1458,6 +1458,7 @@ class D20:
         name: str,
         deltas: list[StateDelta],
         time: tuple[str, str] | None,
+        dice: Dice,
     ) -> Resolution:
         """A test an ability makes succeed without a roll (D-093)."""
         ability = use.no_roll
@@ -1473,7 +1474,7 @@ class D20:
         if time:
             unit, reason = time
             changes = _Changes(state)
-            details.update(self._elapse(state, changes, ACTIVITY_TIME[unit]))
+            details.update(self._elapse(state, changes, ACTIVITY_TIME[unit], dice))
             deltas = [*deltas, *changes.deltas]
             summary += f". A {unit} passes because {reason}"
         return Resolution(True, summary, deltas, details)

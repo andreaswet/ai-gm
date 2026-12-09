@@ -530,6 +530,7 @@ class D20:
                 "abilities": {"type": "array", "items": {"type": "string"}},
                 "damage_bonus": {"type": "integer", "minimum": 0},
                 "persuadable": {"type": "boolean"},
+                "peacekeeper": {"type": "boolean"},
                 "weapon": {
                     "enum": [*(w for w in self.pack.weapons if w != self.pack.unarmed), None]
                 },
@@ -688,6 +689,12 @@ class D20:
                                     "description": "One character present, not a foe, who "
                                     "helps with this attack, if any: their exact ID. It "
                                     "uses up their own turn this round.",
+                                },
+                                "armed": {
+                                    "type": "boolean",
+                                    "description": "True only when the player's words send "
+                                    "a companion in with weapons drawn. Otherwise companions "
+                                    "fight a brawl bare-handed.",
                                 },
                                 **({"damage_type": damage_type} if multi_type else {}),
                             },
@@ -1556,6 +1563,7 @@ class D20:
             "immune": list(sheet.immune) or None,
             "ferocity": sheet.ferocity,
             "size": sheet.size,
+            "peacekeeper": sheet.peacekeeper or None,
         }
         values.update({k: v for k, v in optional.items() if v is not None})
         for path, value in values.items():
@@ -1803,7 +1811,8 @@ class D20:
             char = changes[foe.id]
             name = changes.name(foe.id)
             options = self._targets(fight, actor, changes, state)
-            if fight is not None and fight.get("brawl"):  # nobody hits someone already down
+            if fight is not None and (fight.get("brawl") or char.get("peacekeeper")):
+                # nobody hits someone already down (issue #226)
                 options = [p for p in options if changes[p].get("hp", 1) > 0]
             if not options:
                 break  # no one to attack, no roll: the foes left keep their turn for later
@@ -1948,13 +1957,16 @@ class D20:
                 low = fights.is_prone(fight, target)
                 roll = _rolled(rage_hit["chance"], rage_hit["roll"])
             hit.append(target)
-            if fight is not None and fight.get("brawl") and fights.brawler(char):
+            capture = bool(char.get("peacekeeper")) and target not in (fight or {}).get(
+                "deadly", []
+            )  # a peacekeeper captures anyone who hasn't used a weapon (issue #226)
+            if fight is not None and fight.get("brawl") and fights.brawler(char) and not capture:
                 held_weapon = self._weapon(char)
                 if held_weapon is not None and not held_weapon.brawl:
                     fight = {**fight, "brawl": False}
                     turned.append(f"{name} draws a weapon: the brawl turns deadly")
                     log.append(turned[-1])
-            brawl_blow = bool(fight and fight.get("brawl")) and fights.brawler(char)
+            brawl_blow = capture or (bool(fight and fight.get("brawl")) and fights.brawler(char))
             damage, defence, defended, counter_damage, moved_by = 0, None, False, None, 0
             critical = "double"
             effects: list[str] = []
@@ -3148,10 +3160,24 @@ class D20:
         ):
             raise IntentError(reason)
         closed: list[StateDelta] = []
-        brawl, turned = bool(fight.get("brawl")), ""
+        person = fights.brawler(foe)
+        brawl, turned, bare = bool(fight.get("brawl")) and person, "", False
+        if (
+            brawl
+            and not weapon.brawl
+            and char.get("companion") is True
+            and not action.params.get("armed")
+            and pack.unarmed in pack.weapons
+        ):  # companions brawl bare-handed unless the player sends them in armed (issue #226)
+            weapon, bare = pack.weapons[pack.unarmed], True
         if brawl and not weapon.brawl and fights.brawler(char):  # issue #226
             brawl, turned = False, f"{name} draws a weapon: the brawl turns deadly"
             fight = {**fight, "brawl": False}
+        keepers = any(chars.get(f, {}).get("peacekeeper") for f in fight["fighters"])
+        if keepers and person and not weapon.brawl and action.actor not in fight.get("deadly", []):
+            # Peacekeepers use deadly force on anyone who attacks a person with a weapon.
+            fight = {**fight, "deadly": [*fight.get("deadly", []), action.actor]}
+        if fight is not state["fight"]:
             state = {**state, "fight": fight}
             closed.append(StateDelta("set", FIGHT_TARGET, "", fight))
         apart = fights.distance(fight, target)
@@ -3188,7 +3214,7 @@ class D20:
             toppled = self._maneuver(move, action, state, dice, weapon, name, foe_name, help_boon)
             toppled = replace(toppled, deltas=[*closed, *toppled.deltas])
             return self._closed(toppled, steps, helper)
-        kind = action.params.get("damage_type")
+        kind = None if bare else action.params.get("damage_type")
         if kind is None and len(weapon.types) < 2:
             kind = next(iter(weapon.types), None)
         elif kind not in weapon.types:
@@ -3220,7 +3246,7 @@ class D20:
             details["brawl_turned"] = [turned]
         details.update(chance=chance, dice=list(roll.dice), boons=boons, banes=banes)
         details["weapon"] = next((k for k, w in pack.weapons.items() if w is weapon), "")
-        if held:
+        if held or bare:
             details["unarmed"] = True  # crit picks and mishaps use the fists, not the weapon
         if len(weapon.types) > 1:
             details["damage_type"] = kind
@@ -3248,7 +3274,9 @@ class D20:
                     changes = _Changes(state)
                     harm: list[JSON] = []
                     counter = self._counter(foe, char, dice, foe_name, parrying)
-                    brawl = bool(fight.get("brawl")) and parrying.brawl
+                    brawl = (bool(fight.get("brawl")) and parrying.brawl) or (
+                        bool(foe.get("peacekeeper")) and action.actor not in fight.get("deadly", [])
+                    )
                     self._hurt(changes, action.actor, counter, True, True, harm, brawl)
                     deltas.extend(changes.deltas)
                     details["harm"] = harm

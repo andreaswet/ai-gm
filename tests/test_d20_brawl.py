@@ -125,3 +125,40 @@ def test_the_knocked_out_come_to_when_the_fight_ends() -> None:
     orc = {d.path: d.value for d in result.deltas if d.target == "orc"}
     assert orc == {fights.KNOCKED_OUT: False, "hp": 1}
     assert result.details["outcome"] == "ended"
+
+
+def test_a_peacekeeper_captures_until_struck_with_a_weapon() -> None:
+    for deadly, word in (([], "is knocked out"), (["pc"], "falls")):
+        state = _state(brawl=False, hp=8, max_hp=8, weapon="Sword", peacekeeper=True)
+        state["fight"] = {**state["fight"], "deadly": deadly}
+        state["entities"]["pc"]["hp"] = 1
+        result = _orc_turn(state)
+        assert result.details["harm"] == [{"name": "Wren", "what": word}]
+        assert "brawl_turned" not in result.details
+
+
+def test_a_weapon_against_a_person_marks_the_attacker_and_a_reeve_is_a_peacekeeper() -> None:
+    state = _state(brawl=False, hp=30, max_hp=30, peacekeeper=True)
+    state["entities"]["pc"]["weapon"] = "Sword"
+    result = _punch(state, Scripted(5, 1, 1))
+    fight = next(d.value for d in result.deltas if d.target == FIGHT_TARGET)
+    assert fight["deadly"] == ["pc"]
+    assert RS.pack.foes["reeve"].peacekeeper and not RS.pack.foes["cutpurse"].peacekeeper
+
+
+def test_companions_brawl_bare_handed_unless_sent_in_armed() -> None:
+    state = _state(hp=30, max_hp=30)
+    state["entities"]["pc"].update(weapon="Sword", companion=True)
+    bare = _punch(state, Scripted(5, 1, 1))
+    assert bare.details["weapon"] == RS.pack.unarmed and bare.details["unarmed"]
+    assert not any(d.target == FIGHT_TARGET for d in bare.deltas)  # still a brawl
+    armed = RS.resolve(Action("attack", "pc", {"target": "orc", "armed": True}), state, Dice(1))
+    assert armed.details["brawl_turned"]
+
+
+def test_a_blade_against_a_monster_keeps_the_brawl_and_can_kill() -> None:
+    state = _state(hp=2, max_hp=2, creature="monster")
+    state["entities"]["pc"]["weapon"] = "Sword"
+    result = _punch(state, Scripted(5, 8, 4))
+    assert "brawl_turned" not in result.details
+    assert any(d.path == "dead" for d in result.deltas)

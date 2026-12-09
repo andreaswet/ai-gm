@@ -57,6 +57,7 @@ from aigm.pipeline.extraction import (
     founded,
     last_place_deltas,
     player_factions,
+    usually_here_brief,
 )
 from aigm.pipeline.intent import (
     FREEFORM,
@@ -189,7 +190,7 @@ class TurnPrompts:
         *,
         intent: int = 11,
         narrator: int = 8,
-        extractor: int = 13,
+        extractor: int = 14,
         judge: int = 1,
         foe: int = 2,
         foe_choice: int = 2,
@@ -1026,6 +1027,7 @@ class TurnPipeline:
                 took_part.update(str(e) for e in done.details.get("acting", []))
         brief += _passive_pcs(new_state, self.player_id, took_part)
         brief += player_factions(new_state)
+        brief += usually_here_brief(new_state, new_state.pcs(self.player_id))
         query = " ".join([player_input, resolution.summary if resolution else ""])
         memory = _overlay(
             self.memory.retrieve(new_state.scene, query, self.retrieve_k), state, new_state

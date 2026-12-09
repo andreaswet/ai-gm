@@ -32,3 +32,11 @@ scale = "area"
 inside = "alderbank"
 description = "A timber ferry dock at the east edge of the village."
 position = { x = 39, y = 50 }
+
+[[people]]
+id = "osk_ferryman"
+name = "Osk"
+label = "the ferryman"
+description = "A stooped ferryman with tar-black hands who poles the flatboat across the river."
+notes = "Wants to retire before the spring floods."
+home = "east_landing"

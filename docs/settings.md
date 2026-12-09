@@ -65,7 +65,24 @@ position = { x = 30, y = 45 }
   `less common` or `rare`. A pack that lists any replaces the built-in types
   for people met in that setting (D-068).
 
-The campaign copies the places when you create it. Keep the pack folder
+- **People** are optional, one `[[people]]` block per person who usually is
+  at a place, such as a ferryman at the dock. Each needs a unique ID, a name
+  and a `home`: the ID of a place in the pack. `label`, a `description` (at
+  most 100 words, what the player can learn) and hidden `notes` (at most 200
+  words, only the AI reads them) are optional. When the player is at a
+  person's home, the narrator is told they are usually there, so they can
+  answer when the player looks for them.
+
+```toml
+[[people]]
+id = "osk_ferryman"
+name = "Osk"
+label = "the ferryman"
+description = "A stooped ferryman with tar-black hands."
+home = "east_landing"
+```
+
+The campaign copies the places and people when you create it. Keep the pack folder
 installed to reopen that campaign. The game reads the pack without modifying it.
 Lore files can live alongside the manifest, for example in a `lore` folder.
 The game does not load lore files yet.

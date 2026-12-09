@@ -26,6 +26,8 @@ EXTRACTOR_OPS = ("create", "set")
 TEXT_LIMITS = {"description": 100, "notes": 200}
 """Word limits of a character's two texts (D-032, D-068): what the player knows, and the
 hidden notes only the AI reads. Tuned here after play-tests."""
+HOME = "home"
+"""The place a character usually is (issue #231): the extractor may set it to a known place."""
 LAST_PLACE = "last_place"
 """A character's last known place, kept by code only (D-032, golden rule 7)."""
 CODE_ONLY = (
@@ -134,27 +136,35 @@ def check_extracted(
         not delta.path and isinstance(value, dict) and value.get("kind") == FACTION
     ):
         return _check_faction(delta, state, player_input, arriving)
+    home: object = None
     if delta.op == "set":
         entity = state.entities.get(delta.target)
-        if delta.path not in TEXT_LIMITS:
-            return "the extractor may only rewrite a character's description or notes"
+        if delta.path not in (*TEXT_LIMITS, HOME):
+            return "the extractor may only rewrite a character's description, notes or home"
         if entity is None or entity.kind != "character" or delta.target in pcs:
             return "only an existing non-player character's texts can be rewritten"
-        texts = {delta.path: value}
+        texts = {delta.path: value} if delta.path in TEXT_LIMITS else {}
+        home = value if delta.path == HOME else None
     elif delta.path:
         if delta.path.split(".")[0] in CODE_ONLY:
             return f"{delta.path!r} is kept by code"
         entity = state.entities.get(delta.target)
         is_character = entity is not None and entity.kind == "character"
         texts = {delta.path: value} if is_character and delta.path in TEXT_LIMITS else {}
+        home = value if is_character and delta.path == HOME else None
     elif isinstance(value, dict):
         if CODE_ONLY_KEYS & value.keys():
             return "a new entity can't set fields kept by code"
         texts = {k: value[k] for k in TEXT_LIMITS if k in value}
+        home = value.get(HOME)
         if value.get("kind") != "character":
-            texts = {}
+            texts, home = {}, None
     else:
         texts = {}
+    if home is not None:
+        place = state.entities.get(home) if isinstance(home, str) else None
+        if place is None or place.kind != "place":
+            return "home must be the ID of a known place"
     for path, text in texts.items():
         if not isinstance(text, str) or not text.strip():
             return f"{path} must be a non-empty text"
@@ -324,15 +334,48 @@ def last_place_deltas(state: GameState, pcs: Collection[str]) -> list[StateDelta
     ]
 
 
+def usual_here(state: GameState, pcs: Collection[str]) -> list[str]:
+    """Characters whose home is where the player is but who aren't in the scene (#231)."""
+    here = state.scene.location
+    if here is None:
+        return []
+    return [
+        eid
+        for eid, entity in sorted(state.entities.items())
+        if entity.kind == "character"
+        and entity.attrs.get(HOME) == here
+        and eid not in state.scene.present
+        and eid not in pcs
+        and entity.attrs.get("dead") is not True
+    ]
+
+
+def usually_here_brief(state: GameState, pcs: Collection[str]) -> str:
+    """Narrator context: who usually is at this place, apart from who is present (#231)."""
+    people = [
+        f"{entity_title(state.entities[eid].attrs) or eid} ({eid})"
+        for eid in usual_here(state, pcs)
+    ]
+    if not people:
+        return ""
+    return (
+        f"\nPeople who usually are here, at their own business, but are not in the scene yet: "
+        f"{', '.join(people)}. Bring them in when the player looks for them or the story "
+        "needs them."
+    )
+
+
 def extractor_entities(state: GameState, found: Collection[str]) -> JSON:
     """What the extractor sees of the world (D-032): full records for the characters
     present, the current place chain and the records memory search ``found``; every other
     entity is one short line, its name or label, so the input doesn't grow with every
     character ever met."""
     full = set(state.scene.present) | {p.id for p in state.place_chain(state.scene.location)}
-    full |= set(found) | {
-        eid for eid, e in state.entities.items() if e.kind == FACTION and FOUNDER in e.attrs
-    }
+    full |= (
+        set(found)
+        | set(usual_here(state, ()))
+        | {eid for eid, e in state.entities.items() if e.kind == FACTION and FOUNDER in e.attrs}
+    )
     known = state.to_json()["entities"]
     return {
         eid: record if eid in full else _short_line(record) for eid, record in sorted(known.items())

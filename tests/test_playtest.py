@@ -994,7 +994,7 @@ def test_evening_reports_returning_identity_and_cost_growth(
     assert run["cost_share_by_role_percent"] == pytest.approx(
         {"intent": 100 * 0.06 / 0.7, "narrator": 100 * 0.46 / 0.7, "extractor": 100 * 0.18 / 0.7}
     )
-    assert run["entity_count"] == 7 + int(duplicate)
+    assert run["entity_count"] == 8 + int(duplicate)  # with the pack's ferryman
     markdown = (out / "report.md").read_text(encoding="utf-8")
     assert "| Turns 1–10 | Turns 51–60 |" in markdown
     assert "| $0.010000 | $0.020000 |" in markdown

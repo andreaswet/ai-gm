@@ -82,6 +82,7 @@ HIDDEN = (
     "promises",
     "standing",
     "crimes",
+    "believes",
 )
 """Fields only the AI reads: hidden notes (D-032), the full people sheet (D-068), the raw
 relationship record (D-067; the People tab shows its step), what they know (D-070) and a

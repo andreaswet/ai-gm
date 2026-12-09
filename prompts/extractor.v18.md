@@ -163,6 +163,14 @@ nothing done are not an act. At most one act per character; when unsure, leave
 it out. Never give a number; code decides how much it counts. Code keeps these; never write `knows_player`, a
 sheet or a `relationship` yourself.
 
+Add a `lied_to` list when the player tells a character present something about
+themselves or events that the narration shows isn't true, such as a false name
+or a made-up reason for being there. Each entry has the character's `id` and
+the `claim` as they now believe it, in at most 15 words, such as "The player is
+called Brannoc, a wool trader from the coast". Code keeps what they believe
+until they find out (`lie or theft found out` in `acts`); never write
+`believes` yourself.
+
 ## Companions
 
 Add a `joins` list only when a character and a player character clearly agreed

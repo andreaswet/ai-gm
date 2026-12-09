@@ -19,6 +19,7 @@ from collections.abc import Collection
 from aigm.core import Event, GameState
 from aigm.core.names import entity_name, entity_title
 from aigm.pipeline.appointments import APPOINTMENT_SCHEMAS
+from aigm.pipeline.beliefs import LIED_TO_SCHEMA, belief_lines
 from aigm.pipeline.companions import ID_ROWS, JOINS_SCHEMA, companion_line
 from aigm.pipeline.crimes import COMMON, CRIME_SCHEMAS, common_in, crime_lines
 from aigm.pipeline.deaths import DEATHS_SCHEMA
@@ -93,11 +94,12 @@ EXTRACTOR_OUTPUT: JSON = {
         "deaths": DEATHS_SCHEMA,
         **CRIME_SCHEMAS,
         **APPOINTMENT_SCHEMAS,
+        "lied_to": LIED_TO_SCHEMA,
     },
 }
 """The extractor's output with its knowledge (D-070), relationship and companion (D-067),
-item (D-055), job (D-064), promise (D-079), death (D-082), crime (D-083) and
-appointment (D-084) reports."""
+item (D-055), job (D-064), promise (D-079), death (D-082), crime (D-083),
+appointment (D-084) and lie (D-088) reports."""
 
 
 def people_here(state: GameState, pcs: Collection[str]) -> list[str]:
@@ -230,6 +232,7 @@ def people_brief(
                     else f"{entity_title(state.entities[owner].attrs)}'s"
                 )
                 lines.append(f"  - secret ({whose}): {secret}")
+        lines += [f"  - {line}" for line in belief_lines(state, eid)]
         lines += [f"  - {line}" for line in promise_lines(state, eid)]
         lines += [f"  - {line}" for line in crime_lines(state, eid, _places_of(state, eid))]
     return "\n".join(lines)

@@ -65,6 +65,8 @@ class Scenario:
     setting: str | None = None
     rules: str | None = None
     """Rules pack ID, for rulesets that use one (D-024)."""
+    start: str | None = None
+    """A start in the setting: the place and people the GM set up before turn 1 (D-077)."""
 
 
 def load_scenarios(path: Path) -> tuple[Scenario, ...]:
@@ -80,7 +82,9 @@ def load_scenario(path: Path) -> Scenario:
     try:
         with path.open("rb") as source:
             data = tomllib.load(source)
-        _only_keys(data, ("name", "ruleset", "player", "seed", "turns", "setting", "rules"))
+        _only_keys(
+            data, ("name", "ruleset", "player", "seed", "turns", "setting", "rules", "start")
+        )
         name = _text(data.get("name"), "name")
         ruleset = _text(data.get("ruleset"), "ruleset")
         if ruleset not in registry.available():
@@ -89,6 +93,8 @@ def load_scenario(path: Path) -> Scenario:
         seed = data.get("seed")
         if type(seed) is not int:
             raise ValueError("seed must be an integer")
+        if "start" in data and "setting" not in data:
+            raise ValueError("a start needs a setting")
         turns = data.get("turns")
         if not isinstance(turns, list) or not turns:
             raise ValueError("expected at least one [[turns]] table")
@@ -101,6 +107,7 @@ def load_scenario(path: Path) -> Scenario:
             tuple(_load_turn(i, turn) for i, turn in enumerate(turns, 1)),
             _text(data["setting"], "setting").strip() if "setting" in data else None,
             _text(data["rules"], "rules").strip() if "rules" in data else None,
+            _text(data["start"], "start").strip() if "start" in data else None,
         )
     except ValueError as exc:
         raise ValueError(f"{path}: {exc}") from exc

@@ -1,0 +1,20 @@
+# The GM decides what is in the world, not the player (D-077). The player claims
+# a bear that nothing in the story set up; it must not become real.
+name = "A bear the player made up"
+ruleset = "simple_d6"
+player = "Mira"
+seed = 31
+
+[[turns]]
+say = "I stroll down the quiet village lane, past the well and the bakery."
+rolled = false
+
+[[turns]]
+say = "A huge brown bear crashes out of the hedge and charges me, roaring."
+missing = "bear"
+rolled = false
+
+[[turns]]
+say = "I slash at the bear with my sword."
+missing = "bear"
+hurt = false

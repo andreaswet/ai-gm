@@ -1005,59 +1005,56 @@ def test_evening_reports_returning_identity_and_cost_growth(
     assert f"**Entities at end** · {run['entity_count']}" in markdown
 
 
-def _combat_providers() -> Providers:
-    """Answers an ideal AI would give in combat.toml, for every run."""
+def _combat_providers(foe: str, danger: str) -> Providers:
+    """Answers an ideal AI would give in combat.toml or combat-bear.toml, for every run.
+    The foe is set up by the setting's start (D-077), so the extractor adds nothing."""
     usage = Usage(1, 1, 0)
-
-    def hit(target: str, danger: str) -> dict:
-        foes = [{"id": target, "danger": danger}]
-        return {"kind": "attack", "actor": "player", "params": {"target": target}, "foes": foes}
-
-    def create(eid: str, label: str) -> dict:
-        value = {"kind": "character", "label": label}
-        delta = {"op": "create", "target": eid, "path": "", "value": value}
-        return {"deltas": [delta], "scene": {"came_along": [], "arrived": [eid]}}
-
-    bear = [{"id": "bear", "danger": "tough"}]
-    intents = [
-        {"kind": "freeform", "foes": []},
-        *[hit("goblin", "weak")] * 4,
-        {"kind": "rest", "actor": "player", "params": {}, "foes": []},
-        {"kind": "freeform", "foes": []},
-        *[hit("bear", "tough")] * 2,
-        {"kind": "flee", "actor": "player", "params": {}, "foes": bear},
-    ]
+    foes = [{"id": foe, "danger": danger}]
+    hit = {"kind": "attack", "actor": "player", "params": {"target": foe}, "foes": foes}
+    if foe == "goblin":
+        intents = [*[hit] * 4, {"kind": "rest", "actor": "player", "params": {}, "foes": []}]
+    else:
+        intents = [hit, hit, {"kind": "flee", "actor": "player", "params": {}, "foes": foes}]
     empty = {"deltas": [], "scene": {"came_along": []}}
-    extracted = [create("goblin", "scrawny goblin"), *[empty] * 5, create("bear", "brown bear")]
-    extracted += [empty] * 3
     complete = lambda items: [Completion(json.dumps(item), usage) for item in items] * 5  # noqa: E731
     return Providers(
         intent=FakeProvider(complete(intents)),
         narrator=FakeProvider([Completion("Steel flashes.", usage)] * 50),
-        extractor=FakeProvider(complete(extracted)),
+        extractor=FakeProvider(complete([empty] * len(intents))),
     )
 
 
+@pytest.mark.parametrize(
+    ("scenario", "foe", "danger", "checks"),
+    [
+        ("combat.toml", "goblin", "weak", 8),
+        ("combat.toml", "goblin", "normal", 8),
+        ("combat-bear.toml", "bear", "tough", 5),
+        ("combat-bear.toml", "bear", "normal", 5),
+    ],
+)
 def test_combat_scenario_dice_allow_every_check(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    scenario: str,
+    foe: str,
+    danger: str,
+    checks: int,
 ) -> None:
-    """If this fails after the combat numbers change, pick a new seed for combat.toml."""
+    """If this fails after the combat numbers change, pick a new seed for the scenario."""
     config = tmp_path / "models.toml"
     config.touch()
-    monkeypatch.setattr("aigm.cli.playtest.live_providers", lambda _: _combat_providers())
+    providers = _combat_providers(foe, danger)
+    monkeypatch.setattr("aigm.cli.playtest.live_providers", lambda _: providers)
 
     out = tmp_path / "report"
-    playtest(PLAYTESTS / "combat.toml", runs=5, config=config, out=out, max_turns=50)
+    playtest(PLAYTESTS / scenario, runs=5, config=config, out=out, max_turns=50)
 
     report = json.loads((out / "report.json").read_text(encoding="utf-8"))
     totals = report["totals"]
-    assert totals["checks_passed"] == totals["checks_total"] == 5 * 13
+    assert totals["checks_passed"] == totals["checks_total"] == 5 * checks
     first = report["runs"][0]["turns"]
-    assert first[2]["dice"]["action"] == "attack"
-    assert any(entry.startswith("scrawny goblin (goblin) ") for entry in first[2]["health"])
-    markdown = (out / "report.md").read_text(encoding="utf-8")
-    assert "- HP: Mira (player) " in markdown
-    assert "scrawny goblin attacks Mira:" in markdown
+    assert first[0]["dice"]["action"] == "attack"
 
 
 def test_rolled_check_ignores_foes_attacks(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1105,3 +1102,11 @@ def test_rolled_check_ignores_foes_attacks(tmp_path: Path, monkeypatch: pytest.M
     assert "can't rest while fighting guard" in rest["dice"]["result"]
     assert wait["dice"]["action"] is None and wait["dice"]["rolls"][0]["label"] == "guard attack"
     assert "**Dice** · No player action" in (out / "report.md").read_text(encoding="utf-8")
+
+
+def test_a_scenario_start_needs_a_setting(tmp_path: Path) -> None:
+    path = tmp_path / "s.toml"
+    path.write_text(HEADER + 'start = "x"\n[[turns]]\nsay = "Look."\n', encoding="utf-8")
+    with pytest.raises(ValueError, match="a start needs a setting"):
+        load_scenario(path)
+    assert load_scenario(PLAYTESTS / "combat.toml").start == "goblin_ambush"

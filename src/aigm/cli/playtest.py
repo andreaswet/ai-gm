@@ -193,6 +193,7 @@ def _run(
             setting_id=scenario.setting,
             rules_pack=scenario.rules,
             data_dir=data_directory(default=scenario.path.parent),
+            start=scenario.start,
         )
         if prompts is not None:
             session._prompts = prompts

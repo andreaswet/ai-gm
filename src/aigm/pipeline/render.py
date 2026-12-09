@@ -225,8 +225,10 @@ def _entity_line(record: EntityRecord) -> str:
     entity = record.entity
     name, label = entity_name(entity.attrs), entity_label(entity.attrs)
     marked = (NAME_KEY, LABEL_KEY) if name or label else ()
-    # A person's sheet is listed under them in the people brief, never here (D-070).
-    attrs = {k: v for k, v in entity.attrs.items() if k not in marked and k != "sheet"}
+    # A person's sheet is listed under them in the people brief, never here (D-070), and a
+    # place's crimes only as far as who knows them (D-083).
+    hidden = (*marked, "sheet", "crimes")
+    attrs = {k: v for k, v in entity.attrs.items() if k not in hidden}
     if entity.kind == "place":
         attrs.pop("description", None)  # Place descriptions are supplied in the scene chain.
         if entity.scale is not None:

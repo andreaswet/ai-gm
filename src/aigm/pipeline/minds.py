@@ -19,6 +19,7 @@ from collections.abc import Collection
 from aigm.core import Event, GameState
 from aigm.core.names import entity_name, entity_title
 from aigm.pipeline.companions import ID_ROWS, JOINS_SCHEMA, companion_line
+from aigm.pipeline.crimes import COMMON, CRIME_SCHEMAS, common_in, crime_lines
 from aigm.pipeline.deaths import DEATHS_SCHEMA
 from aigm.pipeline.extraction import EXTRACTOR_SCHEMA, LAST_PLACE
 from aigm.pipeline.items import ITEMS_SCHEMA
@@ -39,7 +40,6 @@ KNOWS = ("nothing", "sight", "reputation", "name")
 KNOWS_FROM = {"met": "sight", "heard": "reputation", "introduced": "name"}
 """The extractor's ``knows`` report words, and what each means."""
 KNOWN_BY = "known_by"
-COMMON = "common in "
 """A ``known_by`` entry for a secret everyone in a place knows: ``common in <place ID>``."""
 
 MINDS_SCHEMA: JSON = {
@@ -90,10 +90,11 @@ EXTRACTOR_OUTPUT: JSON = {
         **JOB_SCHEMAS,
         **PROMISE_SCHEMAS,
         "deaths": DEATHS_SCHEMA,
+        **CRIME_SCHEMAS,
     },
 }
 """The extractor's output with its knowledge (D-070), relationship and companion (D-067),
-item (D-055), job (D-064), promise (D-079) and death (#305) reports."""
+item (D-055), job (D-064), promise (D-079), death (D-082) and crime (D-083) reports."""
 
 
 def people_here(state: GameState, pcs: Collection[str]) -> list[str]:
@@ -164,11 +165,7 @@ def holds(state: GameState, holder: str, owner: str) -> bool:
     known = sheet.get(KNOWN_BY, []) if isinstance(sheet, dict) else []
     if holder in known:
         return True
-    places = _places_of(state, holder)
-    return any(
-        isinstance(k, str) and k.startswith(COMMON) and k.removeprefix(COMMON) in places
-        for k in known
-    )
+    return common_in(known, _places_of(state, holder))
 
 
 def knows_player(state: GameState, eid: str) -> str:
@@ -231,6 +228,7 @@ def people_brief(
                 )
                 lines.append(f"  - secret ({whose}): {secret}")
         lines += [f"  - {line}" for line in promise_lines(state, eid)]
+        lines += [f"  - {line}" for line in crime_lines(state, eid, _places_of(state, eid))]
     return "\n".join(lines)
 
 

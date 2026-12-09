@@ -41,11 +41,13 @@ CODE_ONLY = (
     "promises",
     "standing",
     "past_goals",
+    "crimes",
 )
 """Fields only code writes: the last known place, a faction's founder, a person's sheet,
 what they know about the player, how they feel about them, whether and how they travel
 with the party, and the promises between them and the player (D-032, D-059, D-067, D-068,
-D-070, D-079), and a group's standing with the player and its past goals (D-080)."""
+D-070, D-079), and a group's standing with the player and its past goals (D-080),
+and a place's crimes (D-083)."""
 EXTRACTOR_SCHEMA: JSON = {
     "type": "object",
     "required": ["deltas", "scene"],
@@ -455,6 +457,7 @@ def extractor_entities(state: GameState, found: Collection[str]) -> JSON:
             if e.kind == FACTION and {FOUNDER, STANDING} & e.attrs.keys()
         }
         | {eid for eid, e in state.entities.items() if e.kind == JOB}
+        | {eid for eid, e in state.entities.items() if e.kind == "place" and "crimes" in e.attrs}
     )
     known = state.to_json()["entities"]
     return {

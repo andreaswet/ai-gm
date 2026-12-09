@@ -77,7 +77,8 @@ def test_label_shows_until_the_story_gives_a_name(tmp_path: Path) -> None:
     assert now.location == "The Cold Anvil (blacksmith_tavern)"
     assert "Brannoc (village_smith)" in now.present
     smith = session._state.entities["village_smith"].attrs
-    assert smith == {"label": "the smith", "name": "Brannoc"}
+    # Code keeps where the smith was last seen (D-032).
+    assert smith == {"label": "the smith", "name": "Brannoc", "last_place": "blacksmith_tavern"}
 
     session.play_turn("I look around")
     seen = session.narrator_input()

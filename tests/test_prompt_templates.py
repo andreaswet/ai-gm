@@ -49,7 +49,7 @@ SNAPSHOT_CASES = [
         },
     ),
     ("narrator", 6, RENDER_CASES["narrator"]),
-    ("extractor", 8, RENDER_CASES["extractor"]),
+    ("extractor", 9, RENDER_CASES["extractor"]),
     (
         "judge",
         1,
@@ -92,7 +92,7 @@ def test_only_the_loaded_prompt_versions_are_kept() -> None:
     assert kept == {
         "intent.v10.md",
         "narrator.v6.md",
-        "extractor.v8.md",
+        "extractor.v9.md",
         "judge.v1.md",
         "foe.v2.md",
         "foe_choice.v2.md",
@@ -120,7 +120,7 @@ def test_default_extractor_prompt_offers_three_entity_kinds() -> None:
     assert (
         "only these three kinds: `character` (people and creatures), `place`, and `item`" in system
     )
-    assert "faction" not in system
+    assert "Never create a faction, group or organisation as an entity" in system  # D-032
 
 
 def test_default_intent_prompt_lists_foes_with_danger_words() -> None:

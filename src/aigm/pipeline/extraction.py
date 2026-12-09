@@ -11,16 +11,23 @@ from typing import Any
 from aigm.core import SCENE_TARGET, DeltaError, GameState, Scene
 from aigm.core.delta import PlaceLinkError
 from aigm.core.events import delta_to_json
+from aigm.core.names import entity_title
 from aigm.pipeline.apply import _apply_checked, _is_place_create
 from aigm.ruleset import JSON, Ruleset, StateDelta
 
 log = logging.getLogger("aigm.pipeline.turn")  # one logger for the whole turn, as before
 
-# Extractor output: proposed new facts only. See D-008 for why only "create".
-# Scene changes come separately, as a "scene" report the pipeline turns into
+# Extractor output: proposed new facts (D-008), plus rewrites of a character's two texts
+# (D-032). Scene changes come separately, as a "scene" report the pipeline turns into
 # validated scene deltas. See D-019 and D-021: ``came_along`` is required so
 # the model decides who comes along on every turn.
-EXTRACTOR_OPS = ("create",)
+EXTRACTOR_OPS = ("create", "set")
+TEXT_LIMITS = {"description": 100, "notes": 200}
+"""Word limits of a character's two texts (D-032): what the player knows, and the hidden
+notes only the AI reads. Tuned here after play-tests."""
+LAST_PLACE = "last_place"
+"""A character's last known place, kept by code only (D-032, golden rule 7)."""
+CODE_ONLY = (LAST_PLACE,)
 EXTRACTOR_SCHEMA: JSON = {
     "type": "object",
     "required": ["deltas", "scene"],
@@ -91,6 +98,83 @@ def _parse_delta(proposal: Any) -> tuple[StateDelta | None, str | None]:
     if not isinstance(target, str) or not target or not isinstance(path, str):
         return None, "target and path must be strings"
     return StateDelta(op, target, path, proposal.get("value")), None
+
+
+def check_extracted(delta: StateDelta, state: GameState, pcs: Collection[str]) -> str | None:
+    """Why an extractor proposal breaks the D-032 rules, or ``None`` when it may apply.
+
+    Beyond adding new things, the extractor may only replace ``description`` and ``notes``
+    of an existing non-player character, each within its word limit. A new character's
+    texts keep the same limits, and fields code keeps (the last known place) are never
+    the extractor's to write.
+    """
+    value = delta.value
+    if delta.op == "set":
+        entity = state.entities.get(delta.target)
+        if delta.path not in TEXT_LIMITS:
+            return "the extractor may only rewrite a character's description or notes"
+        if entity is None or entity.kind != "character" or delta.target in pcs:
+            return "only an existing non-player character's texts can be rewritten"
+        texts = {delta.path: value}
+    elif delta.path:
+        if delta.path.split(".")[0] in CODE_ONLY:
+            return f"{delta.path!r} is kept by code"
+        entity = state.entities.get(delta.target)
+        is_character = entity is not None and entity.kind == "character"
+        texts = {delta.path: value} if is_character and delta.path in TEXT_LIMITS else {}
+    elif isinstance(value, dict):
+        if CODE_ONLY_KEYS & value.keys():
+            return "a new entity can't set fields kept by code"
+        texts = {k: value[k] for k in TEXT_LIMITS if k in value}
+        if value.get("kind") != "character":
+            texts = {}
+    else:
+        texts = {}
+    for path, text in texts.items():
+        if not isinstance(text, str) or not text.strip():
+            return f"{path} must be a non-empty text"
+        if len(text.split()) > TEXT_LIMITS[path]:
+            return f"{path} is over its {TEXT_LIMITS[path]} word limit; the old text stays"
+    return None
+
+
+CODE_ONLY_KEYS = frozenset(CODE_ONLY)
+
+
+def last_place_deltas(state: GameState, pcs: Collection[str]) -> list[StateDelta]:
+    """Code keeps each character's last known place (D-032): everyone present is where the
+    player is. Characters left behind keep the place they were left in. Player characters
+    are always where the scene is, so they need none."""
+    here = state.scene.location
+    if here is None:
+        return []
+    return [
+        StateDelta("set", eid, LAST_PLACE, here)
+        for eid in state.scene.present
+        if eid not in pcs
+        and (entity := state.entities.get(eid)) is not None
+        and entity.kind == "character"
+        and entity.attrs.get(LAST_PLACE) != here
+    ]
+
+
+def extractor_entities(state: GameState, found: Collection[str]) -> JSON:
+    """What the extractor sees of the world (D-032): full records for the characters
+    present, the current place chain and the records memory search ``found``; every other
+    entity is one short line, its name or label, so the input doesn't grow with every
+    character ever met."""
+    full = set(state.scene.present) | {p.id for p in state.place_chain(state.scene.location)}
+    full |= set(found)
+    known = state.to_json()["entities"]
+    return {
+        eid: record if eid in full else _short_line(record) for eid, record in sorted(known.items())
+    }
+
+
+def _short_line(record: JSON) -> str:
+    kind = record.get("kind", "thing")
+    title = entity_title(record)
+    return f"{kind}: {title}" if title else kind
 
 
 def _parents_first(

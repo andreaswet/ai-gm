@@ -358,6 +358,61 @@ class PeopleSeeds(Protocol):
         ...
 
 
+class CreationError(ValueError):
+    """A character creation choice the rules refuse, with a message for the player."""
+
+
+@dataclass(frozen=True)
+class CreationOption:
+    """One thing a player can pick in a creation step (issue #223)."""
+
+    id: str
+    name: str
+    family: str = ""
+    """The group it is listed under, such as the options a profession offers first."""
+    tags: tuple[str, ...] = ()
+    """Short words a filter chip matches."""
+    description: str = ""
+    facts: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class CreationStep:
+    """One step of character creation, as the ruleset sees the draft now."""
+
+    id: str
+    title: str
+    options: tuple[CreationOption, ...] = ()
+    open: int = 0
+    """How many choices are still to make in this step."""
+    picked: tuple[str, ...] = ()
+    """The IDs (or the typed text) chosen so far."""
+    free_text: bool = False
+    """True when the player may type their own answer instead of picking an option."""
+    facts: tuple[str, ...] = ()
+    """What the step shows besides its options, such as rolled numbers."""
+
+
+@runtime_checkable
+class CharacterCreation(Protocol):
+    """Optional step-by-step character creation (D-055, issue #223). A draft is plain JSON the
+    ruleset owns. A ruleset with no steps (an empty list) keeps the name-only form."""
+
+    def creation_steps(self, draft: JSON) -> list[CreationStep]: ...
+
+    def apply_creation_choice(self, draft: JSON, step: str, choice: str, dice: Dice) -> JSON:
+        """The draft after ``choice`` in ``step``; raises :class:`CreationError` if refused."""
+        ...
+
+    def roll_rest(self, draft: JSON, dice: Dice) -> JSON:
+        """The draft with every open choice made at random with ``dice``."""
+        ...
+
+    def finish(self, draft: JSON) -> JSON:
+        """The finished character sheet; raises :class:`CreationError` while choices are open."""
+        ...
+
+
 @runtime_checkable
 class Ruleset(Protocol):
     id: str

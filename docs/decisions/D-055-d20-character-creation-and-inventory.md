@@ -14,4 +14,4 @@
 
 **Why:** Andreas, 2026-12-08, from the full rulebook review. One step per screen keeps each choice small for a new player; drafts and "roll the rest" let them stop or hurry. Keeping items in code stops the narrator from inventing or losing gear. Letting play continue after a death matches how the game is meant to be played at a table. Leaving magic out keeps the first playable version small (golden rule 8).
 
-**Status:** proposed
+**Status:** accepted (2026-12-09, issue #223). The steps and their lists come from the rules pack's `[creation]` table; the screen follows in the web page.

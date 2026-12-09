@@ -118,6 +118,7 @@ from aigm.ruleset import (
     Button,
     Choice,
     ClockUnit,
+    CreationStep,
     Foe,
     FoeTurn,
     IntentError,
@@ -129,7 +130,7 @@ from aigm.ruleset import (
     StateDelta,
     UnknownTargetError,
 )
-from aigm.rulesets.d20 import equipment, fear, maneuvers, npc_combat
+from aigm.rulesets.d20 import creation, equipment, fear, maneuvers, npc_combat
 from aigm.rulesets.d20 import fight as fights
 from aigm.rulesets.d20.cards import roll_cards
 from aigm.rulesets.d20.pack import (
@@ -548,6 +549,18 @@ class D20:
                 "movement": {"type": "integer", "minimum": 0},
             },
         }
+
+    def creation_steps(self, draft: JSON) -> list[CreationStep]:
+        return creation.steps(self.pack, draft)
+
+    def apply_creation_choice(self, draft: JSON, step: str, choice: str, dice: Dice) -> JSON:
+        return creation.apply(self.pack, draft, step, choice, dice)
+
+    def roll_rest(self, draft: JSON, dice: Dice) -> JSON:
+        return creation.roll_rest(self.pack, draft, dice)
+
+    def finish(self, draft: JSON) -> JSON:
+        return creation.finish(self.pack, draft)
 
     def new_character(self, spec: JSON) -> JSON:
         """The pack's starting character with the given name (D-024)."""

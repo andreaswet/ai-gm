@@ -269,3 +269,48 @@ attacks = [
 [people]
 kin = { marsh-folk = 6, hill-folk = 3, river-folk = 1 }
 ages = ["young", "adult", "old"]
+
+# Optional: step-by-step character creation (D-055). All made up for tests.
+[creation]
+skill_count = 4
+weaknesses = ["Afraid of deep water", "Can't keep a secret"]
+mementos = ["A cracked whistle", "A letter never sent"]
+looks = ["Freckled, with a crooked smile", "Tall and stooped, ink on every finger"]
+names = ["Tamsin", "Orrin", "Hedda"]
+
+[creation.kins.marsh-folk]
+description = "People of the reeds and slow water."
+facts = ["Move through mud without slowing"]
+ability = "Reed-sense"
+
+[creation.kins.hill-folk]
+description = "Stubborn herders of the high pastures."
+ability = "Sure-footed"
+
+[creation.professions.ferryhand]
+description = "Works the boats and knows the river's moods."
+key = "GRT"
+skills = ["Swimming", "Lifting", "Noticing", "Tracking", "Brawling", "Mending"]
+abilities = ["Steady oar", "River-wise"]
+kits = [
+  { weapon = "Club", items = ["Rope", "Lantern"], armor = "Plate" },
+  { weapon = "Spear", items = ["Net", "Dried fish"] },
+]
+
+[creation.professions.drifter]
+description = "Never stays long, always knows a way out."
+key = "FIN"
+skills = ["Sneaking", "Climbing", "Evading", "Blades", "Pleading", "Stories"]
+abilities = ["Quick exit"]
+kits = [{ weapon = "Sword", items = ["Lockpicks"] }]
+
+[creation.ages.young]
+extra_skills = 1
+changes = { FIN = 1, WIT = -1 }
+
+[creation.ages.adult]
+extra_skills = 2
+
+[creation.ages.old]
+extra_skills = 3
+changes = { MIG = -2, WIT = 1 }

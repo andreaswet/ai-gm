@@ -272,3 +272,52 @@ def test_a_paralyzed_nonmonster_misses_its_card_turn() -> None:
     ]
     assert result.state.entities["rook"].attrs["fear_effect"]["first"] is False
     _replay(state, result)
+
+
+@pytest.mark.parametrize("defence", ["parry", "dodge", "take"])
+def test_npc_rage_hit_offers_normal_defence_before_rolling_damage(defence: str) -> None:
+    state = _state(in_fight=True)
+    assert state.fight is not None
+    state.fight["cards"] = {"rook": 1, "pc": 2}
+    state.entities["rook"].attrs["creature"] = "humanoid"
+    fear = resolve_fear_attack(
+        RULES,
+        state.to_json(),
+        Dice(SEEDS[5]),
+        "rook",
+        reason="Rin's shadow looms over Rook",
+        source="pc",
+        player="pc",
+    )
+    for delta in fear.deltas:
+        state = apply_delta(state, delta)
+    hp = state.entities["pc"].attrs["hp"]
+    intent = {"kind": "hold", "foes": [{"id": "rook"}]}
+    with MemoryStore(":memory:") as memory:
+        loop = TurnPipeline(RULES, _providers(intent), memory, PROMPTS, "pc")
+        result = loop.start("I stand my ground.", state, 7)
+        assert isinstance(result, Waiting)
+        assert result.phase == "before"
+        assert [(choice.id, choice.enabled) for choice in result.choices] == [
+            ("parry", True),
+            ("dodge", True),
+            ("take", True),
+        ]
+        assert result.state.entities["pc"].attrs["hp"] == hp
+        result = loop.resume(result, Pick(defence))
+        if defence != "take":
+            assert isinstance(result, Waiting)
+            assert result.choices[0].id == "step"
+            result = loop.resume(result, None)
+    assert isinstance(result, TurnResult)
+    assert result.event.resolution is not None
+    (attack,) = result.event.resolution.details["attacks"]
+    assert attack["target"] == "Rin"
+    assert attack["defended"] is (defence != "take")
+    assert result.state.entities["pc"].attrs["hp"] == hp - attack["damage"]
+    assert "fear_effect" not in result.state.entities["rook"].attrs
+    labels = [roll.label for roll in result.event.rolls]
+    assert ("Rook damage" in labels) is (defence == "take")
+    if defence == "take":
+        assert attack["damage"] > 0
+    _replay(state, result)

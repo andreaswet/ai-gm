@@ -412,7 +412,13 @@ def compelled_turn(rules: D20, action: Action, state: JSON, dice: Dice) -> Resol
 
 
 def npc_turn(
-    rules: D20, state: JSON, fight: JSON, changes: _Changes, eid: str, dice: Dice
+    rules: D20,
+    state: JSON,
+    fight: JSON,
+    changes: _Changes,
+    eid: str,
+    dice: Dice,
+    defenders: list[str],
 ) -> tuple[JSON, Resolution]:
     """Resolve a non-player fighter's fear reaction on their card."""
     scratch = {
@@ -420,7 +426,10 @@ def npc_turn(
         "fight": fight,
         "entities": {other: changes[other] for other in state["entities"]},
     }
-    result = _resolve_reaction(rules, Action("freeform", eid), scratch, dice, npc=True)
+    defer_damage = changes[eid]["fear_effect"]["source"] in defenders
+    result = _resolve_reaction(
+        rules, Action("freeform", eid), scratch, dice, npc=True, defer_damage=defer_damage
+    )
     for delta in result.deltas:
         if delta.target == FIGHT_TARGET:
             fight = delta.value
@@ -433,7 +442,13 @@ def npc_turn(
 
 
 def _resolve_reaction(
-    rules: D20, action: Action, state: JSON, dice: Dice, *, npc: bool = False
+    rules: D20,
+    action: Action,
+    state: JSON,
+    dice: Dice,
+    *,
+    npc: bool = False,
+    defer_damage: bool = False,
 ) -> Resolution:
     eid = action.actor
     effect = state["entities"][eid]["fear_effect"]
@@ -463,7 +478,9 @@ def _resolve_reaction(
             )
 
     if kind == "rage":
-        result = _rage(rules, state, eid, effect["source"], dice, npc=npc)
+        result = _rage(
+            rules, state, eid, effect["source"], dice, npc=npc, defer_damage=defer_damage
+        )
         status = clear
     else:
         status = StateDelta("set", eid, "fear_effect", {**effect, "first": False})
@@ -483,7 +500,14 @@ def _resolve_reaction(
 
 
 def _rage(
-    rules: D20, state: JSON, eid: str, source: str | None, dice: Dice, *, npc: bool
+    rules: D20,
+    state: JSON,
+    eid: str,
+    source: str | None,
+    dice: Dice,
+    *,
+    npc: bool,
+    defer_damage: bool,
 ) -> Resolution:
     from aigm.rulesets.d20 import _Changes
 
@@ -524,26 +548,41 @@ def _rage(
             ),
             scratch,
             dice,
+            defer_damage=defer_damage,
         )
     except IntentError as exc:
         return Resolution(False, f"{name} tries to strike the source in a rage. {exc}")
 
-    hit = strike.details["attack"]
-    harm: list[JSON] = []
-    changes = _Changes(state)
-    rules._hurt(changes, source, hit["damage"], pc or target.get("companion") is True, True, harm)
-    deltas = [*changes.deltas, *(d for d in strike.deltas if d.target == eid)]
+    deltas = [d for d in strike.deltas if d.target == eid]
     if fight and strike.details.get("closed"):
         start = fights.distance(fight, mover)
         end = fights.distance(fight, source if npc else eid)
         step = strike.details["closed"] * (1 if end > start else -1)
         moved = fights.with_distance(fight, mover, start + step)
         deltas.append(StateDelta("set", FIGHT_TARGET, "", moved))
+    if defer_damage and strike.success:
+        return Resolution(
+            True,
+            f"{name} attacks {_name(state, source)} in a rage",
+            deltas,
+            {
+                "rage_hit": {
+                    "target": source,
+                    "roll": strike.details["roll"],
+                    "chance": strike.details["chance"],
+                },
+                "slip": strike.details["slip"],
+            },
+        )
+    hit = strike.details["attack"]
+    harm: list[JSON] = []
+    changes = _Changes(state)
+    rules._hurt(changes, source, hit["damage"], pc or target.get("companion") is True, True, harm)
     wound = f", dealing {hit['damage']} damage" if hit["hit"] else ""
     return Resolution(
         strike.success,
         f"{name} {'hits' if hit['hit'] else 'misses'} {hit['target']} in a rage{wound}",
-        deltas,
+        [*changes.deltas, *deltas],
         {"harm": harm, "slip": strike.details["slip"]},
     )
 

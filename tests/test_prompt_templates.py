@@ -152,7 +152,7 @@ def test_default_extractor_prompt_offers_three_entity_kinds() -> None:
     assert (
         "only these three kinds: `character` (people and creatures), `place`, and `item`" in system
     )
-    assert "Never create a faction, group or organisation as an entity" in system  # D-032
+    assert "Create a faction, group or organisation only as Factions below says." in system  # D-080
 
 
 def test_default_intent_prompt_lists_foes_with_danger_words() -> None:

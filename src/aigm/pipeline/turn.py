@@ -64,9 +64,11 @@ from aigm.pipeline.extraction import (
     extractor_entities,
     faction_upkeep,
     founded,
+    goal_history,
     last_place_deltas,
     player_factions,
     usually_here_brief,
+    world_faction,
 )
 from aigm.pipeline.intent import (
     FREEFORM,
@@ -107,7 +109,13 @@ from aigm.pipeline.people import (
     sheet_slots,
 )
 from aigm.pipeline.promises import intent_deltas, promise_deltas, with_acts
-from aigm.pipeline.relations import relation_deltas, relationship, step
+from aigm.pipeline.relations import (
+    group_deltas,
+    groups_brief,
+    relation_deltas,
+    relationship,
+    step,
+)
 from aigm.pipeline.render import (
     _acting_pcs,
     _narrator_input,
@@ -1046,7 +1054,7 @@ class TurnPipeline:
             if done is not None:
                 took_part.update(str(e) for e in done.details.get("acting", []))
         brief += _passive_pcs(new_state, self.player_id, took_part)
-        brief += player_factions(new_state)
+        brief += player_factions(new_state) + groups_brief(new_state)
         brief += usually_here_brief(new_state, new_state.pcs(self.player_id))
         brief += jobs_brief(
             new_state, new_state.pcs(self.player_id), self.prompts.jobs, self.job_examples
@@ -1098,6 +1106,7 @@ class TurnPipeline:
             json_schema=EXTRACTOR_OUTPUT,
         )
         extracted: list[StateDelta] = []
+        past_goals: list[StateDelta] = []  # a group's replaced goals (D-080)
         output = _extractor_output(extraction.text, dropped)
         facts_saved = 0
         proposals = _proposals(output, dropped)
@@ -1120,11 +1129,14 @@ class TurnPipeline:
                 arriving = [a for a in came if isinstance(a, str) and a not in gone]
         for proposal, delta, reason in _parents_first(parsed, new_state):
             if delta is not None and (
-                reason := check_extracted(delta, new_state, pcs, player_input, arriving)
+                reason := check_extracted(delta, new_state, pcs, player_input, arriving, narration)
             ):
                 delta = None
             elif delta is not None:
-                delta = founded(delta, acting)  # the player founds a faction (D-059)
+                # The player founds a faction (D-059), or the story names a group (D-080).
+                delta = founded(delta, acting)
+                if old := goal_history(delta, new_state, turn):
+                    past_goals.append(old)
             if delta is not None:
                 try:
                     new_state, delta = _apply_extracted(self.ruleset, new_state, delta, dropped)
@@ -1163,7 +1175,14 @@ class TurnPipeline:
             new_state = _apply_scene(self.ruleset, new_state, presence, turn, extracted, dropped)
         # 6c. Code keeps where each character was last seen (D-032, golden rule 7).
         here = last_place_deltas(new_state, new_state.pcs(self.player_id))
-        here += faction_upkeep(new_state)  # the dead leave the player's factions (D-059)
+        # Who belonged to each group before the dead leave: killing a member still counts
+        # toward their group's standing this turn (D-080).
+        belonged = {
+            eid: list(e.attrs.get("members") or [])
+            for eid, e in new_state.entities.items()
+            if world_faction(e)
+        }
+        here += faction_upkeep(new_state)  # the dead leave factions (D-059, D-080)
         new_state = _apply_scene(self.ruleset, new_state, here, turn, extracted, dropped)
         # 6c'. Who now knows the player, and who was told a secret (D-070).
         # How they feel about the player, priced by code (D-067).
@@ -1184,7 +1203,10 @@ class TurnPipeline:
             done_jobs=done,
             was_here=was_here,
         )
-        felt, bad_acts = relation_deltas(with_acts(output, broke), new_state, pcs)
+        acted = with_acts(output, broke)
+        felt, bad_acts = relation_deltas(acted, new_state, pcs)
+        # A group's standing moves with acts on it or its members (D-080).
+        standing = group_deltas(acted, new_state, belonged)
         # Companions join by agreement and walk the reaction ladder (D-067).
         bonds, bad_bonds = companion_deltas(output, new_state, pcs)
         # Items change hands only through code (D-055, issue #271).
@@ -1194,7 +1216,7 @@ class TurnPipeline:
         new_state = _apply_scene(
             self.ruleset,
             new_state,
-            [*learned, *felt, *bonds, *moved, *work, *vows],
+            [*learned, *felt, *standing, *bonds, *moved, *work, *vows, *past_goals],
             turn,
             extracted,
             dropped,

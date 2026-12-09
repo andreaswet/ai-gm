@@ -31,7 +31,12 @@ def members(ids: list[str]) -> dict:
 
 LANTERN = create(
     "lantern",
-    {"kind": "faction", "name": "Lantern Company", "description": "Lights the old roads."},
+    {
+        "kind": "faction",
+        "name": "Lantern Company",
+        "description": "Lights the old roads.",
+        "founded": True,
+    },
 )
 QUIET = ("The wind turns.", {"deltas": [], "scene": {"came_along": []}})
 SCRIPT: dict[str, tuple[str, dict]] = {
@@ -191,7 +196,7 @@ def test_replay_reproduces_the_faction(tmp_path: Path) -> None:
 
 def test_founding_matches_the_name_through_punctuation() -> None:
     state = _state()
-    new = {"kind": "faction", "name": "Lantern Company"}
+    new = {"kind": "faction", "name": "Lantern Company", "founded": True}
 
     def why(text: str) -> str | None:
         return check_extracted(StateDelta("create", "co", "", new), state, ["pc"], text)
@@ -204,7 +209,7 @@ def test_founding_matches_the_name_through_punctuation() -> None:
 
 def test_null_members_or_description_are_rejected() -> None:
     state = _state()
-    for value in ({"kind": "faction", "name": "Red Hand", "members": None},):
+    for value in ({"kind": "faction", "name": "Red Hand", "members": None, "founded": True},):
         delta = StateDelta("create", "hand", "", value)
         assert check_extracted(delta, state, ["pc"], "I found the Red Hand") is not None
     for path in ("members", "description"):

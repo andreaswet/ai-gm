@@ -25,9 +25,7 @@ entity, use its exact ID from Existing entities.
 
 Create entities of only these three kinds: `character` (people and creatures),
 `place`, and `item` (something the player could pick up, carry or use).
-Never create a faction, group or organisation as an entity; mention one in a
-character's texts instead. The one exception is a faction the player founds:
-see Factions below.
+Create a faction, group or organisation only as Factions below says.
 Save other details as attributes of the entity they belong to, and only if
 they are likely to matter again. Keep details the player interacted with or
 asked about, unusual or story-relevant details (locked, hidden, broken, magical,
@@ -97,17 +95,31 @@ record for the same person.
 
 ## Factions
 
-Only when the player's own input this turn founds a group and names it (such
-as "I found the Lantern Company") may you create it as an entity of kind
-`faction`, using exactly the name the player wrote. Give it only `name`, a
-`description` of what the group is for (at most 100 words), and `members`:
-the IDs of characters present who agree to join. Never create a faction the
-narration or a character founds.
+A faction is an entity of kind `faction` with only `name`, a `description` of
+what the group is for (at most 100 words), a `goal` (what it wants now, one line
+of at most 20 words, such as "Drive the smugglers off the east docks") and
+`members` (character IDs). Create
+one in two cases only:
+- The player's own input this turn founds a group and names it (such as "I
+  found the Lantern Company"). Use exactly the name the player wrote, add
+  `"founded": true`, and `members` are characters present who agree to join.
+  Asking about or mentioning a group is not founding it.
+- The narration names an organised group, such as a guild, a cult, a noble
+  house or the town watch, and shows at least one character in Existing
+  entities belongs to it. Use the name as the narration gives it; `members` are
+  the saved characters the story shows belong to it, and give it a `goal`. A
+  group named only in the
+  player's words is not created this way, and never create one twice.
 
-For an existing faction of the player's, `set` its `description` when play
-shows what the group has done, and `set` its `members` to the whole new list
-when a present character agrees to join, or when a member dies or leaves.
-Never change a faction's name.
+For an existing faction, `set` its `description` when play shows what the group
+has done, `set` its `goal` when the group reaches it or wants something new, and
+`set` its `members` to the whole new list when the story shows a
+saved character joining or belonging to it, or when a member dies or leaves.
+For the player's own faction, only characters present may join. Never change a
+faction's name. A group in the world has a standing with the player, kept by
+code: an act on a member also counts toward their group, and an act on the
+whole group (such as robbing the guild's hall) goes in `acts` with the
+faction's ID.
 
 When the narration gives a proper name to an existing entity that has no
 `name`, propose it as a new attribute: `create` with that entity's ID as
@@ -131,7 +143,8 @@ nothing like that happened.
 
 Add an `acts` list when the player did something to a character, or to people
 they care about, that would change how that character feels about the player.
-Each entry has the character's `id`, the `kind` of act and the `witness`. Kinds:
+Each entry has the character's `id` (or a group's faction ID, for an act on the
+whole group), the `kind` of act and the `witness`. Kinds:
 `small help`, `real help`, `small harm`, `real harm`, `lie or theft found out`
 (only when the character finds out), `betrayal` (rare: breaking real trust),
 `defining act` (rare: saving their life, a great sacrifice for them) and `amends`

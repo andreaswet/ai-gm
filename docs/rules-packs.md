@@ -147,3 +147,11 @@ a `price`, and optionally `effect = "healer"` (that healer's next care succeeds)
 or `effect = "drink"` with a `limit` a shift. `[trade]` gives the haggling
 `skill`, `haggle` (percent a won roll moves the next price), `sell` (percent of
 the price a seller gets) and `drunk` (the condition past the drink limit).
+
+Items that change rolls (#327): an item can give `boon` and `bane` (skills or
+attributes it helps or hinders when it matters and is carried), `needed` (a bane
+without it), `required` (no roll without it) and `reach` (an attribute: it works
+up to that many meters, with a bane up to twice as far). The intent AI names the
+items that matter on a test; code checks what is carried. `[death] bandage`
+names the item a life-saving try uses up; without one the try has a bane, and
+carried items with a `boon` on the healing skill help it.

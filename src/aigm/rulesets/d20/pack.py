@@ -136,6 +136,8 @@ class Death:
     rally_skill: str
     heal_skill: str
     injuries: tuple[Injury, ...]
+    bandage: str | None = None
+    """The item a life-saving attempt uses up; without one it has a bane (issue #327)."""
 
 
 @dataclass(frozen=True)
@@ -245,6 +247,16 @@ class ItemRule:
     """What it costs, in the smallest coin; ``None`` when it can't be bought (issue #326)."""
     supply: str = "common"
     """Where it can be bought: one of ``SUPPLY``."""
+    boon: tuple[str, ...] = ()
+    """Skills it gives a boon on when it matters and is carried (issue #327)."""
+    bane: tuple[str, ...] = ()
+    """Skills it gives a bane on when carried, such as rags."""
+    needed: tuple[str, ...] = ()
+    """Skills that get a bane without it when it matters, such as a blanket in the cold."""
+    required: tuple[str, ...] = ()
+    """Skills that can't be tried without it when it matters."""
+    reach: str | None = None
+    """An attribute: it works up to that many meters, with a bane up to twice as far."""
 
 
 SUPPLY = ("common", "uncommon", "rare", "unique")
@@ -498,6 +510,13 @@ def _pack(data: dict[str, Any]) -> RulesPack:
             raise ValueError("character shield must name a one-handed parrying item")
         if (held := character.get("weapon")) and weapons[held].grip == 2:
             raise ValueError("character cannot start with a shield and a two-handed weapon")
+    items = {k: _item(k, row) for k, row in data.get("items", {}).items()}
+    for item, rule in items.items():  # item skills and reach must be the pack's own (#327)
+        named = (*rule.boon, *rule.bane, *rule.needed, *rule.required)
+        if any(s not in skills and s not in attributes for s in named):
+            raise ValueError(f"items.{item} names a skill the pack lacks")
+        if rule.reach is not None and rule.reach not in attributes:
+            raise ValueError(f"items.{item}.reach must be an attribute")
     return RulesPack(
         name,
         attributes,
@@ -532,7 +551,7 @@ def _pack(data: dict[str, Any]) -> RulesPack:
         crafting_skill=crafting,
         at_hand=at_hand,
         people=_people(data.get("people")),
-        items={name: _item(name, row) for name, row in data.get("items", {}).items()},
+        items=items,
         creation=parse_creation(data.get("creation"), attributes, skills, weapons, armor, helmets),
         ranged_mishaps=ranged,
         money=_money(data.get("money")),
@@ -757,7 +776,14 @@ def _item(name: str, row: object) -> ItemRule:
         if type(value) is not int or value < (1 if key == "per_row" else 0):
             raise ValueError(f"items.{name}.{key} must be a whole number")
     heal_dice = None if heal is None else _dice_pair(heal, f"items.{name}.heal")
-    return ItemRule(heal_dice, say, supply=supply, **numbers)
+    skills = {
+        key: tuple(_text(v, f"items.{name}.{key}") for v in row.get(key, []))
+        for key in ("boon", "bane", "needed", "required")
+    }
+    reach = row.get("reach")
+    if reach is not None and not isinstance(reach, str):
+        raise ValueError(f"items.{name}.reach must name an attribute")
+    return ItemRule(heal_dice, say, supply=supply, reach=reach, **skills, **numbers)
 
 
 def _service(name: str, row: object) -> Service:
@@ -837,7 +863,10 @@ def _death(
         )
     if not injuries or injuries[-1].up_to < SIDES:
         raise ValueError(f"death.injuries must cover every roll up to {SIDES}")
-    return Death(rolls, recover, raw["rally_skill"], raw["heal_skill"], tuple(injuries))
+    bandage = raw.get("bandage")
+    if bandage is not None and not (isinstance(bandage, str) and bandage.strip()):
+        raise ValueError("death.bandage must name an item")
+    return Death(rolls, recover, raw["rally_skill"], raw["heal_skill"], tuple(injuries), bandage)
 
 
 def _npc(raw: dict[str, Any] | None, skills: dict[str, str]) -> NpcRules | None:

@@ -55,6 +55,11 @@ position = { x = 30, y = 45 }
 - **Position** is optional. Set both `x` and `y` to percentages between 0 and
   100. The top-left corner is `{ x = 0, y = 0 }`.
 
+- **Kin** is optional on a place: a table of the ruleset's kin names and
+  whole-number weights, such as `kin = { dwarf = 7, human = 3 }`, for a
+  mostly-dwarf town. People first named there (or in a place inside it) pick
+  their kin with these weights; kin a place doesn't list keep the rules pack's
+  weight, and a weight of 0 rules one out (D-068).
 - **Personalities** are optional. Each `[[personalities]]` block has a `name`,
   what they `wants`, what `wins_over` them, and a `rarity` of `common`,
   `less common` or `rare`. A pack that lists any replaces the built-in types

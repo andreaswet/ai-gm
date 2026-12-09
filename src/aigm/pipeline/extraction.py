@@ -119,6 +119,8 @@ def check_extracted(
     """
     value = delta.value
     entity = state.entities.get(delta.target)
+    if reason := _name_taken(delta, state):
+        return reason
     if (entity is not None and entity.kind == FACTION) or (
         not delta.path and isinstance(value, dict) and value.get("kind") == FACTION
     ):
@@ -149,6 +151,30 @@ def check_extracted(
             return f"{path} must be a non-empty text"
         if len(text.split()) > TEXT_LIMITS[path]:
             return f"{path} is over its {TEXT_LIMITS[path]} word limit; the old text stays"
+    return None
+
+
+def _name_taken(delta: StateDelta, state: GameState) -> str | None:
+    """A new character name must not be one another character already has (D-068)."""
+    entity = state.entities.get(delta.target)
+    value = delta.value
+    if delta.op == "create" and not delta.path and isinstance(value, dict):
+        name = value.get("name") if value.get("kind") == "character" else None
+    elif delta.op == "create" and delta.path == "name":
+        name = value if entity is not None and entity.kind == "character" else None
+    else:
+        return None
+    if not isinstance(name, str) or not name.strip():
+        return None
+    for eid, other in state.entities.items():
+        taken = other.attrs.get("name")
+        if (
+            eid != delta.target
+            and other.kind == "character"
+            and isinstance(taken, str)
+            and taken.strip().casefold() == name.strip().casefold()
+        ):
+            return f"the name {name!r} is already taken by {eid!r}; reuse that ID if it is them"
     return None
 
 

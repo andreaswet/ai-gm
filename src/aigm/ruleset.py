@@ -6,7 +6,7 @@ Core code must depend on these types only, never on a concrete ruleset.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Protocol, runtime_checkable
 
@@ -346,13 +346,22 @@ class RelatedActions(Protocol):
         ...
 
 
+FIRST_MEETINGS = ("afraid", "hostile", "wary", "curious", "welcoming")
+"""How a person first meets the player, which sets the starting relationship (D-067)."""
+
+
 @runtime_checkable
 class PeopleSeeds(Protocol):
-    """Optional: who people are in this game (D-068), such as kin, profession and a stock
-    stat type, picked with ``dice`` when a person first gets a sheet. Keys and values are
-    short texts the sheet writer reads."""
+    """Optional: who people are in this game (D-068). A ruleset without it still writes
+    sheets, without these fields."""
 
-    def person_seed(self, dice: Dice) -> dict[str, str]: ...
+    def person_seed(self, dice: Dice, local: Mapping[str, int]) -> dict[str, str]:
+        """Picks code makes with ``dice`` when a person first gets a sheet, such as kin,
+        profession and a stat type, as short texts the sheet writer reads. ``local`` holds
+        the place's own kin weights, if the setting gives any. A ``first_meeting`` entry,
+        one of :data:`FIRST_MEETINGS`, is how they first meet the player when the story
+        doesn't say."""
+        ...
 
 
 @runtime_checkable

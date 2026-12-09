@@ -18,7 +18,7 @@ import json
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 
-from aigm.core import GameState
+from aigm.core import Entity, GameState
 from aigm.core.names import entity_name, entity_title
 from aigm.dice import Dice
 from aigm.pipeline.extraction import FACTION, LAST_PLACE
@@ -97,6 +97,10 @@ SHEETS_PER_TURN = 2
 """Most sheets (step 1 or 2) written in one turn, to bound the cost per turn."""
 
 STRING = {"type": "string"}
+LOCAL_KIN = "kin"
+"""A place's own kin weights, from the setting pack (D-068)."""
+
+
 SHEET_SCHEMA: JSON = {
     "type": "object",
     "required": [*PUBLIC, *HIDDEN, "roots"],
@@ -159,13 +163,25 @@ def need_more(
     return due
 
 
+def _home(state: GameState, eid: str) -> tuple[Entity, ...]:
+    place = state.entities[eid].attrs.get(LAST_PLACE) or state.scene.location
+    return state.place_chain(place if isinstance(place, str) else None)
+
+
+def local_kin(state: GameState, eid: str) -> dict[str, int]:
+    """The kin weights of the person's place, or of the nearest place around it with any."""
+    for place in _home(state, eid):
+        weights = place.attrs.get(LOCAL_KIN)
+        if isinstance(weights, dict) and weights:
+            return dict(weights)
+    return {}
+
+
 def setting_lines(state: GameState, eid: str) -> JSON:
     """What the AI reads before writing a sheet (D-068): the person's place with its
     description and the places around it, then one short line for each saved person and
     faction there, and the IDs a root or link may name."""
-    entity = state.entities[eid]
-    place = entity.attrs.get(LAST_PLACE) or state.scene.location
-    chain = state.place_chain(place if isinstance(place, str) else None)
+    chain = _home(state, eid)
     places = [
         {"id": p.id, "title": entity_title(p.attrs) or p.id, "description": p.place_description}
         for p in chain

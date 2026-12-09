@@ -101,8 +101,9 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
+from itertools import accumulate
 from pathlib import Path
 
 from aigm.core.delta import CLOCK_TARGET, FIGHT_TARGET
@@ -3898,17 +3899,29 @@ class D20:
     def clock_units(self) -> tuple[ClockUnit, ...]:
         return CLOCK_UNITS
 
-    def person_seed(self, dice: Dice) -> dict[str, str]:
-        """A new person's kin, profession and the like from the pack's ``[people]`` lists,
-        plus a stock stat type: one of the pack's humanoid foe sheets (D-068)."""
-        lists = dict(self.pack.people)
-        stock = tuple(k for k, s in self.pack.foes.items() if s.creature == "humanoid")
-        if stock:
-            lists["stats"] = stock
-        seed = {}
-        for key, values in sorted(lists.items()):
-            (index,) = dice.roll(1, len(values), f"person {key}")
-            seed[key] = values[index - 1]
+    def person_seed(self, dice: Dice, local: Mapping[str, int]) -> dict[str, str]:
+        """The book's way to make an NPC (D-068): kin (weighted, the place's own weights
+        first), age, profession, motivation, trait and attitude rolled from the pack's
+        tables; the attitude gives the first meeting (D-067), the profession the stat type."""
+        people = self.pack.people
+        if people is None:
+            return {}
+        weights = {k: local.get(k, w) for k, w in people.kin.items()}
+        weights = {k: w for k, w in weights.items() if w > 0} or dict(people.kin)
+        (roll,) = dice.roll(1, sum(weights.values()), "person kin")
+        totals = accumulate(weights.values())
+        seed = {"kin": next(k for k, top in zip(weights, totals, strict=True) if roll <= top)}
+        for key, table in (
+            ("age", people.ages),
+            ("profession", people.professions),
+            ("motivation", people.motivations),
+            ("trait", people.traits),
+            ("attitude", tuple(people.attitudes)),
+        ):
+            (index,) = dice.roll(1, len(table), f"person {key}")
+            seed[key] = table[index - 1]
+        seed["first_meeting"] = people.attitudes[seed["attitude"]]
+        seed["stat_type"] = people.stats.get(seed["profession"], people.stats["default"])
         return seed
 
     @staticmethod

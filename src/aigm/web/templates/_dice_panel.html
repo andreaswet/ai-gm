@@ -1,0 +1,66 @@
+{# The dice panel (D-062): every roll of the turns on the page, newest first. The ruleset
+   writes every word of a card; this only lays it out. #}
+{% macro roll_card(card) %}
+  <div class="roll-card-body">
+    {% if card.subtitle or card.tags %}
+    <p class="roll-card-sub">{% if card.subtitle %}<span>{{ card.subtitle }}</span>{% endif %}{% if card.tags %}<span class="muted">{{ card.tags|join(" · ") }}</span>{% endif %}</p>
+    {% endif %}
+    {% for part in card.parts %}
+    <dl class="roll-part">
+      <div class="roll-part-head"><dt>{{ part.label }}</dt><dd>{{ part.total }}</dd></div>
+      {% for label, value in part.lines %}<div><dt>{{ label }}</dt><dd>{{ value }}</dd></div>{% endfor %}
+    </dl>
+    {% if loop.first and card.versus %}
+    <p class="roll-versus{% if not card.versus.good %} short{% endif %}">
+      <span class="roll-box" aria-label="Rolled">{{ card.versus.roll }}</span>
+      <span class="roll-margin"><span>{{ card.versus.margin }}</span></span>
+      <span class="roll-box" aria-label="Needed">{{ card.versus.target }}</span>
+    </p>
+    {% endif %}
+    {% endfor %}
+    {% for row in card.health %}
+    <div class="roll-health">
+      <span><strong>{{ row.name }}</strong> {{ row.before }} → {{ row.after }} of {{ row.most }} HP</span>
+      <meter min="0" max="{{ row.most }}" value="{{ row.after }}" aria-label="{{ row.name }} HP after"></meter>
+    </div>
+    {% endfor %}
+    {% for note in card.notes %}<p class="roll-note">{{ note }}</p>{% endfor %}
+  </div>
+{% endmacro %}
+
+{% macro dice_panel(turns) %}
+<dialog class="drawer dice-drawer" id="dice-panel" aria-labelledby="dice-heading">
+  <header class="sheet-heading">
+    <div>
+      <p class="kicker">Every roll, newest first</p>
+      <h2 id="dice-heading">Dice</h2>
+    </div>
+    <form method="dialog"><button class="button secondary">Close</button></form>
+  </header>
+  {% set rolled = turns|selectattr("rolls")|list %}
+  {% for turn in rolled|reverse %}
+  <section class="dice-turn" id="dice-turn-{{ turn.turn }}" aria-labelledby="dice-turn-{{ turn.turn }}-heading">
+    <h3 class="kicker" id="dice-turn-{{ turn.turn }}-heading">Turn {{ turn.turn }}</h3>
+    {% for card in turn.cards|reverse %}
+    <details class="roll-card">
+      <summary>
+        <span class="roll-die" aria-hidden="true"></span>
+        <span class="roll-title">{{ card.title }}</span>
+        <span class="roll-badge{% if card.good %} good{% elif card.good is false %} bad{% endif %}">{{ card.outcome }}</span>
+      </summary>
+      {{ roll_card(card) }}
+      <p class="roll-steps"><button class="button secondary" type="button" data-step="-1">Newer roll</button><button class="button secondary" type="button" data-step="1">Older roll</button></p>
+    </details>
+    {% endfor %}
+    <details class="raw-dice">
+      <summary>All dice this turn ({{ turn.rolls|length }})</summary>
+      <ul>
+        {% for roll in turn.rolls %}<li>{{ roll.label }} · {{ roll.results|length }}d{{ roll.sides }}: {{ roll.results|join(", ") or "none" }}</li>{% endfor %}
+      </ul>
+    </details>
+  </section>
+  {% else %}
+  <p class="muted">No dice rolled yet.</p>
+  {% endfor %}
+</dialog>
+{% endmacro %}

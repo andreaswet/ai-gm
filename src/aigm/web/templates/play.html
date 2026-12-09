@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "_story_turn.html" import story_turn %}
+{% from "_dice_panel.html" import dice_panel %}
 {% macro health_bar(entity) %}
   {% if entity.health is not none %}
     {% set current, maximum = entity.health %}
@@ -80,13 +81,13 @@
           {% for turn in history %}
             {% if not loop.first %}<div class="ornament" aria-hidden="true"><span class="imprint"></span></div>{% endif %}
             <article class="turn" aria-label="Turn {{ turn.turn }}"{% if loop.last and not waiting %} id="latest-turn"{% endif %}>
-              {{ story_turn(turn, summary.player_name) }}
+              {{ story_turn(turn, summary.player_name, dice=true) }}
             </article>
           {% endfor %}
           {% if waiting %}
             {% if history %}<div class="ornament" aria-hidden="true"><span class="imprint"></span></div>{% endif %}
             <article class="turn waiting-turn" aria-label="Turn {{ waiting.turn.turn }}, waiting" id="latest-turn">
-              {{ story_turn(waiting.turn, summary.player_name) }}
+              {{ story_turn(waiting.turn, summary.player_name, dice=true) }}
             </article>
           {% endif %}
         </section>
@@ -149,21 +150,6 @@
               </dl>
             </details>
             {% endif %}
-            <details>
-              <summary>Dice</summary>
-              {% if latest and latest.rolls %}
-                <ul>
-                  {% for roll in latest.rolls %}
-                    <li>{{ roll.label }} ({{ roll.results|length }}d{{ roll.sides }})
-                        · {{ roll.results|join(", ") }}</li>
-                  {% endfor %}
-                </ul>
-              {% elif latest %}
-                <p>No rolls on turn {{ latest.turn }}.</p>
-              {% else %}
-                <p>No turns played yet.</p>
-              {% endif %}
-            </details>
         </details>
         {% endif %}
         {% endif %}
@@ -323,6 +309,8 @@
         </dl>
         {% endfor %}
       </dialog>
+      <button class="dice-tab" type="button" data-dice-turn aria-controls="dice-panel" aria-haspopup="dialog">Dice</button>
+      {{ dice_panel((history + [waiting.turn]) if waiting else history) }}
       {% endif %}
     </div>
   </div>

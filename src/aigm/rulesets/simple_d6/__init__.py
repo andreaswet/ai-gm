@@ -20,6 +20,8 @@ from aigm.ruleset import (
     DANGER_WORDS,
     JSON,
     Action,
+    AttackRecord,
+    CardPart,
     Choice,
     ClockUnit,
     Foe,
@@ -28,6 +30,7 @@ from aigm.ruleset import (
     Panel,
     Pick,
     Resolution,
+    RollCard,
     StateDelta,
     UnknownTargetError,
 )
@@ -387,6 +390,22 @@ class SimpleD6:
             return _whole(delta.value, 1) and delta.value <= 5
         return True
 
+    def roll_cards(self, resolution: Resolution) -> list[RollCard]:
+        """A card for the player's test or attack, then one per foe attack (D-062)."""
+        details = resolution.details
+        cards: list[RollCard] = []
+        hits = details.get("hits")
+        own = resolution.player_attack
+        if own is not None:
+            cards.append(_attack_card(own))
+        elif isinstance(hits, int):
+            words = "Success" if resolution.success else "Failure"
+            part = CardPart("Dice showing 5 or 6", str(hits))
+            odds = details.get("odds")
+            cards.append(RollCard("Test", words, resolution.success, str(odds or ""), (), (part,)))
+        cards += [_attack_card(attack) for attack in resolution.foe_attacks]
+        return cards
+
     def narration_brief(self, resolution: Resolution) -> str:
         lines = [resolution.summary + "."] if resolution.summary else []
         details = resolution.details
@@ -409,3 +428,10 @@ class SimpleD6:
 
 
 RULESET = SimpleD6()
+
+
+def _attack_card(attack: AttackRecord) -> RollCard:
+    hit = attack.hit
+    part = CardPart("Damage", str(attack.damage))
+    title = f"{attack.attacker} → {attack.target}"
+    return RollCard(title, "Hit" if hit else "Miss", hit, "Attack", (), (part,) if hit else ())

@@ -75,3 +75,39 @@ function openOnWide() {
 }
 wide.addEventListener("change", openOnWide);
 openOnWide();
+
+// The dice panel (D-062): a button opens it, at a turn's first roll when it names one.
+const dicePanel = document.querySelector("#dice-panel");
+document.querySelectorAll("[data-dice-turn]").forEach((button) => {
+  button.addEventListener("click", () => {
+    dicePanel.showModal();
+    const id = button.dataset.diceTurn;
+    const turn = id && dicePanel.querySelector(`#dice-turn-${id}`);
+    if (!turn) return;
+    const card = turn.querySelector(".roll-card");
+    if (card) card.open = true;
+    turn.scrollIntoView({ block: "start" });
+    (card?.querySelector("summary") ?? turn).focus?.();
+  });
+});
+
+// Newer and Older step through the cards: close this one, open the next.
+dicePanel?.addEventListener("click", (event) => {
+  const step = event.target.closest("[data-step]");
+  if (!step) return;
+  const cards = [...dicePanel.querySelectorAll(".roll-card")];
+  const here = cards.indexOf(step.closest(".roll-card"));
+  const next = cards[here + Number(step.dataset.step)];
+  if (!next) return;
+  cards[here].open = false;
+  next.open = true;
+  next.scrollIntoView({ block: "nearest" });
+  next.querySelector("summary").focus();
+});
+
+// The first card has no newer roll and the last no older one.
+const rollCards = dicePanel ? dicePanel.querySelectorAll(".roll-card") : [];
+if (rollCards.length) {
+  rollCards[0].querySelector('[data-step="-1"]').disabled = true;
+  rollCards[rollCards.length - 1].querySelector('[data-step="1"]').disabled = true;
+}

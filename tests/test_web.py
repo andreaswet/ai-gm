@@ -319,20 +319,20 @@ def test_create_play_rolls_and_resume(client: TestClient) -> None:
     assert played.status_code == 200
     assert played.history[0].status_code == 303
     assert "Turn 1 cost $0.0000" in played.text
-    assert "<summary>Dice</summary>" in played.text
-    assert "body test (1d6)" in played.text
+    assert 'id="dice-panel"' in played.text
+    assert "body test · 1d6: " in played.text
     assert "<dt>Odds</dt><dd>Harder</dd>" in played.text
     assert "You make your move." in played.text
 
     resumed = client.get(play_url)
-    assert "body test (1d6)" in resumed.text
+    assert "body test · 1d6: " in resumed.text
     assert "<dt>Odds</dt><dd>Harder</dd>" in resumed.text
     assert "You make your move." in resumed.text
     assert 'href="/campaigns/first"' in client.get("/").text
     journal = client.get(f"{play_url}/story").text
     assert "&lt;Rowan&gt; · Turn 1</figcaption>" in journal
     assert 'aria-label="Roll result"' in journal and "<dt>Odds</dt><dd>Harder</dd>" in journal
-    assert "body test (1d6)" not in journal
+    assert "body test · 1d6: " not in journal  # the dice panel is on the play page only
 
 
 def test_campaign_form_offers_valid_settings_and_resumes_at_the_start(
@@ -1046,7 +1046,6 @@ DIAGNOSTICS = (
     "Cost and input",
     "What the narrator saw",
     'id="scene-now"',
-    "<summary>Dice</summary>",
 )
 
 
@@ -1065,7 +1064,8 @@ def test_testing_mode_shows_diagnostics_and_is_remembered(client: TestClient) ->
     assert "<dt>Odds</dt><dd>Normal</dd>" in normal
     assert "<dt>Test</dt><dd>Body test</dd>" in normal
     assert re.search(r"<dt>Result</dt><dd><strong>(Success|Failure)</strong>", normal)
-    assert "body test (2d6)" not in normal
+    # The dice panel is for every player, not only in testing mode (D-062).
+    assert 'aria-controls="dice-panel"' in normal and "body test · 2d6: " in normal
     assert 'href="/campaigns/first/story"' in normal and "You make your move." in normal
     assert 'aria-pressed="false">Testing mode: off' in normal
 
@@ -1469,7 +1469,9 @@ def test_d20_campaign_uses_a_rules_pack_from_the_data_directory(
     assert played.status_code == 200
     if "Your roll is waiting" in played.text:  # a failed roll waits for Push or Continue
         played = client.post(f"{play_url}/choose", data={"csrf": token})
-    assert "Climbing roll (2d20)" in played.text
+    assert "Climbing roll · 2d20: " in played.text
+    assert '<span class="roll-title">Climbing</span>' in played.text  # its dice card (D-062)
+    assert "<dt>Bane</dt><dd>wet &lt;rock&gt;</dd>" in played.text
     assert "<dt>Bane</dt><dd>wet &lt;rock&gt;</dd>" in played.text
     assert re.search(r"<dt>Roll</dt><dd>\d+ against 16</dd>", played.text)
     assert "<dt>Odds</dt>" not in played.text

@@ -239,6 +239,56 @@ class ClockUnit:
 
 
 @dataclass(frozen=True)
+class CardPart:
+    """One block of a roll card: a heading with its total, then the lines that make it up,
+    such as a die and each modifier."""
+
+    label: str
+    total: str = ""
+    lines: tuple[tuple[str, str], ...] = ()
+
+
+@dataclass(frozen=True)
+class CardVersus:
+    """The roll against the number it had to beat, and the margin in words."""
+
+    roll: str
+    target: str
+    margin: str
+    good: bool
+
+
+@dataclass(frozen=True)
+class CardHealth:
+    """One character's HP before and after the roll."""
+
+    name: str
+    before: int
+    after: int
+    most: int
+
+
+@dataclass(frozen=True)
+class RollCard:
+    """What the dice panel shows for one roll (D-062). The ruleset writes every word; the
+    engine draws it without knowing what it means.
+
+    ``outcome`` is the badge, such as "Hit"; ``good`` colours it, from the roller's side
+    (``None`` for neither). ``tags`` sit beside ``subtitle``, such as a weapon's damage.
+    """
+
+    title: str
+    outcome: str
+    good: bool | None = None
+    subtitle: str = ""
+    tags: tuple[str, ...] = ()
+    parts: tuple[CardPart, ...] = ()
+    versus: CardVersus | None = None
+    health: tuple[CardHealth, ...] = ()
+    notes: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class AttackRecord:
     attacker: str
     target: str
@@ -447,4 +497,12 @@ class Ruleset(Protocol):
 
     def narration_brief(self, resolution: Resolution) -> str:
         """Plain-language facts the narrator must respect."""
+        ...
+
+    def roll_cards(self, resolution: Resolution) -> list[RollCard]:
+        """The dice panel's cards for a resolved turn, in the order rolled (D-062).
+
+        Built from ``resolution`` alone, so a saved turn shows the same cards when read
+        back. Must not raise for a resolution saved by an older version: leave out what's
+        missing. Rolls without a card still show in the turn's raw dice."""
         ...

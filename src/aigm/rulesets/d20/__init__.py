@@ -108,7 +108,7 @@ from pathlib import Path
 
 from aigm.core.delta import CLOCK_TARGET, FIGHT_TARGET
 from aigm.core.names import entity_label, entity_name, entity_title
-from aigm.dice import Dice
+from aigm.dice import BACKGROUND, Dice
 from aigm.ruleset import (
     CREATURE_WORDS,
     DANGER_WORDS,
@@ -3907,10 +3907,10 @@ class D20:
             return {}
         weights = {k: local.get(k, w) for k, w in people.kin.items()}
         weights = {k: w for k, w in weights.items() if w > 0} or dict(people.kin)
-        (roll,) = dice.roll(1, sum(weights.values()), "person kin")
+        (roll,) = dice.roll(1, sum(weights.values()), f"{BACKGROUND}person kin")
         totals = accumulate(weights.values())
         seed = {"kin": next(k for k, top in zip(weights, totals, strict=True) if roll <= top)}
-        (age,) = dice.roll(1, len(people.ages), "person age")
+        (age,) = dice.roll(1, len(people.ages), f"{BACKGROUND}person age")
         seed["age"] = people.ages[age - 1]
         return seed
 

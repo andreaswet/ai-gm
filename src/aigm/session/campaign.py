@@ -37,6 +37,7 @@ from aigm.core import (
 )
 from aigm.core.clock import clock_label
 from aigm.core.delta import apply_recorded_delta
+from aigm.dice import BACKGROUND
 from aigm.memory import MemoryStore
 from aigm.pipeline import (
     DroppedDelta,
@@ -879,6 +880,7 @@ class CampaignSession:
             rolls=tuple(
                 RollView(roll.label or "Roll", roll.sides, tuple(roll.results))
                 for roll in event.rolls
+                if not roll.label.startswith(BACKGROUND)  # a new person's hidden picks
             ),
             intent_error=None,
             cost_usd=sum(call.cost_usd for call in event.llm_calls),

@@ -139,8 +139,9 @@ def game(tmp_path: Path, script: Script, ruleset: str = "simple_d6", seed: int =
 def test_naming_a_character_writes_a_hidden_sheet(tmp_path: Path) -> None:
     script = Script([SHEET_ONE, {**SHEET_ONE, "roots": ["forge", "tova"]}])
     session = game(tmp_path, script)
-    session.play_turn("I walk into the forge")
+    view = session.play_turn("I walk into the forge")
     assert script.used() == ["looks", "looks"]  # two named people, two sheets
+    assert view.rolls == ()  # the hidden personality picks stay off the dice panel
     smith = session._state.entities["brannoc"].attrs
     sheet = smith[SHEET]
     assert sheet["step"] == 1 and sheet["turn"] == 1 and sheet["roots"] == ["forge"]

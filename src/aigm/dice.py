@@ -5,6 +5,10 @@ from __future__ import annotations
 import random
 from dataclasses import dataclass, field
 
+BACKGROUND = "background: "
+"""Label prefix for rolls the player never sees, such as a new person's personality: they
+are logged for replay but left out of the dice panel."""
+
 
 @dataclass(frozen=True)
 class Roll:

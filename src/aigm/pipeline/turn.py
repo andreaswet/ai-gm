@@ -67,6 +67,7 @@ from aigm.pipeline.extraction import (
     last_place_deltas,
     player_factions,
     usually_here_brief,
+    world_faction,
 )
 from aigm.pipeline.intent import (
     FREEFORM,
@@ -1131,7 +1132,7 @@ class TurnPipeline:
                 delta = None
             elif delta is not None:
                 # The player founds a faction (D-059), or the story names a group (D-080).
-                delta = founded(delta, acting, player_input)
+                delta = founded(delta, acting)
             if delta is not None:
                 try:
                     new_state, delta = _apply_extracted(self.ruleset, new_state, delta, dropped)
@@ -1170,7 +1171,14 @@ class TurnPipeline:
             new_state = _apply_scene(self.ruleset, new_state, presence, turn, extracted, dropped)
         # 6c. Code keeps where each character was last seen (D-032, golden rule 7).
         here = last_place_deltas(new_state, new_state.pcs(self.player_id))
-        here += faction_upkeep(new_state)  # the dead leave the player's factions (D-059)
+        # Who belonged to each group before the dead leave: killing a member still counts
+        # toward their group's standing this turn (D-080).
+        belonged = {
+            eid: list(e.attrs.get("members") or [])
+            for eid, e in new_state.entities.items()
+            if world_faction(e)
+        }
+        here += faction_upkeep(new_state)  # the dead leave factions (D-059, D-080)
         new_state = _apply_scene(self.ruleset, new_state, here, turn, extracted, dropped)
         # 6c'. Who now knows the player, and who was told a secret (D-070).
         # How they feel about the player, priced by code (D-067).
@@ -1194,7 +1202,7 @@ class TurnPipeline:
         acted = with_acts(output, broke)
         felt, bad_acts = relation_deltas(acted, new_state, pcs)
         # A group's standing moves with acts on it or its members (D-080).
-        standing = group_deltas(acted, new_state)
+        standing = group_deltas(acted, new_state, belonged)
         # Companions join by agreement and walk the reaction ladder (D-067).
         bonds, bad_bonds = companion_deltas(output, new_state, pcs)
         # Items change hands only through code (D-055, issue #271).

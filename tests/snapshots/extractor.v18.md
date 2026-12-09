@@ -99,8 +99,9 @@ A faction is an entity of kind `faction` with only `name`, a `description` of
 what the group is for (at most 100 words), and `members` (character IDs). Create
 one in two cases only:
 - The player's own input this turn founds a group and names it (such as "I
-  found the Lantern Company"). Use exactly the name the player wrote; `members`
-  are characters present who agree to join.
+  found the Lantern Company"). Use exactly the name the player wrote, add
+  `"founded": true`, and `members` are characters present who agree to join.
+  Asking about or mentioning a group is not founding it.
 - The narration names an organised group, such as a guild, a cult, a noble
   house or the town watch, and shows at least one character in Existing
   entities belongs to it. Use the name as the narration gives it; `members` are

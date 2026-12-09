@@ -8,7 +8,7 @@ story only, never the dice.
 
 from __future__ import annotations
 
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 
 from aigm.core import GameState
 from aigm.core.names import entity_title
@@ -170,10 +170,13 @@ def _group(state: GameState, eid: object) -> bool:
     return entity is not None and world_faction(entity)
 
 
-def group_deltas(report: object, state: GameState) -> list[StateDelta]:
+def group_deltas(
+    report: object, state: GameState, belonged: Mapping[str, list[str]] | None = None
+) -> list[StateDelta]:
     """Groups' standing with the player, from the same ``acts`` (D-080). An act on the
-    group itself counts in full; an act on a member counts ``MEMBER_SHARE``. Each group
-    changes once a turn, by its first act. Bad rows are reported by ``relation_deltas``."""
+    group itself counts in full; an act on a member counts ``MEMBER_SHARE``. ``belonged``
+    gives each group's members from before this turn's dead left. Each group changes once
+    a turn, by its first act. Bad rows are reported by ``relation_deltas``."""
     data = report if isinstance(report, dict) else {}
     acts = data.get("acts")
     groups = {eid: e for eid, e in sorted(state.entities.items()) if world_faction(e)}
@@ -185,7 +188,7 @@ def group_deltas(report: object, state: GameState) -> list[StateDelta]:
         if kind not in ACTS or witness not in WITNESS or kind in ("betrayal", "defining act"):
             continue  # betrayal and defining acts are between two people
         for gid, group in groups.items():
-            members = group.attrs.get("members")
+            members = (belonged or {}).get(gid, group.attrs.get("members"))
             if gid == eid:
                 share = 1.0
             elif isinstance(members, list) and eid in members:

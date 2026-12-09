@@ -38,8 +38,14 @@ def test_the_narration_names_a_group_with_a_saved_member() -> None:
     state = _state()
     delta = StateDelta("create", "guild", "", GUILD)
     assert check_extracted(delta, state, ["pc"], "I wave.", narration=NARRATION) is None
-    kept = founded(delta, "pc", "I wave.")
+    kept = founded(delta, "pc")
     assert kept.value[STANDING] == {"score": 0} and "founder" not in kept.value
+    # Naming a group in the player's words is not founding it.
+    asked = "I ask Osk about the Ferrymen's Guild."
+    assert check_extracted(delta, state, ["pc"], asked, narration=NARRATION) is None
+    founding = StateDelta("create", "co", "", {**GUILD, "founded": True})
+    assert "founder" in founded(founding, "pc").value
+    assert "founded" not in founded(founding, "pc").value
     # Any saved character may belong, not only those present.
     away = StateDelta("create", "guild", "", {**GUILD, "members": ["bram"]})
     assert check_extracted(away, state, ["pc"], "", narration=NARRATION) is None
@@ -64,6 +70,16 @@ def test_an_act_on_a_member_moves_the_groups_standing_by_half() -> None:
     assert relation_deltas(robbed, state, ["pc"]) == ([], [])
     betrayal = {"acts": [{"id": "osk", "kind": "betrayal", "witness": "seen"}]}
     assert group_deltas(betrayal, state) == []
+
+
+def test_killing_a_member_still_counts_toward_their_group() -> None:
+    state = _guild(_state())
+    state.entities["osk"].attrs["dead"] = True
+    state.entities["guild"].attrs["members"] = ["bram"]  # upkeep already ran
+    harm = {"acts": [{"id": "osk", "kind": "real harm", "witness": "seen"}]}
+    assert group_deltas(harm, state) == []
+    (moved,) = group_deltas(harm, state, {"guild": ["osk", "bram"]})
+    assert moved.value["score"] == -6
 
 
 def test_the_brief_shows_the_groups_step_when_a_member_is_here() -> None:

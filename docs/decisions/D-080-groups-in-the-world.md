@@ -5,13 +5,13 @@
 **Amends:** D-059. Its "no built-in factions" point now applies only to the game shipping none. Its "no faction reputation" point is replaced. Player-founded factions stay as D-059 says.
 
 **Decision:**
-- **Saving a group.** The extractor may create a `faction` when the narration names an organised group (a guild, a cult, a noble house, the town watch) and shows at least one saved character belonging to it. Code checks three things: the name appears in the narration, there is no faction with the same name, and every member is an existing, living character. A group named only in the player's words founds the player's own faction (D-059), so the player's words alone never create a group in the world (D-077).
+- **Saving a group.** The extractor may create a `faction` without `"founded": true` when the narration names an organised group (a guild, a cult, a noble house, the town watch) and shows at least one saved character belonging to it. Code checks three things: the name appears in the narration, there is no faction with the same name, and every member is an existing, living character. The player founds their own faction only with `"founded": true` and the name in their own words (D-059); mentioning a group is not founding it, and the player's words alone never create a group in the world (D-077).
 - **Members.** Any saved character the story shows belonging to the group may be added, not only those present. The dead leave, as for founded factions.
 - **Standing.** Each group in the world keeps a `standing` with the player, written only by code. It starts at 0 (Neutral) and uses D-067's steps and act prices:
   - An act on the group itself, reported in `acts` with the faction's ID, counts in full.
   - An act on a member counts half (`MEMBER_SHARE`).
   - Betrayal and defining acts stay between two people.
-  - Each group changes once a turn, within D-067's per-turn limit.
+  - Each group changes once a turn, within D-067's per-turn limit. A member killed this turn still counts toward their group.
 - **What the narrator sees.** When a member is present, the brief lists the group, its standing step and its description. A member acts on both their own relationship and their group's standing.
 - **Story only.** No dice change, no money, no rivalries between groups. Crimes and wanted status are issue 306.
 

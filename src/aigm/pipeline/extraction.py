@@ -216,7 +216,9 @@ FOUNDER = "founder"
 STANDING = "standing"
 """A group in the world's standing with the player, kept by code (D-080): the same
 ``score`` as a person's relationship (D-067)."""
-FACTION_KEYS = frozenset({"kind", "name", "description", "members"})
+FACTION_KEYS = frozenset({"kind", "name", "description", "members", "founded"})
+FOUNDED = "founded"
+"""Set to true on a new faction the player founds (D-059), not one they mention (D-080)."""
 
 
 def _words(text: str) -> list[str]:
@@ -258,14 +260,15 @@ def _check_faction(
         name = value.get("name")
         if not isinstance(name, str) or not name.strip():
             return "a new faction needs a name"
-        if _names(name, player_input):
-            pass  # the player founds it (D-059)
+        if value.get(FOUNDED) is True:
+            if not _names(name, player_input):
+                return "only a faction the player founds and names this turn can be founded"
         elif _names(name, narration):
             world = True
             if not value.get("members"):
                 return "a group in the world needs at least one saved member"
         else:
-            return "a new faction must be founded in the player's words or named in the narration"
+            return "a group in the world must be named in the narration"
         if world and any(
             e.kind == FACTION and _words(str(e.attrs.get("name", ""))) == _words(name)
             for e in state.entities.values()
@@ -309,14 +312,16 @@ def _check_faction(
     return None
 
 
-def founded(delta: StateDelta, founder: str, player_input: str = "") -> StateDelta:
+def founded(delta: StateDelta, founder: str) -> StateDelta:
     """A checked new faction with what code keeps: its founder, the acting player character,
-    when the player's words named it (D-059); otherwise a neutral standing (D-080)."""
+    when the player founded it (D-059); otherwise a neutral standing (D-080)."""
     if delta.op == "create" and not delta.path and isinstance(delta.value, dict):
         if delta.value.get("kind") == FACTION:
-            if _names(str(delta.value.get("name", "")), player_input):
-                return StateDelta(delta.op, delta.target, "", {**delta.value, FOUNDER: founder})
-            return StateDelta(delta.op, delta.target, "", {**delta.value, STANDING: {"score": 0}})
+            value = {k: v for k, v in delta.value.items() if k != FOUNDED}
+            kept = {FOUNDER: founder} if delta.value.get(FOUNDED) is True else {}
+            return StateDelta(
+                delta.op, delta.target, "", {**value, **(kept or {STANDING: {"score": 0}})}
+            )
     return delta
 
 

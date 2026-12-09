@@ -128,7 +128,7 @@ def test_a_sheet_foe_fights_a_whole_exchange_from_the_seed() -> None:
 
 def test_the_action_schema_lists_the_foe_kinds() -> None:
     kinds = RS.action_schema()["foe_kinds"]
-    assert kinds["enum"] == ["cutpurse", "reeve", "marsh-hound", "bog-wyrm"]
+    assert kinds["enum"] == ["cutpurse", "poacher", "reeve", "marsh-hound", "bog-wyrm"]
     assert kinds["creatures"]["marsh-hound"] == "animal"
 
 

@@ -1711,6 +1711,8 @@ class D20:
             return []
         char, attacker = pending["defender"], pending["attacker"]
         parries = equipment.parries(self, char)
+        if pending.get("shot"):  # only a shield stops a shot (issue #339)
+            parries = {k: w for k, w in parries.items() if k == char.get("shield")}
         weapon = next(iter(parries.values()), None)
         who = entity_title(char) or "The character"
         # Say who is hit when it isn't the character whose turn it is (D-045).
@@ -1720,6 +1722,8 @@ class D20:
         no_parry = spent or self._parry_reason(char, who)
         if pending.get("no_parry") and not no_parry:
             no_parry = f"{attacker}'s attack can be dodged, not parried."
+        if pending.get("shot") and not parries and not no_parry:
+            no_parry = f"Only a shield can parry {attacker}'s shot."
         dodge = not spent and bool(self.pack.evade_skill)
         crit = " A critical hit: only a 1 stops it." if pending["crit"] else ""
         return [
@@ -1915,6 +1919,7 @@ class D20:
             foe, extra_target, area_row = queue.pop(0)
             char = changes[foe.id]
             name = changes.name(foe.id)
+            shot: int | None = None  # the range of a foe's shot this turn (issue #339)
             options = self._targets(fight, actor, changes, state)
             if fight is not None and (fight.get("brawl") or char.get("peacekeeper")):
                 # nobody hits someone already down (issue #226)
@@ -2005,7 +2010,18 @@ class D20:
                 apart = fights.distance(fight, foe.id)
                 stride = self._movement(char)
                 reach = self._foe_reach(char)
-                if apart > reach and stride is not None:
+                shot = self._foe_shot(char, name, apart)
+                if shot is not None and apart > 2 * shot and stride:
+                    # A shooter comes only as close as its range (issue #339).
+                    apart = max(shot, apart - stride)
+                    fight = fights.with_distance(fight, foe.id, apart)
+                    moves.append({"name": name, "meters": apart})
+                    log.append(f"{name} moves in, now {apart} m away")
+                if shot is not None:
+                    if apart > 2 * shot:
+                        continue
+                    reach = apart  # in range: it shoots from where it stands
+                elif apart > reach and stride is not None:
                     # A foe out of reach closes in on each of its turns; it attacks only if it
                     # gets there.
                     if stride:
@@ -2032,10 +2048,13 @@ class D20:
                 pick = planned.get("target") if planned else None
                 target = pick if pick in options else options[0]
                 target_name = changes.name(target)
-                low = fights.is_prone(fight, target)  # a crouching character is easier to hit
+                low = fights.is_prone(fight, target) and shot is None  # easier to hit in melee
                 boons = [f"{target_name} is prone"] if low else []
                 monster = self._monster_row(changes, foe.id, dice, name)
-                if monster is None:
+                if shot is not None:
+                    shot_banes = self._shot_banes({}, char, self._weapon(char), apart, name)
+                    roll = self._foe_roll(char, boons, dice, name, f"{name} shot", shot_banes)
+                elif monster is None:
                     roll = self._foe_roll(char, boons, dice, name, f"{name} attack")
                 else:  # a monster attack always hits (D-054)
                     roll = D20Roll(SIDES, (), 0, True)
@@ -2073,7 +2092,7 @@ class D20:
                 and rage_hit is None
                 and roll.dice
                 and roll.natural == NATURAL_FAILURE
-                and (mishaps := self._mishaps(char, self._wielded(char)))
+                and (mishaps := self._mishaps(char, self._wielded(char), shot is not None))
             ):  # foes draw mishaps too (s3-26, issue #177)
                 scratch = {**state, "fight": fight}
                 fight = self._mishap(changes, scratch, foe.id, target, mishaps, dice, foe_mishap)[1]
@@ -2106,7 +2125,7 @@ class D20:
                     critical_options = [("double", "Double the weapon dice")]
                     if at_hand and at_hand.piercing:
                         critical_options.append(("armor", "Ignore armor"))
-                    if not partner:
+                    if not partner and shot is None:
                         critical_options.extend(
                             (f"extra:{p}", f"Extra attack on {changes.name(p)}")
                             for p in options
@@ -2150,6 +2169,7 @@ class D20:
                         "crit": roll.natural == NATURAL_SUCCESS,
                         "unavailable": unavailable,
                         "no_parry": no_parry,
+                        "shot": shot is not None,
                     }
                 if not down and not terror:
                     hits += 1  # only hits that paused count against the picks
@@ -2160,6 +2180,9 @@ class D20:
                 parrying = None
                 if defence == "parry":
                     eligible = equipment.parries(self, changes[target])
+                    if shot is not None:  # only a shield stops a shot
+                        shield = changes[target].get("shield")
+                        eligible = {k: w for k, w in eligible.items() if k == shield}
                     parry_item = parry_item or next(iter(eligible), None)
                     parrying = eligible.get(parry_item)
                     if no_parry or parrying is None:
@@ -2177,7 +2200,7 @@ class D20:
                     crit = roll.natural == NATURAL_SUCCESS
                     natural = reaction.natural == NATURAL_SUCCESS
                     defended = reaction.success and (not crit or natural)
-                    if defended and parrying and natural and not crit:
+                    if defended and parrying and natural and not crit and shot is None:
                         counter_damage = self._counter(
                             changes[target], char, dice, target_name, parrying
                         )
@@ -2274,6 +2297,12 @@ class D20:
             if monster is not None:
                 attacks[-1].update(move=monster.text, effects=effects)
                 log.append(f"{name}: {monster.text}")
+            if shot is not None:
+                attacks[-1]["shot"] = apart
+                thrown = self._weapon(changes[foe.id])
+                if thrown is not None and thrown.thrown is not None:  # it lands by the target
+                    changes.set(foe.id, "dropped_weapon", changes[foe.id]["weapon"])
+                    changes.set(foe.id, "weapon", None)
             log.append(_attack_line(attacks[-1], target_name))
             log.extend(effects)
             log.extend(_mishap_lines(foe_mishap, name))
@@ -2712,9 +2741,17 @@ class D20:
             return None
         return used
 
-    def _foe_roll(self, char: JSON, boons: list[str], dice: Dice, name: str, label: str) -> D20Roll:
+    def _foe_roll(
+        self,
+        char: JSON,
+        boons: list[str],
+        dice: Dice,
+        name: str,
+        label: str,
+        extra: list[str] | None = None,
+    ) -> D20Roll:
         """A foe's attack roll: its stopgap chance (D-033), else its sheet's weapon skill
-        with the same banes a player character would get (D-054)."""
+        with the same banes a player character would get (D-054), plus ``extra``."""
         if "attack" in char and not char.get("dropped_weapon"):
             return roll_under(char["attack"], boons, [], dice, label)
         weapon = self._wielded(char)
@@ -2722,7 +2759,7 @@ class D20:
             return _rolled(0, NATURAL_FAILURE)
         attribute, chance = self._target(char, weapon.skill, name, npc=True)
         banes = self._condition_banes(char, attribute, weapon.skill)
-        banes += self._weapon_banes(char, weapon)
+        banes += self._weapon_banes(char, weapon) + (extra or [])
         return roll_under(chance, boons, banes, dice, label)
 
     def _foe_damage(
@@ -3416,6 +3453,21 @@ class D20:
         shot = tuple(t for t in targets if fights.distance(fight, t[0]) <= 2 * reach)
         return shot, "" if shot else f"No foe is within {2 * reach} m."
 
+    def _foe_shot(self, char: JSON, name: str, apart: int) -> int | None:
+        """The range a sheet foe shoots at this turn (issue #339): a ranged weapon always
+        shoots; a throwing weapon is thrown at a target out of melee reach. ``None`` for a
+        foe that fights in melee."""
+        weapon = self._weapon(char)
+        if (
+            "foe_kind" not in char
+            or weapon is None
+            or equipment.unusable(char, weapon, char.get("weapon"))
+        ):
+            return None
+        if weapon.thrown is not None and apart <= self._reach(weapon):
+            return None
+        return self._range(char, weapon, name)
+
     def _is_ranged(self, char: JSON, params: JSON) -> bool:
         """Whether an attack is a shot or throw: asked for, or a weapon that only shoots."""
         weapon = self._weapon(char)
@@ -3431,16 +3483,20 @@ class D20:
         return weapon.thrown * self._target(char, self.pack.strength, name, npc=True)[1]
 
     def _shot_banes(
-        self, params: JSON, char: JSON, weapon: Weapon, state: JSON, target: str, name: str
+        self, params: JSON, char: JSON, weapon: Weapon | None, apart: int, name: str
     ) -> list[str]:
-        """The banes on a shot, or why it can't be made: range bands from the kept distance,
-        the AI as GM's call on cover and light, a helmet, and ammo (issue #338)."""
-        reach = self._range(char, weapon, name)
-        if reach is None:
+        """The banes on a shot from ``apart`` meters, or why it can't be made: range bands,
+        the AI as GM's call on cover and light, a helmet, and a player character's ammo
+        (issue #338). Foes carry no items, so their ammo isn't counted."""
+        reach = None if weapon is None else self._range(char, weapon, name)
+        if weapon is None or reach is None:
             raise IntentError(f"{name} can't shoot or throw the {char.get('weapon')}")
-        if weapon.ammo and not any(k.lower() == weapon.ammo.lower() for k in _items(char)):
+        if (
+            weapon.ammo
+            and "foe_kind" not in char
+            and not any(k.lower() == weapon.ammo.lower() for k in _items(char))
+        ):
             raise IntentError(f"{name} has no {weapon.ammo} left")
-        apart = fights.distance(state.get("fight"), target)
         if apart > 2 * reach:
             raise IntentError(f"the target is {apart} m away, beyond {2 * reach} m")
         cover, light = params.get("obscured"), params.get("light")
@@ -3597,7 +3653,8 @@ class D20:
         if ranged:
             if move or held or weapon is not self._weapon(char):
                 raise IntentError(f"{name} needs a ranged or throwing weapon in hand to shoot")
-            shot_banes = self._shot_banes(action.params, char, weapon, state, target, name)
+            apart = fights.distance(fight, target)
+            shot_banes = self._shot_banes(action.params, char, weapon, apart, name)
         elif weapon.range is not None:
             raise IntentError(f"{name} can't strike in melee with the {char.get('weapon')}")
         closed: list[StateDelta] = []
@@ -5072,6 +5129,8 @@ class D20:
             elif row.get("defence") and attack.hit:
                 outcome = f"{row['defence']} fails, hit, {size}"
             move = f" ({row['move']})" if row.get("move") else ""
+            if row.get("shot") is not None:
+                move = f" (a shot or throw from {row['shot']} m)"
             lines.append(f"{attack.attacker} attacks {attack.target}{move}: {outcome}.")
             lines.extend(f"{effect}." for effect in row.get("effects", []))
             lines.extend(f"{line}." for line in _mishap_lines(row, attack.attacker))

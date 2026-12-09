@@ -7,7 +7,7 @@ import pytest
 
 from aigm.core import FIGHT_TARGET
 from aigm.dice import Dice
-from aigm.ruleset import Action, Foe, IntentError, Resolution
+from aigm.ruleset import Action, Foe, IntentError, Pick, Resolution
 from aigm.rulesets.d20 import D20
 from aigm.rulesets.d20.pack import load_rules_pack
 
@@ -159,3 +159,26 @@ def test_pack_loads_one_handed_shields_and_repair_settings(tmp_path: Path) -> No
     assert rules.pack.crafting_skill == "Mending"
     assert rules.new_character({})["shield"] == "Club"
     assert rules.new_character({})["crafting_tools"] is True
+
+
+def test_a_grappler_strikes_with_fists_through_crits_and_mishaps() -> None:
+    def grappling() -> dict:
+        game = state()
+        game["entities"]["p"]["weapon"] = "Spear"  # piercing, but unused while grappling
+        game["fight"]["grapples"] = {"p": "raider"}
+        return game
+
+    strike = Action("attack", "p", {"target": "raider"})
+    game = grappling()
+    crit = RULES.resolve(strike, game, Dice(31))
+    assert crit.details["crit"] and crit.details["skill"] == "Brawling"
+    armor = next(c for c in RULES.choices(strike, crit, game) if c.id == "crit_armor")
+    assert not armor.enabled
+    with pytest.raises(IntentError, match="piercing"):
+        RULES.choose(strike, crit, Pick("crit_armor"), game, Dice(1))
+    game = grappling()
+    unarmed = RULES.pack.weapons[RULES.pack.unarmed]
+    assert all(m.effect == "none" for m in RULES._mishaps(game["entities"]["p"], unarmed))
+    fumble = RULES.resolve(strike, game, Dice(5))
+    assert fumble.details["natural"] == 20
+    assert all(d.path not in ("weapon", "weapon_damaged", "dropped_weapon") for d in fumble.deltas)

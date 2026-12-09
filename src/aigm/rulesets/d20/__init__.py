@@ -1234,7 +1234,7 @@ class D20:
             return self._push_choice(action, details, state)
         out: list[Choice] = []
         chars = state["entities"]
-        weapon = self._wielded(chars[action.actor])
+        weapon = self._struck_with(chars[action.actor], details)
         if details.get("crit"):
             fight = state.get("fight") or {}
             others = tuple(
@@ -2872,11 +2872,17 @@ class D20:
             banes.append("a damaged weapon")
         return banes
 
-    def _mishaps(self, char: JSON) -> tuple[Mishap, ...]:
+    def _mishaps(self, char: JSON, weapon: Weapon) -> tuple[Mishap, ...]:
         """The mishaps a natural 20 on an attack can draw: unarmed, none that harm a weapon."""
-        if self._weapon(char) is not None:
+        if weapon is not None and weapon is self._weapon(char):
             return self.pack.mishaps
         return tuple(m for m in self.pack.mishaps if m.effect == "none")
+
+    def _struck_with(self, char: JSON, details: JSON) -> Weapon | None:
+        """The weapon an attack was made with: unarmed while grappling, else the one in hand."""
+        if details.get("unarmed"):
+            return self.pack.weapons.get(self.pack.unarmed or "")
+        return self._wielded(char)
 
     def _attack(
         self,
@@ -2984,6 +2990,8 @@ class D20:
         damage = 0
         deltas: list[StateDelta] = list(closed)
         details: JSON = {"skill": weapon.skill, "foe": target, "hp_before": hp, "slip": slip}
+        if held:
+            details["unarmed"] = True  # crit picks and mishaps use the fists, not the weapon
         if len(weapon.types) > 1:
             details["damage_type"] = kind
         details["foe_max"] = _top(foe)
@@ -3001,7 +3009,7 @@ class D20:
             deltas += self._hit_deltas(target, foe, damage)
             details.update(weapon_dice=weapon_dice, extra=extra, crit=crit, weak_spot=weak)
             details["harm"] = self._killed(deltas, foe_name)
-        elif roll.natural == NATURAL_FAILURE and (mishaps := self._mishaps(char)):
+        elif roll.natural == NATURAL_FAILURE and (mishaps := self._mishaps(char, weapon)):
             (draw,) = dice.roll(1, len(mishaps), label=f"{name} mishap")
             mishap = mishaps[draw - 1]
             details["mishap"] = mishap.text
@@ -3140,7 +3148,7 @@ class D20:
         with a piercing weapon."""
         details = resolution.details
         target = details["foe"]
-        weapon = self._wielded(state["entities"][action.actor])
+        weapon = self._struck_with(state["entities"][action.actor], details)
         if weapon is None:
             raise IntentError("no weapon for a critical hit")
         if pick.choice == "crit_attack":

@@ -22,6 +22,7 @@ from aigm.pipeline.people import (
     check_more,
     check_sheet,
     local_kin,
+    more_deltas,
     need_more,
     pick_personality,
     sheet_deltas,
@@ -213,7 +214,12 @@ def test_code_checks_every_field_and_root() -> None:
     assert check_sheet(no_extras, state, "brannoc") is None
     assert check_more(SHEET_TWO, state, "brannoc") is None
     assert check_more({**SHEET_TWO, "link": "brannoc"}, state, "brannoc")
-    assert check_more({k: v for k, v in SHEET_TWO.items() if k != "teaches"}, state, "brannoc")
+    assert check_more({k: v for k, v in SHEET_TWO.items() if k != "likes"}, state, "brannoc")
+    bare = {k: v for k, v in SHEET_TWO.items() if k not in ("teaches", "link")}
+    assert check_more(bare, state, "brannoc") is None  # both optional (#263)
+    assert check_more({**SHEET_TWO, "teaches": "x " * 31}, state, "brannoc")
+    (saved,) = more_deltas("brannoc", {}, bare)
+    assert "teaches" not in saved.value and "link" not in saved.value
 
 
 def test_the_extractor_cannot_write_a_sheet() -> None:

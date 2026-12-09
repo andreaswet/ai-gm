@@ -183,7 +183,7 @@ class TurnPrompts:
     foe: PromptTemplate
     foe_choice: PromptTemplate = field(default_factory=lambda: load_prompt("foe_choice", 2))
     sheet: PromptTemplate = field(default_factory=lambda: load_prompt("sheet", 2))
-    sheet_more: PromptTemplate = field(default_factory=lambda: load_prompt("sheet_more", 1))
+    sheet_more: PromptTemplate = field(default_factory=lambda: load_prompt("sheet_more", 2))
 
     @classmethod
     def load(
@@ -196,7 +196,7 @@ class TurnPrompts:
         foe: int = 2,
         foe_choice: int = 2,
         sheet: int = 2,
-        sheet_more: int = 1,
+        sheet_more: int = 2,
     ) -> TurnPrompts:
         """Load the given revision of each prompt from ``prompts/``; defaults are the latest."""
         return cls(

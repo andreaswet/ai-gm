@@ -100,8 +100,11 @@ ROMANCE = (
     "looking for something steady",
 )
 ROOTS = (1, 3)
-MORE = {"trusted": 40, "teaches": 30, "likes": 25, "dislikes": 25}
-"""Step 2 fields with word limits; ``link`` is one more character's ID."""
+MORE = {"trusted": 40, "likes": 25, "dislikes": 25}
+"""Step 2 fields with word limits."""
+TEACHES_LIMIT = 30
+"""Optional: a skill they are proficient in and would teach (Andreas, #263). ``link``, one more
+character's ID, is optional too."""
 SHEETS_PER_TURN = 2
 """Most sheets (step 1 or 2) written in one turn, to bound the cost per turn."""
 
@@ -121,8 +124,8 @@ SHEET_SCHEMA: JSON = {
 }
 MORE_SCHEMA: JSON = {
     "type": "object",
-    "required": [*MORE, "link"],
-    "properties": {k: STRING for k in (*MORE, "link")},
+    "required": list(MORE),
+    "properties": {k: STRING for k in (*MORE, "teaches", "link")},
 }
 
 
@@ -250,7 +253,11 @@ def check_more(data: object, state: GameState, eid: str) -> str | None:
     for key, limit in MORE.items():
         if reason := _text(data, key, limit):
             return reason
+    if reason := _text(data, "teaches", TEACHES_LIMIT, required=False):
+        return reason
     link = data.get("link")
+    if link is None:
+        return None
     other = state.entities.get(link) if isinstance(link, str) else None
     if other is None or other.kind != "character" or link == eid:
         return f"link {link!r} is not another saved character"
@@ -276,9 +283,8 @@ def sheet_deltas(eid: str, data: JSON, seed: JSON, turn: int) -> list[StateDelta
 
 def more_deltas(eid: str, old: JSON, data: JSON) -> list[StateDelta]:
     """The delta that saves step 2, added to the sheet without touching step 1."""
-    return [
-        StateDelta("set", eid, SHEET, {**old, **{k: data[k] for k in (*MORE, "link")}, STEP: 2})
-    ]
+    added = {k: data[k] for k in (*MORE, "teaches", "link") if data.get(k) is not None}
+    return [StateDelta("set", eid, SHEET, {**old, **added, STEP: 2})]
 
 
 def sheet_slots(state: GameState, eid: str, seed: JSON, narration: str) -> JSON:

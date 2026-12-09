@@ -97,7 +97,7 @@ SNAPSHOT_CASES = [
     ),
     (
         "sheet_more",
-        1,
+        2,
         {
             "person": json.dumps({"id": "rowan", "name": "Rowan"}),
             "characters": json.dumps({"mira": "Mira"}),
@@ -118,7 +118,7 @@ def test_only_the_loaded_prompt_versions_are_kept() -> None:
         "foe.v2.md",
         "foe_choice.v2.md",
         "sheet.v2.md",
-        "sheet_more.v1.md",
+        "sheet_more.v2.md",
         "anthropic-respond.v1.md",
     }
     assert loaded == TurnPrompts(

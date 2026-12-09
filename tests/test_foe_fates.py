@@ -106,3 +106,15 @@ def test_a_brawl_knock_out_is_not_settled() -> None:
     result = RULES.resolve_attacks(action, None, state, Dice(1))
     assert "fates" not in result.details
     assert not any(d.target == "rook" and d.path == "dead" for d in result.deltas)
+
+
+def test_a_newcomer_felled_before_its_first_card_is_settled_too() -> None:
+    state = setup().to_json()
+    state["entities"]["rook"]["hp"] = 0
+    state["entities"]["imp"] = {"kind": "character", "name": "Imp", "hp": 0, "max_hp": 5}
+    state["scene"]["present"].append("imp")
+    state["fight"]["joining"] = ["imp"]
+    action = RULES.press("p", "hold", None, state)
+    result = RULES.resolve_attacks(action, None, state, Dice(1))
+    assert [f["name"] for f in result.details["fates"]] == ["Rook", "Imp"]
+    assert any(d.target == "imp" and d.path == "dead" and d.value for d in result.deltas)

@@ -2350,7 +2350,7 @@ class D20:
         GM picks with a reason, and a missing pick means death. A survivor gets 1 HP back.
         With ``ask``, return the first pick still to make instead."""
         fates: list[JSON] = []
-        for eid in fight["fighters"]:
+        for eid in dict.fromkeys([*fight["fighters"], *fight.get("joining", [])]):
             char = changes[eid]
             if (
                 eid in fight["pcs"]

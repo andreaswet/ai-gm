@@ -21,6 +21,7 @@ from aigm.core.names import entity_name, entity_title
 from aigm.pipeline.companions import ID_ROWS, JOINS_SCHEMA, companion_line
 from aigm.pipeline.extraction import EXTRACTOR_SCHEMA, LAST_PLACE
 from aigm.pipeline.items import ITEMS_SCHEMA
+from aigm.pipeline.jobs import JOB_SCHEMAS
 from aigm.pipeline.people import SHEET
 from aigm.pipeline.relations import ACTS_SCHEMA, FIRST_MEETINGS, relationship, step
 from aigm.ruleset import JSON, StateDelta
@@ -84,10 +85,11 @@ EXTRACTOR_OUTPUT: JSON = {
         "disapproved": ID_ROWS,
         "parts": ID_ROWS,
         "items": ITEMS_SCHEMA,
+        **JOB_SCHEMAS,
     },
 }
-"""The extractor's output with its knowledge (D-070), relationship and companion (D-067)
-reports."""
+"""The extractor's output with its knowledge (D-070), relationship and companion (D-067),
+item (D-055) and job (D-064) reports."""
 
 
 def people_here(state: GameState, pcs: Collection[str]) -> list[str]:

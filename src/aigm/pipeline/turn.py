@@ -69,6 +69,7 @@ from aigm.pipeline.intent import (
     _parse_surprise,
 )
 from aigm.pipeline.items import item_deltas
+from aigm.pipeline.jobs import job_deltas
 from aigm.pipeline.minds import (
     EXTRACTOR_OUTPUT,
     knowledge_deltas,
@@ -192,7 +193,7 @@ class TurnPrompts:
         *,
         intent: int = 11,
         narrator: int = 8,
-        extractor: int = 15,
+        extractor: int = 16,
         judge: int = 1,
         foe: int = 2,
         foe_choice: int = 2,
@@ -1148,10 +1149,17 @@ class TurnPipeline:
         bonds, bad_bonds = companion_deltas(output, new_state, pcs)
         # Items change hands only through code (D-055, issue #271).
         moved, bad_items = item_deltas(output, new_state, pcs)
-        bad += [*bad_acts, *bad_bonds, *bad_items]
+        # Jobs people offer, accepted only in the player's own words (D-064).
+        work, bad_jobs = job_deltas(output, new_state, pcs, player_input)
+        bad += [*bad_acts, *bad_bonds, *bad_items, *bad_jobs]
         dropped += [DroppedDelta(row, reason) for row, reason in bad]
         new_state = _apply_scene(
-            self.ruleset, new_state, [*learned, *felt, *bonds, *moved], turn, extracted, dropped
+            self.ruleset,
+            new_state,
+            [*learned, *felt, *bonds, *moved, *work],
+            turn,
+            extracted,
+            dropped,
         )
 
         # 6d. People sheets (D-068): step 1 for the newly named, step 2 for those met again.

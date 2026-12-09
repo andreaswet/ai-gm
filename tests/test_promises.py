@@ -77,6 +77,12 @@ def test_the_players_promise_needs_their_own_words_and_someone_present() -> None
     deltas, _, bad = _run({"promises_made": [row]}, _state(), "I'll bring your pole back.")
     assert bad == [] and "intent" not in deltas[0].value[0]
     assert _run({"promises_made": [row]}, _state(), "I look at the river.")[2]
+    # The same words the other way round are a separate promise.
+    owed = [{"n": 1, "by": "them", "what": "Bring his pole back", "status": "open"}]
+    state = _state()
+    state.entities["osk"].attrs[PROMISES] = owed
+    deltas, _, bad = _run({"promises_made": [row]}, state, "I'll bring your pole back.")
+    assert bad == [] and len(deltas[0].value) == 2
     away = {**row, "person": "tova"}
     assert "present" in _run({"promises_made": [away]}, _state(), "I'll bring it.")[2][0][1]
 

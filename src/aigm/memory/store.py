@@ -85,6 +85,18 @@ class MemoryStore:
             for entity in state.entities.values():
                 self._write_entity(entity, state.turn)
 
+    def replace_initial_state(self, state: GameState) -> None:
+        """The starting state after character creation (issue #223): only before turn 1."""
+        with self._connection:
+            if self._connection.execute("SELECT 1 FROM events LIMIT 1").fetchone():
+                raise ValueError("The campaign has already started.")
+            self._connection.execute(
+                "UPDATE campaign SET initial_state = ? WHERE id = 1",
+                (json.dumps(state.to_json()),),
+            )
+            for entity in state.entities.values():
+                self._write_entity(entity, state.turn)
+
     def load_campaign(self) -> tuple[str, int, str, GameState]:
         row = self._connection.execute("SELECT * FROM campaign WHERE id = 1").fetchone()
         if row is None:

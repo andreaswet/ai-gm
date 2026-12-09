@@ -57,6 +57,14 @@ class Weapon:
     metal: bool = False
     brawl: bool = False
     """Bare hands or something to hand: a fight begun with it is a brawl (issue #226)."""
+    range: int | None = None
+    """Meters a shot reaches with no bane (up to double with one): a ranged weapon that
+    can't strike in melee (issue #338)."""
+    thrown: int | None = None
+    """A melee weapon that can also be thrown: its range is this many times the pack's
+    strength attribute (issue #338)."""
+    ammo: str | None = None
+    """An item the character must carry to shoot, such as a quiver (issue #338)."""
 
 
 @dataclass(frozen=True)
@@ -82,8 +90,24 @@ class Mishap:
     the weapon's damage, without the damage bonus). Issue #177."""
 
 
-MISHAP_EFFECTS = ("none", "damaged", "dropped", "stuck", "tossed", "free_attack", "self_hit")
-WEAPON_MISHAPS = ("damaged", "dropped", "stuck", "tossed")
+MISHAP_EFFECTS = (
+    "none",
+    "damaged",
+    "dropped",
+    "stuck",
+    "tossed",
+    "free_attack",
+    "self_hit",
+    "out_of_ammo",
+    "broken",
+    "friend",
+)
+"""``out_of_ammo`` (the weapon's ammo item is used up; a weapon with no ammo draws again),
+``broken`` (the weapon breaks) and ``friend`` (a random friend in the fight takes the
+weapon's damage with the bonus) are for the ranged table (issue #338)."""
+WEAPON_MISHAPS = ("damaged", "dropped", "stuck", "tossed", "broken", "out_of_ammo")
+RANGED_BANE = "ranged"
+"""A word an armor or helmet ``bane`` list may hold: a bane on every ranged attack."""
 """Mishaps that need a weapon in hand: bare hands draw only the others."""
 
 
@@ -293,6 +317,8 @@ class RulesPack:
     """Items with a rule effect or a usage example, by name."""
     creation: Creation | None = None
     """Step-by-step character creation (D-055), or ``None`` for the fixed sheet."""
+    ranged_mishaps: tuple[Mishap, ...] = ()
+    """What a natural 20 on a ranged attack draws (optional rule, issue #338)."""
     money: dict[str, int] = field(default_factory=dict)
     """Each coin's worth in the smallest coin (issue #323)."""
     carry: Carry | None = None
@@ -388,7 +414,7 @@ def _pack(data: dict[str, Any]) -> RulesPack:
     reach = combat.get("reach", 0)
     if type(reach) is not int or reach < 0:
         raise ValueError("combat.reach must be a whole number of meters")
-    strength, bonus_attributes, bonus, prone, weapons, armor, mishaps = _combat(
+    strength, bonus_attributes, bonus, prone, weapons, armor, mishaps, ranged = _combat(
         combat, data, attributes, skills
     )
     death = _death(data.get("death"), attributes, skills)
@@ -462,6 +488,7 @@ def _pack(data: dict[str, Any]) -> RulesPack:
         people=_people(data.get("people")),
         items={name: _item(name, row) for name, row in data.get("items", {}).items()},
         creation=parse_creation(data.get("creation"), attributes, skills, weapons, armor),
+        ranged_mishaps=ranged,
         money=_money(data.get("money")),
         carry=_carry(data.get("carry"), attributes),
     )
@@ -539,13 +566,16 @@ def _combat(
         name: _weapon(name, row, skills, strength) for name, row in data.get("weapons", {}).items()
     }
     armor = _armor(data.get("armor", {}), skills)
-    mishaps = tuple(
-        Mishap(_text(row["text"], "mishap"), row.get("effect", "none"))
-        for row in combat.get("mishaps", [])
+    mishaps, ranged = (
+        tuple(
+            Mishap(_text(row["text"], "mishap"), row.get("effect", "none"))
+            for row in combat.get(key, [])
+        )
+        for key in ("mishaps", "ranged_mishaps")
     )
-    if any(m.effect not in MISHAP_EFFECTS for m in mishaps):
+    if any(m.effect not in MISHAP_EFFECTS for m in (*mishaps, *ranged)):
         raise ValueError(f"mishap effect must be one of {', '.join(MISHAP_EFFECTS)}")
-    return strength, bonus_attributes, tuple(bonus), prone, weapons, armor, mishaps
+    return strength, bonus_attributes, tuple(bonus), prone, weapons, armor, mishaps, ranged
 
 
 def _weapon(name: str, row: dict[str, Any], skills: dict[str, str], strength: str | None) -> Weapon:
@@ -579,6 +609,13 @@ def _weapon(name: str, row: dict[str, Any], skills: dict[str, str], strength: st
         raise ValueError(f"{where}: reach must be a nonnegative whole number of meters")
     if durability is not None and (type(durability) is not int or durability < 1):
         raise ValueError(f"{where}: durability must be a positive whole number")
+    shot, thrown, ammo = row.get("range"), row.get("thrown"), row.get("ammo")
+    if shot is not None and (type(shot) is not int or shot < 1 or thrown is not None):
+        raise ValueError(f"{where}: range must be a positive whole number of meters, not thrown")
+    if thrown is not None and (type(thrown) is not int or thrown < 1 or strength is None):
+        raise ValueError(f"{where}: thrown needs a positive multiple and combat.strength")
+    if ammo is not None:
+        ammo = _text(ammo, f"{where} ammo")
     return Weapon(
         skill=skill,
         damage=(damage[0], damage[1]),
@@ -589,6 +626,9 @@ def _weapon(name: str, row: dict[str, Any], skills: dict[str, str], strength: st
         grip=grip,
         reach=reach,
         durability=durability,
+        range=shot,
+        thrown=thrown,
+        ammo=ammo,
         **{
             key: _flag(row, key, where)
             for key in ("subtle", "long", "no_parry", "no_damage_bonus", "metal", "brawl")
@@ -605,7 +645,9 @@ def _armor(rows: dict[str, Any], skills: dict[str, str]) -> dict[str, Armor]:
             raise ValueError(f"{where}: value must be a whole number, at least 1")
         if not all(type(v) is int and v > 0 for v in extra.values()):
             raise ValueError(f"{where}: bonus must give whole numbers by damage type")
-        if not isinstance(bane, list) or not all(isinstance(s, str) and s in skills for s in bane):
+        if not isinstance(bane, list) or not all(
+            isinstance(s, str) and (s in skills or s == RANGED_BANE) for s in bane
+        ):
             raise ValueError(f"{where}: bane must list skills from the skill list")
         if len(set(bane)) != len(bane):
             raise ValueError(f"{where}: bane must list distinct skills")

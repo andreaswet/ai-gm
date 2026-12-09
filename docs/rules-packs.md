@@ -92,6 +92,18 @@ it), `dropped`, `stuck` (picking it up takes a roll of `combat.strength`),
 attack with bare hands never draws the four that need a weapon. Foes draw from
 the same table (issue #177).
 
+A weapon can shoot or be thrown (issue #338). `range` (meters) makes it a ranged
+weapon that only shoots; `thrown` (a whole number) lets a melee weapon be thrown
+as far as that many times `combat.strength`. `ammo` names an item the shooter
+must carry, such as a quiver. A shot at up to the range has no bane, up to double
+the range one bane, and within 2 m one bane; farther is out of reach.
+`no_damage_bonus` suits crossbows. A thrown weapon lands by the target and is
+picked up like a dropped one. An armor or helmet `bane` list may hold the word
+`ranged` for a bane on every shot. `combat.ranged_mishaps` is the table a
+natural 20 on a shot draws: the melee effects plus `out_of_ammo` (the ammo item
+is used up; a weapon without ammo draws again), `broken` and `friend` (a random
+friend in the fight takes the weapon's damage with the bonus).
+
 `[items."<name>"]` is optional, one table per item with a rule: `heal = [dice,
 sides]` for a potion, `say` for a usage example, and for carrying (issue #323)
 `weight` (rows one takes, default 1), `tiny = true` (takes none), `per_row` (how

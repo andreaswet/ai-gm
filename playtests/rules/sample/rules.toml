@@ -101,6 +101,15 @@ mishaps = [
   { text = "the weapon is damaged", effect = "damaged" },
   { text = "the weapon flies from the attacker's hand", effect = "dropped" },
 ]
+# Optional: what a natural 20 on a shot or throw draws.
+ranged_mishaps = [
+  { text = "the weapon slips from the shooter's hand", effect = "dropped" },
+  { text = "the last shot is gone", effect = "out_of_ammo" },
+  { text = "the shot smashes something nearby" },
+  { text = "the weapon snaps", effect = "broken" },
+  { text = "the shot strays into a friend", effect = "friend" },
+  { text = "the shot strikes the shooter", effect = "self_hit" },
+]
 
 [weapons.Fists]
 skill = "Brawling"
@@ -139,6 +148,31 @@ damage = 6
 type = "pierce"
 no_parry = true
 
+# Ranged weapons: range in meters (double with a bane); ammo names an item the shooter must
+# carry. A thrown weapon reaches its multiple of the strength attribute.
+[weapons.Sling]
+skill = "Slings"
+damage = 4
+type = "blunt"
+range = 20
+
+[weapons.Crossbow]
+skill = "Slings"
+damage = [2, 5]
+type = "pierce"
+piercing = true
+grip = 2
+range = 30
+no_damage_bonus = true
+ammo = "Quiver"
+
+[weapons.Javelin]
+skill = "Blades"
+damage = 7
+type = "pierce"
+piercing = true
+thrown = 2
+
 # A made-up weapon to exercise the optional gear fields.
 [weapons.Hookblade]
 skill = "Blades"
@@ -165,6 +199,12 @@ metal = true
 [helmets.Visor]
 value = 2
 bane = ["Noticing", "Slings"]
+metal = true
+
+# A helmet whose bane list holds "ranged" gives a bane on every shot or throw.
+[helmets.Greathelm]
+value = 3
+bane = ["Noticing", "ranged"]
 metal = true
 
 # Optional: numbers for non-player characters whose sheets leave things out.
@@ -223,6 +263,14 @@ creature = "humanoid"
 hp = 7
 skills = { Blades = 11, Evading = 12, Sneaking = 13 }
 weapon = "Club"
+armor = "Leather"
+
+# A foe with a ranged weapon shoots from where it stands instead of closing in.
+[foes.poacher]
+creature = "humanoid"
+hp = 8
+skills = { Slings = 13, Evading = 11 }
+weapon = "Sling"
 armor = "Leather"
 
 [foes.reeve]

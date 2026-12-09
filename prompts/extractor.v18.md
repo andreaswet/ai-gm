@@ -101,6 +101,14 @@ check whether the narration describes someone already listed, by name, look
 or role, even without a name; if so, use that ID and never create a second
 record for the same person.
 
+A character's sheet has hidden `wants`, the long-term wish that drives them.
+Add a `want_resolved` list when the story shows a character's want came true or
+became impossible. Each entry has the character's `id`, the `outcome`
+(`fulfilled` or `impossible`), a one-line `reason` from the story, and the
+required `new_want`: what they want now, in at most 30 words, following from
+who they are and what just happened. A passing mood never changes a want. Code
+keeps the old want as history; never write `wants` or `past_wants` yourself.
+
 ## Factions
 
 A faction is an entity of kind `faction` with only `name`, a `description` of
@@ -279,6 +287,14 @@ each out when nothing like it happened:
 - `crimes_settled`: a saved crime was settled, such as a fine paid, a pardon or
   a sentence served. Give the `place`, the `crime` number and a one-line
   `reason`.
+
+Add a `place_talk` list when what people in a place say about the player
+changes: the player did a big deed there or one became known there (slew a
+beast that threatened a village, saved a child, burned the mill), or after a
+crime there. Each entry has the `place` ID, the whole new `line` of what people
+there say about the player now, in at most 25 words, and why: a `deed` in at
+most 15 words, or the `crime` number from that place's `crimes`. Code keeps the
+place's `talk`; never write it yourself.
 
 ## Things set for later
 

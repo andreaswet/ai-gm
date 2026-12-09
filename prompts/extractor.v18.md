@@ -254,6 +254,23 @@ each out when nothing like it happened:
   a sentence served. Give the `place`, the `crime` number and a one-line
   `reason`.
 
+## Things set for later
+
+Code keeps things set for a later time on the game clock; never create or
+change an entity of kind `appointment` yourself. Report two lists, and leave
+each out when nothing like it happened:
+- `appointments`: the story set something for a later time, such as a fair in
+  three days, a ship that leaves at dawn or a ransom deadline. Only what a
+  character says or the world shows counts, never the player's words alone; a
+  made-up deadline someone states still counts. Give `what` (at most 15
+  words), `where` (a place ID, if known), `who` (character IDs, if any), `when`
+  (an `amount` and a `unit` from Game clock below, counted from now; for a
+  set time such as dawn or day 4, count from the time now) and `quote`: the
+  exact words from the narration that set it.
+- `appointments_closed`: an open appointment happened or was called off this
+  turn. Give the `appointment` ID, the `status` (`done` or `called off`) and a
+  one-line `reason`.
+
 The `scene` object says what changed in the current scene during this
 narration. People stay in the scene until the narration says otherwise, so
 report only changes:
@@ -284,6 +301,9 @@ engine validates proposals before applying them. Return JSON only.
 
 ## Current scene
 $scene
+
+## Game clock
+$clock
 
 ## Existing entities
 $entities

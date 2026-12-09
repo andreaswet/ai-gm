@@ -18,6 +18,7 @@ from collections.abc import Collection
 
 from aigm.core import Event, GameState
 from aigm.core.names import entity_name, entity_title
+from aigm.pipeline.appointments import APPOINTMENT_SCHEMAS
 from aigm.pipeline.companions import ID_ROWS, JOINS_SCHEMA, companion_line
 from aigm.pipeline.crimes import COMMON, CRIME_SCHEMAS, common_in, crime_lines
 from aigm.pipeline.deaths import DEATHS_SCHEMA
@@ -91,10 +92,12 @@ EXTRACTOR_OUTPUT: JSON = {
         **PROMISE_SCHEMAS,
         "deaths": DEATHS_SCHEMA,
         **CRIME_SCHEMAS,
+        **APPOINTMENT_SCHEMAS,
     },
 }
 """The extractor's output with its knowledge (D-070), relationship and companion (D-067),
-item (D-055), job (D-064), promise (D-079), death (D-082) and crime (D-083) reports."""
+item (D-055), job (D-064), promise (D-079), death (D-082), crime (D-083) and
+appointment (D-084) reports."""
 
 
 def people_here(state: GameState, pcs: Collection[str]) -> list[str]:

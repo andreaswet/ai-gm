@@ -48,6 +48,12 @@ from aigm.llm import (
 )
 from aigm.memory import EntityRecord, RetrievedMemory
 from aigm.pipeline.apply import _apply_checked, _committed_delta
+from aigm.pipeline.appointments import (
+    appointment_deltas,
+    appointments_brief,
+    clock_text,
+    missed_deltas,
+)
 from aigm.pipeline.companions import bond, companion_deltas
 from aigm.pipeline.crimes import crime_deltas, crimes_brief
 from aigm.pipeline.deaths import death_deltas
@@ -1076,6 +1082,7 @@ class TurnPipeline:
         brief += jobs_brief(
             new_state, new_state.pcs(self.player_id), self.prompts.jobs, self.job_examples
         )
+        brief += appointments_brief(new_state, self.ruleset.clock_units())
         query = " ".join([player_input, resolution.summary if resolution else ""])
         memory = _overlay(
             self.memory.retrieve(new_state.scene, query, self.retrieve_k), state, new_state
@@ -1118,6 +1125,7 @@ class TurnPipeline:
                 player_input=player_input,
                 narration=narration,
                 scene=_render_scene(new_state),
+                clock=clock_text(new_state.clock, self.ruleset.clock_units()),
                 entities=json.dumps(extractor_entities(new_state, hits), sort_keys=True),
             ),
             calls,
@@ -1129,6 +1137,7 @@ class TurnPipeline:
         facts_saved = 0
         proposals = _proposals(output, dropped)
         # Overused names become rarer, in the record and the narration alike (#232).
+        extractor_narration = narration  # what the extractor quoted from (D-084)
         narration = rarer_names(proposals, narration, new_state, self.names, dice)
         parsed = [(proposal, *_parse_delta(proposal)) for proposal in proposals]
         pcs = new_state.pcs(self.player_id)
@@ -1235,16 +1244,34 @@ class TurnPipeline:
         moved, bad_items = item_deltas(output, new_state, pcs)
         # Places remember the player's crimes, and who knows about them (D-083).
         wrongs, bad_crimes = crime_deltas(output, new_state, pcs)
-        bad += [*bad_acts, *bad_bonds, *bad_items, *bad_jobs, *bad_vows, *bad_crimes]
+        # Things set for a later time on the clock (D-084).
+        dates, bad_dates = appointment_deltas(
+            output, new_state, self.ruleset.clock_units(), extractor_narration
+        )
+        bad += [*bad_acts, *bad_bonds, *bad_items, *bad_jobs, *bad_vows, *bad_crimes, *bad_dates]
         dropped += [DroppedDelta(row, reason) for row, reason in bad]
         new_state = _apply_scene(
             self.ruleset,
             new_state,
-            [*learned, *felt, *standing, *bonds, *moved, *work, *vows, *wrongs, *past_goals],
+            [
+                *learned,
+                *felt,
+                *standing,
+                *bonds,
+                *moved,
+                *work,
+                *vows,
+                *wrongs,
+                *dates,
+                *past_goals,
+            ],
             turn,
             extracted,
             dropped,
         )
+        # Appointments the brief showed as passed are missed now, unless closed above.
+        missed = missed_deltas(new_state)
+        new_state = _apply_scene(self.ruleset, new_state, missed, turn, extracted, dropped)
 
         # 6d. People sheets (D-068): step 1 for the newly named, step 2 for those met again.
         new_state = self._people(state, new_state, narration, dice, calls, extracted, dropped)

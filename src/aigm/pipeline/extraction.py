@@ -139,10 +139,11 @@ def check_extracted(
     entity = state.entities.get(delta.target)
     if reason := _name_taken(delta, state):
         return reason
-    if (entity is not None and entity.kind == JOB) or (
-        not delta.path and isinstance(value, dict) and value.get("kind") == JOB
-    ):
-        return "jobs are kept by code; report them in the job lists"
+    for kind in (JOB, APPOINTMENT):
+        if (entity is not None and entity.kind == kind) or (
+            not delta.path and isinstance(value, dict) and value.get("kind") == kind
+        ):
+            return f"{kind}s are kept by code; report them in the {kind} lists"
     if (entity is not None and entity.kind == FACTION) or (
         not delta.path and isinstance(value, dict) and value.get("kind") == FACTION
     ):
@@ -211,6 +212,8 @@ def _name_taken(delta: StateDelta, state: GameState) -> str | None:
 CODE_ONLY_KEYS = frozenset(CODE_ONLY)
 FACTION = "faction"
 JOB = "job"
+APPOINTMENT = "appointment"
+"""Something set for a later time on the game clock, kept by code (D-084)."""
 """A job someone offered the party, written only by code (D-064, ``pipeline.jobs``)."""
 FACTION_LIMIT = 100
 """Word limit of a faction's description (D-059). Tuned here after play-tests."""
@@ -456,14 +459,15 @@ def extractor_entities(state: GameState, found: Collection[str]) -> JSON:
             for eid, e in state.entities.items()
             if e.kind == FACTION and {FOUNDER, STANDING} & e.attrs.keys()
         }
-        | {eid for eid, e in state.entities.items() if e.kind == JOB}
+        | {eid for eid, e in state.entities.items() if e.kind in (JOB, APPOINTMENT)}
         | {eid for eid, e in state.entities.items() if e.kind == "place" and "crimes" in e.attrs}
     )
     known = state.to_json()["entities"]
     return {
         eid: record if eid in full else _short_line(record)
         for eid, record in sorted(known.items())
-        if record.get("kind") != JOB or record.get("status") in ("offered", "accepted")
+        if (record.get("kind") != JOB or record.get("status") in ("offered", "accepted"))
+        and (record.get("kind") != APPOINTMENT or record.get("status") == "open")
     }
 
 

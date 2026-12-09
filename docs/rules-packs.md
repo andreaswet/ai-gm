@@ -73,10 +73,10 @@ Stretch and shift rests require the GM's `interrupted` judgment and `reason`.
 Shift rests also require a `safe` judgment and `safety_reason`. The ruleset
 updates the clock and sheet once an activity completes.
 
-`[people]` is optional: named lists a new person's sheet draws from when the story
-first names them (D-068), such as `kin = [...]` and `profession = [...]`. Code picks
-one entry from each list with the turn's dice, plus a stock stat type from the
-humanoid `[foes.<kind>]` sheets.
+`[people]` is optional. It holds what a person is rolled on when the story first
+names them (D-068): `kin` weights by kin name (a setting place may weight kin
+locally) and an `ages` list. Code rolls both with the turn's dice; the AI writes
+the sheet to fit them.
 
 `combat.crafting_skill` names the skill used to repair an item broken while
 parrying. Put `crafting_tools = true` in the starting character's sheet if

@@ -20,6 +20,7 @@ from aigm.pipeline.people import (
     SHEET,
     check_more,
     check_sheet,
+    local_kin,
     need_more,
     pick_personality,
 )
@@ -163,17 +164,21 @@ def test_the_same_seed_gives_the_same_type_kin_and_profession(tmp_path: Path) ->
         session = game(tmp_path / run, script, "d20")
         session.play_turn("I walk into the forge")
         sheet = session._state.entities["brannoc"].attrs[SHEET]
-        picks.append({k: sheet[k] for k in ("personality", "kin", "profession", "stats")})
+        picks.append({k: sheet[k] for k in ("personality", "kin", "age")})
     assert picks[0] == picks[1]
     assert picks[0]["kin"] in ("marsh-folk", "hill-folk", "river-folk")
-    assert picks[0]["stats"] in ("cutpurse", "reeve")  # humanoid sheets only
+    assert picks[0]["age"] in ("young", "adult", "old")
 
 
 def test_the_d20_ruleset_seeds_people_from_its_pack() -> None:
     rs = registry.load("d20", SAMPLE)
     assert isinstance(rs, PeopleSeeds)
-    assert rs.person_seed(Dice(5)) == rs.person_seed(Dice(5))
+    assert rs.person_seed(Dice(5), {}) == rs.person_seed(Dice(5), {})
     assert not isinstance(registry.load("simple_d6"), PeopleSeeds)
+    # A mostly-river town: the place's own weights come first; 0 rules a kin out.
+    local = {"river-folk": 9, "marsh-folk": 0}
+    kin = {rs.person_seed(Dice(n), local)["kin"] for n in range(60)}
+    assert kin == {"river-folk", "hill-folk"}
 
 
 def test_personality_rarity_follows_the_tiers() -> None:
@@ -214,6 +219,25 @@ def test_the_extractor_cannot_write_a_sheet() -> None:
         StateDelta("create", "x", "", {"kind": "character", "name": "X", SHEET: {}}),
     ):
         assert check_extracted(delta, state, ["pc"], "") is not None
+
+
+def test_a_name_already_taken_is_rejected() -> None:
+    state = _state()
+    again = StateDelta("create", "smith2", "", {"kind": "character", "name": "brannoc"})
+    assert "already taken by 'brannoc'" in (check_extracted(again, state, ["pc"], "") or "")
+    state.add(Entity("stranger", "character", {"label": "a stranger"}))
+    named = StateDelta("create", "stranger", "name", "Tova")
+    assert "already taken" in (check_extracted(named, state, ["pc"], "") or "")
+    fresh = StateDelta("create", "stranger", "name", "Orla")
+    assert check_extracted(fresh, state, ["pc"], "") is None
+
+
+def test_a_setting_place_weights_kin() -> None:
+    state = _state()
+    state.entities["forge"].attrs["kin"] = {"river-folk": 9}
+    assert local_kin(state, "brannoc") == {"river-folk": 9}
+    state.entities["forge"].attrs["kin"] = {"river-folk": "lots", "hill-folk": -1}
+    assert local_kin(state, "brannoc") == {}  # junk from anywhere else is ignored
 
 
 def test_meeting_them_again_adds_step_two_once(tmp_path: Path) -> None:
@@ -275,6 +299,7 @@ id = "vale"
 name = "The Vale"
 scale = "region"
 description = "Green and wet."
+kin = { river-folk = 9, marsh-folk = 0 }
 
 [[personalities]]
 name = "Shepherd"
@@ -285,6 +310,7 @@ rarity = "common"
         encoding="utf-8",
     )
     pack = load_setting_pack(folder)
+    assert pack.places[0].attrs["kin"] == {"river-folk": 9, "marsh-folk": 0}
     assert pack.personalities is not None
     (only,) = pack.personalities["common"]
     assert only.name == "Shepherd"

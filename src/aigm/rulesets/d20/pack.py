@@ -13,8 +13,7 @@ used by a character with nothing in hand, and an optional ``[npc]`` table gives 
 for non-player characters (issue #201). Optional ``[foes.<kind>]`` tables are foe sheets
 (D-054): what a new foe of that kind starts with; a monster's sheet has a D6 ``attacks``
 table, natural armor, resistances and immunities (issue #211). An optional ``[people]``
-table holds lists a new person's sheet draws from, such as ``kin`` and ``profession``
-(D-068). Pack content stays off
+table holds kin weights and ages a new person is rolled on (D-068). Pack content stays off
 GitHub, except the made-up sample pack used by tests.
 """
 
@@ -194,6 +193,15 @@ class FoeSheet:
 
 
 @dataclass(frozen=True)
+class People:
+    """What a new person's sheet draws from (D-068)."""
+
+    kin: dict[str, int]
+    """Each kin's weight among new people."""
+    ages: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class RulesPack:
     name: str
     attributes: tuple[str, ...]
@@ -240,8 +248,8 @@ class RulesPack:
     foes: dict[str, FoeSheet] = field(default_factory=dict)
     """Foe sheets by kind (D-054)."""
     crafting_skill: str | None = None
-    people: dict[str, tuple[str, ...]] = field(default_factory=dict)
-    """Lists a new person's sheet draws from (D-068), such as ``kin`` and ``profession``."""
+    people: People | None = None
+    """What a new person's sheet draws from (D-068), or ``None``."""
 
     @property
     def max_attribute(self) -> int:
@@ -404,20 +412,26 @@ def _pack(data: dict[str, Any]) -> RulesPack:
         },
         foes=foes,
         crafting_skill=crafting,
-        people=_people(data.get("people", {})),
+        people=_people(data.get("people")),
     )
 
 
-def _people(table: object) -> dict[str, tuple[str, ...]]:
-    """The optional ``[people]`` table: named lists of short texts (D-068)."""
+def _people(table: object) -> People | None:
+    """The optional ``[people]`` table (D-068): ``kin`` weights and an ``ages`` list."""
+    if table is None:
+        return None
     if not isinstance(table, dict):
-        raise ValueError("people must be a table of lists")
-    lists = {}
-    for key, row in table.items():
-        if not isinstance(row, list) or not row:
-            raise ValueError(f"people.{key} must be a non-empty list")
-        lists[_text(key, "people")] = tuple(_text(v, f"people.{key}") for v in row)
-    return lists
+        raise ValueError("people must be a table")
+    kin = table.get("kin")
+    if not isinstance(kin, dict) or not kin:
+        raise ValueError("people.kin needs a weight for at least one kin")
+    for name, weight in kin.items():
+        if type(weight) is not int or weight < 1:
+            raise ValueError(f"people.kin.{name} must be a positive whole number")
+    ages = table.get("ages")
+    if not isinstance(ages, list) or not ages:
+        raise ValueError("people.ages must be a non-empty list")
+    return People(dict(kin), tuple(_text(a, "people.ages") for a in ages))
 
 
 def _combat(

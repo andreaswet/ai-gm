@@ -721,3 +721,22 @@ effect = "frenzy"
 condition = "muddled"
 after = "worn"
 wp = 3
+
+[abilities."Quick mend"]
+effect = "rest_heal"
+wp = 2
+dice = [1, 6]
+text = "Heals an extra die of HP on a stretch rest."
+
+[abilities."Still mind"]
+effect = "rest_heal"
+kin = true
+dice = [1, 6]
+wp_dice = [1, 6]
+amount = 1
+text = "On a stretch rest, heals extra HP and WP and clears one more condition. Hard to wake."
+
+[abilities.Unshaken]
+effect = "fear_immune"
+wp = 3
+text = "Resists fear without rolling."

@@ -131,3 +131,12 @@ and a shield included (default 1). The others are kept in `at_hand`. Drawing,
 swapping, putting away and dropping are free on the character's turn; picking up
 from the ground or the pack and putting armor or a helmet on or off take the
 action (#324). What is dropped in a fight lies in the fight's `ground` list.
+
+`[creation]` (D-055) also takes, for issue #325: a `weight` on any kin,
+profession or age (the "Roll for it" option and Roll the rest use it); per-kin
+`names`, `movement` and `languages`; per-profession `nicknames`; kits with
+`weapons` (first in hand, the rest at hand), `helmet`, `choose` (lines to pick one
+item from), and `food` and `coins` dice; `attribute_floor`; `food_item` and
+`coin` (what kit food and coins are); `movement.attribute` with `movement.rows`
+of `up_to` and `change`; and `[creation.ready.<name>]` drafts the player can take
+whole as ready-made characters.

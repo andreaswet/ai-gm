@@ -180,7 +180,9 @@ def _narrator_input(
         SECTION_PLAYER: estimate_tokens(slots["player_input"]),
         SECTION_SCENE: estimate_tokens(slots["scene"]),
         SECTION_RULES: estimate_tokens(slots["brief"]),
-        SECTION_ENTITIES: estimate_tokens("\n".join([*entity_text, slots.get("people", "")])),
+        SECTION_ENTITIES: estimate_tokens(
+            "\n".join([*entity_text, slots.get("people", ""), slots.get("sheets", "")])
+        ),
         SECTION_EVENTS: estimate_tokens("\n".join(event_text)),
     }
     total = estimate_tokens("".join(m["content"] for m in messages))

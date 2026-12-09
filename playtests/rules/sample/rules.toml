@@ -189,6 +189,14 @@ no_parry = true
 no_damage_bonus = false
 metal = true
 
+# A small blade for sneak attacks.
+[weapons.Dirk]
+skill = "Blades"
+damage = 4
+type = "pierce"
+piercing = true
+subtle = true
+
 [armor.Leather]
 value = 1
 bonus = { blunt = 2 }
@@ -561,3 +569,58 @@ required = ["Tracking"]
 
 [items."Hook and line"]
 reach = "MIG"
+
+[abilities.Wyrm-bane]
+text = "Name it with an attack on a monster: one more D8 damage on a hit."
+effect = "extra_damage"
+when = "monster"
+dice = [1, 8]
+wp = 3
+requires = ["Blades"]
+level = 12
+
+[abilities."Heavy swing"]
+text = "A two-handed blow when you haven't moved this round: one more D8 damage on a hit."
+effect = "extra_damage"
+when = "still_two_handed"
+dice = [1, 8]
+wp = 3
+
+[abilities."Knife in the dark"]
+text = "One more D8 damage on a sneak attack that hits."
+effect = "extra_damage"
+when = "sneak"
+dice = [1, 8]
+wp = 3
+
+[abilities."Stab in the back"]
+text = "With a subtle weapon, a foe next to a friend of yours is struck as in a sneak attack."
+effect = "sneak"
+skills = ["Blades"]
+wp = 3
+
+[abilities."Stone fist"]
+text = "An unarmed blow does 2D6."
+effect = "unarmed_dice"
+dice = [2, 6]
+wp = 1
+
+[abilities."Old grudge"]
+text = "A boon when attacking someone who has hurt you."
+effect = "attack_boon"
+when = "grudge"
+wp = 1
+kin = true
+
+[abilities."Prey's bane"]
+text = "A boon when attacking your marked prey."
+effect = "attack_boon"
+when = "prey"
+wp = 1
+kin = true
+
+[abilities."Firm grip"]
+text = "A boon on Brawling to grapple or hold on."
+effect = "boon"
+skills = ["Brawling"]
+wp = 1

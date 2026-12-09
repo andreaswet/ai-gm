@@ -129,8 +129,9 @@ def _without_turns(memory: RetrievedMemory, turns: set[int]) -> RetrievedMemory:
     return RetrievedMemory(memory.scene_entities, hits)
 
 
-def _render_memory(memory: RetrievedMemory, recent: Sequence[Event]) -> str:
-    lines = ["Present:"]
+def _render_memory(memory: RetrievedMemory, recent: Sequence[Event], story: str = "") -> str:
+    lines = [f"Story so far:\n{story}"] if story else []  # D-085
+    lines.append("Present:")
     lines += [f"- {_entity_line(r)}" for r in memory.scene_entities] or ["- (none)"]
     lines.append("Related memories:")
     lines += [_hit_line(hit) for hit in memory.hits] or ["- (none)"]
@@ -156,6 +157,7 @@ SECTION_SCENE = "scene"
 SECTION_RULES = "rules result"
 SECTION_ENTITIES = "entities"
 SECTION_EVENTS = "retrieved events"
+SECTION_STORY = "story so far"
 
 
 def _narrator_input(
@@ -164,6 +166,7 @@ def _narrator_input(
     memory: RetrievedMemory,
     recent: Sequence[Event],
     state: GameState,
+    story: str = "",
 ) -> NarratorInput:
     """Estimate the size of each part of the narrator's input and list what it saw.
 
@@ -191,6 +194,8 @@ def _narrator_input(
         ),
         SECTION_EVENTS: estimate_tokens("\n".join(event_text)),
     }
+    if story:
+        sizes[SECTION_STORY] = estimate_tokens(story)
     total = estimate_tokens("".join(m["content"] for m in messages))
     sections = {SECTION_INSTRUCTIONS: max(total - sum(sizes.values()), 0), **sizes}
 

@@ -14,7 +14,13 @@ from aigm.pipeline import Providers, TurnPipeline, TurnPrompts
 from aigm.pipeline.extraction import check_extracted
 from aigm.pipeline.minds import people_brief
 from aigm.pipeline.people import SHEET
-from aigm.pipeline.promises import PROMISES, promise_deltas, promises, with_acts
+from aigm.pipeline.promises import (
+    PROMISES,
+    intent_deltas,
+    promise_deltas,
+    promises,
+    with_acts,
+)
 from aigm.ruleset import StateDelta
 
 NARRATION = 'Osk nods. "Bring it back and I owe you a free crossing," he says.'
@@ -44,20 +50,26 @@ def test_their_promise_needs_the_narrations_words_and_gets_a_hidden_intent() -> 
     row = {"person": "osk", "by": "them", "what": "A free crossing", "quote": "I owe you"}
     deltas, acts, bad = _run({"promises_made": [row]}, _state())
     assert bad == [] and acts == []
-    (made,) = _apply(_state(), deltas).entities["osk"].attrs[PROMISES]
+    state = _apply(_state(), deltas)
+    (made,) = state.entities["osk"].attrs[PROMISES]
     assert made["by"] == "them" and made["status"] == "open" and made["n"] == 1
-    assert made["intent"] in ("mean it", "plan to pay less", "plan to renege")
+    # The intent is rolled after people sheets are written (6e).
+    assert "intent" not in made
+    (rolled,) = _apply(state, intent_deltas(state, Dice(3))).entities["osk"].attrs[PROMISES]
+    assert rolled["intent"] in ("mean it", "plan to pay less", "plan to renege")
+    assert intent_deltas(state, Dice(3)) == []
     invented = {**row, "quote": "I swear on my boat"}
     assert _run({"promises_made": [invented]}, _state())[2][0][1].startswith("their promise")
 
 
 def test_a_trusting_person_always_means_it() -> None:
     row = {"person": "osk", "by": "them", "what": "A free crossing", "quote": "I owe you"}
+    deltas, _, _ = _run({"promises_made": [row]}, _state())
     for seed in range(20):
-        deltas, _, _ = promise_deltas(
-            {"promises_made": [row]}, _state("Innocent"), ["pc"], "", NARRATION, Dice(seed), 5
-        )
-        assert deltas[0].value[0]["intent"] == "mean it"
+        # A sheet written this turn, after the promise, still sets the odds.
+        state = _apply(_state("Innocent"), deltas)
+        (rolled,) = intent_deltas(state, Dice(seed))[0].value
+        assert rolled["intent"] == "mean it"
 
 
 def test_the_players_promise_needs_their_own_words_and_someone_present() -> None:
@@ -92,10 +104,14 @@ def test_a_done_jobs_reward_becomes_the_givers_promise() -> None:
     job = {"giver": "osk", "reward": "Two silver", "status": "done"}
     state.add(Entity("job_1", "job", job))
     state.add(Entity("job_2", "job", {**job, "reward": "nothing said"}))
+    full = [{"n": n, "by": "player", "what": f"Task {n}", "status": "open"} for n in range(1, 5)]
+    state.entities["osk"].attrs[PROMISES] = full
     deltas, _, bad = _run({}, state, done_jobs=["job_1", "job_2"])
     assert bad == []
-    (owed,) = deltas[0].value
+    # A reward owed is kept even past the open-promise limit.
+    *_, owed = deltas[0].value
     assert owed["what"] == "Two silver" and owed["job"] == "job_1" and owed["by"] == "them"
+    assert len(deltas[0].value) == 5
 
 
 def test_the_people_brief_lists_open_and_broken_promises_and_the_extractor_cant_write_them() -> (
@@ -131,3 +147,4 @@ def test_a_turn_saves_a_promise_from_the_extractor(tmp_path: Path) -> None:
         ).run("I ask Osk about the pole.", state, 1)
     (saved,) = promises(result.state, "osk")
     assert saved["what"] == "A free crossing" and saved["turn"] == result.event.turn
+    assert saved["intent"] in ("mean it", "plan to pay less", "plan to renege")

@@ -97,6 +97,23 @@ def _quoted(quote: object, text: str) -> bool:
     return isinstance(quote, str) and len(quote.split()) <= QUOTE_LIMIT and _names(quote, text)
 
 
+def intent_deltas(state: GameState, dice: Dice) -> list[StateDelta]:
+    """Roll the hidden intent of each open promise someone made that has none yet. Run
+    after people sheets are written, so a new person's personality sets the odds."""
+    deltas = []
+    for eid in sorted(state.entities):
+        mine = promises(state, eid)
+        if any(p.get("by") == "them" and "intent" not in p for p in mine):
+            rolled = [
+                {**p, "intent": intent(dice, state, eid)}
+                if p.get("by") == "them" and "intent" not in p
+                else p
+                for p in mine
+            ]
+            deltas.append(StateDelta("set", eid, PROMISES, rolled))
+    return deltas
+
+
 def intent(dice: Dice, state: GameState, eid: str) -> str:
     """The hidden intent of someone who promised, rolled with the turn's dice."""
     sheet = state.entities[eid].attrs.get(SHEET)
@@ -140,15 +157,15 @@ def promise_deltas(
             lists[eid] = [dict(p) for p in promises(state, eid)]
         return lists[eid]
 
-    def add(eid: str, by: str, what: str, **extra: str) -> str | None:
+    def add(eid: str, by: str, what: str, *, owed: bool = False, **extra: str) -> str | None:
+        """Add an open promise. A job's reward (``owed``) is never refused for the limit;
+        one already open with the same text is the same promise."""
         mine = own(eid)
-        if sum(p.get("status") == "open" for p in mine) >= MAX_OPEN:
-            return f"{eid} already has {MAX_OPEN} open promises"
         if any(p.get("status") == "open" and p.get("what") == what for p in mine):
             return "that promise is already open"
+        if not owed and sum(p.get("status") == "open" for p in mine) >= MAX_OPEN:
+            return f"{eid} already has {MAX_OPEN} open promises"
         row: JSON = {"n": len(mine) + 1, "by": by, "what": what, "status": "open", "turn": turn}
-        if by == "them":
-            row["intent"] = intent(dice, state, eid)
         mine.append({**row, **extra})
         return None
 
@@ -156,7 +173,7 @@ def promise_deltas(
         job = state.entities[jid].attrs if jid in state.entities else {}
         reward, giver = job.get("reward"), person(job.get("giver"))
         if giver and isinstance(reward, str) and reward.strip().lower() not in NOTHING:
-            add(giver, "them", reward, job=jid)
+            add(giver, "them", reward, owed=True, job=jid)
 
     rows = data.get("promises_made", [])
     for row in rows if isinstance(rows, list) else []:

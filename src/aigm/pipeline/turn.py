@@ -106,7 +106,7 @@ from aigm.pipeline.people import (
     sheet_deltas,
     sheet_slots,
 )
-from aigm.pipeline.promises import promise_deltas, with_acts
+from aigm.pipeline.promises import intent_deltas, promise_deltas, with_acts
 from aigm.pipeline.relations import relation_deltas, relationship, step
 from aigm.pipeline.render import (
     _acting_pcs,
@@ -1202,6 +1202,9 @@ class TurnPipeline:
 
         # 6d. People sheets (D-068): step 1 for the newly named, step 2 for those met again.
         new_state = self._people(state, new_state, narration, dice, calls, extracted, dropped)
+        # 6e. The hidden intent of new promises, now that new people have a personality.
+        intents = intent_deltas(new_state, dice)
+        new_state = _apply_scene(self.ruleset, new_state, intents, turn, extracted, dropped)
 
         # 7. Persist: entities from the validated state only, then the event
         event = Event(

@@ -150,6 +150,8 @@ from aigm.ruleset import (
 )
 
 log = logging.getLogger(__name__)
+REASON_WORDS = 25
+"""Most words kept of the AI as GM's reason for a foe's decision (issue #316)."""
 
 ROLES = ("intent", "narrator", "extractor")
 NO_MECHANICS = "No mechanics apply; nothing was rolled and nothing changed."
@@ -204,7 +206,7 @@ class TurnPrompts:
     extractor: PromptTemplate
     judge: PromptTemplate
     foe: PromptTemplate
-    foe_choice: PromptTemplate = field(default_factory=lambda: load_prompt("foe_choice", 2))
+    foe_choice: PromptTemplate = field(default_factory=lambda: load_prompt("foe_choice", 3))
     sheet: PromptTemplate = field(default_factory=lambda: load_prompt("sheet", 2))
     sheet_more: PromptTemplate = field(default_factory=lambda: load_prompt("sheet_more", 2))
     jobs: str = field(default_factory=lambda: load_fragment("jobs", 1))
@@ -219,7 +221,7 @@ class TurnPrompts:
         extractor: int = 18,
         judge: int = 1,
         foe: int = 2,
-        foe_choice: int = 2,
+        foe_choice: int = 3,
         sheet: int = 2,
         sheet_more: int = 2,
     ) -> TurnPrompts:
@@ -803,7 +805,10 @@ class TurnPipeline:
                 calls,
                 json_schema={
                     "type": "object",
-                    "properties": {"target": {"type": "string", "enum": [*ids, *waits]}},
+                    "properties": {
+                        "target": {"type": "string", "enum": [*ids, *waits]},
+                        "reason": {"type": "string"},
+                    },
                     "required": ["target"],
                 },
             )
@@ -815,7 +820,11 @@ class TurnPipeline:
         target = data.get("target") if isinstance(data, dict) else None
         if isinstance(target, str) and target in waits:
             return {"wait": waits[target]}
-        return {"target": target if target in ids else ids[0]}
+        pick: JSON = {"target": target if target in ids else ids[0]}
+        reason = data.get("reason") if isinstance(data, dict) and turn.question else None
+        if isinstance(reason, str) and reason.strip() and target in ids:
+            pick["reason"] = " ".join(reason.split()[:REASON_WORDS])
+        return pick
 
     def _prepare_action(
         self, action: Action, state: GameState, calls: list[LLMCall], pick: Pick | None = None

@@ -76,7 +76,7 @@ SNAPSHOT_CASES = [
     ),
     (
         "foe_choice",
-        2,
+        3,
         {
             "scene": SCENE,
             "question": "Choose a critical effect against Rowan.",
@@ -117,7 +117,7 @@ def test_only_the_loaded_prompt_versions_are_kept() -> None:
         "extractor.v18.md",
         "judge.v1.md",
         "foe.v2.md",
-        "foe_choice.v2.md",
+        "foe_choice.v3.md",
         "sheet.v2.md",
         "sheet_more.v2.md",
         "anthropic-respond.v1.md",

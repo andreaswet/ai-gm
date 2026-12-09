@@ -51,6 +51,8 @@ class SettingPack:
     start: str | None
     picture: Path | None
     personalities: dict[str, tuple[Personality, ...]] | None = None
+    people: tuple[Entity, ...] = ()
+    """People who belong at a place: each has a ``home`` (D-032, issue #231)."""
     """The setting's own personality types by rarity, replacing the defaults (D-068)."""
 
     def read_picture(self) -> tuple[bytes, str] | None:
@@ -178,11 +180,52 @@ def load_setting_pack(folder: Path) -> SettingPack:
         if start is not None and start not in state.entities:
             errors.append(f"start must name an existing place, got {start!r}")
     personalities = _personalities(data.get("personalities"), errors)
+    places = tuple(state.entities.values())
+    people: list[Entity] = []
+    rows = data.get("people", [])
+    if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+        errors.append("people must be a list of person tables")
+    else:
+        for index, row in enumerate(rows, 1):
+            person = _person(index, row, state, errors)
+            if person is not None:
+                try:
+                    state.add(person)
+                except ValueError as exc:
+                    errors.append(str(exc))
+                else:
+                    people.append(person)
     if errors:
         raise SettingPackError(f"Setting {folder.name!r}", tuple(errors))
     assert name is not None
-    places = tuple(state.entities.values())
-    return SettingPack(folder.name, name, places, start, picture, personalities)
+    return SettingPack(folder.name, name, places, start, picture, personalities, tuple(people))
+
+
+def _person(
+    index: int, row: dict[str, object], state: GameState, errors: list[str]
+) -> Entity | None:
+    """A person who usually is at a place, with the two texts of D-032 and a ``home``."""
+    person_id = _text(row.get("id"), "person ID", errors)
+    if person_id is not None and (_PLACE_ID.fullmatch(person_id) is None or person_id == "player"):
+        errors.append(f"invalid person ID {person_id!r}")
+        person_id = None
+    label = person_id or f"person {index}"
+    unknown = row.keys() - {"id", "name", "label", "description", "notes", "home"}
+    if unknown:
+        errors.append(f"{label}: unknown fields {', '.join(sorted(unknown))}")
+    attrs: dict[str, object] = {"name": _text(row.get("name"), f"{label} name", errors)}
+    for key, limit in (("label", None), ("description", 100), ("notes", 200)):
+        if key in row:
+            text = _text(row[key], f"{label} {key}", errors)
+            if text is not None and limit is not None and len(text.split()) > limit:
+                errors.append(f"{label}: {key} must be at most {limit} words")
+            attrs[key] = text
+    home = _text(row.get("home"), f"{label} home", errors)
+    place = state.entities.get(home or "")
+    if home is not None and (place is None or place.kind != "place"):
+        errors.append(f"{label}: home must name a place in the pack, got {home!r}")
+    attrs["home"] = home
+    return Entity(person_id, "character", attrs) if person_id is not None else None
 
 
 def _personalities(rows: object, errors: list[str]) -> dict[str, tuple[Personality, ...]] | None:

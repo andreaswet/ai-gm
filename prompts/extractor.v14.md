@@ -18,7 +18,7 @@ Return a JSON object with a `deltas` array and a `scene` object.
 Each delta has `op` set to `create` or `set`, `target` (the entity ID), `path`
 (a dotted path for a new attribute or an empty string for a new entity), and
 `value` (the fact, or an object with `kind` and descriptive attributes for a
-new entity). Use `set` only to rewrite a character's `description` or `notes`. For a new entity, choose a unique lowercase snake_case ID, such
+new entity). Use `set` only to rewrite a character's `description`, `notes` or `home`. For a new entity, choose a unique lowercase snake_case ID, such
 as `rowan_guard`, that is absent from Existing entities and distinct from any
 other new entity ID in this response. For a new attribute on an existing
 entity, use its exact ID from Existing entities.
@@ -74,7 +74,9 @@ Every character other than the player's has two texts:
   has hinted at. At most 200 words.
 
 Give a new character a `description`, and `notes` once play shows something
-for them. Infer wants and traits from what the character has said and done,
+for them. When the story shows where someone usually is, such as a ferryman
+at the dock or a smith at the forge, give them a `home`: the ID of that place
+from Existing entities. `set` it only when they move for good. Infer wants and traits from what the character has said and done,
 as a game master would. Never invent events, a past, or secrets the story
 hasn't hinted at.
 
@@ -184,13 +186,13 @@ engine validates proposals before applying them. Return JSON only.
 ---
 
 ## Current scene
-Mira stands at the toll gate.
+$scene
 
 ## Existing entities
-{"rowan": {"kind": "npc", "name": "Rowan"}}
+$entities
 
 ## Player input
-I offer Rowan ${amount} in silver.
+$player_input
 
 ## Narration
-Rowan closes the gate. A copper bell hangs beside it.
+$narration

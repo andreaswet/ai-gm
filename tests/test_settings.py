@@ -161,7 +161,7 @@ def test_campaign_copies_places_and_resumes_with_the_same_setting(
     assert scene.turn == 0
     assert scene.location is not None and scene.location.id == "alderbank"
     assert [place.id for place in scene.place_chain] == ["alderbank", "mereward"]
-    assert len(scene.entities) == 5
+    assert len(scene.entities) == 6  # four places, the player and the ferryman (#231)
     with MemoryStore(path) as store:
         assert store.campaign_setting_id() == pack.name
         _, _, _, state = store.load_campaign()

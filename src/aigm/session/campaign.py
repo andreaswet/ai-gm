@@ -345,7 +345,7 @@ def _initialize_campaign(
     if more_names:
         state.party = [m.id for m in members]
     if setting is not None:
-        for place in setting.places:
+        for place in (*setting.places, *setting.people):
             state.add(copy.deepcopy(place))
         scene.location = setting.start
         state.has_map = setting.picture is not None

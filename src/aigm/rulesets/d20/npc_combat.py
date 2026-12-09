@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 from aigm.core.names import entity_title
 from aigm.ruleset import JSON, Action, FoeTurn, Pick
-from aigm.rulesets.d20 import equipment, maneuvers
+from aigm.rulesets.d20 import abilities, equipment, maneuvers
 
 if TYPE_CHECKING:
     from aigm.dice import Dice
@@ -57,13 +57,11 @@ def options_for(
     fight = state.get("fight")
     if not fight or not isinstance(target, str) or target not in rules._foes_up(state):
         return ()
-    if (
-        target not in fight["cards"]
-        or any(target in fight.get(key, []) for key in ("acted", "reacted"))
-        or maneuvers.partner(state, target)[0]
-    ):
-        return ()
     char = state["entities"][target]
+    if target not in fight["cards"] or maneuvers.partner(state, target)[0]:
+        return ()
+    if any(target in fight.get(key, []) for key in ("acted", "reacted")):
+        return free_defences(rules, state, actor, target, ranged)
     monster = char.get("creature") == "monster"
     attacker_is_monster = state["entities"][actor].get("creature") == "monster"
     options = []
@@ -84,16 +82,42 @@ def options_for(
     return (("take", "Take the blow"), *options) if options else ()
 
 
+def free_defences(
+    rules: D20, state: JSON, actor: str, target: str, ranged: bool
+) -> tuple[tuple[str, str], ...]:
+    """A foe whose action is spent may still parry or dodge with an ability that doesn't
+    use it, while its WP lasts (D-093)."""
+    char = state["entities"][target]
+    if "foe_kind" not in char or char.get("creature") == "monster":
+        return ()
+    out: list[tuple[str, str]] = []
+    for ability in abilities.held(rules.pack.abilities, char):
+        if abilities.wp_short(char, ability.wp, ""):
+            continue
+        if ability.effect == "free_dodge" and rules.pack.evade_skill:
+            out.append((f"dodge+{ability.name}", f"Dodge with {ability.name}"))
+        attacker_is_monster = state["entities"][actor].get("creature") == "monster"
+        if ability.effect == "free_parry" and not attacker_is_monster:
+            out.extend(
+                (f"parry+{ability.name}:{w}", f"Parry with {w} ({ability.name})")
+                for w in equipment.parries(rules, char)
+                if not ranged or w == char.get("shield")
+            )
+    return (("take", "Take the blow"), *out) if out else ()
+
+
 def defend(
     rules: D20, action: Action, state: JSON, target: str, dice: Dice
-) -> tuple[str, D20Roll, str] | None:
+) -> tuple[str, D20Roll, str, abilities.Ability | None] | None:
     if not isinstance(action, DefendedAttack) or action.defence == "take":
         return None
     ranged = rules._is_ranged(state["entities"][action.actor], action.params)
     if action.defence not in dict(options_for(rules, state, action.actor, target, ranged)):
         return None
     how, _, item = action.defence.partition(":")
+    how, _, name = how.partition("+")
     foe = state["entities"][target]
     weapon = rules.pack.weapons.get(item)
     reaction = rules._defend(how, foe, entity_title(foe) or target, dice, weapon, npc=True)
-    return (how, reaction, item) if reaction else None
+    free = rules.pack.abilities.get(name) if name else None
+    return (how, reaction, item, free) if reaction else None

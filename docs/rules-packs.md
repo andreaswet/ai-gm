@@ -118,7 +118,12 @@ to another party member: no parry or dodge, a boon, one more weapon die). `when`
 when an attack ability fits: `monster`, `sneak`, `still_two_handed` (not moved this
 round), `grudge` (the foe has hurt the user) or `prey` (marked within a day). A `boon`
 whose `skills` include the unarmed skill helps a grapple. NPCs with abilities and WP use
-fitting attack abilities on their own. Other effects
+fitting attack abilities on their own. At the defence pause: `free_parry` and
+`free_dodge` (don't use the action), `defence_boon` with `when` = `dodge` or `shield`
+(a shield parry can then stop a monster's blow, not an area attack), `parry_ranged`
+(parry a shot with a melee weapon), `redirect` (the blow lands on another party member)
+and `guard` (a party member draws the blow onto themselves). `keep_card` and
+`two_cards` are readied with Use and paid when the next round's cards are dealt. Other effects
 are listed in `src/aigm/rulesets/d20/abilities.py` and show as not built yet.
 `[character] abilities` lists the starting character's abilities. Creation adds the
 kin's and the profession's ability.

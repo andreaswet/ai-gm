@@ -1383,3 +1383,9 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
   .option-grid { grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr)); }
 }
 .creator-bar .button { white-space: nowrap; }
+
+/* Inventory in the character sheet (#271, #229). */
+.inventory ul { margin: var(--space-2) 0 0; padding: 0; list-style: none; }
+.inventory li { padding-block: var(--space-1); border-block-end: var(--stroke) solid var(--paper-edge); }
+.inventory summary { cursor: pointer; }
+.item-say { margin: var(--space-1) 0 0; color: var(--muted); font-style: italic; }

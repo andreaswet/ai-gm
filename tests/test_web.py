@@ -1868,3 +1868,25 @@ def test_wide_screens_dock_the_latest_rolls(client: TestClient) -> None:
     page = client.get("/campaigns/first").text
     assert 'class="dice-dock"' in page and "Latest rolls · turn 1" in page
     assert 'data-dice-turn="1" data-dice-card="0"' in page
+
+
+def test_the_character_sheet_lists_items_with_usage_examples(
+    client: TestClient, tmp_path: Path
+) -> None:
+    shutil.copytree(
+        Path(__file__).parents[1] / "playtests" / "rules" / "sample",
+        tmp_path / "campaigns" / "rules" / "sample",
+    )
+    token = login(client)
+    form = {"csrf": token, "name": "bag", "ruleset": "d20", "character": "Wren", "rules": "sample"}
+    client.post("/campaigns", data=form)
+    path = tmp_path / "campaigns" / "bag.sqlite3"
+    with closing(sqlite3.connect(path)) as db, db:
+        (raw,) = db.execute("SELECT initial_state FROM campaign").fetchone()
+        state = json.loads(raw)
+        state["entities"]["player"]["items"] = {"Flask of oil": 2, "Rope": 1}
+        db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
+    page = client.get("/campaigns/bag").text
+    assert "<summary>Flask of oil × 2</summary>" in page
+    assert "I throw the flask of oil at the wolf" in page
+    assert "<li>Rope</li>" in page and "<dt>Items</dt>" not in page

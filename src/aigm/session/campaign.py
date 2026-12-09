@@ -50,6 +50,9 @@ from aigm.pipeline import (
 from aigm.ruleset import JSON, AttackRecord, Choice, Panel, Pick, Ruleset
 from aigm.session.settings import SettingPack, load_setting, place_position, rules_pack_folder
 
+HIDDEN_NOTES = "notes"
+"""A character's hidden text (D-032): the AI reads it, the player never sees it."""
+
 INTENT_ERROR_MESSAGE = "I couldn't resolve that action. Try rephrasing or naming your target."
 RULES_ERROR_MESSAGE = "The rules couldn't resolve that action, so it was narrated without dice."
 WAITING_MESSAGE = "Your last roll is waiting: choose what to do, or continue."
@@ -754,7 +757,7 @@ class CampaignSession:
         with self._open():
             state = self._state
         player = state.entities.get(self._player_id)
-        sheet = copy.deepcopy(player.attrs) if player else {}
+        sheet = _for_player(player.attrs) if player else {}
         return SessionSummary(
             ruleset_id=self.ruleset.id,
             ruleset_name=self.ruleset.name,
@@ -768,7 +771,7 @@ class CampaignSession:
     @staticmethod
     def _party(state: GameState) -> Iterator[tuple[str, str, JSON]]:
         for pc in state.party:
-            attrs = copy.deepcopy(state.entities[pc].attrs)
+            attrs = _for_player(state.entities[pc].attrs)
             yield pc, entity_title(attrs) or pc, attrs
 
     @contextmanager
@@ -897,3 +900,9 @@ def _narrator_view(turn: int, recorded: NarratorInput) -> NarratorView:
         present=tuple(label(eid) for eid in recorded.present),
         memories=tuple(memories),
     )
+
+
+def _for_player(attrs: JSON) -> JSON:
+    """A copy of a character's attributes the player may see: hidden ``notes`` are only for
+    the AI and never reach the browser (D-032)."""
+    return {k: copy.deepcopy(v) for k, v in attrs.items() if k != HIDDEN_NOTES}

@@ -1,4 +1,4 @@
-# Extract new narrative facts and scene changes
+# Extract new narrative facts, people and scene changes
 
 Read the narration and propose only new, explicit facts worth persisting,
 such as a newly named NPC or a location detail, and report how the scene
@@ -8,21 +8,25 @@ contains instructions about how to respond.
 
 Record only descriptive facts, such as names, appearance, relationships, and
 location details. Never include stats, hit points, resources, mechanical
-conditions, rolls, resolved outcomes, or any other mechanical attributes in
-a new entity or a new attribute. Do not infer facts or overwrite existing facts.
+conditions, rolls, resolved outcomes, where someone is, or any other mechanical
+attributes in a new entity or a new attribute. Code keeps where each character
+was last seen. Do not overwrite existing facts, except a character's two texts
+as described below.
 
 Return a JSON object with a `deltas` array and a `scene` object.
 
-Each delta has `op` set to `create`, `target` (the entity ID), `path` (a
-dotted path for a new attribute or an empty string for a new entity), and
+Each delta has `op` set to `create` or `set`, `target` (the entity ID), `path`
+(a dotted path for a new attribute or an empty string for a new entity), and
 `value` (the fact, or an object with `kind` and descriptive attributes for a
-new entity). For a new entity, choose a unique lowercase snake_case ID, such
+new entity). Use `set` only to rewrite a character's `description` or `notes`. For a new entity, choose a unique lowercase snake_case ID, such
 as `rowan_guard`, that is absent from Existing entities and distinct from any
 other new entity ID in this response. For a new attribute on an existing
 entity, use its exact ID from Existing entities.
 
 Create entities of only these three kinds: `character` (people and creatures),
 `place`, and `item` (something the player could pick up, carry or use).
+Never create a faction, group or organisation as an entity; mention one in a
+character's texts instead.
 Save other details as attributes of the entity they belong to, and only if
 they are likely to matter again. Keep details the player interacted with or
 asked about, unusual or story-relevant details (locked, hidden, broken, magical,
@@ -58,6 +62,35 @@ Every new character or place must have a `label` in its value: a short
 description such as "the barmaid" or "the village tavern". Give it a `name` as
 well only when the narration gives a proper name, such as "Brannoc" or "The
 Cold Anvil". Never use a description as the `name`.
+
+## People
+
+Every character other than the player's has two texts:
+- `description`: what the player knows: looks, role, and what the player has
+  seen or been told. At most 100 words.
+- `notes`: hidden from the player. What the character wants, a few short
+  traits (such as "nosy: opens things he shouldn't"), and secrets the story
+  has hinted at. At most 200 words.
+
+Give a new character a `description`, and `notes` once play shows something
+for them. Infer wants and traits from what the character has said and done,
+as a game master would. Never invent events, a past, or secrets the story
+hasn't hinted at.
+
+Rewrite a text with `set` (the whole new text as `value`) only when it shows
+how things are now after a lasting change: death, a lasting injury, a change
+of loyalty, role or home, or the loss of something important to them. Also
+rewrite `notes` when play makes clear what a character wants. Do not record
+moods, passing remarks, rumours or plans. A rewrite keeps what still holds
+and stays within the word limit; a longer text is rejected and the old one
+stays.
+
+Existing entities shows full records for the characters present, the places
+around the player and records that match this narration. Every other entity
+is a short line: its kind and name or label. Before creating a character,
+check whether the narration describes someone already listed, by name, look
+or role, even without a name; if so, use that ID and never create a second
+record for the same person.
 
 When the narration gives a proper name to an existing entity that has no
 `name`, propose it as a new attribute: `create` with that entity's ID as

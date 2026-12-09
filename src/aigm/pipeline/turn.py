@@ -37,7 +37,7 @@ from aigm.core import (
 from aigm.core.names import entity_title
 from aigm.dice import Dice
 from aigm.llm import Completion, FakeProvider, Message, PromptTemplate, Provider, Usage, load_prompt
-from aigm.memory import RetrievedMemory
+from aigm.memory import EntityRecord, RetrievedMemory
 from aigm.pipeline.apply import _apply_checked, _committed_delta
 from aigm.pipeline.extraction import (
     EXTRACTOR_SCHEMA,
@@ -51,6 +51,9 @@ from aigm.pipeline.extraction import (
     _presence_deltas,
     _proposals,
     _scene_report,
+    check_extracted,
+    extractor_entities,
+    last_place_deltas,
 )
 from aigm.pipeline.intent import (
     FREEFORM,
@@ -152,7 +155,7 @@ class TurnPrompts:
         *,
         intent: int = 10,
         narrator: int = 6,
-        extractor: int = 8,
+        extractor: int = 9,
         judge: int = 1,
         foe: int = 2,
         foe_choice: int = 2,
@@ -992,13 +995,18 @@ class TurnPipeline:
         )
         narration = self._call("narrator", narrator_messages, calls).text
 
-        # 6. Extract new facts; each must validate and apply or it is dropped
+        # 6. Extract new facts; each must validate and apply or it is dropped. The extractor
+        # sees full records only for the scene and what memory search finds (D-032).
+        found = self.memory.retrieve(
+            new_state.scene, " ".join([player_input, narration]), self.retrieve_k
+        ).hits
+        hits = [h.entity.id for h in found if isinstance(h, EntityRecord)]
         extraction = self._call(
             "extractor",
             self.prompts.extractor.render(
                 narration=narration,
                 scene=_render_scene(new_state),
-                entities=json.dumps(new_state.to_json()["entities"], sort_keys=True),
+                entities=json.dumps(extractor_entities(new_state, hits), sort_keys=True),
             ),
             calls,
             json_schema=EXTRACTOR_SCHEMA,
@@ -1007,7 +1015,10 @@ class TurnPipeline:
         output = _extractor_output(extraction.text, dropped)
         facts_saved = 0
         parsed = [(proposal, *_parse_delta(proposal)) for proposal in _proposals(output, dropped)]
+        pcs = new_state.pcs(self.player_id)
         for proposal, delta, reason in _parents_first(parsed, new_state):
+            if delta is not None and (reason := check_extracted(delta, new_state, pcs)):
+                delta = None
             if delta is not None:
                 try:
                     new_state, delta = _apply_extracted(self.ruleset, new_state, delta, dropped)
@@ -1045,6 +1056,9 @@ class TurnPipeline:
                 state.scene, new_state.scene, report, state.pcs(self.player_id)
             )
             new_state = _apply_scene(self.ruleset, new_state, presence, turn, extracted, dropped)
+        # 6c. Code keeps where each character was last seen (D-032, golden rule 7).
+        here = last_place_deltas(new_state, new_state.pcs(self.player_id))
+        new_state = _apply_scene(self.ruleset, new_state, here, turn, extracted, dropped)
 
         # 7. Persist: entities from the validated state only, then the event
         event = Event(

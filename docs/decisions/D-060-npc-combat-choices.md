@@ -21,4 +21,4 @@ critical effect doubles the weapon dice.
 eligibility, initiative, the dice and resulting damage. Other rulesets can
 continue to resolve player actions directly.
 
-**Status:** proposed
+**Status:** accepted

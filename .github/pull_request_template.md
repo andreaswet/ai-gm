@@ -11,7 +11,7 @@ Closes #
 - [ ] Added a file in `docs/decisions/` if I made a design decision
 
 ## Ready to merge
-The human merges using the merge checklist in `docs/workflow.md`. Before asking for review:
+Claude merges using the merge checklist in `docs/workflow.md`. Before asking for review:
 - [ ] CI green on the latest commit
 - [ ] Nothing contradicts `docs/design/` or `docs/decisions/` (new decision numbers checked against `main` and open PRs)
 - [ ] Lane changes, new dependencies or >500 lines of non-test code explained above

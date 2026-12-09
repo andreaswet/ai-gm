@@ -1915,8 +1915,8 @@ class D20:
                                 "options": (("clear", "Not caught"), ("caught", "Caught")),
                                 "log": (*(fight or {}).get("log", []), *log),
                                 "waits": (),
-                                "question": f"Does {name}'s attack ({monster.text}) also catch "
-                                f"{changes.name(other)}?",
+                                "question": f"{name} attacks {target_name}: {monster.text} "
+                                f"Does the attack also catch {changes.name(other)}?",
                             }
                         if chosen and chosen.pop(0).get("target") == "caught":
                             caught.append(other)

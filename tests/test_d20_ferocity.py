@@ -154,7 +154,7 @@ def test_an_area_row_hits_everyone_the_gm_names() -> None:
     targets = {"targets": [{"foe": "wyrm", "target": "pc", "phase": "before"}]}
     start = Resolution(True, "", details=targets)
     turn = RS.foe_target(action, start, state, Scripted(bile, 2), "before")
-    assert turn is not None and turn.question.startswith("Does Wyrm's attack")
+    assert turn is not None and turn.question.startswith("Wyrm attacks Pc: ")
     assert "Bo" in turn.question and turn.targets[0][0] == "clear"
 
     def hit(answer: str) -> list[str]:

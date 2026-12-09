@@ -1395,3 +1395,14 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 .item-notes .gain { color: var(--good); }
 .item-notes .loss { color: var(--bad); }
 .item-notes .muted { color: var(--muted); }
+
+/* Jobs list (D-064, #234). */
+.job-list { margin: var(--space-4) 0 0; padding: 0; list-style: none; }
+.job { padding-block: var(--space-3); border-block-end: var(--stroke) solid var(--paper-edge); }
+.job h3 { margin: var(--space-1) 0; }
+.job p { margin: var(--space-1) 0; }
+.job-steps { margin: var(--space-2) 0; padding-inline-start: 1.4em; }
+.job-steps .done { text-decoration: line-through; color: var(--muted); }
+.job .muted { color: var(--muted); }
+.job-done, .job-failed, .job-dropped { opacity: .7; }
+.job form { margin-block-start: var(--space-2); }

@@ -1911,3 +1911,35 @@ def test_item_changes_show_under_the_turn(client: TestClient, tmp_path: Path) ->
     page = client.get("/campaigns/sip").text
     assert '<li class="loss">− 1 Healing draught <span class="muted">· Wren</span></li>' in page
     assert "item-notes" in client.get("/campaigns/sip/story").text
+
+
+def test_the_jobs_list_shows_jobs_and_a_drop_button(client: TestClient, tmp_path: Path) -> None:
+    token = login(client)
+    client.post(
+        "/campaigns",
+        data={"csrf": token, "name": "work", "ruleset": "simple_d6", "character": "Wren"},
+    )
+    path = tmp_path / "campaigns" / "work.sqlite3"
+    assert "open-jobs" not in client.get("/campaigns/work").text
+    steps = [
+        {"text": "Find the goat", "done_when": "the goat is found", "done": True},
+        {"text": "Bring it back", "done_when": "it is in its pen", "done": False},
+    ]
+    job = {"giver": "osk", "asked": "Find my goat.", "goal": "Bring the goat home"}
+    with closing(sqlite3.connect(path)) as db, db:
+        (raw,) = db.execute("SELECT initial_state FROM campaign").fetchone()
+        state = json.loads(raw)
+        state["entities"]["osk"] = {"kind": "character", "name": "Osk"}
+        state["entities"]["job_1"] = {
+            "kind": "job",
+            **job,
+            "steps": steps,
+            "reward": "cheese",
+            "status": "accepted",
+        }
+        db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
+    page = client.get("/campaigns/work").text
+    assert 'id="open-jobs"' in page and "Accepted · from Osk" in page
+    assert '<li class="done"><span class="visually-hidden">Done: </span>Find the goat' in page
+    assert 'value="I drop the job: Bring the goat home."' in page
+    assert "Drop this job" in page

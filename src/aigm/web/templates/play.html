@@ -307,6 +307,7 @@
           </select>
           {% endif %}
           {% if summary %}<button class="button secondary" id="open-sheet" type="button" aria-controls="character-sheet" aria-haspopup="dialog">Character sheet</button>{% endif %}
+          {% if summary and summary.jobs %}<button class="button secondary" id="open-jobs" type="button" aria-controls="jobs" aria-haspopup="dialog">Jobs</button>{% endif %}
         </div>
         <label class="visually-hidden" for="action">What do you do?</label>
         <div class="say-box">
@@ -350,6 +351,37 @@
         {{ inventory(pc_sheet) }}
         {% endfor %}
       </dialog>
+      {% if summary.jobs %}
+      <dialog class="drawer" id="jobs" aria-labelledby="jobs-heading">
+        <header class="sheet-heading">
+          <h2 id="jobs-heading">Jobs</h2>
+          <form method="dialog"><button class="button secondary">Close</button></form>
+        </header>
+        <ul class="job-list">
+          {% for job in summary.jobs %}
+          <li class="job job-{{ job.status }}">
+            <p class="kicker">{{ job.status|capitalize }} · from {{ job.giver }}</p>
+            <h3>{{ job.goal }}</h3>
+            <p class="job-asked">{{ job.asked }}</p>
+            <ol class="job-steps">
+              {% for step, done_when, done in job.steps %}
+              <li class="{{ 'done' if done else 'open' }}"><span class="visually-hidden">{{ "Done: " if done else "Open: " }}</span>{{ step }} <span class="muted">({{ done_when }})</span></li>
+              {% endfor %}
+            </ol>
+            <p class="job-reward">Reward promised: {{ job.reward }}</p>
+            {% if job.reason %}<p class="muted">{{ job.reason }}</p>{% endif %}
+            {% if job.status in ("offered", "accepted") and not waiting %}
+            <form method="post" action="{{ url_for('turn', name=name).path }}" data-turn>
+              <input type="hidden" name="csrf" value="{{ session.csrf }}">
+              <input type="hidden" name="action" value="I drop the job: {{ job.goal }}.">
+              <button class="button secondary" type="submit">{{ "Turn it down" if job.status == "offered" else "Drop this job" }}</button>
+            </form>
+            {% endif %}
+          </li>
+          {% endfor %}
+        </ul>
+      </dialog>
+      {% endif %}
       <button class="dice-tab" type="button" data-dice-turn aria-controls="dice-panel" aria-haspopup="dialog">Dice</button>
       {% set carded = ((history + [waiting.turn]) if waiting else history)|selectattr("cards")|list %}
       {% if carded %}

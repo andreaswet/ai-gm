@@ -9,15 +9,18 @@ reports what happened in four lists, and code checks each row before it changes 
   turn (as with factions, D-059), and at most ``MAX_ACCEPTED`` jobs are accepted at a time.
 - ``job_steps``: a step of an accepted job is done. The job is done when every step is.
 - ``job_failed``: an accepted job can no longer be done.
+- ``job_dropped``: the player gave up or turned down an open job, in their own words.
 
 Jobs never change dice and live in the core, not in a ruleset (golden rule 2).
 """
 
 from __future__ import annotations
 
-from collections.abc import Collection
+from collections.abc import Collection, Sequence
+from string import Template
 
 from aigm.core import GameState
+from aigm.core.names import entity_title
 from aigm.pipeline.extraction import JOB, _names
 from aigm.ruleset import JSON, StateDelta
 
@@ -81,11 +84,16 @@ JOB_FAILED_SCHEMA: JSON = {
         "properties": {"job": _TEXT, "reason": _TEXT},
     },
 }
+JOB_DROPPED_SCHEMA: JSON = {
+    **JOB_ACCEPTED_SCHEMA,
+    "description": "Open jobs the player gave up or turned down in their own words this turn.",
+}
 JOB_SCHEMAS: JSON = {
     "job_offers": JOB_OFFERS_SCHEMA,
     "job_accepted": JOB_ACCEPTED_SCHEMA,
     "job_steps": JOB_STEPS_SCHEMA,
     "job_failed": JOB_FAILED_SCHEMA,
+    "job_dropped": JOB_DROPPED_SCHEMA,
 }
 
 
@@ -191,15 +199,15 @@ def job_deltas(
                 record["status"] = "accepted"
         made[_new_id(state, made)] = record
 
-    def job(row: object, want: str) -> tuple[str, JSON] | str:
+    def job(row: object, *want: str) -> tuple[str, JSON] | str:
         jid = row.get("job") if isinstance(row, dict) else None
         current = open_jobs.get(jid) if isinstance(jid, str) else None
         if current is None:
             return "there is no such open job"
         if jid in status:
             return "the job already changed this turn"
-        if current["status"] != want:
-            return f"the job is {current['status']}, not {want}"
+        if current["status"] not in want:
+            return f"the job is {current['status']}, not {' or '.join(want)}"
         return jid, current
 
     for row in _rows(data, "job_accepted", bad):
@@ -244,8 +252,54 @@ def job_deltas(
             status[found[0]] = "failed"
             reasons[found[0]] = reason
 
+    for row in _rows(data, "job_dropped", bad):
+        found = job(row, *OPEN)
+        if isinstance(found, str):
+            bad.append((row, found))
+        elif found[0] in steps:
+            bad.append((row, "a job with a step done this turn stays"))
+        elif not _said(row.get("quote"), player_input):
+            bad.append((row, "a job is dropped only in the player's own words this turn"))
+        else:
+            status[found[0]] = "dropped"
+
     deltas = [StateDelta("create", jid, "", record) for jid, record in made.items()]
     deltas += [StateDelta("set", jid, "steps", marks) for jid, marks in steps.items()]
     deltas += [StateDelta("set", jid, "status", new) for jid, new in status.items()]
     deltas += [StateDelta("set", jid, "reason", why) for jid, why in reasons.items()]
     return deltas, bad
+
+
+def jobs_brief(state: GameState, pcs: Collection[str], guide: str, examples: Sequence[str]) -> str:
+    """Narrator context: the open jobs as code keeps them, and how to make up a good job
+    (``guide``, the jobs prompt with the setting's ``examples``) when someone present could
+    offer one or a job is open. Nothing during a fight. Story only, no dice (D-064)."""
+    if state.fight:
+        return ""
+    open_jobs = jobs(state, OPEN)
+    givers = [
+        eid
+        for eid in state.scene.present
+        if eid not in pcs and (e := state.entities.get(eid)) is not None and e.kind == "character"
+    ]
+    if not open_jobs and not givers:
+        return ""
+    lines = []
+    for job in open_jobs.values():
+        giver = state.entities.get(job["giver"])
+        who = (entity_title(giver.attrs) if giver else None) or job["giver"]
+        head = "Accepted" if job["status"] == "accepted" else "Offered, not yet accepted"
+        steps = "; ".join(
+            f"{n}. {s['text']}: " + ("done" if s["done"] else f"open, done when {s['done_when']}")
+            for n, s in enumerate(job["steps"], 1)
+        )
+        lines.append(
+            f"- {head}, from {who}: {job['goal']}. Reward promised: {job['reward']}. "
+            f"Steps: {steps}."
+        )
+    kinds = f" This setting also has: {', '.join(examples)}." if examples else ""
+    text = "\n\n" + Template(guide).safe_substitute(examples=kinds)
+    if lines:
+        text += "\nThe party's jobs, kept by code; only the player takes or drops one:\n"
+        text += "\n".join(lines)
+    return text

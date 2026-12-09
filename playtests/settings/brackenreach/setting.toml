@@ -1,6 +1,12 @@
 name = "Brackenreach"
 start = "alderbank"
 picture = "map.png"
+job_examples = [
+  "ferry something across the flooded river",
+  "find out who cuts the eel traps at night",
+  "guide a buyer through the reed marsh",
+  "hunt the pike that drags down ducks",
+]
 
 [[places]]
 id = "mereward"

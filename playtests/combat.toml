@@ -1,22 +1,19 @@
-# Combat in Simple d6 (D-033): foes fight back, a weak foe goes down, rest
-# heals, a tough foe hurts the player, fleeing is rolled. The seed was picked so
-# that, when the AI lists the foes as intended, the dice allow every check in
-# all five runs with the goblin `weak` or `normal` and the bear `tough` (four of
-# five with the bear `normal`). A failed check then points at the AI, not at
-# bad luck. Pick a new seed if the combat numbers in Simple d6 change.
-# The player never says what appears (D-077): each foe comes from a lead the
-# player follows, and the GM decides what is there.
+# Combat in Simple d6 (D-033): foes fight back, a weak foe goes down and rest
+# heals. The goblin is set up by the forest-road setting's start, as GM prep
+# (D-077), so the fight always happens. The seed was picked so that, when the AI
+# lists the goblin `weak` or `normal`, the dice allow every check in all five
+# runs. A failed check then points at the AI, not at bad luck. Pick a new seed if
+# the combat numbers in Simple d6 change.
 name = "A fight on the forest road"
 ruleset = "simple_d6"
+setting = "forest-road"
+start = "goblin_ambush"
 player = "Mira"
-seed = 174
-
-[[turns]]
-say = "I walk along the forest road. When I hear something rustling and muttering in the bushes beside me, I draw my sword and push the branches aside to see who is hiding there."
-present = "goblin"
+seed = 108
 
 [[turns]]
 say = "I draw my sword and attack the goblin."
+present = "goblin"
 rolled = true
 
 [[turns]]
@@ -36,20 +33,3 @@ down = "goblin"
 say = "With the goblin lying still, I sit down on a stump by the road and rest to bind my cuts and catch my breath."
 rolled = false
 hurt = false
-
-[[turns]]
-say = "I walk on until I find huge, fresh bear tracks and torn bark by the road. I follow the tracks into the trees, sword ready, to find the bear."
-present = "bear"
-
-[[turns]]
-say = "I slash at the bear with my sword."
-rolled = true
-
-[[turns]]
-say = "I slash at the bear again."
-rolled = true
-
-[[turns]]
-say = "I turn and run from the bear down the road as fast as I can."
-rolled = true
-hurt = true

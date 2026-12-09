@@ -1,0 +1,24 @@
+# A tough foe in Simple d6 (D-033): it hurts the player, and fleeing is rolled.
+# The bear is set up by the forest-road setting's start, as GM prep (D-077). The
+# seed was picked so that, when the AI lists the bear `tough` or `normal`, the
+# dice allow every check in all five runs.
+name = "A bear in Beech Hollow"
+ruleset = "simple_d6"
+setting = "forest-road"
+start = "bear_charge"
+player = "Mira"
+seed = 35
+
+[[turns]]
+say = "I slash at the bear with my sword."
+present = "bear"
+rolled = true
+
+[[turns]]
+say = "I slash at the bear again."
+rolled = true
+
+[[turns]]
+say = "I turn and run from the bear down the road as fast as I can."
+rolled = true
+hurt = true

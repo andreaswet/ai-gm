@@ -88,7 +88,11 @@ Entity searches look for substrings in the ID, name or label, with whole words f
 
 See [smoke.toml](../playtests/smoke.toml) for scene checks,
 [rolls.toml](../playtests/rolls.toml) for roll checks and
-[combat.toml](../playtests/combat.toml) for fights (D-033). [places.toml](../playtests/places.toml)
+[combat.toml](../playtests/combat.toml) and [combat-bear.toml](../playtests/combat-bear.toml) for fights (D-033).
+A scenario never makes a foe appear by the player's words (D-077): it names a
+`setting` and one of its `start`s, which sets up the place and the people present
+before turn 1, as a GM's prep would. [claimed-threat.toml](../playtests/claimed-threat.toml)
+checks that a threat the player makes up does not become real. [places.toml](../playtests/places.toml)
 checks nested places and that ordinary scenery stays out of the entity list.
 The Scene now report shows the current place followed by its saved ancestors.
 

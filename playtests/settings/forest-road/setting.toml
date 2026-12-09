@@ -1,0 +1,56 @@
+# A small made-up setting for the combat play-tests (D-077): the foes are set up
+# here, as GM prep, so the fights always happen and the checks stay stable.
+name = "The forest road"
+start = "forest_road"
+
+[[places]]
+id = "greenwood"
+name = "The Greenwood"
+scale = "region"
+description = "Old woods of oak and beech, crossed by one rutted road."
+
+[[places]]
+id = "forest_road"
+name = "The forest road"
+scale = "location"
+inside = "greenwood"
+description = "A rutted dirt road between close trees and thick bushes."
+
+[[places]]
+id = "beech_hollow"
+name = "Beech Hollow"
+scale = "location"
+inside = "greenwood"
+description = "A dip in the road where old beeches crowd in and the light goes green."
+
+[[people]]
+id = "goblin"
+name = "Snag"
+label = "a scrawny goblin"
+description = "A scrawny, half-starved goblin with a rusty knife."
+notes = "Starving. Robs travellers on the road for food or coin and fights when cornered."
+home = "forest_road"
+
+[[people]]
+id = "bear"
+name = "Old Brownback"
+label = "a huge brown bear"
+description = "A huge brown bear, old and scarred."
+notes = "Hungry and fierce. Charges anyone who comes near."
+home = "beech_hollow"
+
+[[starts]]
+id = "goblin_ambush"
+title = "A goblin on the road"
+situation = "On the forest road, a scrawny, half-starved goblin with a rusty knife has jumped out of the bushes and blocks your way, snarling."
+place = "forest_road"
+people = ["goblin"]
+pace = "action"
+
+[[starts]]
+id = "bear_charge"
+title = "A bear on the road"
+situation = "In Beech Hollow, a huge brown bear has crashed out of the trees and rears up in front of you, roaring."
+place = "beech_hollow"
+people = ["bear"]
+pace = "action"

@@ -1574,3 +1574,93 @@ def test_an_ended_campaign_shows_the_story_and_refuses_turns(
     assert 'id="action"' not in page.text
     refused = client.post("/campaigns/over/turn", data={"action": "I wake", "csrf": token})
     assert refused.status_code == 409 and "The campaign has ended" in refused.text
+
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"portrait"
+JPEG = b"\xff\xd8\xff\xe0" + b"portrait"
+
+
+def _portrait(
+    client: TestClient, token: str, character: str, data: bytes, name: str = "first"
+) -> Response:
+    return client.post(
+        f"/campaigns/{name}/portrait",
+        data={"csrf": token, "character": character},
+        files={"picture": ("me.png", data, "image/png")},
+    )
+
+
+def test_portrait_upload_replace_remove_and_delete(client: TestClient, tmp_path: Path) -> None:
+    token = login(client)
+    create_campaign(client, token)
+    folder = tmp_path / "campaigns" / "portraits" / "first"
+    assert "Upload portrait" in client.get("/campaigns/first").text
+    assert client.get("/campaigns/first/portrait/player").status_code == 404
+
+    uploaded = _portrait(client, token, "player", PNG)
+    assert uploaded.history[0].status_code == 303
+    assert 'src="/campaigns/first/portrait/player"' in uploaded.text
+    assert "Replace portrait" in uploaded.text and "Remove portrait" in uploaded.text
+    picture = client.get("/campaigns/first/portrait/player")
+    assert picture.content == PNG and picture.headers["content-type"] == "image/png"
+    assert picture.headers["cache-control"] == "no-store"
+    assert picture.headers["x-content-type-options"] == "nosniff"
+
+    _portrait(client, token, "player", JPEG)  # the file name says PNG; the bytes decide
+    assert [path.name for path in folder.iterdir()] == ["player.jpg"]
+    assert client.get("/campaigns/first/portrait/player").headers["content-type"] == "image/jpeg"
+
+    removed = client.post(
+        "/campaigns/first/portrait",
+        data={"csrf": token, "character": "player", "remove": "on"},
+    )
+    assert removed.status_code == 200 and "Upload portrait" in removed.text
+    assert list(folder.iterdir()) == []
+
+    _portrait(client, token, "player", PNG)
+    confirmation = client.get("/campaigns/first/delete")
+    client.post(
+        "/campaigns/delete",
+        data={"name": "first", "confirmation": "first", "csrf": csrf(confirmation.text)},
+    )
+    assert not (tmp_path / "campaigns" / "portraits").exists()
+    create_campaign(client, token)
+    assert client.get("/campaigns/first/portrait/player").status_code == 404
+
+
+def test_portrait_upload_refuses_bad_pictures_and_forms(client: TestClient, tmp_path: Path) -> None:
+    token = login(client)
+    create_campaign(client, token)
+    assert _portrait(client, "wrong", "player", PNG).status_code == 403
+    text = _portrait(client, token, "player", b"<svg></svg>")
+    assert text.status_code == 400 and "Choose a PNG, JPEG or WebP picture." in text.text
+    stranger = _portrait(client, token, "goblin", PNG)
+    assert stranger.status_code == 400 and "Unknown character." in stranger.text
+    huge = _portrait(client, token, "player", b"\x89PNG\r\n\x1a\n" + b"0" * 2_100_000)
+    assert huge.status_code == 413 and "2 MB or smaller" in huge.text
+    empty = client.post("/campaigns/first/portrait", data={"csrf": token, "character": "player"})
+    assert empty.status_code == 400 and "Choose a picture." in empty.text
+    assert not (tmp_path / "campaigns" / "portraits").exists()
+    assert client.get("/campaigns/first/portrait/Player").status_code == 404
+
+
+def test_portrait_upload_keeps_the_storage_reserve(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    token = login(client)
+    create_campaign(client, token)
+    monkeypatch.setattr(web_storage, "disk_usage", lambda _: (100 * MB, 95 * MB, 5 * MB))
+    full = _portrait(client, token, "player", PNG)
+    assert full.status_code == 507 and "too full" in full.text
+
+
+def test_each_party_member_has_their_own_portrait(client: TestClient) -> None:
+    token = login(client)
+    client.post(
+        "/campaigns",
+        data={"csrf": token, "name": "trio", "ruleset": "simple_d6", "character": "Ash, Bram"},
+    )
+    page = _portrait(client, token, "pc2", PNG, name="trio")
+    assert 'alt="Portrait of Bram"' in page.text and 'alt="Portrait of Ash"' not in page.text
+    assert client.get("/campaigns/trio/portrait/pc2").content == PNG
+    assert client.get("/campaigns/trio/portrait/pc1").status_code == 404

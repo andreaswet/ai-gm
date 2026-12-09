@@ -10,6 +10,27 @@
     </div>
   {% endif %}
 {% endmacro %}
+{% macro portrait_controls(pc_id, pc_name) %}
+  <div class="portrait-controls">
+    {% if pc_id in portraits %}
+    <img class="portrait" src="{{ url_for('portrait', name=name, character=pc_id).path }}" alt="Portrait of {{ pc_name }}">
+    {% endif %}
+    <form method="post" action="{{ url_for('portrait_upload', name=name).path }}" enctype="multipart/form-data">
+      <input type="hidden" name="csrf" value="{{ session.csrf }}">
+      <input type="hidden" name="character" value="{{ pc_id }}">
+      <label>Portrait of {{ pc_name }} <input type="file" name="picture" accept="image/png,image/jpeg,image/webp" required></label>
+      <button class="button secondary">{{ "Replace" if pc_id in portraits else "Upload" }} portrait</button>
+    </form>
+    {% if pc_id in portraits %}
+    <form method="post" action="{{ url_for('portrait_upload', name=name).path }}">
+      <input type="hidden" name="csrf" value="{{ session.csrf }}">
+      <input type="hidden" name="character" value="{{ pc_id }}">
+      <input type="hidden" name="remove" value="on">
+      <button class="button secondary">Remove portrait</button>
+    </form>
+    {% endif %}
+  </div>
+{% endmacro %}
 {% block title %}{{ name }} · AI Game Master{% endblock %}
 {% block viewport %}, viewport-fit=cover, interactive-widget=resizes-content{% endblock %}
 {% block body_attributes %} class="single-page reading-page pinned-play web-play"{% endblock %}
@@ -56,12 +77,14 @@
             <ul class="cast-list">
               {% if scene.player and scene.player.health is not none %}
               <li class="name-plate">
+                {% if scene.player.id in portraits %}<img class="plate-portrait" src="{{ url_for('portrait', name=name, character=scene.player.id).path }}" alt="">{% endif %}
                 <strong>{{ scene.player.title }}</strong>
                 {{ health_bar(scene.player) }}
               </li>
               {% endif %}
               {% for entity in scene.present if not scene.player or scene.player.health is none or entity.id != scene.player.id %}
               <li class="name-plate">
+                {% if entity.id in portraits %}<img class="plate-portrait" src="{{ url_for('portrait', name=name, character=entity.id).path }}" alt="">{% endif %}
                 <strong>{{ entity.title }}</strong>
                 {% if entity.role %}<span class="plate-role">{{ entity.role }}</span>{% endif %}
                 {{ health_bar(entity) }}
@@ -291,6 +314,7 @@
           </div>
           <form method="dialog"><button class="button secondary">Close</button></form>
         </header>
+        {{ portrait_controls(summary.player_id, summary.player_name) }}
         <dl class="attributes">
           {% set health = scene.player.health if scene and scene.player else none %}
           {% if health is not none %}
@@ -302,6 +326,7 @@
         </dl>
         {% for pc_id, pc_name, pc_sheet in summary.party[1:] %}
         <h3>{{ pc_name }}</h3>
+        {{ portrait_controls(pc_id, pc_name) }}
         <dl class="attributes">
           {% for key, value in pc_sheet.items() if key not in ("name", "label", "role") %}
             <div><dt>{{ "HP" if key == "hp" else key|capitalize }}</dt><dd>{% if value is mapping %}{% for name, item in value.items() %}{{ name }} {{ item }}{{ ", " if not loop.last }}{% endfor %}{% elif value is iterable and value is not string %}{{ value|join(", ") or "None" }}{% else %}{{ value }}{% endif %}</dd></div>

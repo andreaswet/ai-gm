@@ -274,6 +274,7 @@ class SessionSummary:
     """The player character's attributes, for display."""
     party: tuple[tuple[str, str, JSON], ...] = ()
     """``(id, name, sheet)`` of each player character when the player plays a party."""
+    player_id: str = ""
 
 
 def create_campaign(
@@ -768,6 +769,7 @@ class CampaignSession:
             player_name=entity_title(sheet) or self._player_id,
             sheet=sheet,
             party=tuple(self._party(state)) if state.party else (),
+            player_id=self._player_id,
         )
 
     @staticmethod

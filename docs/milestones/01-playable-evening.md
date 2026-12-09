@@ -16,7 +16,7 @@
 10. **People:** a People tab shows everyone I've met: what I know about them, where I last saw them, how they feel about me, and their health when the rules track it. What they hide stays hidden (D-032). The human signs this one off by eye.
 11. **Opening:** a new campaign starts with a scene I can act on (D-033).
 
-**Not in this milestone:** lore packs (#42, #43), AI-generated images and portraits, multiplayer, themes other than the book theme, and character progression (D-033). A setting's own map picture is in (point 9).
+**Not in this milestone:** lore packs (#42, #43), AI-generated images and portraits (uploaded portraits are in, D-065), multiplayer, themes other than the book theme, and character progression (D-033). A setting's own map picture is in (point 9).
 
 **Order of work:** see D-033.
 

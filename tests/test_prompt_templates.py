@@ -31,6 +31,7 @@ RENDER_CASES = {
         "memory": MEMORY,
     },
     "extractor": {
+        "player_input": PLAYER_INPUT,
         "scene": SCENE,
         "entities": json.dumps({"rowan": {"kind": "npc", "name": "Rowan"}}),
         "narration": "Rowan closes the gate. A copper bell hangs beside it.",

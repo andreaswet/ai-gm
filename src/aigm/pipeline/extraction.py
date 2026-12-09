@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from collections.abc import Collection, Iterator
 from dataclasses import dataclass, replace
 from typing import Any
@@ -154,8 +155,16 @@ FOUNDER = "founder"
 FACTION_KEYS = frozenset({"kind", "name", "description", "members"})
 
 
-def _words(text: str) -> str:
-    return " ".join(text.casefold().split())
+def _words(text: str) -> list[str]:
+    return re.findall(r"\w+", text.casefold())
+
+
+def _names(name: str, text: str) -> bool:
+    """Whether ``text`` contains ``name`` as whole words, ignoring case and punctuation."""
+    want, have = _words(name), _words(text)
+    return bool(want) and any(
+        have[i : i + len(want)] == want for i in range(len(have) - len(want) + 1)
+    )
 
 
 def _check_faction(delta: StateDelta, state: GameState, player_input: str) -> str | None:
@@ -171,7 +180,7 @@ def _check_faction(delta: StateDelta, state: GameState, player_input: str) -> st
         name = value.get("name")
         if not isinstance(name, str) or not name.strip():
             return "a new faction needs a name"
-        if f" {_words(name)} " not in f" {_words(player_input)} ":
+        if not _names(name, player_input):
             return "only a faction the player founds and names this turn can be added"
         fields = {k: v for k, v in value.items() if k in ("description", "members")}
         joined: Collection[str] = ()
@@ -180,13 +189,14 @@ def _check_faction(delta: StateDelta, state: GameState, player_input: str) -> st
         joined = state.entities[delta.target].attrs.get("members", [])
     else:
         return "the extractor may only change a faction's description or members"
-    text = fields.get("description")
-    if text is not None and (not isinstance(text, str) or not text.strip()):
-        return "description must be a non-empty text"
-    if text is not None and len(text.split()) > FACTION_LIMIT:
-        return f"description is over its {FACTION_LIMIT} word limit; the old text stays"
-    members = fields.get("members")
-    if members is not None:
+    if "description" in fields:
+        text = fields["description"]
+        if not isinstance(text, str) or not text.strip():
+            return "description must be a non-empty text"
+        if len(text.split()) > FACTION_LIMIT:
+            return f"description is over its {FACTION_LIMIT} word limit; the old text stays"
+    if "members" in fields:
+        members = fields["members"]
         if not isinstance(members, list) or not all(isinstance(m, str) for m in members):
             return "members must be a list of character IDs"
         if len(set(members)) != len(members):
@@ -217,6 +227,8 @@ def faction_upkeep(state: GameState) -> list[StateDelta]:
         if entity.kind != FACTION or FOUNDER not in entity.attrs:
             continue
         members = entity.attrs.get("members", [])
+        if not isinstance(members, list):
+            continue  # never saved by the checks above; left as it is
         alive = [
             m
             for m in members

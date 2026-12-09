@@ -146,5 +146,8 @@ $scene
 ## Existing entities
 $entities
 
+## Player input
+$player_input
+
 ## Narration
 $narration

@@ -146,5 +146,8 @@ Mira stands at the toll gate.
 ## Existing entities
 {"rowan": {"kind": "npc", "name": "Rowan"}}
 
+## Player input
+I offer Rowan ${amount} in silver.
+
 ## Narration
 Rowan closes the gate. A copper bell hangs beside it.

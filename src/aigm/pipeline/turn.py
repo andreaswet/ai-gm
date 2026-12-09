@@ -139,7 +139,7 @@ class TurnPrompts:
 
     intent:    $player_input $actor $scene $action_schema $entities $recent
     narrator:  $player_input $scene $brief $memory
-    extractor: $narration $scene $entities
+    extractor: $player_input $narration $scene $entities
     judge:     $scene $player_input $question $option $answer (the intent model, D-038)
     foe:       $scene $foe $targets $log (the intent model, D-045)
     foe_choice: $scene $question $foe $options $log (the intent model)
@@ -1008,6 +1008,7 @@ class TurnPipeline:
         extraction = self._call(
             "extractor",
             self.prompts.extractor.render(
+                player_input=player_input,
                 narration=narration,
                 scene=_render_scene(new_state),
                 entities=json.dumps(extractor_entities(new_state, hits), sort_keys=True),

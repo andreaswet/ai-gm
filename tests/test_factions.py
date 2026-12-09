@@ -185,3 +185,47 @@ def test_replay_reproduces_the_faction(tmp_path: Path) -> None:
             player_id=session._player_id,
         )
     assert again.state.entities["lantern"] == session._state.entities["lantern"]
+
+
+def test_founding_matches_the_name_through_punctuation() -> None:
+    state = _state()
+    new = {"kind": "faction", "name": "Lantern Company"}
+
+    def why(text: str) -> str | None:
+        return check_extracted(StateDelta("create", "co", "", new), state, ["pc"], text)
+
+    assert why("I found the Lantern Company.") is None
+    assert why('I found the "lantern company"!') is None
+    assert why("I found the Lantern Companyship") is not None  # not inside a longer word
+    assert why("I found a company") is not None
+
+
+def test_null_members_or_description_are_rejected() -> None:
+    state = _state()
+    for value in ({"kind": "faction", "name": "Red Hand", "members": None},):
+        delta = StateDelta("create", "hand", "", value)
+        assert check_extracted(delta, state, ["pc"], "I found the Red Hand") is not None
+    for path in ("members", "description"):
+        delta = StateDelta("set", "lantern", path, None)
+        assert check_extracted(delta, state, ["pc"], "") is not None
+
+
+def test_the_extractor_sees_the_players_input(tmp_path: Path) -> None:
+    extractors: list[FakeProvider] = []
+
+    def providers(text: str) -> Providers:
+        narration, extracted = SCRIPT.get(text, QUIET)
+        extractor = FakeProvider([Completion(json.dumps(extracted), USAGE)])
+        extractors.append(extractor)
+        return Providers(
+            FakeProvider([Completion(FREE, USAGE)]),
+            FakeProvider([Completion(narration, USAGE)]),
+            extractor,
+        )
+
+    session = CampaignSession.create(
+        tmp_path / "c.sqlite3", "simple_d6", "Ash", 3, providers_factory=providers
+    )
+    session.play_turn("I found the Lantern Company with Tova")
+    sent = json.dumps(extractors[-1].calls[0].messages)
+    assert "## Player input\\nI found the Lantern Company with Tova" in sent

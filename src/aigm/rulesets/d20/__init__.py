@@ -1230,6 +1230,8 @@ class D20:
         if use.condition:
             helped.append(StateDelta("add", action.actor, "conditions", use.condition))
         if use.no_roll is not None:
+            if group:
+                raise IntentError(f"{use.no_roll.name} works for {name} alone, not a group")
             return self._no_roll(action, state, use, skill, name, helped, time)
 
         def mine() -> D20Roll:

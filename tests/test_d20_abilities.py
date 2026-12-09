@@ -184,3 +184,12 @@ def test_the_pack_checks_abilities(tmp_path: Path) -> None:
     sheet = D20(pack).new_character({"name": "B"})
     assert sheet["abilities"] == ["Stout"]
     assert sheet["max_hp"] == pack.character["attributes"][pack.hp_attribute] + 2
+
+
+def test_a_no_roll_ability_is_for_the_user_alone() -> None:
+    state = _state("Quick exit")
+    state["entities"]["kerri"] = {"kind": "character", **RS.new_character({"name": "Kerri"})}
+    state["scene"]["present"].append("kerri")
+    state["party"] = ["pc", "kerri"]
+    with pytest.raises(IntentError, match="alone"):
+        _test(state, "Sneaking", "Quick exit", group=["kerri"])

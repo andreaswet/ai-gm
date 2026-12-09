@@ -374,6 +374,13 @@ class ExtraBars(Protocol):
     def bars(self, character: JSON) -> tuple[Bar, ...]: ...
 
 
+@runtime_checkable
+class ItemHints(Protocol):
+    """Optional: an example of how a player would use an item, for the inventory (#229)."""
+
+    def item_hint(self, name: str) -> str | None: ...
+
+
 class CreationError(ValueError):
     """A character creation choice the rules refuse, with a message for the player."""
 

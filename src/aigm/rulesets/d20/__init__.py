@@ -4453,6 +4453,10 @@ class D20:
         )
         return Resolution(roll.success, summary, changes.deltas, details)
 
+    def item_hint(self, name: str) -> str | None:
+        """The pack's usage line for an item (issue #229), matched without case."""
+        return next((r.say for k, r in self.pack.items.items() if k.lower() == name.lower()), None)
+
     def bars(self, character: JSON) -> tuple[Bar, ...]:
         """Willpower under the HP bar (issue #282), named by the pack's attribute."""
         wp = character.get("wp")

@@ -49,6 +49,7 @@ from aigm.pipeline import (
     turn_seed,
 )
 from aigm.pipeline.extraction import LAST_PLACE
+from aigm.pipeline.items import carried
 from aigm.pipeline.relations import relationship, step
 from aigm.ruleset import (
     JSON,
@@ -59,6 +60,7 @@ from aigm.ruleset import (
     CreationError,
     CreationStep,
     ExtraBars,
+    ItemHints,
     Panel,
     Pick,
     RollCard,
@@ -327,6 +329,8 @@ class SessionSummary:
     party: tuple[tuple[str, str, JSON], ...] = ()
     """``(id, name, sheet)`` of each player character when the player plays a party."""
     player_id: str = ""
+    item_hints: dict[str, str] = field(default_factory=dict)
+    """How a player would use each carried item, where the ruleset says (issue #229)."""
 
 
 def create_campaign(
@@ -921,7 +925,14 @@ class CampaignSession:
             state = self._state
         player = state.entities.get(self._player_id)
         sheet = _for_player(player.attrs) if player else {}
+        hints: dict[str, str] = {}
+        if isinstance(self.ruleset, ItemHints):
+            for pc in state.party or [self._player_id]:
+                for item in carried(state.entities[pc].attrs):
+                    if (line := self.ruleset.item_hint(item)) is not None:
+                        hints[item] = line
         return SessionSummary(
+            item_hints=hints,
             ruleset_id=self.ruleset.id,
             ruleset_name=self.ruleset.name,
             turn=state.turn,

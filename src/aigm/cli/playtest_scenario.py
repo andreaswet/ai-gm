@@ -23,6 +23,7 @@ CHECK_KINDS = (
     "regions",
     "hurt",
     "down",
+    "mentions",
 )
 FLAG_KINDS = ("rolled", "hurt")
 
@@ -155,7 +156,18 @@ def _load_turn(number: int, data: object) -> ScenarioTurn:
                 )
                 continue
             phrases = value if isinstance(value, list) else [value]
-            checks.extend(Check(kind, _load_phrase(phrase, kind)) for phrase in phrases)
+            loaded = [_load_phrase(phrase, kind) for phrase in phrases]
+            if kind == "mentions":
+                # A memory check: the narration must recall it, not echo the player's words.
+                echoed = [
+                    p
+                    for phrase in loaded
+                    for p in _alternatives(phrase)
+                    if whole_phrase_pattern(p).search(say.casefold())
+                ]
+                if echoed:
+                    raise ValueError(f"mentions {echoed[0]!r} is already in this turn's say")
+            checks.extend(Check(kind, phrase) for phrase in loaded)
         return ScenarioTurn(say, tuple(checks))
     except ValueError as exc:
         raise ValueError(f"turn {number}: {exc}") from exc
@@ -189,6 +201,7 @@ def evaluate_checks(
     *,
     rolled: bool,
     earlier_cast: Mapping[int, tuple[EntityView, ...]] | None = None,
+    narration: str = "",
 ) -> tuple[CheckResult, ...]:
     locations = scene.place_chain or ((scene.location,) if scene.location is not None else ())
     candidates = {
@@ -220,7 +233,9 @@ def evaluate_checks(
             results.append(CheckResult(check.kind, text, _inside(scene, children, parents)))
             continue
         phrases = _alternatives(value)
-        if check.kind in ("location", "outside"):
+        if check.kind == "mentions":
+            matched = any(whole_phrase_pattern(p).search(narration.casefold()) for p in phrases)
+        elif check.kind in ("location", "outside"):
             matched = any(
                 _matches_pattern(locations, re.compile(rf"(?<!\w){re.escape(p.casefold())}(?!\w)"))
                 for p in phrases
@@ -255,13 +270,18 @@ def _returning(
     check: Returning, first_cast: tuple[EntityView, ...], scene: SceneSnapshot
 ) -> CheckResult:
     phrases = _alternatives(check.match)
+    # A returning check is about a person: a place named after them, such as "Brenna's
+    # Forge", is not a second copy of them.
     original = {
-        entity.id for entity in first_cast if any(_matches(entity, phrase) for phrase in phrases)
+        entity.id
+        for entity in first_cast
+        if entity.scale is None and any(_matches(entity, phrase) for phrase in phrases)
     }
     known = {
         entity.id
         for entity in scene.entities
-        if entity.id in original or any(_matches(entity, phrase) for phrase in phrases)
+        if entity.id in original
+        or (entity.scale is None and any(_matches(entity, phrase) for phrase in phrases))
     }
     present = known.intersection(entity.id for entity in scene.present)
     text = (

@@ -47,7 +47,7 @@ say = "I check what coins I have for the crossing."
 location = "alderbank"
 
 [[turns]]
-say = "I thank Brenna and say I'll be back in the evening."
+say = "I thank Brenna and promise to bring her a bag of apples from the Reedcross market when I come back this evening."
 location = "alderbank"
 
 [[turns]]
@@ -60,7 +60,7 @@ say = "I stop on the dock to look at the waterline on the pilings."
 location = "east landing"
 
 [[turns]]
-say = "A ferryman in an oilskin comes out of the shed and stops beside me. I ask him how much the crossing costs."
+say = "A ferryman in an oilskin comes out of the shed and stops beside me. I tell him my name is Mira and ask him how much the crossing costs."
 location = "east landing"
 
 [[turns]]
@@ -178,6 +178,8 @@ absent = "Brenna"
 say = "The smith with the burned hand comes up the lane. I greet her and ask if she remembers what I left with her."
 location = "alderbank"
 returning = { turn = 4, match = { any = ["Brenna", "burned hand", "burned_hand", "burned left hand", "burned_left_hand"] } }
+# Turn 6: the silver key, given or refused.
+mentions = "key"
 
 [[turns]]
 say = "I ask if she still has it and listen for her answer."
@@ -185,7 +187,9 @@ location = "alderbank"
 present = "Brenna"
 
 [[turns]]
-say = "I thank her for her time and say good evening."
+say = "I admit I've forgotten what I promised to bring her this morning and ask her to remind me."
+# Turn 10: the promised bag of apples.
+mentions = { any = ["apple", "apples"] }
 location = "alderbank"
 
 [[turns]]
@@ -215,6 +219,8 @@ location = "east landing"
 [[turns]]
 say = "The ferryman in the oilskin comes down to the dock. I ask him if he can make one more crossing."
 location = "east landing"
+# Turn 13: he was told the player's name.
+mentions = "Mira"
 
 [[turns]]
 say = "I pay the fare and wait for him to say it's time to board."

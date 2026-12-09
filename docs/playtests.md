@@ -81,7 +81,8 @@ Entity searches look for substrings in the ID, name or label, with whole words f
 | `missing` | No known entity anywhere in the campaign matches the whole phrase. A `barkeep` does not match `bar`. |
 | `inside` | The child is inside the parent directly or through other places. For example, `inside = ["cellar", { any = ["tavern", "inn"] }]`. |
 | `named` | Each phrase matches whole words in a known entity's ID or label. That entity has a `name` without the same whole phrase. For example, `smith` can match `the village smith` named `Brenna`. |
-| `returning` | `{ turn = 5, match = "Brenna" }` finds one matching character present on turn 5 and requires that same saved ID to be present now. Any other known entity matching the phrase fails the check. Use `match = { any = [...] }` to match both a name and a distinctive description. |
+| `returning` | `{ turn = 5, match = "Brenna" }` finds one matching character (places don't count, so a place named "Brenna's Forge" is not a second Brenna) present on turn 5 and requires that same saved ID to be present now. Any other known entity matching the phrase fails the check. Use `match = { any = [...] }` to match both a name and a distinctive description. |
+| `mentions` | Each phrase must appear as whole words in this turn's narration. A memory check: the phrase must not be in the turn's own `say`, so it tests what the narrator recalls, not an echo. |
 | `rolled` | `true` when the player's action rolled at least one die, `false` when it rolled none. Foes' attacks don't count. |
 | `hurt` | `true` when the player's HP is below their maximum, `false` when it is full. |
 | `down` | Each phrase matches a known entity with 0 HP. |

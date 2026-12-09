@@ -2455,9 +2455,11 @@ class D20:
         value = char.get(attribute or "")
         if attribute not in self.pack.bonus_attributes:
             return None
-        if not _whole(value, 1):  # a foe sheet gives its damage bonus die directly (D-054)
-            own = char.get("damage_bonus")
-            return own if "foe_kind" in char and _whole(own, 0) else None
+        own = char.get("damage_bonus")
+        if "foe_kind" in char and _whole(own, 0):  # a foe sheet gives its die (D-054)
+            return own
+        if not _whole(value, 1):
+            return None
         rows = self.pack.bonus
         return next((die for up_to, die in rows if value <= up_to), rows[-1][1] if rows else 0)
 

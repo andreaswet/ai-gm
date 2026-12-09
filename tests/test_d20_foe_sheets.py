@@ -101,10 +101,13 @@ def test_a_sheet_foe_without_strength_wields_a_heavy_weapon() -> None:
 
 
 def test_a_sheet_foes_hit_does_weapon_dice_and_its_damage_bonus_less_armor() -> None:
-    reeve = {"foe_kind": "reeve", "weapon": "Sword", "damage_bonus": 4, "hp": 14}
+    reeve = {"foe_kind": "reeve", "MIG": 15, "weapon": "Sword", "damage_bonus": 4, "hp": 14}
     hit = roll_under(14, [], [], Scripted(5), "attack")
     target = {"armor": "Leather"}  # 1 against slash
-    assert RS._foe_damage(reeve, target, hit, Scripted(6, 3), "Reeve") == 6 + 3 - 1
+    # The sheet's d4 bonus stands, though MIG 15 would give a d6 to a player character.
+    dice = Scripted(6, 3)
+    assert RS._foe_damage(reeve, target, hit, dice, "Reeve") == 6 + 3 - 1
+    assert [r.sides for r in dice.log] == [8, 4]
     crit = roll_under(14, [], [], Scripted(1), "attack")  # weapon dice doubled
     assert RS._foe_damage(reeve, {}, crit, Scripted(6, 5, 3), "Reeve") == 6 + 5 + 3
     hound = {"foe_kind": "marsh-hound", "weapon": "Fangs", "damage_bonus": 0, "hp": 9}
@@ -155,4 +158,13 @@ def test_a_bad_foe_sheet_is_rejected(tmp_path: Path, old: str, new: str, error: 
     assert old in text
     (tmp_path / "rules.toml").write_text(text.replace(old, new))
     with pytest.raises(RulesPackError, match=error):
+        load_rules_pack(tmp_path)
+
+
+def test_a_foe_sheet_without_a_weapon_needs_an_unarmed_attack(tmp_path: Path) -> None:
+    text = (SAMPLE / "rules.toml").read_text().replace('weapon = "Club"\narmor', "armor")
+    (tmp_path / "rules.toml").write_text(text)
+    assert load_rules_pack(tmp_path).foes["cutpurse"].weapon is None  # Fists, unarmed
+    (tmp_path / "rules.toml").write_text(text.replace('unarmed = "Fists"', ""))
+    with pytest.raises(RulesPackError, match="without a weapon needs combat.unarmed"):
         load_rules_pack(tmp_path)

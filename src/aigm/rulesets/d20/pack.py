@@ -295,6 +295,12 @@ def _pack(data: dict[str, Any]) -> RulesPack:
     if unarmed is not None and unarmed not in weapons:
         raise ValueError("combat.unarmed must name a weapon in the pack's list")
     helmets = _armor(data.get("helmets", {}), skills)
+    foes = {
+        _text(kind, "foes"): _foe(kind, row, attributes, skills, weapons, armor, helmets)
+        for kind, row in data.get("foes", {}).items()
+    }
+    if unarmed is None and any(sheet.weapon is None for sheet in foes.values()):
+        raise ValueError("a foe sheet without a weapon needs combat.unarmed")
     for key, table in (("weapon", weapons), ("armor", armor), ("helmet", helmets)):
         if key in character and character[key] not in table:
             raise ValueError(f"character {key} {character[key]!r} is not in the pack's list")
@@ -327,10 +333,7 @@ def _pack(data: dict[str, Any]) -> RulesPack:
             name: _dice_pair(dice, f"hazards.{name}")
             for name, dice in data.get("hazards", {}).items()
         },
-        foes={
-            _text(kind, "foes"): _foe(kind, row, attributes, skills, weapons, armor, helmets)
-            for kind, row in data.get("foes", {}).items()
-        },
+        foes=foes,
     )
 
 

@@ -62,6 +62,15 @@ to `$AIGM_DATA_DIR/rules/sample`.
 - `[hazards]` maps a source of harm, such as a fall or trap, to `[dice, sides]`.
   The GM can name a source outside combat. Code rolls its damage and checks
   the target's HP.
+- `[poison]` (issue #363) gives `lethal = [dice, sides]`, the conditions for
+  `paralysing` and `sleeping` poisons, an optional `antidote` item, and an
+  optional `robust` ability name with `robust_step`: an NPC rolls against max HP
+  less that step per copy. Each `[poisons.<name>]` has `kind` (lethal, paralysing
+  or sleeping) and `potency`. An item with `poison = "<name>"` is a dose, and a
+  monster attack row with `effect = "poison"` names its `poison`.
+- `[disease]` (issue #363) gives `damage = [dice, sides]`, the sick `condition`
+  and an optional `herbs` item that gives a carer a boon. Each
+  `[diseases.<name>]` has a `virulence`.
 - A severe injury in `[death]` can give `days = [dice, sides]` for its duration,
   `bane` for the affected attributes, and `play` for a narrator-facing effect.
   A lasting injury can also give `loss` as a table of positive reductions to

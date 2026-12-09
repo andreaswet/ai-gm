@@ -112,7 +112,8 @@ def can_fight(fight: JSON | None, eid: str, char: JSON) -> bool:
     """Whether a character still takes part: up (or rallied at 0 HP), and neither dead, out
     nor a prisoner."""
     up = char.get("hp", 0) > 0 or char.get("rallied") is True
-    return up and not char.get("dead") and not is_out(fight, eid)
+    awake = not char.get("asleep")  # issue #363
+    return up and awake and not char.get("dead") and not is_out(fight, eid)
 
 
 def state_word(fight: JSON | None, eid: str, char: JSON) -> str:

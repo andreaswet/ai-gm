@@ -73,6 +73,11 @@ Stretch and shift rests require the GM's `interrupted` judgment and `reason`.
 Shift rests also require a `safe` judgment and `safety_reason`. The ruleset
 updates the clock and sheet once an activity completes.
 
+`[people]` is optional: named lists a new person's sheet draws from when the story
+first names them (D-068), such as `kin = [...]` and `profession = [...]`. Code picks
+one entry from each list with the turn's dice, plus a stock stat type from the
+humanoid `[foes.<kind>]` sheets.
+
 `combat.crafting_skill` names the skill used to repair an item broken while
 parrying. Put `crafting_tools = true` in the starting character's sheet if
 they have the tools. A Crafting attempt takes one shift. Mishap damage

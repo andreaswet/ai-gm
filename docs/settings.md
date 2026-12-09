@@ -55,6 +55,11 @@ position = { x = 30, y = 45 }
 - **Position** is optional. Set both `x` and `y` to percentages between 0 and
   100. The top-left corner is `{ x = 0, y = 0 }`.
 
+- **Personalities** are optional. Each `[[personalities]]` block has a `name`,
+  what they `wants`, what `wins_over` them, and a `rarity` of `common`,
+  `less common` or `rare`. A pack that lists any replaces the built-in types
+  for people met in that setting (D-068).
+
 The campaign copies the places when you create it. Keep the pack folder
 installed to reopen that campaign. The game reads the pack without modifying it.
 Lore files can live alongside the manifest, for example in a `lore` folder.

@@ -1,0 +1,278 @@
+"""People sheets (D-068): a full sheet for each named person, written once and then fixed.
+
+Step 1 runs when a non-player character first has a name and is in the scene: code picks a
+personality type with the turn's dice, and the ruleset may add kin, profession and stock
+stats (``PeopleSeeds``). The AI writes the fields; code checks every field is there and
+within its limit, and that each of the 1-3 ``roots`` names a saved place, faction or
+character. Step 2 runs when the person starts to matter: they are met again in a later
+scene, or code names them for another reason (a relationship step, D-067; joining, D-067).
+
+The sheet is kept under ``attrs["sheet"]``, hidden from the player; its public fields also
+form the character's ``description``. Only code writes ``sheet`` (``CODE_ONLY``), so the
+past and the secret stay as first written.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Collection, Mapping
+from dataclasses import dataclass
+
+from aigm.core import GameState
+from aigm.core.names import entity_name, entity_title
+from aigm.dice import Dice
+from aigm.pipeline.extraction import FACTION, LAST_PLACE
+from aigm.ruleset import JSON, StateDelta
+
+SHEET = "sheet"
+STEP = "step"
+WRITTEN = "turn"
+"""The turn a sheet's first step was written."""
+
+
+@dataclass(frozen=True)
+class Personality:
+    """A kind of person: what they want, and how the player wins them over."""
+
+    name: str
+    wants: str
+    wins_over: str
+
+    KEYS = ("name", "wants", "wins_over")
+
+
+# Agreed with Andreas 2026-12-09 (#248). Adapted from Voyage (used with permission).
+PERSONALITIES: Mapping[str, tuple[Personality, ...]] = {
+    "common": (
+        Personality("Worker", "to provide for their own", "fair pay and respect"),
+        Personality("Survivor", "to get through", "a good deal"),
+        Personality("Caretaker", "to keep their people safe", "kindness to those people"),
+        Personality("Gossip", "to be in the know", "news"),
+        Personality("Grump with a soft spot", "to be left alone", "patience"),
+        Personality("Comfort-seeker", "an easy life", "gifts and treats"),
+        Personality("Innocent", "sees good in everyone", "honesty; cruelty loses them for good"),
+        Personality("Joker", "a laugh", "playing along"),
+    ),
+    "less common": (
+        Personality("Climber", "to rise", "useful contacts"),
+        Personality("Expert", "to be the best", "real skill"),
+        Personality("Watcher", "to know secrets", "trading information"),
+        Personality("Dealmaker", "favours owed", "owing them one"),
+        Personality(
+            "Artist or Dreamer", "to make something lasting", "taking their work seriously"
+        ),
+        Personality("Wanderer", "to stay free", "never trying to hold them"),
+        Personality("Rival", "to beat you", "a fair contest"),
+        Personality("Penitent", "to make up for an old wrong", "forgiveness"),
+    ),
+    "rare": (
+        Personality("Boss", "control", "deference, or beating them"),
+        Personality("Schemer", "a hidden goal; lies easily", "only ever won halfway"),
+        Personality("Avenger", "one score settled", "helping settle it"),
+        Personality("Zealot", "everyone to share their cause", "only by joining it"),
+        Personality("Coward", "to be safe", "protecting them; breaks under threat"),
+    ),
+}
+RARITY = (("common", 60), ("less common", 90), ("rare", 100))
+"""A d100 roll up to each number picks that tier: about 60%, 30% and 10% (D-068)."""
+
+PUBLIC = {"looks": 30, "public_life": 30, "voice": 15, "fighting": 15, "temperament": 5}
+"""Fields the player sees, with word limits; together they form ``description``, within
+its 100 words (D-032)."""
+HIDDEN = {"past": 80, "core": 40, "wants": 30, "moment_of_truth": 40}
+SECRET_LIMIT = 30
+ROMANCE = (
+    "shy and flustered",
+    "guarded after an old hurt",
+    "already devoted to someone",
+    "not interested",
+    "open and warm",
+    "playful flirt",
+    "looking for something steady",
+)
+ROOTS = (1, 3)
+MORE = {"trusted": 40, "teaches": 30, "likes": 25, "dislikes": 25}
+"""Step 2 fields with word limits; ``link`` is one more character's ID."""
+SHEETS_PER_TURN = 2
+"""Most sheets (step 1 or 2) written in one turn, to bound the cost per turn."""
+
+STRING = {"type": "string"}
+SHEET_SCHEMA: JSON = {
+    "type": "object",
+    "required": [*PUBLIC, *HIDDEN, "roots"],
+    "properties": {
+        **{k: STRING for k in (*PUBLIC, *HIDDEN, "secret")},
+        "romance": {"enum": list(ROMANCE)},
+        "roots": {"type": "array", "items": STRING},
+    },
+}
+MORE_SCHEMA: JSON = {
+    "type": "object",
+    "required": [*MORE, "link"],
+    "properties": {k: STRING for k in (*MORE, "link")},
+}
+
+
+def pick_personality(
+    dice: Dice, types: Mapping[str, tuple[Personality, ...]] = PERSONALITIES
+) -> Personality:
+    """A personality type at random, weighted by rarity (D-068); a tier with none is skipped."""
+    (roll,) = dice.roll(1, 100, "personality tier")
+    tiers = [(name, top) for name, top in RARITY if types.get(name)]
+    tier = next((name for name, top in tiers if roll <= top), tiers[-1][0])
+    choices = types[tier]
+    (index,) = dice.roll(1, len(choices), f"personality ({tier})")
+    return choices[index - 1]
+
+
+def _person(state: GameState, eid: str, pcs: Collection[str]) -> bool:
+    entity = state.entities.get(eid)
+    return entity is not None and entity.kind == "character" and eid not in pcs
+
+
+def need_sheet(state: GameState, pcs: Collection[str]) -> list[str]:
+    """Named people in the scene who have no sheet yet. Unnamed people stay thin."""
+    return [
+        eid
+        for eid in state.scene.present
+        if _person(state, eid, pcs)
+        and SHEET not in state.entities[eid].attrs
+        and entity_name(state.entities[eid].attrs)
+    ]
+
+
+def need_more(
+    before: GameState, after: GameState, pcs: Collection[str], also: Collection[str] = ()
+) -> list[str]:
+    """People whose sheet gets step 2 now: met again in a later scene (in the scene now but
+    not before this turn, with step 1 written on an earlier turn), or named in ``also``."""
+    due = []
+    for eid in [*after.scene.present, *also]:
+        if eid in due or not _person(after, eid, pcs):
+            continue
+        sheet = after.entities[eid].attrs.get(SHEET)
+        if not isinstance(sheet, dict) or sheet.get(STEP) != 1:
+            continue
+        back = eid not in before.scene.present and sheet.get(WRITTEN, after.turn) < after.turn
+        if back or eid in also:
+            due.append(eid)
+    return due
+
+
+def setting_lines(state: GameState, eid: str) -> JSON:
+    """What the AI reads before writing a sheet (D-068): the person's place with its
+    description and the places around it, then one short line for each saved person and
+    faction there, and the IDs a root or link may name."""
+    entity = state.entities[eid]
+    place = entity.attrs.get(LAST_PLACE) or state.scene.location
+    chain = state.place_chain(place if isinstance(place, str) else None)
+    places = [
+        {"id": p.id, "title": entity_title(p.attrs) or p.id, "description": p.place_description}
+        for p in chain
+    ]
+    here = {p.id for p in chain}
+    people = {
+        other: entity_title(e.attrs) or other
+        for other, e in sorted(state.entities.items())
+        if other != eid
+        and (e.kind == FACTION or (e.kind == "character" and e.attrs.get(LAST_PLACE) in here))
+    }
+    return {"places": places, "people_and_groups": people}
+
+
+def _text(data: JSON, key: str, limit: int, required: bool = True) -> str | None:
+    value = data.get(key)
+    if value is None and not required:
+        return None
+    if not isinstance(value, str) or not value.strip():
+        return f"{key} must be a non-empty text"
+    if len(value.split()) > limit:
+        return f"{key} is over its {limit} word limit"
+    return None
+
+
+def check_sheet(data: object, state: GameState, eid: str) -> str | None:
+    """Why a step 1 sheet can't be saved, or ``None`` (D-068, golden rule 7)."""
+    if not isinstance(data, dict):
+        return "the sheet is not an object"
+    for key, limit in (*PUBLIC.items(), *HIDDEN.items()):
+        if reason := _text(data, key, limit):
+            return reason
+    if reason := _text(data, "secret", SECRET_LIMIT, required=False):
+        return reason
+    if data.get("romance") is not None and data["romance"] not in ROMANCE:
+        return "romance must be one of the listed attitudes"
+    roots = data.get("roots")
+    low, high = ROOTS
+    if not isinstance(roots, list) or not low <= len(roots) <= high:
+        return f"roots must list {low} to {high} IDs"
+    for root in roots:
+        if not isinstance(root, str) or root == eid or root not in state.entities:
+            return f"root {root!r} is not a saved place, faction or character"
+    if len(set(roots)) != len(roots):
+        return "roots lists an ID twice"
+    return None
+
+
+def check_more(data: object, state: GameState, eid: str) -> str | None:
+    """Why step 2 of a sheet can't be saved, or ``None`` (D-068)."""
+    if not isinstance(data, dict):
+        return "the sheet is not an object"
+    for key, limit in MORE.items():
+        if reason := _text(data, key, limit):
+            return reason
+    link = data.get("link")
+    other = state.entities.get(link) if isinstance(link, str) else None
+    if other is None or other.kind != "character" or link == eid:
+        return f"link {link!r} is not another saved character"
+    return None
+
+
+def description(sheet: JSON) -> str:
+    """The text the player sees, from the sheet's public fields."""
+    parts = [sheet[k].strip() for k in PUBLIC if k != "temperament"]
+    return " ".join([*parts, f"Temperament: {sheet['temperament'].strip()}."])
+
+
+def sheet_deltas(eid: str, data: JSON, seed: JSON, turn: int) -> list[StateDelta]:
+    """Deltas that save step 1: the hidden sheet, then the description it forms."""
+    keys = (*PUBLIC, *HIDDEN, "secret", "romance", "roots")
+    sheet = {**seed, **{k: data[k] for k in keys if data.get(k) is not None}}
+    sheet.update({STEP: 1, WRITTEN: turn})
+    return [
+        StateDelta("set", eid, SHEET, sheet),
+        StateDelta("set", eid, "description", description(sheet)),
+    ]
+
+
+def more_deltas(eid: str, old: JSON, data: JSON) -> list[StateDelta]:
+    """The delta that saves step 2, added to the sheet without touching step 1."""
+    return [
+        StateDelta("set", eid, SHEET, {**old, **{k: data[k] for k in (*MORE, "link")}, STEP: 2})
+    ]
+
+
+def sheet_slots(state: GameState, eid: str, seed: JSON, narration: str) -> JSON:
+    """Prompt slots for writing a step 1 sheet."""
+    entity = state.entities[eid]
+    return {
+        "person": json.dumps({"id": eid, **entity.attrs}, sort_keys=True),
+        "seed": json.dumps(seed, sort_keys=True),
+        "setting": json.dumps(setting_lines(state, eid), sort_keys=True),
+        "narration": narration,
+    }
+
+
+def more_slots(state: GameState, eid: str, narration: str) -> JSON:
+    """Prompt slots for step 2: the person's record and everyone else they could know."""
+    entity = state.entities[eid]
+    others = {
+        other: entity_title(e.attrs) or other
+        for other, e in sorted(state.entities.items())
+        if e.kind == "character" and other != eid
+    }
+    return {
+        "person": json.dumps({"id": eid, **entity.attrs}, sort_keys=True),
+        "characters": json.dumps(others, sort_keys=True),
+        "narration": narration,
+    }

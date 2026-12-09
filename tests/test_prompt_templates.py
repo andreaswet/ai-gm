@@ -84,6 +84,25 @@ SNAPSHOT_CASES = [
             "log": "Rowan hits Orc for 4 damage",
         },
     ),
+    (
+        "sheet",
+        1,
+        {
+            "person": json.dumps({"id": "rowan", "name": "Rowan", "label": "the gatekeeper"}),
+            "seed": json.dumps({"personality": {"name": "Gossip"}, "kin": "hill-folk"}),
+            "setting": json.dumps({"places": [], "people_and_groups": {}}),
+            "narration": "Rowan closes the gate.",
+        },
+    ),
+    (
+        "sheet_more",
+        1,
+        {
+            "person": json.dumps({"id": "rowan", "name": "Rowan"}),
+            "characters": json.dumps({"mira": "Mira"}),
+            "narration": "Rowan opens the gate again.",
+        },
+    ),
 ]
 
 
@@ -97,6 +116,8 @@ def test_only_the_loaded_prompt_versions_are_kept() -> None:
         "judge.v1.md",
         "foe.v2.md",
         "foe_choice.v2.md",
+        "sheet.v1.md",
+        "sheet_more.v1.md",
         "anthropic-respond.v1.md",
     }
     assert loaded == TurnPrompts(

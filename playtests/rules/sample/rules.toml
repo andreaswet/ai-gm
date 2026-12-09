@@ -261,3 +261,8 @@ attacks = [
   { text = "It rises and lets out a drowning wail.", effect = "fear" },
   { text = "It coils around its prey.", effect = "held", parry = true },
 ]
+
+# Lists a new person's sheet draws from (D-068). Made up for tests.
+[people]
+kin = ["marsh-folk", "hill-folk", "river-folk"]
+profession = ["ferry hand", "peat cutter", "tinker", "net mender", "herb seller"]

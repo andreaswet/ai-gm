@@ -1,0 +1,291 @@
+"""People sheets (D-068, issue #248): a sheet when a person is first named, built from
+seeded picks and the setting, checked by code, and a second step when they matter."""
+
+from __future__ import annotations
+
+import json
+import shutil
+from pathlib import Path
+
+from aigm import registry
+from aigm.core import Entity, GameState, Scene
+from aigm.dice import Dice
+from aigm.llm import Completion, FakeProvider, Usage
+from aigm.memory import MemoryStore
+from aigm.pipeline import Providers, TurnPrompts, replay
+from aigm.pipeline.extraction import check_extracted
+from aigm.pipeline.people import (
+    MORE,
+    PUBLIC,
+    SHEET,
+    check_more,
+    check_sheet,
+    need_more,
+    pick_personality,
+)
+from aigm.ruleset import PeopleSeeds, StateDelta
+from aigm.session import CampaignSession
+from aigm.session.campaign import _for_player
+from aigm.session.settings import load_setting_pack
+
+FREE = '{"kind":"freeform"}'
+USAGE = Usage(0, 0, 0.0)
+SAMPLE = Path(__file__).resolve().parents[1] / "playtests" / "rules" / "sample"
+QUIET = ("Rain drums on the road.", {"deltas": [], "scene": {"came_along": []}})
+
+SHEET_ONE = {
+    "looks": "A broad one-eyed smith in a scorched apron.",
+    "public_life": "Keeps the forge by the gate; everyone brings him their hinges.",
+    "voice": "Short words, long silences.",
+    "fighting": "Swings a hammer like he means it.",
+    "temperament": "stubborn",
+    "past": "He lost an eye to a bad pour. He trusts nothing he hasn't tested.",
+    "core": "Up before dawn, humming off key.",
+    "wants": "To make one blade worth a song.",
+    "moment_of_truth": "He bars the door and hands out every blade he has.",
+    "secret": "He still owes the reeve for the forge.",
+    "romance": "guarded after an old hurt",
+    "roots": ["forge"],
+}
+SHEET_TWO = {
+    "trusted": "Lets you use the forge at night.",
+    "teaches": "Smithing, for a week of hauling coal.",
+    "likes": "Honest work.",
+    "dislikes": "Waste.",
+    "link": "tova",
+}
+
+
+def create(target: str, value: dict) -> dict:
+    return {"op": "create", "target": target, "path": "", "value": value}
+
+
+SMITH = create("brannoc", {"kind": "character", "name": "Brannoc", "label": "the smith"})
+TOVA = create("tova", {"kind": "character", "name": "Tova", "label": "the miller"})
+FORGE = create("forge", {"kind": "place", "name": "The Forge", "scale": "location"})
+MARSH = create("marsh", {"kind": "place", "name": "The Marsh", "scale": "location"})
+TURNS = {
+    "I walk into the forge": (
+        "Brannoc the smith looks up. Tova the miller waits by the door.",
+        {
+            "deltas": [FORGE, SMITH, TOVA],
+            "scene": {"location": "forge", "came_along": [], "arrived": ["brannoc", "tova"]},
+        },
+    ),
+    "I go to the marsh": (
+        "Reeds hiss.",
+        {"deltas": [MARSH], "scene": {"location": "marsh", "came_along": []}},
+    ),
+    "I go back to the forge": (
+        "Brannoc nods.",
+        {"deltas": [], "scene": {"location": "forge", "came_along": [], "arrived": ["brannoc"]}},
+    ),
+    "A stranger waves": (
+        "A stranger in grey waves from the road.",
+        {
+            "deltas": [create("stranger", {"kind": "character", "label": "a stranger"})],
+            "scene": {"came_along": [], "arrived": ["stranger"]},
+        },
+    ),
+}
+
+
+class Script:
+    """Player input → narration and extractor output; sheets come from a queue."""
+
+    def __init__(self, sheets: list[dict]) -> None:
+        self.sheets = [json.dumps(s) for s in sheets]
+        self.writers: list[FakeProvider] = []
+
+    def __call__(self, text: str) -> Providers:
+        narration, extracted = TURNS.get(text, QUIET)
+        writer = FakeProvider([Completion(s, USAGE) for s in self.sheets])
+        self.writers.append(writer)
+        return Providers(
+            FakeProvider([Completion(FREE, USAGE)]),
+            FakeProvider([Completion(narration, USAGE)]),
+            FakeProvider([Completion(json.dumps(extracted), USAGE)]),
+            writer,
+        )
+
+    def used(self) -> list[str]:
+        """The schema's first required field of each sheet call this turn."""
+        return [call.json_schema["required"][0] for call in self.writers[-1].calls]
+
+
+def game(tmp_path: Path, script: Script, ruleset: str = "simple_d6", seed: int = 3):
+    if ruleset == "d20":
+        shutil.copytree(SAMPLE, tmp_path / "rules" / "sample", dirs_exist_ok=True)
+        return CampaignSession.create(
+            tmp_path / "c.sqlite3",
+            "d20",
+            "Ash",
+            seed,
+            providers_factory=script,
+            rules_pack="sample",
+            data_dir=tmp_path,
+        )
+    return CampaignSession.create(
+        tmp_path / "c.sqlite3", ruleset, "Ash", seed, providers_factory=script
+    )
+
+
+def test_naming_a_character_writes_a_hidden_sheet(tmp_path: Path) -> None:
+    script = Script([SHEET_ONE, {**SHEET_ONE, "roots": ["forge", "tova"]}])
+    session = game(tmp_path, script)
+    session.play_turn("I walk into the forge")
+    assert script.used() == ["looks", "looks"]  # two named people, two sheets
+    smith = session._state.entities["brannoc"].attrs
+    sheet = smith[SHEET]
+    assert sheet["step"] == 1 and sheet["turn"] == 1 and sheet["roots"] == ["forge"]
+    assert sheet["personality"]["name"] and sheet["personality"]["wins_over"]
+    assert smith["description"].startswith(SHEET_ONE["looks"])
+    assert smith["description"].endswith("Temperament: stubborn.")
+    assert SHEET not in _for_player(smith)
+    # Tova's sheet named herself as a root, which code rejects; she is tried again later.
+    assert SHEET not in session._state.entities["tova"].attrs
+    prompt = script.writers[-1].calls[0].messages[-1]["content"]
+    assert '"forge"' in prompt and "The Forge" in prompt  # the setting goes in first
+
+
+def test_unnamed_people_get_no_sheet(tmp_path: Path) -> None:
+    script = Script([])
+    session = game(tmp_path, script)
+    session.play_turn("A stranger waves")
+    assert script.used() == []
+    assert SHEET not in session._state.entities["stranger"].attrs
+
+
+def test_the_same_seed_gives_the_same_type_kin_and_profession(tmp_path: Path) -> None:
+    picks = []
+    for run in ("a", "b"):
+        script = Script([SHEET_ONE, SHEET_ONE])
+        session = game(tmp_path / run, script, "d20")
+        session.play_turn("I walk into the forge")
+        sheet = session._state.entities["brannoc"].attrs[SHEET]
+        picks.append({k: sheet[k] for k in ("personality", "kin", "profession", "stats")})
+    assert picks[0] == picks[1]
+    assert picks[0]["kin"] in ("marsh-folk", "hill-folk", "river-folk")
+    assert picks[0]["stats"] in ("cutpurse", "reeve")  # humanoid sheets only
+
+
+def test_the_d20_ruleset_seeds_people_from_its_pack() -> None:
+    rs = registry.load("d20", SAMPLE)
+    assert isinstance(rs, PeopleSeeds)
+    assert rs.person_seed(Dice(5)) == rs.person_seed(Dice(5))
+    assert not isinstance(registry.load("simple_d6"), PeopleSeeds)
+
+
+def test_personality_rarity_follows_the_tiers() -> None:
+    seen = {pick_personality(Dice(seed)).name for seed in range(300)}
+    assert {"Worker", "Climber", "Boss"} <= seen
+
+
+def _state() -> GameState:
+    state = GameState(scene=Scene("forge", ["brannoc"]))
+    state.add(Entity("forge", "place", {"name": "The Forge", "scale": "location"}))
+    state.add(Entity("brannoc", "character", {"name": "Brannoc"}))
+    state.add(Entity("tova", "character", {"name": "Tova"}))
+    return state
+
+
+def test_code_checks_every_field_and_root() -> None:
+    state = _state()
+    assert check_sheet(SHEET_ONE, state, "brannoc") is None
+    for key in (*PUBLIC, "past", "core", "wants", "moment_of_truth", "roots"):
+        missing = {k: v for k, v in SHEET_ONE.items() if k != key}
+        assert check_sheet(missing, state, "brannoc") is not None, key
+    assert "root" in (check_sheet({**SHEET_ONE, "roots": ["nowhere"]}, state, "brannoc") or "")
+    assert check_sheet({**SHEET_ONE, "roots": []}, state, "brannoc")
+    assert check_sheet({**SHEET_ONE, "looks": "x " * 31}, state, "brannoc")
+    assert check_sheet({**SHEET_ONE, "romance": "smitten"}, state, "brannoc")
+    no_extras = {k: v for k, v in SHEET_ONE.items() if k not in ("secret", "romance")}
+    assert check_sheet(no_extras, state, "brannoc") is None
+    assert check_more(SHEET_TWO, state, "brannoc") is None
+    assert check_more({**SHEET_TWO, "link": "brannoc"}, state, "brannoc")
+    assert check_more({k: v for k, v in SHEET_TWO.items() if k != "teaches"}, state, "brannoc")
+
+
+def test_the_extractor_cannot_write_a_sheet() -> None:
+    state = _state()
+    for delta in (
+        StateDelta("set", "brannoc", SHEET, {"past": "New."}),
+        StateDelta("create", "brannoc", "sheet.past", "New."),
+        StateDelta("create", "x", "", {"kind": "character", "name": "X", SHEET: {}}),
+    ):
+        assert check_extracted(delta, state, ["pc"], "") is not None
+
+
+def test_meeting_them_again_adds_step_two_once(tmp_path: Path) -> None:
+    script = Script([SHEET_ONE, SHEET_ONE])
+    session = game(tmp_path, script)
+    session.play_turn("I walk into the forge")
+    script.sheets = [json.dumps(SHEET_TWO)]
+    session.play_turn("Hello")  # still the same scene: nothing more
+    assert script.used() == []
+    session.play_turn("I go to the marsh")
+    session.play_turn("I go back to the forge")
+    assert script.used() == ["trusted"]
+    sheet = session._state.entities["brannoc"].attrs[SHEET]
+    assert sheet["step"] == 2 and sheet["link"] == "tova"
+    assert sheet["past"] == SHEET_ONE["past"]  # step 1 stays as written
+    session.play_turn("I go to the marsh")
+    session.play_turn("I go back to the forge")
+    assert script.used() == []  # step 2 is written once
+
+
+def test_other_triggers_add_step_two() -> None:
+    before = _state()
+    after = before.copy()
+    after.turn = 1
+    after.entities["brannoc"].attrs[SHEET] = {"step": 1, "turn": 1}
+    assert need_more(before, after, ["pc"]) == []
+    assert need_more(before, after, ["pc"], also=["brannoc"]) == ["brannoc"]
+    after.entities["brannoc"].attrs[SHEET] = {"step": 2, "turn": 1, **dict.fromkeys(MORE)}
+    assert need_more(before, after, ["pc"], also=["brannoc"]) == []
+
+
+def test_replay_reproduces_the_sheet(tmp_path: Path) -> None:
+    script = Script([SHEET_ONE, SHEET_ONE])
+    session = game(tmp_path, script)
+    before = session._state.copy()
+    shutil.copy(session.path, tmp_path / "scratch.sqlite3")
+    session.play_turn("I walk into the forge")
+    with MemoryStore(session.path) as store:
+        event = list(store.iter_events())[-1]
+    with MemoryStore(tmp_path / "scratch.sqlite3") as scratch:
+        result = replay(
+            event,
+            before,
+            ruleset=session.ruleset,
+            memory=scratch,
+            prompts=TurnPrompts.load(),
+            player_id=session._player_id,
+        )
+    assert result.state.entities["brannoc"].attrs == session._state.entities["brannoc"].attrs
+
+
+def test_a_setting_pack_may_bring_its_own_types(tmp_path: Path) -> None:
+    folder = tmp_path / "vale"
+    folder.mkdir()
+    (folder / "setting.toml").write_text(
+        """name = "Vale"
+[[places]]
+id = "vale"
+name = "The Vale"
+scale = "region"
+description = "Green and wet."
+
+[[personalities]]
+name = "Shepherd"
+wants = "a quiet flock"
+wins_over = "help at lambing"
+rarity = "common"
+""",
+        encoding="utf-8",
+    )
+    pack = load_setting_pack(folder)
+    assert pack.personalities is not None
+    (only,) = pack.personalities["common"]
+    assert only.name == "Shepherd"
+    assert pick_personality(Dice(1), pack.personalities).name == "Shepherd"

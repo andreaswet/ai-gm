@@ -50,7 +50,8 @@ from aigm.pipeline import (
 from aigm.ruleset import JSON, AttackRecord, Choice, Panel, Pick, RollCard, Ruleset
 from aigm.session.settings import SettingPack, load_setting, place_position, rules_pack_folder
 
-HIDDEN_NOTES = "notes"
+HIDDEN = ("notes", "sheet")
+"""Fields only the AI reads: hidden notes (D-032) and the full people sheet (D-068)."""
 """A character's hidden text (D-032): the AI reads it, the player never sees it."""
 
 INTENT_ERROR_MESSAGE = "I couldn't resolve that action. Try rephrasing or naming your target."
@@ -604,7 +605,10 @@ class CampaignSession:
 
     def _pipeline(self, store: MemoryStore, text: str) -> TurnPipeline:
         providers = self._providers_factory(text)
-        return TurnPipeline(self.ruleset, providers, store, self._prompts, self._player_id)
+        pipeline = TurnPipeline(self.ruleset, providers, store, self._prompts, self._player_id)
+        if self.setting is not None and self.setting.personalities:
+            pipeline.personalities = self.setting.personalities
+        return pipeline
 
     def _waiting_turn(self) -> Waiting | None:
         """The waiting turn, if it still follows the latest saved turn. Call under the lock."""
@@ -908,6 +912,6 @@ def _narrator_view(turn: int, recorded: NarratorInput) -> NarratorView:
 
 
 def _for_player(attrs: JSON) -> JSON:
-    """A copy of a character's attributes the player may see: hidden ``notes`` are only for
-    the AI and never reach the browser (D-032)."""
-    return {k: copy.deepcopy(v) for k, v in attrs.items() if k != HIDDEN_NOTES}
+    """A copy of a character's attributes the player may see: hidden ``notes`` and the
+    ``sheet`` are only for the AI and never reach the browser (D-032, D-068)."""
+    return {k: copy.deepcopy(v) for k, v in attrs.items() if k not in HIDDEN}

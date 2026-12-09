@@ -3898,6 +3898,19 @@ class D20:
     def clock_units(self) -> tuple[ClockUnit, ...]:
         return CLOCK_UNITS
 
+    def person_seed(self, dice: Dice) -> dict[str, str]:
+        """A new person's kin, profession and the like from the pack's ``[people]`` lists,
+        plus a stock stat type: one of the pack's humanoid foe sheets (D-068)."""
+        lists = dict(self.pack.people)
+        stock = tuple(k for k, s in self.pack.foes.items() if s.creature == "humanoid")
+        if stock:
+            lists["stats"] = stock
+        seed = {}
+        for key, values in sorted(lists.items()):
+            (index,) = dice.roll(1, len(values), f"person {key}")
+            seed[key] = values[index - 1]
+        return seed
+
     @staticmethod
     def _outside_fight(action: Action, state: JSON) -> None:
         if state.get("fight") or action.foes:

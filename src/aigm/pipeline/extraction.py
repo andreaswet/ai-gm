@@ -24,11 +24,13 @@ log = logging.getLogger("aigm.pipeline.turn")  # one logger for the whole turn, 
 # the model decides who comes along on every turn.
 EXTRACTOR_OPS = ("create", "set")
 TEXT_LIMITS = {"description": 100, "notes": 200}
-"""Word limits of a character's two texts (D-032): what the player knows, and the hidden
-notes only the AI reads. Tuned here after play-tests."""
+"""Word limits of a character's two texts (D-032, D-068): what the player knows, and the
+hidden notes only the AI reads. Tuned here after play-tests."""
 LAST_PLACE = "last_place"
 """A character's last known place, kept by code only (D-032, golden rule 7)."""
-CODE_ONLY = (LAST_PLACE, "founder")
+CODE_ONLY = (LAST_PLACE, "founder", "sheet")
+"""Fields only code writes: the last known place, a faction's founder, a person's sheet
+(D-032, D-059, D-068)."""
 EXTRACTOR_SCHEMA: JSON = {
     "type": "object",
     "required": ["deltas", "scene"],

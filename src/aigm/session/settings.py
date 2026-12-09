@@ -9,6 +9,7 @@ from threading import Lock
 
 from aigm.core.delta import DeltaError, validate_place
 from aigm.core.state import PLACE_SCALES, Entity, GameState
+from aigm.pipeline.people import PERSONALITIES, Personality
 from aigm.ruleset import RulesPackError
 
 _PACK_ID = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_-]*")
@@ -49,6 +50,8 @@ class SettingPack:
     places: tuple[Entity, ...]
     start: str | None
     picture: Path | None
+    personalities: dict[str, tuple[Personality, ...]] | None = None
+    """The setting's own personality types by rarity, replacing the defaults (D-068)."""
 
     def read_picture(self) -> tuple[bytes, str] | None:
         """Read a raster map while pack replacement is paused."""
@@ -174,10 +177,30 @@ def load_setting_pack(folder: Path) -> SettingPack:
                 errors.append(f"{place.id}: {exc}")
         if start is not None and start not in state.entities:
             errors.append(f"start must name an existing place, got {start!r}")
+    personalities = _personalities(data.get("personalities"), errors)
     if errors:
         raise SettingPackError(f"Setting {folder.name!r}", tuple(errors))
     assert name is not None
-    return SettingPack(folder.name, name, tuple(state.entities.values()), start, picture)
+    places = tuple(state.entities.values())
+    return SettingPack(folder.name, name, places, start, picture, personalities)
+
+
+def _personalities(rows: object, errors: list[str]) -> dict[str, tuple[Personality, ...]] | None:
+    """Optional ``[[personalities]]``: name, wants, wins_over and a rarity (D-068)."""
+    if rows is None:
+        return None
+    if not isinstance(rows, list) or not rows or not all(isinstance(r, dict) for r in rows):
+        errors.append("personalities must be a list of tables")
+        return None
+    tiers: dict[str, list[Personality]] = {}
+    for index, row in enumerate(rows, 1):
+        texts = [_text(row.get(k), f"personality {index} {k}", errors) for k in Personality.KEYS]
+        rarity = row.get("rarity")
+        if rarity not in PERSONALITIES:
+            errors.append(f"personality {index} rarity must be one of {', '.join(PERSONALITIES)}")
+        elif all(texts):
+            tiers.setdefault(rarity, []).append(Personality(*texts))  # type: ignore[arg-type]
+    return {tier: tuple(types) for tier, types in tiers.items()}
 
 
 def _picture(folder: Path, value: object) -> Path | None:

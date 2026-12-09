@@ -12,7 +12,9 @@ saving a life, and the table of severe injuries. ``combat.unarmed`` names the we
 used by a character with nothing in hand, and an optional ``[npc]`` table gives the numbers
 for non-player characters (issue #201). Optional ``[foes.<kind>]`` tables are foe sheets
 (D-054): what a new foe of that kind starts with; a monster's sheet has a D6 ``attacks``
-table, natural armor, resistances and immunities (issue #211). Pack content stays off
+table, natural armor, resistances and immunities (issue #211). An optional ``[people]``
+table holds lists a new person's sheet draws from, such as ``kin`` and ``profession``
+(D-068). Pack content stays off
 GitHub, except the made-up sample pack used by tests.
 """
 
@@ -238,6 +240,8 @@ class RulesPack:
     foes: dict[str, FoeSheet] = field(default_factory=dict)
     """Foe sheets by kind (D-054)."""
     crafting_skill: str | None = None
+    people: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    """Lists a new person's sheet draws from (D-068), such as ``kin`` and ``profession``."""
 
     @property
     def max_attribute(self) -> int:
@@ -400,7 +404,20 @@ def _pack(data: dict[str, Any]) -> RulesPack:
         },
         foes=foes,
         crafting_skill=crafting,
+        people=_people(data.get("people", {})),
     )
+
+
+def _people(table: object) -> dict[str, tuple[str, ...]]:
+    """The optional ``[people]`` table: named lists of short texts (D-068)."""
+    if not isinstance(table, dict):
+        raise ValueError("people must be a table of lists")
+    lists = {}
+    for key, row in table.items():
+        if not isinstance(row, list) or not row:
+            raise ValueError(f"people.{key} must be a non-empty list")
+        lists[_text(key, "people")] = tuple(_text(v, f"people.{key}") for v in row)
+    return lists
 
 
 def _combat(

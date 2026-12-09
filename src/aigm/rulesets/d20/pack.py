@@ -25,6 +25,8 @@ from pathlib import Path
 from typing import Any
 
 from aigm.ruleset import RulesPackError
+from aigm.rulesets.d20.abilities import Ability
+from aigm.rulesets.d20.abilities import parse as parse_abilities
 from aigm.rulesets.d20.creation import Creation, parse_creation
 from aigm.rulesets.d20.fear import FearRow, read_table
 
@@ -301,6 +303,8 @@ class RulesPack:
     """Step-by-step character creation (D-055), or ``None`` for the fixed sheet."""
     ranged_mishaps: tuple[Mishap, ...] = ()
     """What a natural 20 on a ranged attack draws (optional rule, issue #338)."""
+    abilities: dict[str, Ability] = field(default_factory=dict)
+    """Heroic and kin abilities by name (D-091)."""
 
     @property
     def max_attribute(self) -> int:
@@ -374,6 +378,13 @@ def _pack(data: dict[str, Any]) -> RulesPack:
         raise ValueError("character: trained skills must come from the skill list")
     character = {"attributes": values, "trained": trained}
     character.update({k: raw[k] for k in ("weapon", "armor", "helmet", "shield") if k in raw})
+    abilities = parse_abilities(data.get("abilities"), skills, conditions)
+    if "abilities" in raw:
+        if not isinstance(raw["abilities"], list) or any(
+            a not in abilities for a in raw["abilities"]
+        ):
+            raise ValueError("character abilities must name abilities in the pack")
+        character["abilities"] = list(raw["abilities"])
     if "crafting_tools" in raw:
         character["crafting_tools"] = _flag(raw, "crafting_tools", "character")
     npc_skill = data["npc_skill"]
@@ -467,6 +478,7 @@ def _pack(data: dict[str, Any]) -> RulesPack:
         items={name: _item(name, row) for name, row in data.get("items", {}).items()},
         creation=parse_creation(data.get("creation"), attributes, skills, weapons, armor),
         ranged_mishaps=ranged,
+        abilities=abilities,
     )
 
 

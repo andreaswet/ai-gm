@@ -370,3 +370,72 @@ say = "I drink the healing draught"
 
 [items."Flask of oil"]
 say = "I throw the flask of oil at the wolf"
+
+# Optional: heroic and kin abilities (D-091). Names and wording made up for tests; code
+# knows only the effect. wp is the cost per use; requires/level gate learning it later.
+[abilities.Stout]
+text = "Tougher than most: 2 more max HP."
+effect = "max_hp"
+amount = 2
+
+[abilities."Steady mind"]
+text = "2 more max WP."
+effect = "max_wp"
+amount = 2
+
+[abilities.Reed-sense]
+text = "Ask the marsh where the safe path lies."
+effect = "gm"
+wp = 1
+kin = true
+
+[abilities.Sure-footed]
+text = "A boon when climbing."
+effect = "boon"
+skills = ["Climbing"]
+wp = 1
+kin = true
+
+[abilities."Steady oar"]
+text = "A boon on Swimming."
+effect = "boon"
+skills = ["Swimming"]
+wp = 1
+requires = ["Swimming"]
+level = 12
+
+[abilities.River-wise]
+text = "After watching someone talk a while, roll Noticing to tell whether they lie."
+effect = "gm"
+roll = "Noticing"
+wp = 2
+requires = ["Tracking"]
+level = 12
+
+[abilities."Quick exit"]
+text = "Slip away unseen without a roll."
+effect = "no_roll"
+skills = ["Sneaking"]
+wp = 1
+requires = ["Sneaking"]
+level = 12
+
+[abilities."Any port"]
+text = "Use another skill than the usual one, if you can say why it fits."
+effect = "swap_skill"
+wp = 1
+kin = true
+
+[abilities."Hot blood"]
+text = "A boon on a roll not based on WIT, but you become glum."
+effect = "boon_condition"
+except_attribute = "WIT"
+condition = "glum"
+wp = 1
+kin = true
+
+[abilities."Scent of prey"]
+text = "Mark a creature as your prey and follow its scent for a day."
+effect = "mark_prey"
+wp = 1
+kin = true

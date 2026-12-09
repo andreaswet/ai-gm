@@ -1960,3 +1960,28 @@ def test_undo_takes_back_the_last_turn_once(client: TestClient) -> None:
     assert "You act: step 1" in again.text
     refused = client.post("/campaigns/first/undo", data={"turn": "1", "csrf": "bad"})
     assert refused.status_code in (400, 403)
+
+
+def test_the_abilities_drawer_uses_an_ability(client: TestClient, tmp_path: Path) -> None:
+    shutil.copytree(
+        Path(__file__).parents[1] / "playtests" / "rules" / "sample",
+        tmp_path / "campaigns" / "rules" / "sample",
+    )
+    token = login(client)
+    form = {"csrf": token, "name": "gift", "ruleset": "d20", "character": "Wren", "rules": "sample"}
+    client.post("/campaigns", data=form)
+    assert 'id="open-abilities"' not in client.get("/campaigns/gift").text
+    with closing(sqlite3.connect(tmp_path / "campaigns" / "gift.sqlite3")) as db, db:
+        (raw,) = db.execute("SELECT initial_state FROM campaign").fetchone()
+        state = json.loads(raw)
+        state["entities"]["player"]["abilities"] = ["Stout", "Reed-sense"]
+        db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
+    page = client.get("/campaigns/gift").text
+    assert 'id="open-abilities"' in page and "Always on." in page
+    assert 'name="button" value="ability:Reed-sense"' in page
+    set_testing_mode(client, token, True, "gift")
+    client.post(
+        "/campaigns/gift/press",
+        data={"csrf": token, "button": "ability:Reed-sense", "actor": "player"},
+    )
+    assert "I use Reed-sense" in client.get("/campaigns/gift/story").text

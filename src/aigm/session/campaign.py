@@ -55,6 +55,8 @@ from aigm.pipeline.jobs import STATUSES, jobs
 from aigm.pipeline.relations import relationship, step
 from aigm.ruleset import (
     JSON,
+    AbilityLists,
+    AbilityRow,
     AttackRecord,
     Bar,
     CharacterCreation,
@@ -358,6 +360,8 @@ class SessionSummary:
     """How a player would use each carried item, where the ruleset says (issue #229)."""
     jobs: tuple[JobView, ...] = ()
     """The party's jobs, open ones first (D-064)."""
+    abilities: tuple[tuple[str, str, int | None, tuple[AbilityRow, ...]], ...] = ()
+    """``(id, name, WP, rows)`` for each party member with abilities (D-091)."""
 
 
 @dataclass(frozen=True)
@@ -742,6 +746,8 @@ class CampaignSession:
         label = (
             next((b.label for b in panel.buttons if b.id == button), button) if panel else button
         )
+        if button.startswith("ability:"):  # a Use button in the Abilities drawer (D-091)
+            label = f"I use {button.removeprefix('ability:')}"
         return self._play(label, wait=True, actor=actor, pressed=(button, option))
 
     @property
@@ -995,7 +1001,23 @@ class CampaignSession:
             party=tuple(self._party(state)) if state.party else (),
             player_id=self._player_id,
             jobs=_job_views(state),
+            abilities=self._abilities(state),
         )
+
+    def _abilities(
+        self, state: GameState
+    ) -> tuple[tuple[str, str, int | None, tuple[AbilityRow, ...]], ...]:
+        if not isinstance(self.ruleset, AbilityLists):
+            return ()
+        raw = state.to_json()
+        out = []
+        for pc in state.party or [self._player_id]:
+            rows = self.ruleset.ability_rows(pc, raw)
+            if rows:
+                attrs = state.entities[pc].attrs
+                wp = attrs.get("wp")
+                out.append((pc, entity_title(attrs) or pc, wp if type(wp) is int else None, rows))
+        return tuple(out)
 
     @staticmethod
     def _party(state: GameState) -> Iterator[tuple[str, str, JSON]]:

@@ -11,8 +11,9 @@ rolls end it either way, the die of HP a character gets back, the skills for ral
 saving a life, and the table of severe injuries. ``combat.unarmed`` names the weapon entry
 used by a character with nothing in hand, and an optional ``[npc]`` table gives the numbers
 for non-player characters (issue #201). Optional ``[foes.<kind>]`` tables are foe sheets
-(D-054): what a new foe of that kind starts with. Pack content stays off GitHub, except the made-up
-sample pack used by tests.
+(D-054): what a new foe of that kind starts with; a monster's sheet has a D6 ``attacks``
+table, natural armor, resistances and immunities (issue #211). Pack content stays off
+GitHub, except the made-up sample pack used by tests.
 """
 
 from __future__ import annotations
@@ -129,8 +130,30 @@ class NpcRules:
     """The skill that can't sway a monster unless its sheet says it can be persuaded."""
 
 
-FOE_CREATURES = ("humanoid", "animal")
-"""Creature words a foe sheet may set; monster sheets come with their attack tables."""
+FOE_CREATURES = ("humanoid", "animal", "monster")
+"""Creature words a foe sheet may set; a monster's sheet has an attack table (D-054)."""
+MONSTER_EFFECTS = ("none", "knock_down", "push", "condition", "fear", "poison", "held")
+"""What a row of a monster's attack table does besides its damage. Poison and held are
+narrated until their rules exist."""
+MONSTER_ROWS = 6
+
+
+@dataclass(frozen=True)
+class MonsterAttack:
+    """One row of a monster's D6 attack table. It hits without a roll (D-054)."""
+
+    text: str
+    damage: tuple[int, int] | None = None
+    """Damage dice as (count, sides), or ``None`` for no damage."""
+    type: str | None = None
+    effect: str = "none"
+    condition: str | None = None
+    """The condition an ``effect = "condition"`` row gives."""
+    push: int = 0
+    """Meters an ``effect = "push"`` row throws the target back."""
+    parry: bool = False
+    """Whether the row can be parried; a monster attack usually can't."""
+    ignore_armor: bool = False
 
 
 @dataclass(frozen=True)
@@ -155,6 +178,15 @@ class FoeSheet:
     """Kinds that rules or abilities refer to, such as undead."""
     abilities: tuple[str, ...] = ()
     """A named foe's abilities, kept on the sheet until abilities are built."""
+    attacks: tuple[MonsterAttack, ...] = ()
+    """A monster's D6 attack table, in row order; empty for other foes."""
+    natural_armor: int = 0
+    resist: tuple[str, ...] = ()
+    """Damage types that do half damage, rounded up."""
+    immune: tuple[str, ...] = ()
+    """Damage types that do no damage."""
+    ferocity: int | None = None
+    size: str | None = None
 
 
 @dataclass(frozen=True)
@@ -298,12 +330,14 @@ def _pack(data: dict[str, Any]) -> RulesPack:
         raise ValueError("combat.unarmed must name a weapon in the pack's list")
     helmets = _armor(data.get("helmets", {}), skills)
     foes = {
-        _text(kind, "foes"): _foe(kind, row, attributes, skills, weapons, armor, helmets, top)
+        _text(kind, "foes"): _foe(
+            kind, row, attributes, skills, weapons, armor, helmets, top, conditions
+        )
         for kind, row in data.get("foes", {}).items()
     }
     # Bare hands are not a weapon to hold: a sheet naming them attacks unarmed.
     foes = {k: replace(s, weapon=None) if s.weapon == unarmed else s for k, s in foes.items()}
-    if unarmed is None and any(sheet.weapon is None for sheet in foes.values()):
+    if unarmed is None and any(s.weapon is None and not s.attacks for s in foes.values()):
         raise ValueError("a foe sheet without a weapon needs combat.unarmed")
     for kind, sheet in foes.items():
         might = sheet.attributes.get(strength or "")
@@ -562,6 +596,7 @@ def _foe(
     armor: dict[str, Armor],
     helmets: dict[str, Armor],
     top: int,
+    conditions: dict[str, str],
 ) -> FoeSheet:
     """A foe sheet, checked against the pack's own lists."""
     where = f"foe {kind}"
@@ -604,7 +639,27 @@ def _foe(
     hp = whole("hp", 1)
     if hp is None:
         raise ValueError(f"{where}: hp is required")
+    rows = row.get("attacks")
+    if (creature == "monster") != (rows is not None):
+        raise ValueError(f"{where}: a monster, and only a monster, has an attacks table")
+    attacks = ()
+    if rows is not None:
+        if not isinstance(rows, list) or len(rows) != MONSTER_ROWS:
+            raise ValueError(f"{where}: attacks needs {MONSTER_ROWS} rows, in D6 order")
+        attacks = tuple(
+            _monster_attack(f"{where} attack {n}", r, conditions) for n, r in enumerate(rows, 1)
+        )
+    for key in ("resist", "immune"):
+        items = row.get(key, [])
+        if not isinstance(items, list):
+            raise ValueError(f"{where}: {key} must be a list of damage types")
+        words[key] = tuple(_text(item, f"{where} {key}") for item in items)
+    size = row.get("size")
     return FoeSheet(
+        attacks=attacks,
+        natural_armor=whole("natural_armor", 0) or 0,
+        ferocity=whole("ferocity", 1),
+        size=None if size is None else _text(size, f"{where} size"),
         creature=creature,
         hp=hp,
         wp=whole("wp", 1),
@@ -615,6 +670,43 @@ def _foe(
         persuadable=persuadable,
         **gear,
         **words,
+    )
+
+
+def _monster_attack(where: str, row: object, conditions: dict[str, str]) -> MonsterAttack:
+    if not isinstance(row, dict) or set(row) - {
+        "text",
+        "damage",
+        "type",
+        "effect",
+        "condition",
+        "push",
+        "parry",
+        "ignore_armor",
+    }:
+        raise ValueError(f"{where}: unknown fields")
+    effect = row.get("effect", "none")
+    if effect not in MONSTER_EFFECTS:
+        raise ValueError(f"{where}: effect must be one of {', '.join(MONSTER_EFFECTS)}")
+    condition = row.get("condition")
+    if (effect == "condition") != (condition is not None) or (
+        condition is not None and condition not in conditions
+    ):
+        raise ValueError(f"{where}: a condition row names one of the pack's conditions")
+    push = row.get("push", 0)
+    if type(push) is not int or push < 0 or (effect == "push") != (push > 0):
+        raise ValueError(f"{where}: a push row gives the meters as push")
+    damage = row.get("damage")
+    kind = row.get("type")
+    return MonsterAttack(
+        text=_text(row.get("text"), f"{where} text"),
+        damage=None if damage is None else _dice_pair(damage, f"{where} damage"),
+        type=None if kind is None else _text(kind, f"{where} type"),
+        effect=effect,
+        condition=condition,
+        push=push,
+        parry=_flag(row, "parry", where),
+        ignore_armor=_flag(row, "ignore_armor", where),
     )
 
 

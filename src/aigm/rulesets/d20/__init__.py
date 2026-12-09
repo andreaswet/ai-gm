@@ -35,7 +35,13 @@ in card order and a foe who is down, out or bound doesn't attack; someone joinin
 for the next round. The fight ends, won or lost, when no foe or no player character can
 fight. A foe's first fight copies the pack's sheet for the kind the AI names (D-054): HP,
 WP, the attributes and skills it lists, weapon, armor, damage bonus and creature word. A
-sheet foe attacks with its weapon like a player character. A foe with no known kind still
+sheet foe attacks with its weapon like a player character. A monster's sheet has a D6
+attack table instead (issue #211): code rolls the row, never the one it used last, and the
+attack hits without a roll; it can be dodged but not parried unless the row says so, and a
+fear row can't be dodged either. Its damage dice less armor (unless the row ignores it), then
+the row's effect: knock down, push, a condition or a fear attack; poison and held are
+narrated. Natural armor works like armor; a resisted damage type is halved, an immune one
+does nothing. A foe with no known kind still
 gets the stopgap numbers from its danger word (D-033): HP, an attack chance and a damage
 die. Each foe still up rolls one attack.
 
@@ -126,6 +132,7 @@ from aigm.rulesets.d20.pack import (
     Armor,
     FoeSheet,
     Mishap,
+    MonsterAttack,
     RulesPack,
     Weapon,
     load_rules_pack,
@@ -184,6 +191,12 @@ CODE_ONLY = (
     "foe_kind",
     "nature",
     "abilities",
+    "natural_armor",
+    "resist",
+    "immune",
+    "ferocity",
+    "size",
+    "last_attack",
 )
 """Sheet entries the rules write; the extractor may not create them (D-036)."""
 DEFENCES = ("parry", "dodge", "take")
@@ -1461,6 +1474,11 @@ class D20:
             "persuadable": sheet.persuadable,
             "nature": list(sheet.nature) or None,
             "abilities": list(sheet.abilities) or None,
+            "natural_armor": sheet.natural_armor or None,
+            "resist": list(sheet.resist) or None,
+            "immune": list(sheet.immune) or None,
+            "ferocity": sheet.ferocity,
+            "size": sheet.size,
         }
         values.update({k: v for k, v in optional.items() if v is not None})
         for path, value in values.items():
@@ -1511,6 +1529,8 @@ class D20:
         whom = "" if who == mine else f"{attacker} goes for {who}. "
         spent = f"{who} has already used their action this round." if pending["reacted"] else ""
         no_parry = spent or self._parry_reason(char, who)
+        if pending.get("no_parry") and not spent:
+            no_parry = f"{attacker}'s attack can be dodged, not parried."
         dodge = not spent and bool(self.pack.evade_skill)
         crit = " A critical hit: only a 1 stops it." if pending["crit"] else ""
         return [
@@ -1759,8 +1779,13 @@ class D20:
                 target_name = changes.name(target)
                 low = fights.is_prone(fight, target)  # a crouching character is easier to hit
                 boons = [f"{target_name} is prone"] if low else []
-                roll = self._foe_roll(char, boons, dice, name, f"{name} attack")
+                monster = self._monster_row(changes, foe.id, dice, name)
+                if monster is None:
+                    roll = self._foe_roll(char, boons, dice, name, f"{name} attack")
+                else:  # a monster attack always hits (D-054)
+                    roll = D20Roll(SIDES, (), 0, True)
             else:
+                monster = None
                 done.append(foe.id)
                 target = rage_hit["target"]
                 target_name = changes.name(target)
@@ -1768,10 +1793,13 @@ class D20:
                 roll = _rolled(rage_hit["chance"], rage_hit["roll"])
             hit.append(target)
             damage, defence, defended, counter_damage, moved_by = 0, None, False, None, 0
+            effects: list[str] = []
             if roll.success:
                 # Someone down (at 0 HP and not rallied) can't parry or dodge: no pause.
                 down = _hp(changes[target], target_name) == 0 and not changes[target].get("rallied")
-                if down:
+                # A fear attack can be neither parried nor dodged.
+                terror = monster is not None and monster.effect == "fear"
+                if down or terror:
                     defence = "take"
                 elif hits < len(defences):
                     defence = defences[hits]
@@ -1782,9 +1810,12 @@ class D20:
                         "defender": changes[target],
                         "crit": roll.natural == NATURAL_SUCCESS,
                         "reacted": target in spent,
+                        "no_parry": monster is not None and not monster.parry,
                     }
-                if not down:
+                if not down and not terror:
                     hits += 1  # only hits that paused count against the picks
+                if defence == "parry" and monster is not None and not monster.parry:
+                    defence = "take"  # a monster attack can be dodged, not parried
                 if defence in ("parry", "dodge") and target in spent:
                     defence = "take"  # the character's turn is spent: no reaction left
                 if defence == "parry" and self._parry_reason(changes[target], target_name):
@@ -1820,7 +1851,14 @@ class D20:
                             "attacker": name,
                             "apart": fights.distance(fight, foe.id),
                         }
-                if not defended:  # the defence is declared before the damage roll
+                if not defended and monster is not None:
+                    damage = self._monster_damage(monster, changes[target], dice, name)
+                    fight, effect = self._monster_effect(
+                        monster, state, fight, changes, foe.id, target, dice, actor
+                    )
+                    effects = effect.get("log", [])
+                    defence_slip.extend(effect.get("slip", []))
+                elif not defended:  # the defence is declared before the damage roll
                     damage = self._foe_damage(
                         char,
                         changes[target],
@@ -1845,7 +1883,11 @@ class D20:
                     "target_max": _top(changes[target]),
                 }
             )
+            if monster is not None:
+                attacks[-1].update(move=monster.text, effects=effects)
+                log.append(f"{name}: {monster.text}")
             log.append(_attack_line(attacks[-1], target_name))
+            log.extend(effects)
             # A fall before this turn's upkeep waits a turn for its first death roll.
             self._hurt(changes, target, damage, True, before, harm)
         shown = [
@@ -2230,10 +2272,19 @@ class D20:
                     foe_char, foe_name = chars[foe], entity_title(chars[foe]) or foe
                     if "attack" not in foe_char and "foe_kind" not in foe_char:
                         continue
-                    hit = self._foe_roll(foe_char, [], dice, foe_name, f"{foe_name} free attack")
-                    damage = (
-                        self._foe_damage(foe_char, char, hit, dice, foe_name) if hit.success else 0
-                    )
+                    monster = self._monster_row(changes, foe, dice, foe_name)
+                    if monster is not None:  # it hits; only its damage counts here
+                        hit = D20Roll(SIDES, (), 0, True)
+                        damage = self._monster_damage(monster, char, dice, foe_name)
+                    else:
+                        hit = self._foe_roll(
+                            foe_char, [], dice, foe_name, f"{foe_name} free attack"
+                        )
+                        damage = (
+                            self._foe_damage(foe_char, char, hit, dice, foe_name)
+                            if hit.success
+                            else 0
+                        )
                     self._hurt(changes, action.actor, damage, True, True, harm)
                     free.append({"name": foe_name, "hit": hit.success, "damage": damage})
                 deltas = changes.deltas
@@ -2554,10 +2605,94 @@ class D20:
         ]
 
     def _armor(self, char: JSON, kind: str | None) -> int:
-        """What the character's armor takes off a hit of this kind of damage."""
-        return sum(
+        """What the character's armor takes off a hit of this kind of damage, natural armor
+        included (D-054)."""
+        natural = char.get("natural_armor", 0)
+        return (natural if _whole(natural, 0) else 0) + sum(
             armor.value + armor.bonus.get(kind or "", 0) for _, _, armor in self._worn_armor(char)
         )
+
+    @staticmethod
+    def _resisted(char: JSON, kind: str | None, damage: int) -> int:
+        """Damage after the target's resistance (half, rounded up) or immunity (none)."""
+        if kind is not None and kind in char.get("immune", []):
+            return 0
+        if kind is not None and kind in char.get("resist", []):
+            return (damage + 1) // 2
+        return damage
+
+    def _monster_row(
+        self, changes: _Changes, eid: str, dice: Dice, name: str
+    ) -> MonsterAttack | None:
+        """A monster's attack for this turn: a D6 on its table, never the row it used last
+        (a repeat takes the next row, 6 wraps to 1). ``None`` for a foe without a table."""
+        char = changes[eid]
+        sheet = self.pack.foes.get(char.get("foe_kind") or "")
+        if sheet is None or not sheet.attacks:
+            return None
+        (row,) = dice.roll(1, len(sheet.attacks), label=f"{name} monster attack")
+        if row == char.get("last_attack"):
+            row = row % len(sheet.attacks) + 1
+        changes.set(eid, "last_attack", row)
+        return sheet.attacks[row - 1]
+
+    def _monster_damage(self, row: MonsterAttack, target: JSON, dice: Dice, name: str) -> int:
+        """A monster attack's damage dice, less armor unless the row ignores it."""
+        if row.damage is None:
+            return 0
+        rolled = sum(dice.roll(*row.damage, label=f"{name} damage"))
+        return max(0, rolled - (0 if row.ignore_armor else self._armor(target, row.type)))
+
+    def _monster_effect(
+        self,
+        row: MonsterAttack,
+        state: JSON,
+        fight: JSON | None,
+        changes: _Changes,
+        eid: str,
+        target: str,
+        dice: Dice,
+        actor: str,
+    ) -> tuple[JSON | None, JSON]:
+        """What a monster attack does besides damage: knock down, push, a condition or a fear
+        attack. Poison and held are narrated until their rules exist (D-054)."""
+        out: JSON = {}
+        name = changes.name(target)
+        if row.effect == "knock_down" and fight is not None:
+            fight = fights.with_prone(fight, target, True)
+            out["log"] = [f"{name} is knocked down"]
+        elif row.effect == "push" and fight is not None:
+            apart = fights.distance(fight, eid) + row.push
+            fight = fights.with_distance(fight, eid, apart)
+            out["log"] = [f"{name} is thrown back, now {apart} m away"]
+        elif row.effect == "condition" and row.condition:
+            have = list(changes[target].get("conditions", []))
+            if row.condition not in have:
+                changes.set(target, "conditions", [*have, row.condition])
+                out["log"] = [f"{name} is {row.condition}"]
+        elif row.effect == "fear":
+            scratch = {
+                **state,
+                "fight": fight,
+                "entities": {e: changes[e] for e in state["entities"]},
+            }
+            try:
+                scared = fear.resolve_fear_attack(
+                    self, scratch, dice, target, reason=row.text, source=eid, player=actor
+                )
+            except IntentError:
+                return fight, out  # a pack without a fear table: narrated only
+            for delta in scared.deltas:
+                if delta.target == FIGHT_TARGET:
+                    fight = delta.value
+                elif delta.op == "remove":
+                    changes[delta.target].pop(delta.path, None)
+                    changes.deltas.append(delta)
+                else:
+                    changes.set(delta.target, delta.path, delta.value)
+            out["log"] = [scared.summary]
+            out["slip"] = scared.details.get("slip", [])
+        return fight, out
 
     def _parry_reason(self, char: JSON, name: str) -> str:
         weapon = self._weapon(char)
@@ -2589,7 +2724,8 @@ class D20:
             return 0
         kind = next(iter(weapon.types), None)
         rolled = sum(dice.roll(*weapon.damage, label=f"{name} counterattack"))
-        return max(0, rolled + self._bonus(char, weapon, dice, name) - self._armor(foe, kind))
+        rolled += self._bonus(char, weapon, dice, name)
+        return self._resisted(foe, kind, max(0, rolled - self._armor(foe, kind)))
 
     def _too_weak(self, char: JSON, weapon: Weapon) -> bool:
         """Under half the weapon's requirement, a character can't use it at all. A foe
@@ -2719,7 +2855,7 @@ class D20:
             if prone and pack.prone_damage:
                 extra += sum(dice.roll(1, pack.prone_damage, label=f"{name} prone damage"))
             armor = 0 if weak else self._armor(foe, kind)
-            damage = max(0, weapon_dice + doubled + extra - armor)
+            damage = self._resisted(foe, kind, max(0, weapon_dice + doubled + extra - armor))
             deltas += self._hit_deltas(target, foe, damage)
             details.update(weapon_dice=weapon_dice, extra=extra, crit=crit, weak_spot=weak)
             details["harm"] = self._killed(deltas, foe_name)
@@ -2846,8 +2982,9 @@ class D20:
         if not weapon.piercing:
             raise IntentError("only a piercing weapon can ignore armor")
         weapon_dice, word = details["weapon_dice"], "it pierces the armor"
-        damage = weapon_dice + details["extra"]
         foe = state["entities"][target]
+        kind = details.get("damage_type", next(iter(weapon.types), None))
+        damage = self._resisted(foe, kind, weapon_dice + details["extra"])
         deltas = [
             d for d in resolution.deltas if not (d.target == target and d.path in ("hp", "dead"))
         ] + self._hit_deltas(target, foe, damage)
@@ -2867,7 +3004,9 @@ class D20:
         foe = state["entities"][target]
         kind = details.get("damage_type", next(iter(weapon.types), None))
         armor = 0 if details.get("weak_spot") else self._armor(foe, kind)
-        damage = max(0, details["weapon_dice"] + details["extra"] - armor)
+        damage = self._resisted(
+            foe, kind, max(0, details["weapon_dice"] + details["extra"] - armor)
+        )
         deltas = [
             d for d in resolution.deltas if not (d.target == target and d.path in ("hp", "dead"))
         ] + self._hit_deltas(target, foe, damage)
@@ -3593,8 +3732,10 @@ class D20:
             return value in DANGER_WORDS
         if path == "foe_kind":
             return value in pack.foes
-        if path in ("nature", "abilities"):
+        if path in ("nature", "abilities", "resist", "immune"):
             return isinstance(value, list) and all(isinstance(v, str) and v for v in value)
+        if path in ("natural_armor", "ferocity", "last_attack"):
+            return _whole(value, 0)
         if path == "creature":
             return value in CREATURE_WORDS
         if path in pack.attributes:
@@ -3741,7 +3882,9 @@ class D20:
                     )
             elif row.get("defence") and attack.hit:
                 outcome = f"{row['defence']} fails, hit, {size}"
-            lines.append(f"{attack.attacker} attacks {attack.target}: {outcome}.")
+            move = f" ({row['move']})" if row.get("move") else ""
+            lines.append(f"{attack.attacker} attacks {attack.target}{move}: {outcome}.")
+            lines.extend(f"{effect}." for effect in row.get("effects", []))
         for name in details.get("stood", []):
             lines.append(f"{name} gets back on its feet.")
         for move in details.get("moves", []):

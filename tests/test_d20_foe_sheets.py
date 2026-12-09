@@ -123,7 +123,7 @@ def test_a_sheet_foe_fights_a_whole_exchange_from_the_seed() -> None:
 
 def test_the_action_schema_lists_the_foe_kinds() -> None:
     kinds = RS.action_schema()["foe_kinds"]
-    assert kinds["enum"] == ["cutpurse", "reeve", "marsh-hound"]
+    assert kinds["enum"] == ["cutpurse", "reeve", "marsh-hound", "bog-wyrm"]
     assert kinds["creatures"]["marsh-hound"] == "animal"
 
 
@@ -147,7 +147,7 @@ def test_the_foe_kind_is_kept_in_the_event_log_and_parsed_from_intent() -> None:
 @pytest.mark.parametrize(
     ("old", "new", "error"),
     [
-        ('creature = "animal"', 'creature = "monster"', "creature must be one of"),
+        ('creature = "animal"', 'creature = "monster"', "only a monster, has an attacks"),
         ('weapon = "Fangs"\nmovement', 'weapon = "Bite"\nmovement', "'Bite' is not in"),
         ('"animal"\nhp = 9', '"animal"\nhp = 0', "hp must be a whole number"),
         ("Tracking = 15 }", "Tracking = 25 }", "skills must map"),

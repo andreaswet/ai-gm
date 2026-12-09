@@ -1,4 +1,4 @@
-"""The dice panel's cards for d20 turns (D-062), built from a resolution's details alone.
+"""The dice panel's cards for d20 turns (D-065), built from a resolution's details alone.
 
 A turn saved before a fact was recorded just shows less: every read here is defensive.
 """

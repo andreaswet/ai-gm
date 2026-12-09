@@ -1,4 +1,5 @@
 <nav class="campaign-tabs" aria-label="Campaign views">
   <a href="{{ url_for('play', name=name).path }}"{% if active_tab == "play" %} aria-current="page"{% endif %}>Play</a>
-  <a href="{{ url_for('campaign_map', name=name).path }}"{% if active_tab == "map" %} aria-current="page"{% endif %}>Map</a>
+  <a href="{{ url_for('campaign_people', name=name).path }}"{% if active_tab == "people" %} aria-current="page"{% endif %}>People</a>
+  {% if has_map %}<a href="{{ url_for('campaign_map', name=name).path }}"{% if active_tab == "map" %} aria-current="page"{% endif %}>Map</a>{% endif %}
 </nav>

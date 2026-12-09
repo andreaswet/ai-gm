@@ -515,7 +515,18 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
             view = session.map_view()
         if view is None:
             raise HTTPException(404, "This campaign has no map.")
-        return render(request, "map.html", name=name, campaign_map=view, active_tab="map")
+        return render(
+            request, "map.html", name=name, campaign_map=view, active_tab="map", has_map=True
+        )
+
+    @app.get("/campaigns/{name}/people")
+    def campaign_people(request: Request, name: str) -> Response:
+        with open_campaign(existing_campaign_path(name)) as session:
+            people = session.people()
+            has_map = session.setting is not None and session.setting.picture is not None
+        return render(
+            request, "people.html", name=name, people=people, active_tab="people", has_map=has_map
+        )
 
     @app.get("/campaigns/{name}/map/picture")
     def map_picture(name: str) -> Response:

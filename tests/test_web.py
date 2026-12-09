@@ -482,10 +482,14 @@ def test_map_tab_hidden_without_picture(
     )
     assert response.status_code == 303
     page = client.get(response.headers["location"]).text
-    assert 'class="campaign-tabs"' not in page
+    assert '<a href="/campaigns/first/people">People</a>' in page
+    assert "/campaigns/first/map" not in page
     assert ('class="place-description"' in page) == with_setting
     assert client.get("/campaigns/first/map").status_code == 404
     assert client.get("/campaigns/first/map/picture").status_code == 404
+    people = client.get("/campaigns/first/people").text
+    assert '<a href="/campaigns/first/people" aria-current="page">People</a>' in people
+    assert "You haven't met anyone yet." in people
 
 
 def test_map_marks_current_place_and_nearest_plotted_ancestor(

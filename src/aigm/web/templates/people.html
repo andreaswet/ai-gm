@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% set campaign_title = name|replace("-", " ") %}
+{% block title %}People · {{ campaign_title }} · AI Game Master{% endblock %}
+{% block body_attributes %} class="single-page reading-page people-page"{% endblock %}
+{% block folio_class %} people-folio{% endblock %}
+{% block brand %}
+  <a class="brand" href="{{ url_for('campaigns').path }}" aria-label="{{ campaign_title }} · All campaigns">
+    <span class="imprint" aria-hidden="true"></span>{{ campaign_title }}
+  </a>
+{% endblock %}
+{% block navigation %}
+  <nav aria-label="Campaign navigation">
+    <a href="{{ url_for('story', name=name).path }}">Story so far</a>
+  </nav>
+{% endblock %}
+{% block content %}
+  {% include "_campaign_tabs.html" %}
+  <header class="listing-header">
+    <h1>People</h1>
+  </header>
+  {% if people %}
+    <ul class="people-list">
+      {% for person in people %}
+        <li class="person" id="person-{{ person.id }}">
+          <h2>{{ person.name }}</h2>
+          {% if person.place %}<p class="section-note">Last seen · {{ person.place }}</p>{% endif %}
+          {% if person.step %}
+            <p class="relationship">
+              <span class="relationship-step">{{ person.step }}</span>
+              <meter min="-100" max="100" low="-20" high="20" optimum="100" value="{{ person.score }}"
+                     aria-label="How {{ person.name }} feels about you: {{ person.step }}">{{ person.step }}</meter>
+            </p>
+          {% endif %}
+          {% if person.health %}<p class="person-health">HP {{ person.health[0] }} / {{ person.health[1] }}</p>{% endif %}
+          {% if person.description %}<p>{{ person.description }}</p>{% endif %}
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p class="section-note">You haven't met anyone yet.</p>
+  {% endif %}
+{% endblock %}

@@ -91,6 +91,7 @@ from aigm.pipeline.people import (
     sheet_deltas,
     sheet_slots,
 )
+from aigm.pipeline.relations import relation_deltas
 from aigm.pipeline.render import (
     _acting_pcs,
     _narrator_input,
@@ -187,7 +188,7 @@ class TurnPrompts:
         *,
         intent: int = 11,
         narrator: int = 7,
-        extractor: int = 11,
+        extractor: int = 12,
         judge: int = 1,
         foe: int = 2,
         foe_choice: int = 2,
@@ -1129,9 +1130,14 @@ class TurnPipeline:
         here += faction_upkeep(new_state)  # the dead leave the player's factions (D-059)
         new_state = _apply_scene(self.ruleset, new_state, here, turn, extracted, dropped)
         # 6c'. Who now knows the player, and who was told a secret (D-070).
-        learned, bad = knowledge_deltas(output, new_state, new_state.pcs(self.player_id))
-        dropped += [DroppedDelta(row, reason) for row, reason in bad]
-        new_state = _apply_scene(self.ruleset, new_state, learned, turn, extracted, dropped)
+        # How they feel about the player, priced by code (D-067).
+        pcs = new_state.pcs(self.player_id)
+        learned, bad = knowledge_deltas(output, new_state, pcs)
+        felt, bad_acts = relation_deltas(output, new_state, pcs)
+        dropped += [DroppedDelta(row, reason) for row, reason in (*bad, *bad_acts)]
+        new_state = _apply_scene(
+            self.ruleset, new_state, [*learned, *felt], turn, extracted, dropped
+        )
 
         # 6d. People sheets (D-068): step 1 for the newly named, step 2 for those met again.
         new_state = self._people(state, new_state, narration, dice, calls, extracted, dropped)

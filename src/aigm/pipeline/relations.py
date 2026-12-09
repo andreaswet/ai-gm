@@ -1,0 +1,158 @@
+"""Relationship scores, priced by code (D-032, D-067).
+
+The extractor names the kind of act and how the character knew of it; code turns that
+into a number from the constants below. A character's first meeting with the player sets
+where their score starts. At most one change per character per turn. The score shapes the
+story only, never the dice.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Collection
+
+from aigm.core import GameState
+from aigm.ruleset import JSON, StateDelta
+
+RELATIONSHIP = "relationship"
+"""A character's relationship with the player, kept by code: ``score``, recent ``lost``
+points, the ``last_help`` kind and whether a ``defining`` act was made."""
+LOW, HIGH = -100, 100
+STEPS = (
+    ("Hostile", -70),
+    ("Unfriendly", -40),
+    ("Wary", -20),
+    ("Neutral", 19),
+    ("Warm", 39),
+    ("Friendly", 69),
+    ("Close", HIGH),
+)
+"""Each step and the highest score in it (the first takes everything up to -70)."""
+NEUTRAL = -19
+"""The lowest Neutral score."""
+
+FIRST_MEETINGS = {"afraid": -35, "hostile": -55, "wary": -15, "curious": 0, "welcoming": 10}
+"""Where a score starts, by how the character first meets the player (D-067)."""
+ACTS = {
+    "small help": 3,
+    "real help": 6,
+    "small harm": -6,
+    "real harm": -12,
+    "lie or theft found out": -10,
+    "betrayal": -75,
+    "defining act": 25,
+    "amends": 6,
+}
+"""Points for each kind of act, seen with the character's own eyes. Harm is about double
+the same size of help."""
+HELP = ("small help", "real help")
+WITNESS = {"seen": 1.0, "their people": 0.5, "heard": 0.25}
+"""How much of an act counts, by how the character knew of it."""
+DEPTH = {"Warm": 0.75, "Friendly": 0.5, "Close": 0.25}
+"""Gains shrink the closer the character already is."""
+TURN_LIMIT = 15
+"""The most a score moves in one turn, except by betrayal or a defining act."""
+
+ACTS_SCHEMA: JSON = {
+    "type": "array",
+    "description": "Acts of the player toward a character this turn, at most one each.",
+    "items": {
+        "type": "object",
+        "required": ["id", "kind", "witness"],
+        "properties": {
+            "id": {"type": "string"},
+            "kind": {"enum": list(ACTS)},
+            "witness": {"enum": list(WITNESS)},
+        },
+    },
+}
+
+
+def step(score: int) -> str:
+    """The step a score falls in."""
+    return next(name for name, top in STEPS if score <= top)
+
+
+def relationship(state: GameState, eid: str) -> JSON | None:
+    value = state.entities[eid].attrs.get(RELATIONSHIP)
+    return value if isinstance(value, dict) and type(value.get("score")) is int else None
+
+
+def start(meeting: object) -> JSON | None:
+    """A new relationship from a first meeting, or ``None`` for an unknown word."""
+    if meeting not in FIRST_MEETINGS:
+        return None
+    return {"score": FIRST_MEETINGS[meeting], "lost": 0, "last_help": None, "defining": False}
+
+
+def price(rel: JSON, kind: str, witness: str) -> tuple[int, JSON]:
+    """How many points an act moves a relationship, and the relationship after it."""
+    score, lost = rel["score"], rel.get("lost", 0)
+    after = {**rel}
+    if kind == "defining act":
+        if rel.get("defining") or score < NEUTRAL:
+            return 0, after  # once per character, and never from below Neutral
+        after["defining"] = True
+    if kind in HELP and rel.get("last_help") == kind:
+        return 0, after  # the same kindness again, with nothing new, counts nothing
+    after["last_help"] = kind if kind in HELP else None
+    points = ACTS[kind] * WITNESS[witness]
+    if kind == "amends":
+        points = min(points, lost / 2)  # repair wins back at most half the recent loss
+        after["lost"] = 0
+    if points > 0:
+        points *= DEPTH.get(step(score), 1.0)
+    moved = round(points)
+    if kind not in ("betrayal", "defining act"):
+        moved = max(-TURN_LIMIT, min(TURN_LIMIT, moved))
+    new = max(LOW, min(HIGH, score + moved))
+    if new < score:
+        after["lost"] = after.get("lost", 0) + score - new
+    after["score"] = new
+    return new - score, after
+
+
+def relation_deltas(
+    report: object, state: GameState, pcs: Collection[str]
+) -> tuple[list[StateDelta], list[tuple[object, str]]]:
+    """Code's relationship changes from the extractor's ``knows`` first meetings and its
+    ``acts``, and the rejected entries with why (D-067)."""
+    data = report if isinstance(report, dict) else {}
+    rels: dict[str, JSON] = {}
+    bad: list[tuple[object, str]] = []
+
+    def person(eid: object) -> bool:
+        entity = state.entities.get(eid) if isinstance(eid, str) else None
+        return entity is not None and entity.kind == "character" and eid not in pcs
+
+    knows = data.get("knows")
+    for row in knows if isinstance(knows, list) else []:
+        meeting = row.get("first_meeting") if isinstance(row, dict) else None
+        eid = row.get("id") if isinstance(row, dict) else None
+        if meeting is None or not person(eid) or relationship(state, eid) or eid in rels:
+            continue  # only a character's first meeting sets where they start
+        if (new := start(meeting)) is None:
+            bad.append((row, f"first_meeting must be one of {', '.join(FIRST_MEETINGS)}"))
+        else:
+            rels[eid] = new
+    acts = data.get("acts", [])
+    if not isinstance(acts, list):
+        bad.append((acts, "acts must be a list"))
+        acts = []
+    moved: set[str] = set()
+    for row in acts:
+        eid = row.get("id") if isinstance(row, dict) else None
+        kind = row.get("kind") if isinstance(row, dict) else None
+        witness = row.get("witness") if isinstance(row, dict) else None
+        if not person(eid):
+            bad.append((row, "an act needs a non-player character's ID"))
+        elif eid in moved:
+            bad.append((row, "one change per character per turn"))
+        elif kind not in ACTS or witness not in WITNESS:
+            bad.append((row, "kind and witness must be from the lists"))
+        else:
+            rel = rels.get(eid) or relationship(state, eid) or start("curious")
+            assert rel is not None
+            _, rels[eid] = price(rel, kind, witness)
+            moved.add(eid)
+    deltas = [StateDelta("set", eid, RELATIONSHIP, rel) for eid, rel in rels.items()]
+    return deltas, bad

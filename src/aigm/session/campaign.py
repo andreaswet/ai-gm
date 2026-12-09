@@ -47,11 +47,14 @@ from aigm.pipeline import (
     Waiting,
     turn_seed,
 )
+from aigm.pipeline.extraction import LAST_PLACE
+from aigm.pipeline.relations import relationship, step
 from aigm.ruleset import JSON, AttackRecord, Choice, Panel, Pick, RollCard, Ruleset
 from aigm.session.settings import SettingPack, load_setting, place_position, rules_pack_folder
 
-HIDDEN = ("notes", "sheet")
-"""Fields only the AI reads: hidden notes (D-032) and the full people sheet (D-068)."""
+HIDDEN = ("notes", "sheet", "relationship", "knows_player")
+"""Fields only the AI reads: hidden notes (D-032), the full people sheet (D-068), the raw
+relationship record (D-067; the People tab shows its step) and what they know (D-070)."""
 """A character's hidden text (D-032): the AI reads it, the player never sees it."""
 
 INTENT_ERROR_MESSAGE = "I couldn't resolve that action. Try rephrasing or naming your target."
@@ -223,6 +226,19 @@ class MapPoint:
     description: str
     x: float
     y: float
+
+
+@dataclass(frozen=True)
+class PersonView:
+    """One character the player has met, as the People tab shows them (D-032)."""
+
+    id: str
+    name: str
+    place: str | None
+    step: str | None
+    score: int | None
+    health: tuple[int, int] | None
+    description: str
 
 
 @dataclass(frozen=True)
@@ -759,6 +775,34 @@ class CampaignSession:
                 None,
             )
         return MapView(setting.name, tuple(self._map_points.values()), marker)
+
+    def people(self) -> list[PersonView]:
+        """Everyone the player has met, newest first: anyone who has been in the scene with
+        them, so code keeps a last known place for them. Hidden fields stay out (D-032)."""
+        with self._open():
+            state = self._state
+        pcs = set(state.pcs(self._player_id))
+        people = []
+        for eid, entity in state.entities.items():
+            place_id = entity.attrs.get(LAST_PLACE)
+            if entity.kind != "character" or eid in pcs or not isinstance(place_id, str):
+                continue
+            seen = _for_player(entity.attrs)
+            place = state.entities.get(place_id)
+            rel = relationship(state, eid)
+            description = seen.get("description")
+            people.append(
+                PersonView(
+                    eid,
+                    entity_title(seen) or eid,
+                    entity_title(place.attrs) if place else None,
+                    step(rel["score"]) if rel else None,
+                    rel["score"] if rel else None,
+                    self.ruleset.health(entity.to_json()),
+                    description if isinstance(description, str) else "",
+                )
+            )
+        return people[::-1]
 
     def summary(self) -> SessionSummary:
         with self._open():

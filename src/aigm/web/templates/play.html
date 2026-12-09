@@ -336,6 +336,21 @@
         {% endfor %}
       </dialog>
       <button class="dice-tab" type="button" data-dice-turn aria-controls="dice-panel" aria-haspopup="dialog">Dice</button>
+      {% set carded = ((history + [waiting.turn]) if waiting else history)|selectattr("cards")|list %}
+      {% if carded %}
+      {% set last = carded[-1] %}
+      <aside class="dice-dock" aria-labelledby="dice-dock-heading">
+        <h2 class="kicker" id="dice-dock-heading">Latest rolls · turn {{ last.turn }}</h2>
+        <ul>
+          {% for card in last.cards|reverse %}
+          <li><button type="button" class="dock-card" data-dice-turn="{{ last.turn }}" data-dice-card="{{ loop.index0 }}" aria-controls="dice-panel" aria-haspopup="dialog">
+            <span class="roll-title">{{ card.title }}</span>
+            <span class="roll-badge{% if card.good %} good{% elif card.good is false %} bad{% endif %}">{{ card.outcome }}</span>
+          </button></li>
+          {% endfor %}
+        </ul>
+      </aside>
+      {% endif %}
       {{ dice_panel((history + [waiting.turn]) if waiting else history) }}
       {% endif %}
     </div>

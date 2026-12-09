@@ -1857,3 +1857,14 @@ def test_party_plates_show_the_rulesets_extra_bars(
     form = {"csrf": token, "name": "d20", "ruleset": "d20", "character": "Wren", "rules": "sample"}
     client.post("/campaigns", data=form)
     assert "<span>9/9 WP</span>" in client.get("/campaigns/d20").text
+
+
+def test_wide_screens_dock_the_latest_rolls(client: TestClient) -> None:
+    token = login(client)
+    create_campaign(client, token)
+    assert "dice-dock" not in client.get("/campaigns/first").text  # no rolls yet
+    set_testing_mode(client, token, True)
+    client.post("/campaigns/first/turn", data={"action": ACTION, "csrf": token})
+    page = client.get("/campaigns/first").text
+    assert 'class="dice-dock"' in page and "Latest rolls · turn 1" in page
+    assert 'data-dice-turn="1" data-dice-card="0"' in page

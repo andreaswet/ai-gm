@@ -84,7 +84,8 @@ document.querySelectorAll("[data-dice-turn]").forEach((button) => {
     const id = button.dataset.diceTurn;
     const turn = id && dicePanel.querySelector(`#dice-turn-${id}`);
     if (!turn) return;
-    const card = turn.querySelector(".roll-card");
+    const cards = turn.querySelectorAll(".roll-card");
+    const card = cards[Number(button.dataset.diceCard || 0)] ?? cards[0];
     if (card) card.open = true;
     turn.scrollIntoView({ block: "start" });
     (card?.querySelector("summary") ?? turn).focus?.();

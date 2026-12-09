@@ -6,4 +6,4 @@
 
 **Why:** Players want to see why a roll came out the way it did. Putting every word in the ruleset keeps the core rules-agnostic (golden rule 2): a d20 roll-under card and a d6 pool card look different only because their rulesets write different lines. Building cards from saved details instead of storing them means a ruleset can improve its cards later without a migration; a turn saved before a fact was recorded just shows less, so `roll_cards` must never raise on missing or odd details.
 
-**Status:** accepted (first merged as D-062, renumbered because D-062 was already taken)
+**Status:** accepted (first merged as D-062, renumbered because D-062 was already taken). On wide screens, D-076 also docks the latest rolls beside the story.

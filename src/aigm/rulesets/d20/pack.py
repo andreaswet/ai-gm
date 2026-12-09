@@ -235,6 +235,24 @@ class ItemRule:
     """Dice of HP it restores, or ``None`` for an item with no rule effect."""
     say: str | None = None
     """One example line of how a player would use it."""
+    weight: int = 1
+    """Inventory rows one of it takes (0 for a tiny item)."""
+    per_row: int = 1
+    """How many of it share one row, such as food rations."""
+    capacity: int = 0
+    """Extra rows it gives, such as a backpack; only one such item counts, and it is free."""
+
+
+@dataclass(frozen=True)
+class Carry:
+    """How much a character carries without trouble (D-055, issue #323)."""
+
+    attribute: str
+    """Capacity is this attribute divided by ``divide``, rounded up; over it, this
+    attribute is rolled to move in a fight or walk a shift."""
+    divide: int
+    coins_per_row: int
+    """Every this many coins take a row; fewer are free."""
 
 
 @dataclass(frozen=True)
@@ -301,6 +319,10 @@ class RulesPack:
     """Step-by-step character creation (D-055), or ``None`` for the fixed sheet."""
     ranged_mishaps: tuple[Mishap, ...] = ()
     """What a natural 20 on a ranged attack draws (optional rule, issue #338)."""
+    money: dict[str, int] = field(default_factory=dict)
+    """Each coin's worth in the smallest coin (issue #323)."""
+    carry: Carry | None = None
+    """Carrying capacity, or ``None`` for a pack without encumbrance (issue #323)."""
 
     @property
     def max_attribute(self) -> int:
@@ -467,7 +489,35 @@ def _pack(data: dict[str, Any]) -> RulesPack:
         items={name: _item(name, row) for name, row in data.get("items", {}).items()},
         creation=parse_creation(data.get("creation"), attributes, skills, weapons, armor),
         ranged_mishaps=ranged,
+        money=_money(data.get("money")),
+        carry=_carry(data.get("carry"), attributes),
     )
+
+
+def _money(table: object) -> dict[str, int]:
+    """The optional ``[money]`` table: coin name = its worth in the smallest coin."""
+    if table is None:
+        return {}
+    if not isinstance(table, dict) or not table:
+        raise ValueError("money must name at least one coin")
+    for name, worth in table.items():
+        if type(worth) is not int or worth < 1:
+            raise ValueError(f"money.{name} must be a positive whole number")
+    if 1 not in table.values():
+        raise ValueError("money needs a coin worth 1")
+    return {_text(k, "money"): v for k, v in table.items()}
+
+
+def _carry(table: object, attributes: tuple[str, ...]) -> Carry | None:
+    """The optional ``[carry]`` table: capacity from an attribute, and coins per row."""
+    if table is None:
+        return None
+    if not isinstance(table, dict) or table.get("attribute") not in attributes:
+        raise ValueError("carry.attribute must be one of the attributes")
+    divide, coins = table.get("divide", 1), table.get("coins_per_row", 0)
+    if type(divide) is not int or divide < 1 or type(coins) is not int or coins < 0:
+        raise ValueError("carry.divide and carry.coins_per_row must be whole numbers")
+    return Carry(table["attribute"], divide, coins)
 
 
 def _people(table: object) -> People | None:
@@ -639,7 +689,13 @@ def _item(name: str, row: object) -> ItemRule:
     say = row.get("say")
     if say is not None and not (isinstance(say, str) and say.strip()):
         raise ValueError(f"items.{name}.say must be a line of text")
-    return ItemRule(None if heal is None else _dice_pair(heal, f"items.{name}.heal"), say)
+    numbers = {"weight": 0 if row.get("tiny") else row.get("weight", 1)}
+    numbers |= {k: row[k] for k in ("per_row", "capacity") if k in row}
+    for key, value in numbers.items():
+        if type(value) is not int or value < (1 if key == "per_row" else 0):
+            raise ValueError(f"items.{name}.{key} must be a whole number")
+    heal_dice = None if heal is None else _dice_pair(heal, f"items.{name}.heal")
+    return ItemRule(heal_dice, say, **numbers)
 
 
 def _dice_pair(value: object, where: str) -> tuple[int, int]:

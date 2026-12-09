@@ -151,6 +151,7 @@ from aigm.ruleset import (
     JSON,
     Action,
     Choice,
+    Coins,
     CompelledTurns,
     DeclinedChoices,
     Foe,
@@ -1254,7 +1255,8 @@ class TurnPipeline:
         # Companions join by agreement and walk the reaction ladder (D-067).
         bonds, bad_bonds = companion_deltas(output, new_state, pcs)
         # Items change hands only through code (D-055, issue #271).
-        moved, bad_items = item_deltas(output, new_state, pcs)
+        units = self.ruleset.coin_units() if isinstance(self.ruleset, Coins) else None
+        moved, bad_items = item_deltas(output, new_state, pcs, units)
         # Places remember the player's crimes, and who knows about them (D-083).
         wrongs, bad_crimes = crime_deltas(output, new_state, pcs)
         # Things set for a later time on the clock (D-084).

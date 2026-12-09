@@ -130,6 +130,13 @@ damage = 10
 type = "slash"
 requires = 14
 
+# An animal's natural weapon, used by its foe sheet.
+[weapons.Fangs]
+skill = "Brawling"
+damage = 6
+type = "pierce"
+no_parry = true
+
 # A made-up weapon to exercise the optional gear fields.
 [weapons.Hookblade]
 skill = "Blades"
@@ -206,3 +213,31 @@ injuries = [
   { up_to = 19, text = "a lasting scar", loss = { max_wp = 1 } },
   { up_to = 20, text = "a gap in their memory, to be played out", days = [1, 6], play = "They have trouble recognizing familiar faces." },
 ]
+
+# Optional: foe sheets by kind (D-054). The intent AI names a kind for a new foe and code
+# copies its sheet; attributes and skills not listed come from the [npc] rules.
+[foes.cutpurse]
+creature = "humanoid"
+hp = 7
+skills = { Blades = 11, Evading = 12, Sneaking = 13 }
+weapon = "Club"
+armor = "Leather"
+
+[foes.reeve]
+creature = "humanoid"
+hp = 14
+wp = 12
+attributes = { MIG = 15 }
+skills = { Blades = 14, Evading = 10, Pleading = 13 }
+weapon = "Sword"
+armor = "Plate"
+damage_bonus = 4
+nature = ["mortal"]
+abilities = ["Stand fast"]
+
+[foes.marsh-hound]
+creature = "animal"
+hp = 9
+skills = { Brawling = 12, Evading = 13, Tracking = 15 }
+weapon = "Fangs"
+movement = 14

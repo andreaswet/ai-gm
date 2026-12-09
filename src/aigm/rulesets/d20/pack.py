@@ -10,14 +10,15 @@ the damage bonus dice, the extra die against a prone target and the mishap table
 rolls end it either way, the die of HP a character gets back, the skills for rallying and
 saving a life, and the table of severe injuries. ``combat.unarmed`` names the weapon entry
 used by a character with nothing in hand, and an optional ``[npc]`` table gives the numbers
-for non-player characters (issue #201). Pack content stays off GitHub, except the made-up
+for non-player characters (issue #201). Optional ``[foes.<kind>]`` tables are foe sheets
+(D-054): what a new foe of that kind starts with. Pack content stays off GitHub, except the made-up
 sample pack used by tests.
 """
 
 from __future__ import annotations
 
 import tomllib
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -128,6 +129,34 @@ class NpcRules:
     """The skill that can't sway a monster unless its sheet says it can be persuaded."""
 
 
+FOE_CREATURES = ("humanoid", "animal")
+"""Creature words a foe sheet may set; monster sheets come with their attack tables."""
+
+
+@dataclass(frozen=True)
+class FoeSheet:
+    """A kind of foe in the pack (D-054). Code copies it onto a new foe of that kind."""
+
+    creature: str
+    """``humanoid`` or ``animal`` (D-049): set by the sheet, not by the AI."""
+    hp: int
+    wp: int | None = None
+    attributes: dict[str, int] = field(default_factory=dict)
+    """Only the attributes the sheet lists; others come from the ``[npc]`` rules."""
+    skills: dict[str, int] = field(default_factory=dict)
+    weapon: str | None = None
+    armor: str | None = None
+    helmet: str | None = None
+    damage_bonus: int = 0
+    """Sides of the damage bonus die, or 0 for none."""
+    movement: int | None = None
+    persuadable: bool | None = None
+    nature: tuple[str, ...] = ()
+    """Kinds that rules or abilities refer to, such as undead."""
+    abilities: tuple[str, ...] = ()
+    """A named foe's abilities, kept on the sheet until abilities are built."""
+
+
 @dataclass(frozen=True)
 class RulesPack:
     name: str
@@ -172,6 +201,8 @@ class RulesPack:
     helmets: dict[str, Armor] = field(default_factory=dict)
     rest: Rest | None = None
     hazards: dict[str, tuple[int, int]] = field(default_factory=dict)
+    foes: dict[str, FoeSheet] = field(default_factory=dict)
+    """Foe sheets by kind (D-054)."""
 
     @property
     def max_attribute(self) -> int:
@@ -266,6 +297,19 @@ def _pack(data: dict[str, Any]) -> RulesPack:
     if unarmed is not None and unarmed not in weapons:
         raise ValueError("combat.unarmed must name a weapon in the pack's list")
     helmets = _armor(data.get("helmets", {}), skills)
+    foes = {
+        _text(kind, "foes"): _foe(kind, row, attributes, skills, weapons, armor, helmets, top)
+        for kind, row in data.get("foes", {}).items()
+    }
+    # Bare hands are not a weapon to hold: a sheet naming them attacks unarmed.
+    foes = {k: replace(s, weapon=None) if s.weapon == unarmed else s for k, s in foes.items()}
+    if unarmed is None and any(sheet.weapon is None for sheet in foes.values()):
+        raise ValueError("a foe sheet without a weapon needs combat.unarmed")
+    for kind, sheet in foes.items():
+        might = sheet.attributes.get(strength or "")
+        weapon = weapons.get(sheet.weapon or unarmed or "")
+        if might is not None and weapon is not None and 2 * might < weapon.requires:
+            raise ValueError(f"foe {kind}: too weak to use its weapon")
     for key, table in (("weapon", weapons), ("armor", armor), ("helmet", helmets)):
         if key in character and character[key] not in table:
             raise ValueError(f"character {key} {character[key]!r} is not in the pack's list")
@@ -299,6 +343,7 @@ def _pack(data: dict[str, Any]) -> RulesPack:
             name: _dice_pair(dice, f"hazards.{name}")
             for name, dice in data.get("hazards", {}).items()
         },
+        foes=foes,
     )
 
 
@@ -506,6 +551,71 @@ def _npc(raw: dict[str, Any] | None, skills: dict[str, str]) -> NpcRules | None:
     if persuasion is not None and persuasion not in skills:
         raise ValueError("npc.persuasion must come from the skill list")
     return NpcRules(attribute, tuple(rows), evade, persuasion)
+
+
+def _foe(
+    kind: str,
+    row: dict[str, Any],
+    attributes: tuple[str, ...],
+    skills: dict[str, str],
+    weapons: dict[str, Weapon],
+    armor: dict[str, Armor],
+    helmets: dict[str, Armor],
+    top: int,
+) -> FoeSheet:
+    """A foe sheet, checked against the pack's own lists."""
+    where = f"foe {kind}"
+    creature = row["creature"]
+    if creature not in FOE_CREATURES:
+        raise ValueError(f"{where}: creature must be one of {', '.join(FOE_CREATURES)}")
+
+    def whole(key: str, low: int, high: int | None = None) -> int | None:
+        value = row.get(key)
+        if value is not None and (
+            type(value) is not int or value < low or (high is not None and value > high)
+        ):
+            raise ValueError(f"{where}: {key} must be a whole number of at least {low}")
+        return value
+
+    numbers = {"attributes": attributes, "skills": skills}
+    sheet: dict[str, dict[str, int]] = {}
+    for key, names in numbers.items():
+        table = row.get(key, {})
+        if not isinstance(table, dict) or not all(
+            name in names and type(v) is int and 1 <= v <= top for name, v in table.items()
+        ):
+            raise ValueError(f"{where}: {key} must map known names to 1-{top}")
+        sheet[key] = dict(table)
+    gear: dict[str, str | None] = {}
+    for key, table in (("weapon", weapons), ("armor", armor), ("helmet", helmets)):
+        name = row.get(key)
+        if name is not None and name not in table:
+            raise ValueError(f"{where}: {key} {name!r} is not in the pack's list")
+        gear[key] = name
+    persuadable = row.get("persuadable")
+    if persuadable is not None and type(persuadable) is not bool:
+        raise ValueError(f"{where}: persuadable must be a boolean")
+    words = {}
+    for key in ("nature", "abilities"):
+        items = row.get(key, [])
+        if not isinstance(items, list):
+            raise ValueError(f"{where}: {key} must be a list")
+        words[key] = tuple(_text(item, f"{where} {key}") for item in items)
+    hp = whole("hp", 1)
+    if hp is None:
+        raise ValueError(f"{where}: hp is required")
+    return FoeSheet(
+        creature=creature,
+        hp=hp,
+        wp=whole("wp", 1),
+        attributes=sheet["attributes"],
+        skills=sheet["skills"],
+        damage_bonus=whole("damage_bonus", 0) or 0,
+        movement=whole("movement", 0),
+        persuadable=persuadable,
+        **gear,
+        **words,
+    )
 
 
 def _text(value: object, where: str) -> str:

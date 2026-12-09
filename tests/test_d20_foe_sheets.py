@@ -191,3 +191,13 @@ def test_a_sheet_foe_attacks_as_far_as_its_weapon_reaches() -> None:
     result = _fight(state, Foe("rat"))
     assert [a["name"] for a in result.details["attacks"]] == ["rat"]
     assert RS._foe_reach(long) == 4 and RS._foe_reach({"attack": 9}) == RS.pack.reach
+
+
+def test_foe_numbers_stay_under_the_packs_highest_attribute(tmp_path: Path) -> None:
+    text = (SAMPLE / "rules.toml").read_text().replace("Tracking = 15 }", "Tracking = 20 }")
+    (tmp_path / "rules.toml").write_text(text)
+    assert load_rules_pack(tmp_path).foes["marsh-hound"].skills["Tracking"] == 20
+    low = text.replace("{ up_to = 20, chance = 10 }", "{ up_to = 18, chance = 10 }")
+    (tmp_path / "rules.toml").write_text(low)
+    with pytest.raises(RulesPackError, match="skills must map known names to 1-18"):
+        load_rules_pack(tmp_path)

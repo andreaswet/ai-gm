@@ -296,7 +296,7 @@ def _pack(data: dict[str, Any]) -> RulesPack:
         raise ValueError("combat.unarmed must name a weapon in the pack's list")
     helmets = _armor(data.get("helmets", {}), skills)
     foes = {
-        _text(kind, "foes"): _foe(kind, row, attributes, skills, weapons, armor, helmets)
+        _text(kind, "foes"): _foe(kind, row, attributes, skills, weapons, armor, helmets, top)
         for kind, row in data.get("foes", {}).items()
     }
     # Bare hands are not a weapon to hold: a sheet naming them attacks unarmed.
@@ -558,6 +558,7 @@ def _foe(
     weapons: dict[str, Weapon],
     armor: dict[str, Armor],
     helmets: dict[str, Armor],
+    top: int,
 ) -> FoeSheet:
     """A foe sheet, checked against the pack's own lists."""
     where = f"foe {kind}"
@@ -578,9 +579,9 @@ def _foe(
     for key, names in numbers.items():
         table = row.get(key, {})
         if not isinstance(table, dict) or not all(
-            name in names and type(v) is int and 1 <= v <= SIDES for name, v in table.items()
+            name in names and type(v) is int and 1 <= v <= top for name, v in table.items()
         ):
-            raise ValueError(f"{where}: {key} must map known names to 1-{SIDES}")
+            raise ValueError(f"{where}: {key} must map known names to 1-{top}")
         sheet[key] = dict(table)
     gear: dict[str, str | None] = {}
     for key, table in (("weapon", weapons), ("armor", armor), ("helmet", helmets)):

@@ -241,6 +241,38 @@ class ItemRule:
     """How many of it share one row, such as food rations."""
     capacity: int = 0
     """Extra rows it gives, such as a backpack; only one such item counts, and it is free."""
+    price: int | None = None
+    """What it costs, in the smallest coin; ``None`` when it can't be bought (issue #326)."""
+    supply: str = "common"
+    """Where it can be bought: one of ``SUPPLY``."""
+
+
+SUPPLY = ("common", "uncommon", "rare", "unique")
+"""Common anywhere, uncommon from its maker, rare by special order, unique never."""
+
+
+@dataclass(frozen=True)
+class Service:
+    """Something paid for rather than carried (issue #326)."""
+
+    price: int
+    effect: str | None = None
+    """``healer`` (their care succeeds) or ``drink`` (counts toward ``limit`` a shift)."""
+    limit: int = 0
+
+
+@dataclass(frozen=True)
+class Trade:
+    """Haggling and selling (issue #326)."""
+
+    skill: str | None = None
+    """The skill whose roll moves the next deal's price."""
+    haggle: int = 0
+    """Percent a won roll takes off a price (or adds when selling)."""
+    sell: int = 100
+    """Percent of the price a character gets when selling."""
+    drunk: str | None = None
+    """The condition each drink past a service's limit in a shift gives."""
 
 
 @dataclass(frozen=True)
@@ -330,6 +362,8 @@ class RulesPack:
     carry: Carry | None = None
     """Carrying capacity, or ``None`` for a pack without encumbrance (issue #323)."""
     at_hand: int = 1
+    services: dict[str, Service] = field(default_factory=dict)
+    trade: Trade = field(default_factory=Trade)
     """Most weapons a character keeps at hand, the one in hand and a shield included."""
 
     @property
@@ -502,6 +536,8 @@ def _pack(data: dict[str, Any]) -> RulesPack:
         creation=parse_creation(data.get("creation"), attributes, skills, weapons, armor, helmets),
         ranged_mishaps=ranged,
         money=_money(data.get("money")),
+        services={k: _service(k, v) for k, v in data.get("services", {}).items()},
+        trade=_trade(data.get("trade"), skills, conditions),
         carry=_carry(data.get("carry"), attributes),
     )
 
@@ -710,13 +746,43 @@ def _item(name: str, row: object) -> ItemRule:
     say = row.get("say")
     if say is not None and not (isinstance(say, str) and say.strip()):
         raise ValueError(f"items.{name}.say must be a line of text")
+    supply = row.get("supply", "common")
+    if supply not in SUPPLY:
+        raise ValueError(f"items.{name}.supply must be one of {', '.join(SUPPLY)}")
     numbers = {"weight": 0 if row.get("tiny") else row.get("weight", 1)}
+    if "price" in row:
+        numbers["price"] = row["price"]
     numbers |= {k: row[k] for k in ("per_row", "capacity") if k in row}
     for key, value in numbers.items():
         if type(value) is not int or value < (1 if key == "per_row" else 0):
             raise ValueError(f"items.{name}.{key} must be a whole number")
     heal_dice = None if heal is None else _dice_pair(heal, f"items.{name}.heal")
-    return ItemRule(heal_dice, say, **numbers)
+    return ItemRule(heal_dice, say, supply=supply, **numbers)
+
+
+def _service(name: str, row: object) -> Service:
+    if not isinstance(row, dict) or type(row.get("price")) is not int or row["price"] < 0:
+        raise ValueError(f"services.{name} needs a whole-number price")
+    effect, limit = row.get("effect"), row.get("limit", 0)
+    if effect not in (None, "healer", "drink") or type(limit) is not int or limit < 0:
+        raise ValueError(f"services.{name}: effect is healer or drink, limit a whole number")
+    return Service(row["price"], effect, limit)
+
+
+def _trade(table: object, skills: dict[str, str], conditions: dict[str, str]) -> Trade:
+    if table is None:
+        return Trade()
+    if not isinstance(table, dict):
+        raise ValueError("trade must be a table")
+    skill, drunk = table.get("skill"), table.get("drunk")
+    if skill is not None and skill not in skills:
+        raise ValueError("trade.skill must be a skill")
+    if drunk is not None and drunk not in conditions:
+        raise ValueError("trade.drunk must be a condition")
+    haggle, sell = table.get("haggle", 0), table.get("sell", 100)
+    if type(haggle) is not int or not 0 <= haggle <= 100 or type(sell) is not int or sell < 0:
+        raise ValueError("trade.haggle and trade.sell are whole percents")
+    return Trade(skill, haggle, sell, drunk)
 
 
 def _dice_pair(value: object, where: str) -> tuple[int, int]:

@@ -140,6 +140,7 @@ from aigm.rulesets.d20 import (
     maneuvers,
     npc_combat,
     person_stats,
+    trade,
 )
 from aigm.rulesets.d20 import fight as fights
 from aigm.rulesets.d20.cards import roll_cards
@@ -239,6 +240,9 @@ CODE_ONLY = (
     "coins",
     carry.CARRYING,
     gear.AT_HAND,
+    trade.BARGAIN,
+    trade.PAID_CARE,
+    trade.DRINKS,
 )
 """Sheet entries the rules write; the extractor may not create them (D-036). The pack's
 attributes are code-only too (issue #315)."""
@@ -692,6 +696,17 @@ class D20:
                 f"Choices by weapon: {json.dumps(multi_type, sort_keys=True)}.{unarmed_hint}"
             ),
         }
+        trader: JSON = (
+            {
+                "trader": {
+                    "type": "string",
+                    "description": f"For a {self.pack.trade.skill} roll before a deal: the "
+                    "exact ID of who the deal is with.",
+                }
+            }
+            if self.pack.trade.skill and self.pack.money
+            else {}
+        )
         return {
             "oneOf": [
                 {
@@ -724,6 +739,7 @@ class D20:
                                     "description": "One character present who helps "
                                     "the actor with this attempt, if any: their exact ID.",
                                 },
+                                **trader,
                                 "passive": {
                                     "type": "boolean",
                                     "description": "True when the game master calls for "
@@ -916,6 +932,7 @@ class D20:
                     },
                 },
                 *self._recovery_actions(),
+                *self._trade_actions(),
                 _action_spec("escape", "Try to escape a grapple.", {}),
                 _action_spec("release", "Release the foe the actor is grappling.", {}),
                 _action_spec(
@@ -941,6 +958,48 @@ class D20:
                 "creatures": {kind: sheet.creature for kind, sheet in self.pack.foes.items()},
             }
         }
+
+    def _trade_actions(self) -> list[JSON]:
+        """Buying and selling with someone present, when the pack has money (#326)."""
+        if not self.pack.money:
+            return []
+        priced = [k for k, r in self.pack.items.items() if r.price is not None]
+        fields: JSON = {
+            "item": {"enum": [*priced, *self.pack.services]},
+            "trader": {"type": "string", "description": "The exact ID of who they deal with."},
+            "count": {"type": "integer", "minimum": 1},
+            "price_percent": {
+                "type": "integer",
+                "description": "Only when local supply or demand changes the usual price: "
+                "the GM's percent of it, with price_reason.",
+            },
+            "price_reason": {"type": "string"},
+        }
+        buying: JSON = {
+            "maker": {"type": "boolean", "description": "True when the trader makes it."},
+            "special_order": {
+                "type": "boolean",
+                "description": "True when it is ordered specially and the wait is accepted.",
+            },
+            "patient": {"type": "string", "description": "For a healer: who is tended."},
+        }
+        return [
+            _action_spec(
+                "buy",
+                "Buy an item or a service from someone present, outside fights. Code "
+                "checks the price, the supply and the coins.",
+                {**fields, **buying},
+                "item",
+                "trader",
+            ),
+            _action_spec(
+                "sell",
+                "Sell a carried item to someone present, outside fights.",
+                fields,
+                "item",
+                "trader",
+            ),
+        ]
 
     def _recovery_actions(self) -> list[JSON]:
         actions = [
@@ -1125,6 +1184,9 @@ class D20:
             return self._pick_up(action, state, dice)
         if action.kind in (*gear.FREE, "pick_up", "take_off", "put_on"):
             return gear.resolve(self, action, state)
+        if action.kind in ("buy", "sell"):
+            self._outside_fight(action, state)
+            return trade.resolve(self, action, state, dice)
         if action.kind in ("carry", "put_down"):
             return self._carry(action, state)
         if action.kind == "use_item":
@@ -1233,6 +1295,9 @@ class D20:
             )
             success, summary = _group_result(success, rows, summary)
         details.update(roll=roll.kept, dice=list(roll.dice), natural=roll.natural, slip=slip)
+        if skill == self.pack.trade.skill and self.pack.money:  # haggling (issue #326)
+            deal = trade.bargain(self, action.actor, params.get("trader"), success, roll.natural)
+            helped = [*helped, StateDelta("set", action.actor, trade.BARGAIN, deal)]
         if time:
             unit, reason = time
             changes = _Changes(state)
@@ -4913,7 +4978,12 @@ class D20:
         bonus = 0
         if params.get("carer") is not None:
             carer = self._present(state, params["carer"], "carer", (actor,))
-            roll = self._care_roll(start_state or state, carer, dice, details["slip"])
+            if char.get(trade.PAID_CARE) == carer:  # a paid healer's care succeeds (#326)
+                roll = D20Roll(SIDES, (), 0, True)
+                details["slip"].append([changes.name(carer), "paid healer: succeeds"])
+                changes.set(actor, trade.PAID_CARE, None)
+            else:
+                roll = self._care_roll(start_state or state, carer, dice, details["slip"])
             details["acting"] = [carer]
             if roll.success:
                 bonus = sum(dice.roll(1, rules.care_hp, label=f"{name} extra HP from care"))

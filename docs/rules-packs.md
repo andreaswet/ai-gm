@@ -140,3 +140,10 @@ item from), and `food` and `coins` dice; `attribute_floor`; `food_item` and
 `coin` (what kit food and coins are); `movement.attribute` with `movement.rows`
 of `up_to` and `change`; and `[creation.ready.<name>]` drafts the player can take
 whole as ready-made characters.
+
+Trade (D-092, #326): an item can give `price` (in the smallest coin) and
+`supply` (`common`, `uncommon`, `rare` or `unique`). `[services."<name>"]` have
+a `price`, and optionally `effect = "healer"` (that healer's next care succeeds)
+or `effect = "drink"` with a `limit` a shift. `[trade]` gives the haggling
+`skill`, `haggle` (percent a won roll moves the next price), `sell` (percent of
+the price a seller gets) and `drunk` (the condition past the drink limit).

@@ -26,19 +26,49 @@ class Usage:
 
 @dataclass(frozen=True)
 class Pricing:
-    """Standard USD rates per million tokens, before discounts or surcharges."""
+    """USD rates per million tokens, before discounts or surcharges.
+
+    Prompt-cache reads and writes cost the input rate unless their own rates are set.
+    ``input_tokens`` passed to ``usage`` counts every prompt token, cached ones included.
+    """
 
     input_per_million: float
     output_per_million: float
+    cache_read_per_million: float | None = None
+    cache_write_per_million: float | None = None
 
     def __post_init__(self) -> None:
-        for rate in (self.input_per_million, self.output_per_million):
-            if not isfinite(rate) or rate < 0:
+        for rate in (
+            self.input_per_million,
+            self.output_per_million,
+            self.cache_read_per_million,
+            self.cache_write_per_million,
+        ):
+            if rate is not None and (not isfinite(rate) or rate < 0):
                 raise ValueError("Token rates must be finite and nonnegative")
 
-    def usage(self, input_tokens: int, output_tokens: int) -> Usage:
+    def usage(
+        self,
+        input_tokens: int,
+        output_tokens: int,
+        *,
+        cache_read_tokens: int = 0,
+        cache_write_tokens: int = 0,
+    ) -> Usage:
+        if cache_read_tokens + cache_write_tokens > input_tokens:
+            raise ValueError("Cached tokens are part of input_tokens")
+        read = self.input_per_million
+        if self.cache_read_per_million is not None:
+            read = self.cache_read_per_million
+        write = self.input_per_million
+        if self.cache_write_per_million is not None:
+            write = self.cache_write_per_million
+        uncached = input_tokens - cache_read_tokens - cache_write_tokens
         cost = (
-            input_tokens * self.input_per_million + output_tokens * self.output_per_million
+            uncached * self.input_per_million
+            + cache_read_tokens * read
+            + cache_write_tokens * write
+            + output_tokens * self.output_per_million
         ) / 1_000_000
         return Usage(input_tokens, output_tokens, cost)
 

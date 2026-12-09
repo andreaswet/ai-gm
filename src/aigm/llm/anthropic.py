@@ -15,6 +15,10 @@ if TYPE_CHECKING:
 
 
 _UNSUPPORTED_FORCED_TOOL_CHOICE = 'tool_choice: type "tool" and "any" are not supported'
+# Each role's system prompt and tool are the same on every turn, so they are cached
+# for an hour: a player's pause between turns can be longer than the 5-minute default.
+# Prefixes under the model's minimum (512 tokens on current models) are simply not cached.
+_CACHE = {"type": "ephemeral", "ttl": "1h"}
 
 
 class AnthropicProvider:
@@ -61,11 +65,13 @@ class AnthropicProvider:
         response = self._create_message(request)
 
         tokens = response.usage
+        read = tokens.cache_read_input_tokens or 0
+        written = tokens.cache_creation_input_tokens or 0
         usage = self._pricing.usage(
-            tokens.input_tokens
-            + (tokens.cache_creation_input_tokens or 0)
-            + (tokens.cache_read_input_tokens or 0),
+            tokens.input_tokens + read + written,
             tokens.output_tokens,
+            cache_read_tokens=read,
+            cache_write_tokens=written,
         )
         if json_schema is None and response.stop_reason in ("end_turn", "stop_sequence"):
             text_blocks = [block.text for block in response.content if block.type == "text"]
@@ -81,7 +87,12 @@ class AnthropicProvider:
         )
 
     def _create_message(self, request: JSON) -> "AnthropicMessage":
-        create = self._client.messages.create
+        def create(**kwargs: object) -> "AnthropicMessage":
+            system = kwargs.get("system")
+            if isinstance(system, str):
+                kwargs["system"] = [{"type": "text", "text": system, "cache_control": _CACHE}]
+            return self._client.messages.create(**kwargs)
+
         if "tools" not in request:
             return create(**request)
         if self._force_tool_choice:

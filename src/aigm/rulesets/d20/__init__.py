@@ -106,7 +106,7 @@ from dataclasses import dataclass, replace
 from itertools import accumulate
 from pathlib import Path
 
-from aigm.core.delta import CLOCK_TARGET, FIGHT_TARGET
+from aigm.core.delta import CLOCK_TARGET, FIGHT_TARGET, SCENE_TARGET
 from aigm.core.names import entity_label, entity_name, entity_title
 from aigm.dice import BACKGROUND, Dice
 from aigm.ruleset import (
@@ -239,6 +239,8 @@ CODE_ONLY = (
     "peacekeeper",
     "weapon_stuck",
     "weapon_away",
+    "never_breaks",
+    "surrendered",
     "coins",
     carry.CARRYING,
     gear.AT_HAND,
@@ -747,6 +749,7 @@ class D20:
                                     "the actor with this attempt, if any: their exact ID.",
                                 },
                                 **trader,
+                                **self._item_params(),
                                 "passive": {
                                     "type": "boolean",
                                     "description": "True when the game master calls for "
@@ -1012,6 +1015,31 @@ class D20:
             }
         }
 
+    def _item_params(self) -> JSON:
+        """Test params naming the items that matter, when the pack gives items effects."""
+        rules = self.pack.items.values()
+        if not any(r.boon or r.bane or r.needed or r.required or r.reach for r in rules):
+            return {}
+        listed = [
+            k
+            for k, r in self.pack.items.items()
+            if r.boon or r.bane or r.needed or r.required or r.reach
+        ]
+        return {
+            "items": {
+                "type": "array",
+                "items": {"enum": listed},
+                "description": "Every listed item whose having or lacking matters for this "
+                "attempt, carried or not, such as lockpicks for a lock or a blanket in the "
+                "cold. The rules add the boons and banes; leave them out of the reasons.",
+            },
+            "meters": {
+                "type": "integer",
+                "description": "Only when a listed item's range matters, such as a "
+                "grappling hook: how far, in meters.",
+            },
+        }
+
     def _trade_actions(self) -> list[JSON]:
         """Buying and selling with someone present, when the pack has money (#326)."""
         if not self.pack.money:
@@ -1260,6 +1288,12 @@ class D20:
             raise IntentError("a test needs a skill or attribute")
         attribute, target = self._target(char, skill, name)
         boons, banes = _reasons(params, "boons"), _reasons(params, "banes")
+        found, lacking, refusal = carry.item_effects(
+            self.pack, char, skill, params.get("items"), params.get("meters")
+        )
+        if refusal is not None:  # issue #327: code, not the AI, judges what items do
+            return Resolution(False, f"{name} can't: {refusal}", [], {"refused": True})
+        boons, banes = [*boons, *found], [*banes, *lacking]
         opponent = params.get("opponent")
         if opponent is not None and not isinstance(opponent, dict):
             raise IntentError("the opponent must be an object")
@@ -1959,6 +1993,7 @@ class D20:
             "ferocity": sheet.ferocity,
             "size": sheet.size,
             "peacekeeper": sheet.peacekeeper or None,
+            "never_breaks": sheet.never_breaks or None,
         }
         values.update({k: v for k, v in optional.items() if v is not None})
         for path, value in values.items():
@@ -2073,7 +2108,13 @@ class D20:
         """The next foe to attack when it has more than one character to choose from and no
         pick yet (D-045). Plays the attacks on ``dice`` up to it; the caller passes a copy."""
         pending = self._attacks(action, resolution, state, dice, ask=True, phase=phase)[1]
-        if pending is None or pending["kind"] not in ("target", "critical", "area", "fate"):
+        if pending is None or pending["kind"] not in (
+            "target",
+            "critical",
+            "area",
+            "fate",
+            "morale",
+        ):
             return None
         return FoeTurn(
             pending["foe"],
@@ -2193,6 +2234,7 @@ class D20:
         harm: list[JSON] = []
         log: list[str] = []  # the round so far (D-043): the action's result, then the foes'
         fear_reactions: list[str] = []
+        gave_up: list[JSON] = []  # foes who fled or surrendered this turn (issue #317)
         turned: list[str] = []  # who turned a brawl into a real fight (issue #226)
         if not before:
             log += _action_lines(resolution, actor_name)
@@ -2289,6 +2331,37 @@ class D20:
                 use_card(foe.id)
                 if not up:
                     continue  # down, fled, surrendered or bound: no attack
+                if (why := self._morale(fight, changes, foe.id)) is not None:
+                    # Morale may break: the AI as GM picks fight on, flee or surrender (D-035).
+                    if not chosen and ask:
+                        return Resolution(True, ""), {
+                            "kind": "morale",
+                            "foe": foe.id,
+                            "name": name,
+                            "options": (
+                                ("fight", "Fight on"),
+                                ("flee", "Flee"),
+                                ("surrender", "Surrender"),
+                            ),
+                            "log": (*(fight or {}).get("log", []), *log),
+                            "waits": (),
+                            "question": f"{name}'s morale may break: {why}. Does it fight "
+                            "on, flee or surrender? Give a short reason.",
+                        }
+                    pick = chosen.pop(0) if chosen else {}
+                    asked = fight.get("morale", {})
+                    fight = {**fight, "morale": {**asked, foe.id: [*asked.get(foe.id, []), why]}}
+                    if pick.get("target") in ("flee", "surrender"):
+                        fight = self._give_up(
+                            changes, state, fight, foe.id, pick, dice, harm, defence_slip
+                        )
+                        gave_up.append(
+                            {"name": name, "how": pick["target"], "reason": pick.get("reason")}
+                        )
+                        log.append(
+                            f"{name} {'flees' if pick['target'] == 'flee' else 'surrenders'}"
+                        )
+                        continue
                 struck = fight.get("struck", [])
                 if foe.id not in struck:
                     if len(struck) >= self._crowd(fight, changes, state):
@@ -2696,6 +2769,8 @@ class D20:
         }
         if fear_reactions:
             details["fear_reactions"] = [*base.details.get("fear_reactions", []), *fear_reactions]
+        if gave_up:
+            details["gave_up"] = [*base.details.get("gave_up", []), *gave_up]
         if before and defence_slip:
             details["defence_slip"] = defence_slip
         elif not before and (defence_slip or base.details.get("defence_slip")):
@@ -2706,6 +2781,70 @@ class D20:
             ]
         full = Resolution(base.success, base.summary, [*base.deltas, *changes.deltas], details)
         return full, None
+
+    def _morale(self, fight: JSON, changes: _Changes, eid: str) -> str | None:
+        """Why a foe's morale may break now, or ``None`` (D-035, issue #317): it is badly hurt,
+        or most of its side is down. Each reason is put to the AI as GM once a fight; a foe
+        the pack marks ``never_breaks`` never gives up."""
+        char = changes[eid]
+        if char.get("never_breaks") or eid in fight["pcs"] or char.get("companion") is True:
+            return None
+        reasons = []
+        if "max_hp" in char and 0 < char["hp"] * 2 <= char["max_hp"]:
+            reasons.append("it is badly hurt")
+        side = [
+            f
+            for f in fight["fighters"]
+            if f not in fight["pcs"] and changes[f].get("companion") is not True
+        ]
+        down = [f for f in side if not fights.can_fight(fight, f, changes[f])]
+        if len(side) > 1 and len(down) * 2 > len(side):
+            reasons.append("most of its side is down")
+        asked = fight.get("morale", {}).get(eid, [])
+        return next((r for r in reasons if r not in asked), None)
+
+    def _give_up(
+        self,
+        changes: _Changes,
+        state: JSON,
+        fight: JSON,
+        eid: str,
+        pick: JSON,
+        dice: Dice,
+        harm: list[JSON],
+        slip: list[list[str]],
+    ) -> JSON:
+        """A foe surrenders, or flees: it breaks away with its movement, and the rule for
+        leaving melee applies; once away it leaves the scene (D-035, issue #317)."""
+        char, name = changes[eid], changes.name(eid)
+        if pick.get("target") == "surrender":
+            changes.set(eid, "surrendered", True)  # kept after the fight record is gone
+            return {**fight, "out": {**fight.get("out", {}), eid: "surrendered"}}
+        apart = fights.distance(fight, eid)
+        near = [
+            p
+            for p in dict.fromkeys([*fight["pcs"], *fight["fighters"]])
+            if p != eid
+            and self._party(fight, p, changes[p])
+            and fights.can_fight(fight, p, changes[p])
+            and self._wielded(changes[p]) is not None
+            and apart <= self._reach(self._wielded(changes[p]))
+        ]
+        evade = self._defend("dodge", char, name, dice, npc=True) if near else None
+        if evade is not None and not evade.success:
+            details: JSON = {}
+            for pc in near:  # each one it breaks away from strikes at it
+                fight, blow = self._free_blow(
+                    changes, {**state, "fight": fight}, fight, pc, eid, dice, harm, details
+                )
+                if blow is not None:
+                    slip.append([blow["name"], f"free attack on {name}: {blow['damage']} damage"])
+            slip.extend(details.get("slip", []))
+            if not fights.can_fight(fight, eid, changes[eid]):
+                return fight  # cut down as it ran
+        fight = fights.with_distance(fight, eid, apart + (self._movement(char) or 0))
+        changes.deltas.append(StateDelta("remove", SCENE_TARGET, "present", eid))
+        return {**fight, "out": {**fight.get("out", {}), eid: "fled"}}
 
     @staticmethod
     def _fates(
@@ -3367,7 +3506,23 @@ class D20:
             raise IntentError(f"{name} can't act now")
         if target == actor_id and not rally and not alone:
             raise IntentError(f"{name} can't save their own life with others around")
-        if not rally:
+        boons: list[str] = []
+        used: list[StateDelta] = []
+        if not rally and rules.bandage:  # a counted item, one used each try (issue #327)
+            skill, banes = rules.heal_skill, []
+            items = carry.carried(actor)
+            key = next((k for k in items if k.lower() == rules.bandage.lower()), None)
+            if key is None:
+                banes.append(f"no {rules.bandage.lower()}")
+            else:
+                left = {k: n - (k == key) for k, n in items.items()}
+                used.append(
+                    StateDelta("set", actor_id, "items", {k: n for k, n in left.items() if n})
+                )
+            boons = [  # carried items that help this skill, such as surgical tools
+                k for k in items if (r := carry._rule(self.pack, k)) and skill in r.boon
+            ]
+        elif not rally:
             skill, banes = (
                 rules.heal_skill,
                 [] if actor.get("bandages") is True else ["no bandages"],
@@ -3378,17 +3533,18 @@ class D20:
             skill, banes = rules.rally_skill, []
         attribute, chance = self._target(actor, skill, name)
         banes += self._condition_banes(actor, attribute, skill)
-        roll = roll_under(chance, [], banes, dice, f"{name} {'rally' if rally else 'save'} roll")
-        slip = [["Bane", r] for r in banes] + [["Roll", f"{roll.kept} against {chance}"]]
+        roll = roll_under(chance, boons, banes, dice, f"{name} {'rally' if rally else 'save'} roll")
+        slip = [["Boon", r] for r in boons] + [["Bane", r] for r in banes]
+        slip.append(["Roll", f"{roll.kept} against {chance}"])
         details: JSON = {"slip": slip, "natural": roll.natural, "roll": roll.kept}
-        deltas: list[StateDelta] = []
+        deltas: list[StateDelta] = list(used)
         verb = "rallies" if rally else "tries to save"
         if roll.success and rally:
             deltas.append(StateDelta("set", target, "rallied", True))
         elif roll.success:
             changes = _Changes(state)
             details["saved"] = self._recover(changes, target, dice)
-            deltas = changes.deltas
+            deltas = [*used, *changes.deltas]
         details["tend"] = {"name": name, "target": theirs, "rally": rally, "ok": roll.success}
         word = "succeeds" if roll.success else "fails"
         return Resolution(roll.success, f"{name} {verb} {theirs} and {word}", deltas, details)
@@ -5367,7 +5523,16 @@ class D20:
             return _whole(value, 0)
         if path == "weapon_away":
             return value is None or _whole(value, 1)
-        if path in ("weapon_damaged", "weapon_stuck", "dead", "rallied", "bandages", "persuadable"):
+        if path in (
+            "weapon_damaged",
+            "weapon_stuck",
+            "dead",
+            "rallied",
+            "bandages",
+            "persuadable",
+            "surrendered",
+            "never_breaks",
+        ):
             return isinstance(value, bool)
         if path == "death":
             return value is None or (
@@ -5615,6 +5780,10 @@ class D20:
             lines.append("The fight has ended: nobody is fighting now.")
         elif details.get("outcome") == "lost":
             lines.append("The fight is over: nobody on the player's side can fight.")
+        for quit in details.get("gave_up", []):
+            word = "flees" if quit["how"] == "flee" else "surrenders"
+            why = f" ({quit['reason'].rstrip('.')})" if quit.get("reason") else ""
+            lines.append(f"{quit['name']} {word}{why}.")
         for fate in details.get("fates", []):
             word = "survives, badly hurt" if fate["fate"] == "lives" else "dies of their wounds"
             why = f" ({fate['reason'].rstrip('.')})" if fate.get("reason") else ""

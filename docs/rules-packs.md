@@ -116,6 +116,11 @@ are listed in `src/aigm/rulesets/d20/abilities.py` and show as not built yet.
 `[character] abilities` lists the starting character's abilities. Creation adds the
 kin's and the profession's ability.
 
+A foe sheet can say `never_breaks = true` for a foe that never flees or
+surrenders (issue #317). Any other foe may give up once it is badly hurt (half
+its HP or less) or most of its side is down: the AI as GM picks fight on, flee
+or surrender, once per reason in a fight.
+
 `[items."<name>"]` is optional, one table per item with a rule: `heal = [dice,
 sides]` for a potion, `say` for a usage example, and for carrying (issue #323)
 `weight` (rows one takes, default 1), `tiny = true` (takes none), `per_row` (how
@@ -159,3 +164,11 @@ a `price`, and optionally `effect = "healer"` (that healer's next care succeeds)
 or `effect = "drink"` with a `limit` a shift. `[trade]` gives the haggling
 `skill`, `haggle` (percent a won roll moves the next price), `sell` (percent of
 the price a seller gets) and `drunk` (the condition past the drink limit).
+
+Items that change rolls (#327): an item can give `boon` and `bane` (skills or
+attributes it helps or hinders when it matters and is carried), `needed` (a bane
+without it), `required` (no roll without it) and `reach` (an attribute: it works
+up to that many meters, with a bane up to twice as far). The intent AI names the
+items that matter on a test; code checks what is carried. `[death] bandage`
+names the item a life-saving try uses up; without one the try has a bane, and
+carried items with a `boon` on the healing skill help it.

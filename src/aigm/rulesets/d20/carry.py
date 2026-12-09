@@ -71,3 +71,32 @@ def over(pack: RulesPack, char: JSON) -> bool:
         return True
     room = capacity(pack, char)
     return room is not None and load(pack, char) > room
+
+
+def item_effects(
+    pack: RulesPack, char: JSON, skill: str, names: object, meters: object = None
+) -> tuple[list[str], list[str], str | None]:
+    """Boons and banes from the items the GM says matter for a roll of ``skill``, or why
+    it can't be tried (issue #327). Code checks what the character carries."""
+    boons: list[str] = []
+    banes: list[str] = []
+    held = {k.lower() for k in carried(char)}
+    for name in names if isinstance(names, list) else []:
+        rule = _rule(pack, name) if isinstance(name, str) else None
+        if rule is None:
+            continue
+        has = name.lower() in held
+        if has and skill in rule.boon:
+            boons.append(name)
+        if has and skill in rule.bane:
+            banes.append(name)
+        if not has and skill in rule.required:
+            return [], [], f"without {name} this can't be tried"
+        if not has and skill in rule.needed:
+            banes.append(f"no {name}")
+        reach = char.get(rule.reach) if has and rule.reach else None
+        if type(reach) is int and type(meters) is int and meters > reach:
+            if meters > 2 * reach:
+                return [], [], f"{name} reaches at most {2 * reach} m"
+            banes.append(f"{name} past {reach} m")
+    return boons, banes, None

@@ -17,7 +17,7 @@ Don't run it until every group below is merged.
 4. **Abilities:** group 8 (heroic and innate abilities). Needs a decision file first.
 5. **Hazards and experience:** groups 10 (poison, disease, falling, water, hunger, cold, sleep; fear is done) and 11.
 6. **Journeys, camp and food:** group 12.
-7. **Magic:** group 9 (ch5, 101 rules). Needs a decision file first. **Andreas chose to include the optional magical mishap table** (rulebook p. 59) on 2026-12-09.
+7. **Magic:** group 9 (ch5, 101 rules). Needs a decision file first. The optional magical mishap table (rulebook p. 59) is included (D-081).
 
 `reviews/book-grouped-plan.md` in the project files has the full group list and the rule counts (211 of 637 built before these threads).
 

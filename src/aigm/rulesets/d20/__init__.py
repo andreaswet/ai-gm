@@ -2046,7 +2046,15 @@ class D20:
                         counter_damage = self._counter(
                             changes[target], char, dice, target_name, parrying
                         )
-                        self._hurt(changes, foe.id, counter_damage, False, before, harm)
+                        self._hurt(
+                            changes,
+                            foe.id,
+                            counter_damage,
+                            False,
+                            before,
+                            harm,
+                            brawl_blow and parrying.brawl,
+                        )
                     if defended and parrying and parrying.durability is not None:
                         if monster is not None:
                             force = self._monster_damage(
@@ -3240,7 +3248,8 @@ class D20:
                     changes = _Changes(state)
                     harm: list[JSON] = []
                     counter = self._counter(foe, char, dice, foe_name, parrying)
-                    self._hurt(changes, action.actor, counter, True, True, harm)
+                    brawl = bool(fight.get("brawl")) and parrying.brawl
+                    self._hurt(changes, action.actor, counter, True, True, harm, brawl)
                     deltas.extend(changes.deltas)
                     details["harm"] = harm
                     summary += f"; {foe_name} strikes back"

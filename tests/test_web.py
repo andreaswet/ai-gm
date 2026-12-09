@@ -1668,3 +1668,24 @@ def test_each_party_member_has_their_own_portrait(client: TestClient) -> None:
     assert 'alt="Portrait of Bram"' in page.text and 'alt="Portrait of Ash"' not in page.text
     assert client.get("/campaigns/trio/portrait/pc2").content == PNG
     assert client.get("/campaigns/trio/portrait/pc1").status_code == 404
+
+
+def test_the_start_screen_lists_starts_and_checks_the_setting(
+    client: TestClient,
+    tmp_path: Path,
+) -> None:
+    data = tmp_path / "campaigns"
+    shutil.copytree(SETTING_SAMPLE, data / "settings" / SETTING_SAMPLE.name)
+    token = login(client)
+    page = client.get("/").text
+    assert '<option value="washed_ashore">Brackenreach · Washed ashore (relaxed)</option>' in page
+    assert "Trouble at the ferry (action)" in page
+    form = {"csrf": token, "ruleset": "simple_d6", "character": "Rowan", "start": "ferry_brawl"}
+    no_setting = client.post("/campaigns", data={**form, "name": "lost"})
+    assert no_setting.status_code == 400 and not (data / "lost.sqlite3").exists()
+    made = client.post(
+        "/campaigns",
+        data={**form, "name": "brawl", "setting": "brackenreach"},
+        follow_redirects=False,
+    )
+    assert made.status_code == 303

@@ -6,14 +6,13 @@ import shutil
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 
 from aigm.llm import Completion, FakeProvider, Usage
 from aigm.pipeline import Providers
 from aigm.session import CampaignSession
 from aigm.session.settings import PACES, SettingPackError, load_setting_pack
-from tests.test_web import SETTING_SAMPLE, client, login, web_config  # noqa: F401
 
+SETTING_SAMPLE = Path(__file__).parents[1] / "playtests" / "settings" / "brackenreach"
 USAGE = Usage(0, 0, 0.0)
 
 
@@ -85,24 +84,3 @@ def test_the_opening_uses_the_chosen_place_situation_and_people(tmp_path: Path) 
     assert "You wake on the riverbank" in sent and "Start gently" in sent
     plain = _create(tmp_path, None)._state.scene
     assert plain.location == "alderbank" and plain.present == ["player"]
-
-
-def test_the_start_screen_lists_starts_and_checks_the_setting(
-    client: TestClient,  # noqa: F811
-    tmp_path: Path,
-) -> None:
-    data = tmp_path / "campaigns"
-    shutil.copytree(SETTING_SAMPLE, data / "settings" / SETTING_SAMPLE.name)
-    token = login(client)
-    page = client.get("/").text
-    assert '<option value="washed_ashore">Brackenreach · Washed ashore (relaxed)</option>' in page
-    assert "Trouble at the ferry (action)" in page
-    form = {"csrf": token, "ruleset": "simple_d6", "character": "Rowan", "start": "ferry_brawl"}
-    no_setting = client.post("/campaigns", data={**form, "name": "lost"})
-    assert no_setting.status_code == 400 and not (data / "lost.sqlite3").exists()
-    made = client.post(
-        "/campaigns",
-        data={**form, "name": "brawl", "setting": "brackenreach"},
-        follow_redirects=False,
-    )
-    assert made.status_code == 303

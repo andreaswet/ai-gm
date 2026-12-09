@@ -287,6 +287,7 @@ def next_round(fight: JSON, dice: Dice) -> JSON:
         "acted": [],
         "reacted": [],
         "waited": [],
+        "struck": [],
         "log": [],
         "turn": None,
         "cards": draw_cards(fighters, pcs, dice, fight.get("groups")),

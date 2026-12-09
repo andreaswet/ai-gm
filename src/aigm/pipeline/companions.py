@@ -91,6 +91,8 @@ def companion_deltas(
             bad.append((row, "only a character present can join"))
         elif bond(state, eid) is not None or eid in done:
             bad.append((row, "already a companion"))
+        elif state.fight:  # striking the party's foe doesn't make an ally (issue #227)
+            bad.append((row, "nobody joins during a fight"))
         elif row.get("agreed_by") not in pcs:
             bad.append((row, "agreed_by must name the player character who agreed"))
         elif not all(

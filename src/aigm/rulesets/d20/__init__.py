@@ -1731,6 +1731,8 @@ class D20:
         attacks: list[JSON] = []
         defence_slip: list[list[str]] = []
         foes = [f for f in action.foes if changes[f.id].get("kind") not in NOT_FIGHTERS]
+        if state.get("fight"):
+            foes = self._newcomers(action, state, foes)
         fighting = foes
         for foe in foes:
             self._first_fight(changes, foe, dice)
@@ -1887,6 +1889,12 @@ class D20:
                 use_card(foe.id)
                 if not up:
                     continue  # down, fled, surrendered or bound: no attack
+                struck = fight.get("struck", [])
+                if foe.id not in struck:
+                    if len(struck) >= self._crowd(fight, changes, state):
+                        log.append(f"{name} circles, waiting for an opening")
+                        continue  # issue #227: only so many attack in a round
+                    fight = {**fight, "struck": [*struck, foe.id]}
                 if fights.is_prone(fight, foe.id):
                     fight = fights.with_prone(fight, foe.id, False)
                     stood.append(name)  # standing up is free: the foe still acts
@@ -2178,9 +2186,16 @@ class D20:
                 for f in action.foes
                 if fights.distance(fight, f.id)
             ]
+            here = (state.get("scene") or {}).get("present", [])
             fight = {
                 **fight,
                 "acted": done,
+                "bystanders": [  # who looked on (issue #227)
+                    e
+                    for e in here
+                    if e not in (*fight["fighters"], *fight.get("joining", []), *fight["pcs"])
+                    and changes[e].get("kind") not in (*NOT_FIGHTERS, "faction")
+                ],
                 "log": [*fight.get("log", []), *log],
                 "reacted": [*dict.fromkeys([*fight.get("reacted", []), *reacted])],
             }
@@ -2306,6 +2321,63 @@ class D20:
             if group is not None:
                 dealt[group] = chosen[foe]
         return chosen, None
+
+    @staticmethod
+    def _newcomers(action: Action, state: JSON, foes: list[Foe]) -> list[Foe]:
+        """The foes named during a fight, without accidental side changes (issue #227). A
+        newcomer joins the party's foes when the player attacks them, or a foe of the same
+        sort (a person, or an animal or monster) is still up in the fight. Otherwise only
+        someone who wasn't looking on during the fight may start a new one."""
+        fight, chars = state["fight"], state["entities"]
+        here = (state.get("scene") or {}).get("present", [])
+        known = {*fight["fighters"], *fight.get("joining", [])}
+        up = [
+            e
+            for e in known
+            if e not in fight["pcs"]
+            and e in chars
+            and e in here
+            and fights.can_fight(fight, e, chars[e])
+            and chars[e].get("hp", 1) > 0
+        ]
+        target = action.params.get("target") if action.kind == "attack" else None
+
+        def beast(foe: Foe | str) -> bool:
+            eid = foe if isinstance(foe, str) else foe.id
+            word = chars[eid].get("creature") or (None if isinstance(foe, str) else foe.creature)
+            return word in fights.BEASTS
+
+        watched = fight.get("bystanders", [])
+        kept = [
+            f
+            for f in foes
+            if f.id in known
+            or f.id == target
+            or any(beast(f) == beast(e) for e in up)
+            or (not up and f.id not in watched)
+        ]
+        for f in foes:
+            if f not in kept:
+                logger.info("%s stays out of the fight: no reason to side against the party", f.id)
+        return kept
+
+    @staticmethod
+    def _crowd(fight: JSON, changes: _Changes, state: JSON) -> int:
+        """How many foes may attack in a round (issue #227): two when one player character
+        or companion is left on their feet, so the rest circle and wait, else five."""
+        here = (state.get("scene") or {}).get("present", [])
+        side = [
+            *fight["pcs"],
+            *(e for e in here if e not in fight["pcs"] and changes[e].get("companion") is True),
+        ]
+        standing = [
+            e
+            for e in dict.fromkeys(side)
+            if e in state["entities"]
+            and fights.can_fight(fight, e, changes[e])
+            and changes[e].get("hp", 1) > 0
+        ]
+        return 2 if len(standing) <= 1 else 5
 
     def _starts_brawl(self, action: Action, changes: _Changes, foes: list[Foe]) -> bool:
         """Whether a new fight is a brawl (issue #226): a person is in it, and the first

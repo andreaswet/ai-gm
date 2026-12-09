@@ -430,6 +430,31 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
   cursor: pointer;
 }
 
+/* A slim tab on the right edge opens the dice panel, on every screen and during a pause. */
+.dice-tab {
+  position: fixed;
+  /* Physical sides: the vertical text turns inline and block around. */
+  right: 0;
+  top: 40%;
+  z-index: 5;
+  width: 2.75rem;
+  min-height: 5rem;
+  padding: var(--space-3) 0;
+  border: var(--stroke) solid var(--red);
+  border-right: 0;
+  border-radius: .4rem 0 0 .4rem;
+  background: var(--paper);
+  color: var(--red);
+  font-size: .78rem;
+  font-weight: 700;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  writing-mode: vertical-rl;
+  cursor: pointer;
+  box-shadow: 0 2px 6px var(--shadow);
+}
+.dice-tab:hover { background: var(--facing-paper); }
+
 .dice-turn + .dice-turn { margin-block-start: var(--space-5); }
 .dice-turn > .kicker { border-block-end: var(--stroke) solid var(--paper-edge); }
 

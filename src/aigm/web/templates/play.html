@@ -276,7 +276,7 @@
         <label class="field-label" for="action">What do you do?</label>
         <textarea id="action" name="action" rows="2" maxlength="8000" required>{{ action }}</textarea>
         <div class="composer-controls">
-          {% if summary %}<span class="sheet-tools"><button class="button secondary" id="open-sheet" type="button" aria-controls="character-sheet" aria-haspopup="dialog">Character sheet</button><button class="button secondary" type="button" data-dice-turn aria-controls="dice-panel" aria-haspopup="dialog">Dice</button></span>{% endif %}
+          {% if summary %}<button class="button secondary" id="open-sheet" type="button" aria-controls="character-sheet" aria-haspopup="dialog">Character sheet</button>{% endif %}
           <span id="thinking" class="thinking" role="status"></span>
           <button class="button" type="submit">Send turn</button>
         </div>
@@ -309,6 +309,7 @@
         </dl>
         {% endfor %}
       </dialog>
+      <button class="dice-tab" type="button" data-dice-turn aria-controls="dice-panel" aria-haspopup="dialog">Dice</button>
       {{ dice_panel((history + [waiting.turn]) if waiting else history) }}
       {% endif %}
     </div>

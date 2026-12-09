@@ -160,11 +160,9 @@ def test_the_schema_offers_abilities_from_the_pack() -> None:
     test = next(o for o in options if o["properties"]["kind"]["const"] == "test")
     assert "Sure-footed" in test["properties"]["params"]["properties"]["abilities"]["items"]["enum"]
     use = next(o for o in options if o["properties"]["kind"]["const"] == "ability")
-    assert use["properties"]["params"]["properties"]["name"]["enum"] == [
-        "Reed-sense",
-        "River-wise",
-        "Scent of prey",
-    ]
+    assert {"Reed-sense", "River-wise", "Scent of prey"} <= set(
+        use["properties"]["params"]["properties"]["name"]["enum"]
+    )
 
 
 def test_the_pack_checks_abilities(tmp_path: Path) -> None:

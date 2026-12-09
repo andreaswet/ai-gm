@@ -127,15 +127,36 @@ to another party member: no parry or dodge, a boon, one more weapon die). `when`
 when an attack ability fits: `monster`, `sneak`, `still_two_handed` (not moved this
 round), `grudge` (the foe has hurt the user) or `prey` (marked within a day). A `boon`
 whose `skills` include the unarmed skill helps a grapple. NPCs with abilities and WP use
-fitting attack abilities on their own. Other effects
+fitting attack abilities on their own. At the defence pause: `free_parry` and
+`free_dodge` (don't use the action), `defence_boon` with `when` = `dodge` or `shield`
+(a shield parry can then stop a monster's blow, not an area attack), `parry_ranged`
+(parry a shot with a melee weapon), `redirect` (the blow lands on another party member)
+and `guard` (a party member draws the blow onto themselves). `keep_card` and
+`two_cards` are readied with Use and paid when the next round's cards are dealt. Fight
+actions: `rally_cry` (every other party member drops a condition), `inspire` (allies a
+boon or foes a bane on every roll until the user's next turn), `frenzy` (takes
+`condition`; a boon in melee, no parry or dodge, only attacks; ends with the fight or at
+0 HP and leaves `after`). Attack variants named with an attack: `cleave` (one roll on
+two foes in reach, slashing weapon), `twin_shot` (two shots in one roll with a bane),
+`dual_wield` (an extra attack with a one-handed weapon at hand, with a bane) and
+`throw_melee` (a one-handed melee weapon thrown up to the strength attribute in meters). Other effects
 are listed in `src/aigm/rulesets/d20/abilities.py` and show as not built yet.
 `[character] abilities` lists the starting character's abilities. Creation adds the
 kin's and the profession's ability.
 
 A foe sheet can say `never_breaks = true` for a foe that never flees or
 surrenders (issue #317). Any other foe may give up once it is badly hurt (half
-its HP or less) or most of its side is down: the AI as GM picks fight on, flee
+its HP or less) most of its side is down, or a foe on its side whose sheet says
+`leader = true` is down (issue #370): the AI as GM picks fight on, flee
 or surrender, once per reason in a fight.
+
+A foe sheet's optional `aim` (`rob`, `capture`, `kill` or `leave`) is what its
+kind usually does once the whole party is down (D-035). The AI as GM picks one
+of the four with a reason and code applies it: robbers take every item and
+coin and leave, captors take prisoners (a dying character only after a
+successful roll of the death rules' `heal_skill`), killers finish the party,
+and leavers go. Prisoners are kept with `prisoner_of`: they don't fight, and a
+bound player character can't attack or handle gear until freed.
 
 `[items."<name>"]` is optional, one table per item with a rule: `heal = [dice,
 sides]` for a potion, `say` for a usage example, and for carrying (issue #323)

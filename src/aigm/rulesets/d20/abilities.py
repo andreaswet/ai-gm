@@ -11,23 +11,26 @@ from dataclasses import dataclass
 from typing import Any
 
 from aigm.ruleset import JSON, IntentError, StateDelta
+from aigm.rulesets.d20.fight import CARDS
 
 PASSIVE = ("max_hp", "max_wp", "school")
 """Applied once, when the ability is added to a sheet."""
 ON_TEST = ("boon", "no_roll", "swap_skill", "boon_condition")
 """Named on a test the ability changes."""
-OWN_ACTION = ("gm", "mark_prey")
+OWN_ACTION = ("gm", "mark_prey", "keep_card", "two_cards", "rally_cry", "inspire", "frenzy")
 """Used on their own, with the ``ability`` action or the Use button."""
 ON_ATTACK = ("extra_damage", "unarmed_dice", "attack_boon", "sneak")
-WHEN = ("monster", "sneak", "still_two_handed", "grudge", "prey")
+WHEN = ("monster", "sneak", "still_two_handed", "grudge", "prey", "dodge", "shield")
 """When an attack ability fits: against a monster, on a sneak attack, with a two-handed
 weapon when the user hasn't moved this round, against someone who has hurt the user, or
-against the user's marked prey."""
+against the user's marked prey. For ``defence_boon``: on a dodge, or on a parry with a
+shield (which may then parry a monster's attack, but not an area attack)."""
 PREY_DAYS = 1
 AT_DEFENCE = ("free_parry", "free_dodge", "defence_boon", "parry_ranged", "redirect", "guard")
 AT_ROUND = ("keep_card", "two_cards")
-FIGHT_ACTION = ("rally_cry", "inspire", "frenzy", "cleave", "twin_shot", "dual_wield")
-FIGHT_ACTION += ("throw_melee",)
+VARIANTS = ("cleave", "twin_shot", "dual_wield", "throw_melee")
+"""Attacks an ability changes: one roll on two foes, two arrows, a second weapon, a throw."""
+FIGHT_ACTION = ("rally_cry", "inspire", "frenzy", *VARIANTS)
 ELSEWHERE = ("rest_heal", "fear_immune", "fall", "water", "craft", "smash_object", "two_spells")
 EFFECTS = (
     *PASSIVE,
@@ -48,8 +51,8 @@ NEEDS = {
     "smash_object": "objects with armor",
 }
 """Effects that wait on a rule the game doesn't have yet: what each needs."""
-COMING = AT_DEFENCE + AT_ROUND + FIGHT_ACTION + ("rest_heal", "fear_immune")
-"""Effects the next ability issues build (#352 to #355); greyed until then."""
+COMING = ("rest_heal", "fear_immune")
+"""Effects the next ability issue builds (#355); greyed until then."""
 
 
 @dataclass(frozen=True)
@@ -79,6 +82,8 @@ class Ability:
     """Not an action in a fight."""
     when: str | None = None
     """When an attack ability fits, one of :data:`WHEN`."""
+    after: str | None = None
+    """The condition a ``frenzy`` leaves when it ends."""
 
 
 def parse(table: object, skills: dict[str, str], conditions: dict[str, str]) -> dict[str, Ability]:
@@ -125,12 +130,15 @@ def parse(table: object, skills: dict[str, str], conditions: dict[str, str]) -> 
         roll = row.get("roll")
         if roll is not None and roll not in skills and roll not in attributes:
             raise ValueError(f"{where}: roll must be a skill or attribute")
+        after = row.get("after")
+        if after is not None and after not in conditions:
+            raise ValueError(f"{where}: unknown condition {after!r}")
         when = row.get("when")
         if when is not None and when not in WHEN:
             raise ValueError(f"{where}: when must be one of {', '.join(WHEN)}")
         if effect in ("extra_damage", "unarmed_dice") and dice is None:
             raise ValueError(f"{where}: {effect} needs dice")
-        if effect in ("extra_damage", "attack_boon") and when is None:
+        if effect in ("extra_damage", "attack_boon", "defence_boon") and when is None:
             raise ValueError(f"{where}: {effect} needs when")
         except_attribute = row.get("except_attribute")
         if except_attribute is not None and except_attribute not in attributes:
@@ -151,6 +159,7 @@ def parse(table: object, skills: dict[str, str], conditions: dict[str, str]) -> 
             roll,
             _flag(row, "free", where),
             when,
+            after,
         )
     return out
 
@@ -362,7 +371,7 @@ class AttackUse:
 def on_attack(
     table: dict[str, Ability], char: JSON, names: object, strike: Strike, who: str, maneuver: bool
 ) -> AttackUse:
-    used = pick(table, char, names, who)
+    used = [a for a in pick(table, char, names, who) if a.effect not in VARIANTS]
     sneaking = any(a.effect == "sneak" for a in used)
     out = AttackUse(used, [], [])
     for ability in used:
@@ -391,3 +400,78 @@ def on_attack(
 def keeps_grudges(table: dict[str, Ability], char: JSON) -> bool:
     """Whether code must remember who hurt this character: only for a grudge ability."""
     return any(a.when == "grudge" for a in held(table, char))
+
+
+def defence_combos(
+    table: dict[str, Ability], char: JSON, how: str, shot: bool
+) -> list[list[Ability]]:
+    """The ability combinations that fit a parry or dodge: at most one free one, a boon,
+    and for a parry against a shot the ranged parry; each combination the user can pay."""
+    mine = held(table, char)
+    kind = "dodge" if how == "dodge" else "shield"
+    pool = [a for a in mine if a.effect == f"free_{how}"][:1]
+    pool += [a for a in mine if a.effect == "defence_boon" and a.when == kind][:1]
+    if how == "parry" and shot:
+        pool += [a for a in mine if a.effect == "parry_ranged"][:1]
+    combos = [[a for i, a in enumerate(pool) if mask >> i & 1] for mask in range(1, 2 ** len(pool))]
+    return [c for c in combos if not wp_short(char, sum(a.wp for a in c), "")]
+
+
+def split_defence(choice: str) -> tuple[str, list[str]]:
+    """``parry+A+B`` is a parry with abilities A and B; ``swap:A`` passes the blow on."""
+    if choice.startswith("swap:"):
+        return "swap", [choice.removeprefix("swap:")]
+    how, *names = choice.split("+")
+    return how, names
+
+
+def is_defence(choice: object) -> bool:
+    return isinstance(choice, str) and (choice.startswith(("parry+", "dodge+", "swap:")))
+
+
+def round_start(
+    table: dict[str, Ability], last: JSON, fight: JSON, chars: dict[str, JSON], dice: Any
+) -> tuple[JSON, dict[str, JSON], list[str]]:
+    """Apply the round-start abilities party members readied (D-093): keep last round's card,
+    or draw a second card and keep the lower. Returns the fight, the sheet changes (``wp``
+    and ``ready``) and log lines."""
+    cards = dict(fight["cards"])
+    changed: dict[str, JSON] = {}
+    log: list[str] = []
+    for eid in fight["pcs"]:
+        char = chars.get(eid) or {}
+        ready = [table[n] for n in char.get("ready", []) if n in table]
+        if not ready:
+            continue
+        wp = char.get("wp", 0) if type(char.get("wp")) is int else 0
+        changed[eid] = {"ready": []}
+        name = char.get("name") or eid
+        for ability in ready:
+            if eid not in cards or ability.wp > wp:
+                continue
+            if ability.effect == "keep_card" and last["cards"].get(eid) is not None:
+                old, new = last["cards"][eid], cards[eid]
+                holder = next((e for e, n in cards.items() if n == old and e != eid), None)
+                if holder is not None:
+                    cards = {e: (new if n == old else n) for e, n in cards.items()}
+                cards[eid] = old
+            elif ability.effect == "two_cards":
+                taken = {*cards.values(), *(n for m in fight.get("more", {}).values() for n in m)}
+                deck = [n for n in range(1, CARDS + 1) if n not in taken]
+                if not deck:
+                    continue
+                (pick,) = dice.roll(1, len(deck), label=f"{name} {ability.name}")
+                cards[eid] = min(cards[eid], deck[pick - 1])
+            else:
+                continue
+            wp -= ability.wp
+            changed[eid]["wp"] = wp
+            log.append(f"{name} uses {ability.name}: card {cards[eid]}")
+    return {**fight, "cards": cards}, changed, log
+
+
+def is_free(table: dict[str, Ability], params: JSON) -> bool:
+    """Whether an ``ability`` action is free in a fight: readied for the next round, or
+    marked free in the pack."""
+    ability = table.get(params.get("name")) if isinstance(params.get("name"), str) else None
+    return ability is not None and (ability.free or ability.effect in AT_ROUND)

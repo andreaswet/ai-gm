@@ -110,6 +110,13 @@ def _attack_card(details: JSON, attack: JSON) -> RollCard:
             lines.append(("Armor", f"-{details['armor']}"))
         elif details.get("weak_spot"):
             lines.append(("Armor", "ignored: weak spot"))
+        # Whatever the lines above don't explain is the target's resistance or immunity.
+        armor = details.get("armor") if isinstance(details.get("armor"), int) else 0
+        parts_sum = sum(
+            v for k in ("weapon_dice", "crit_dice", "extra") if isinstance(v := details.get(k), int)
+        )
+        if isinstance(damage, int) and damage < max(0, parts_sum - armor):
+            lines.append(("Resistance or immunity", f"-{max(0, parts_sum - armor) - damage}"))
         kind = details.get("damage_type")
         total = f"{damage} {kind}" if isinstance(kind, str) else str(damage)
         parts.append(CardPart("Damage", total, tuple(lines)))

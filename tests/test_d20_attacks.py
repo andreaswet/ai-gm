@@ -729,3 +729,9 @@ def test_foes_who_acted_first_have_their_cards_first() -> None:
     assert taken.details["attacks"][0]["phase"] == "before"
     both = Resolution(True, "", details={**taken.details, **own.details})
     assert [c.title for c in RS.roll_cards(both)] == ["Orc → Wren", "Wren → Orc"]
+
+
+def test_resistance_shows_in_the_damage_lines() -> None:
+    (card,) = RS.roll_cards(_attack(_state(resist=["slash"]), Scripted(5, 4, 3)))
+    assert card.parts[-1].total.startswith("4")
+    assert ("Resistance or immunity", "-3") in card.parts[-1].lines

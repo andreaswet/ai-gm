@@ -18,7 +18,31 @@ DIALOGUE = re.compile(
     r"""(?P<speaker>[^:"“”()\n]+?)(?:[ \t]+\([^()\n]+\))?:[ \t]+"""
     r"""(?:"(?P<straight>.+)"|“(?P<curly>.+)”)"""
 )
-STYLE_KINDS = ("point of view", "ending", "repetition", "speaker")
+STYLE_KINDS = (
+    "point of view",
+    "ending",
+    "repetition",
+    "speaker",
+    "banned words",
+    "ominous ending",
+    "spent in scene",
+)
+BANNED = re.compile(
+    r"[\u2014\u2013]|\b(?:delve|delves|delving|tapestry|testament|vibrant|intricate|palpable"
+    r"|pivotal|suddenly|somehow)\b",
+    re.IGNORECASE,
+)
+"""Dashes and overused words a turn must not contain (D-071)."""
+OMINOUS = re.compile(
+    r"\b(?:something|someone|somewhere|watching|watched|waiting|unseen|shadows?|darkness"
+    r"|lurk\w*|ominous|foreboding|not alone|yet to come|little do|unaware|stirs?)\b",
+    re.IGNORECASE,
+)
+"""Words that make a last sentence an ominous hint (D-071); a simple list, tuned in play."""
+STOP = frozenset(
+    "a an the and or but of to in on at by for with from as is are was were be it its"
+    " you your he she they them his her their this that these those i we our".split()
+)
 
 
 @dataclass(frozen=True)
@@ -30,9 +54,15 @@ class TurnStyle:
 
 
 def evaluate_style(
-    narration: str, player: str, scene: SceneSnapshot, earlier_sentences: set[str]
+    narration: str,
+    player: str,
+    scene: SceneSnapshot,
+    earlier_sentences: set[str],
+    spent: dict[str | None, set[str]] | None = None,
 ) -> TurnStyle:
-    """Check narration and record its sentences for subsequent turns in this run."""
+    """Check narration and record its sentences for subsequent turns in this run. ``spent``
+    keeps the three-word phrases already used at each place, for D-071's "spent for the
+    scene" check."""
     player_name = player.strip()
     player_name = player_name[:1].upper() + player_name[1:]
     player_pattern = r"(?<!\w)" + r"\s+".join(map(re.escape, player_name.split())) + r"(?!\w)"
@@ -76,6 +106,16 @@ def evaluate_style(
     repeated = sentences & earlier_sentences
     earlier_sentences.update(sentences)
 
+    banned = sorted({m.group(0).casefold() for m in BANNED.finditer(narration)})
+    last = SENTENCE_BREAK.split(prose[-1].strip()) if prose else []
+    last_sentence = next((s for s in reversed(last) if s.strip()), "")
+    ominous = sorted({m.group(0).casefold() for m in OMINOUS.finditer(last_sentence)})
+    place = scene.location.id if scene.location else None
+    used = spent.setdefault(place, set()) if spent is not None else set()
+    phrases = _phrases(prose)
+    again = sorted(phrases & used)
+    used.update(phrases)
+
     word_count = len(WORD.findall(narration))
     return TurnStyle(
         word_count,
@@ -88,6 +128,9 @@ def evaluate_style(
             CheckResult(
                 "speaker", ", ".join(dict.fromkeys(invalid_speakers)), not invalid_speakers
             ),
+            CheckResult("banned words", ", ".join(banned), not banned),
+            CheckResult("ominous ending", ", ".join(ominous), not ominous),
+            CheckResult("spent in scene", "; ".join(again), not again),
         ),
     )
 
@@ -130,3 +173,16 @@ def repeated_phrases(narrations: tuple[str, ...]) -> dict[str, int]:
 
 def _speaker_name(text: str) -> str:
     return " ".join(text.casefold().split()).removeprefix("the ")
+
+
+def _phrases(prose: list[str]) -> set[str]:
+    """Three-word phrases in the narration (not dialogue) with at least two content words:
+    props, habits and comparisons a later turn in the same place shouldn't reuse (D-071)."""
+    found = set()
+    for paragraph in prose:
+        words = [w.casefold() for w in WORD.findall(QUOTED_TEXT.sub(" ", paragraph))]
+        for i in range(len(words) - 2):
+            three = words[i : i + 3]
+            if sum(w not in STOP for w in three) >= 2:
+                found.add(" ".join(three))
+    return found

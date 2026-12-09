@@ -243,9 +243,10 @@ def test_skill_schema_and_deltas_use_the_pack_cap() -> None:
         ("skills", {"Blades": 16}, {"Blades": 17}),
         ("skills.Blades", 16, 17),
     ):
-        for op in ("set", "create"):
-            assert rules.validate_delta(StateDelta(op, "player", path, accepted), state)
-            assert not rules.validate_delta(StateDelta(op, "player", path, rejected), state)
+        assert rules.validate_delta(StateDelta("set", "player", path, accepted), state)
+        assert not rules.validate_delta(StateDelta("set", "player", path, rejected), state)
+        # only code writes skills: a model's create is refused (issue #315)
+        assert not rules.validate_delta(StateDelta("create", "player", path, accepted), state)
     assert not rules.validate_delta(StateDelta("add", "player", "skills.Blades", 1), state)
     sheet["skills"]["Blades"] = 15
     assert rules.validate_delta(StateDelta("add", "player", "skills.Blades", 1), state)

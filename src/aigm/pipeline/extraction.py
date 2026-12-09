@@ -9,7 +9,7 @@ from collections.abc import Collection, Iterator
 from dataclasses import dataclass, replace
 from typing import Any
 
-from aigm.core import SCENE_TARGET, DeltaError, GameState, Scene
+from aigm.core import SCENE_TARGET, DeltaError, Entity, GameState, Scene
 from aigm.core.delta import PlaceLinkError
 from aigm.core.events import delta_to_json
 from aigm.core.names import entity_title
@@ -39,11 +39,12 @@ CODE_ONLY = (
     "companion",
     "companionship",
     "promises",
+    "standing",
 )
 """Fields only code writes: the last known place, a faction's founder, a person's sheet,
 what they know about the player, how they feel about them, whether and how they travel
 with the party, and the promises between them and the player (D-032, D-059, D-067, D-068,
-D-070, D-079)."""
+D-070, D-079), and a group's standing with the player (D-080)."""
 EXTRACTOR_SCHEMA: JSON = {
     "type": "object",
     "required": ["deltas", "scene"],
@@ -122,6 +123,7 @@ def check_extracted(
     pcs: Collection[str],
     player_input: str = "",
     arriving: Collection[str] = (),
+    narration: str = "",
 ) -> str | None:
     """Why an extractor proposal breaks the D-032 rules, or ``None`` when it may apply.
 
@@ -141,7 +143,7 @@ def check_extracted(
     if (entity is not None and entity.kind == FACTION) or (
         not delta.path and isinstance(value, dict) and value.get("kind") == FACTION
     ):
-        return _check_faction(delta, state, player_input, arriving)
+        return _check_faction(delta, state, player_input, arriving, narration)
     home: object = None
     if delta.op == "set":
         entity = state.entities.get(delta.target)
@@ -211,6 +213,9 @@ FACTION_LIMIT = 100
 """Word limit of a faction's description (D-059). Tuned here after play-tests."""
 FOUNDER = "founder"
 """The player character who founded a faction, set by code (D-059)."""
+STANDING = "standing"
+"""A group in the world's standing with the player, kept by code (D-080): the same
+``score`` as a person's relationship (D-067)."""
 FACTION_KEYS = frozenset({"kind", "name", "description", "members"})
 
 
@@ -226,13 +231,25 @@ def _names(name: str, text: str) -> bool:
     )
 
 
+def world_faction(entity: Entity) -> bool:
+    """A group the story named (D-080), as opposed to one the player founded (D-059)."""
+    return entity.kind == FACTION and STANDING in entity.attrs
+
+
 def _check_faction(
-    delta: StateDelta, state: GameState, player_input: str, arriving: Collection[str]
+    delta: StateDelta,
+    state: GameState,
+    player_input: str,
+    arriving: Collection[str],
+    narration: str = "",
 ) -> str | None:
-    """A faction is the player's own (D-059): a new one only when the player's input this
-    turn names it; then only its ``description`` (within its limit) and ``members`` change.
-    A character joins only if they exist and are present; anyone may be dropped."""
+    """A new faction is either the player's own, founded and named in their input this
+    turn (D-059), or a group in the world: named in the narration, with at least one saved
+    character shown to belong to it (D-080). Then only its ``description`` (within its
+    limit) and ``members`` change. A character joins the player's faction only if they are
+    present; a group in the world may list any saved character. Anyone may be dropped."""
     value = delta.value
+    world = False
     if delta.op == "create" and not delta.path:
         if delta.target in state.entities:
             return "that faction already exists"
@@ -241,17 +258,29 @@ def _check_faction(
         name = value.get("name")
         if not isinstance(name, str) or not name.strip():
             return "a new faction needs a name"
-        if not _names(name, player_input):
-            return "only a faction the player founds and names this turn can be added"
+        if _names(name, player_input):
+            pass  # the player founds it (D-059)
+        elif _names(name, narration):
+            world = True
+            if not value.get("members"):
+                return "a group in the world needs at least one saved member"
+        else:
+            return "a new faction must be founded in the player's words or named in the narration"
+        if world and any(
+            e.kind == FACTION and _words(str(e.attrs.get("name", ""))) == _words(name)
+            for e in state.entities.values()
+        ):
+            return "that faction already exists"
         fields = {k: v for k, v in value.items() if k in ("description", "members")}
         joined: Collection[str] = ()
     elif delta.target not in state.entities:
         return "there is no such faction"
-    elif FOUNDER not in state.entities[delta.target].attrs:
+    elif not ({FOUNDER, STANDING} & state.entities[delta.target].attrs.keys()):
         return "an old faction entry is left as it is"
     elif delta.op == "set" and delta.path in ("description", "members"):
         fields = {delta.path: value}
         joined = state.entities[delta.target].attrs.get("members", [])
+        world = world_faction(state.entities[delta.target])
     else:
         return "the extractor may only change a faction's description or members"
     if "description" in fields:
@@ -272,24 +301,30 @@ def _check_faction(
             member = state.entities.get(eid)
             if member is None or member.kind != "character":
                 return f"{eid!r} is not a known character"
-            if eid not in state.scene.present and eid not in arriving:
+            if world:
+                if member.attrs.get("dead") is True:
+                    return f"{eid!r} is dead"
+            elif eid not in state.scene.present and eid not in arriving:
                 return f"{eid!r} isn't here to join"
     return None
 
 
-def founded(delta: StateDelta, founder: str) -> StateDelta:
-    """A new faction proposal with its founder, the acting player character (D-059)."""
+def founded(delta: StateDelta, founder: str, player_input: str = "") -> StateDelta:
+    """A checked new faction with what code keeps: its founder, the acting player character,
+    when the player's words named it (D-059); otherwise a neutral standing (D-080)."""
     if delta.op == "create" and not delta.path and isinstance(delta.value, dict):
         if delta.value.get("kind") == FACTION:
-            return StateDelta(delta.op, delta.target, "", {**delta.value, FOUNDER: founder})
+            if _names(str(delta.value.get("name", "")), player_input):
+                return StateDelta(delta.op, delta.target, "", {**delta.value, FOUNDER: founder})
+            return StateDelta(delta.op, delta.target, "", {**delta.value, STANDING: {"score": 0}})
     return delta
 
 
 def faction_upkeep(state: GameState) -> list[StateDelta]:
-    """Founded factions lose members who have died or no longer exist (D-059)."""
+    """Kept factions lose members who have died or no longer exist (D-059, D-080)."""
     deltas = []
     for eid, entity in sorted(state.entities.items()):
-        if entity.kind != FACTION or FOUNDER not in entity.attrs:
+        if entity.kind != FACTION or not ({FOUNDER, STANDING} & entity.attrs.keys()):
             continue
         members = entity.attrs.get("members", [])
         if not isinstance(members, list):
@@ -382,7 +417,11 @@ def extractor_entities(state: GameState, found: Collection[str]) -> JSON:
     full |= (
         set(found)
         | set(usual_here(state, ()))
-        | {eid for eid, e in state.entities.items() if e.kind == FACTION and FOUNDER in e.attrs}
+        | {
+            eid
+            for eid, e in state.entities.items()
+            if e.kind == FACTION and {FOUNDER, STANDING} & e.attrs.keys()
+        }
         | {eid for eid, e in state.entities.items() if e.kind == JOB}
     )
     known = state.to_json()["entities"]

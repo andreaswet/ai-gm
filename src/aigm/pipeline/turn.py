@@ -136,6 +136,14 @@ from aigm.pipeline.render import (
     _turn_line,
     _without_turns,
 )
+from aigm.pipeline.story import ROLE as SUMMARY
+from aigm.pipeline.story import (
+    STORY_EVERY,
+    capped,
+    latest_story,
+    story_due,
+    story_turns,
+)
 from aigm.ruleset import (
     JSON,
     Action,
@@ -203,6 +211,7 @@ class TurnPrompts:
     foe_choice: $scene $question $foe $options $log (the intent model)
     sheet:     $person $seed $setting $narration (D-068)
     sheet_more: $person $characters $narration (D-068)
+    summary:   $story $turns (D-085)
     """
 
     intent: PromptTemplate
@@ -213,6 +222,7 @@ class TurnPrompts:
     foe_choice: PromptTemplate = field(default_factory=lambda: load_prompt("foe_choice", 2))
     sheet: PromptTemplate = field(default_factory=lambda: load_prompt("sheet", 2))
     sheet_more: PromptTemplate = field(default_factory=lambda: load_prompt("sheet_more", 2))
+    summary: PromptTemplate = field(default_factory=lambda: load_prompt("summary", 1))
     jobs: str = field(default_factory=lambda: load_fragment("jobs", 1))
     """How to make up a good job, added to the narrator's brief (D-064)."""
 
@@ -228,6 +238,7 @@ class TurnPrompts:
         foe_choice: int = 2,
         sheet: int = 2,
         sheet_more: int = 2,
+        summary: int = 1,
     ) -> TurnPrompts:
         """Load the given revision of each prompt from ``prompts/``; defaults are the latest."""
         return cls(
@@ -239,6 +250,7 @@ class TurnPrompts:
             load_prompt("foe_choice", foe_choice),
             load_prompt("sheet", sheet),
             load_prompt("sheet_more", sheet_more),
+            load_prompt("summary", summary),
         )
 
 
@@ -250,6 +262,9 @@ class Providers:
     sheet: Provider | None = None
     """Writes people sheets (D-068); live play uses the extractor's model. ``None`` writes
     no sheets."""
+    summary: Provider | None = None
+    """Rewrites the story so far (D-085); live play uses the intent model. ``None`` keeps
+    none."""
 
 
 @dataclass
@@ -1073,6 +1088,7 @@ class TurnPipeline:
             self.memory.retrieve(new_state.scene, query, self.retrieve_k), state, new_state
         )
         memory = _without_turns(memory, {e.turn for e in recent})
+        story = latest_story(self.memory, state.turn) if self.providers.summary else ""
 
         # 5. Narrate (prose only; cannot change state)
         # This turn's mind lines, from the intent call (D-070); a pressed button has none.
@@ -1087,13 +1103,13 @@ class TurnPipeline:
             "scene": _render_scene(new_state),
             "brief": brief,
             "people": people_brief(new_state, pcs_now, minds, sheets=not apart) or "(none)",
-            "memory": _render_memory(memory, recent),
+            "memory": _render_memory(memory, recent, story),
         }
         if apart:
             narrator_slots["sheets"] = people_sheets(new_state, pcs_now) or "(none)"
         narrator_messages = self.prompts.narrator.render(**narrator_slots)
         narrator_input = _narrator_input(
-            narrator_messages, narrator_slots, memory, recent, new_state
+            narrator_messages, narrator_slots, memory, recent, new_state, story
         )
         narration = self._call("narrator", narrator_messages, calls).text
 
@@ -1262,6 +1278,9 @@ class TurnPipeline:
         # 6e. The hidden intent of new promises, now that new people have a personality.
         intents = intent_deltas(new_state, dice)
         new_state = _apply_scene(self.ruleset, new_state, intents, turn, extracted, dropped)
+        # 6f. The story so far, rewritten every few turns (D-085).
+        if self.providers.summary is not None and story_due(turn):
+            self._story(story, turn, narration, calls)
 
         # 7. Persist: entities from the validated state only, then the event
         event = Event(
@@ -1348,6 +1367,23 @@ class TurnPipeline:
             )
             state = _apply_scene(self.ruleset, state, deltas, state.turn, extracted, dropped)
         return state
+
+    def _story(self, story: str, turn: int, narration: str, calls: list[LLMCall]) -> None:
+        """Log a new story so far, capped by code, as a ``summary`` call (D-085). A failed
+        call keeps the old one: the turn is worth more than its summary."""
+        assert self.providers.summary is not None
+        earlier = self.memory.recent_events(STORY_EVERY - 1)[::-1]
+        messages = self.prompts.summary.render(
+            story=story or "(none yet)", turns=story_turns(earlier, turn, narration)
+        )
+        try:
+            completion = self.providers.summary.complete(messages)
+        except Exception as exc:
+            log.warning("turn %d: story so far not rewritten: %s", turn, exc)
+            return
+        u = completion.usage
+        text = capped(completion.text)
+        calls.append(LLMCall(SUMMARY, text, u.input_tokens, u.output_tokens, u.cost_usd))
 
     def _upkeep(
         self, state: GameState, resolution: Resolution | None, dice: Dice, turn: int
@@ -1443,7 +1479,7 @@ def replay(
     order, and the judge's answers come from the log (D-038). Pass the setting's ``names``
     to swap overused names as the turn did (#232).
     """
-    scripted: dict[str, list[Completion]] = {role: [] for role in (*ROLES, "sheet")}
+    scripted: dict[str, list[Completion]] = {role: [] for role in (*ROLES, "sheet", SUMMARY)}
     for call in event.llm_calls:
         usage = Usage(call.input_tokens, call.output_tokens, call.cost_usd)
         # The judge and the foe picks are the intent model, called after the intent step.
@@ -1451,6 +1487,8 @@ def replay(
     providers = Providers(*(FakeProvider(scripted[role]) for role in ROLES))
     if scripted["sheet"]:  # a turn played without a sheet writer is replayed without one
         providers = replace(providers, sheet=FakeProvider(scripted["sheet"]))
+    if scripted[SUMMARY]:
+        providers = replace(providers, summary=FakeProvider(scripted[SUMMARY]))
     pipeline = TurnPipeline(ruleset, providers, memory, prompts, player_id, retrieve_k)
     pipeline.names = names or {}
     actor = event.action.actor if event.action else None

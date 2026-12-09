@@ -105,6 +105,14 @@ SNAPSHOT_CASES = [
             "narration": "Rowan opens the gate again.",
         },
     ),
+    (
+        "summary",
+        1,
+        {
+            "story": "You came to Brightwater and took Olla's job.",
+            "turns": "Turn 5: Olla hands you the cellar key.",
+        },
+    ),
 ]
 
 
@@ -121,6 +129,7 @@ def test_only_the_loaded_prompt_versions_are_kept() -> None:
         "foe_choice.v2.md",
         "sheet.v2.md",
         "sheet_more.v2.md",
+        "summary.v1.md",
         "anthropic-respond.v1.md",
         "jobs.v1.md",
     }

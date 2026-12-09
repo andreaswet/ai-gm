@@ -17,7 +17,8 @@ def config_path() -> Path:
 
 def live_providers(path: Path | None = None) -> Providers:
     """Build the three role providers from ``[models]`` and ``[pricing]`` in a TOML file.
-    People sheets are written by the extractor's model (D-068)."""
+    People sheets are written by the extractor's model (D-068), the story so far by the
+    intent model (D-085)."""
     path = config_path() if path is None else path
     models = load_models(path)
     with path.open("rb") as config:
@@ -43,7 +44,7 @@ def live_providers(path: Path | None = None) -> Providers:
         if not (os.environ.get(api_key_var) or "").strip():
             raise ValueError(f"Set {api_key_var} for [models].{role} in {path}")
         providers[role] = model.create_provider(pricing)
-    return Providers(**providers, sheet=providers["extractor"])
+    return Providers(**providers, sheet=providers["extractor"], summary=providers["intent"])
 
 
 def fake_providers(line: str) -> Providers:

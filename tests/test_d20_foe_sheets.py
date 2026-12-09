@@ -77,12 +77,17 @@ def test_a_foe_keeps_its_sheet_in_later_fights() -> None:
     assert "foe_kind" not in _sheet(_fight(state, Foe("rat", kind="reeve")), "rat")
 
 
-def test_an_unknown_kind_falls_back_to_the_danger_word(caplog: pytest.LogCaptureFixture) -> None:
+def test_an_unknown_or_missing_kind_gets_the_first_npc_sheet(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # A pack with foe sheets never uses danger words, and invents no monster (D-062).
     state = _state(ogre={"kind": "character", "name": "Ogre"})
     sheet = _sheet(_fight(state, Foe("ogre", "tough", "monster", "ogre")), "ogre")
-    assert sheet["danger"] == "tough" and sheet["creature"] == "monster"
-    assert "foe_kind" not in sheet
+    assert sheet["foe_kind"] == "cutpurse" and sheet["creature"] == "humanoid"
+    assert "danger" not in sheet and "attack" not in sheet
     assert "no foe sheet 'ogre'" in caplog.text
+    state = _state(thug={"kind": "character", "name": "Thug"})
+    assert _sheet(_fight(state, Foe("thug", "weak")), "thug")["foe_kind"] == "cutpurse"
 
 
 def test_a_sheet_foe_rolls_its_weapon_skill_with_banes() -> None:

@@ -198,6 +198,16 @@ class FoeSheet:
 
 
 @dataclass(frozen=True)
+class ItemRule:
+    """What an item in the pack does when used (issues #228, #229)."""
+
+    heal: tuple[int, int] | None = None
+    """Dice of HP it restores, or ``None`` for an item with no rule effect."""
+    say: str | None = None
+    """One example line of how a player would use it."""
+
+
+@dataclass(frozen=True)
 class People:
     """What a new person's sheet draws from (D-068)."""
 
@@ -255,6 +265,8 @@ class RulesPack:
     crafting_skill: str | None = None
     people: People | None = None
     """What a new person's sheet draws from (D-068), or ``None``."""
+    items: dict[str, ItemRule] = field(default_factory=dict)
+    """Items with a rule effect or a usage example, by name."""
     creation: Creation | None = None
     """Step-by-step character creation (D-055), or ``None`` for the fixed sheet."""
 
@@ -420,6 +432,7 @@ def _pack(data: dict[str, Any]) -> RulesPack:
         foes=foes,
         crafting_skill=crafting,
         people=_people(data.get("people")),
+        items={name: _item(name, row) for name, row in data.get("items", {}).items()},
         creation=parse_creation(data.get("creation"), attributes, skills, weapons, armor),
     )
 
@@ -569,6 +582,16 @@ def _rest(raw: dict[str, Any] | None, skills: dict[str, str]) -> Rest | None:
     if any(type(n) is not int or n < 1 for n in numbers.values()):
         raise ValueError("rest dice sides and push costs must be positive whole numbers")
     return Rest(heal_skill=skill, **numbers)
+
+
+def _item(name: str, row: object) -> ItemRule:
+    if not isinstance(row, dict):
+        raise ValueError(f"items.{name} must be a table")
+    heal = row.get("heal")
+    say = row.get("say")
+    if say is not None and not (isinstance(say, str) and say.strip()):
+        raise ValueError(f"items.{name}.say must be a line of text")
+    return ItemRule(None if heal is None else _dice_pair(heal, f"items.{name}.heal"), say)
 
 
 def _dice_pair(value: object, where: str) -> tuple[int, int]:

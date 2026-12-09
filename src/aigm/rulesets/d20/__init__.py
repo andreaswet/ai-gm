@@ -208,7 +208,7 @@ CODE_ONLY = (
 )
 """Sheet entries the rules write; the extractor may not create them (D-036)."""
 DEFENCES = ("parry", "dodge", "take")
-ACTIONS = ("test", "attack", "rally", "save_life", "pick_up", "rest", "escape")
+ACTIONS = ("test", "attack", "rally", "save_life", "pick_up", "rest", "escape", "use_item")
 """What takes a character's action on their turn in a fight (D-056); later, spells and
 abilities join them."""
 FREE_ACTIONS = {"crouch": "drops prone", "stand": "gets back on their feet"}
@@ -745,6 +745,33 @@ class D20:
                         },
                     },
                 },
+                *(
+                    [
+                        {
+                            "description": "Use up one item the character carries on "
+                            "themselves or on someone present, such as drinking or giving "
+                            "a potion.",
+                            "properties": {
+                                "kind": {"const": "use_item"},
+                                "params": {
+                                    "required": ["item"],
+                                    "properties": {
+                                        "item": {"enum": list(self.pack.items)},
+                                        "targets": {
+                                            "type": "array",
+                                            "items": {"type": "string"},
+                                            "description": "The exact IDs of who gets "
+                                            "one each, when not only the actor: one to "
+                                            "Kerri and one to Ilse names both.",
+                                        },
+                                    },
+                                },
+                            },
+                        }
+                    ]
+                    if any(r.heal for r in self.pack.items.values())
+                    else []
+                ),
                 {
                     "description": "Pick up the weapon the character dropped in a fight.",
                     "properties": {"kind": {"const": "pick_up"}, "params": {"properties": {}}},
@@ -985,6 +1012,8 @@ class D20:
             return self._attack(action, state, dice)
         if action.kind == "pick_up":
             return self._pick_up(action, state)
+        if action.kind == "use_item":
+            return self._use_item(action, state, dice)
         if action.kind == "wait":
             return self._wait(action, state)
         if action.kind != "test":
@@ -3674,6 +3703,49 @@ class D20:
             StateDelta("set", action.actor, "dropped_weapon", None),
         ]
         return Resolution(True, f"{name} picks up the {dropped}", deltas)
+
+    def _use_item(self, action: Action, state: JSON, dice: Dice) -> Resolution:
+        """Use up carried items with a rule effect, such as healing potions (#228): one for
+        each person named. Without one left, nothing is rolled or changed for that person,
+        and the brief says so plainly."""
+        chars = state["entities"]
+        name = entity_title(chars[action.actor]) or action.actor
+        wanted = str(action.params.get("item", ""))
+        rule = next((r for k, r in self.pack.items.items() if k.lower() == wanted.lower()), None)
+        if rule is None or rule.heal is None:
+            raise IntentError(f"the rules give {wanted} no effect to use")
+        targets = action.params.get("targets") or [action.actor]
+        here = (*state["scene"]["present"], action.actor)
+        if not isinstance(targets, list) or any(t not in chars or t not in here for t in targets):
+            raise IntentError("name who it is for: the exact IDs of people present")
+        carried = dict(chars[action.actor].get("items") or {})
+        key = next((k for k in carried if k.lower() == wanted.lower()), wanted)
+        deltas: list[StateDelta] = []
+        lines: list[str] = []
+        healed_all: list[JSON] = []
+        for target in targets:
+            whom = "themselves" if target == action.actor else entity_title(chars[target]) or target
+            if carried.get(key, 0) < 1:
+                lines.append(f"{name} has no {wanted} left for {whom}: nothing is used")
+                continue
+            carried[key] -= 1
+            who = chars[target]
+            count, sides = rule.heal
+            healed = sum(dice.roll(count, sides, label=f"{key} for {whom}"))
+            if "hp" in who:
+                hp = min(who.get("max_hp", who["hp"]), who["hp"] + healed)
+                deltas.append(StateDelta("set", target, "hp", hp))
+                if hp > 0 and who.get("death") is not None:
+                    deltas.append(StateDelta("set", target, "death", None))
+                if hp > 0 and who.get(fights.KNOCKED_OUT):
+                    deltas.append(StateDelta("set", target, fights.KNOCKED_OUT, False))
+            lines.append(f"{name} uses {key} on {whom}: {healed} HP back")
+            healed_all.append({"target": whom, "healed": healed})
+        if healed_all:
+            left = {k: n for k, n in carried.items() if n}
+            deltas.insert(0, StateDelta("set", action.actor, "items", left))
+        details = {"item": key, "used": healed_all}
+        return Resolution(bool(healed_all), "; ".join(lines), deltas, details)
 
     def _free(self, action: Action, state: JSON) -> Resolution:
         """Crouch or stand up: a free action on the character's own turn (D-056)."""

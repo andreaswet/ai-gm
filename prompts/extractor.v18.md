@@ -101,6 +101,14 @@ check whether the narration describes someone already listed, by name, look
 or role, even without a name; if so, use that ID and never create a second
 record for the same person.
 
+A character's sheet has hidden `wants`, the long-term wish that drives them.
+Add a `want_resolved` list when the story shows a character's want came true or
+became impossible. Each entry has the character's `id`, the `outcome`
+(`fulfilled` or `impossible`), a one-line `reason` from the story, and the
+required `new_want`: what they want now, in at most 30 words, following from
+who they are and what just happened. A passing mood never changes a want. Code
+keeps the old want as history; never write `wants` or `past_wants` yourself.
+
 ## Factions
 
 A faction is an entity of kind `faction` with only `name`, a `description` of

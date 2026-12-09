@@ -3,7 +3,7 @@
 import os
 import re
 import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from threading import Lock
 
@@ -52,6 +52,8 @@ class SettingPack:
     picture: Path | None
     personalities: dict[str, tuple[Personality, ...]] | None = None
     people: tuple[Entity, ...] = ()
+    names: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    """Overused first names, each with replacements (issue #232)."""
     """People who belong at a place: each has a ``home`` (D-032, issue #231)."""
     """The setting's own personality types by rarity, replacing the defaults (D-068)."""
 
@@ -180,6 +182,7 @@ def load_setting_pack(folder: Path) -> SettingPack:
         if start is not None and start not in state.entities:
             errors.append(f"start must name an existing place, got {start!r}")
     personalities = _personalities(data.get("personalities"), errors)
+    names = _names(data.get("rarer_names", {}), errors)
     places = tuple(state.entities.values())
     people: list[Entity] = []
     rows = data.get("people", [])
@@ -198,7 +201,21 @@ def load_setting_pack(folder: Path) -> SettingPack:
     if errors:
         raise SettingPackError(f"Setting {folder.name!r}", tuple(errors))
     assert name is not None
-    return SettingPack(folder.name, name, places, start, picture, personalities, tuple(people))
+    return SettingPack(
+        folder.name, name, places, start, picture, personalities, tuple(people), names
+    )
+
+
+def _names(table: object, errors: list[str]) -> dict[str, tuple[str, ...]]:
+    """Optional ``[rarer_names]``: an overused first name = a list of replacements (#232)."""
+    ok = isinstance(table, dict) and all(
+        isinstance(v, list) and v and all(isinstance(n, str) and n.strip() for n in v)
+        for v in table.values()
+    )
+    if not ok:
+        errors.append("rarer_names must map each name to a list of replacement names")
+        return {}
+    return {k: tuple(v) for k, v in table.items()}
 
 
 def _person(

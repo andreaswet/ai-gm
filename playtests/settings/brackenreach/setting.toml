@@ -40,3 +40,7 @@ label = "the ferryman"
 description = "A stooped ferryman with tar-black hands who poles the flatboat across the river."
 notes = "Wants to retire before the spring floods."
 home = "east_landing"
+
+[rarer_names]
+Elara = ["Ysolde", "Brenna", "Maud"]
+Kael = ["Osric", "Tamsin", "Wulf"]

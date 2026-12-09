@@ -68,6 +68,7 @@ from aigm.pipeline.intent import (
     _parse_foes,
     _parse_surprise,
 )
+from aigm.pipeline.items import item_deltas
 from aigm.pipeline.minds import (
     EXTRACTOR_OUTPUT,
     knowledge_deltas,
@@ -191,7 +192,7 @@ class TurnPrompts:
         *,
         intent: int = 11,
         narrator: int = 8,
-        extractor: int = 14,
+        extractor: int = 15,
         judge: int = 1,
         foe: int = 2,
         foe_choice: int = 2,
@@ -1145,10 +1146,12 @@ class TurnPipeline:
         felt, bad_acts = relation_deltas(output, new_state, pcs)
         # Companions join by agreement and walk the reaction ladder (D-067).
         bonds, bad_bonds = companion_deltas(output, new_state, pcs)
-        bad += [*bad_acts, *bad_bonds]
+        # Items change hands only through code (D-055, issue #271).
+        moved, bad_items = item_deltas(output, new_state, pcs)
+        bad += [*bad_acts, *bad_bonds, *bad_items]
         dropped += [DroppedDelta(row, reason) for row, reason in bad]
         new_state = _apply_scene(
-            self.ruleset, new_state, [*learned, *felt, *bonds], turn, extracted, dropped
+            self.ruleset, new_state, [*learned, *felt, *bonds, *moved], turn, extracted, dropped
         )
 
         # 6d. People sheets (D-068): step 1 for the newly named, step 2 for those met again.

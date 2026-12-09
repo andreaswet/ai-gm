@@ -548,6 +548,10 @@ class D20:
                 "bandages": {"type": "boolean"},
                 "injuries": {"type": "array"},
                 "movement": {"type": "integer", "minimum": 0},
+                "items": {
+                    "type": "object",
+                    "additionalProperties": {"type": "integer", "minimum": 1},
+                },
             },
         }
 
@@ -580,6 +584,8 @@ class D20:
             for k, v in pack.character.items()
             if k in ("weapon", "armor", "helmet", "shield", "crafting_tools")
         }
+        if pack.character.get("items"):  # carried items, kept by code (issue #271)
+            gear["items"] = {name: 1 for name in pack.character["items"]}
         return {
             "name": spec.get("name", "Nameless"),
             **values,
@@ -4445,6 +4451,10 @@ class D20:
             return value in DANGER_WORDS
         if path == "foe_kind":
             return value in pack.foes
+        if path == "items":  # kept by code (issue #271)
+            return isinstance(value, dict) and all(
+                isinstance(k, str) and _whole(n, 1) for k, n in value.items()
+            )
         if path in ("nature", "abilities", "resist", "immune"):
             return isinstance(value, list) and all(isinstance(v, str) and v for v in value)
         if path in ("natural_armor", "ferocity", "last_attack"):

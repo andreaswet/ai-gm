@@ -8,7 +8,7 @@ import pytest
 
 from aigm import registry
 from aigm.dice import Dice
-from aigm.ruleset import CharacterCreation, CreationError
+from aigm.ruleset import CharacterCreation, CreationError, StateDelta
 from aigm.rulesets.d20 import D20
 
 SAMPLE = Path(__file__).resolve().parents[1] / "playtests" / "rules" / "sample"
@@ -84,3 +84,11 @@ def test_roll_the_rest_is_seeded_logged_and_valid() -> None:
     jsonschema.validate(sheet, RS.character_schema())
     with pytest.raises(CreationError, match="still open"):
         RS.finish({"name": "Hedda"})
+
+
+def test_a_kit_gives_items_kept_by_code() -> None:
+    draft = RS.roll_rest({"name": "Hedda"}, Dice(2))
+    items = RS.finish(draft).get("items")
+    assert items is None or all(n == 1 for n in items.values())
+    assert RS.validate_delta(StateDelta("set", "pc", "items", {"Rope": 2}), {})
+    assert not RS.validate_delta(StateDelta("set", "pc", "items", {"Rope": 0}), {})

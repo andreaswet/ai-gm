@@ -39,8 +39,8 @@ sheet foe attacks with its weapon like a player character. A monster's sheet has
 attack table instead (issue #211): code rolls the row, never the one it used last, and the
 attack hits without a roll; it can be dodged but not parried unless the row says so, and a
 fear row can't be dodged either. Its damage dice less armor (unless the row ignores it), then
-the row's effect: knock down, push, a condition or a fear attack; poison and held are
-narrated. Natural armor works like armor; a resisted damage type is halved, an immune one
+the row's effect: knock down, push, a condition, a fear attack or a pack poison (D-094);
+held is narrated. Natural armor works like armor; a resisted damage type is halved, an immune one
 does nothing. A monster with Ferocity draws that many cards a round and takes a turn on
 each; its defences use up cards too, and an area row hits everyone the AI as GM names
 (D-062). In a pack with foe sheets a foe with no known kind gets the pack's first sheet that
@@ -139,6 +139,7 @@ from aigm.rulesets.d20 import (
     equipment,
     fear,
     gear,
+    hazards,
     maneuvers,
     npc_combat,
     person_stats,
@@ -255,6 +256,7 @@ CODE_ONLY = (
     trade.BARGAIN,
     trade.PAID_CARE,
     trade.DRINKS,
+    *hazards.FIELDS,
 )
 """Sheet entries the rules write; the extractor may not create them (D-036). The pack's
 attributes are code-only too (issue #315)."""
@@ -277,6 +279,8 @@ ACTIONS = (
 )
 """What takes a character's action on their turn in a fight (D-056); later, spells and
 abilities join them."""
+GM_CALLS = ("poison", "disease")
+"""Hazards the GM calls (issue #363): like fear, they don't use anyone's action."""
 FREE_ACTIONS = {"crouch": "drops prone", "stand": "gets back on their feet"}
 """Free actions a player character may take once each on their own turn (D-056)."""
 SHOVES = {"farther": 2, "same": 0, "closer": -2}
@@ -897,6 +901,7 @@ class D20:
                         }
                     ]
                     if any(r.heal for r in self.pack.items.values())
+                    or (self.pack.poison and self.pack.poison.antidote)
                     else []
                 ),
                 _action_spec(
@@ -1203,7 +1208,7 @@ class D20:
                     "target",
                 )
             )
-        return [*actions, *fear.action_specs(self)]
+        return [*actions, *fear.action_specs(self), *hazards.action_specs(self)]
 
     def _target(self, char: JSON, skill: str, name: str, npc: bool = False) -> tuple[str, int]:
         """The attribute a roll uses and the chance to roll under.
@@ -1284,6 +1289,8 @@ class D20:
             return fear.resolve_action(self, action, state, dice)
         if action.kind == "hazard":
             return self._hazard(action, state, dice)
+        if action.kind in GM_CALLS:
+            return hazards.resolve(self, action, state, dice)
         if (reason := self.cannot_act(action, state)) is not None:
             raise IntentError(reason)
         if action.kind == "pass_time":
@@ -1291,12 +1298,14 @@ class D20:
             unit, reason = self._activity_time(action, state, action.params)
             if action.params.get("travel") and (stuck := self._laden(action.actor, state, dice)):
                 return stuck
-            details = self._elapse(state, changes, ACTIVITY_TIME[unit])
+            details = self._elapse(state, changes, ACTIVITY_TIME[unit], dice)
             return Resolution(True, f"A {unit} passes because {reason}", changes.deltas, details)
         if action.kind == "rest":
             return self._rest(action, state, dice)
         if action.kind == "care_injury":
             return self._care_injury(action, state, dice)
+        if action.kind == "tend_sick":
+            return hazards.tend(self, action, state, dice)
         if action.kind == "take_prisoner":
             return prisoners.take(self, action, state)
         if action.kind == "free_prisoner":
@@ -1385,7 +1394,7 @@ class D20:
         if use.no_roll is not None:
             if group:
                 raise IntentError(f"{use.no_roll.name} works for {name} alone, not a group")
-            return self._no_roll(action, state, use, skill, name, helped, time)
+            return self._no_roll(action, state, use, skill, name, helped, time, dice)
 
         def mine() -> D20Roll:
             return roll_under(target, boons, banes, dice, f"{skill} roll")
@@ -1466,7 +1475,7 @@ class D20:
         if time:
             unit, reason = time
             changes = _Changes(state)
-            details.update(self._elapse(state, changes, ACTIVITY_TIME[unit]))
+            details.update(self._elapse(state, changes, ACTIVITY_TIME[unit], dice))
             helped += changes.deltas
             summary += f". A {unit} passes because {reason}"
         return Resolution(success=success, summary=summary, deltas=helped, details=details)
@@ -1480,6 +1489,7 @@ class D20:
         name: str,
         deltas: list[StateDelta],
         time: tuple[str, str] | None,
+        dice: Dice,
     ) -> Resolution:
         """A test an ability makes succeed without a roll (D-093)."""
         ability = use.no_roll
@@ -1495,7 +1505,7 @@ class D20:
         if time:
             unit, reason = time
             changes = _Changes(state)
-            details.update(self._elapse(state, changes, ACTIVITY_TIME[unit]))
+            details.update(self._elapse(state, changes, ACTIVITY_TIME[unit], dice))
             deltas = [*deltas, *changes.deltas]
             summary += f". A {unit} passes because {reason}"
         return Resolution(True, summary, deltas, details)
@@ -2442,6 +2452,7 @@ class D20:
             if not options:
                 break  # no one to attack, no roll: the foes left keep their turn for later
             up = fights.can_fight(fight, foe.id, char) and _hp(char, name) > 0
+            up = up and hazards.cannot_act(char) is None
             if not up and extra_target:
                 continue
             grapples = fight.get("grapples", {})
@@ -2979,7 +2990,7 @@ class D20:
                 if result is not None:
                     details["outcome"] = result
                 if round_over or result is not None:  # the fight's last round counts
-                    elapsed = self._elapse(state, changes, ROUND)
+                    elapsed = self._elapse(state, changes, ROUND, dice)
                     if changes.clock // SHIFT == (changes.clock + ROUND) // SHIFT:
                         elapsed.pop("time_of_day")
                     details.update(elapsed)
@@ -3426,7 +3437,7 @@ class D20:
         used = fights.turn_used(fight, actor)
         if details.get("fear_turn"):
             return None
-        if kind == "fear" and fights.can_fight(fight, actor, changes[actor]):
+        if kind in ("fear", *GM_CALLS) and fights.can_fight(fight, actor, changes[actor]):
             return used
         if details.get("refused") and fights.can_fight(fight, actor, changes[actor]):
             return used  # a refused order uses nothing and ends nothing
@@ -3724,6 +3735,8 @@ class D20:
         hp = _hp(char, name)
         if not damage or char.get("dead"):
             return
+        if char.get("asleep") and not char["asleep"].get("deep"):
+            changes.set(eid, "asleep", None)  # a blow wakes a sleeper (issue #363)
         if brawl:
             if hp > 0:
                 changes.set(eid, "hp", max(0, hp - damage))
@@ -3760,6 +3773,8 @@ class D20:
         A ``brawl`` blow knocks them out at 0 HP instead (issue #226)."""
         hp = char["hp"]
         deltas = [StateDelta("set", eid, "hp", max(0, hp - damage))]
+        if damage and char.get("asleep") and not char["asleep"].get("deep"):
+            deltas.append(StateDelta("set", eid, "asleep", None))
         if brawl:
             if damage and damage >= hp > 0:
                 deltas.append(StateDelta("set", eid, fights.KNOCKED_OUT, True))
@@ -3910,12 +3925,15 @@ class D20:
 
     def cannot_act(self, action: Action, state: JSON) -> str | None:
         """A dead character, or one at 0 HP who hasn't rallied, can only rally or be tended."""
-        if action.kind == "fear":
+        if action.kind in ("fear", *GM_CALLS):
             return None
         actor = state["entities"].get(action.actor)
         if actor is None:
             return None
         who = entity_title(actor) or action.actor
+        idle = ("freeform", "hold", *(("rest", "pass_time") if actor.get("asleep") else ()))
+        if action.kind not in idle and (why := hazards.cannot_act(actor)):
+            return why
         if (bound := prisoners.bound(state, action.actor, action.kind)) is not None:
             return bound
         partner, held = maneuvers.partner(state, action.actor)
@@ -3960,15 +3978,16 @@ class D20:
 
     def upkeep(self, state: JSON, dice: Dice) -> Resolution | None:
         """Death rolls: each player character at 0 HP rolls once a turn, from the turn after
-        they fell (D-035)."""
+        they fell (D-035). A poison works on the same beat (issue #363)."""
         rules = self.pack.death
-        if rules is None:
+        if rules is None and self.pack.poison is None:
             return None
         fight = state.get("fight")
         if fight and fight.get("upkept") == fight["round"]:
             return None  # a round split by a Wait runs its death rolls once (D-042)
-        changes, rows = _Changes(state), []
-        for eid in self._downed(state):
+        changes, rows, harm = _Changes(state), [], []
+        poisoned = hazards.upkeep(self, state, changes, dice, harm)
+        for eid in self._downed(state) if rules else []:
             char, name = state["entities"][eid], changes.name(eid)
             death = char["death"]
             if death.get("fresh"):
@@ -3996,7 +4015,11 @@ class D20:
             changes.deltas.append(
                 StateDelta("set", FIGHT_TARGET, "", {**fight, "upkept": fight["round"]})
             )
-        return Resolution(True, "", changes.deltas, {"deaths": rows})
+        details: JSON = {"deaths": rows} if rules else {}
+        if poisoned:  # its own key: the action's harm lines stay as they are
+            fell = [line.rstrip(".") for line in self._death_lines({"harm": harm})]
+            details["hazard_lines"] = [*poisoned, *fell]
+        return Resolution(True, "", changes.deltas, details)
 
     def campaign_over(self, state: JSON, pcs: list[str]) -> bool:
         """The campaign ends when every player character is dead."""
@@ -4109,8 +4132,8 @@ class D20:
         dice: Dice,
         actor: str,
     ) -> tuple[JSON | None, JSON]:
-        """What a monster attack does besides damage: knock down, push, a condition or a fear
-        attack. Poison and held are narrated until their rules exist (D-054)."""
+        """What a monster attack does besides damage: knock down, push, a condition, a fear
+        attack or a pack poison (issue #363). Held is narrated until its rule exists (D-054)."""
         out: JSON = {}
         name = changes.name(target)
         if row.effect == "knock_down" and fight is not None:
@@ -4125,6 +4148,11 @@ class D20:
             if row.condition not in have:
                 changes.set(target, "conditions", [*have, row.condition])
                 out["log"] = [f"{name} is {row.condition}"]
+        elif row.effect == "poison" and row.poison and self.pack.poison:
+            pc = self._party(fight, target, changes[target])
+            hit = hazards.apply_poison(self, changes, target, row.poison, dice, pc)
+            out["log"] = [hit["line"]]
+            out["slip"] = [[hit["name"], hit["roll"]]] if "roll" in hit else []
         elif row.effect == "fear":
             scratch = {
                 **state,
@@ -5239,6 +5267,9 @@ class D20:
         name = entity_title(chars[action.actor]) or action.actor
         wanted = str(action.params.get("item", ""))
         rule = next((r for k, r in self.pack.items.items() if k.lower() == wanted.lower()), None)
+        antidote = self.pack.poison.antidote if self.pack.poison else None
+        if antidote and antidote.lower() == wanted.lower():
+            return self._antidote(action, state, antidote)
         if rule is None or rule.heal is None:
             raise IntentError(f"the rules give {wanted} no effect to use")
         targets = action.params.get("targets") or [action.actor]
@@ -5273,6 +5304,22 @@ class D20:
             deltas.insert(0, StateDelta("set", action.actor, "items", left))
         details = {"item": key, "used": healed_all}
         return Resolution(bool(healed_all), "; ".join(lines), deltas, details)
+
+    def _antidote(self, action: Action, state: JSON, item: str) -> Resolution:
+        """An antidote ends a poison on the person it is given to (issue #363)."""
+        changes = _Changes(state)
+        target = (action.params.get("targets") or [action.actor])[0]
+        target = self._present(state, target, "target", ())
+        name, whom = changes.name(action.actor), changes.name(target)
+        carried = _items(changes[action.actor])
+        key = next((k for k in carried if k.lower() == item.lower()), None)
+        if key is None:
+            return Resolution(False, f"{name} has no {item} left: nothing is used")
+        left = {k: n - (k == key) for k, n in carried.items()}
+        changes.set(action.actor, "items", {k: n for k, n in left.items() if n})
+        cured = hazards.cure(changes, target)
+        what = "the poison stops working" if cured else "nothing changes"
+        return Resolution(True, f"{name} gives {whom} the {key}: {what}", changes.deltas)
 
     def _free(self, action: Action, state: JSON) -> Resolution:
         """Crouch or stand up: a free action on the character's own turn (D-056)."""
@@ -5910,8 +5957,9 @@ class D20:
             raise IntentError("choose a stretch or a shift of activity")
         return params["unit"], _reason(params, "reason")
 
-    def _elapse(self, state: JSON, changes: _Changes, rounds: int) -> JSON:
-        """Advance the clock and expire injuries at their deadlines, even away from the party."""
+    def _elapse(self, state: JSON, changes: _Changes, rounds: int, dice: Dice) -> JSON:
+        """Advance the clock and expire injuries at their deadlines, even away from the party;
+        diseases and timed effects run on the same clock (issue #363)."""
         end = changes.clock + rounds
         changes.deltas.append(StateDelta("add", CLOCK_TARGET, "", rounds))
         healed: list[str] = []
@@ -5932,9 +5980,11 @@ class D20:
             if injuries != char["injuries"]:
                 changes.set(eid, "injuries", injuries)
         day, shift = end // DAY + 1, (end // SHIFT) % len(SHIFT_NAMES)
+        hazard_lines = hazards.elapse(self, state, changes, end, dice)
         return {
             "time_of_day": f"Day {day}, {SHIFT_NAMES[shift]}",
             **({"injuries_healed": healed} if healed else {}),
+            **({"hazard_lines": hazard_lines} if hazard_lines else {}),
         }
 
     def _hazard(self, action: Action, state: JSON, dice: Dice) -> Resolution:
@@ -5964,6 +6014,8 @@ class D20:
         """Party members declaring rests together start at the same game time."""
         if action.kind == "fear":
             return fear.resolve_action(self, action, state, dice, offer_push=False)
+        if action.kind in GM_CALLS:
+            return hazards.resolve(self, action, state, dice)
         if (reaction := self.resolve_compelled(action, state, dice)) is not None:
             return reaction
         if action.kind == "rest" and action.params.get("unit") in ("stretch", "shift"):
@@ -6113,6 +6165,12 @@ class D20:
             outcome = "succeeds" if roll.success else "fails"
             reason += f". {changes.name(carer)} tends {name} and {outcome}"
         gains = []
+        blocked = hazards.no_healing(char)
+        recovery = tuple(r for r in recovery if r[0] not in blocked)
+        if "conditions" in blocked:
+            conditions, condition = [], None
+        if blocked:
+            details["slip"].append(["No healing", ", ".join(blocked)])
         for resource, sides in recovery:
             current, maximum = char[resource], char[f"max_{resource}"]
             rolled = (
@@ -6138,7 +6196,7 @@ class D20:
         if unit != "round":
             end = max(changes.clock, start + ACTIVITY_TIME[unit])
             if end > changes.clock:
-                details.update(self._elapse(state, changes, end - changes.clock))
+                details.update(self._elapse(state, changes, end - changes.clock, dice))
             details["rest_interval"] = {
                 "start": start,
                 "end": end,
@@ -6228,7 +6286,7 @@ class D20:
         if roll.success:
             shortened = {**injury, "until": end + (until - end + 1) // 2, "cared": True}
             changes.set(target, "injuries", [*injuries[:index], shortened, *injuries[index + 1 :]])
-        details = self._elapse(state, changes, DAY)
+        details = self._elapse(state, changes, DAY, dice)
         details.update(slip=slip, acting=[target])
         word = (
             "and shortens its recovery time"
@@ -6507,6 +6565,7 @@ class D20:
         if time := details.get("time_of_day"):
             lines.append(f"Game time is now {time}.")
         lines.extend(f"{healed}." for healed in details.get("injuries_healed", []))
+        lines.extend(f"{line}." for line in details.get("hazard_lines", []))
         if "fight" not in details:
             return " ".join(lines)
         rows = details.get("attacks", [])

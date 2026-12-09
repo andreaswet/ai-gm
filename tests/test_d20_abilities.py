@@ -191,3 +191,10 @@ def test_a_no_roll_ability_is_for_the_user_alone() -> None:
     state["party"] = ["pc", "kerri"]
     with pytest.raises(IntentError, match="alone"):
         _test(state, "Sneaking", "Quick exit", group=["kerri"])
+
+
+def test_a_no_roll_ability_can_take_time() -> None:
+    time = {"unit": "stretch", "reason": "a long way round"}
+    params = {"skill": "Sneaking", "abilities": ["Quick exit"], "time": time}
+    result = RS.resolve(Action("test", "pc", params), _state("Quick exit"), Dice(7))
+    assert result.success and "A stretch passes" in result.summary

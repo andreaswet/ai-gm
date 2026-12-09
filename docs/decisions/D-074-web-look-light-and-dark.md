@@ -1,4 +1,4 @@
-# D-073 · The web app's look: one set of theme tokens, light and dark
+# D-074 · The web app's look: one set of theme tokens, light and dark
 
 **Date:** 2026-12-09
 

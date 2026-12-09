@@ -37,7 +37,9 @@ to `$AIGM_DATA_DIR/rules/sample`.
 - `[character]`: the starting character until character creation is built:
   `trained` skills (double base chance) and `[character.attributes]` with every
   attribute. Optional `weapon`, `armor` and `helmet` entries name equipped
-  gear from the corresponding tables.
+  gear from the corresponding tables. An optional `shield` names a one-handed
+  parrying entry in `[weapons]`. A shield and a two-handed weapon cannot be
+  used together.
 - `[weapons.<name>]`: `skill` names a skill and `damage = [dice, sides]` gives
   the two positive integers for its damage roll. An older integer `damage` is
   the sides of a single die. Use `type` for one damage type or `types` for a
@@ -47,7 +49,8 @@ to `$AIGM_DATA_DIR/rules/sample`.
 - A weapon can also give `grip` (1 or 2 hands), `reach` (whole meters, falling
   back to `combat.reach`), and `durability` (a positive whole number).
   Boolean fields include `subtle`, `long`, `no_parry`, `no_damage_bonus`,
-  and `metal`. Reach, parry and damage bonus affect current combat.
+  and `metal`. A successful parry stops the blow. If the blow's damage before
+  armor exceeds the parrying item's durability, that item breaks.
 - `[armor.<name>]` and `[helmets.<name>]`: each piece has an armor `value`, an
   optional `bonus` table mapping damage types to additional protection, an
   optional `bane` list of skill names, and an optional boolean `metal`.
@@ -69,3 +72,8 @@ object. Both take a `unit` of `stretch` or `shift` and a brief `reason`.
 Stretch and shift rests require the GM's `interrupted` judgment and `reason`.
 Shift rests also require a `safe` judgment and `safety_reason`. The ruleset
 updates the clock and sheet once an activity completes.
+
+`combat.crafting_skill` names the skill used to repair an item broken while
+parrying. Put `crafting_tools = true` in the starting character's sheet if
+they have the tools. A Crafting attempt takes one shift. Mishap damage
+requires a present character with `artisan = true` on their sheet instead.

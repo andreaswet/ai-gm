@@ -235,6 +235,7 @@ class RulesPack:
     hazards: dict[str, tuple[int, int]] = field(default_factory=dict)
     foes: dict[str, FoeSheet] = field(default_factory=dict)
     """Foe sheets by kind (D-054)."""
+    crafting_skill: str | None = None
 
     @property
     def max_attribute(self) -> int:
@@ -307,7 +308,9 @@ def _pack(data: dict[str, Any]) -> RulesPack:
     if not all(skill in skills for skill in trained):
         raise ValueError("character: trained skills must come from the skill list")
     character = {"attributes": values, "trained": trained}
-    character.update({k: raw[k] for k in ("weapon", "armor", "helmet") if raw.get(k) is not None})
+    character.update({k: raw[k] for k in ("weapon", "armor", "helmet", "shield") if k in raw})
+    if "crafting_tools" in raw:
+        character["crafting_tools"] = _flag(raw, "crafting_tools", "character")
     npc_skill = data["npc_skill"]
     if type(npc_skill) is not int or not 1 <= npc_skill <= SIDES:
         raise ValueError(f"npc_skill must be a whole number from 1 to {SIDES}")
@@ -318,6 +321,9 @@ def _pack(data: dict[str, Any]) -> RulesPack:
     evade = combat.get("evade_skill")
     if evade is not None and evade not in skills:
         raise ValueError("combat.evade_skill must come from the skill list")
+    crafting = combat.get("crafting_skill")
+    if crafting is not None and crafting not in skills:
+        raise ValueError("combat.crafting_skill must come from the skill list")
     reach = combat.get("reach", 0)
     if type(reach) is not int or reach < 0:
         raise ValueError("combat.reach must be a whole number of meters")
@@ -344,9 +350,19 @@ def _pack(data: dict[str, Any]) -> RulesPack:
         weapon = weapons.get(sheet.weapon or unarmed or "")
         if might is not None and weapon is not None and 2 * might < weapon.requires:
             raise ValueError(f"foe {kind}: too weak to use its weapon")
-    for key, table in (("weapon", weapons), ("armor", armor), ("helmet", helmets)):
+    for key, table in (
+        ("weapon", weapons),
+        ("armor", armor),
+        ("helmet", helmets),
+        ("shield", weapons),
+    ):
         if key in character and character[key] not in table:
             raise ValueError(f"character {key} {character[key]!r} is not in the pack's list")
+    if (shield := character.get("shield")) is not None:
+        if shield == unarmed or weapons[shield].grip != 1 or weapons[shield].no_parry:
+            raise ValueError("character shield must name a one-handed parrying item")
+        if (held := character.get("weapon")) and weapons[held].grip == 2:
+            raise ValueError("character cannot start with a shield and a two-handed weapon")
     return RulesPack(
         name,
         attributes,
@@ -378,6 +394,7 @@ def _pack(data: dict[str, Any]) -> RulesPack:
             for name, dice in data.get("hazards", {}).items()
         },
         foes=foes,
+        crafting_skill=crafting,
     )
 
 

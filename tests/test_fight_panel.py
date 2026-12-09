@@ -98,7 +98,7 @@ def test_a_press_plays_a_turn_with_no_intent_call_and_replays(tmp_path: Path) ->
     assert session.panel() is not None
     before = session._state.copy()
     view = session.press_turn("hold")
-    assert view.player_input == "Hold back"
+    assert view.player_input == "End turn"
     with MemoryStore(path) as store:
         (event,) = store.recent_events(1)
     assert [call.role for call in event.llm_calls] == ["narrator", "extractor"]
@@ -138,9 +138,9 @@ def test_the_play_page_shows_the_panel_and_a_press_plays_a_turn(
         client.post("/login", data={"password": "pw", "csrf": token})
         token = re.search(r'name="csrf" value="([^"]+)"', client.get("/").text)[1]
         page = client.get("/campaigns/fight")
-        assert "Fight · Round 1" in page.text and "Hold back" in page.text
+        assert "Fight · Round 1" in page.text and "End turn" in page.text
         assert (
-            "Attack" in page.text and "Not possible now (6)" in page.text
+            "Attack" in page.text and "Requires an armed foe" in page.text
         )  # no dropped weapon, not prone, and the orc is already close
         done = client.post(
             "/campaigns/fight/press", data={"button": "hold", "csrf": token}, follow_redirects=False

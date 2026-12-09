@@ -50,6 +50,15 @@ def reconcile(fight: JSON, present: list[str]) -> JSON:
         "fighters": fighters,
         "joining": keep(fight.get("joining", [])),
         "cards": {eid: n for eid, n in fight["cards"].items() if eid in fighters},
+        **(
+            {
+                "grapples": {
+                    a: b for a, b in fight["grapples"].items() if a in fighters and b in fighters
+                }
+            }
+            if "grapples" in fight
+            else {}
+        ),
     }
 
 

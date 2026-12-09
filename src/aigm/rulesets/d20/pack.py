@@ -226,6 +226,8 @@ class FoeSheet:
     ferocity: int | None = None
     size: str | None = None
     peacekeeper: bool = False
+    never_breaks: bool = False
+    """It never flees or surrenders, however the fight goes (D-035, issue #317)."""
     """Guards and the like: they capture rather than kill (issue #226)."""
 
 
@@ -935,8 +937,9 @@ def _foe(
     if persuadable is not None and type(persuadable) is not bool:
         raise ValueError(f"{where}: persuadable must be a boolean")
     peacekeeper = row.get("peacekeeper", False)
-    if type(peacekeeper) is not bool:
-        raise ValueError(f"{where}: peacekeeper must be a boolean")
+    never_breaks = row.get("never_breaks", False)
+    if type(peacekeeper) is not bool or type(never_breaks) is not bool:
+        raise ValueError(f"{where}: peacekeeper and never_breaks must be booleans")
     words = {}
     for key in ("nature", "abilities"):
         items = row.get(key, [])
@@ -976,6 +979,7 @@ def _foe(
         movement=whole("movement", 0),
         persuadable=persuadable,
         peacekeeper=peacekeeper,
+        never_breaks=never_breaks,
         **gear,
         **words,
     )

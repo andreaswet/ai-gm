@@ -104,6 +104,11 @@ natural 20 on a shot draws: the melee effects plus `out_of_ammo` (the ammo item
 is used up; a weapon without ammo draws again), `broken` and `friend` (a random
 friend in the fight takes the weapon's damage with the bonus).
 
+A foe sheet can say `never_breaks = true` for a foe that never flees or
+surrenders (issue #317). Any other foe may give up once it is badly hurt (half
+its HP or less) or most of its side is down: the AI as GM picks fight on, flee
+or surrender, once per reason in a fight.
+
 `[items."<name>"]` is optional, one table per item with a rule: `heal = [dice,
 sides]` for a potion, `say` for a usage example, and for carrying (issue #323)
 `weight` (rows one takes, default 1), `tiny = true` (takes none), `per_row` (how

@@ -1069,9 +1069,10 @@ class TurnPipeline:
             "scene": _render_scene(new_state),
             "brief": brief,
             "people": people_brief(new_state, pcs_now, minds, sheets=not apart) or "(none)",
-            "sheets": (people_sheets(new_state, pcs_now) if apart else "") or "(none)",
             "memory": _render_memory(memory, recent),
         }
+        if apart:
+            narrator_slots["sheets"] = people_sheets(new_state, pcs_now) or "(none)"
         narrator_messages = self.prompts.narrator.render(**narrator_slots)
         narrator_input = _narrator_input(
             narrator_messages, narrator_slots, memory, recent, new_state

@@ -181,7 +181,13 @@ def _narrator_input(
         SECTION_SCENE: estimate_tokens(slots["scene"]),
         SECTION_RULES: estimate_tokens(slots["brief"]),
         SECTION_ENTITIES: estimate_tokens(
-            "\n".join([*entity_text, slots.get("people", ""), slots.get("sheets", "")])
+            "\n".join(
+                [
+                    *entity_text,
+                    slots.get("people", ""),
+                    *([slots["sheets"]] if "sheets" in slots else []),
+                ]
+            )
         ),
         SECTION_EVENTS: estimate_tokens("\n".join(event_text)),
     }

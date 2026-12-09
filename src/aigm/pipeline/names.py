@@ -13,7 +13,7 @@ import re
 from collections.abc import Mapping
 
 from aigm.core import GameState
-from aigm.dice import Dice
+from aigm.dice import BACKGROUND, Dice
 
 KEEP_ONE_IN = 4
 """A listed name is kept when a d4 rolls 1."""
@@ -56,11 +56,11 @@ def rarer_names(
         if first not in names or first in taken:
             continue
         choices = [n for n in names[first] if n not in taken]
-        (keep,) = dice.roll(1, KEEP_ONE_IN, f"keep the name {first}")
+        (keep,) = dice.roll(1, KEEP_ONE_IN, f"{BACKGROUND}keep the name {first}")
         if keep == 1 or not choices:
             taken.add(first)
             continue
-        (index,) = dice.roll(1, len(choices), f"instead of {first}")
+        (index,) = dice.roll(1, len(choices), f"{BACKGROUND}instead of {first}")
         new = choices[index - 1]
         renamed = re.sub(rf"\b{re.escape(first)}\b", new, name)
         if proposal.get("path") == "name":

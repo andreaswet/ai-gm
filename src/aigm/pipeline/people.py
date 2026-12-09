@@ -20,7 +20,7 @@ from dataclasses import dataclass
 
 from aigm.core import Entity, GameState
 from aigm.core.names import entity_name, entity_title
-from aigm.dice import Dice
+from aigm.dice import BACKGROUND, Dice
 from aigm.pipeline.extraction import FACTION, LAST_PLACE
 from aigm.ruleset import JSON, StateDelta
 
@@ -133,11 +133,11 @@ def pick_personality(
     dice: Dice, types: Mapping[str, tuple[Personality, ...]] = PERSONALITIES
 ) -> Personality:
     """A personality type at random, weighted by rarity (D-068); a tier with none is skipped."""
-    (roll,) = dice.roll(1, 100, "personality tier")
+    (roll,) = dice.roll(1, 100, f"{BACKGROUND}personality tier")
     tiers = [(name, top) for name, top in RARITY if types.get(name)]
     tier = next((name for name, top in tiers if roll <= top), tiers[-1][0])
     choices = types[tier]
-    (index,) = dice.roll(1, len(choices), f"personality ({tier})")
+    (index,) = dice.roll(1, len(choices), f"{BACKGROUND}personality ({tier})")
     return choices[index - 1]
 
 

@@ -293,7 +293,7 @@ key = "GRT"
 skills = ["Swimming", "Lifting", "Noticing", "Tracking", "Brawling", "Mending"]
 abilities = ["Steady oar", "River-wise"]
 kits = [
-  { weapon = "Club", armor = "Leather", items = ["Rope", "Lantern"] },
+  { weapon = "Club", items = ["Rope", "Lantern"], armor = "Plate" },
   { weapon = "Spear", items = ["Net", "Dried fish"] },
 ]
 

@@ -381,6 +381,13 @@ class ItemHints(Protocol):
     def item_hint(self, name: str) -> str | None: ...
 
 
+@runtime_checkable
+class Coins(Protocol):
+    """Optional: the coins characters carry, each with its worth in the smallest coin."""
+
+    def coin_units(self) -> dict[str, int]: ...
+
+
 class CreationError(ValueError):
     """A character creation choice the rules refuse, with a message for the player."""
 

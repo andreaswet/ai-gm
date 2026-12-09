@@ -132,6 +132,7 @@ from aigm.ruleset import (
     JSON,
     Action,
     Choice,
+    Coins,
     CompelledTurns,
     DeclinedChoices,
     Foe,
@@ -214,7 +215,7 @@ class TurnPrompts:
         *,
         intent: int = 11,
         narrator: int = 8,
-        extractor: int = 18,
+        extractor: int = 19,
         judge: int = 1,
         foe: int = 2,
         foe_choice: int = 2,
@@ -1210,7 +1211,8 @@ class TurnPipeline:
         # Companions join by agreement and walk the reaction ladder (D-067).
         bonds, bad_bonds = companion_deltas(output, new_state, pcs)
         # Items change hands only through code (D-055, issue #271).
-        moved, bad_items = item_deltas(output, new_state, pcs)
+        units = self.ruleset.coin_units() if isinstance(self.ruleset, Coins) else None
+        moved, bad_items = item_deltas(output, new_state, pcs, units)
         bad += [*bad_acts, *bad_bonds, *bad_items, *bad_jobs, *bad_vows]
         dropped += [DroppedDelta(row, reason) for row, reason in bad]
         new_state = _apply_scene(

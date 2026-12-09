@@ -82,3 +82,19 @@ the sheet to fit them.
 parrying. Put `crafting_tools = true` in the starting character's sheet if
 they have the tools. A Crafting attempt takes one shift. Mishap damage
 requires a present character with `artisan = true` on their sheet instead.
+
+`[items."<name>"]` is optional, one table per item with a rule: `heal = [dice,
+sides]` for a potion, `say` for a usage example, and for carrying (issue #323)
+`weight` (rows one takes, default 1), `tiny = true` (takes none), `per_row` (how
+many share one row) and `capacity` (extra rows it gives, like a backpack; one
+such item counts, and it takes no row itself). An item not listed takes one row.
+
+`[money]` is optional: each coin's name and its worth in the smallest coin
+(one coin must be worth 1). Characters keep `coins` by name; the extractor
+reports coins changing hands like items, and code makes change.
+
+`[carry]` is optional: capacity is `attribute` divided by `divide`, rounded up.
+Every `coins_per_row` coins take a row. Weapons, armor, helmet and shield never
+count. Over capacity, or carrying a person, the character rolls `attribute` to
+move in a fight round or to walk a shift (`pass_time` with `travel`); a failure
+stops them. A carrier can't attack.

@@ -22,7 +22,7 @@ Don't run it until every group below is merged.
 `reviews/book-grouped-plan.md` in the project files has the full group list and the rule counts (211 of 637 built before these threads).
 
 ## Things that are easy to miss
-- **Prompt versions.** The extractor is at v18 and the narrator default is still v8, with v12 as the candidate. When a PR changes a prompt, bump its version once per release. Change an unreleased version in place rather than adding another.
+- **Prompt versions.** The extractor is at v19 and the narrator default is still v8, with v12 as the candidate. When a PR changes a prompt, bump its version once per release. Change an unreleased version in place rather than adding another.
 - **Snapshots.** After a prompt or extractor-schema change, regenerate `tests/snapshots/<name>.v<N>.md` from `tests/test_prompt_templates.SNAPSHOT_CASES`. Regenerate `tests/snapshots/turn.json` with `tests/test_pipeline_snapshot.record()`, written with `json.dumps(..., indent=1, sort_keys=True)` and a trailing newline.
 - **Prompt caching (PR 299).** Each role's system prompt is cached for an hour. Narrator v12's sheets block, above `=== cache ===`, is cached for 5 minutes. Keep per-turn text out of system prompts and below the cache mark, or the cache stops hitting.
 - **Codex** reviews every push. Wait for its summary comment on the head commit before merging, and resolve its threads with `gh api -X POST repos/andreaswet/ai-gm/pulls/N/ccr/comments/<id>/resolve`.

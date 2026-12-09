@@ -316,9 +316,37 @@ extra_skills = 3
 changes = { MIG = -2, WIT = 1 }
 
 # Optional: items with a rule effect or a usage example (#228, #229). Made up.
+# weight = rows one takes (default 1), tiny = true takes none, per_row = how many share a
+# row, capacity = extra rows it gives (one such item counts, and it is free) (#323).
 [items."Healing draught"]
 heal = [1, 6]
 say = "I drink the healing draught"
 
 [items."Flask of oil"]
 say = "I throw the flask of oil at the wolf"
+
+# Optional: coins (issue #323). Each coin's worth in the smallest one. Made up.
+[money]
+crown = 100
+mark = 10
+penny = 1
+
+# Optional: carrying capacity (issue #323). Capacity = the attribute / divide, rounded up;
+# over it, roll that attribute to move in a fight or walk a shift. Every coins_per_row coins
+# take a row, fewer are free. Made-up numbers.
+[carry]
+attribute = "MIG"
+divide = 2
+coins_per_row = 100
+
+[items."Trail ration"]
+per_row = 4
+
+[items.Rucksack]
+capacity = 2
+
+[items."Iron anvil"]
+weight = 3
+
+[items."Silver ring"]
+tiny = true

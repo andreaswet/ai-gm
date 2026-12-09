@@ -1,0 +1,73 @@
+"""What a d20 character carries: the load in inventory rows and the capacity (issue #323).
+
+The numbers come from the pack's ``[carry]`` table and each item's ``weight``, ``per_row``
+and ``capacity`` in ``[items]``. Weapons at hand, worn armor, the helmet and the shield have
+their own fields and never count. An unlisted item takes one row.
+"""
+
+from __future__ import annotations
+
+from math import ceil
+from typing import TYPE_CHECKING
+
+from aigm.ruleset import JSON
+
+if TYPE_CHECKING:
+    from aigm.rulesets.d20.pack import ItemRule, RulesPack
+
+CARRYING = "carrying"
+"""The ID of the person a character carries: over-encumbered, and no fighting."""
+
+
+def carried(char: JSON) -> dict[str, int]:
+    """The items a character carries (kept by code, issue #271)."""
+    held = char.get("items")
+    if not isinstance(held, dict):
+        return {}
+    return {k: n for k, n in held.items() if isinstance(k, str) and type(n) is int and n > 0}
+
+
+def _rule(pack: RulesPack, name: str) -> ItemRule | None:
+    return next((r for k, r in pack.items.items() if k.lower() == name.lower()), None)
+
+
+def _bag(pack: RulesPack, char: JSON) -> tuple[str | None, int]:
+    """The carried item that adds the most rows (it is free), and the rows it adds."""
+    best: tuple[str | None, int] = (None, 0)
+    for name in carried(char):
+        rule = _rule(pack, name)
+        if rule and rule.capacity > best[1]:
+            best = (name, rule.capacity)
+    return best
+
+
+def load(pack: RulesPack, char: JSON) -> int:
+    """The inventory rows the character's items and coins take."""
+    bag, _ = _bag(pack, char)
+    rows = 0
+    for name, count in carried(char).items():
+        rule = _rule(pack, name)
+        weight, per_row = (rule.weight, rule.per_row) if rule else (1, 1)
+        rows += ceil((count - (name == bag)) / per_row) * weight
+    coins = char.get("coins")
+    if pack.carry and pack.carry.coins_per_row and isinstance(coins, dict):
+        total = sum(n for n in coins.values() if type(n) is int and n > 0)
+        rows += total // pack.carry.coins_per_row
+    return rows
+
+
+def capacity(pack: RulesPack, char: JSON) -> int | None:
+    """The rows the character carries without trouble, or ``None`` without carry rules."""
+    rules = pack.carry
+    value = char.get(rules.attribute) if rules else None
+    if rules is None or type(value) is not int:
+        return None
+    return ceil(value / rules.divide) + _bag(pack, char)[1]
+
+
+def over(pack: RulesPack, char: JSON) -> bool:
+    """Over-encumbered: more load than capacity, or carrying a person."""
+    if char.get(CARRYING):
+        return True
+    room = capacity(pack, char)
+    return room is not None and load(pack, char) > room

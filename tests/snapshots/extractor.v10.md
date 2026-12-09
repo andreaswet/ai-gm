@@ -26,7 +26,8 @@ entity, use its exact ID from Existing entities.
 Create entities of only these three kinds: `character` (people and creatures),
 `place`, and `item` (something the player could pick up, carry or use).
 Never create a faction, group or organisation as an entity; mention one in a
-character's texts instead.
+character's texts instead. The one exception is a faction the player founds:
+see Factions below.
 Save other details as attributes of the entity they belong to, and only if
 they are likely to matter again. Keep details the player interacted with or
 asked about, unusual or story-relevant details (locked, hidden, broken, magical,
@@ -92,6 +93,20 @@ check whether the narration describes someone already listed, by name, look
 or role, even without a name; if so, use that ID and never create a second
 record for the same person.
 
+## Factions
+
+Only when the player's own input this turn founds a group and names it (such
+as "I found the Lantern Company") may you create it as an entity of kind
+`faction`, using exactly the name the player wrote. Give it only `name`, a
+`description` of what the group is for (at most 100 words), and `members`:
+the IDs of characters present who agree to join. Never create a faction the
+narration or a character founds.
+
+For an existing faction of the player's, `set` its `description` when play
+shows what the group has done, and `set` its `members` to the whole new list
+when a present character agrees to join, or when a member dies or leaves.
+Never change a faction's name.
+
 When the narration gives a proper name to an existing entity that has no
 `name`, propose it as a new attribute: `create` with that entity's ID as
 `target`, `name` as `path` and the name as `value`. Do not propose a `name`
@@ -130,6 +145,9 @@ Mira stands at the toll gate.
 
 ## Existing entities
 {"rowan": {"kind": "npc", "name": "Rowan"}}
+
+## Player input
+I offer Rowan ${amount} in silver.
 
 ## Narration
 Rowan closes the gate. A copper bell hangs beside it.

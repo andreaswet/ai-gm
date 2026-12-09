@@ -31,6 +31,7 @@ RENDER_CASES = {
         "memory": MEMORY,
     },
     "extractor": {
+        "player_input": PLAYER_INPUT,
         "scene": SCENE,
         "entities": json.dumps({"rowan": {"kind": "npc", "name": "Rowan"}}),
         "narration": "Rowan closes the gate. A copper bell hangs beside it.",
@@ -49,7 +50,7 @@ SNAPSHOT_CASES = [
         },
     ),
     ("narrator", 6, RENDER_CASES["narrator"]),
-    ("extractor", 9, RENDER_CASES["extractor"]),
+    ("extractor", 10, RENDER_CASES["extractor"]),
     (
         "judge",
         1,
@@ -92,7 +93,7 @@ def test_only_the_loaded_prompt_versions_are_kept() -> None:
     assert kept == {
         "intent.v10.md",
         "narrator.v6.md",
-        "extractor.v9.md",
+        "extractor.v10.md",
         "judge.v1.md",
         "foe.v2.md",
         "foe_choice.v2.md",

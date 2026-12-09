@@ -53,7 +53,10 @@ from aigm.pipeline.extraction import (
     _scene_report,
     check_extracted,
     extractor_entities,
+    faction_upkeep,
+    founded,
     last_place_deltas,
+    player_factions,
 )
 from aigm.pipeline.intent import (
     FREEFORM,
@@ -136,7 +139,7 @@ class TurnPrompts:
 
     intent:    $player_input $actor $scene $action_schema $entities $recent
     narrator:  $player_input $scene $brief $memory
-    extractor: $narration $scene $entities
+    extractor: $player_input $narration $scene $entities
     judge:     $scene $player_input $question $option $answer (the intent model, D-038)
     foe:       $scene $foe $targets $log (the intent model, D-045)
     foe_choice: $scene $question $foe $options $log (the intent model)
@@ -155,7 +158,7 @@ class TurnPrompts:
         *,
         intent: int = 10,
         narrator: int = 6,
-        extractor: int = 9,
+        extractor: int = 10,
         judge: int = 1,
         foe: int = 2,
         foe_choice: int = 2,
@@ -976,6 +979,7 @@ class TurnPipeline:
             if done is not None:
                 took_part.update(str(e) for e in done.details.get("acting", []))
         brief += _passive_pcs(new_state, self.player_id, took_part)
+        brief += player_factions(new_state)
         query = " ".join([player_input, resolution.summary if resolution else ""])
         memory = _overlay(
             self.memory.retrieve(new_state.scene, query, self.retrieve_k), state, new_state
@@ -1004,6 +1008,7 @@ class TurnPipeline:
         extraction = self._call(
             "extractor",
             self.prompts.extractor.render(
+                player_input=player_input,
                 narration=narration,
                 scene=_render_scene(new_state),
                 entities=json.dumps(extractor_entities(new_state, hits), sort_keys=True),
@@ -1016,9 +1021,26 @@ class TurnPipeline:
         facts_saved = 0
         parsed = [(proposal, *_parse_delta(proposal)) for proposal in _proposals(output, dropped)]
         pcs = new_state.pcs(self.player_id)
+        # A character who can't act changes nothing in the scene (6b below).
+        blocked = self.ruleset.cannot_act(
+            action or Action(FREEFORM, acting), (acting_state or state).to_json()
+        )
+        # Someone who arrives this turn may join a faction in the same turn (D-059), but only
+        # if the scene report will apply and doesn't also say they left.
+        reported = output.get("scene") if isinstance(output, dict) else None
+        arriving: list[str] = []
+        if blocked is None and isinstance(reported, dict):
+            came, gone = reported.get("arrived"), reported.get("left")
+            gone = gone if isinstance(gone, list) else []
+            if isinstance(came, list):
+                arriving = [a for a in came if isinstance(a, str) and a not in gone]
         for proposal, delta, reason in _parents_first(parsed, new_state):
-            if delta is not None and (reason := check_extracted(delta, new_state, pcs)):
+            if delta is not None and (
+                reason := check_extracted(delta, new_state, pcs, player_input, arriving)
+            ):
                 delta = None
+            elif delta is not None:
+                delta = founded(delta, acting)  # the player founds a faction (D-059)
             if delta is not None:
                 try:
                     new_state, delta = _apply_extracted(self.ruleset, new_state, delta, dropped)
@@ -1036,9 +1058,6 @@ class TurnPipeline:
 
         # 6b. Scene changes, after new entities exist; each is validated like any delta. A
         # character who can't act (at 0 HP) changes nothing in the scene.
-        blocked = self.ruleset.cannot_act(
-            action or Action(FREEFORM, acting), (acting_state or state).to_json()
-        )
         report = _scene_report(output.get("scene") if isinstance(output, dict) else None, dropped)
         if blocked is not None:
             report = None
@@ -1058,6 +1077,7 @@ class TurnPipeline:
             new_state = _apply_scene(self.ruleset, new_state, presence, turn, extracted, dropped)
         # 6c. Code keeps where each character was last seen (D-032, golden rule 7).
         here = last_place_deltas(new_state, new_state.pcs(self.player_id))
+        here += faction_upkeep(new_state)  # the dead leave the player's factions (D-059)
         new_state = _apply_scene(self.ruleset, new_state, here, turn, extracted, dropped)
 
         # 7. Persist: entities from the validated state only, then the event

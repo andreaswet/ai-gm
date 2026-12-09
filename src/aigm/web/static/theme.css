@@ -362,15 +362,16 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 .pinned-play .wrapper { min-block-size: 0; }
 
 .pinned-play .single-play {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr) auto;
+  display: flex;
+  flex-direction: column;
   min-block-size: 0;
   padding: 0;
   overflow: hidden;
 }
 
 .play-scroll {
+  flex: 1;
+  min-block-size: 0;
   overflow: auto;
   padding: var(--page-pad);
 }
@@ -389,62 +390,94 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
   margin-block-end: var(--space-5);
 }
 
-.single-play .cast { margin-block-start: var(--space-4); }
+/* Who is in the scene: a strip of plates above the story, a side rail on wide screens. */
+.scene-rail {
+  padding: var(--space-2) var(--space-3);
+  border-block-end: var(--stroke) solid var(--paper-edge);
+  background: var(--facing-paper);
+}
 
 .cast-list {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--space-3);
+  display: flex;
+  gap: var(--space-2);
+  margin: 0;
   padding: 0;
+  overflow-x: auto;
   list-style: none;
 }
 
-.single-play .cast-list {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr));
-}
-
 .name-plate {
+  flex: none;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-content: center;
+  column-gap: var(--space-2);
   min-inline-size: 0;
-  padding-block-start: var(--space-2);
-  border-block-start: var(--stroke) solid var(--rule);
+  max-inline-size: 14rem;
+  padding: var(--space-1) var(--space-3) var(--space-1) var(--space-1);
+  border: var(--stroke) solid var(--paper-edge);
+  border-radius: var(--radius);
+  background: var(--card);
+  line-height: 1.2;
 }
+.name-plate.in-party { min-inline-size: 8.5rem; }
+.name-plate > :is(.face, .plate-portrait) { grid-row: 1 / span 3; align-self: center; }
+.name-plate strong { align-self: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.plate-role { letter-spacing: .06em; font-size: .68rem; }
 
-.plate-role {
-  display: block;
-  margin-block-end: var(--space-2);
-  letter-spacing: .06em;
+.face, .plate-portrait {
+  display: grid;
+  place-items: center;
+  inline-size: 2.5rem;
+  aspect-ratio: 1;
+  border: 2px solid var(--gold);
+  border-radius: 50%;
+  object-fit: cover;
 }
-
-.name-plate strong { display: block; line-height: 1.2; }
+.face {
+  background: var(--binding);
+  color: var(--on-binding);
+  font: 700 1.25rem/1 var(--display);
+}
+.in-party > :is(.face, .plate-portrait) { border-radius: var(--radius); }
 
 .cast-health {
-  display: grid;
-  gap: .15rem;
-  margin-block-start: var(--space-2);
-  font-size: .78rem;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: .72rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
   color: var(--muted);
 }
 
 .cast-health meter {
+  flex: 1;
   appearance: none;
-  inline-size: 100%;
+  min-inline-size: 2.5rem;
   block-size: .45rem;
+  border-radius: 1rem;
+  background: var(--paper-edge);
 }
 
-.cast-health meter::-webkit-meter-bar {
-  background: var(--facing-paper);
-  border: var(--stroke) solid var(--rule);
-  border-radius: 0;
-}
-
-.cast-health meter::-webkit-meter-optimum-value { background: var(--red); }
-.cast-health meter::-moz-meter-bar { background: var(--red); }
+.cast-health meter::-webkit-meter-bar { border: 0; border-radius: 1rem; background: var(--paper-edge); }
+.cast-health meter::-webkit-meter-optimum-value { border-radius: 1rem; background: var(--red); }
+.cast-health meter::-moz-meter-bar { border-radius: 1rem; background: var(--red); }
 
 .cast-health.down { color: var(--red); font-weight: 700; }
 .cast-health.down meter {
   background: repeating-linear-gradient(135deg, var(--facing-paper) 0 3px, var(--rule) 3px 4px);
 }
 .cast-health.down meter::-webkit-meter-bar { background: transparent; }
+
+.visually-hidden, .scene-rail > h2 {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 
 /* The dice panel (D-065) */
 .dice-link {
@@ -687,14 +720,42 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
   border-block-start: var(--double-rule);
 }
 
-.composer-controls, .sheet-tools {
+.composer-tools {
   display: flex;
-  gap: var(--space-2);
   align-items: center;
-  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-block-end: var(--space-2);
 }
+.composer-tools .field-label { font-size: .86rem; white-space: nowrap; }
+.composer-tools select { flex: 1; min-inline-size: 0; max-inline-size: 16rem; min-block-size: 2.75rem; margin: 0; }
+.composer-tools .button { margin-inline-start: auto; white-space: nowrap; }
 
-.composer-controls { justify-content: space-between; }
+/* The text box and its send button read as one field. */
+.say-box {
+  display: flex;
+  align-items: end;
+  gap: var(--space-2);
+  padding: var(--space-1);
+  border: var(--stroke) solid var(--muted);
+  border-radius: var(--radius);
+  background: var(--card);
+}
+.say-box:focus-within { outline: 2px solid var(--red); outline-offset: 1px; }
+.say-box textarea { flex: 1; margin: 0; border: 0; background: none; outline: 0; resize: none; }
+.say-box textarea::placeholder { color: var(--muted); font-style: italic; }
+
+.composer-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-block-size: 1.2rem;
+  margin-block-start: var(--space-1);
+  color: var(--muted);
+  font-size: .78rem;
+}
+@media not ((hover: hover) and (pointer: fine)) {
+  .enter-hint { visibility: hidden; }
+}
 
 .sheet-heading {
   display: flex;
@@ -800,21 +861,10 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
     padding-block-end: max(var(--space-2), env(safe-area-inset-bottom));
   }
 
-  .pinned-play .composer textarea {
-    block-size: 3rem;
-    min-block-size: 0;
-    margin-block: var(--space-1) var(--space-2);
-    padding-block: var(--space-1);
-  }
-
-  .pinned-play .composer-controls {
-    flex-wrap: nowrap;
-    gap: var(--space-1);
-  }
-  .pinned-play .composer .button {
-    padding-inline: var(--space-1);
-    font-size: .85rem;
-  }
+  .pinned-play .composer textarea { block-size: 2.75rem; min-block-size: 0; padding-block: var(--space-2); }
+  .composer-tools .field-label { display: none; }
+  .composer-foot { min-block-size: 0; }
+  .composer-foot:has(.thinking:empty) { display: none; }
 }
 
 @media (max-width: 24rem) {
@@ -842,7 +892,6 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 
 .web-play .play-scroll { overscroll-behavior: contain; }
 .web-play .play-scroll:focus-visible { outline-offset: -3px; }
-.web-play .cast-list { grid-template-columns: repeat(auto-fill, minmax(min(100%, 7rem), 1fr)); }
 .web-play .story > .prose { display: flow-root; }
 .web-play .diagnostics dl:not(.ledger) {
   display: grid;
@@ -859,7 +908,7 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 .web-play .meter { display: block; block-size: .25rem; background: var(--paper-edge); }
 .web-play .meter::before { content: ""; display: block; width: var(--share); height: 100%; background: var(--red); }
 .web-play .drawer .attributes { margin-block-start: var(--space-5); }
-.web-play .thinking { flex: 1; text-align: end; color: var(--muted); font-size: .86rem; }
+.web-play .thinking { flex: 1; text-align: end; }
 .web-play form[data-turn] button:disabled { opacity: .6; cursor: wait; }
 
 /* A waiting roll (D-038): the ruleset's choices replace the text box until the player picks. */
@@ -888,8 +937,6 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
   .web-play .wrapper { padding: 0 max(env(safe-area-inset-left), env(safe-area-inset-right)); }
   .web-play .folio { border: 0; border-radius: 0; }
   .web-play .composer { padding-inline: var(--space-3); }
-  .web-play .composer .button { padding-inline: var(--space-2); }
-  .web-play .composer textarea { min-block-size: 0; }
 }
 
 .place-description {
@@ -1043,14 +1090,7 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 .fight-controls > * + *, .fight-status > * + * { margin-block-start: var(--space-3); }
 .fight-controls h2 { font-size: 1.3rem; }
 @media (max-width: 79.99rem) {
-.fight-panel > summary ~ .fight-body .fight-controls h2 {
-  position: absolute;
-  inline-size: 1px;
-  block-size: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
+  .fight-controls h2 { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
 }
 .fight-actors { font-size: .9rem; color: var(--muted); }
 .fight-actors strong { color: var(--ink); }
@@ -1109,31 +1149,59 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
   .fight-button.has-target .button { flex-basis: 7rem; }
 }
 
-/* Wide screens: the controls take the right margin and the order the left, so the story and
-   the text box keep the middle (the folio is the reading measure plus its padding). */
+/* Wide screens: three columns. The scene rail sits on the left, the story and the text box keep
+   the middle at the reading measure, and the fight panel sits on the right. */
 @media (min-width: 80rem) {
-  .web-play .fight-panel { border: 0; background: none; }
-  .web-play .fight-panel > summary { display: none; }
-  .web-play .fight-body { display: contents; }
-  .web-play :is(.fight-controls, .fight-status) {
-    --folio: calc(var(--measure) + 2 * (var(--page-pad) + var(--stroke)));
-    position: fixed;
-    z-index: 1;
-    inset-block-start: calc(var(--viewport-top, 0px) + 3.6rem + var(--space-6));
-    inline-size: calc((100vw - var(--folio)) / 2 - 2 * var(--space-5));
-    max-block-size: calc(var(--viewport-height, 100dvh) - 3.6rem - var(--space-6) - var(--space-5));
-    margin: 0;
-    padding: var(--space-4);
+  .web-play :is(.wrapper, .masthead-inner) { max-inline-size: none; }
+  .web-play .single-play {
+    display: grid;
+    grid-template-columns:
+      minmax(0, 1fr)
+      minmax(0, calc(var(--measure) + 2 * var(--page-pad)))
+      minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+    column-gap: var(--space-5);
+    overflow: visible;
+    border: 0;
+    background: none;
+    box-shadow: none;
+  }
+  .web-play .play-scroll {
+    grid-area: 1 / 2;
+    border: var(--stroke) solid var(--paper-edge);
+    border-block-end: 0;
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+    background: var(--paper);
+  }
+  .web-play .single-play > :is(.composer, .notice) {
+    grid-area: 2 / 2;
+    border: var(--stroke) solid var(--paper-edge);
+    border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+    background: var(--facing-paper);
+  }
+  .web-play .single-play > .notice { padding: var(--space-3) var(--page-pad); }
+  .web-play :is(.scene-rail, .fight-panel) {
+    align-self: start;
+    inline-size: min(100%, 21rem);
+    max-block-size: 100%;
     overflow: auto;
     overscroll-behavior: contain;
-    border: var(--stroke) solid var(--rule);
-    background: var(--facing-paper);
-    box-shadow: 0 .55rem 1.6rem var(--shadow);
-    font-size: 1rem;
   }
-  .web-play .fight-controls { inset-inline-end: var(--space-5); }
-  .web-play .fight-status { inset-inline-start: var(--space-5); }
-  .web-play .fight-status > summary { display: none; }
+  .web-play .scene-rail { grid-area: 1 / 1 / 3 / 2; justify-self: end; }
+  .web-play .fight-panel { grid-area: 1 / 3 / 3 / 4; border: 0; background: none; }
+  .web-play .fight-panel > summary, .web-play .fight-status > summary { display: none; }
+  .web-play .fight-body { max-block-size: none; padding: 0; overflow: visible; }
+  .web-play :is(.scene-rail, .fight-controls, .fight-status) {
+    padding: var(--space-4);
+    border: var(--stroke) solid var(--paper-edge);
+    border-radius: var(--radius-lg);
+    background: var(--card);
+  }
+  .web-play .scene-rail > h2 { position: static; inline-size: auto; block-size: auto; clip-path: none; margin-block-end: var(--space-2); }
+  .web-play .cast-list { flex-direction: column; gap: 0; overflow: visible; }
+  .web-play .name-plate { max-inline-size: none; padding: var(--space-2) 0; border: 0; border-radius: 0; background: none; }
+  .web-play .name-plate + .name-plate { border-block-start: var(--stroke) solid var(--paper-edge); }
+  .web-play .in-party > :is(.face, .plate-portrait) { inline-size: 3.25rem; }
   .web-play .fight-actions { grid-template-columns: minmax(0, 1fr); }
   .web-play .fight-button.has-target { flex-wrap: wrap; row-gap: 0; }
   .web-play .fight-button.has-target select { margin-block-start: -1px; }
@@ -1145,7 +1213,6 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 .portrait-controls { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-2) var(--space-4); margin-block-start: var(--space-4); }
 .portrait-controls label { display: grid; gap: var(--space-1); font-size: .86rem; color: var(--muted); }
 .portrait { inline-size: 7rem; aspect-ratio: 1; object-fit: cover; border: var(--stroke) solid var(--rule); border-radius: .25rem; }
-.plate-portrait { float: inline-start; inline-size: 2.25rem; aspect-ratio: 1; object-fit: cover; margin-inline-end: var(--space-2); border-radius: 50%; }
 
 /* People tab (D-032) */
 .people-list {
@@ -1165,19 +1232,7 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 .person h2 { font-size: 1.75rem; }
 .person p { margin-block-start: var(--space-2); }
 .person > p:not([class]) { clear: both; }
-.face {
-  float: inline-start;
-  display: grid;
-  place-items: center;
-  inline-size: 3rem;
-  aspect-ratio: 1;
-  margin-inline-end: var(--space-3);
-  border: 2px solid var(--gold);
-  border-radius: 50%;
-  background: var(--binding);
-  color: var(--on-binding);
-  font: 700 1.5rem/1 var(--display);
-}
+.person .face { float: inline-start; inline-size: 3rem; margin-inline-end: var(--space-3); font-size: 1.5rem; }
 .relationship { display: flex; align-items: center; gap: var(--space-2); clear: both; }
 .relationship-step { font-weight: 650; }
 .relationship meter { flex: 1; appearance: none; max-inline-size: 12rem; block-size: .45rem; }

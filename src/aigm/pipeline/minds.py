@@ -23,6 +23,7 @@ from aigm.pipeline.extraction import EXTRACTOR_SCHEMA, LAST_PLACE
 from aigm.pipeline.items import ITEMS_SCHEMA
 from aigm.pipeline.jobs import JOB_SCHEMAS
 from aigm.pipeline.people import PUBLIC, SHEET, STEP, WRITTEN
+from aigm.pipeline.promises import PROMISE_SCHEMAS, promise_lines
 from aigm.pipeline.relations import ACTS_SCHEMA, FIRST_MEETINGS, relationship, step
 from aigm.ruleset import JSON, StateDelta
 
@@ -86,10 +87,11 @@ EXTRACTOR_OUTPUT: JSON = {
         "parts": ID_ROWS,
         "items": ITEMS_SCHEMA,
         **JOB_SCHEMAS,
+        **PROMISE_SCHEMAS,
     },
 }
 """The extractor's output with its knowledge (D-070), relationship and companion (D-067),
-item (D-055) and job (D-064) reports."""
+item (D-055), job (D-064) and promise (D-079) reports."""
 
 
 def people_here(state: GameState, pcs: Collection[str]) -> list[str]:
@@ -226,6 +228,7 @@ def people_brief(
                     else f"{entity_title(state.entities[owner].attrs)}'s"
                 )
                 lines.append(f"  - secret ({whose}): {secret}")
+        lines += [f"  - {line}" for line in promise_lines(state, eid)]
     return "\n".join(lines)
 
 

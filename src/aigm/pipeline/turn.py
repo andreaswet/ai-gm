@@ -106,6 +106,7 @@ from aigm.pipeline.people import (
     sheet_deltas,
     sheet_slots,
 )
+from aigm.pipeline.promises import intent_deltas, promise_deltas, with_acts
 from aigm.pipeline.relations import relation_deltas, relationship, step
 from aigm.pipeline.render import (
     _acting_pcs,
@@ -205,7 +206,7 @@ class TurnPrompts:
         *,
         intent: int = 11,
         narrator: int = 8,
-        extractor: int = 17,
+        extractor: int = 18,
         judge: int = 1,
         foe: int = 2,
         foe_choice: int = 2,
@@ -1168,19 +1169,32 @@ class TurnPipeline:
         # How they feel about the player, priced by code (D-067).
         pcs = new_state.pcs(self.player_id)
         learned, bad = knowledge_deltas(output, new_state, pcs)
-        felt, bad_acts = relation_deltas(output, new_state, pcs)
+        # Jobs people offer, accepted only in the player's own words (D-064).
+        work, bad_jobs = job_deltas(output, new_state, pcs, player_input, was_here)
+        # Promises both ways; a finished job's reward becomes one (D-079).
+        done = [d.target for d in work if d.path == "status" and d.value == "done"]
+        vows, broke, bad_vows = promise_deltas(
+            output,
+            new_state,
+            pcs,
+            player_input,
+            narration,
+            dice,
+            turn,
+            done_jobs=done,
+            was_here=was_here,
+        )
+        felt, bad_acts = relation_deltas(with_acts(output, broke), new_state, pcs)
         # Companions join by agreement and walk the reaction ladder (D-067).
         bonds, bad_bonds = companion_deltas(output, new_state, pcs)
         # Items change hands only through code (D-055, issue #271).
         moved, bad_items = item_deltas(output, new_state, pcs)
-        # Jobs people offer, accepted only in the player's own words (D-064).
-        work, bad_jobs = job_deltas(output, new_state, pcs, player_input, was_here)
-        bad += [*bad_acts, *bad_bonds, *bad_items, *bad_jobs]
+        bad += [*bad_acts, *bad_bonds, *bad_items, *bad_jobs, *bad_vows]
         dropped += [DroppedDelta(row, reason) for row, reason in bad]
         new_state = _apply_scene(
             self.ruleset,
             new_state,
-            [*learned, *felt, *bonds, *moved, *work],
+            [*learned, *felt, *bonds, *moved, *work, *vows],
             turn,
             extracted,
             dropped,
@@ -1188,6 +1202,9 @@ class TurnPipeline:
 
         # 6d. People sheets (D-068): step 1 for the newly named, step 2 for those met again.
         new_state = self._people(state, new_state, narration, dice, calls, extracted, dropped)
+        # 6e. The hidden intent of new promises, now that new people have a personality.
+        intents = intent_deltas(new_state, dice)
+        new_state = _apply_scene(self.ruleset, new_state, intents, turn, extracted, dropped)
 
         # 7. Persist: entities from the validated state only, then the event
         event = Event(

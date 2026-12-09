@@ -71,7 +71,15 @@ from aigm.session.settings import SettingPack, load_setting, place_position, rul
 
 CREATION = "creation"
 """A player character's unfinished creation: the ruleset's draft and the dice used (#223)."""
-HIDDEN = ("notes", "sheet", "relationship", "knows_player", "companionship", "creation")
+HIDDEN = (
+    "notes",
+    "sheet",
+    "relationship",
+    "knows_player",
+    "companionship",
+    "creation",
+    "promises",
+)
 """Fields only the AI reads: hidden notes (D-032), the full people sheet (D-068), the raw
 relationship record (D-067; the People tab shows its step), what they know (D-070) and a
 companion's record (D-067)."""

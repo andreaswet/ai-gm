@@ -139,6 +139,7 @@ from aigm.rulesets.d20 import (
     equipment,
     fear,
     gear,
+    journey,
     maneuvers,
     npc_combat,
     person_stats,
@@ -249,6 +250,8 @@ CODE_ONLY = (
     "leader",
     "aim",
     prisoners.PRISONER_OF,
+    journey.JOURNEY,
+    journey.TRAVELLED,
     "coins",
     carry.CARRYING,
     gear.AT_HAND,
@@ -1202,7 +1205,7 @@ class D20:
                     "target",
                 )
             )
-        return [*actions, *fear.action_specs(self)]
+        return [*actions, *fear.action_specs(self), *journey.action_specs(self)]
 
     def _target(self, char: JSON, skill: str, name: str, npc: bool = False) -> tuple[str, int]:
         """The attribute a roll uses and the chance to roll under.
@@ -1296,6 +1299,8 @@ class D20:
             return self._rest(action, state, dice)
         if action.kind == "care_injury":
             return self._care_injury(action, state, dice)
+        if action.kind == "travel":
+            return journey.travel(self, action, state, dice)
         if action.kind == "take_prisoner":
             return prisoners.take(self, action, state)
         if action.kind == "free_prisoner":

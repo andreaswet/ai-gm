@@ -1,0 +1,181 @@
+"""Journeys by the shift (issue #373, D-097)."""
+
+from __future__ import annotations
+
+import pytest
+from test_foe_morale import RS, Scripted
+
+from aigm.core import CLOCK_TARGET
+from aigm.dice import Dice
+from aigm.ruleset import Action, IntentError
+from aigm.rulesets.d20 import DAY, SHIFT, journey
+
+
+def _state(clock: int = 0, **wren: object) -> dict:
+    pc = {"kind": "character", **RS.new_character({"name": "Wren"}), **wren}
+    return {
+        "entities": {"p": pc},
+        "scene": {"location": None, "present": ["p"], "summary": ""},
+        "party": ["p"],
+        "clock": clock,
+    }
+
+
+def _go(state: dict, dice: Dice, rules=RS, **params: object):
+    params.setdefault("terrain", "road")
+    return rules.resolve(Action("travel", "p", params), state, dice)
+
+
+def _set(result, path: str, eid: str = "p") -> object:
+    return [d.value for d in result.deltas if d.target == eid and d.path == path][-1]
+
+
+def _start(**more: object) -> dict:
+    return {"to": "Fenmouth", "km": 50, "reason": "two days' walk on the chart", **more}
+
+
+def test_a_road_shift_covers_the_foot_distance_and_takes_a_shift() -> None:
+    result = _go(_state(), Dice(1), **_start())
+    assert result.details["km"] == 12 and not result.details["slip"]
+    assert _set(result, journey.JOURNEY) == {"to": "Fenmouth", "km": 50, "done": 12, "lost": False}
+    assert [d.value for d in result.deltas if d.target == CLOCK_TARGET] == [SHIFT]
+    assert "38 km to go" in result.summary
+
+
+def test_a_new_journey_needs_a_place_a_distance_and_a_reason() -> None:
+    with pytest.raises(IntentError, match="where the journey goes"):
+        _go(_state(), Dice(1))
+    with pytest.raises(IntentError, match="say why"):
+        _go(_state(), Dice(1), to="Fenmouth", km=5)
+
+
+def test_riding_needs_a_seat_for_everyone_and_goes_twice_as_far() -> None:
+    with pytest.raises(IntentError, match="enough mounts"):
+        _go(_state(), Dice(1), mounted=True, **_start())
+    riding = _go(_state(items={"Pony": 1}), Dice(1), mounted=True, **_start())
+    assert riding.details["km"] == 24
+    with pytest.raises(IntentError, match="enough mounts"):
+        _go(_state(items={"Mule": 1}), Dice(1), mounted=True, **_start())
+
+
+def test_slow_ground_and_a_long_stop_cut_the_distance() -> None:
+    assert _go(_state(), Scripted(5, 5), terrain="reeds", **_start()).details["km"] == 6
+    assert _go(_state(), Dice(1), long_stop=True, **_start()).details["km"] == 6
+
+
+def test_a_third_shift_is_a_forced_march_and_a_fourth_never() -> None:
+    day = {"day": 0, "shifts": 2}
+    with pytest.raises(IntentError, match="forced march"):
+        _go(_state(travelled=day), Dice(1), **_start())
+    forced = _go(_state(travelled=day), Dice(1), forced=True, **_start())
+    assert "worn" in _set(forced, "conditions")
+    with pytest.raises(IntentError, match="too worn"):
+        _go(_state(travelled=day, conditions=["worn"]), Dice(1), forced=True, **_start())
+    with pytest.raises(IntentError, match="more than 3"):
+        _go(_state(travelled={"day": 0, "shifts": 3}), Dice(1), forced=True, **_start())
+    tomorrow = _go(_state(DAY, travelled=day), Dice(1), **_start())
+    assert _set(tomorrow, journey.TRAVELLED) == {"day": 1, "shifts": 1}
+
+
+def test_weapons_are_put_away_for_the_march() -> None:
+    result = _go(_state(weapon="Sword", at_hand=[]), Dice(1), **_start())
+    assert _set(result, "weapon") is None and _set(result, "at_hand") == ["Sword"]
+
+
+def test_pathfinding_gets_a_bane_without_a_chart_and_a_boon_with_a_far_glass() -> None:
+    bare = _go(_state(), Scripted(5, 5), terrain="open", **_start())
+    assert ["Bane", "no Chart"] in bare.details["slip"]
+    kit = _go(_state(items={"Chart": 1, "Far-glass": 1}), Scripted(5, 5), terrain="bog", **_start())
+    assert ["Boon", "Far-glass"] in kit.details["slip"] and ["Bane", "hard terrain"] in kit.details[
+        "slip"
+    ]
+
+
+def test_a_natural_success_doubles_the_distance() -> None:
+    result = _go(_state(items={"Chart": 1}), Scripted(1), terrain="open", **_start())
+    assert result.details["km"] == 24 and "shortcut" in result.summary
+
+
+def _mishap(row: int, *rolls: int, **wren: object):
+    """Fail pathfinding (20) and roll mishap ``row``, then ``rolls``."""
+    wren.setdefault("items", {"Chart": 1})
+    return _go(_state(**wren), Scripted(20, row, *rolls), terrain="open", **_start())
+
+
+def test_mist_halves_and_circles_lose_the_shift_and_maybe_the_next() -> None:
+    assert _mishap(1).details["km"] == 6
+    lost = _mishap(2, 20)
+    assert lost.details["km"] == 0 and _set(lost, journey.JOURNEY)["lost"] is True
+    state = _state(
+        items={"Chart": 1}, journey={"to": "Fenmouth", "km": 50, "done": 0, "lost": True}
+    )
+    found = _go(state, Scripted(3), terrain="open")
+    assert found.details["km"] == 0 and _set(found, journey.JOURNEY)["lost"] is False
+
+
+def test_a_ditch_stops_those_who_fail_even_with_help() -> None:
+    blocked = _mishap(3, 20)
+    assert blocked.details["km"] == 0
+
+
+def test_midges_spare_those_with_oilskins() -> None:
+    assert "glum" in _set(_mishap(4), "conditions")
+    assert not any(
+        d.path == "conditions" for d in _mishap(4, items={"Chart": 1, "Oilskin": 1}).deltas
+    )
+
+
+def test_a_turned_foot_hurts_less_in_hobnails() -> None:
+    hurt = _mishap(5, 1, 4)  # one traveller, 4 damage
+    full = _state()["entities"]["p"]["hp"]
+    assert _set(hurt, "hp") == full - 4
+    shod = _go(
+        _state(items={"Chart": 1, "Hobnails": 1}), Scripted(20, 5, 1, 4), terrain="open", **_start()
+    )
+    assert _set(shod, "hp") == full - 2
+
+
+def test_thorns_turn_a_coat_to_tatters_and_a_snapped_strap_loses_an_item() -> None:
+    torn = _mishap(6, 1, items={"Chart": 1, "Fine coat": 1})
+    assert _set(torn, "items") == {"Chart": 1, "Tatters": 1}
+    dropped = _mishap(7, 1, 2, items={"Chart": 1, "Rope": 2})
+    assert _set(dropped, "items") == {"Chart": 1, "Rope": 1}
+
+
+def test_sinking_mud_takes_conditions_until_free_or_gone() -> None:
+    free = _mishap(8, 20, 3)
+    assert len(_set(free, "conditions")) == 1
+    every = list(RS.pack.conditions)
+    state = _state(items={"Chart": 1}, conditions=every)  # every roll has a bane: two dice
+    gone = _go(state, Scripted(20, 20, 8, 20, 20), terrain="open", **_start())
+    assert _set(gone, "dead") is True
+
+
+def test_reaching_the_end_clears_the_journey() -> None:
+    near = {"to": "Fenmouth", "km": 50, "done": 45, "lost": False}
+    result = _go(_state(journey=near), Dice(1))
+    assert result.details["arrived"] == "Fenmouth" and _set(result, journey.JOURNEY) is None
+
+
+def test_the_same_seed_gives_the_same_shift() -> None:
+    assert _go(_state(), Dice(9), terrain="bog", **_start()) == _go(
+        _state(), Dice(9), terrain="bog", **_start()
+    )
+
+
+def test_mounts_and_pulled_vehicles_carry_more() -> None:
+    char = _state(items={"Mule": 1, "Barrow": 1})["entities"]["p"]
+    assert journey.mount_carry(RS.pack.mounts, char) == 14
+    assert journey.mount_carry(RS.pack.mounts, {"items": {"Barrow": 1}}) == 0
+
+
+def test_one_who_gets_over_the_ditch_helps_the_other() -> None:
+    state = _state(items={"Chart": 1})
+    state["entities"]["q"] = {"kind": "character", **RS.new_character({"name": "Ash"})}
+    state["party"].append("q")
+    state["scene"]["present"].append("q")
+    stuck = _go(state, Scripted(20, 3, 3, 20, 20, 20), terrain="open", **_start())
+    assert "help the others" in stuck.summary and stuck.details["km"] == 0
+    over = _go(state, Scripted(20, 3, 3, 20, 20, 2), terrain="open", **_start())
+    assert over.details["km"] == 12
+    assert _set(over, journey.JOURNEY, "q")["done"] == 12

@@ -29,6 +29,8 @@ from aigm.rulesets.d20.abilities import Ability
 from aigm.rulesets.d20.abilities import parse as parse_abilities
 from aigm.rulesets.d20.creation import Creation, parse_creation
 from aigm.rulesets.d20.fear import FearRow, read_table
+from aigm.rulesets.d20.journey import Journey, Mount, read_mounts
+from aigm.rulesets.d20.journey import read as read_journey
 
 ATTRIBUTE_COUNT = 6
 SIDES = 20
@@ -394,6 +396,10 @@ class RulesPack:
     services: dict[str, Service] = field(default_factory=dict)
     trade: Trade = field(default_factory=Trade)
     """Most weapons a character keeps at hand, the one in hand and a shield included."""
+    journey: Journey | None = None
+    """Journeys by the shift (issue #373)."""
+    mounts: dict[str, Mount] = field(default_factory=dict)
+    """Animals and vehicles that carry riders and load (issue #373)."""
 
     @property
     def max_attribute(self) -> int:
@@ -583,6 +589,8 @@ def _pack(data: dict[str, Any]) -> RulesPack:
         services={k: _service(k, v) for k, v in data.get("services", {}).items()},
         trade=_trade(data.get("trade"), skills, conditions),
         carry=_carry(data.get("carry"), attributes),
+        journey=read_journey(data.get("journey"), skills, conditions),
+        mounts=read_mounts(data.get("mounts")),
     )
 
 

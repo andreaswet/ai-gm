@@ -2037,6 +2037,7 @@ class D20:
             )
             if roll.dice:  # a monster's attack hits with no roll (D-054)
                 attacks[-1].update(roll=roll.kept, chance=roll.target, dice=list(roll.dice))
+                attacks[-1]["banes"] = list(roll.banes)
             if reaction is not None:
                 attacks[-1]["reaction"] = {"roll": reaction.kept, "target": reaction.target}
             if monster is not None:

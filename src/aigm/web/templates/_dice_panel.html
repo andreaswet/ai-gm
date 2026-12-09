@@ -41,7 +41,7 @@
   {% for turn in rolled|reverse %}
   <section class="dice-turn" id="dice-turn-{{ turn.turn }}" aria-labelledby="dice-turn-{{ turn.turn }}-heading">
     <h3 class="kicker" id="dice-turn-{{ turn.turn }}-heading">Turn {{ turn.turn }}</h3>
-    {% for card in turn.cards %}
+    {% for card in turn.cards|reverse %}
     <details class="roll-card">
       <summary>
         <span class="roll-die" aria-hidden="true"></span>

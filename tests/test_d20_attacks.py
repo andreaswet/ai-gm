@@ -668,9 +668,12 @@ def test_a_miss_and_a_boon_show_every_die_and_which_was_kept() -> None:
     assert (card.outcome, card.good, card.health) == ("Miss", False, ())
     assert card.versus is not None and card.versus.margin == "missed by 3"
     result = _attack(_state(), Scripted(17, 15))
-    result.details["dice"], result.details["boons"] = [17, 15], ["Orc is prone"]
+    result.details.update(roll=15, dice=[17, 15], boons=["Orc is prone"])
     lines = RS.roll_cards(result)[0].parts[0].lines
     assert lines[0] == ("2 d20s rolled", "17, 15") and ("Boon", "Orc is prone") in lines
+    assert lines[-1] == ("Kept the lowest", "15")
+    result.details.update(roll=17, boons=[], banes=["Orc is far"])
+    assert RS.roll_cards(result)[0].parts[0].lines[-1] == ("Kept the highest", "17")
 
 
 def test_a_foe_attack_shows_the_defence_roll_and_the_hp_it_cost() -> None:

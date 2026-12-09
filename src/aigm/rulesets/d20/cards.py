@@ -54,7 +54,9 @@ def _roll_part(label: str, roll: int, dice: object, boons: object, banes: object
         lines.append((f"{len(rolled)} d20s rolled", ", ".join(rolled)))
     lines += [("Boon", b) for b in good] + [("Bane", b) for b in bad]
     if len(rolled) > 1:
-        lines.append((f"Kept the {'lowest' if len(good) >= len(bad) else 'highest'}", str(roll)))
+        # Which die was kept shows in the dice themselves, whatever modifiers were saved.
+        keep = "highest" if str(roll) == max(rolled, key=int) != min(rolled, key=int) else "lowest"
+        lines.append((f"Kept the {keep}", str(roll)))
     else:
         lines.append(("d20", str(roll)))
     return CardPart(label, str(roll), tuple(lines))
@@ -134,7 +136,7 @@ def _foe_card(row: JSON, target: str) -> RollCard:
     parts: list[CardPart] = []
     versus = None
     if isinstance(row.get("roll"), int):
-        parts.append(_roll_part("Attack roll", row["roll"], row.get("dice"), None, None))
+        parts.append(_roll_part("Attack roll", row["roll"], *(row.get(k) for k in ROLL_KEYS)))
         if isinstance(row.get("chance"), int):
             versus = _versus(row["roll"], row["chance"])
     defence = row.get("defence")

@@ -102,7 +102,7 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
     data_dir.mkdir(parents=True, exist_ok=True)
     config = config_path()
     storage_monitor = StorageMonitor(data_dir, StorageLimits.load(config))
-    setting_upload_lock = Lock()
+    upload_lock = Lock()  # One upload checks free space and writes at a time.
     factory = providers_factory
     if factory is None:
         providers = live_providers(config)
@@ -288,7 +288,7 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
 
     def save_setting(request: Request, source: BinaryIO) -> Response:
         try:
-            with setting_upload_lock:
+            with upload_lock:
                 available = upload_room()
                 if available is None:
                     return campaign_list(
@@ -581,7 +581,10 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
                 if data is None:
                     remove_portrait(data_dir, name, character)
                 else:
-                    room = upload_room()
+                    with upload_lock:
+                        room = upload_room()
+                        if room is not None and room >= len(data):
+                            save_portrait(data_dir, name, character, data)
                     if room is None or room < len(data):
                         return play_page(
                             request,
@@ -590,7 +593,6 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
                             status_code=507,
                             error="Server storage is too full to keep this picture.",
                         )
-                    save_portrait(data_dir, name, character, data)
             except PortraitError as exc:
                 return play_page(request, name, session, status_code=400, error=str(exc))
             except OSError:

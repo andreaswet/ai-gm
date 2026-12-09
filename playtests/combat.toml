@@ -4,13 +4,15 @@
 # all five runs with the goblin `weak` or `normal` and the bear `tough` (four of
 # five with the bear `normal`). A failed check then points at the AI, not at
 # bad luck. Pick a new seed if the combat numbers in Simple d6 change.
+# The player never says what appears (D-077): each foe comes from a lead the
+# player follows, and the GM decides what is there.
 name = "A fight on the forest road"
 ruleset = "simple_d6"
 player = "Mira"
 seed = 174
 
 [[turns]]
-say = "I walk along the forest road until a scrawny, half-starved goblin with a rusty knife leaps out of the bushes and blocks my way, snarling."
+say = "I walk along the forest road. When I hear something rustling and muttering in the bushes beside me, I draw my sword and push the branches aside to see who is hiding there."
 present = "goblin"
 
 [[turns]]
@@ -36,7 +38,7 @@ rolled = false
 hurt = false
 
 [[turns]]
-say = "I walk on down the road until a huge brown bear crashes out of the trees and rears up in front of me, roaring."
+say = "I walk on until I find huge, fresh bear tracks and torn bark by the road. I follow the tracks into the trees, sword ready, to find the bear."
 present = "bear"
 
 [[turns]]

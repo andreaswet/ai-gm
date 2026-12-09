@@ -41,14 +41,16 @@ attack hits without a roll; it can be dodged but not parried unless the row says
 fear row can't be dodged either. Its damage dice less armor (unless the row ignores it), then
 the row's effect: knock down, push, a condition or a fear attack; poison and held are
 narrated. Natural armor works like armor; a resisted damage type is halved, an immune one
-does nothing. A foe with no known kind still
-gets the stopgap numbers from its danger word (D-033): HP, an attack chance and a damage
-die. Each foe still up rolls one attack.
+does nothing. A monster with Ferocity draws that many cards a round and takes a turn on
+each; its defences use up cards too, and an area row hits everyone the AI as GM names
+(D-062). In a pack with foe sheets a foe with no known kind gets the pack's first sheet that
+isn't a monster; only a pack without foe sheets still gives the stopgap numbers of a danger
+word (D-033).
 
 Waiting (D-042, D-044, D-048, D-049): on their turn a player character, or a non-player
 character the AI as GM runs, may swap cards with someone later who hasn't acted or
 waited. A character tagged ``monster`` (the creature word from its first fight) never
-waits.
+waits; a player character who waits with one picks which of its cards to take (D-062).
 
 Distances (D-035, issue #151): code keeps how far each foe stands from the party, in
 meters, with no map; a foe not listed is at 0. A pack with a ``[combat]`` table gives the
@@ -391,18 +393,33 @@ def _groups(changes: _Changes, foes: list[Foe]) -> dict[str, str]:
     return keys
 
 
-def _swap(fight: JSON, who: str, other: str) -> JSON:
+def _swap(fight: JSON, who: str, other: str, card: int | None = None) -> JSON:
     """The fight after ``who`` waits and swaps cards with ``other`` (D-042, D-049). A group of
-    foes sharing a card moves as one; ``who`` (with its group) is marked as having waited."""
+    foes sharing a card moves as one; ``who`` (with its group) is marked as having waited.
+    ``card`` is the one of a monster's cards ``who`` picked (D-062); by default its next."""
     cards, pcs = fight["cards"], fight["pcs"]
+    theirs_card = cards[other] if card is None else card
 
-    def group(e: str) -> list[str]:
-        return [e] if e in pcs else [f for f, n in cards.items() if n == cards[e] and f not in pcs]
+    def group(e: str, n: int) -> list[str]:
+        if e in pcs:
+            return [e]
+        return [f for f in cards if f not in pcs and n in fights.all_cards(fight, f)]
 
-    mine, theirs = group(who), group(other)
-    swapped = {**cards, **dict.fromkeys(mine, cards[other]), **dict.fromkeys(theirs, cards[who])}
+    mine, theirs = group(who, cards[who]), group(other, theirs_card)
+    more = dict(fight.get("more", {}))
+    swapped = {**cards, **dict.fromkeys(mine, theirs_card)}
+    for e in theirs:  # each of them trades the picked card for the waiting one's
+        held = sorted(cards[who] if n == theirs_card else n for n in fights.all_cards(fight, e))
+        swapped[e] = held[0]
+        if len(held) > 1:
+            more[e] = held[1:]
     waited = [*dict.fromkeys([*fight.get("waited", []), *mine])]
-    return {**fight, "cards": swapped, "waited": waited}
+    return {**fight, "cards": swapped, "waited": waited, **({"more": more} if more else {})}
+
+
+def _cards_word(cards: list[int]) -> str:
+    """``card 3``, or ``cards 3, 8`` for a monster with several still to use (D-062)."""
+    return f"card{'s' if len(cards) > 1 else ''} {', '.join(map(str, cards))}"
 
 
 def _hit_line(attacker: str, target: str, hit: bool, damage: int) -> str:
@@ -1468,18 +1485,23 @@ class D20:
     def _first_fight(self, changes: _Changes, foe: Foe, dice: Dice) -> None:
         """Give a character its fight numbers, once. Characters that have them keep them.
 
-        A kind from the pack copies its foe sheet (D-054); without one the danger word gives
-        stopgap numbers (D-033) until monster sheets land.
+        A kind from the pack copies its foe sheet (D-054). A pack with foe sheets never uses
+        danger words: a foe the AI gave no kind, or one the pack lacks, gets the pack's first
+        sheet that isn't a monster, its ordinary person (D-062). Only a pack without foe
+        sheets still gives the stopgap numbers of a danger word (D-033).
         """
         char = changes[foe.id]
         if "attack" in char or "foe_kind" in char:
             return
-        sheet = self.pack.foes.get(foe.kind or "")
+        kind = foe.kind or ""
+        if self.pack.foes and kind not in self.pack.foes:
+            fallback = next(k for k, s in self.pack.foes.items() if s.creature != "monster")
+            logger.warning("no foe sheet %r for %r; using %r", foe.kind, foe.id, fallback)
+            kind = fallback
+        sheet = self.pack.foes.get(kind)
         if sheet is not None:
-            self._copy_sheet(changes, foe.id, foe.kind or "", sheet)
+            self._copy_sheet(changes, foe.id, kind, sheet)
             return
-        if self.pack.foes:
-            logger.warning("no foe sheet %r for %r; using its danger word", foe.kind, foe.id)
         word = foe.danger if foe.danger in DANGER else DEFAULT_DANGER
         danger = DANGER[word]
         low, high = danger.hp
@@ -1630,7 +1652,7 @@ class D20:
         """The next foe to attack when it has more than one character to choose from and no
         pick yet (D-045). Plays the attacks on ``dice`` up to it; the caller passes a copy."""
         pending = self._attacks(action, resolution, state, dice, ask=True, phase=phase)[1]
-        if pending is None or pending["kind"] not in ("target", "critical"):
+        if pending is None or pending["kind"] not in ("target", "critical", "area"):
             return None
         return FoeTurn(
             pending["foe"],
@@ -1721,7 +1743,13 @@ class D20:
                 if pending is not None:
                     return Resolution(True, ""), {**pending, "name": changes.name(pending["pc"])}
                 surprise = [changes.name(e) for e in action.surprise]
-            fight = fights.join(existing, ids, pcs, dice, groups, taken)
+            ferocity = {
+                f.id: changes[f.id]["ferocity"]
+                for f in foes
+                if changes[f.id].get("creature") == "monster"
+                and (changes[f.id].get("ferocity") or 1) > 1
+            }
+            fight = fights.join(existing, ids, pcs, dice, groups, taken, ferocity)
             if not before and not waited and fights.next_pc(fight, chars_of(fight)) == actor:
                 turn = self._turn_after(fight, action, resolution, changes)
             if turn is not None:  # the character's turn goes on: nobody else acts yet
@@ -1742,9 +1770,19 @@ class D20:
         fear_reactions: list[str] = []
         if not before:
             log += _action_lines(resolution, actor_name)
-        queue = [(f, None) for f in foes]
+
+        def use_card(eid: str) -> None:
+            """``eid`` has had a turn on its card: on to its next card, if it has one (D-062)."""
+            nonlocal fight
+            later = fights.use_card(fight, eid) if fight is not None else None
+            if later is None:
+                done.append(eid)
+            else:
+                fight = later
+
+        queue: list[tuple[Foe, str | None, MonsterAttack | None]] = [(f, None, None) for f in foes]
         while queue:
-            foe, extra_target = queue.pop(0)
+            foe, extra_target, area_row = queue.pop(0)
             char = changes[foe.id]
             name = changes.name(foe.id)
             options = self._targets(fight, actor, changes, state)
@@ -1766,7 +1804,7 @@ class D20:
                 defence_slip.extend(escape.details["slip"])
                 if escape.deltas:
                     fight = escape.deltas[-1].value
-                done.append(foe.id)
+                use_card(foe.id)
                 continue
             rage_hit = None
             if up and fight and char.get("fear_effect") and char.get("creature") != "monster":
@@ -1777,17 +1815,20 @@ class D20:
                 harm.extend(reaction.details.get("harm", []))
                 rage_hit = reaction.details.get("rage_hit")
                 if reaction.details.get("fear_turn") and rage_hit is None:
-                    done.append(foe.id)
+                    use_card(foe.id)
                     continue
-            if extra_target:
-                monster = None
+            if extra_target:  # a critical's extra attack, or someone caught in an area attack
+                monster = area_row
                 target = extra_target
                 if target not in options:
                     continue
                 target_name = changes.name(target)
                 low = fights.is_prone(fight, target)
                 boons = [f"{target_name} is prone"] if low else []
-                roll = self._foe_roll(char, boons, dice, name, f"{name} extra attack")
+                if area_row is None:
+                    roll = self._foe_roll(char, boons, dice, name, f"{name} extra attack")
+                else:  # the same row hits everyone caught, without a roll (D-062)
+                    roll = D20Roll(SIDES, (), 0, True)
             elif rage_hit is None:
                 waits = (
                     self._npc_waits(fight, foe.id, changes, done, fighting, before) if up else []
@@ -1813,9 +1854,9 @@ class D20:
                         remaining, done, round_over = self._turns(
                             fight, actor, fighting, changes, before, True
                         )
-                        queue = [(f, None) for f in remaining]
+                        queue = [(f, None, None) for f in remaining]
                         continue
-                done.append(foe.id)
+                use_card(foe.id)
                 if not up:
                     continue  # down, fled, surrendered or bound: no attack
                 if fights.is_prone(fight, foe.id):
@@ -1859,9 +1900,30 @@ class D20:
                     roll = self._foe_roll(char, boons, dice, name, f"{name} attack")
                 else:  # a monster attack always hits (D-054)
                     roll = D20Roll(SIDES, (), 0, True)
+                if monster is not None and monster.area:
+                    # The AI as GM names who else the area attack catches; code applies the row
+                    # to each of them (D-062).
+                    caught = []
+                    for other in options:
+                        if other == target:
+                            continue
+                        if not chosen and ask:
+                            return Resolution(True, ""), {
+                                "kind": "area",
+                                "foe": foe.id,
+                                "name": name,
+                                "options": (("clear", "Not caught"), ("caught", "Caught")),
+                                "log": (*(fight or {}).get("log", []), *log),
+                                "waits": (),
+                                "question": f"Does {name}'s attack ({monster.text}) also catch "
+                                f"{changes.name(other)}?",
+                            }
+                        if chosen and chosen.pop(0).get("target") == "caught":
+                            caught.append(other)
+                    queue[0:0] = [(foe, other, monster) for other in caught]
             else:
                 monster = None
-                done.append(foe.id)
+                use_card(foe.id)
                 target = rage_hit["target"]
                 target_name = changes.name(target)
                 low = fights.is_prone(fight, target)
@@ -2014,7 +2076,7 @@ class D20:
                         critical=critical,
                     )
                     if critical.startswith("extra:"):
-                        queue.insert(0, (foe, critical.removeprefix("extra:")))
+                        queue.insert(0, (foe, critical.removeprefix("extra:"), None))
             attacks.append(
                 {
                     "attacker": foe.id,
@@ -2261,7 +2323,7 @@ class D20:
         """
         named = {f.id: f for f in foes}
         done = list(fight.get("acted", []))
-        order = fights.acting_order(fight)
+        order = fights.slots(fight)  # a monster with Ferocity once for each card (D-062)
         chars = {p: changes[p] for p in fight["pcs"] if p in fight["cards"]}
         first = fights.next_pc(fight, chars)
         reacted = set(fight.get("reacted", []))
@@ -2269,18 +2331,18 @@ class D20:
             mine = fight["cards"].get(first or defender)
             now = [
                 e
-                for e in order
+                for n, e in order
                 if e in named
                 and e not in done
                 and e not in reacted
                 and mine is not None
-                and fight["cards"][e] < mine
+                and n < mine
             ]
             return [named[e] for e in now], done, False
         if not waited and defender not in done and first == defender:
             done.append(defender)
         now = []
-        for eid in order:
+        for _, eid in order:
             if eid in done:
                 continue
             if eid in fight["pcs"]:
@@ -3075,7 +3137,11 @@ class D20:
         if reaction:
             how, rolled, item = reaction
             parrying = pack.weapons.get(item)
-            fight = {**fight, "reacted": [*fight.get("reacted", []), target]}
+            # The defence uses up a card; a monster with Ferocity may have more (D-062).
+            fight = fights.use_card(fight, target) or {
+                **fight,
+                "reacted": [*fight.get("reacted", []), target],
+            }
             deltas.append(StateDelta("set", FIGHT_TARGET, "", fight))
             slip.append([foe_name, f"{how}: {rolled.kept} against {rolled.target}"])
             slip.extend(["Bane", f"{foe_name}: {b}"] for b in rolled.banes)
@@ -3434,18 +3500,21 @@ class D20:
             if p != actor and p in here and p in chars and fights.takes_turn(fight, p, chars[p])
         ]
         later = [
-            f
-            for f in fights.acting_order(fight)
+            (n, f)
+            for n, f in fights.slots(fight)
             if (f in pcs or f in self._foes_up(state))
-            and fight["cards"][f] > mine
+            and n > mine
             and f not in fight.get("acted", [])
             and f not in fight.get("reacted", [])  # a reaction or help used up their turn
             and f not in fight.get("waited", [])
         ]
-        # A group sharing a card is one choice: the swap moves the whole group (D-046).
+        # A group sharing a card is one choice: the swap moves the whole group (D-046). With
+        # a monster that has several cards the character picks which one (D-062): that
+        # choice names the card too.
         firsts: dict[int, str] = {}
-        for f in later:
-            firsts.setdefault(fight["cards"][f], f)
+        for n, f in later:
+            several = len(fights.all_cards(fight, f)) > 1
+            firsts.setdefault(n, json.dumps([f, n]) if several else f)
         return list(firsts.values())
 
     def _wait(self, action: Action, state: JSON) -> Resolution:
@@ -3455,10 +3524,20 @@ class D20:
         name = entity_title(chars[action.actor]) or action.actor
         if not fight:
             raise IntentError("there is no fight to wait in")
-        other = action.params.get("with")
-        if other not in self._waitable(state, action.actor):
+        other, card = action.params.get("with"), action.params.get("card")
+        waitable = self._waitable(state, action.actor)
+        picks = {o: (o, None) for o in waitable if not o.startswith("[")}
+        for o in waitable:
+            if o.startswith("["):
+                eid, n = json.loads(o)
+                picks[o] = (eid, n)
+                picks.setdefault(eid, (eid, n))  # a monster named alone: its next later card
+        if isinstance(other, str) and card is not None:
+            other = json.dumps([other, card])
+        if other not in picks:
             raise IntentError(f"{name} can't swap cards with {other!r} now")
-        deltas = [StateDelta("set", FIGHT_TARGET, "", _swap(fight, action.actor, other))]
+        other, card = picks[other]
+        deltas = [StateDelta("set", FIGHT_TARGET, "", _swap(fight, action.actor, other, card))]
         who = entity_title(chars[other]) or other
         return Resolution(True, f"{name} waits and lets {who} go first", deltas, {"wait": other})
 
@@ -3514,7 +3593,8 @@ class D20:
             PanelRow(
                 eid,
                 entity_title(chars[eid]) or eid,
-                f"card {fight['cards'][eid]}, {fights.state_word(fight, eid, chars[eid])}"
+                _cards_word(fights.all_cards(fight, eid))
+                + f", {fights.state_word(fight, eid, chars[eid])}"
                 + (doing if eid == actor else "")
                 + (", has acted" if eid in fight.get("acted", []) else "")
                 + (", prone" if fights.is_prone(fight, eid) else "")
@@ -3628,12 +3708,15 @@ class D20:
         )
         cards = fight["cards"]
 
-        def card_of(eid: str) -> str:  # a group sharing a card is named once, with its size
+        def card_of(option: str) -> str:  # a group sharing a card is named once, with its size
+            eid, card = json.loads(option) if option.startswith("[") else (option, None)
             name = entity_title(chars[eid]) or eid
+            if card is not None:  # one of a monster's cards (D-062)
+                return f"{name}, card {card}"
             size = sum(1 for n in cards.values() if n == cards[eid])
             return f"{name} and {size - 1} more" if size > 1 else name
 
-        later = tuple((eid, card_of(eid)) for eid in self._waitable(state, actor))
+        later = tuple((o, card_of(o)) for o in self._waitable(state, actor))
         no_wait = "Nobody acts later this round."
         can_hit = (
             acts and weapon is not None and not weak and not unusable and bool(reach) and not held

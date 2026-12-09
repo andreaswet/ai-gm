@@ -154,6 +154,8 @@ class MonsterAttack:
     parry: bool = False
     """Whether the row can be parried; a monster attack usually can't."""
     ignore_armor: bool = False
+    area: bool = False
+    """Whether the row can catch several characters; the AI as GM names who (D-062)."""
 
 
 @dataclass(frozen=True)
@@ -341,6 +343,9 @@ def _pack(data: dict[str, Any]) -> RulesPack:
         )
         for kind, row in data.get("foes", {}).items()
     }
+    if foes and all(s.creature == "monster" for s in foes.values()):
+        # A foe the AI gives no known kind falls back to the first other sheet (D-062).
+        raise ValueError("foes needs at least one sheet that isn't a monster")
     # Bare hands are not a weapon to hold: a sheet naming them attacks unarmed.
     foes = {k: replace(s, weapon=None) if s.weapon == unarmed else s for k, s in foes.items()}
     if unarmed is None and any(s.weapon is None and not s.attacks for s in foes.values()):
@@ -700,6 +705,7 @@ def _monster_attack(where: str, row: object, conditions: dict[str, str]) -> Mons
         "push",
         "parry",
         "ignore_armor",
+        "area",
     }:
         raise ValueError(f"{where}: unknown fields")
     effect = row.get("effect", "none")
@@ -724,6 +730,7 @@ def _monster_attack(where: str, row: object, conditions: dict[str, str]) -> Mons
         push=push,
         parry=_flag(row, "parry", where),
         ignore_armor=_flag(row, "ignore_armor", where),
+        area=_flag(row, "area", where),
     )
 
 

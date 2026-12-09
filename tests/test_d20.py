@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import shutil
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -319,15 +320,17 @@ def test_validate_delta_checks_pack_values() -> None:
 
 
 def test_foes_first_fight_numbers_are_kept_and_hp_floors_at_zero() -> None:
+    # Only a pack without foe sheets still uses danger words (D-062).
+    rules = D20(replace(RS.pack, foes={}))
     state = _state({"hp": 1})
     state["entities"]["foe"] = {"kind": "character", "name": "Brute"}
     action = Action("freeform", "pc", foes=(Foe("foe", "tough"),))
-    result = RS.resolve_attacks(action, None, state, ScriptedDice(1, 1, 8))
+    result = rules.resolve_attacks(action, None, state, ScriptedDice(1, 1, 8))
     numbers = {d.path: d.value for d in result.deltas if d.target == "foe"}
     assert numbers == {"hp": 10, "max_hp": 10, "attack": 14, "damage": 8, "danger": "tough"}
     assert [d.value for d in result.deltas if d.target == "pc" and d.path == "hp"] == [0]
     assert result.details["fight"][0]["state"] == "at 0 HP and making death rolls"
-    assert "Wren is at 0 HP and making death rolls" in RS.narration_brief(result)
+    assert "Wren is at 0 HP and making death rolls" in rules.narration_brief(result)
 
 
 def test_bad_rules_packs_are_refused(tmp_path: Path) -> None:

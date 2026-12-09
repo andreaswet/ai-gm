@@ -1,4 +1,4 @@
-# D-066 · Relationships priced by kind of act; companions join by agreement and can leave
+# D-067 · Relationships priced by kind of act; companions join by agreement and can leave
 
 **Date:** 2026-12-09
 

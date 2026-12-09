@@ -192,6 +192,8 @@ class FoeSheet:
     """Damage types that do no damage."""
     ferocity: int | None = None
     size: str | None = None
+    peacekeeper: bool = False
+    """Guards and the like: they capture rather than kill (issue #226)."""
 
 
 @dataclass(frozen=True)
@@ -685,6 +687,9 @@ def _foe(
     persuadable = row.get("persuadable")
     if persuadable is not None and type(persuadable) is not bool:
         raise ValueError(f"{where}: persuadable must be a boolean")
+    peacekeeper = row.get("peacekeeper", False)
+    if type(peacekeeper) is not bool:
+        raise ValueError(f"{where}: peacekeeper must be a boolean")
     words = {}
     for key in ("nature", "abilities"):
         items = row.get(key, [])
@@ -723,6 +728,7 @@ def _foe(
         damage_bonus=whole("damage_bonus", 0) or 0,
         movement=whole("movement", 0),
         persuadable=persuadable,
+        peacekeeper=peacekeeper,
         **gear,
         **words,
     )

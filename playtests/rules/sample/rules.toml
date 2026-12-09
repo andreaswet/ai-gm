@@ -236,6 +236,7 @@ armor = "Plate"
 damage_bonus = 4
 nature = ["mortal"]
 abilities = ["Stand fast"]
+peacekeeper = true
 
 [foes.marsh-hound]
 creature = "animal"

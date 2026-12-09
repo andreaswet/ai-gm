@@ -83,7 +83,13 @@ def test_an_over_encumbered_move_rolls_and_a_failure_uses_up_the_movement() -> N
     move = Action("move", "pc", {"toward": "orc"})
     stuck = RS.resolve(move, _fight(laden), Scripted(20))
     assert not stuck.success and stuck.deltas == [] and "carrying too much" in stuck.summary
-    assert stuck.details["moved"] == 10
+    assert stuck.details["stuck"] == 10
+    used = RS._turn_after(_fight(laden)["fight"], move, stuck, None)
+    assert used is not None and used["stuck"] and not used["action"]
+    later = _fight(laden)
+    later["fight"] = {**later["fight"], "turn": used}
+    with pytest.raises(IntentError, match="no movement left"):  # nor a dash
+        RS.resolve(Action("move", "pc", {"toward": "orc", "dash": True}), later, Dice(1))
     went = RS.resolve(move, _fight(laden), Scripted(1))
     assert went.success and went.details["moved"] == 10
     light = Dice(1)

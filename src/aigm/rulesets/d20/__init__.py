@@ -2605,8 +2605,9 @@ class D20:
             return used  # a refused order uses nothing and ends nothing
         if kind in ("release", "put_down"):
             return used
-        if details.get("stuck"):  # too laden to close in for an attack (#323)
+        if details.get("stuck"):  # too laden to move this round (#323)
             used["moved"] += details["stuck"]
+            used["stuck"] = True
             return used
         if kind not in (*ACTIONS, *FREE_ACTIONS, "move"):
             return None
@@ -2682,6 +2683,8 @@ class D20:
     def _left(self, fight: JSON | None, eid: str, char: JSON) -> int:
         """The meters of movement left in the character's turn (D-056)."""
         used = fights.turn_used(fight, eid)
+        if used.get("stuck"):  # failed the carry roll: no movement this round (#323)
+            return 0
         full = (self._movement(char) or 0) * (2 if used["dash"] else 1)
         return max(0, full - used["moved"])
 
@@ -2709,7 +2712,7 @@ class D20:
             raise IntentError(f"{name} has no movement left this turn")
         if not used["moved"] and (stuck := self._laden(action.actor, state, dice)):
             # Too laden to move this round: the rest of the movement is gone.
-            return replace(stuck, details={**stuck.details, "moved": meters, "dash": dash})
+            return replace(stuck, details={**stuck.details, "stuck": meters})
         toward = action.params.get("toward")
         up = self._foes_up(state)
         if toward is not None and toward not in up:

@@ -36,7 +36,16 @@ from aigm.core import (
 )
 from aigm.core.names import entity_title
 from aigm.dice import Dice
-from aigm.llm import Completion, FakeProvider, Message, PromptTemplate, Provider, Usage, load_prompt
+from aigm.llm import (
+    Completion,
+    FakeProvider,
+    Message,
+    PromptTemplate,
+    Provider,
+    Usage,
+    load_fragment,
+    load_prompt,
+)
 from aigm.memory import EntityRecord, RetrievedMemory
 from aigm.pipeline.apply import _apply_checked, _committed_delta
 from aigm.pipeline.companions import bond, companion_deltas
@@ -69,7 +78,7 @@ from aigm.pipeline.intent import (
     _parse_surprise,
 )
 from aigm.pipeline.items import item_deltas
-from aigm.pipeline.jobs import job_deltas
+from aigm.pipeline.jobs import job_deltas, jobs_brief
 from aigm.pipeline.minds import (
     EXTRACTOR_OUTPUT,
     knowledge_deltas,
@@ -186,6 +195,8 @@ class TurnPrompts:
     foe_choice: PromptTemplate = field(default_factory=lambda: load_prompt("foe_choice", 2))
     sheet: PromptTemplate = field(default_factory=lambda: load_prompt("sheet", 2))
     sheet_more: PromptTemplate = field(default_factory=lambda: load_prompt("sheet_more", 2))
+    jobs: str = field(default_factory=lambda: load_fragment("jobs", 1))
+    """How to make up a good job, added to the narrator's brief (D-064)."""
 
     @classmethod
     def load(
@@ -193,7 +204,7 @@ class TurnPrompts:
         *,
         intent: int = 11,
         narrator: int = 8,
-        extractor: int = 16,
+        extractor: int = 17,
         judge: int = 1,
         foe: int = 2,
         foe_choice: int = 2,
@@ -324,6 +335,8 @@ class TurnPipeline:
     """The setting's personality types, or the defaults (D-068)."""
     names: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     """The setting's overused names, each with replacements (#232)."""
+    job_examples: Sequence[str] = ()
+    """The setting's own kinds of job (D-064)."""
 
     def run(
         self,
@@ -1033,6 +1046,9 @@ class TurnPipeline:
         brief += _passive_pcs(new_state, self.player_id, took_part)
         brief += player_factions(new_state)
         brief += usually_here_brief(new_state, new_state.pcs(self.player_id))
+        brief += jobs_brief(
+            new_state, new_state.pcs(self.player_id), self.prompts.jobs, self.job_examples
+        )
         query = " ".join([player_input, resolution.summary if resolution else ""])
         memory = _overlay(
             self.memory.retrieve(new_state.scene, query, self.retrieve_k), state, new_state

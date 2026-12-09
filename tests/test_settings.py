@@ -31,6 +31,7 @@ def test_loads_sample_pack(pack: Path) -> None:
         ("east_landing", "area"),
     ]
     assert setting.places[1].attrs["position"] == {"x": 30, "y": 45}
+    assert setting.job_examples[-1] == "hunt the pike that drags down ducks"
 
 
 @pytest.mark.parametrize(
@@ -38,6 +39,7 @@ def test_loads_sample_pack(pack: Path) -> None:
     [
         ('name = "Brackenreach"', 'name = ""', "name must be non-empty text"),
         ('start = "alderbank"', "start = 1", "start must be non-empty text"),
+        ('  "hunt the pike that drags down ducks",', "  1,", "job_examples must be a list"),
         ('start = "alderbank"', 'start = "absent"', "start must name an existing place"),
         ('id = "mereward"', "", "place ID must be non-empty text"),
         ('id = "mereward"', 'id = "player"', "invalid place ID 'player'"),

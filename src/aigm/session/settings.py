@@ -80,6 +80,8 @@ class SettingPack:
     """Overused first names, each with replacements (issue #232)."""
     starts: tuple[Start, ...] = ()
     """Ready-made starting situations with a pace (issue #233)."""
+    job_examples: tuple[str, ...] = ()
+    """The setting's own kinds of job, shown beside the engine's neutral list (D-064)."""
 
     def find_start(self, start_id: str) -> Start:
         """The start with this ID; ``KeyError`` when the pack has none."""
@@ -233,11 +235,26 @@ def load_setting_pack(folder: Path) -> SettingPack:
                 else:
                     people.append(person)
     starts = _starts(data.get("starts", []), state, errors)
+    examples = data.get("job_examples", [])
+    if not isinstance(examples, list) or not all(
+        isinstance(e, str) and e.strip() for e in examples
+    ):
+        errors.append("job_examples must be a list of short texts")
+        examples = []
     if errors:
         raise SettingPackError(f"Setting {folder.name!r}", tuple(errors))
     assert name is not None
     return SettingPack(
-        folder.name, name, places, start, picture, personalities, tuple(people), names, starts
+        folder.name,
+        name,
+        places,
+        start,
+        picture,
+        personalities,
+        tuple(people),
+        names,
+        starts,
+        tuple(" ".join(e.split()) for e in examples),
     )
 
 

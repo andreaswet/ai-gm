@@ -170,7 +170,7 @@ items; never write `items` yourself.
 ## Jobs
 
 Code keeps jobs; never create or change an entity of kind `job` yourself. Report
-them in four lists, and leave each out when nothing like it happened:
+them in five lists, and leave each out when nothing like it happened:
 - `job_offers`: a character present in Current scene, not a player character,
   asked the party to do something for them this turn. Give the `giver` (their
   ID), `asked` (what they asked, in their terms, at most 40 words), `goal` (one
@@ -188,6 +188,9 @@ them in four lists, and leave each out when nothing like it happened:
   shows settled.
 - `job_failed`: an accepted job can no longer be done, such as the person to
   rescue being dead. Give the `job` ID and a one-line `reason`.
+- `job_dropped`: the player's input this turn gives up or turns down an open
+  job, such as "I drop the job: Bring the goat home". Give the `job` ID and
+  `quote`: the player's exact words.
 
 Open jobs appear in Existing entities with their status and steps. Don't offer a
 job that repeats one already open, and a giver has at most one open job.
@@ -221,13 +224,13 @@ engine validates proposals before applying them. Return JSON only.
 ---
 
 ## Current scene
-Mira stands at the toll gate.
+$scene
 
 ## Existing entities
-{"rowan": {"kind": "npc", "name": "Rowan"}}
+$entities
 
 ## Player input
-I offer Rowan ${amount} in silver.
+$player_input
 
 ## Narration
-Rowan closes the gate. A copper bell hangs beside it.
+$narration

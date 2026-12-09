@@ -21,3 +21,5 @@
 **Why:** The human wants quests. Jobs made up in play work in every setting without writing content first, and keeping their state in code stops the AI from forgetting or inventing progress. Tying acceptance to the player's own words and giving the AI only narrow, checked changes follows golden rule 7. D-034 removed plot threads because no code ever wrote them; this is a new, smaller feature, not a return of them. This rules out, for now, pack-written quests, triggers that start quests by place or flag, quest chains, and experience as a quest reward.
 
 **Status:** accepted
+
+**Implementation note (#234, 2026-12-09):** The player drops or turns down a job with a turn in their own words; the Jobs list's button sends "I drop the job: <goal>." and the extractor reports it, checked like acceptance. The good-job guidance and the genre-neutral kinds of job are `prompts/jobs.v1.md`, which code adds to the narrator's brief with the open jobs and the setting's optional `job_examples`, whenever someone present could offer a job or one is open, and never during a fight.

@@ -4,7 +4,7 @@ from .anthropic import AnthropicProvider
 from .config import ModelSpec, load_models
 from .fake import FakeProvider
 from .openai import OpenAIProvider
-from .prompts import PromptTemplate, load_prompt
+from .prompts import PromptTemplate, load_fragment, load_prompt
 from .provider import Completion, CompletionError, Message, Pricing, Provider, Usage
 
 __all__ = [
@@ -20,5 +20,6 @@ __all__ = [
     "Provider",
     "Usage",
     "load_models",
+    "load_fragment",
     "load_prompt",
 ]

@@ -93,6 +93,16 @@ home = "east_landing"
 Elara = ["Ysolde", "Brenna", "Maud"]
 ```
 
+- **Job examples** are optional: a `job_examples` list of short kinds of job
+  that fit the setting, such as "clear a lair" or "lay a ghost to rest". The
+  game shows them to the AI beside its own genre-neutral list when people in
+  the world offer the party jobs (D-064). Put it near the top of
+  `setting.toml`, before the first `[[places]]` block.
+
+```toml
+job_examples = ["clear a lair", "hunt a beast", "lay a ghost to rest"]
+```
+
 - **Starts** are optional ready-made situations, not plots: one
   `[[starts]]` block each, with a unique `id`, a `title`, a short
   `situation`, the `place` it happens (a place ID in the pack), the `people`

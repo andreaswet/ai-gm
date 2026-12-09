@@ -41,6 +41,10 @@ document.querySelector("#open-sheet")?.addEventListener("click", () => {
   document.querySelector("#character-sheet").showModal();
 });
 
+document.querySelector("#open-jobs")?.addEventListener("click", () => {
+  document.querySelector("#jobs").showModal();
+});
+
 // Safari can shrink or pan only the visual viewport when the keyboard opens.
 const viewport = window.visualViewport;
 function fitViewport() {

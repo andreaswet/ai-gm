@@ -10,7 +10,7 @@ from aigm.llm import Completion, FakeProvider, Usage
 from aigm.memory import MemoryStore
 from aigm.pipeline import Providers, TurnPipeline, TurnPrompts
 from aigm.pipeline.extraction import check_extracted, extractor_entities
-from aigm.pipeline.jobs import MAX_ACCEPTED, job_deltas, jobs
+from aigm.pipeline.jobs import MAX_ACCEPTED, job_deltas, jobs, jobs_brief
 from aigm.ruleset import StateDelta
 
 RS = registry.load("simple_d6")
@@ -213,3 +213,70 @@ def test_a_turn_records_an_offer_and_the_players_yes() -> None:
 def test_a_turn_refuses_a_job_from_someone_not_here() -> None:
     state = _turn({"job_offers": [{**OFFER, "giver": "tova"}]}, "Hello?", _player_state())
     assert jobs(state) == {}
+
+
+def test_the_player_can_drop_or_turn_down_an_open_job_in_their_own_words() -> None:
+    state = _state()
+    _job(state, "job_1", "osk", "accepted")
+    _job(state, "job_2", "tova", "offered")
+    _job(state, "job_3", "tova", "done")
+    said = "I drop the job: Help. And I turn it down, Tova."
+    report = {
+        "job_dropped": [
+            {"job": "job_1", "quote": "I drop the job: Help"},
+            {"job": "job_2", "quote": "I turn it down"},
+            {"job": "job_3", "quote": "I drop the job"},
+        ]
+    }
+    state, bad = _apply(state, report, said=said)
+    assert [state.entities[j].attrs["status"] for j in ("job_1", "job_2", "job_3")] == [
+        "dropped",
+        "dropped",
+        "done",
+    ]
+    assert bad[0][1] == "there is no such open job"
+    _job(state, "job_4", "osk", "accepted")
+    report = {"job_dropped": [{"job": "job_4", "quote": "Osk gives up on you"}]}
+    state, bad = _apply(state, report, said="I wave.")
+    assert state.entities["job_4"].attrs["status"] == "accepted" and "own words" in bad[0][1]
+
+
+NEUTRAL = "find someone or something, bring something back, deliver something"
+
+
+def test_the_narrator_gets_the_neutral_kinds_and_the_settings_examples() -> None:
+    state = _player_state()
+    _job(state, "job_1", "osk", "accepted")
+    state.entities["job_1"].attrs["steps"][0]["done"] = True
+    usage = Usage(0, 0, 0.0)
+    narrator = FakeProvider([Completion("Osk nods.", usage)])
+    providers = Providers(
+        FakeProvider([Completion('{"kind":"freeform"}', usage)]),
+        narrator,
+        FakeProvider([Completion('{"deltas": []}', usage)]),
+    )
+    with MemoryStore(":memory:") as memory:
+        pipeline = TurnPipeline(RS, providers, memory, TurnPrompts.load(), "pc")
+        pipeline.job_examples = ("hunt the pike that drags down ducks",)
+        pipeline.run("I wait.", state, 1)
+    sent = narrator.calls[0].messages[-1]["content"]
+    assert NEUTRAL in sent
+    assert "This setting also has: hunt the pike that drags down ducks." in sent
+    assert "- Accepted, from Osk: Help. Reward promised: thanks." in sent
+    assert "1. Step 0: done; 2. Step 1: open, done when done." in sent
+
+
+def test_the_engine_job_list_has_no_genre_words() -> None:
+    guide = TurnPrompts.load().jobs.casefold()
+    for word in ("dragon", "dungeon", "lair", "ghost", "cult", "beast", "ship", "spell", "magic"):
+        assert word not in guide
+
+
+def test_no_job_guidance_when_nobody_could_offer_one() -> None:
+    state = _state()
+    state.scene.present = ["pc"]
+    assert jobs_brief(state, ["pc"], "guide", ()) == ""
+    state.scene.present = ["pc", "osk"]
+    assert jobs_brief(state, ["pc"], "guide$examples", ("x",)) == (
+        "\n\nguide This setting also has: x."
+    )

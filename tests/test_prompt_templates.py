@@ -51,7 +51,7 @@ SNAPSHOT_CASES = [
         },
     ),
     ("narrator", 8, {**RENDER_CASES["narrator"], "people": "(none)"}),
-    ("extractor", 16, RENDER_CASES["extractor"]),
+    ("extractor", 17, RENDER_CASES["extractor"]),
     (
         "judge",
         1,
@@ -114,13 +114,14 @@ def test_only_the_loaded_prompt_versions_are_kept() -> None:
         "intent.v11.md",
         "narrator.v8.md",
         "narrator.v10.md",  # a candidate until it beats v8 in play-tests (D-071)
-        "extractor.v16.md",
+        "extractor.v17.md",
         "judge.v1.md",
         "foe.v2.md",
         "foe_choice.v2.md",
         "sheet.v2.md",
         "sheet_more.v2.md",
         "anthropic-respond.v1.md",
+        "jobs.v1.md",
     }
     assert loaded == TurnPrompts(
         *(load_prompt(name, version) for name, version, _ in SNAPSHOT_CASES)

@@ -50,6 +50,7 @@ from aigm.pipeline import (
 )
 from aigm.pipeline.extraction import LAST_PLACE
 from aigm.pipeline.items import carried
+from aigm.pipeline.jobs import STATUSES, jobs
 from aigm.pipeline.relations import relationship, step
 from aigm.ruleset import (
     JSON,
@@ -342,6 +343,23 @@ class SessionSummary:
     player_id: str = ""
     item_hints: dict[str, str] = field(default_factory=dict)
     """How a player would use each carried item, where the ruleset says (issue #229)."""
+    jobs: tuple[JobView, ...] = ()
+    """The party's jobs, open ones first (D-064)."""
+
+
+@dataclass(frozen=True)
+class JobView:
+    """One job as the Jobs list shows it (D-064)."""
+
+    id: str
+    giver: str
+    goal: str
+    asked: str
+    reward: str
+    status: str
+    steps: tuple[tuple[str, str, bool], ...]
+    """``(step, done when, done)`` for each step."""
+    reason: str = ""
 
 
 def create_campaign(
@@ -748,6 +766,7 @@ class CampaignSession:
             pipeline.personalities = self.setting.personalities
         if self.setting is not None:
             pipeline.names = self.setting.names
+            pipeline.job_examples = self.setting.job_examples
         return pipeline
 
     def _waiting_turn(self) -> Waiting | None:
@@ -953,6 +972,7 @@ class CampaignSession:
             sheet=sheet,
             party=tuple(self._party(state)) if state.party else (),
             player_id=self._player_id,
+            jobs=_job_views(state),
         )
 
     @staticmethod
@@ -1112,3 +1132,24 @@ def _for_player(attrs: JSON) -> JSON:
     """A copy of a character's attributes the player may see: hidden ``notes`` and the
     ``sheet`` are only for the AI and never reach the browser (D-032, D-068)."""
     return {k: copy.deepcopy(v) for k, v in attrs.items() if k not in HIDDEN}
+
+
+def _job_views(state: GameState) -> tuple[JobView, ...]:
+    """Every job, accepted first, then offered, done, failed and dropped (D-064)."""
+    order = ("accepted", "offered", *(s for s in STATUSES if s not in ("accepted", "offered")))
+    views = []
+    for jid, job in jobs(state).items():
+        giver = state.entities.get(job["giver"])
+        views.append(
+            JobView(
+                jid,
+                (entity_title(giver.attrs) if giver else None) or job["giver"],
+                job["goal"],
+                job["asked"],
+                job["reward"],
+                job["status"],
+                tuple((s["text"], s["done_when"], s["done"]) for s in job["steps"]),
+                job.get("reason", ""),
+            )
+        )
+    return tuple(sorted(views, key=lambda v: order.index(v.status)))

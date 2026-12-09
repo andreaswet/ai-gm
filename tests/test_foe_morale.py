@@ -75,6 +75,20 @@ def test_a_badly_hurt_foe_is_asked_and_one_that_is_not_is_not() -> None:
     assert RS.foe_target(action, Resolution(True, ""), steady, Dice(1)) is None
 
 
+def test_a_foe_whose_side_is_mostly_down_is_asked() -> None:
+    state = _state(hp=8)
+    pal = {**state["entities"]["rook"], "name": "Jay", "hp": 0}
+    crow = {**pal, "name": "Crow"}
+    state["entities"].update(jay=pal, crow=crow)
+    state["scene"]["present"] += ["jay", "crow"]
+    state["fight"]["fighters"] += ["jay", "crow"]
+    state["fight"]["cards"].update(jay=3, crow=4)
+    state["fight"]["distance"].update(jay=0, crow=0)
+    action = RS.press("p", "hold", None, state)
+    turn = RS.foe_target(action, Resolution(True, ""), state, Dice(1))
+    assert turn is not None and "most of its side is down" in turn.question
+
+
 def test_a_surrender_takes_the_foe_out_and_wins_the_fight() -> None:
     result = _turn(_state(), "surrender", Dice(1))
     assert result.details["attacks"] == [] and result.details["outcome"] == "won"

@@ -3383,7 +3383,7 @@ class D20:
                 (away,) = dice.roll(1, 3, label=f"{name} weapon tossed")
                 changes.set(eid, "weapon_away", away + 3)
                 details["tossed"] = away + 3
-        elif mishap.effect == "free_attack":
+        elif mishap.effect == "free_attack" and fights.can_fight(fight, foe, changes[foe]):
             harm = details.setdefault("harm", [])
             fight, blow = self._free_blow(changes, state, fight, foe, eid, dice, harm, details)
             if blow is not None:

@@ -7,6 +7,8 @@ import json
 import shutil
 from pathlib import Path
 
+import pytest
+
 from aigm.core import Entity, GameState, Scene
 from aigm.llm import Completion, FakeProvider, Usage
 from aigm.memory import MemoryStore
@@ -260,3 +262,29 @@ def test_an_arrival_joins_in_the_same_turn(tmp_path: Path) -> None:
     session.play_turn("Hale rides in and joins us")
     assert session._state.entities["lantern"].attrs["members"] == ["tova", "hale"]
     assert "hale" in session._state.scene.present
+
+
+def test_old_faction_entries_are_not_rewritten() -> None:
+    state = _state()
+    for path, value in (("description", "Now ours."), ("members", ["tova"])):
+        delta = StateDelta("set", "old", path, value)
+        assert "left as it is" in (check_extracted(delta, state, ["pc"], "") or "")
+
+
+def test_an_arrival_that_wont_apply_cannot_join(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    SCRIPT["Hale rides in while I lie stunned"] = (
+        "Hale reins in and swears to the Company.",
+        {
+            "deltas": [members(["tova", "hale"])],
+            "scene": {"came_along": [], "arrived": ["hale"]},
+        },
+    )
+    session = game(tmp_path)
+    session.play_turn("I found the Lantern Company with Tova")
+    # The acting character can't act, so the scene report (and Hale's arrival) is dropped.
+    monkeypatch.setattr(session.ruleset, "cannot_act", lambda *_: "stunned")
+    session.play_turn("Hale rides in while I lie stunned")
+    assert session._state.entities["lantern"].attrs["members"] == ["tova"]
+    assert "hale" not in session._state.scene.present

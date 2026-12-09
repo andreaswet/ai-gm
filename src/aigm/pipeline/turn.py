@@ -1021,10 +1021,19 @@ class TurnPipeline:
         facts_saved = 0
         parsed = [(proposal, *_parse_delta(proposal)) for proposal in _proposals(output, dropped)]
         pcs = new_state.pcs(self.player_id)
-        # Someone who arrives this turn may join a faction in the same turn (D-059).
+        # A character who can't act changes nothing in the scene (6b below).
+        blocked = self.ruleset.cannot_act(
+            action or Action(FREEFORM, acting), (acting_state or state).to_json()
+        )
+        # Someone who arrives this turn may join a faction in the same turn (D-059), but only
+        # if the scene report will apply and doesn't also say they left.
         reported = output.get("scene") if isinstance(output, dict) else None
-        arriving = reported.get("arrived") if isinstance(reported, dict) else None
-        arriving = [a for a in arriving if isinstance(a, str)] if isinstance(arriving, list) else []
+        arriving: list[str] = []
+        if blocked is None and isinstance(reported, dict):
+            came, gone = reported.get("arrived"), reported.get("left")
+            gone = gone if isinstance(gone, list) else []
+            if isinstance(came, list):
+                arriving = [a for a in came if isinstance(a, str) and a not in gone]
         for proposal, delta, reason in _parents_first(parsed, new_state):
             if delta is not None and (
                 reason := check_extracted(delta, new_state, pcs, player_input, arriving)
@@ -1049,9 +1058,6 @@ class TurnPipeline:
 
         # 6b. Scene changes, after new entities exist; each is validated like any delta. A
         # character who can't act (at 0 HP) changes nothing in the scene.
-        blocked = self.ruleset.cannot_act(
-            action or Action(FREEFORM, acting), (acting_state or state).to_json()
-        )
         report = _scene_report(output.get("scene") if isinstance(output, dict) else None, dropped)
         if blocked is not None:
             report = None

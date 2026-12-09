@@ -190,6 +190,8 @@ def _check_faction(
             return "only a faction the player founds and names this turn can be added"
         fields = {k: v for k, v in value.items() if k in ("description", "members")}
         joined: Collection[str] = ()
+    elif FOUNDER not in state.entities[delta.target].attrs:
+        return "an old faction entry is left as it is"
     elif delta.op == "set" and delta.path in ("description", "members"):
         fields = {delta.path: value}
         joined = state.entities[delta.target].attrs.get("members", [])

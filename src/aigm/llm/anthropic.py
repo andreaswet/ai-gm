@@ -48,6 +48,14 @@ class AnthropicProvider:
                 if conversation:
                     raise ValueError("Anthropic requires system messages before the conversation")
                 system.append(message["content"])
+            elif conversation and conversation[-1]["role"] == role == "user":
+                # A prompt split at its cache mark: one turn, the earlier part cached.
+                last = conversation[-1]
+                content = last["content"]
+                if isinstance(content, str):
+                    content = [{"type": "text", "text": content}]
+                content[-1]["cache_control"] = _CACHE
+                last["content"] = [*content, {"type": "text", "text": message["content"]}]
             else:
                 conversation.append({"role": role, "content": message["content"]})
 

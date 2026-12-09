@@ -116,6 +116,28 @@ def test_anthropic_prices_cache_reads_and_writes_at_their_own_rates() -> None:
     assert usage.cost_usd == pytest.approx((10 * 2 + 6 * 0.1 + 4 * 4 + 5 * 8) / 1_000_000)
 
 
+def test_anthropic_caches_the_first_part_of_a_split_user_prompt() -> None:
+    provider, create = anthropic_stub("end_turn", SimpleNamespace(type="text", text="test"))
+
+    provider.complete(
+        [
+            {"role": "system", "content": "Narrate."},
+            {"role": "user", "content": "Sheets."},
+            {"role": "user", "content": "This turn."},
+        ]
+    )
+
+    assert create.call_args.kwargs["messages"] == [
+        {
+            "role": "user",
+            "content": [
+                {"type": "text", "text": "Sheets.", "cache_control": CACHE},
+                {"type": "text", "text": "This turn."},
+            ],
+        }
+    ]
+
+
 def test_anthropic_omits_system_in_plain_text_request() -> None:
     provider, create = anthropic_stub("end_turn", SimpleNamespace(type="text", text="test"))
 

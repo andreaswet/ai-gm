@@ -22,7 +22,7 @@ from aigm.pipeline.companions import ID_ROWS, JOINS_SCHEMA, companion_line
 from aigm.pipeline.extraction import EXTRACTOR_SCHEMA, LAST_PLACE
 from aigm.pipeline.items import ITEMS_SCHEMA
 from aigm.pipeline.jobs import JOB_SCHEMAS
-from aigm.pipeline.people import SHEET
+from aigm.pipeline.people import PUBLIC, SHEET, STEP, WRITTEN
 from aigm.pipeline.relations import ACTS_SCHEMA, FIRST_MEETINGS, relationship, step
 from aigm.ruleset import JSON, StateDelta
 
@@ -172,10 +172,29 @@ def knows_player(state: GameState, eid: str) -> str:
     return value if value in KNOWS else "nothing"
 
 
-def people_brief(state: GameState, pcs: Collection[str], minds: dict[str, JSON]) -> str:
+def people_sheets(state: GameState, pcs: Collection[str]) -> str:
+    """The sheets of the named people present, by ID, for a prompt part that changes only
+    when they do, so it can be cached. Leaves out the secret (listed under whoever holds
+    it), who knows it, the public fields (already in the person's description) and
+    bookkeeping. Empty when nobody here has a sheet."""
+    skip = {"secret", KNOWN_BY, STEP, WRITTEN, *PUBLIC}
+    lines = []
+    for eid in sorted(people_here(state, pcs)):
+        attrs = state.entities[eid].attrs
+        sheet = attrs.get(SHEET)
+        if isinstance(sheet, dict):
+            own = {k: v for k, v in sheet.items() if k not in skip}
+            lines.append(f"- {entity_title(attrs)} ({eid}): {json.dumps(own, sort_keys=True)}")
+    return "\n".join(lines)
+
+
+def people_brief(
+    state: GameState, pcs: Collection[str], minds: dict[str, JSON], *, sheets: bool = True
+) -> str:
     """Under each named person present: their mind line, what they know about the player,
-    their own sheet and the secrets they hold, and nothing about anyone else's hidden
-    fields (D-070). Empty when nobody is here."""
+    their own sheet (unless ``sheets`` is false: then see ``people_sheets``) and the secrets
+    they hold, and nothing about anyone else's hidden fields (D-070). Empty when nobody is
+    here."""
     here = people_here(state, pcs)
     if not here:
         return ""
@@ -196,7 +215,7 @@ def people_brief(state: GameState, pcs: Collection[str], minds: dict[str, JSON])
         if (line := companion_line(state, eid)) is not None:
             lines.append(f"  - {line}")
         sheet = attrs.get(SHEET)
-        if isinstance(sheet, dict):
+        if sheets and isinstance(sheet, dict):
             own = {k: v for k, v in sheet.items() if k not in ("secret", KNOWN_BY)}
             lines.append(f"  - sheet: {json.dumps(own, sort_keys=True)}")
         for owner, secret in secrets.items():

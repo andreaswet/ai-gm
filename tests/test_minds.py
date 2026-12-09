@@ -6,10 +6,11 @@ import json
 import shutil
 from pathlib import Path
 
+from aigm import registry
 from aigm.core import Entity, GameState, Scene
 from aigm.llm import Completion, FakeProvider, Usage
 from aigm.memory import MemoryStore
-from aigm.pipeline import Providers, TurnPrompts, replay
+from aigm.pipeline import Providers, TurnPipeline, TurnPrompts, replay
 from aigm.pipeline.extraction import check_extracted
 from aigm.pipeline.minds import (
     KNOWS_PLAYER,
@@ -17,6 +18,7 @@ from aigm.pipeline.minds import (
     logged_minds,
     parse_minds,
     people_brief,
+    people_sheets,
 )
 from aigm.pipeline.people import SHEET
 from aigm.ruleset import StateDelta
@@ -220,3 +222,28 @@ def test_replay_gives_the_same_mind_lines(tmp_path: Path) -> None:
     pcs = before.pcs(session._player_id)
     assert logged_minds(result.event, before, pcs) == logged_minds(event, before, pcs)
     assert set(logged_minds(event, before, pcs)) == {"brannoc", "tova"}
+
+
+def test_people_sheets_lists_each_sheet_once_without_secrets_or_public_fields() -> None:
+    state = _state()
+    state.entities["brannoc"].attrs[SHEET].update(looks="Broad.", known_by=["tova"])
+    sheets = people_sheets(state, ["pc"])
+    assert sheets == '- Brannoc (brannoc): {"past": "A bad pour."}'
+    brief = people_brief(state, ["pc"], {}, sheets=False)
+    assert "A bad pour" not in brief and "secret (their own): He owes the reeve." in brief
+    assert people_sheets(GameState(scene=Scene("forge", [])), ["pc"]) == ""
+
+
+def test_narrator_v12_gets_the_sheets_in_its_own_first_message(tmp_path: Path) -> None:
+    state = _state()
+    providers = Script({})("look")
+    with MemoryStore(tmp_path / "c.sqlite3") as store:
+        TurnPipeline(
+            registry.load("simple_d6"), providers, store, TurnPrompts.load(narrator=12), "pc"
+        ).run("I look at Brannoc", state, 1)
+    system, sheets, rest = providers.narrator.calls[0].messages
+    assert system["role"] == "system" and sheets["role"] == rest["role"] == "user"
+    assert sheets["content"] == (
+        '## People\'s sheets\n- Brannoc (brannoc): {"past": "A bad pour."}'
+    )
+    assert "A bad pour" not in rest["content"] and "He owes the reeve." in rest["content"]

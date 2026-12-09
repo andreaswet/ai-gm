@@ -1,4 +1,4 @@
-"""D-071's play-test checks and the narrator v9 candidate (issue #253)."""
+"""D-071's play-test checks and the narrator candidate (v10) (issue #253)."""
 
 from __future__ import annotations
 
@@ -57,11 +57,12 @@ def test_props_are_spent_for_the_scene_but_not_elsewhere() -> None:
     assert _checks("Tova taps the cracked anvil too.", mill, spent)["spent in scene"].passed
 
 
-def test_narrator_v9_has_the_d071_rules_and_a_credit_line() -> None:
-    system = " ".join(load_prompt("narrator", 9).system.split())
+def test_narrator_v10_has_the_d071_rules_and_a_credit_line() -> None:
+    system = " ".join(load_prompt("narrator", 10).system.split())
     for rule in (
         "A quiet turn ends inside the moment.",
         "Never invent danger.",
+        "When the player names a threat",
         "is used up",
         "No em or en dashes.",
         "adapted from Voyage (used with permission)",
@@ -71,7 +72,7 @@ def test_narrator_v9_has_the_d071_rules_and_a_credit_line() -> None:
         assert word.casefold() not in system.casefold()
 
 
-@pytest.mark.parametrize("version", [8, 9])
+@pytest.mark.parametrize("version", [8, 10])
 def test_the_runner_reports_the_new_checks_per_narrator_version(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, version: int
 ) -> None:

@@ -148,20 +148,6 @@ damage = 6
 type = "pierce"
 no_parry = true
 
-# A made-up weapon to exercise the optional gear fields.
-[weapons.Hookblade]
-skill = "Blades"
-damage = [2, 5]
-types = ["slash", "blunt"]
-grip = 2
-reach = 4
-durability = 9
-subtle = false
-long = true
-no_parry = true
-no_damage_bonus = false
-metal = true
-
 # Ranged weapons: range in meters (double with a bane); ammo names an item the shooter must
 # carry. A thrown weapon reaches its multiple of the strength attribute.
 [weapons.Sling]
@@ -186,6 +172,20 @@ damage = 7
 type = "pierce"
 piercing = true
 thrown = 2
+
+# A made-up weapon to exercise the optional gear fields.
+[weapons.Hookblade]
+skill = "Blades"
+damage = [2, 5]
+types = ["slash", "blunt"]
+grip = 2
+reach = 4
+durability = 9
+subtle = false
+long = true
+no_parry = true
+no_damage_bonus = false
+metal = true
 
 [armor.Leather]
 value = 1
@@ -263,6 +263,14 @@ creature = "humanoid"
 hp = 7
 skills = { Blades = 11, Evading = 12, Sneaking = 13 }
 weapon = "Club"
+armor = "Leather"
+
+# A foe with a ranged weapon shoots from where it stands instead of closing in.
+[foes.poacher]
+creature = "humanoid"
+hp = 8
+skills = { Slings = 13, Evading = 11 }
+weapon = "Sling"
 armor = "Leather"
 
 [foes.reeve]

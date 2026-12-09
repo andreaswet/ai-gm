@@ -7,6 +7,7 @@ import logging
 from typing import Any
 
 from aigm.core import GameState
+from aigm.pipeline.companions import COMPANION
 from aigm.pipeline.minds import MINDS_SCHEMA
 from aigm.ruleset import CREATURE_WORDS, DANGER_WORDS, JSON, Action, Foe
 
@@ -139,6 +140,10 @@ def _parse_foes(data: Any, state: GameState, defender: str, turn: int) -> tuple[
     isn't one of :data:`DANGER_WORDS` is dropped, leaving the foe without one; so is a
     creature word that isn't one of :data:`CREATURE_WORDS` (D-049), and a kind that isn't
     text. The ruleset checks the kind itself (D-054).
+
+    Only a character fights: a place, an item (a weapon, a body part) or a faction never
+    does. Nobody in the party is a foe, and a companion is one only when the player's own
+    action targets them (issue #227).
     """
     raw = data.get("foes") if isinstance(data, dict) else None
     if raw is None:
@@ -146,6 +151,7 @@ def _parse_foes(data: Any, state: GameState, defender: str, turn: int) -> tuple[
     if not isinstance(raw, list):
         log.warning("turn %d: dropped intent foes, not a list: %r", turn, raw)
         return ()
+    params = data.get("params") if isinstance(data.get("params"), dict) else {}
     foes: dict[str, Foe] = {}
     for item in raw:
         eid = item.get("id") if isinstance(item, dict) else None
@@ -157,6 +163,12 @@ def _parse_foes(data: Any, state: GameState, defender: str, turn: int) -> tuple[
             reason = "not present"
         elif eid in (defender, state.scene.location):
             reason = "not a foe"
+        elif state.entities[eid].kind in ("place", "item", "faction"):
+            reason = "not a fighter"
+        elif eid in state.party:
+            reason = "in the party"
+        elif state.entities[eid].attrs.get(COMPANION) is True and params.get("target") != eid:
+            reason = "a companion the player isn't attacking"
         else:
             danger = item.get("danger")
             if danger is not None and danger not in DANGER_WORDS:

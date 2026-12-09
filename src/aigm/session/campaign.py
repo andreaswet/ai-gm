@@ -306,6 +306,7 @@ def create_campaign(
     rules_pack: str | None = None,
     data_dir: Path | None = None,
     more_names: Sequence[str] = (),
+    start: str | None = None,
 ) -> Ruleset:
     """Create a campaign file. Never overwrites a file.
 
@@ -313,7 +314,7 @@ def create_campaign(
     """
     ruleset = load_ruleset(ruleset_id, rules_pack, data_dir)
     setting = load_setting(setting_id, data_dir) if setting_id is not None else None
-    _initialize_campaign(path, ruleset, name, seed, setting, rules_pack, more_names)
+    _initialize_campaign(path, ruleset, name, seed, setting, rules_pack, more_names, start)
     return ruleset
 
 
@@ -333,9 +334,13 @@ def _initialize_campaign(
     setting: SettingPack | None,
     rules_pack: str | None = None,
     more_names: Sequence[str] = (),
+    start: str | None = None,
 ) -> GameState:
     if len(more_names) + 1 > MAX_PARTY:
         raise ValueError(f"a party has at most {MAX_PARTY} player characters")
+    if start is not None and setting is None:
+        raise KeyError("a start needs a setting")
+    chosen = setting.find_start(start) if setting is not None and start is not None else None
     player = Entity(PLAYER_ID, "character", ruleset.new_character({"name": name}))
     members = [player] + [
         Entity(f"pc{i}", "character", ruleset.new_character({"name": other}))
@@ -349,6 +354,10 @@ def _initialize_campaign(
         for place in (*setting.places, *setting.people):
             state.add(copy.deepcopy(place))
         scene.location = setting.start
+        if chosen is not None:  # a ready-made start sets the place, people and pace (#233)
+            scene.location = chosen.place
+            scene.present += [p for p in chosen.people if p not in scene.present]
+            scene.summary = chosen.summary
         state.has_map = setting.picture is not None
     with _campaign_lock(path):
         # Reserve the path exclusively so creating can never overwrite a campaign.
@@ -503,13 +512,14 @@ class CampaignSession:
         rules_pack: str | None = None,
         data_dir: Path | None = None,
         more_names: Sequence[str] = (),
+        start: str | None = None,
     ) -> CampaignSession:
         """Create and open a campaign, generating a seed when none is supplied."""
         ruleset = load_ruleset(ruleset_id, rules_pack, data_dir)
         setting = load_setting(setting_id, data_dir) if setting_id is not None else None
         campaign_seed = secrets.randbits(63) if seed is None else seed
         state = _initialize_campaign(
-            path, ruleset, name, campaign_seed, setting, rules_pack, more_names
+            path, ruleset, name, campaign_seed, setting, rules_pack, more_names, start
         )
         return cls(
             path, ruleset, campaign_seed, PLAYER_ID, state, providers_factory, setting=setting

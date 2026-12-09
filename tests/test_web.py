@@ -1679,3 +1679,24 @@ def test_story_is_a_tab_in_the_top_bar(client: TestClient) -> None:
 
     assert '<a href="/campaigns/first/story" aria-current="page">Story</a>' in masthead
     assert '<a href="/campaigns/first">Play</a>' in masthead
+
+
+def test_the_start_screen_lists_starts_and_checks_the_setting(
+    client: TestClient,
+    tmp_path: Path,
+) -> None:
+    data = tmp_path / "campaigns"
+    shutil.copytree(SETTING_SAMPLE, data / "settings" / SETTING_SAMPLE.name)
+    token = login(client)
+    page = client.get("/").text
+    assert '<option value="washed_ashore">Brackenreach · Washed ashore (relaxed)</option>' in page
+    assert "Trouble at the ferry (action)" in page
+    form = {"csrf": token, "ruleset": "simple_d6", "character": "Rowan", "start": "ferry_brawl"}
+    no_setting = client.post("/campaigns", data={**form, "name": "lost"})
+    assert no_setting.status_code == 400 and not (data / "lost.sqlite3").exists()
+    made = client.post(
+        "/campaigns",
+        data={**form, "name": "brawl", "setting": "brackenreach"},
+        follow_redirects=False,
+    )
+    assert made.status_code == 303

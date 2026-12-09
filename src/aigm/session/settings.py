@@ -43,6 +43,30 @@ class SettingPackError(ValueError):
         super().__init__(f"{message}: {'. '.join(problems)}" if problems else message)
 
 
+PACES = {
+    "relaxed": "Start gently: let the player look around and choose what to do.",
+    "action": "Start in the middle of the action: something is already happening.",
+}
+"""A start's pace and what it tells the narrator (issue #233)."""
+
+
+@dataclass(frozen=True)
+class Start:
+    """A ready-made starting situation, not a plot (issue #233)."""
+
+    id: str
+    title: str
+    situation: str
+    place: str
+    people: tuple[str, ...]
+    pace: str
+
+    @property
+    def summary(self) -> str:
+        """The opening scene summary the narrator reads."""
+        return f"{self.situation} {PACES[self.pace]}"
+
+
 @dataclass(frozen=True)
 class SettingPack:
     id: str
@@ -54,6 +78,16 @@ class SettingPack:
     people: tuple[Entity, ...] = ()
     names: dict[str, tuple[str, ...]] = field(default_factory=dict)
     """Overused first names, each with replacements (issue #232)."""
+    starts: tuple[Start, ...] = ()
+    """Ready-made starting situations with a pace (issue #233)."""
+
+    def find_start(self, start_id: str) -> Start:
+        """The start with this ID; ``KeyError`` when the pack has none."""
+        for start in self.starts:
+            if start.id == start_id:
+                return start
+        raise KeyError(f"no start {start_id!r} in this setting")
+
     """People who belong at a place: each has a ``home`` (D-032, issue #231)."""
     """The setting's own personality types by rarity, replacing the defaults (D-068)."""
 
@@ -198,12 +232,53 @@ def load_setting_pack(folder: Path) -> SettingPack:
                     errors.append(str(exc))
                 else:
                     people.append(person)
+    starts = _starts(data.get("starts", []), state, errors)
     if errors:
         raise SettingPackError(f"Setting {folder.name!r}", tuple(errors))
     assert name is not None
     return SettingPack(
-        folder.name, name, places, start, picture, personalities, tuple(people), names
+        folder.name, name, places, start, picture, personalities, tuple(people), names, starts
     )
+
+
+def _starts(rows: object, state: GameState, errors: list[str]) -> tuple[Start, ...]:
+    """Optional ``[[starts]]``: id, title, situation, place, people and pace (#233)."""
+    if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+        errors.append("starts must be a list of start tables")
+        return ()
+    starts: list[Start] = []
+    for index, row in enumerate(rows, 1):
+        label = str(row.get("id") or f"start {index}")
+        unknown = row.keys() - {"id", "title", "situation", "place", "people", "pace"}
+        if unknown:
+            errors.append(f"{label}: unknown fields {', '.join(sorted(unknown))}")
+        texts = {k: _text(row.get(k), f"{label} {k}", errors) for k in ("id", "title", "situation")}
+        place = state.entities.get(str(row.get("place")))
+        if place is None or place.kind != "place":
+            errors.append(f"{label}: place must name a place in the pack")
+        people = row.get("people", [])
+        if not isinstance(people, list) or any(
+            not isinstance(p, str) or getattr(state.entities.get(p), "kind", None) != "character"
+            for p in people
+        ):
+            errors.append(f"{label}: people must list people in the pack")
+            people = []
+        if row.get("pace") not in PACES:
+            errors.append(f"{label}: pace must be one of {', '.join(PACES)}")
+        if any(s.id == texts["id"] for s in starts):
+            errors.append(f"{label}: start IDs must be unique")
+        if None not in texts.values() and place is not None and row.get("pace") in PACES:
+            starts.append(
+                Start(
+                    texts["id"],
+                    texts["title"],
+                    texts["situation"],
+                    place.id,
+                    tuple(people),
+                    row["pace"],
+                )
+            )
+    return tuple(starts)
 
 
 def _names(table: object, errors: list[str]) -> dict[str, tuple[str, ...]]:

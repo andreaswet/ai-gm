@@ -19,11 +19,11 @@ Read `docs/design/00-vision.md` and `docs/design/01-architecture.md` before your
 8. **Keep the code small.** Solve today's problem, not imagined future ones. Prefer changing or deleting code to adding new layers. No new dependency, setting or module unless the issue needs it, and say why in the PR. If a PR adds more than about 500 lines of non-test code, explain why it can't be smaller.
 
 ## How we collaborate (see `docs/workflow.md` for detail)
-- Work only on issues labelled for you: `agent:claude` or `agent:codex`. Unlabelled or `agent:any` — comment to claim it first.
-- Stay inside your issue's scope. If you must touch another lane's files, say why in the PR.
+- **Claude Code writes all code; Codex only reviews (D-061).** New issues get `agent:claude`. Open `agent:codex` issues and fixes on open Codex PRs move to Claude.
+- Stay inside your issue's scope.
 - Branch name: `<agent>/<issue-number>-<slug>`, e.g. `codex/4-llm-providers`.
 - One issue → one PR. PR body uses the template and links `Closes #N`. Exception: Claude's Ravenseat queue sends one PR per batch, listing `Closes #N` for each issue (D-051).
-- The *other* agent reviews every PR. The human merges. Codex reviews automatically on every push; see `docs/workflow.md`.
+- Codex reviews every PR automatically on every push. Claude merges a PR itself, with **Squash and merge**, once every line of the merge checklist in `docs/workflow.md` is true (D-061). Ravenseat batch PRs still use a merge commit (D-051).
 - Don't start play-test runs; the human runs them.
 - Record any design decision a future agent could undo by accident as a new file in `docs/decisions/` (see its README for numbering).
 - Questions for the human: open an issue labelled `needs:human` and stop work on that point.

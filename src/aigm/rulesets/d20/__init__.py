@@ -800,7 +800,9 @@ class D20:
             actions.append(
                 _action_spec(
                     "rest",
-                    "A requested rest. Round rests are for fights. Outside fights judge whether "
+                    'A requested rest. Going to sleep for the night ("we take rooms for the '
+                    'night", "I go to bed", "I sleep until dawn") is a shift rest. '
+                    "Round rests are for fights. Outside fights judge whether "
                     "something interrupts the rest and explain why it completes or stops. For a "
                     "shift rest also judge whether the place is safe, with a reason. Always fill "
                     "interrupted, reason, safe and safety_reason; a round rest is never "

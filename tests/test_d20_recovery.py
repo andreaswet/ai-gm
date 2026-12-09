@@ -460,3 +460,33 @@ def test_the_rest_action_makes_the_gm_judge_interruption_and_safety() -> None:
     ]
     required = rest["properties"]["params"]["required"]
     assert {"unit", "interrupted", "reason", "safe", "safety_reason"} <= set(required)
+
+
+@pytest.mark.parametrize(
+    "words", ["We take rooms for the night", "I go to bed", "I sleep until dawn"]
+)
+def test_sleep_in_words_is_a_shift_rest_like_the_button(tmp_path: Path, words: str) -> None:
+    """Issue #228: the GM is told these lines are a shift rest, and one resolves as the
+    rest button does."""
+    (rest,) = [
+        spec
+        for spec in RULES.action_schema()["oneOf"]
+        if spec["properties"]["kind"] == {"const": "rest"}
+    ]
+    assert f'"{words.casefold()}"' in rest["description"].casefold()
+    shutil.copytree(SAMPLE, tmp_path / "rules" / "sample")
+    path = tmp_path / "sleep.sqlite3"
+    params = {"unit": "shift", "safe": True, "safety_reason": "an inn room"}
+    params |= {"interrupted": False, "reason": "a quiet night"}
+    providers = _providers({"kind": "rest", "params": params})
+    session = CampaignSession.create(
+        path,
+        "d20",
+        "Wren",
+        2,
+        providers_factory=lambda text: providers,
+        rules_pack="sample",
+        data_dir=tmp_path,
+    )
+    session.play_turn(words)
+    assert session.scene_snapshot().clock == "Day 1, shift 2"

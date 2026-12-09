@@ -49,6 +49,7 @@ from aigm.llm import (
 from aigm.memory import EntityRecord, RetrievedMemory
 from aigm.pipeline.apply import _apply_checked, _committed_delta
 from aigm.pipeline.companions import bond, companion_deltas
+from aigm.pipeline.crimes import crime_deltas, crimes_brief
 from aigm.pipeline.deaths import death_deltas
 from aigm.pipeline.extraction import (
     MISSING_CAME_ALONG,
@@ -1070,7 +1071,7 @@ class TurnPipeline:
             if done is not None:
                 took_part.update(str(e) for e in done.details.get("acting", []))
         brief += _passive_pcs(new_state, self.player_id, took_part)
-        brief += player_factions(new_state) + groups_brief(new_state)
+        brief += player_factions(new_state) + groups_brief(new_state) + crimes_brief(new_state)
         brief += usually_here_brief(new_state, new_state.pcs(self.player_id))
         brief += jobs_brief(
             new_state, new_state.pcs(self.player_id), self.prompts.jobs, self.job_examples
@@ -1232,12 +1233,14 @@ class TurnPipeline:
         bonds, bad_bonds = companion_deltas(output, new_state, pcs)
         # Items change hands only through code (D-055, issue #271).
         moved, bad_items = item_deltas(output, new_state, pcs)
-        bad += [*bad_acts, *bad_bonds, *bad_items, *bad_jobs, *bad_vows]
+        # Places remember the player's crimes, and who knows about them (D-083).
+        wrongs, bad_crimes = crime_deltas(output, new_state, pcs)
+        bad += [*bad_acts, *bad_bonds, *bad_items, *bad_jobs, *bad_vows, *bad_crimes]
         dropped += [DroppedDelta(row, reason) for row, reason in bad]
         new_state = _apply_scene(
             self.ruleset,
             new_state,
-            [*learned, *felt, *standing, *bonds, *moved, *work, *vows, *past_goals],
+            [*learned, *felt, *standing, *bonds, *moved, *work, *vows, *wrongs, *past_goals],
             turn,
             extracted,
             dropped,

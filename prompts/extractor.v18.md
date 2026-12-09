@@ -18,7 +18,9 @@ Return a JSON object with a `deltas` array and a `scene` object.
 Each delta has `op` set to `create` or `set`, `target` (the entity ID), `path`
 (a dotted path for a new attribute or an empty string for a new entity), and
 `value` (the fact, or an object with `kind` and descriptive attributes for a
-new entity). Use `set` only to rewrite a character's `description`, `notes` or `home`. For a new entity, choose a unique lowercase snake_case ID, such
+new entity). Use `set` only to rewrite a character's `description`, `notes` or
+`home`, or a place's `description` or one of its existing details. For a new
+entity, choose a unique lowercase snake_case ID, such
 as `rowan_guard`, that is absent from Existing entities and distinct from any
 other new entity ID in this response. For a new attribute on an existing
 entity, use its exact ID from Existing entities.
@@ -55,7 +57,13 @@ no `scale`.
 
 Include a `description` in the value of every new place, including a region.
 In at most 60 words, describe the place using the narration. Save later
-changes as details on the place.
+changes as details on the place. When a lasting change makes a saved detail
+or the description untrue, such as a lock picked open, a door broken, a
+building burned or a lair cleared out, `set` that detail or the description
+to how it is now (the whole new text as `value`) instead of adding a second,
+contradicting detail. A passing state, such as a fire lit or a crowd
+gathered, is not a lasting change. Never change a place's `scale`, `inside`,
+`name` or `label`.
 
 Every new character or place must have a `label` in its value: a short
 description such as "the barmaid" or "the village tavern". Give it a `name` as

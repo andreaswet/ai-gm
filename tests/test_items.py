@@ -2,8 +2,14 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 from aigm.core import Entity, GameState, Scene
+from aigm.llm import Completion, FakeProvider, Usage
+from aigm.pipeline import Providers
 from aigm.pipeline.items import ITEMS, item_deltas
+from aigm.session import CampaignSession
 
 
 def _state() -> GameState:
@@ -55,3 +61,22 @@ def test_proposals_for_items_not_carried_or_people_not_here_are_refused() -> Non
 
 def test_no_report_changes_nothing() -> None:
     assert item_deltas({}, _state(), ["pc"]) == ([], [])
+
+
+def test_a_turn_played_in_this_session_shows_its_item_changes(tmp_path: Path) -> None:
+    report = {"deltas": [], "items": [{"id": "player", "item": "Silver key", "change": "gained"}]}
+
+    def scripted(text: str) -> Providers:
+        usage = Usage(0, 0, 0.0)
+        return Providers(
+            FakeProvider([Completion('{"kind":"freeform"}', usage)]),
+            FakeProvider([Completion("A key glints in the mud.", usage)]),
+            FakeProvider([Completion(json.dumps(report), usage)]),
+        )
+
+    session = CampaignSession.create(
+        tmp_path / "c.sqlite3", "simple_d6", "Ash", 3, providers_factory=scripted
+    )
+    view = session.play_turn("I pick up the key")
+    assert [(c.item, c.count) for c in view.item_changes] == [("Silver key", 1)]
+    assert session.latest().item_changes == view.item_changes

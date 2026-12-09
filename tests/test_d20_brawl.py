@@ -7,7 +7,7 @@ from pathlib import Path
 from aigm import registry
 from aigm.core import FIGHT_TARGET
 from aigm.dice import Dice, Roll
-from aigm.ruleset import Action, Foe, Resolution
+from aigm.ruleset import Action, Foe, Resolution, StateDelta
 from aigm.rulesets.d20 import D20, _Changes
 from aigm.rulesets.d20 import fight as fights
 
@@ -162,3 +162,34 @@ def test_a_blade_against_a_monster_keeps_the_brawl_and_can_kill() -> None:
     result = _punch(state, Scripted(5, 8, 4))
     assert "brawl_turned" not in result.details
     assert any(d.path == "dead" for d in result.deltas)
+
+
+def _crit(state: dict, deltas: list, damage: int) -> Resolution:
+    details = {"foe": "orc", "weapon_dice": damage, "extra": 0, "attack": {}, "weak_spot": True}
+    return Resolution(True, "hit", deltas, details)
+
+
+def test_a_smaller_critical_blow_takes_back_the_knockout() -> None:
+    state = _state(hp=6, max_hp=6)
+    first = [
+        _orc("hp", 0),
+        _orc(fights.KNOCKED_OUT, True),
+    ]
+    fist = RS.pack.weapons[RS.pack.unarmed]
+    again = RS._single(fist, _crit(state, first, 4), state)
+    paths = {d.path: d.value for d in again.deltas if d.target == "orc"}
+    assert paths == {"hp": 2}
+
+
+def test_a_critical_choice_uses_the_fight_after_the_attack() -> None:
+    state = _state(hp=2, max_hp=2)
+    ended = {**state["fight"], "brawl": False}
+    deltas = [StateDelta("set", FIGHT_TARGET, "", ended), _orc("hp", 0)]
+    sword = RS.pack.weapons["Sword"]
+    again = RS._single(sword, _crit(state, deltas, 8), state)
+    paths = {d.path: d.value for d in again.deltas if d.target == "orc"}
+    assert paths.get("dead") is True and fights.KNOCKED_OUT not in paths
+
+
+def _orc(path: str, value: object) -> StateDelta:
+    return StateDelta("set", "orc", path, value)

@@ -121,13 +121,15 @@ def _said(quote: object, player_input: str) -> bool:
     )
 
 
-def _offer(row: JSON, state: GameState, pcs: Collection[str], givers: set[str]) -> JSON | str:
+def _offer(
+    row: JSON, state: GameState, pcs: Collection[str], givers: set[str], here: Collection[str]
+) -> JSON | str:
     """A new job record from an offer row, or why it is rejected."""
     giver = row.get("giver")
     person = state.entities.get(giver) if isinstance(giver, str) else None
     if person is None or person.kind != "character" or giver in pcs:
         return "a job's giver must be a known character who is not a player character"
-    if giver not in state.scene.present:
+    if giver not in here:
         return "a job's giver must be present"
     if giver in givers:
         return "the giver already has an open job"
@@ -163,9 +165,15 @@ def _rows(data: JSON, key: str, bad: list[tuple[object, str]]) -> list:
 
 
 def job_deltas(
-    report: object, state: GameState, pcs: Collection[str], player_input: str
+    report: object,
+    state: GameState,
+    pcs: Collection[str],
+    player_input: str,
+    was_here: Collection[str] = (),
 ) -> tuple[list[StateDelta], list[tuple[object, str]]]:
     """Code's changes from the extractor's job lists, and the rejected rows with why.
+
+    A giver must be present now or have been before anyone left this turn (``was_here``).
 
     Each job changes status at most once a turn and each step at most once."""
     data = report if isinstance(report, dict) else {}
@@ -186,8 +194,9 @@ def job_deltas(
         accepted += 1
         return None
 
+    here = {*state.scene.present, *was_here}
     for row in _rows(data, "job_offers", bad):
-        record = _offer(row if isinstance(row, dict) else {}, state, pcs, givers)
+        record = _offer(row if isinstance(row, dict) else {}, state, pcs, givers, here)
         if isinstance(record, str):
             bad.append((row, record))
             continue
@@ -225,7 +234,7 @@ def job_deltas(
             bad.append((row, "only an accepted job that hasn't changed this turn has steps done"))
             continue
         number = row.get("step")
-        marks = steps.setdefault(jid, [dict(s) for s in current["steps"]])
+        marks = steps.get(jid) or [dict(s) for s in current["steps"]]
         if type(number) is not int or not 1 <= number <= len(marks):
             bad.append((row, f"step must be a step number of {jid}"))
         elif marks[number - 1]["done"]:
@@ -234,6 +243,7 @@ def job_deltas(
             bad.append((row, "a done step needs a one-line reason"))
         else:
             marks[number - 1]["done"] = True
+            steps[jid] = marks
     for jid, marks in steps.items():
         if all(s["done"] for s in marks):
             status[jid] = "done"

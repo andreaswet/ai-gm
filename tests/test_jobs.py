@@ -280,3 +280,21 @@ def test_no_job_guidance_when_nobody_could_offer_one() -> None:
     assert jobs_brief(state, ["pc"], "guide$examples", ("x",)) == (
         "\n\nguide This setting also has: x."
     )
+
+
+def test_a_giver_who_leaves_in_the_same_turn_can_still_offer() -> None:
+    state = _state()
+    state.scene.present = ["pc"]  # Osk asked, then left
+    deltas, bad = job_deltas({"job_offers": [OFFER]}, state, ["pc"], "", ["pc", "osk"])
+    assert bad == [] and deltas[0].value["giver"] == "osk"
+
+
+def test_a_bad_step_row_does_not_block_a_failure() -> None:
+    state = _state()
+    _job(state, "job_1", "osk", "accepted")
+    report = {
+        "job_steps": [{"job": "job_1", "step": 99, "reason": "No such step."}],
+        "job_failed": [{"job": "job_1", "reason": "The goat died."}],
+    }
+    state, bad = _apply(state, report)
+    assert state.entities["job_1"].attrs["status"] == "failed" and len(bad) == 1

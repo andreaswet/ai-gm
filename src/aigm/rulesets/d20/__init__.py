@@ -3584,8 +3584,10 @@ class D20:
         kind = details.get("damage_type", next(iter(weapon.types), None))
         damage = self._resisted(foe, kind, weapon_dice + details["extra"])
         deltas = [
-            d for d in resolution.deltas if not (d.target == target and d.path in ("hp", "dead"))
-        ] + self._hit_deltas(target, foe, damage, bool((state.get("fight") or {}).get("brawl")))
+            d
+            for d in resolution.deltas
+            if not (d.target == target and d.path in ("hp", "dead", fights.KNOCKED_OUT))
+        ] + self._hit_deltas(target, foe, damage, _brawl_after(resolution, state))
         new: JSON = {
             "harm": self._killed(deltas, entity_title(foe) or target),
             "crit": False,
@@ -3608,8 +3610,10 @@ class D20:
             foe, kind, max(0, details["weapon_dice"] + details["extra"] - armor)
         )
         deltas = [
-            d for d in resolution.deltas if not (d.target == target and d.path in ("hp", "dead"))
-        ] + self._hit_deltas(target, foe, damage, bool((state.get("fight") or {}).get("brawl")))
+            d
+            for d in resolution.deltas
+            if not (d.target == target and d.path in ("hp", "dead", fights.KNOCKED_OUT))
+        ] + self._hit_deltas(target, foe, damage, _brawl_after(resolution, state))
         new: JSON = {
             "harm": self._killed(deltas, entity_title(foe) or target),
             "attack": {**details["attack"], "damage": damage},
@@ -4732,6 +4736,15 @@ class D20:
             lines.append(f"Now: {states}.")
         lines.append(FIGHT_RULES)
         return " ".join(lines)
+
+
+def _brawl_after(resolution: Resolution, state: JSON) -> bool:
+    """Whether the fight is a brawl once the attack's own fight change applies (#226)."""
+    fight = state.get("fight") or {}
+    for delta in resolution.deltas:
+        if delta.target == FIGHT_TARGET and delta.path == "" and isinstance(delta.value, dict):
+            fight = delta.value
+    return bool(fight.get("brawl"))
 
 
 def with_rules_pack(folder: Path) -> D20:

@@ -119,3 +119,9 @@ Every `coins_per_row` coins take a row. Weapons, armor, helmet and shield never
 count. Over capacity, or carrying a person, the character rolls `attribute` to
 move in a fight round or to walk a shift (`pass_time` with `travel`); a failure
 stops them. A carrier can't attack.
+
+`[people]` may also give `skill_level` (the level of each skill a named person is
+good at), `professions` (professions only people have, besides creation's) and
+`schools` (magic schools a person may know). With `skill_level` set, the sheet AI
+picks a profession, two to four skills, optionally one ability of that
+profession, and magic for a magic user; code checks the picks (D-091).

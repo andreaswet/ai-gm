@@ -262,6 +262,12 @@ class People:
     kin: dict[str, int]
     """Each kin's weight among new people."""
     ages: tuple[str, ...]
+    professions: tuple[str, ...] = ()
+    """Professions only people have (innkeeper, guard), besides creation's (#329)."""
+    skill_level: int | None = None
+    """The level of each skill a person is good at; ``None`` gives people no skills."""
+    schools: tuple[str, ...] = ()
+    """Magic schools a person may know (#329; spells have no effect until magic, #331)."""
 
 
 @dataclass(frozen=True)
@@ -535,7 +541,16 @@ def _people(table: object) -> People | None:
     ages = table.get("ages")
     if not isinstance(ages, list) or not ages:
         raise ValueError("people.ages must be a non-empty list")
-    return People(dict(kin), tuple(_text(a, "people.ages") for a in ages))
+    level = table.get("skill_level")
+    if level is not None and (type(level) is not int or level < 1):
+        raise ValueError("people.skill_level must be a positive whole number")
+    lists = {
+        key: tuple(_text(v, f"people.{key}") for v in table.get(key, []))
+        for key in ("professions", "schools")
+    }
+    return People(
+        dict(kin), tuple(_text(a, "people.ages") for a in ages), skill_level=level, **lists
+    )
 
 
 def _combat(

@@ -169,11 +169,14 @@ def _home(state: GameState, eid: str) -> tuple[Entity, ...]:
 
 
 def local_kin(state: GameState, eid: str) -> dict[str, int]:
-    """The kin weights of the person's place, or of the nearest place around it with any."""
+    """The kin weights of the person's place, or of the nearest place around it with any.
+    Only whole numbers of 0 or more count, whoever wrote the place."""
     for place in _home(state, eid):
         weights = place.attrs.get(LOCAL_KIN)
-        if isinstance(weights, dict) and weights:
-            return dict(weights)
+        if isinstance(weights, dict):
+            good = {k: w for k, w in weights.items() if type(w) is int and w >= 0}
+            if good:
+                return good
     return {}
 
 

@@ -236,6 +236,8 @@ def test_a_setting_place_weights_kin() -> None:
     state = _state()
     state.entities["forge"].attrs["kin"] = {"river-folk": 9}
     assert local_kin(state, "brannoc") == {"river-folk": 9}
+    state.entities["forge"].attrs["kin"] = {"river-folk": "lots", "hill-folk": -1}
+    assert local_kin(state, "brannoc") == {}  # junk from anywhere else is ignored
 
 
 def test_meeting_them_again_adds_step_two_once(tmp_path: Path) -> None:

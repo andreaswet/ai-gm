@@ -151,6 +151,12 @@ def _effect(
         return [StateDelta("set", patient, PAID_CARE, seller)], (
             f"; {entity_title(chars[seller]) or seller}'s care will succeed"
         )
+    if service.effect == "meal":  # food for the day (issue #365)
+        from aigm.rulesets.d20 import _Changes, needs
+
+        changes = _Changes(state)
+        needs.fed(changes, actor)
+        return changes.deltas, ""
     if service.effect != "drink" or not service.limit:
         return [], ""
     char, shift = chars[actor], _shift(state)

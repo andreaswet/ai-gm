@@ -75,6 +75,13 @@ to `$AIGM_DATA_DIR/rules/sample`.
   `sides`, and the `skill` whose success halves the dice.
 - `[water]` (issue #364) gives the swim `skill`, the `heavy` armor that gives a
   bane on it and makes it due each round, and `drowning = [dice, sides]`.
+- `[hunger]` (issue #365) lists the `food` items eaten one a day and the
+  `damage` a day without. A service with `effect = "meal"` feeds for the day.
+- `[cold]` (issue #365) gives the `skill` rolled against bitter cold, optional
+  `blanket` and `fur` items (a bane without, a boon with), and `hp` and `wp`
+  dice lost on a failure.
+- `[sleep]` (issue #365) gives the shifts `awake` before WP and conditions stop
+  healing, and the `wp` dice lost each further shift.
 - A severe injury in `[death]` can give `days = [dice, sides]` for its duration,
   `bane` for the affected attributes, and `play` for a narrator-facing effect.
   A lasting injury can also give `loss` as a table of positive reductions to

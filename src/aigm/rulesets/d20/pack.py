@@ -30,6 +30,8 @@ from aigm.rulesets.d20.abilities import parse as parse_abilities
 from aigm.rulesets.d20.creation import Creation, parse_creation
 from aigm.rulesets.d20.fear import FearRow, read_table
 from aigm.rulesets.d20.hazards import DiseaseRules, PoisonRules, read_disease, read_poison
+from aigm.rulesets.d20.needs import Cold, Hunger, Sleep
+from aigm.rulesets.d20.needs import read as read_needs
 from aigm.rulesets.d20.perils import Falling, Water, read_falling, read_water
 
 ATTRIBUTE_COUNT = 6
@@ -290,7 +292,8 @@ class Service:
 
     price: int
     effect: str | None = None
-    """``healer`` (their care succeeds) or ``drink`` (counts toward ``limit`` a shift)."""
+    """``healer`` (their care succeeds), ``drink`` (counts toward ``limit`` a shift) or
+    ``meal`` (food for the day, issue #365)."""
     limit: int = 0
 
 
@@ -408,6 +411,10 @@ class RulesPack:
     """Fall damage (issue #364), or ``None``."""
     water: Water | None = None
     """Swimming and drowning (issue #364), or ``None``."""
+    hunger: Hunger | None = None
+    cold: Cold | None = None
+    sleep: Sleep | None = None
+    """Food, cold and sleep on the clock (issue #365), each ``None`` when left out."""
 
     @property
     def max_attribute(self) -> int:
@@ -601,6 +608,7 @@ def _pack(data: dict[str, Any]) -> RulesPack:
         disease=read_disease(data.get("disease"), conditions, data.get("diseases"), items),
         falling=read_falling(data.get("falling"), skills),
         water=read_water(data.get("water"), skills, armor),
+        **dict(zip(("hunger", "cold", "sleep"), read_needs(data, skills, items), strict=True)),
     )
 
 
@@ -848,8 +856,8 @@ def _service(name: str, row: object) -> Service:
     if not isinstance(row, dict) or type(row.get("price")) is not int or row["price"] < 0:
         raise ValueError(f"services.{name} needs a whole-number price")
     effect, limit = row.get("effect"), row.get("limit", 0)
-    if effect not in (None, "healer", "drink") or type(limit) is not int or limit < 0:
-        raise ValueError(f"services.{name}: effect is healer or drink, limit a whole number")
+    if effect not in (None, "healer", "drink", "meal") or type(limit) is not int or limit < 0:
+        raise ValueError(f"services.{name}: effect is healer, drink or meal; limit a number")
     return Service(row["price"], effect, limit)
 
 

@@ -108,7 +108,7 @@ def test_intent_advances_only_the_validated_time_and_names_the_shift(
     clock: int, unit: str, label: str
 ) -> None:
     result = _replayed(
-        _state(clock=clock),
+        _state(clock=clock, fed=clock, slept={"at": clock}),  # no hunger or tiredness (#365)
         4,
         intent={
             "kind": "pass_time",

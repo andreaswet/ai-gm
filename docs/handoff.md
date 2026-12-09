@@ -11,7 +11,7 @@ Build **all** the rulebook's rules, then run **one** paid play-test (about $4) b
 Don't run it until every group below is merged.
 
 ## Remaining work, in order (one thread per group)
-1. **Memory fixes:** #305 deaths, #306 crimes, #307 dated events, #308 place changes, #309 items left or lent, #310 lies, #311 what places say about you, #314 people get a new goal when theirs comes true or fails (old ones kept, like groups' past_goals in D-080). Do #311 after #306, since it uses the crime records. A start on #305 is on branch `claude/305-deaths`. It has no tests or extractor prompt text yet, and the pipeline snapshot needs regenerating.
+1. **Memory fixes:** #305 deaths, #306 crimes, #307 dated events, #308 place changes, #309 items left or lent, #310 lies, #311 what places say about you, #314 people get a new goal when theirs comes true or fails (old ones kept, like groups' past_goals from #303). Do #311 after #306, since it uses the crime records. A start on #305 is on branch `claude/305-deaths`. It has no tests or extractor prompt text yet, and the pipeline snapshot needs regenerating.
 2. **Character creation and gear:** rulebook group 6 (ch2 and ch6). No issue yet.
 3. **Combat and ranged attacks:** group 7, plus the open combat issues #177 and #167.
 4. **Abilities:** group 8 (heroic and innate abilities). Needs a decision file first.

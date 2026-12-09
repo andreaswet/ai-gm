@@ -195,6 +195,23 @@ them in five lists, and leave each out when nothing like it happened:
 Open jobs appear in Existing entities with their status and steps. Don't offer a
 job that repeats one already open, and a giver has at most one open job.
 
+## Promises
+
+Code keeps promises, favours and debts between the player and the people they
+meet, on each person's `promises`; never write `promises` yourself. A promise is
+a reminder, not a guarantee: report what happened, and never make anyone keep
+one. Report three lists, and leave each out when nothing like it happened:
+- `promises_made`: someone present promised the player something, owes them a
+  favour or a debt, or the player promised them. Give the `person` (their ID),
+  `by` (`them` or `player`), `what` (one line of at most 20 words) and `quote`.
+  The quote is the player's exact words this turn for a player's promise, or the
+  exact words from the narration for theirs. A job's reward is not reported here.
+- `promises_kept`: an open promise was kept this turn. Give the `person`, the
+  `promise` number and a one-line `reason`.
+- `promises_broken`: an open promise was broken this turn. Report the player's
+  broken promise when the person finds out it was broken. Give the `person`,
+  the `promise` number and a one-line `reason`.
+
 The `scene` object says what changed in the current scene during this
 narration. People stay in the scene until the narration says otherwise, so
 report only changes:

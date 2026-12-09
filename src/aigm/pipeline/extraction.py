@@ -149,6 +149,9 @@ def check_extracted(
     ):
         return _check_faction(delta, state, player_input, arriving, narration)
     home: object = None
+    if delta.op == "set" and (place := state.entities.get(delta.target)) is not None:
+        if place.kind == "place":
+            return _check_place_rewrite(delta, place.attrs)
     if delta.op == "set":
         entity = state.entities.get(delta.target)
         if delta.path not in (*TEXT_LIMITS, HOME):
@@ -182,6 +185,26 @@ def check_extracted(
             return f"{path} must be a non-empty text"
         if len(text.split()) > TEXT_LIMITS[path]:
             return f"{path} is over its {TEXT_LIMITS[path]} word limit; the old text stays"
+    return None
+
+
+PLACE_LIMIT = 60
+"""Word limit of a place's description (D-030)."""
+PLACE_FIXED = ("scale", "inside", "name", "label")
+
+
+def _check_place_rewrite(delta: StateDelta, attrs: JSON) -> str | None:
+    """A place's ``description``, or one of its existing text details, may be rewritten
+    after a lasting change (D-086). Its place in the world and its names stay."""
+    path = delta.path
+    if path in PLACE_FIXED or path.split(".")[0] in CODE_ONLY:
+        return f"a place's {path or 'record'} can't be rewritten"
+    if path != "description" and not isinstance(attrs.get(path), str):
+        return "only a place's description or an existing text detail can be rewritten"
+    if not isinstance(delta.value, str) or not delta.value.strip():
+        return f"{path} must be a non-empty text"
+    if path == "description" and len(delta.value.split()) > PLACE_LIMIT:
+        return f"description is over its {PLACE_LIMIT} word limit; the old text stays"
     return None
 
 

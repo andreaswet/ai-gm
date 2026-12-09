@@ -160,7 +160,9 @@ def test_code_allows_only_rewrites_of_the_two_texts() -> None:
     assert why("set", "mira", "name", "Myra") is not None
     assert why("set", "mira", "hp", 1) is not None
     assert why("set", "pc", "description", "Tall.") is not None
-    assert why("set", "dock", "description", "Wet.") is not None
+    assert (
+        why("set", "dock", "scale", "area") is not None
+    )  # a place's description may change (D-086)
     assert why("set", "nobody", "notes", "x") is not None
     assert why("create", "mira", "last_place", "dock") is not None
     assert why("create", "x", "", {"kind": "character", "last_place": "dock"}) is not None

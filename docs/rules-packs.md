@@ -82,3 +82,12 @@ the sheet to fit them.
 parrying. Put `crafting_tools = true` in the starting character's sheet if
 they have the tools. A Crafting attempt takes one shift. Mishap damage
 requires a present character with `artisan = true` on their sheet instead.
+
+`combat.mishaps` lists what a natural 20 on an attack draws, one row each with a
+`text` and an optional `effect`: `none`, `damaged` (a bane until an artisan mends
+it), `dropped`, `stuck` (picking it up takes a roll of `combat.strength`),
+`tossed` (it lands D3+3 m away; picking it up uses that much movement),
+`free_attack` (the foe gets a free attack that can't be parried or dodged) or
+`self_hit` (the weapon's dice, without the damage bonus, on the attacker). An
+attack with bare hands never draws the four that need a weapon. Foes draw from
+the same table (issue #177).

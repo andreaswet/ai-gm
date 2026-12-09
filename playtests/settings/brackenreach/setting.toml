@@ -44,3 +44,19 @@ home = "east_landing"
 [rarer_names]
 Elara = ["Ysolde", "Brenna", "Maud"]
 Kael = ["Osric", "Tamsin", "Wulf"]
+
+[[starts]]
+id = "washed_ashore"
+title = "Washed ashore"
+situation = "You wake on the riverbank below the east landing, soaked and aching, with no memory of how you got here. The ferryman is looking down at you."
+place = "east_landing"
+people = ["osk_ferryman"]
+pace = "relaxed"
+
+[[starts]]
+id = "ferry_brawl"
+title = "Trouble at the ferry"
+situation = "Two bargemen are shoving the ferryman toward the water over an unpaid fare, and one of them has just drawn a knife."
+place = "east_landing"
+people = ["osk_ferryman"]
+pace = "action"

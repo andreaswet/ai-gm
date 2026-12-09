@@ -324,6 +324,7 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
         character: Field = "",
         setting: Field = "",
         rules: Field = "",
+        start: Field = "",
         csrf: Field = "",
     ) -> Response:
         verify_form(request, csrf)
@@ -352,6 +353,11 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
                 setting_id=setting or None,
                 rules_pack=rules or None,
                 data_dir=data_dir,
+                start=start or None,
+            )
+        except KeyError:  # a start from another setting, or with none (#233)
+            return campaign_list(
+                request, error="Choose a start from the chosen setting.", status_code=400
             )
         except (SettingPackError, RulesPackError) as exc:
             return campaign_list(request, error=str(exc), status_code=400)

@@ -93,6 +93,23 @@ home = "east_landing"
 Elara = ["Ysolde", "Brenna", "Maud"]
 ```
 
+- **Starts** are optional ready-made situations, not plots: one
+  `[[starts]]` block each, with a unique `id`, a `title`, a short
+  `situation`, the `place` it happens (a place ID in the pack), the `people`
+  present (person IDs from the pack, may be empty) and a `pace`: `relaxed`
+  (look around first) or `action` (straight into it). The new-campaign form
+  lists them; the player can still write their own start.
+
+```toml
+[[starts]]
+id = "washed_ashore"
+title = "Washed ashore"
+situation = "You wake on the riverbank below the east landing."
+place = "east_landing"
+people = ["osk_ferryman"]
+pace = "relaxed"
+```
+
 The campaign copies the places and people when you create it. Keep the pack folder
 installed to reopen that campaign. The game reads the pack without modifying it.
 Lore files can live alongside the manifest, for example in a `lore` folder.

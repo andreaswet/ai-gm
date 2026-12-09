@@ -499,7 +499,7 @@ def _pack(data: dict[str, Any]) -> RulesPack:
         at_hand=at_hand,
         people=_people(data.get("people")),
         items={name: _item(name, row) for name, row in data.get("items", {}).items()},
-        creation=parse_creation(data.get("creation"), attributes, skills, weapons, armor),
+        creation=parse_creation(data.get("creation"), attributes, skills, weapons, armor, helmets),
         ranged_mishaps=ranged,
         money=_money(data.get("money")),
         carry=_carry(data.get("carry"), attributes),

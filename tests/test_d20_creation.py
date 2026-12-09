@@ -24,8 +24,8 @@ def test_every_step_in_order_and_open_counts() -> None:
     assert isinstance(RS, CharacterCreation)
     steps = [s.id for s in RS.creation_steps({})]
     assert steps == [
-        "kin", "profession", "age", "name", "attributes", "derived",
-        "skills", "ability", "weakness", "gear", "memento", "look",
+        "ready", "kin", "profession", "age", "name", "nickname", "attributes", "derived",
+        "skills", "ability", "weakness", "gear", "picks", "memento", "look",
     ]  # fmt: skip
     assert sum(_open({}).values()) == 11  # every step but the derived ratings
     draft = {"profession": "ferryhand", "age": "adult"}
@@ -38,7 +38,7 @@ def test_choices_by_hand_and_refusals() -> None:
     for step, choice in (
         ("kin", "marsh-folk"), ("profession", "ferryhand"), ("age", "young"),
         ("name", "  Orrin   Reed "), ("attributes", "roll"), ("attributes", "swap:MIG:FIN"),
-        ("ability", "River-wise"), ("weakness", "none"), ("gear", "kit2"),
+        ("ability", "River-wise"), ("weakness", "none"), ("gear", "kit2"), ("picks", "0:Eel trap"),
         ("memento", "A cracked whistle"), ("look", "Short and sunburnt"),
     ):  # fmt: skip
         draft = RS.apply_creation_choice(draft, step, choice, dice)
@@ -92,3 +92,44 @@ def test_a_kit_gives_items_kept_by_code() -> None:
     assert items is None or all(n == 1 for n in items.values())
     assert RS.validate_delta(StateDelta("set", "pc", "items", {"Rope": 2}), {})
     assert not RS.validate_delta(StateDelta("set", "pc", "items", {"Rope": 0}), {})
+
+
+def test_rolls_are_weighted_and_names_follow_the_kin() -> None:  # issue #325
+    kins = [RS.apply_creation_choice({}, "kin", "roll", Dice(n))["kin"] for n in range(80)]
+    assert kins.count("marsh-folk") > kins.count("hill-folk") > 0  # weights 3 and 1
+    names = {o.id for o in _step({"kin": "marsh-folk"}, "name").options} - {"roll"}
+    assert names == {"Wenna", "Coll"}
+    draft = RS.apply_creation_choice({"kin": "marsh-folk"}, "name", "roll", Dice(1))
+    assert draft["name"] in names
+
+
+def _step(draft: dict, step: str):
+    return next(s for s in RS.creation_steps(draft) if s.id == step)
+
+
+def test_a_kit_with_a_pick_one_line_rolled_food_coins_and_movement() -> None:
+    dice = Dice(4)
+    draft = {"kin": "marsh-folk", "profession": "ferryhand", "age": "old", "name": "Coll"}
+    draft = RS.apply_creation_choice(draft, "gear", "kit2", dice)
+    assert 1 <= draft["food"] <= 4 and 2 <= draft["coins"] <= 12
+    assert _step(draft, "picks").open == 1
+    draft = RS.apply_creation_choice(draft, "nickname", "Wet-boots", dice)
+    draft = RS.roll_rest(draft, dice)
+    sheet = RS.finish(draft)
+    assert sheet["weapon"] == "Spear" and sheet["at_hand"] == ["Club"]
+    assert sheet["items"]["Trail ration"] == draft["food"]
+    assert sum(sheet["items"].get(x, 0) for x in ("Dried fish", "Eel trap")) == 1
+    assert sheet["coins"] == {"mark": draft["coins"]} and sheet["nickname"] == "Wet-boots"
+    assert sheet["languages"] == ["Reedspeech"]
+    fin = sheet["FIN"]
+    assert sheet["movement"] == 10 + (-2 if fin <= 6 else 0 if fin <= 12 else 2)
+    assert min(sheet[a] for a in RS.pack.attributes) >= 3  # the pack's floor
+    jsonschema = pytest.importorskip("jsonschema")
+    jsonschema.validate(sheet, RS.character_schema())
+
+
+def test_a_ready_made_character_is_taken_whole() -> None:
+    draft = RS.apply_creation_choice({}, "ready", "Pell", Dice(1))
+    assert not any(_open(draft).values())
+    sheet = RS.finish(draft)
+    assert sheet["name"] == "Pell" and sheet["weapon"] == "Sword" and sheet["FIN"] == 15

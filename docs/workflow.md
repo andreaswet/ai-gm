@@ -5,7 +5,7 @@
 Planning project (human + Claude)
    │ writes/updates docs/design/*.md, opens issues
    ▼
-GitHub Issues  ── labelled agent:claude / agent:codex
+GitHub Issues  ── labelled agent:claude
    ▼
 Agent works on branch  <agent>/<issue>-<slug>
    ▼
@@ -13,12 +13,12 @@ Pull request  ── "Closes #N", template filled in
    ▼
 CI (ruff + pytest)  must be green
    ▼
-Other agent reviews  (Codex: automatic on every push;  Claude: requested in Claude Code)
+Codex reviews  (automatic on every push)
    ▼
-Human merges
+Claude merges  (Squash and merge, once the checklist below passes; D-061)
 ```
 
-## Lanes (initial split — change it with a decision in docs/decisions/)
+## Lanes (historical — since D-061 Claude Code owns every lane)
 | Lane | Owner | Paths |
 |---|---|---|
 | Rules & core | Claude Code | `ruleset.py`, `dice.py`, `registry.py`, `core/`, `rulesets/`, `pipeline/` |
@@ -50,13 +50,13 @@ Claude Code may work through the Ravenseat plugin once the human has run `/raven
 - Claude marks that PR ready for review, then it goes through the normal loop: CI, the automatic Codex review, then the merge checklist below. Merge it with **Create a merge commit**, not squash.
 - Codex does not use Ravenseat.
 
-## Merge checklist (for the human)
-Merge a PR only when every line is true. If any line fails, it is "not yet": send the PR back to its agent with the failing line.
+## Merge checklist (Claude checks it before merging)
+Claude merges a PR only when every line is true. If any line fails, it is "not yet": Claude fixes it, or labels the PR `needs:human` and tells the human.
 
 1. **CI is green** on the latest commit (both the `test` and `docker` jobs).
-2. **The other agent reviewed the latest commit** and left no open findings. Codex's review summary shows no unresolved findings; Claude's review is a PR comment.
-3. **Every finding is fixed or answered** in its review thread. If the agents still disagree after one round, the PR has `needs:human` and waits for you.
+2. **Codex reviewed the latest commit** and left no open findings. A PR Codex wrote before D-061 also needs a Claude review, posted as a PR comment.
+3. **Every finding is fixed or answered** in its review thread. If the agents still disagree after one round, the PR has `needs:human` and waits for the human.
 4. **Not a draft, no merge conflicts, no `needs:human` or `blocked` label.**
 5. **One issue:** the body says `Closes #N` and the changes match that issue. A Ravenseat batch PR lists one `Closes #N` per issue, and the changes match those issues.
 6. **Decisions fit:** nothing contradicts `docs/design/` or `docs/decisions/`. A changed decision is a new `D-NNN` file that says `Supersedes D-NNN`, and its number is not taken on `main` or by another open PR.
-7. **Explained in the PR body:** any edit to the other agent's lane, any new dependency, and any change over about 500 lines of non-test code.
+7. **Explained in the PR body:** any new dependency, and any change over about 500 lines of non-test code.

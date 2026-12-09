@@ -9,6 +9,8 @@ One file per decision, so agents working in parallel never edit the same file.
 
 If two PRs still end up with the same number, the one merged second renumbers its file. Nothing else needs to change.
 
+`tests/test_decision_numbers.py` fails CI when two files share a number, or when code or docs cite a `D-NNN` that has no file here.
+
 ## Template
 ```markdown
 # D-NNN · Title

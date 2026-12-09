@@ -131,7 +131,15 @@ from aigm.ruleset import (
     StateDelta,
     UnknownTargetError,
 )
-from aigm.rulesets.d20 import carry, creation, equipment, fear, maneuvers, npc_combat
+from aigm.rulesets.d20 import (
+    carry,
+    creation,
+    equipment,
+    fear,
+    maneuvers,
+    npc_combat,
+    person_stats,
+)
 from aigm.rulesets.d20 import fight as fights
 from aigm.rulesets.d20.cards import roll_cards
 from aigm.rulesets.d20.pack import (
@@ -606,6 +614,12 @@ class D20:
 
     def coin_units(self) -> dict[str, int]:
         return dict(self.pack.money)
+
+    def person_stats_schema(self) -> JSON | None:
+        return person_stats.schema(self.pack)
+
+    def person_stats(self, picks: object) -> tuple[JSON, str | None]:
+        return person_stats.stats(self.pack, picks)
 
     def creation_steps(self, draft: JSON) -> list[CreationStep]:
         return creation.steps(self.pack, draft)

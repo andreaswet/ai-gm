@@ -122,6 +122,35 @@ SHEET_SCHEMA: JSON = {
         "roots": {"type": "array", "items": STRING},
     },
 }
+STATS = "stats"
+"""The game stats the AI picks from the ruleset's lists (#329), checked by the ruleset."""
+
+
+def sheet_schema(stats: JSON | None) -> JSON:
+    """The step 1 schema, with the ruleset's ``stats`` picks when it offers any (#329)."""
+    if stats is None:
+        return SHEET_SCHEMA
+    return {
+        **SHEET_SCHEMA,
+        "required": [*SHEET_SCHEMA["required"], STATS],
+        "properties": {**SHEET_SCHEMA["properties"], STATS: stats},
+    }
+
+
+def stats_deltas(eid: str, attrs: JSON, current: JSON) -> list[StateDelta]:
+    """Deltas that set the checked stats; what the record already has stays (a foe sheet's
+    skills win over the picks)."""
+    deltas = []
+    for key, value in attrs.items():
+        old = current.get(key)
+        if isinstance(old, dict) and isinstance(value, dict):
+            value = {**value, **old}
+        elif old is not None:
+            continue
+        deltas.append(StateDelta("set", eid, key, value))
+    return deltas
+
+
 MORE_SCHEMA: JSON = {
     "type": "object",
     "required": list(MORE),

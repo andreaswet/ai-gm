@@ -317,6 +317,11 @@ attacks = [
 [people]
 kin = { marsh-folk = 6, hill-folk = 3, river-folk = 1 }
 ages = ["young", "adult", "old"]
+# The sheet AI picks a person's profession (creation's or these) and two to four skills,
+# set to skill_level; magic users pick a school (#329). Made up.
+professions = ["innkeeper", "reeve"]
+skill_level = 12
+schools = ["Tidecraft"]
 
 # Optional: step-by-step character creation (D-055). All made up for tests.
 [creation]

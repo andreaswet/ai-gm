@@ -382,6 +382,20 @@ class ItemHints(Protocol):
 
 
 @runtime_checkable
+class PersonStats(Protocol):
+    """Optional: game stats the AI picks for a newly named person from the ruleset's lists,
+    such as a profession and skills (#329). Code checks the picks and sets the numbers."""
+
+    def person_stats_schema(self) -> JSON | None:
+        """The JSON schema of the picks, or ``None`` when the ruleset has none to offer."""
+        ...
+
+    def person_stats(self, picks: object) -> tuple[JSON, str | None]:
+        """The attributes to set from the picks, or ``({}, reason)`` when they don't fit."""
+        ...
+
+
+@runtime_checkable
 class Coins(Protocol):
     """Optional: the coins characters carry, each with its worth in the smallest coin."""
 

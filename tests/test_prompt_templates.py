@@ -50,7 +50,7 @@ SNAPSHOT_CASES = [
             "people": "People here. Each acts only on what is listed under them:\n- Rowan (rowan)",
         },
     ),
-    ("narrator", 7, {**RENDER_CASES["narrator"], "people": "(none)"}),
+    ("narrator", 8, {**RENDER_CASES["narrator"], "people": "(none)"}),
     ("extractor", 13, RENDER_CASES["extractor"]),
     (
         "judge",
@@ -112,7 +112,7 @@ def test_only_the_loaded_prompt_versions_are_kept() -> None:
     loaded = TurnPrompts.load()
     assert kept == {
         "intent.v11.md",
-        "narrator.v7.md",
+        "narrator.v8.md",
         "extractor.v13.md",
         "judge.v1.md",
         "foe.v2.md",
@@ -136,6 +136,13 @@ def test_rendered_prompt_snapshot(name: str, version: int, slots: dict[str, str]
 
 def test_default_narrator_prompt_forbids_a_closing_question() -> None:
     assert "never with a question to the player." in TurnPrompts.load().narrator.system
+
+
+def test_default_narrator_prompt_has_people_decide_and_no_generic_address() -> None:
+    system = " ".join(TurnPrompts.load().narrator.system.split())  # issue #230
+    assert "they settle it this turn" in system
+    assert "A task someone agreed to is started this turn." in system
+    assert '"traveller", "stranger", "adventurer" or "friend"' in system
 
 
 def test_default_extractor_prompt_offers_three_entity_kinds() -> None:
@@ -168,7 +175,7 @@ def test_load_prompt_requires_known_revision() -> None:
 
 def test_render_prompt_requires_all_slots() -> None:
     with pytest.raises(KeyError, match="brief"):
-        load_prompt("narrator", 7).render(player_input=PLAYER_INPUT, scene=SCENE, memory=MEMORY)
+        load_prompt("narrator", 8).render(player_input=PLAYER_INPUT, scene=SCENE, memory=MEMORY)
     with pytest.raises(KeyError, match="recent"):
         load_prompt("intent", 11).render(**RENDER_CASES["intent"], entities=INTENT_ENTITIES)
 

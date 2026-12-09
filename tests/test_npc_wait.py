@@ -71,7 +71,7 @@ def test_an_npc_who_waits_swaps_cards_and_acts_later() -> None:
         {"foe": "troll", "target": "p", "phase": "after"},
         {"foe": "orc", "target": "q", "phase": "after"},
     )
-    result = RS.resolve_attacks(HOLD, picks, state, ScriptedDice(20, 20))
+    result = RS.resolve_attacks(HOLD, picks, state, ScriptedDice(19, 19))
     fight = _fight(result)
     assert fight["cards"]["orc"] == 3 and fight["cards"]["troll"] == 2
     assert fight["waited"] == ["orc"]
@@ -96,7 +96,7 @@ def test_a_monster_never_waits() -> None:
     assert turn is not None and turn.foe == "orc" and turn.waits == ()
     # Even a wait pick is ignored: the monster attacks.
     picks = _picked({"foe": "orc", "wait": "troll", "phase": "after"})
-    result = RS.resolve_attacks(HOLD, picks, state, ScriptedDice(20, 20))
+    result = RS.resolve_attacks(HOLD, picks, state, ScriptedDice(19, 19))
     assert [a["attacker"] for a in result.details["attacks"]] == ["orc", "troll"]
     assert _fight(result).get("waited", []) == []
 

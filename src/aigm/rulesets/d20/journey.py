@@ -354,14 +354,16 @@ def travel(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
     if guide not in party:
         raise IntentError("the pathfinder must be one of the travellers")
     gname, gchar = names[guide], changes[guide]
-    mishap = None
+    mishap, guided, shown = None, None, 0
     if trip.get("lost"):
         km = 0
-        roll = _guide_roll(rules, gchar, gname, rule, terrain, dice, slip, roll_under)
+        roll = guided = _guide_roll(rules, gchar, gname, rule, terrain, dice, slip, roll_under)
+        shown = len(slip)
         trip = {**trip, "lost": not roll.success}
         lines.append(f"Still lost: {gname} {'finds' if roll.success else 'does not find'} the way")
     elif not terrain.path:
-        roll = _guide_roll(rules, gchar, gname, rule, terrain, dice, slip, roll_under)
+        roll = guided = _guide_roll(rules, gchar, gname, rule, terrain, dice, slip, roll_under)
+        shown = len(slip)
         if roll.natural == 1:
             km *= 2
             lines.append(f"{gname} finds a shortcut: twice the distance")
@@ -374,6 +376,16 @@ def travel(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
             )
     trip = {**trip, "done": trip["done"] + km}
     details: JSON = {"slip": slip, "km": km}
+    if guided is not None:  # the dice panel's card for the pathfinding roll
+        details.update(
+            skill=rule.skill,
+            roll=guided.kept,
+            target=guided.target,
+            dice=list(guided.dice),
+            boons=[r for kind, r in slip[:shown] if kind == "Boon"],
+            banes=list(guided.banes),
+            natural=guided.natural,
+        )
     if trip["done"] >= trip["km"]:
         lines.append(f"They reach {trip['to']}")
         details["arrived"] = trip["to"]
@@ -383,7 +395,8 @@ def travel(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
     for eid in party:
         changes.set(eid, JOURNEY, trip)
     details.update(rules._elapse(state, changes, SHIFT))
-    return Resolution(True, ". ".join(lines), changes.deltas, details)
+    success = guided.success if guided is not None else True  # the card shows the roll
+    return Resolution(success, ". ".join(lines), changes.deltas, details)
 
 
 def _why(params: JSON) -> str:

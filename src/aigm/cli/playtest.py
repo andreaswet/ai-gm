@@ -228,7 +228,13 @@ def _run(
                     replace(scene.display(), location=location),
                     result.cost_usd,
                     result.cost_by_role,
-                    evaluate_checks(turn.checks, scene, rolled=rolled, earlier_cast=earlier_cast),
+                    evaluate_checks(
+                        turn.checks,
+                        scene,
+                        rolled=rolled,
+                        earlier_cast=earlier_cast,
+                        narration=result.narration,
+                    ),
                     evaluate_style(
                         result.narration, scenario.player, scene, earlier_sentences, spent
                     ),

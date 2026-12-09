@@ -944,7 +944,9 @@ def test_evening_reports_returning_identity_and_cost_growth(
         if turn in moves:
             scene["location"] = moves[turn]
         if turn == 4:
-            deltas.append(brenna)
+            # A place named after her is not a second Brenna.
+            forge = {"kind": "place", "name": "Brenna's Forge", "scale": "location"}
+            deltas += [brenna, {"op": "create", "target": "brenna_forge", "value": forge}]
             scene["arrived"] = ["smith_1"]
         if turn == 22:
             deltas.append(goblin)
@@ -964,7 +966,9 @@ def test_evening_reports_returning_identity_and_cost_growth(
                 deltas.append(character("smith_2", label="smith with the burned hand"))
                 scene["arrived"].append("smith_2")
         intents.append(Completion(json.dumps(intent), Usage(1, 1, 0.001)))
-        narrations.append(Completion("Time passes.", Usage(1, 1, 0.006 if turn <= 50 else 0.016)))
+        recall = {40: "Your key hangs on her nail.", 42: "Apples, she says.", 49: "Evening, Mira."}
+        text = recall.get(turn, "Time passes.")
+        narrations.append(Completion(text, Usage(1, 1, 0.006 if turn <= 50 else 0.016)))
         extractions.append(
             Completion(json.dumps({"deltas": deltas, "scene": scene}), Usage(1, 1, 0.003))
         )
@@ -987,7 +991,8 @@ def test_evening_reports_returning_identity_and_cost_growth(
         "present": True,
         "named": True,
     }
-    _, returning = run["turns"][39]["checks"]
+    _, returning, mentions = run["turns"][39]["checks"]
+    assert mentions == {"kind": "mentions", "text": "key", "passed": True}
     assert returning["kind"] == "returning" and returning["passed"] is not duplicate
     assert "from turn 4 · then smith_1" in returning["text"]
     assert ("smith_2" in returning["text"]) is duplicate
@@ -997,7 +1002,7 @@ def test_evening_reports_returning_identity_and_cost_growth(
     assert run["cost_share_by_role_percent"] == pytest.approx(
         {"intent": 100 * 0.06 / 0.7, "narrator": 100 * 0.46 / 0.7, "extractor": 100 * 0.18 / 0.7}
     )
-    assert run["entity_count"] == 8 + int(duplicate)  # with the pack's ferryman
+    assert run["entity_count"] == 9 + int(duplicate)  # the pack's ferryman, the forge
     markdown = (out / "report.md").read_text(encoding="utf-8")
     assert "| Turns 1–10 | Turns 51–60 |" in markdown
     assert "| $0.010000 | $0.020000 |" in markdown
@@ -1110,3 +1115,20 @@ def test_a_scenario_start_needs_a_setting(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="a start needs a setting"):
         load_scenario(path)
     assert load_scenario(PLAYTESTS / "combat.toml").start == "goblin_ambush"
+
+
+def test_mentions_checks_the_narration_and_rejects_the_players_own_words(tmp_path: Path) -> None:
+    scenario = tmp_path / "memory.toml"
+    scenario.write_text(
+        HEADER + "[[turns]]\nsay = 'I ask what I left.'\nmentions = { any = ['key', 'keys'] }\n",
+        encoding="utf-8",
+    )
+    (turn,) = load_scenario(scenario).turns
+    scene = SceneSnapshot(turn=1, location=None, present=(), entities=())
+    for narration, passed in (("Your key is safe.", True), ("A monkey grins.", False)):
+        assert evaluate_checks(turn.checks, scene, rolled=False, narration=narration) == (
+            CheckResult("mentions", "key or keys", passed),
+        )
+    scenario.write_text(HEADER + "[[turns]]\nsay = 'Where is my key?'\nmentions = 'key'\n")
+    with pytest.raises(ValueError, match="mentions 'key' is already in this turn's say"):
+        load_scenario(scenario)

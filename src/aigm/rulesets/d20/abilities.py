@@ -51,8 +51,6 @@ NEEDS = {
     "smash_object": "objects with armor",
 }
 """Effects that wait on a rule the game doesn't have yet: what each needs."""
-COMING = ("rest_heal", "fear_immune")
-"""Effects the next ability issue builds (#355); greyed until then."""
 
 
 @dataclass(frozen=True)
@@ -84,6 +82,9 @@ class Ability:
     """When an attack ability fits, one of :data:`WHEN`."""
     after: str | None = None
     """The condition a ``frenzy`` leaves when it ends."""
+    wp_dice: tuple[int, int] | None = None
+    """Extra WP a ``rest_heal`` gives on a stretch rest; ``dice`` is its extra HP and
+    ``amount`` the extra conditions it clears."""
 
 
 def parse(table: object, skills: dict[str, str], conditions: dict[str, str]) -> dict[str, Ability]:
@@ -113,15 +114,7 @@ def parse(table: object, skills: dict[str, str], conditions: dict[str, str]) -> 
             if not isinstance(value, list) or any(s not in skills for s in value):
                 raise ValueError(f"{where}: {key} must list skills from the pack")
             listed[key] = tuple(value)
-        dice = row.get("dice")
-        if dice is not None:
-            if (
-                not isinstance(dice, list)
-                or len(dice) != 2
-                or any(type(d) is not int or d < 1 for d in dice)
-            ):
-                raise ValueError(f"{where}: dice must be [count, sides]")
-            dice = (dice[0], dice[1])
+        dice, wp_dice = (_dice(row.get(key), where, key) for key in ("dice", "wp_dice"))
         condition = row.get("condition")
         if condition is not None and condition not in conditions:
             raise ValueError(f"{where}: unknown condition {condition!r}")
@@ -138,6 +131,8 @@ def parse(table: object, skills: dict[str, str], conditions: dict[str, str]) -> 
             raise ValueError(f"{where}: when must be one of {', '.join(WHEN)}")
         if effect in ("extra_damage", "unarmed_dice") and dice is None:
             raise ValueError(f"{where}: {effect} needs dice")
+        if effect == "rest_heal" and dice is None and wp_dice is None and not numbers["amount"]:
+            raise ValueError(f"{where}: rest_heal needs dice, wp_dice or amount")
         if effect in ("extra_damage", "attack_boon", "defence_boon") and when is None:
             raise ValueError(f"{where}: {effect} needs when")
         except_attribute = row.get("except_attribute")
@@ -160,8 +155,21 @@ def parse(table: object, skills: dict[str, str], conditions: dict[str, str]) -> 
             _flag(row, "free", where),
             when,
             after,
+            wp_dice,
         )
     return out
+
+
+def _dice(value: object, where: str, key: str) -> tuple[int, int] | None:
+    if value is None:
+        return None
+    if (
+        not isinstance(value, list)
+        or len(value) != 2
+        or any(type(d) is not int or d < 1 for d in value)
+    ):
+        raise ValueError(f"{where}: {key} must be [count, sides]")
+    return (value[0], value[1])
 
 
 def _flag(row: dict[str, Any], key: str, where: str) -> bool:
@@ -201,9 +209,27 @@ def not_built(ability: Ability) -> str:
     """Why an ability can't be used yet, or ``""``."""
     if ability.effect in NEEDS:
         return f"{ability.name} needs {NEEDS[ability.effect]}, which the game doesn't have yet."
-    if ability.effect in COMING:
-        return f"{ability.name} isn't built yet."
     return ""
+
+
+def rest_uses(table: dict[str, Ability], char: JSON, named: list[str], npc: bool) -> list[Ability]:
+    """The ``rest_heal`` abilities a stretch rest uses: free ones always, paid ones when named
+    (an NPC uses them on its own while its WP lasts). Refuses a named one it can't pay for."""
+    have = [a for a in held(table, char) if a.effect == "rest_heal"]
+    for name in named:
+        if name not in {a.name for a in have}:
+            raise IntentError(f"{char.get('name', 'the character')} has no rest ability {name}")
+    uses, wp = [], char.get("wp", 0)
+    for ability in have:
+        if ability.wp and ability.name not in named and not npc:
+            continue
+        if ability.wp and (type(wp) is not int or wp < ability.wp):
+            if ability.name in named:
+                raise IntentError(wp_short(char, ability.wp, ability.name))
+            continue
+        wp -= ability.wp
+        uses.append(ability)
+    return uses
 
 
 def wp_short(char: JSON, cost: int, name: str) -> str:

@@ -133,8 +133,14 @@ boon or foes a bane on every roll until the user's next turn), `frenzy` (takes
 0 HP and leaves `after`). Attack variants named with an attack: `cleave` (one roll on
 two foes in reach, slashing weapon), `twin_shot` (two shots in one roll with a bane),
 `dual_wield` (an extra attack with a one-handed weapon at hand, with a bane) and
-`throw_melee` (a one-handed melee weapon thrown up to the strength attribute in meters). Other effects
-are listed in `src/aigm/rulesets/d20/abilities.py` and show as not built yet.
+`throw_melee` (a one-handed melee weapon thrown up to the strength attribute in meters).
+`rest_heal` works on a stretch rest: `dice` extra HP, `wp_dice` extra WP and `amount`
+extra conditions cleared. With `wp = 0` it works on every stretch rest; a paid one needs
+the "Stretch rest with" button or `abilities` on the rest. `fear_immune` resists a fear
+test without the roll for its WP, offered after a failed roll; NPCs and companions use it
+on their own. Effects that wait on missing rules (`school`, `two_spells`, `fall`, `water`,
+`craft`, `smash_object`) are listed in `src/aigm/rulesets/d20/abilities.py` and show as
+not built yet.
 `[character] abilities` lists the starting character's abilities. Creation adds the
 kin's and the profession's ability.
 

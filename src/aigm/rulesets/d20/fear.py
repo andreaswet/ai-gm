@@ -10,6 +10,7 @@ from aigm.core.names import entity_title
 from aigm.core.state import GameState
 from aigm.dice import Dice
 from aigm.ruleset import JSON, Action, Choice, IntentError, Pick, Resolution, StateDelta
+from aigm.rulesets.d20 import abilities
 from aigm.rulesets.d20 import fight as fights
 
 if TYPE_CHECKING:
@@ -195,6 +196,15 @@ def _run(
             eid, bane = queue.pop(0)
             if not _susceptible(state["entities"][eid]):
                 continue
+            fearless = _fearless(rules, state["entities"][eid])
+            npc = eid not in progress["pcs"] or state["entities"][eid].get("companion") is True
+            if fearless is not None and npc:  # an NPC uses it on its own (D-093)
+                result, _, deltas = _brave(rules, state, result, eid, fearless)
+                for delta in deltas:
+                    world = apply_delta(world, delta)
+                state = world.to_json()
+                progress["deltas"] += len(deltas)
+                continue
             roll = _resist(rules, state, eid, dice, bane)
             row = {
                 "id": eid,
@@ -206,11 +216,7 @@ def _run(
                 "banes": list(roll.banes),
                 "success": roll.success,
             }
-            if (
-                not roll.success
-                and roll.natural != 20
-                and _push_choices(rules, state, progress, row)
-            ):
+            if not roll.success and _push_choices(rules, state, progress, row):
                 return _pause(result, row, {**progress, "queue": queue, "seen": sorted(seen)})
         result, spread, deltas = _settle(rules, state, dice, result, progress, row)
         for delta in deltas:
@@ -243,14 +249,53 @@ def _pause(result: Resolution, row: JSON, progress: JSON) -> Resolution:
 
 def _push_choices(rules: D20, state: JSON, progress: JSON, roll: JSON) -> list[Choice]:
     char = state["entities"][roll["id"]]
-    if (
-        progress["offer_push"]
-        and roll["id"] in progress["pcs"]
-        and char.get("companion") is not True
-    ):
+    if roll["id"] not in progress["pcs"] or char.get("companion") is True:
+        return []
+    choices: list[Choice] = []
+    if progress["offer_push"] and roll["roll"] != 20 and "first_roll" not in roll:
         choices = rules._push_choice(Action("fear", roll["id"]), roll, state)
-        return [replace(choice, hint=f"{roll['name']}: {choice.hint}") for choice in choices]
-    return []
+    if (fearless := _fearless(rules, char)) is not None:  # D-093
+        choices.append(
+            Choice(
+                "fearless",
+                f"Use {fearless.name}",
+                f"{fearless.wp} WP: resist the fear without the roll.",
+            )
+        )
+    return [replace(choice, hint=f"{roll['name']}: {choice.hint}") for choice in choices]
+
+
+def _fearless(rules: D20, char: JSON) -> abilities.Ability | None:
+    """A fear-immunity ability the character can pay for, if any."""
+    return next(
+        (
+            a
+            for a in abilities.held(rules.pack.abilities, char)
+            if a.effect == "fear_immune" and not abilities.wp_short(char, a.wp, "")
+        ),
+        None,
+    )
+
+
+def _brave(
+    rules: D20, state: JSON, result: Resolution, eid: str, ability: abilities.Ability
+) -> tuple[Resolution, list[str], list[StateDelta]]:
+    """``eid`` resists the fear with an ability, paying its WP and rolling nothing."""
+    name = _name(state, eid)
+    char = state["entities"][eid]
+    deltas = [StateDelta("set", eid, "wp", char["wp"] - ability.wp)] if ability.wp else []
+    row = {"id": eid, "name": name, "success": True, "fearless": ability.name}
+    slip = [*result.details["slip"], [f"{name} fear test", f"{ability.name}: no roll"]]
+    return (
+        Resolution(
+            result.success,
+            f"{result.summary}. {name} resists the fear with {ability.name}",
+            [*result.deltas, *deltas],
+            {**result.details, "fear": [*result.details["fear"], row], "slip": slip},
+        ),
+        [],
+        deltas,
+    )
 
 
 def choices(rules: D20, result: Resolution, state: JSON) -> list[Choice]:
@@ -286,8 +331,18 @@ def continue_fear(
     result = replace(
         result, details=details, summary=pending["summary"], success=pending["success"]
     )
+    if pick is not None and pick.choice == "fearless":
+        fearless = _fearless(rules, state["entities"][row["id"]])
+        if fearless is None or row["id"] not in pending["pcs"]:
+            raise IntentError("no ability to resist the fear now")
+        result, _, deltas = _brave(rules, state, result, row["id"], fearless)
+        pending = {**pending, "deltas": pending["deltas"] + len(deltas)}
+        world = GameState.from_json(state)
+        for delta in deltas:
+            world = apply_delta(world, delta)
+        return _run(rules, world.to_json(), dice, result, pending)
     if pick is not None:
-        offered = _push_choices(rules, state, pending, row)
+        offered = [c for c in _push_choices(rules, state, pending, row) if c.id == "push"]
         if pick.choice != "push" or not offered:
             raise IntentError("there is no fear roll to push")
         paid, pushed, cost, harm = rules._pay_push(row["id"], pick, offered[0], state)

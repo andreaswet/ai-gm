@@ -1184,6 +1184,7 @@ class D20:
                             "description": "Exact ID of a separate character present who "
                             "tends the actor during a stretch rest, if any.",
                         },
+                        **self._rest_ability_field(),
                     },
                     "unit",
                     "interrupted",
@@ -5400,7 +5401,10 @@ class D20:
                 return Panel(
                     "Rest",
                     rows,
-                    tuple(self._rest_button(actor, unit, state) for unit in ACTIVITY_TIME),
+                    (
+                        *(self._rest_button(actor, unit, state) for unit in ACTIVITY_TIME),
+                        *self._rest_ability_buttons(actor, state),
+                    ),
                 )
             return None
         used = fights.turn_used(fight, actor)
@@ -5749,6 +5753,12 @@ class D20:
                 note = f"In a fight, pick Attack with {ability.name}, or say it as you attack."
             elif ability.effect in abilities.AT_DEFENCE:
                 note = "Offered when a blow is about to land."
+            elif ability.effect == "rest_heal":
+                note = (
+                    "Pick Stretch rest with it." if ability.wp else "Works on every stretch rest."
+                )
+            elif ability.effect == "fear_immune":
+                note = "Offered when fear strikes."
             else:
                 reason = self._ability_reason(actor, ability, state)
                 fight = state.get("fight")
@@ -5818,8 +5828,10 @@ class D20:
         if button in ("hold", "pick_up", "escape", "release"):
             return Action(button, actor, foes=foes)
         if button.startswith("rest_"):
+            unit, _, ability = button.removeprefix("rest_").partition("+")
+            params = {"unit": unit, "condition": option}
             return Action(
-                "rest", actor, {"unit": button.removeprefix("rest_"), "condition": option}, foes
+                "rest", actor, params | ({"abilities": [ability]} if ability else {}), foes
             )
         if button in ("rally", "save_life"):
             return Action(button, actor, {"target": option}, foes)
@@ -5970,6 +5982,18 @@ class D20:
                     )
         return self.resolve(action, state, dice)
 
+    def _rest_ability_field(self) -> JSON:
+        names = [n for n, a in self.pack.abilities.items() if a.effect == "rest_heal" and a.wp]
+        if not names:
+            return {}
+        return {
+            "abilities": {
+                "type": "array",
+                "items": {"enum": names},
+                "description": "Abilities the player says they use on a stretch rest, if any.",
+            }
+        }
+
     def _rest_reason(
         self, actor: str, unit: object, state: JSON, *, start: int | None = None
     ) -> str:
@@ -5996,6 +6020,25 @@ class D20:
             tuple((c, c.capitalize()) for c in conditions),
             intent=unit != "round",
         )
+
+    def _rest_ability_buttons(self, actor: str, state: JSON) -> list[Button]:
+        """A stretch rest that also uses a paid ``rest_heal`` ability (D-093)."""
+        char = state["entities"][actor]
+        out = []
+        for ability in abilities.held(self.pack.abilities, char):
+            if ability.effect == "rest_heal" and ability.wp:
+                plain = self._rest_button(actor, "stretch", state)
+                why = plain.reason or abilities.wp_short(char, ability.wp, ability.name)
+                out.append(
+                    replace(
+                        plain,
+                        id=f"rest_stretch+{ability.name}",
+                        label=f"Stretch rest with {ability.name}",
+                        enabled=not why,
+                        reason=why,
+                    )
+                )
+        return out
 
     def _rest(
         self,
@@ -6049,7 +6092,13 @@ class D20:
             recovery = (("hp", rules.stretch_hp), ("wp", rules.stretch_wp))
         else:
             recovery = (("wp", rules.round_wp),)
-        bonus = 0
+        bonus, extra = 0, {"hp": 0, "wp": 0}
+        if unit == "stretch":
+            extra, freed = self._rest_abilities(actor, params, state, changes, dice, details)
+            if freed:
+                taken = [] if condition is None else [condition]
+                more = [c for c in conditions if c not in taken][:freed]
+                condition = None if not taken + more else taken + more
         if params.get("carer") is not None:
             carer = self._present(state, params["carer"], "carer", (actor,))
             if char.get(trade.PAID_CARE) == carer:  # a paid healer's care succeeds (#326)
@@ -6071,7 +6120,10 @@ class D20:
                 if sides
                 else maximum
             )
-            healed = min(maximum, current + rolled + (bonus if resource == "hp" else 0))
+            current = changes[actor][resource]
+            healed = min(
+                maximum, current + rolled + extra[resource] + (bonus if resource == "hp" else 0)
+            )
             if healed > current:
                 changes.set(actor, resource, healed)
                 gains.append(f"{healed - current} {resource.upper()}")
@@ -6079,8 +6131,9 @@ class D20:
             changes.set(actor, "conditions", [])
             gains.append("recovery from all conditions")
         elif unit == "stretch" and condition is not None:
-            changes.set(actor, "conditions", [c for c in conditions if c != condition])
-            gains.append(f"recovery from {condition}")
+            cleared = condition if isinstance(condition, list) else [condition]
+            changes.set(actor, "conditions", [c for c in conditions if c not in cleared])
+            gains.append(f"recovery from {', '.join(cleared)}")
         changes.set(actor, "rested", {**char.get("rested", {}), unit: start // SHIFT})
         if unit != "round":
             end = max(changes.clock, start + ACTIVITY_TIME[unit])
@@ -6097,6 +6150,37 @@ class D20:
         if gains:
             summary += f". {name} gains {', '.join(gains)}"
         return Resolution(True, summary, changes.deltas, details)
+
+    def _rest_abilities(
+        self,
+        actor: str,
+        params: JSON,
+        state: JSON,
+        changes: _Changes,
+        dice: Dice,
+        details: JSON,
+    ) -> tuple[dict[str, int], int]:
+        """Extra HP, WP and conditions from ``rest_heal`` abilities on a stretch rest (D-093).
+        Their WP is paid before the rest heals."""
+        named = params.get("abilities") or []
+        if not isinstance(named, list) or any(not isinstance(n, str) for n in named):
+            raise IntentError("abilities must list ability names")
+        char = state["entities"][actor]
+        npc = actor not in (state.get("party") or [actor]) or char.get("companion") is True
+        uses = abilities.rest_uses(self.pack.abilities, char, named, npc)
+        extra, freed, name = {"hp": 0, "wp": 0}, 0, changes.name(actor)
+        if cost := sum(a.wp for a in uses):
+            changes.set(actor, "wp", char["wp"] - cost)
+        for ability in uses:
+            for pool, pair in (("hp", ability.dice), ("wp", ability.wp_dice)):
+                if pair is not None:
+                    got = sum(dice.roll(*pair, label=f"{name} {ability.name} {pool.upper()}"))
+                    extra[pool] += got
+                    details["slip"].append([ability.name, f"+{got} {pool.upper()}"])
+            freed += ability.amount
+        if uses:
+            details.update(abilities=abilities.record(uses), ability_user=name)
+        return extra, freed
 
     def _care_roll(self, state: JSON, carer: str, dice: Dice, slip: list[list[str]]) -> D20Roll:
         rules = self.pack.rest or self.pack.death

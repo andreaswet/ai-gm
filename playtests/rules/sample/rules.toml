@@ -46,6 +46,19 @@ muddled = "WIT"
 fearful = "RES"
 glum = "PRE"
 
+# Optional D8 consequences for a failed fear test. Text is used in the turn result.
+[fear]
+rows = [
+  { text = "Their resolve gives way.", wp = [2, 6], condition = "glum" },
+  { text = "Their nerves get the better of them.", condition = "fearful" },
+  { text = "Their legs go heavy.", condition = "worn" },
+  { text = "The look on their face unnerves the group.", condition = "fearful", effect = "share_condition" },
+  { text = "They cry out in alarm.", effect = "scream" },
+  { text = "They clench their fists and turn on the source of the fright.", condition = "muddled", effect = "rage" },
+  { text = "They stand stock-still.", effect = "paralyzed" },
+  { text = "They scramble to get away.", effect = "panic" },
+]
+
 # The starting character, until character creation has its own decision.
 [character]
 trained = ["Climbing", "Noticing", "Sneaking", "Blades", "Pleading", "Tracking"]

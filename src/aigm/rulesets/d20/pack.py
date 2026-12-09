@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from aigm.ruleset import RulesPackError
+from aigm.rulesets.d20.fear import FearRow, read_table
 
 ATTRIBUTE_COUNT = 6
 SIDES = 20
@@ -196,6 +197,7 @@ class RulesPack:
     """The weapon entry a character with nothing in hand attacks with, or ``None``."""
     npc: NpcRules | None = None
     """Numbers for non-player characters, or ``None`` to use ``npc_skill`` for everything."""
+    fear: tuple[FearRow, ...] = ()
     helmets: dict[str, Armor] = field(default_factory=dict)
     rest: Rest | None = None
     hazards: dict[str, tuple[int, int]] = field(default_factory=dict)
@@ -336,6 +338,7 @@ def _pack(data: dict[str, Any]) -> RulesPack:
         unarmed=unarmed,
         npc=_npc(data.get("npc"), skills),
         rest=_rest(data.get("rest"), skills),
+        fear=read_table(data.get("fear"), conditions),
         hazards={
             name: _dice_pair(dice, f"hazards.{name}")
             for name, dice in data.get("hazards", {}).items()

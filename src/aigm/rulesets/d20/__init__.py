@@ -119,6 +119,7 @@ from aigm.ruleset import (
     StateDelta,
     UnknownTargetError,
 )
+from aigm.rulesets.d20 import fear
 from aigm.rulesets.d20 import fight as fights
 from aigm.rulesets.d20.pack import (
     SIDES,
@@ -169,6 +170,7 @@ DANGER = {
 DEFAULT_DANGER = "normal"
 NOT_FIGHTERS = ("place", "item")
 CODE_ONLY = (
+    "fear_effect",
     "movement",
     "dead",
     "death",
@@ -783,7 +785,7 @@ class D20:
                     "target",
                 )
             )
-        return actions
+        return [*actions, *fear.action_specs(self)]
 
     def _target(self, char: JSON, skill: str, name: str, npc: bool = False) -> tuple[str, int]:
         """The attribute a roll uses and the chance to roll under.
@@ -860,6 +862,8 @@ class D20:
         return eid
 
     def resolve(self, action: Action, state: JSON, dice: Dice) -> Resolution:
+        if action.kind == "fear":
+            return fear.resolve_action(self, action, state, dice)
         if action.kind == "hazard":
             return self._hazard(action, state, dice)
         if (reason := self.cannot_act(action, state)) is not None:
@@ -1104,6 +1108,8 @@ class D20:
 
     def choices(self, action: Action, resolution: Resolution, state: JSON) -> list[Choice]:
         """Push, under the player's own failed roll that isn't a natural 20."""
+        if action.kind == "fear":
+            return fear.choices(self, resolution, state)
         details = resolution.details
         if action.kind == "attack":
             return self._attack_choices(action, details, state)
@@ -1239,6 +1245,8 @@ class D20:
     def choose(
         self, action: Action, resolution: Resolution, pick: Pick, state: JSON, dice: Dice
     ) -> Resolution:
+        if action.kind == "fear":
+            return fear.continue_fear(self, resolution, state, dice, pick)
         offered = self.choices(action, resolution, state)
         if (
             action.kind == "attack"
@@ -1301,6 +1309,16 @@ class D20:
         new.update(roll=roll.kept, dice=list(roll.dice), natural=roll.natural, slip=slip)
         deltas = [*resolution.deltas, *paid]
         return Resolution(success, summary, deltas, {**details, **new})
+
+    def decline_choice(
+        self, action: Action, resolution: Resolution, state: JSON, dice: Dice
+    ) -> Resolution | None:
+        if action.kind == "fear" and "fear_pending" in resolution.details:
+            return fear.continue_fear(self, resolution, state, dice)
+        return None
+
+    def resolve_compelled(self, action: Action, state: JSON, dice: Dice) -> Resolution | None:
+        return fear.compelled_turn(self, action, state, dice)
 
     def _push_attack(
         self,
@@ -1653,6 +1671,7 @@ class D20:
         stood: list[str] = []
         harm: list[JSON] = []
         log: list[str] = []  # the round so far (D-043): the action's result, then the foes'
+        fear_reactions: list[str] = []
         if not before:
             log += _action_lines(resolution, actor_name)
         queue = list(foes)
@@ -1664,70 +1683,90 @@ class D20:
             if not options:
                 break  # no one to attack, no roll: the foes left keep their turn for later
             up = fights.can_fight(fight, foe.id, char) and _hp(char, name) > 0
-            waits = self._npc_waits(fight, foe.id, changes, done, fighting, before) if up else []
-            # A non-player character who may wait first chooses: wait, or whom to attack
-            # (D-049). The pick also stands as the target when it attacks.
-            planned: JSON | None = None
-            if waits:
-                if not chosen and ask:
-                    return Resolution(True, ""), {
-                        "kind": "target",
-                        "foe": foe.id,
-                        "name": name,
-                        "options": tuple((t, changes.name(t)) for t in options),
-                        "log": (*(fight or {}).get("log", []), *log),
-                        "waits": tuple((w, changes.name(w)) for w in waits),
-                    }
-                planned = chosen.pop(0) if chosen else {}
-                other = planned.get("wait")
-                if fight is not None and other in waits:
-                    fight = _swap({**fight, "acted": done}, foe.id, other)
-                    log.append(f"{name} waits and lets {changes.name(other)} go first")
-                    queue, done, round_over = self._turns(
-                        fight, actor, fighting, changes, before, True
-                    )
+            rage_hit = None
+            if up and fight and char.get("fear_effect") and char.get("creature") != "monster":
+                fight, reaction = fear.npc_turn(self, state, fight, changes, foe.id, dice, options)
+                log.append(reaction.summary)
+                fear_reactions.append(reaction.summary)
+                defence_slip.extend(reaction.details.get("slip", []))
+                harm.extend(reaction.details.get("harm", []))
+                rage_hit = reaction.details.get("rage_hit")
+                if reaction.details.get("fear_turn") and rage_hit is None:
+                    done.append(foe.id)
                     continue
-            done.append(foe.id)
-            if not up:
-                continue  # down, fled, surrendered or bound: no attack
-            if fights.is_prone(fight, foe.id):
-                fight = fights.with_prone(fight, foe.id, False)
-                stood.append(name)  # standing up is free: the foe still acts
-                log.append(f"{name} gets up")
-            apart = fights.distance(fight, foe.id)
-            stride = self._movement(char)
-            reach = self._foe_reach(char)
-            if apart > reach and stride is not None:
-                # A foe out of reach closes in on each of its turns; it attacks only if it
-                # gets there.
-                if stride:
-                    apart = max(0, apart - stride)
-                    fight = fights.with_distance(fight, foe.id, apart)
-                    moves.append({"name": name, "meters": apart})
-                    log.append(
-                        f"{name} moves in, now {apart} m away" if apart else f"{name} closes in"
-                    )
-                if apart > reach:
-                    continue
-            # The target: the only one there is, else the AI as GM's pick (D-045).
-            if planned is None and len(options) > 1:
-                if not chosen and ask:
-                    return Resolution(True, ""), {
-                        "kind": "target",
-                        "foe": foe.id,
-                        "name": name,
-                        "options": tuple((t, changes.name(t)) for t in options),
-                        "log": (*(fight or {}).get("log", []), *log),
-                        "waits": (),
-                    }
-                planned = chosen.pop(0) if chosen else None
-            pick = planned.get("target") if planned else None
-            target = pick if pick in options else options[0]
-            target_name = changes.name(target)
+            if rage_hit is None:
+                waits = (
+                    self._npc_waits(fight, foe.id, changes, done, fighting, before) if up else []
+                )
+                # A non-player character who may wait first chooses: wait, or whom to attack
+                # (D-049). The pick also stands as the target when it attacks.
+                planned: JSON | None = None
+                if waits:
+                    if not chosen and ask:
+                        return Resolution(True, ""), {
+                            "kind": "target",
+                            "foe": foe.id,
+                            "name": name,
+                            "options": tuple((t, changes.name(t)) for t in options),
+                            "log": (*(fight or {}).get("log", []), *log),
+                            "waits": tuple((w, changes.name(w)) for w in waits),
+                        }
+                    planned = chosen.pop(0) if chosen else {}
+                    other = planned.get("wait")
+                    if fight is not None and other in waits:
+                        fight = _swap({**fight, "acted": done}, foe.id, other)
+                        log.append(f"{name} waits and lets {changes.name(other)} go first")
+                        queue, done, round_over = self._turns(
+                            fight, actor, fighting, changes, before, True
+                        )
+                        continue
+                done.append(foe.id)
+                if not up:
+                    continue  # down, fled, surrendered or bound: no attack
+                if fights.is_prone(fight, foe.id):
+                    fight = fights.with_prone(fight, foe.id, False)
+                    stood.append(name)  # standing up is free: the foe still acts
+                    log.append(f"{name} gets up")
+                apart = fights.distance(fight, foe.id)
+                stride = self._movement(char)
+                reach = self._foe_reach(char)
+                if apart > reach and stride is not None:
+                    # A foe out of reach closes in on each of its turns; it attacks only if it
+                    # gets there.
+                    if stride:
+                        apart = max(0, apart - stride)
+                        fight = fights.with_distance(fight, foe.id, apart)
+                        moves.append({"name": name, "meters": apart})
+                        log.append(
+                            f"{name} moves in, now {apart} m away" if apart else f"{name} closes in"
+                        )
+                    if apart > reach:
+                        continue
+                # The target: the only one there is, else the AI as GM's pick (D-045).
+                if planned is None and len(options) > 1:
+                    if not chosen and ask:
+                        return Resolution(True, ""), {
+                            "kind": "target",
+                            "foe": foe.id,
+                            "name": name,
+                            "options": tuple((t, changes.name(t)) for t in options),
+                            "log": (*(fight or {}).get("log", []), *log),
+                            "waits": (),
+                        }
+                    planned = chosen.pop(0) if chosen else None
+                pick = planned.get("target") if planned else None
+                target = pick if pick in options else options[0]
+                target_name = changes.name(target)
+                low = fights.is_prone(fight, target)  # a crouching character is easier to hit
+                boons = [f"{target_name} is prone"] if low else []
+                roll = self._foe_roll(char, boons, dice, name, f"{name} attack")
+            else:
+                done.append(foe.id)
+                target = rage_hit["target"]
+                target_name = changes.name(target)
+                low = fights.is_prone(fight, target)
+                roll = _rolled(rage_hit["chance"], rage_hit["roll"])
             hit.append(target)
-            low = fights.is_prone(fight, target)  # a crouching character is easier to hit
-            boons = [f"{target_name} is prone"] if low else []
-            roll = self._foe_roll(char, boons, dice, name, f"{name} attack")
             damage, defence, defended, counter_damage, moved_by = 0, None, False, None, 0
             if roll.success:
                 # Someone down (at 0 HP and not rallied) can't parry or dodge: no pause.
@@ -1782,7 +1821,15 @@ class D20:
                             "apart": fights.distance(fight, foe.id),
                         }
                 if not defended:  # the defence is declared before the damage roll
-                    damage = self._foe_damage(char, changes[target], roll, dice, name, low)
+                    damage = self._foe_damage(
+                        char,
+                        changes[target],
+                        roll,
+                        dice,
+                        name,
+                        low,
+                        weapon_only=rage_hit is not None,
+                    )
             attacks.append(
                 {
                     "attacker": foe.id,
@@ -1870,6 +1917,8 @@ class D20:
             "harm": [*base.details.get("harm", []), *harm],  # the action's, then the foes'
             "pc_max": _top(changes[actor]),
         }
+        if fear_reactions:
+            details["fear_reactions"] = [*base.details.get("fear_reactions", []), *fear_reactions]
         if before and defence_slip:
             details["defence_slip"] = defence_slip
         elif not before and (defence_slip or base.details.get("defence_slip")):
@@ -2054,6 +2103,10 @@ class D20:
         actor, kind = action.actor, action.kind
         details = resolution.details if resolution else {}
         used = fights.turn_used(fight, actor)
+        if details.get("fear_turn"):
+            return None
+        if kind == "fear" and fights.can_fight(fight, actor, changes[actor]):
+            return used
         if details.get("refused") and fights.can_fight(fight, actor, changes[actor]):
             return used  # a refused order uses nothing and ends nothing
         if kind not in (*ACTIONS, *FREE_ACTIONS, "move"):
@@ -2088,11 +2141,19 @@ class D20:
         return roll_under(chance, boons, banes, dice, label)
 
     def _foe_damage(
-        self, char: JSON, target: JSON, roll: D20Roll, dice: Dice, name: str, prone: bool = False
+        self,
+        char: JSON,
+        target: JSON,
+        roll: D20Roll,
+        dice: Dice,
+        name: str,
+        prone: bool = False,
+        *,
+        weapon_only: bool = False,
     ) -> int:
         """A foe's hit: its damage die (a sheet's weapon dice and damage bonus), doubled on a
         critical hit, plus the pack's die against someone prone, less the target's armor."""
-        weapon = None if "damage" in char else self._wielded(char)
+        weapon = None if "damage" in char and not weapon_only else self._wielded(char)
         dice_of = (1, char["damage"]) if weapon is None else weapon.damage
         damage = sum(dice.roll(*dice_of, label=f"{name} damage"))
         if roll.natural == NATURAL_SUCCESS:  # a critical hit: the foe's dice are doubled
@@ -2363,6 +2424,8 @@ class D20:
 
     def cannot_act(self, action: Action, state: JSON) -> str | None:
         """A dead character, or one at 0 HP who hasn't rallied, can only rally or be tended."""
+        if action.kind == "fear":
+            return None
         actor = state["entities"].get(action.actor)
         if actor is None:
             return None
@@ -2552,7 +2615,15 @@ class D20:
             return self.pack.mishaps
         return tuple(m for m in self.pack.mishaps if m.effect == "none")
 
-    def _attack(self, action: Action, state: JSON, dice: Dice, again: bool = False) -> Resolution:
+    def _attack(
+        self,
+        action: Action,
+        state: JSON,
+        dice: Dice,
+        again: bool = False,
+        *,
+        defer_damage: bool = False,
+    ) -> Resolution:
         """Strike a foe in reach with the weapon in hand, or topple them. ``again`` is a
         pushed or free attack, whose helper has already been counted."""
         fight, chars, pack = state.get("fight"), state["entities"], self.pack
@@ -2628,6 +2699,9 @@ class D20:
         if len(weapon.types) > 1:
             slip.append(["Damage type", kind])
         slip.append(["Roll", f"{roll.kept} against {chance}"])
+        if defer_damage and roll.success:
+            hit = Resolution(True, "", closed, {"roll": roll.kept, "chance": chance, "slip": slip})
+            return self._closed(hit, steps, helper)
         hp = _hp(foe, foe_name)
         damage = 0
         deltas: list[StateDelta] = list(closed)
@@ -3270,6 +3344,10 @@ class D20:
         self, action: Action, state: JSON, dice: Dice, earlier: Sequence[tuple[JSON, Resolution]]
     ) -> Resolution:
         """Party members declaring rests together start at the same game time."""
+        if action.kind == "fear":
+            return fear.resolve_action(self, action, state, dice, offer_push=False)
+        if (reaction := self.resolve_compelled(action, state, dice)) is not None:
+            return reaction
         if action.kind == "rest" and action.params.get("unit") in ("stretch", "shift"):
             clock = state.get("clock", 0)
             for _, result in reversed(earlier):
@@ -3595,6 +3673,9 @@ class D20:
             if strike["hit"] and not strike["damage"]:
                 summary = f"{strike['name']} hits {strike['target']} but the armor stops the blow"
         lines = [summary + "."] if summary else []
+        if details.get("fear_turn"):
+            lines.append("The acting character spends this turn on the fear reaction above.")
+        lines.extend(f"{reaction}." for reaction in details.get("fear_reactions", []))
         if (push := details.get("pushed")) and details.get("first_try"):
             cost = (
                 f"becoming {push['condition']}"

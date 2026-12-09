@@ -451,6 +451,15 @@ def _condition(char: JSON) -> str:
     return "at 0 HP" if hp == 0 else "wounded" if hp < max_hp else "unhurt"
 
 
+def _come_to(changes: _Changes, chars: dict[str, JSON]) -> None:
+    """When a fight ends, everyone a brawl knocked out comes to with 1 HP (issue #226)."""
+    for eid, char in chars.items():
+        if char.get(fights.KNOCKED_OUT):
+            changes.set(eid, fights.KNOCKED_OUT, False)
+            if char.get("hp") == 0 and not char.get("dead"):
+                changes.set(eid, "hp", 1)
+
+
 class _Changes:
     """Working copies of the characters a resolution changes, and the deltas it makes."""
 
@@ -1755,6 +1764,8 @@ class D20:
                 and (changes[f.id].get("ferocity") or 1) > 1
             }
             fight = fights.join(existing, ids, pcs, dice, groups, taken, ferocity)
+            if existing is None and self._starts_brawl(action, changes, foes):
+                fight = {**fight, "brawl": True}  # issue #226
             if not before and not waited and fights.next_pc(fight, chars_of(fight)) == actor:
                 turn = self._turn_after(fight, action, resolution, changes)
             if turn is not None:  # the character's turn goes on: nobody else acts yet
@@ -1773,6 +1784,7 @@ class D20:
         harm: list[JSON] = []
         log: list[str] = []  # the round so far (D-043): the action's result, then the foes'
         fear_reactions: list[str] = []
+        turned: list[str] = []  # who turned a brawl into a real fight (issue #226)
         if not before:
             log += _action_lines(resolution, actor_name)
 
@@ -1791,6 +1803,8 @@ class D20:
             char = changes[foe.id]
             name = changes.name(foe.id)
             options = self._targets(fight, actor, changes, state)
+            if fight is not None and fight.get("brawl"):  # nobody hits someone already down
+                options = [p for p in options if changes[p].get("hp", 1) > 0]
             if not options:
                 break  # no one to attack, no roll: the foes left keep their turn for later
             up = fights.can_fight(fight, foe.id, char) and _hp(char, name) > 0
@@ -1934,6 +1948,13 @@ class D20:
                 low = fights.is_prone(fight, target)
                 roll = _rolled(rage_hit["chance"], rage_hit["roll"])
             hit.append(target)
+            if fight is not None and fight.get("brawl") and fights.brawler(char):
+                held_weapon = self._weapon(char)
+                if held_weapon is not None and not held_weapon.brawl:
+                    fight = {**fight, "brawl": False}
+                    turned.append(f"{name} draws a weapon: the brawl turns deadly")
+                    log.append(turned[-1])
+            brawl_blow = bool(fight and fight.get("brawl")) and fights.brawler(char)
             damage, defence, defended, counter_damage, moved_by = 0, None, False, None, 0
             critical = "double"
             effects: list[str] = []
@@ -2025,7 +2046,15 @@ class D20:
                         counter_damage = self._counter(
                             changes[target], char, dice, target_name, parrying
                         )
-                        self._hurt(changes, foe.id, counter_damage, False, before, harm)
+                        self._hurt(
+                            changes,
+                            foe.id,
+                            counter_damage,
+                            False,
+                            before,
+                            harm,
+                            brawl_blow and parrying.brawl,
+                        )
                     if defended and parrying and parrying.durability is not None:
                         if monster is not None:
                             force = self._monster_damage(
@@ -2112,7 +2141,7 @@ class D20:
             log.append(_attack_line(attacks[-1], target_name))
             log.extend(effects)
             # A fall before this turn's upkeep waits a turn for its first death roll.
-            self._hurt(changes, target, damage, True, before, harm)
+            self._hurt(changes, target, damage, True, before, harm, brawl_blow)
             attacks[-1]["hp_after"] = changes[target].get("hp")
         shown = [
             {
@@ -2169,11 +2198,17 @@ class D20:
                 after = (
                     None if result else (fights.next_round(fight, dice) if round_over else fight)
                 )
+                if after is None:
+                    _come_to(changes, chars)
                 changes.deltas.append(StateDelta("set", FIGHT_TARGET, "", after))
         elif existing and not before:
             # Nobody fights this turn: a fight left over from earlier is over.
             details["outcome"] = "ended"
+            ids = [e for e in (*existing["pcs"], *existing["fighters"]) if e in state["entities"]]
+            _come_to(changes, {e: changes[e] for e in ids})
             changes.deltas.append(StateDelta("set", FIGHT_TARGET, "", None))
+        if turned:
+            details["brawl_turned"] = [*base.details.get("brawl_turned", []), *turned]
         details = {
             **base.details,
             **details,
@@ -2259,6 +2294,19 @@ class D20:
             if group is not None:
                 dealt[group] = chosen[foe]
         return chosen, None
+
+    def _starts_brawl(self, action: Action, changes: _Changes, foes: list[Foe]) -> bool:
+        """Whether a new fight is a brawl (issue #226): a person is in it, and the first
+        blow is the player's with bare hands or something to hand, or the foes' when every
+        person among them holds such a thing. Animals and monsters never brawl."""
+        people = [f for f in foes if fights.brawler(changes[f.id])]
+        if not people:
+            return False
+        if action.kind == "attack":
+            weapon = self._wielded(changes[action.actor])
+            return weapon is not None and weapon.brawl
+        held = [self._weapon(changes[f.id]) for f in people]
+        return all(w is not None and w.brawl for w in held)
 
     @staticmethod
     def _targets(fight: JSON | None, actor: str, changes: _Changes, state: JSON) -> list[str]:
@@ -2560,15 +2608,30 @@ class D20:
         )
 
     def _hurt(
-        self, changes: _Changes, eid: str, damage: int, pc: bool, fresh: bool, harm: list[JSON]
+        self,
+        changes: _Changes,
+        eid: str,
+        damage: int,
+        pc: bool,
+        fresh: bool,
+        harm: list[JSON],
+        brawl: bool = False,
     ) -> None:
         """Damage lands on ``eid``: HP goes down, and the rules for 0 HP follow (D-035).
 
         ``pc`` marks a player character, who drops and rolls for death; anyone else only dies
-        outright. ``fresh`` says the first death roll is not due until next turn."""
+        outright. ``fresh`` says the first death roll is not due until next turn. A ``brawl``
+        blow knocks out at 0 HP instead: no death rolls, no instant death (issue #226)."""
         char, rules, name = changes[eid], self.pack.death, changes.name(eid)
         hp = _hp(char, name)
         if not damage or char.get("dead"):
+            return
+        if brawl:
+            if hp > 0:
+                changes.set(eid, "hp", max(0, hp - damage))
+                if damage >= hp:
+                    changes.set(eid, fights.KNOCKED_OUT, True)
+                    harm.append({"name": name, "what": "is knocked out"})
             return
         changes.set(eid, "hp", max(0, hp - damage))
         if rules is None:
@@ -2592,10 +2655,17 @@ class D20:
                 changes.set(eid, "dead", True)
             harm.append({"name": name, "what": "dies" if died else "fails a death roll"})
 
-    def _hit_deltas(self, eid: str, char: JSON, damage: int) -> list[StateDelta]:
-        """What a hit does to a foe: HP down, and dead if it takes them to minus the full HP."""
+    def _hit_deltas(
+        self, eid: str, char: JSON, damage: int, brawl: bool = False
+    ) -> list[StateDelta]:
+        """What a hit does to a foe: HP down, and dead if it takes them to minus the full HP.
+        A ``brawl`` blow knocks them out at 0 HP instead (issue #226)."""
         hp = char["hp"]
         deltas = [StateDelta("set", eid, "hp", max(0, hp - damage))]
+        if brawl:
+            if damage and damage >= hp > 0:
+                deltas.append(StateDelta("set", eid, fights.KNOCKED_OUT, True))
+            return deltas
         if self.pack.death and damage and damage - hp >= char.get("max_hp", hp):
             deltas.append(StateDelta("set", eid, "dead", True))
         return deltas
@@ -3078,6 +3148,12 @@ class D20:
         ):
             raise IntentError(reason)
         closed: list[StateDelta] = []
+        brawl, turned = bool(fight.get("brawl")), ""
+        if brawl and not weapon.brawl and fights.brawler(char):  # issue #226
+            brawl, turned = False, f"{name} draws a weapon: the brawl turns deadly"
+            fight = {**fight, "brawl": False}
+            state = {**state, "fight": fight}
+            closed.append(StateDelta("set", FIGHT_TARGET, "", fight))
         apart = fights.distance(fight, target)
         reach = self._reach(weapon)
         movement = self._left(fight, action.actor, char)
@@ -3140,6 +3216,8 @@ class D20:
         damage = 0
         deltas: list[StateDelta] = list(closed)
         details: JSON = {"skill": weapon.skill, "foe": target, "hp_before": hp, "slip": slip}
+        if turned:
+            details["brawl_turned"] = [turned]
         details.update(chance=chance, dice=list(roll.dice), boons=boons, banes=banes)
         details["weapon"] = next((k for k, w in pack.weapons.items() if w is weapon), "")
         if held:
@@ -3170,7 +3248,8 @@ class D20:
                     changes = _Changes(state)
                     harm: list[JSON] = []
                     counter = self._counter(foe, char, dice, foe_name, parrying)
-                    self._hurt(changes, action.actor, counter, True, True, harm)
+                    brawl = bool(fight.get("brawl")) and parrying.brawl
+                    self._hurt(changes, action.actor, counter, True, True, harm, brawl)
                     deltas.extend(changes.deltas)
                     details["harm"] = harm
                     summary += f"; {foe_name} strikes back"
@@ -3188,7 +3267,7 @@ class D20:
             else:
                 armor = 0 if weak else self._armor(foe, kind)
                 damage = self._resisted(foe, kind, max(0, weapon_dice + doubled + extra - armor))
-                deltas += self._hit_deltas(target, foe, damage)
+                deltas += self._hit_deltas(target, foe, damage, brawl)
                 details.update(
                     weapon_dice=weapon_dice, extra=extra, crit=bool(doubled), weak_spot=weak
                 )
@@ -3357,7 +3436,7 @@ class D20:
         damage = self._resisted(foe, kind, weapon_dice + details["extra"])
         deltas = [
             d for d in resolution.deltas if not (d.target == target and d.path in ("hp", "dead"))
-        ] + self._hit_deltas(target, foe, damage)
+        ] + self._hit_deltas(target, foe, damage, bool((state.get("fight") or {}).get("brawl")))
         new: JSON = {
             "harm": self._killed(deltas, entity_title(foe) or target),
             "crit": False,
@@ -3381,7 +3460,7 @@ class D20:
         )
         deltas = [
             d for d in resolution.deltas if not (d.target == target and d.path in ("hp", "dead"))
-        ] + self._hit_deltas(target, foe, damage)
+        ] + self._hit_deltas(target, foe, damage, bool((state.get("fight") or {}).get("brawl")))
         new: JSON = {
             "harm": self._killed(deltas, entity_title(foe) or target),
             "attack": {**details["attack"], "damage": damage},
@@ -3450,6 +3529,8 @@ class D20:
 
     @staticmethod
     def _killed(deltas: list[StateDelta], name: str) -> list[JSON]:
+        if any(d.path == fights.KNOCKED_OUT for d in deltas):
+            return [{"name": name, "what": "is knocked out"}]
         return (
             [{"name": name, "what": "dies instantly"}]
             if any(d.path == "dead" for d in deltas)
@@ -4437,6 +4518,7 @@ class D20:
             lines.append("The fight has ended: nobody is fighting now.")
         elif details.get("outcome") == "lost":
             lines.append("The fight is over: nobody on the player's side can fight.")
+        lines.extend(f"{line}." for line in details.get("brawl_turned", []))
         if details["fight"]:
             states = "; ".join(f"{f['name']} is {f['state']}" for f in details["fight"])
             lines.append(f"Now: {states}.")

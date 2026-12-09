@@ -40,6 +40,17 @@ from aigm.dice import Dice
 from aigm.ruleset import JSON
 
 CARDS = 10
+KNOCKED_OUT = "knocked_out"
+"""Set on someone a brawl took to 0 HP: out cold, not dying (issue #226)."""
+BEASTS = ("animal", "monster")
+"""Creatures that never brawl: their blows neither start nor change a brawl (issue #226)."""
+
+
+def brawler(char: JSON) -> bool:
+    """Whether this character's blows follow the brawl rules."""
+    return char.get("creature") not in BEASTS
+
+
 OUT_WORDS = ("fled", "surrendered")
 
 
@@ -114,6 +125,8 @@ def state_word(fight: JSON | None, eid: str, char: JSON) -> str:
     hp = char["hp"]
     if char.get("dead"):
         return "dead"
+    if hp == 0 and char.get(KNOCKED_OUT):
+        return "knocked out"
     if hp == 0 and char.get("death") is not None:
         return "at 0 HP and making death rolls"
     return "at 0 HP" if hp == 0 else "wounded" if hp < char.get("max_hp", hp) else "unhurt"

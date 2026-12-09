@@ -103,8 +103,8 @@ from aigm.pipeline.people import (
     MORE_SCHEMA,
     PERSONALITIES,
     SHEET,
-    SHEET_SCHEMA,
     SHEETS_PER_TURN,
+    STATS,
     Personality,
     check_more,
     check_sheet,
@@ -115,7 +115,9 @@ from aigm.pipeline.people import (
     need_sheet,
     pick_personality,
     sheet_deltas,
+    sheet_schema,
     sheet_slots,
+    stats_deltas,
 )
 from aigm.pipeline.promises import intent_deltas, promise_deltas, with_acts
 from aigm.pipeline.relations import (
@@ -151,6 +153,7 @@ from aigm.ruleset import (
     JSON,
     Action,
     Choice,
+    Coins,
     CompelledTurns,
     DeclinedChoices,
     Foe,
@@ -158,6 +161,7 @@ from aigm.ruleset import (
     GMActionChoices,
     IntentError,
     PeopleSeeds,
+    PersonStats,
     Pick,
     RelatedActions,
     Resolution,
@@ -225,7 +229,7 @@ class TurnPrompts:
     judge: PromptTemplate
     foe: PromptTemplate
     foe_choice: PromptTemplate = field(default_factory=lambda: load_prompt("foe_choice", 3))
-    sheet: PromptTemplate = field(default_factory=lambda: load_prompt("sheet", 2))
+    sheet: PromptTemplate = field(default_factory=lambda: load_prompt("sheet", 3))
     sheet_more: PromptTemplate = field(default_factory=lambda: load_prompt("sheet_more", 2))
     summary: PromptTemplate = field(default_factory=lambda: load_prompt("summary", 1))
     jobs: str = field(default_factory=lambda: load_fragment("jobs", 1))
@@ -241,7 +245,7 @@ class TurnPrompts:
         judge: int = 1,
         foe: int = 2,
         foe_choice: int = 3,
-        sheet: int = 2,
+        sheet: int = 3,
         sheet_more: int = 2,
         summary: int = 1,
     ) -> TurnPrompts:
@@ -1254,7 +1258,8 @@ class TurnPipeline:
         # Companions join by agreement and walk the reaction ladder (D-067).
         bonds, bad_bonds = companion_deltas(output, new_state, pcs)
         # Items change hands only through code (D-055, issue #271).
-        moved, bad_items = item_deltas(output, new_state, pcs)
+        units = self.ruleset.coin_units() if isinstance(self.ruleset, Coins) else None
+        moved, bad_items = item_deltas(output, new_state, pcs, units)
         # Places remember the player's crimes, and who knows about them (D-083).
         wrongs, bad_crimes = crime_deltas(output, new_state, pcs)
         # Things set for a later time on the clock (D-084).
@@ -1378,7 +1383,12 @@ class TurnPipeline:
                 messages = self.prompts.sheet.render(**sheet_slots(state, eid, seed, narration))
             else:
                 messages = self.prompts.sheet_more.render(**more_slots(state, eid, narration))
-            schema = SHEET_SCHEMA if new else MORE_SCHEMA
+            picks = (
+                self.ruleset.person_stats_schema()
+                if new and isinstance(self.ruleset, PersonStats)
+                else None
+            )
+            schema = sheet_schema(picks) if new else MORE_SCHEMA
             text = self._call("sheet", messages, calls, json_schema=schema).text
             data = _intent_data(text)
             check = check_sheet if new else check_more
@@ -1390,6 +1400,11 @@ class TurnPipeline:
             deltas = (
                 sheet_deltas(eid, data, seed, state.turn) if new else more_deltas(eid, old, data)
             )
+            if picks is not None and isinstance(self.ruleset, PersonStats):
+                stats, why = self.ruleset.person_stats(data.get(STATS))
+                if why:  # the sheet stays; only the stats are dropped
+                    dropped.append(DroppedDelta({STATS: eid, "output": data.get(STATS)}, why))
+                deltas += stats_deltas(eid, stats, state.entities[eid].attrs)
             state = _apply_scene(self.ruleset, state, deltas, state.turn, extracted, dropped)
         return state
 

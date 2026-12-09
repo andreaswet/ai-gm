@@ -1,4 +1,4 @@
-# D-091 · Heroic and kin abilities
+# D-093 · Heroic and kin abilities
 
 **Date:** 2026-12-09
 

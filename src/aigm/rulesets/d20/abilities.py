@@ -1,4 +1,4 @@
-"""Heroic and kin abilities (D-091).
+"""Heroic and kin abilities (D-093).
 
 The rules pack names each ability and picks one of the effects below; code knows only the
 effects. A character's sheet keeps the names in ``abilities``. Using one costs WP from the

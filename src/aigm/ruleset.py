@@ -376,7 +376,7 @@ class ExtraBars(Protocol):
 
 @dataclass(frozen=True)
 class AbilityRow:
-    """One line of the Abilities drawer (D-091): what the ability costs and does, and its
+    """One line of the Abilities drawer (D-093): what the ability costs and does, and its
     Use button when it is used on its own. ``note`` says how else it is used, such as on a
     roll or always on."""
 
@@ -400,6 +400,27 @@ class ItemHints(Protocol):
     """Optional: an example of how a player would use an item, for the inventory (#229)."""
 
     def item_hint(self, name: str) -> str | None: ...
+
+
+@runtime_checkable
+class PersonStats(Protocol):
+    """Optional: game stats the AI picks for a newly named person from the ruleset's lists,
+    such as a profession and skills (#329). Code checks the picks and sets the numbers."""
+
+    def person_stats_schema(self) -> JSON | None:
+        """The JSON schema of the picks, or ``None`` when the ruleset has none to offer."""
+        ...
+
+    def person_stats(self, picks: object) -> tuple[JSON, str | None]:
+        """The attributes to set from the picks, or ``({}, reason)`` when they don't fit."""
+        ...
+
+
+@runtime_checkable
+class Coins(Protocol):
+    """Optional: the coins characters carry, each with its worth in the smallest coin."""
+
+    def coin_units(self) -> dict[str, int]: ...
 
 
 class CreationError(ValueError):

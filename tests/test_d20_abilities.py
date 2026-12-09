@@ -1,4 +1,4 @@
-"""Heroic and kin abilities: the engine, abilities on a roll and on their own (D-091)."""
+"""Heroic and kin abilities: the engine, abilities on a roll and on their own (D-093)."""
 
 from __future__ import annotations
 

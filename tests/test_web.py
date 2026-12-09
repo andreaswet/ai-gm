@@ -1885,11 +1885,13 @@ def test_the_character_sheet_lists_items_with_usage_examples(
         (raw,) = db.execute("SELECT initial_state FROM campaign").fetchone()
         state = json.loads(raw)
         state["entities"]["player"]["items"] = {"Flask of oil": 2, "Rope": 1}
+        state["entities"]["player"]["coins"] = {"crown": 1, "penny": 4}
         db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
     page = client.get("/campaigns/bag").text
     assert "<summary>Flask of oil × 2</summary>" in page
     assert "I throw the flask of oil at the wolf" in page
     assert "<li>Rope</li>" in page and "<dt>Items</dt>" not in page
+    assert "Coins: 1 crown, 4 penny" in page and "<dt>Coins</dt>" not in page
 
 
 def test_item_changes_show_under_the_turn(client: TestClient, tmp_path: Path) -> None:

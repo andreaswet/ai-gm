@@ -104,7 +104,7 @@ natural 20 on a shot draws: the melee effects plus `out_of_ammo` (the ammo item
 is used up; a weapon without ammo draws again), `broken` and `friend` (a random
 friend in the fight takes the weapon's damage with the bonus).
 
-`[abilities.<name>]` is optional (D-091). Each heroic or kin ability has a one-line
+`[abilities.<name>]` is optional (D-093). Each heroic or kin ability has a one-line
 `text`, a `wp` cost per use (left out for none), the `requires` skills (any one) and
 `level` needed to learn it later, `kin = true` for a kin's innate ability, and an
 `effect` that code runs. Effects so far: `max_hp` and `max_wp` (add `amount` when the
@@ -116,3 +116,39 @@ are listed in `src/aigm/rulesets/d20/abilities.py` and show as not built yet.
 `[character] abilities` lists the starting character's abilities. Creation adds the
 kin's and the profession's ability.
 
+`[items."<name>"]` is optional, one table per item with a rule: `heal = [dice,
+sides]` for a potion, `say` for a usage example, and for carrying (issue #323)
+`weight` (rows one takes, default 1), `tiny = true` (takes none), `per_row` (how
+many share one row) and `capacity` (extra rows it gives, like a backpack; one
+such item counts, and it takes no row itself). An item not listed takes one row.
+
+`[money]` is optional: each coin's name and its worth in the smallest coin
+(one coin must be worth 1). Characters keep `coins` by name; the extractor
+reports coins changing hands like items, and code makes change.
+
+`[carry]` is optional: capacity is `attribute` divided by `divide`, rounded up.
+Every `coins_per_row` coins take a row. Weapons, armor, helmet and shield never
+count. Over capacity, or carrying a person, the character rolls `attribute` to
+move in a fight round or to walk a shift (`pass_time` with `travel`); a failure
+stops them. A carrier can't attack.
+
+`[people]` may also give `skill_level` (the level of each skill a named person is
+good at), `professions` (professions only people have, besides creation's) and
+`schools` (magic schools a person may know). With `skill_level` set, the sheet AI
+picks a profession, two to four skills, optionally one ability of that
+profession, and magic for a magic user; code checks the picks (D-091).
+
+`combat.at_hand` is the most weapons a character keeps at hand, the one in hand
+and a shield included (default 1). The others are kept in `at_hand`. Drawing,
+swapping, putting away and dropping are free on the character's turn; picking up
+from the ground or the pack and putting armor or a helmet on or off take the
+action (#324). What is dropped in a fight lies in the fight's `ground` list.
+
+`[creation]` (D-055) also takes, for issue #325: a `weight` on any kin,
+profession or age (the "Roll for it" option and Roll the rest use it); per-kin
+`names`, `movement` and `languages`; per-profession `nicknames`; kits with
+`weapons` (first in hand, the rest at hand), `helmet`, `choose` (lines to pick one
+item from), and `food` and `coins` dice; `attribute_floor`; `food_item` and
+`coin` (what kit food and coins are); `movement.attribute` with `movement.rows`
+of `up_to` and `change`; and `[creation.ready.<name>]` drafts the player can take
+whole as ready-made characters.

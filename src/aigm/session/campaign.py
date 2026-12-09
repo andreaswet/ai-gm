@@ -361,7 +361,7 @@ class SessionSummary:
     jobs: tuple[JobView, ...] = ()
     """The party's jobs, open ones first (D-064)."""
     abilities: tuple[tuple[str, str, int | None, tuple[AbilityRow, ...]], ...] = ()
-    """``(id, name, WP, rows)`` for each party member with abilities (D-091)."""
+    """``(id, name, WP, rows)`` for each party member with abilities (D-093)."""
 
 
 @dataclass(frozen=True)
@@ -746,7 +746,7 @@ class CampaignSession:
         label = (
             next((b.label for b in panel.buttons if b.id == button), button) if panel else button
         )
-        if button.startswith("ability:"):  # a Use button in the Abilities drawer (D-091)
+        if button.startswith("ability:"):  # a Use button in the Abilities drawer (D-093)
             label = f"I use {button.removeprefix('ability:')}"
         return self._play(label, wait=True, actor=actor, pressed=(button, option))
 

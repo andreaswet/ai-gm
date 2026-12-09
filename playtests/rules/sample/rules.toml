@@ -78,6 +78,8 @@ PRE = 12
 [combat]
 movement = 10
 evade_skill = "Evading"
+# Most weapons kept at hand, the one in hand and a shield included (#324).
+at_hand = 3
 # Meters within which a melee attack reaches.
 reach = 2
 
@@ -317,6 +319,11 @@ attacks = [
 [people]
 kin = { marsh-folk = 6, hill-folk = 3, river-folk = 1 }
 ages = ["young", "adult", "old"]
+# The sheet AI picks a person's profession (creation's or these) and two to four skills,
+# set to skill_level; magic users pick a school (#329). Made up.
+professions = ["innkeeper", "reeve"]
+skill_level = 12
+schools = ["Tidecraft"]
 
 # Optional: step-by-step character creation (D-055). All made up for tests.
 [creation]
@@ -325,24 +332,37 @@ weaknesses = ["Afraid of deep water", "Can't keep a secret"]
 mementos = ["A cracked whistle", "A letter never sent"]
 looks = ["Freckled, with a crooked smile", "Tall and stooped, ink on every finger"]
 names = ["Tamsin", "Orrin", "Hedda"]
+# Issue #325, all made up: the lowest attribute after age changes, movement by kin plus a
+# row of this attribute, the item kits' food dice give, and the coin kits' coin dice give.
+attribute_floor = 3
+food_item = "Trail ration"
+coin = "mark"
+movement.attribute = "FIN"
+movement.rows = [{ up_to = 6, change = -2 }, { up_to = 12, change = 0 }, { up_to = 20, change = 2 }]
 
 [creation.kins.marsh-folk]
 description = "People of the reeds and slow water."
 facts = ["Move through mud without slowing"]
 ability = "Reed-sense"
+weight = 3
+names = ["Wenna", "Coll"]
+movement = 10
+languages = ["Reedspeech"]
 
 [creation.kins.hill-folk]
 description = "Stubborn herders of the high pastures."
 ability = "Sure-footed"
+movement = 8
 
 [creation.professions.ferryhand]
 description = "Works the boats and knows the river's moods."
 key = "GRT"
 skills = ["Swimming", "Lifting", "Noticing", "Tracking", "Brawling", "Mending"]
 abilities = ["Steady oar", "River-wise"]
+nicknames = ["Wet-boots", "the Pole"]
 kits = [
   { weapon = "Club", items = ["Rope", "Lantern"], armor = "Plate" },
-  { weapon = "Spear", items = ["Net", "Dried fish"] },
+  { weapons = ["Spear", "Club"], items = ["Net"], choose = [["Dried fish", "Eel trap"]], food = [1, 4], coins = [2, 6] },
 ]
 
 [creation.professions.drifter]
@@ -358,12 +378,15 @@ changes = { FIN = 1, WIT = -1 }
 
 [creation.ages.adult]
 extra_skills = 2
+weight = 2
 
 [creation.ages.old]
 extra_skills = 3
 changes = { MIG = -2, WIT = 1 }
 
 # Optional: items with a rule effect or a usage example (#228, #229). Made up.
+# weight = rows one takes (default 1), tiny = true takes none, per_row = how many share a
+# row, capacity = extra rows it gives (one such item counts, and it is free) (#323).
 [items."Healing draught"]
 heal = [1, 6]
 say = "I drink the healing draught"
@@ -371,7 +394,7 @@ say = "I drink the healing draught"
 [items."Flask of oil"]
 say = "I throw the flask of oil at the wolf"
 
-# Optional: heroic and kin abilities (D-091). Names and wording made up for tests; code
+# Optional: heroic and kin abilities (D-093). Names and wording made up for tests; code
 # knows only the effect. wp is the cost per use; requires/level gate learning it later.
 [abilities.Stout]
 text = "Tougher than most: 2 more max HP."
@@ -439,3 +462,42 @@ text = "Mark a creature as your prey and follow its scent for a day."
 effect = "mark_prey"
 wp = 1
 kin = true
+# Optional: coins (issue #323). Each coin's worth in the smallest one. Made up.
+[money]
+crown = 100
+mark = 10
+penny = 1
+
+# Optional: carrying capacity (issue #323). Capacity = the attribute / divide, rounded up;
+# over it, roll that attribute to move in a fight or walk a shift. Every coins_per_row coins
+# take a row, fewer are free. Made-up numbers.
+[carry]
+attribute = "MIG"
+divide = 2
+coins_per_row = 100
+
+[items."Trail ration"]
+per_row = 4
+
+[items.Rucksack]
+capacity = 2
+
+[items."Iron anvil"]
+weight = 3
+
+[items."Silver ring"]
+tiny = true
+
+# A ready-made character: a finished draft the player can take whole (#325). Made up.
+[creation.ready.Pell]
+kin = "hill-folk"
+profession = "drifter"
+age = "adult"
+name = "Pell"
+rolled = { MIG = 10, GRT = 12, FIN = 15, WIT = 11, RES = 9, PRE = 13 }
+skills = ["Sneaking", "Climbing", "Evading", "Blades", "Noticing", "Swimming"]
+ability = "Quick exit"
+weakness = "none"
+kit = "kit1"
+memento = "A letter never sent"
+look = "Tall and stooped, ink on every finger"

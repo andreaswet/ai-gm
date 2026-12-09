@@ -17,10 +17,12 @@
   {% endfor %}
 {% endmacro %}
 {% macro inventory(sheet) %}
-  {% set items = sheet.get("items") %}
-  {% if items is mapping and items %}
+  {% set items = sheet.get("items") if sheet.get("items") is mapping else {} %}
+  {% set coins = sheet.get("coins") if sheet.get("coins") is mapping else {} %}
+  {% if items or coins %}
   <section class="inventory" aria-label="Items">
     <h3 class="kicker">Items</h3>
+    {% if coins %}<p class="coins">Coins: {% for coin, count in coins.items() %}{{ count }} {{ coin }}{% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
     <ul>
       {% for item, count in items.items() %}
       <li>{% if summary.item_hints.get(item) %}<details><summary>{{ item }}{% if count > 1 %} × {{ count }}{% endif %}</summary><p class="item-say">“{{ summary.item_hints[item] }}”</p></details>{% else %}{{ item }}{% if count > 1 %} × {{ count }}{% endif %}{% endif %}</li>
@@ -347,7 +349,7 @@
           {% if health is not none %}
             <div><dt>HP</dt><dd>{{ health[0] }} / {{ health[1] }}</dd></div>
           {% endif %}
-          {% for key, value in summary.sheet.items() if key not in ("name", "label", "role", "items") and (health is none or key not in ("hp", "max_hp")) %}
+          {% for key, value in summary.sheet.items() if key not in ("name", "label", "role", "items", "coins") and (health is none or key not in ("hp", "max_hp")) %}
             <div><dt>{{ "HP" if key == "hp" else key|capitalize }}</dt><dd>{% if value is mapping %}{% for name, item in value.items() %}{{ name }} {{ item }}{{ ", " if not loop.last }}{% endfor %}{% elif value is iterable and value is not string %}{{ value|join(", ") or "None" }}{% else %}{{ value }}{% endif %}</dd></div>
           {% endfor %}
         </dl>
@@ -356,7 +358,7 @@
         <h3>{{ pc_name }}</h3>
         {{ portrait_controls(pc_id, pc_name) }}
         <dl class="attributes">
-          {% for key, value in pc_sheet.items() if key not in ("name", "label", "role", "items") %}
+          {% for key, value in pc_sheet.items() if key not in ("name", "label", "role", "items", "coins") %}
             <div><dt>{{ "HP" if key == "hp" else key|capitalize }}</dt><dd>{% if value is mapping %}{% for name, item in value.items() %}{{ name }} {{ item }}{{ ", " if not loop.last }}{% endfor %}{% elif value is iterable and value is not string %}{{ value|join(", ") or "None" }}{% else %}{{ value }}{% endif %}</dd></div>
           {% endfor %}
         </dl>

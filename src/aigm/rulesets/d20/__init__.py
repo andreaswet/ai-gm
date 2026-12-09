@@ -132,7 +132,17 @@ from aigm.ruleset import (
     StateDelta,
     UnknownTargetError,
 )
-from aigm.rulesets.d20 import abilities, creation, equipment, fear, maneuvers, npc_combat
+from aigm.rulesets.d20 import (
+    abilities,
+    carry,
+    creation,
+    equipment,
+    fear,
+    gear,
+    maneuvers,
+    npc_combat,
+    person_stats,
+)
 from aigm.rulesets.d20 import fight as fights
 from aigm.rulesets.d20.cards import roll_cards
 from aigm.rulesets.d20.pack import (
@@ -228,6 +238,9 @@ CODE_ONLY = (
     "peacekeeper",
     "weapon_stuck",
     "weapon_away",
+    "coins",
+    carry.CARRYING,
+    gear.AT_HAND,
 )
 """Sheet entries the rules write; the extractor may not create them (D-036). The pack's
 attributes are code-only too (issue #315)."""
@@ -244,6 +257,9 @@ ACTIONS = (
     "escape",
     "use_item",
     "ability",
+    "carry",
+    "take_off",
+    "put_on",
 )
 """What takes a character's action on their turn in a fight (D-056); later, spells and
 abilities join them."""
@@ -594,8 +610,24 @@ class D20:
                     "type": "object",
                     "additionalProperties": {"type": "integer", "minimum": 1},
                 },
+                gear.AT_HAND: {"type": "array", "items": {"enum": list(self.pack.weapons)}},
+                "coins": {
+                    "type": "object",
+                    "properties": dict.fromkeys(self.pack.money, {"type": "integer"}),
+                    "additionalProperties": False,
+                },
+                carry.CARRYING: {"type": ["string", "null"]},
             },
         }
+
+    def coin_units(self) -> dict[str, int]:
+        return dict(self.pack.money)
+
+    def person_stats_schema(self) -> JSON | None:
+        return person_stats.schema(self.pack)
+
+    def person_stats(self, picks: object) -> tuple[JSON, str | None]:
+        return person_stats.stats(self.pack, picks)
 
     def creation_steps(self, draft: JSON) -> list[CreationStep]:
         return creation.steps(self.pack, draft)
@@ -608,7 +640,7 @@ class D20:
 
     def finish(self, draft: JSON) -> JSON:
         sheet = creation.finish(self.pack, draft)
-        # Passive abilities, such as more max HP, apply as they're added (D-091).
+        # Passive abilities, such as more max HP, apply as they're added (D-093).
         return abilities.grant(self.pack.abilities, {**sheet, "abilities": []}, sheet["abilities"])
 
     def new_character(self, spec: JSON) -> JSON:
@@ -838,10 +870,22 @@ class D20:
                     if any(r.heal for r in self.pack.items.values())
                     else []
                 ),
-                {
-                    "description": "Pick up the weapon the character dropped in a fight.",
-                    "properties": {"kind": {"const": "pick_up"}, "params": {"properties": {}}},
-                },
+                _action_spec(
+                    "pick_up",
+                    "Pick up a weapon or item from the ground in a fight, or take a weapon "
+                    "out of the inventory into hand: an action. With no item, the weapon "
+                    "a mishap knocked away.",
+                    {"item": {"type": "string", "description": "Its name."}},
+                ),
+                *gear.schema(self),
+                _action_spec(
+                    "carry",
+                    "Lift a person to carry them, such as a fallen friend. A carrier can't "
+                    "fight and is over-encumbered.",
+                    {"target": {"type": "string", "description": "Their exact ID."}},
+                    "target",
+                ),
+                _action_spec("put_down", "Put down the person the actor carries.", {}),
                 {
                     "description": "End the character's turn in a fight (only while a fight "
                     "is on): they hold back, or are done after moving or acting.",
@@ -894,7 +938,7 @@ class D20:
         }
 
     def _roll_ability_fields(self) -> JSON:
-        """Test fields for abilities that change the roll (D-091); none without abilities."""
+        """Test fields for abilities that change the roll (D-093); none without abilities."""
         names = [a.name for a in self.pack.abilities.values() if a.effect in abilities.ON_TEST]
         if not names:
             return {}
@@ -956,7 +1000,13 @@ class D20:
             _action_spec(
                 "pass_time",
                 "An activity outside fights takes time without a skill roll.",
-                TIME_FIELDS,
+                {
+                    **TIME_FIELDS,
+                    "travel": {
+                        "type": "boolean",
+                        "description": "True when the time is spent walking on.",
+                    },
+                },
                 "unit",
                 "reason",
             ),
@@ -1101,6 +1151,8 @@ class D20:
         if action.kind == "pass_time":
             changes = _Changes(state)
             unit, reason = self._activity_time(action, state, action.params)
+            if action.params.get("travel") and (stuck := self._laden(action.actor, state, dice)):
+                return stuck
             details = self._elapse(state, changes, ACTIVITY_TIME[unit])
             return Resolution(True, f"A {unit} passes because {reason}", changes.deltas, details)
         if action.kind == "rest":
@@ -1122,8 +1174,12 @@ class D20:
             return self._free(action, state)
         if action.kind == "attack":
             return self._attack(action, state, dice)
-        if action.kind == "pick_up":
+        if action.kind == "pick_up" and not action.params.get("item"):
             return self._pick_up(action, state, dice)
+        if action.kind in (*gear.FREE, "pick_up", "take_off", "put_on"):
+            return gear.resolve(self, action, state)
+        if action.kind in ("carry", "put_down"):
+            return self._carry(action, state)
         if action.kind == "use_item":
             return self._use_item(action, state, dice)
         if action.kind == "wait":
@@ -1267,7 +1323,7 @@ class D20:
         deltas: list[StateDelta],
         time: tuple[str, str] | None,
     ) -> Resolution:
-        """A test an ability makes succeed without a roll (D-091)."""
+        """A test an ability makes succeed without a roll (D-093)."""
         ability = use.no_roll
         assert ability is not None
         details: JSON = {
@@ -1288,7 +1344,7 @@ class D20:
 
     def _ability(self, action: Action, state: JSON, dice: Dice) -> Resolution:
         """An ability used on its own: the GM tells what it reveals, or prey is marked
-        (D-091)."""
+        (D-093)."""
         char = state["entities"][action.actor]
         name = entity_title(char) or action.actor
         (ability,) = abilities.pick(self.pack.abilities, char, [action.params.get("name")], name)
@@ -2890,7 +2946,11 @@ class D20:
             return used
         if details.get("refused") and fights.can_fight(fight, actor, changes[actor]):
             return used  # a refused order uses nothing and ends nothing
-        if kind == "release":
+        if kind in ("release", "put_down", *gear.FREE):
+            return used
+        if details.get("stuck"):  # too laden to move this round (#323)
+            used["moved"] += details["stuck"]
+            used["stuck"] = True
             return used
         if kind not in (*ACTIONS, *FREE_ACTIONS, "move"):
             return None
@@ -2974,6 +3034,8 @@ class D20:
     def _left(self, fight: JSON | None, eid: str, char: JSON) -> int:
         """The meters of movement left in the character's turn (D-056)."""
         used = fights.turn_used(fight, eid)
+        if used.get("stuck"):  # failed the carry roll: no movement this round (#323)
+            return 0
         full = (self._movement(char) or 0) * (2 if used["dash"] else 1)
         return max(0, full - used["moved"])
 
@@ -2999,6 +3061,9 @@ class D20:
         meters = self._left({**fight, "turn": used}, action.actor, char)
         if meters <= 0:
             raise IntentError(f"{name} has no movement left this turn")
+        if not used["moved"] and (stuck := self._laden(action.actor, state, dice)):
+            # Too laden to move this round: the rest of the movement is gone.
+            return replace(stuck, details={**stuck.details, "stuck": meters})
         toward = action.params.get("toward")
         up = self._foes_up(state)
         if toward is not None and toward not in up:
@@ -3311,6 +3376,8 @@ class D20:
             state.get("fight") or {}
         ).get("reacted", []):
             return f"{who} used their action this round (to parry, dodge or help)"
+        if action.kind == "attack" and actor.get(carry.CARRYING):
+            return f"{who} is carrying someone and can't fight"
         used = fights.turn_used(state.get("fight"), action.actor)
         if action.kind in ACTIONS and used["action"]:
             return f"{who} has already used their action this turn"
@@ -3856,6 +3923,10 @@ class D20:
                 raise IntentError(f"{foe_name} is out of reach")
             if fights.is_prone(fight, action.actor):
                 raise IntentError(f"{name} is prone: stand up first (a free action)")
+            used = fights.turn_used(fight, action.actor)
+            if not used["moved"] and (stuck := self._laden(action.actor, state, dice)):
+                # Too laden to close in: the movement is gone, the action is not (#323).
+                return replace(stuck, details={**stuck.details, "stuck": movement})
             # Movement is not an action: close in with the movement left, then strike.
             steps = min(apart, movement)
             fight = fights.with_distance(fight, target, apart - steps)
@@ -4286,6 +4357,52 @@ class D20:
             return Resolution(True, f"{name} pulls the {dropped} free", deltas, details)
         return Resolution(True, f"{name} picks up the {dropped}", deltas, details)
 
+    def _laden(self, eid: str, state: JSON, dice: Dice) -> Resolution | None:
+        """An over-encumbered character rolls the pack's carry attribute to move on; a
+        failed roll is the resolution (they stay, or drop things first), else ``None``."""
+        char, rules = state["entities"][eid], self.pack.carry
+        if rules is None or not carry.over(self.pack, char):
+            return None
+        name = entity_title(char) or eid
+        attribute, chance = self._target(char, rules.attribute, name)
+        banes = self._condition_banes(char, attribute, attribute)
+        roll = roll_under(chance, [], banes, dice, f"{attribute} roll to carry the load")
+        details: JSON = {"roll": roll.kept, "target": chance, "laden": True}
+        if banes:
+            details["slip"] = [["Bane", r] for r in banes]
+        if roll.success:
+            return None
+        why = "carrying someone" if char.get(carry.CARRYING) else "carrying too much"
+        return Resolution(
+            False, f"{name} is {why} and can't move on: drop something, or stay", [], details
+        )
+
+    def _carry(self, action: Action, state: JSON) -> Resolution:
+        """Pick up a person to carry (an action in a fight) or put them down (free)."""
+        chars = state["entities"]
+        char = chars[action.actor]
+        name = entity_title(char) or action.actor
+        held = char.get(carry.CARRYING)
+        if action.kind == "put_down":
+            if not held:
+                raise IntentError(f"{name} isn't carrying anyone")
+            who = entity_title(chars.get(held, {})) or held
+            delta = StateDelta("set", action.actor, carry.CARRYING, None)
+            return Resolution(True, f"{name} puts {who} down", [delta])
+        target = action.params.get("target")
+        if held:
+            raise IntentError(f"{name} is already carrying someone")
+        if (
+            target == action.actor
+            or target not in chars
+            or chars[target].get("kind", "character") != "character"
+            or target not in (*state["scene"]["present"], *(state.get("party") or []))
+        ):
+            raise IntentError("name a person present to carry")
+        who = entity_title(chars[target]) or target
+        delta = StateDelta("set", action.actor, carry.CARRYING, target)
+        return Resolution(True, f"{name} lifts {who} to carry", [delta])
+
     def _use_item(self, action: Action, state: JSON, dice: Dice) -> Resolution:
         """Use up carried items with a rule effect, such as healing potions (#228): one for
         each person named. Without one left, nothing is rolled or changed for that person,
@@ -4691,6 +4808,7 @@ class D20:
                 ),
             ),
             *free,
+            *gear.buttons(self, char, fight, up and not partner, acts and not partner, why),
             Button(
                 "wait",
                 "Wait",
@@ -4714,7 +4832,7 @@ class D20:
         return fights.next_pc(fight, state["entities"]) if fight and "cards" in fight else None
 
     def ability_rows(self, actor: str, state: JSON) -> tuple[AbilityRow, ...]:
-        """The Abilities drawer for ``actor`` (D-091)."""
+        """The Abilities drawer for ``actor`` (D-093)."""
         char = state["entities"].get(actor)
         if char is None:
             return ()
@@ -4806,6 +4924,9 @@ class D20:
             return Action("wait", actor, {"with": option}, foes)
         if button in FREE_ACTIONS:
             return Action(button, actor, foes=foes)
+        if button in (*gear.FREE, "pick_up_item", "take_off", "put_on"):
+            kind, params = gear.press(self, actor, button, option)
+            return Action(kind, actor, params, foes)
         if button in ("attack", "shoot", "topple", "weak_spot", "disarm", "grapple"):
             target, kind, helper = option, None, None
             if option is not None and option.startswith("["):  # [target, damage type, helper]
@@ -5122,7 +5243,11 @@ class D20:
         if not isinstance(wp, int):
             return ()
         top = character.get("max_wp")
-        return (Bar("WP", wp, max(wp, top if isinstance(top, int) else wp)),)
+        bars = [Bar("WP", wp, max(wp, top if isinstance(top, int) else wp))]
+        room = carry.capacity(self.pack, character)
+        if room is not None:  # issue #323: over capacity shows as more than the maximum
+            bars.append(Bar("Load", carry.load(self.pack, character), room))
+        return tuple(bars)
 
     def health(self, character: JSON) -> tuple[int, int] | None:
         hp = character.get("hp")
@@ -5189,6 +5314,18 @@ class D20:
             return value in DANGER_WORDS
         if path == "foe_kind":
             return value in pack.foes
+        if path == "coins":  # kept by code (issue #323)
+            return isinstance(value, dict) and all(
+                k in pack.money and _whole(n, 1) for k, n in value.items()
+            )
+        if path == gear.AT_HAND:
+            return (
+                isinstance(value, list)
+                and len(value) < pack.at_hand
+                and all(w in pack.weapons for w in value)
+            )
+        if path == carry.CARRYING:
+            return value is None or (isinstance(value, str) and value in state["entities"])
         if path == "items":  # kept by code (issue #271)
             return isinstance(value, dict) and all(
                 isinstance(k, str) and _whole(n, 1) for k, n in value.items()

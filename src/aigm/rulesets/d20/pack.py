@@ -237,6 +237,24 @@ class ItemRule:
     """Dice of HP it restores, or ``None`` for an item with no rule effect."""
     say: str | None = None
     """One example line of how a player would use it."""
+    weight: int = 1
+    """Inventory rows one of it takes (0 for a tiny item)."""
+    per_row: int = 1
+    """How many of it share one row, such as food rations."""
+    capacity: int = 0
+    """Extra rows it gives, such as a backpack; only one such item counts, and it is free."""
+
+
+@dataclass(frozen=True)
+class Carry:
+    """How much a character carries without trouble (D-055, issue #323)."""
+
+    attribute: str
+    """Capacity is this attribute divided by ``divide``, rounded up; over it, this
+    attribute is rolled to move in a fight or walk a shift."""
+    divide: int
+    coins_per_row: int
+    """Every this many coins take a row; fewer are free."""
 
 
 @dataclass(frozen=True)
@@ -246,6 +264,12 @@ class People:
     kin: dict[str, int]
     """Each kin's weight among new people."""
     ages: tuple[str, ...]
+    professions: tuple[str, ...] = ()
+    """Professions only people have (innkeeper, guard), besides creation's (#329)."""
+    skill_level: int | None = None
+    """The level of each skill a person is good at; ``None`` gives people no skills."""
+    schools: tuple[str, ...] = ()
+    """Magic schools a person may know (#329; spells have no effect until magic, #331)."""
 
 
 @dataclass(frozen=True)
@@ -304,7 +328,13 @@ class RulesPack:
     ranged_mishaps: tuple[Mishap, ...] = ()
     """What a natural 20 on a ranged attack draws (optional rule, issue #338)."""
     abilities: dict[str, Ability] = field(default_factory=dict)
-    """Heroic and kin abilities by name (D-091)."""
+    """Heroic and kin abilities by name (D-093)."""
+    money: dict[str, int] = field(default_factory=dict)
+    """Each coin's worth in the smallest coin (issue #323)."""
+    carry: Carry | None = None
+    """Carrying capacity, or ``None`` for a pack without encumbrance (issue #323)."""
+    at_hand: int = 1
+    """Most weapons a character keeps at hand, the one in hand and a shield included."""
 
     @property
     def max_attribute(self) -> int:
@@ -400,6 +430,9 @@ def _pack(data: dict[str, Any]) -> RulesPack:
     crafting = combat.get("crafting_skill")
     if crafting is not None and crafting not in skills:
         raise ValueError("combat.crafting_skill must come from the skill list")
+    at_hand = combat.get("at_hand", 1)
+    if type(at_hand) is not int or at_hand < 1:
+        raise ValueError("combat.at_hand must be a positive whole number")
     reach = combat.get("reach", 0)
     if type(reach) is not int or reach < 0:
         raise ValueError("combat.reach must be a whole number of meters")
@@ -474,12 +507,41 @@ def _pack(data: dict[str, Any]) -> RulesPack:
         },
         foes=foes,
         crafting_skill=crafting,
+        at_hand=at_hand,
         people=_people(data.get("people")),
         items={name: _item(name, row) for name, row in data.get("items", {}).items()},
-        creation=parse_creation(data.get("creation"), attributes, skills, weapons, armor),
+        creation=parse_creation(data.get("creation"), attributes, skills, weapons, armor, helmets),
         ranged_mishaps=ranged,
         abilities=abilities,
+        money=_money(data.get("money")),
+        carry=_carry(data.get("carry"), attributes),
     )
+
+
+def _money(table: object) -> dict[str, int]:
+    """The optional ``[money]`` table: coin name = its worth in the smallest coin."""
+    if table is None:
+        return {}
+    if not isinstance(table, dict) or not table:
+        raise ValueError("money must name at least one coin")
+    for name, worth in table.items():
+        if type(worth) is not int or worth < 1:
+            raise ValueError(f"money.{name} must be a positive whole number")
+    if 1 not in table.values():
+        raise ValueError("money needs a coin worth 1")
+    return {_text(k, "money"): v for k, v in table.items()}
+
+
+def _carry(table: object, attributes: tuple[str, ...]) -> Carry | None:
+    """The optional ``[carry]`` table: capacity from an attribute, and coins per row."""
+    if table is None:
+        return None
+    if not isinstance(table, dict) or table.get("attribute") not in attributes:
+        raise ValueError("carry.attribute must be one of the attributes")
+    divide, coins = table.get("divide", 1), table.get("coins_per_row", 0)
+    if type(divide) is not int or divide < 1 or type(coins) is not int or coins < 0:
+        raise ValueError("carry.divide and carry.coins_per_row must be whole numbers")
+    return Carry(table["attribute"], divide, coins)
 
 
 def _people(table: object) -> People | None:
@@ -497,7 +559,16 @@ def _people(table: object) -> People | None:
     ages = table.get("ages")
     if not isinstance(ages, list) or not ages:
         raise ValueError("people.ages must be a non-empty list")
-    return People(dict(kin), tuple(_text(a, "people.ages") for a in ages))
+    level = table.get("skill_level")
+    if level is not None and (type(level) is not int or level < 1):
+        raise ValueError("people.skill_level must be a positive whole number")
+    lists = {
+        key: tuple(_text(v, f"people.{key}") for v in table.get(key, []))
+        for key in ("professions", "schools")
+    }
+    return People(
+        dict(kin), tuple(_text(a, "people.ages") for a in ages), skill_level=level, **lists
+    )
 
 
 def _combat(
@@ -651,7 +722,13 @@ def _item(name: str, row: object) -> ItemRule:
     say = row.get("say")
     if say is not None and not (isinstance(say, str) and say.strip()):
         raise ValueError(f"items.{name}.say must be a line of text")
-    return ItemRule(None if heal is None else _dice_pair(heal, f"items.{name}.heal"), say)
+    numbers = {"weight": 0 if row.get("tiny") else row.get("weight", 1)}
+    numbers |= {k: row[k] for k in ("per_row", "capacity") if k in row}
+    for key, value in numbers.items():
+        if type(value) is not int or value < (1 if key == "per_row" else 0):
+            raise ValueError(f"items.{name}.{key} must be a whole number")
+    heal_dice = None if heal is None else _dice_pair(heal, f"items.{name}.heal")
+    return ItemRule(heal_dice, say, **numbers)
 
 
 def _dice_pair(value: object, where: str) -> tuple[int, int]:

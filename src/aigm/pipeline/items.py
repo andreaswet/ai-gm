@@ -8,12 +8,18 @@ fields (D-053).
 A place keeps ``items`` the same way (D-087): a dropped item stays where the player is, and
 can be ``picked up`` there later. A ``lent`` item moves to the borrower, who also gets a
 ``borrowed`` row naming its owner, until it is ``returned``.
+
+Coins (issue #323) are reported like items, with a coin's name as the item, and kept as
+``coins``: coin name to count. Paying more of one coin than is carried makes change from
+the others, so only the total worth must cover it.
 """
 
 from __future__ import annotations
 
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 
+from aigm.coins import COINS, purse
+from aigm.coins import pay as _pay
 from aigm.core import GameState
 from aigm.core.names import entity_title
 from aigm.ruleset import JSON, StateDelta
@@ -27,11 +33,15 @@ NAME_LIMIT = 6
 """Most words in an item's name."""
 MOST = 99
 """The most of one item a row may move."""
+COIN_MOST = 100_000
+"""The most coins a row may move."""
+COIN_CHANGES = ("gained", "used", "dropped", "given")
 
 ITEMS_SCHEMA: JSON = {
     "type": "array",
     "description": "Items a character gained, used up, dropped, gave away, picked up, lent "
-    "or returned this turn.",
+    "or returned this turn. Coins too: the coin's name as the item and the number of coins "
+    "as the count.",
     "items": {
         "type": "object",
         "required": ["id", "item", "change"],
@@ -59,6 +69,15 @@ def _key(held: dict[str, int], name: str) -> str:
     return next((k for k in held if k.lower() == name.lower()), name)
 
 
+def coin(name: str, units: Mapping[str, int]) -> str | None:
+    """The coin ``name`` means ("silver", "silver coins", "Silvers"), or ``None``."""
+    word = name.lower()
+    for tail in (" coins", " coin", " pieces", " piece"):
+        word = word.removesuffix(tail)
+    by_lower = {k.lower(): k for k in units}
+    return by_lower.get(word) or (by_lower.get(word[:-1]) if word.endswith("s") else None)
+
+
 def borrowed(attrs: JSON) -> list[JSON]:
     """What a character borrowed: rows of ``item``, ``count`` and ``owner``."""
     rows = attrs.get(BORROWED)
@@ -66,7 +85,10 @@ def borrowed(attrs: JSON) -> list[JSON]:
 
 
 def item_deltas(
-    report: object, state: GameState, pcs: Collection[str]
+    report: object,
+    state: GameState,
+    pcs: Collection[str],
+    units: Mapping[str, int] | None = None,
 ) -> tuple[list[StateDelta], list[tuple[object, str]]]:
     """Code's changes from the extractor's ``items`` report, and the rejected rows with why.
 
@@ -83,7 +105,12 @@ def item_deltas(
     place = state.scene.location if state.scene.location in state.entities else None
     holdings: dict[str, dict[str, int]] = {}
     loans: dict[str, list[JSON]] = {}
+    units = units or {}
+    purses: dict[str, dict[str, int]] = {}
     bad: list[tuple[object, str]] = []
+
+    def coins(eid: str) -> dict[str, int]:
+        return purses.setdefault(eid, purse(state.entities[eid].attrs, units))
 
     def held(eid: str) -> dict[str, int]:
         return holdings.setdefault(eid, carried(state.entities[eid].attrs))
@@ -119,10 +146,21 @@ def item_deltas(
             bad.append((row, f"an item needs a name of up to {NAME_LIMIT} words"))
         elif change not in CHANGES:
             bad.append((row, f"change must be one of {', '.join(CHANGES)}"))
-        elif type(count) is not int or not 1 <= count <= MOST:
-            bad.append((row, f"count must be a whole number from 1 to {MOST}"))
+        elif type(count) is not int or not 1 <= count <= (COIN_MOST if coin(name, units) else MOST):
+            bad.append((row, "count must be a whole number, at least 1"))
         elif change in ("given", "lent", "returned") and (not person(to) or to == eid):
             bad.append((row, f"an item is {change} to someone else who is present"))
+        elif unit := coin(name, units):
+            mine = coins(eid)
+            if change not in COIN_CHANGES:
+                bad.append((row, f"coins are {', '.join(COIN_CHANGES)}"))
+            elif change == "gained":
+                mine[unit] = mine.get(unit, 0) + count
+            elif not _pay(mine, unit, count, units):
+                bad.append((row, f"{eid} doesn't carry {count} {unit}"))
+            elif change == "given":
+                theirs = coins(to)
+                theirs[unit] = theirs.get(unit, 0) + count
         elif change == "gained":
             mine = held(eid)
             key = _key(mine, name)
@@ -165,6 +203,11 @@ def item_deltas(
         StateDelta("set", eid, BORROWED, rows)
         for eid, rows in loans.items()
         if rows != borrowed(state.entities[eid].attrs)
+    ]
+    deltas += [
+        StateDelta("set", eid, COINS, dict(held))
+        for eid, held in purses.items()
+        if held != purse(state.entities[eid].attrs, units)
     ]
     return deltas, bad
 

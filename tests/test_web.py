@@ -157,7 +157,8 @@ def test_login_loads_the_shared_theme_before_authentication(client: TestClient) 
     # The theme script sits in the head, so the saved look applies before the page paints.
     head = page.text.split("</head>", 1)[0]
     assert f'<script src="/static/theme.js?v={version[1]}"></script>' in head
-    assert client.get("/static/theme.js").status_code == 200
+    script = client.get("/static/theme.js", follow_redirects=False)
+    assert script.status_code == 200 and "data-theme-switch" in script.text
     assert "data-theme-switch" not in page.text  # Settings need a signed-in player.
     stylesheet = client.get("/static/theme.css")
     assert stylesheet.status_code == 200

@@ -73,6 +73,7 @@ PUBLIC_PATHS = frozenset(
         "/login",
         "/healthz",
         "/static/theme.css",
+        "/static/theme.js",
         "/static/fonts/CormorantGaramond.woff2",
         "/static/fonts/CormorantGaramond-Italic.woff2",
         "/static/fonts/SourceSerif4.woff2",

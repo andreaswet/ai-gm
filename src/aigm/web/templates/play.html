@@ -309,6 +309,7 @@
           </select>
           {% endif %}
           {% if summary %}<button class="button secondary" id="open-sheet" type="button" aria-controls="character-sheet" aria-haspopup="dialog">Character sheet</button>{% endif %}
+          {% if summary and summary.abilities %}<button class="button secondary" id="open-abilities" type="button" aria-controls="abilities" aria-haspopup="dialog">Abilities</button>{% endif %}
           {% if summary and summary.jobs %}<button class="button secondary" id="open-jobs" type="button" aria-controls="jobs" aria-haspopup="dialog">Jobs</button>{% endif %}
         </div>
         <label class="visually-hidden" for="action">What do you do?</label>
@@ -364,6 +365,44 @@
         {{ inventory(pc_sheet) }}
         {% endfor %}
       </dialog>
+      {% if summary.abilities %}
+      <dialog class="drawer" id="abilities" aria-labelledby="abilities-heading">
+        <header class="sheet-heading">
+          <h2 id="abilities-heading">Abilities</h2>
+          <form method="dialog"><button class="button secondary">Close</button></form>
+        </header>
+        {% for pc_id, pc_name, wp, rows in summary.abilities %}
+        <section class="ability-owner" aria-label="{{ pc_name }}">
+          <h3>{{ pc_name }}{% if wp is not none %} <span class="muted">· {{ wp }} WP</span>{% endif %}</h3>
+          <ul class="ability-list">
+            {% for row in rows %}
+            <li class="ability">
+              <p><strong>{{ row.name }}</strong>{% if row.cost %} <span class="ability-cost">{{ row.cost }}</span>{% endif %}</p>
+              {% if row.text %}<p>{{ row.text }}</p>{% endif %}
+              {% if row.use and row.use.enabled and not waiting %}
+              <form method="post" action="{{ url_for('press', name=name).path }}" data-turn>
+                <input type="hidden" name="csrf" value="{{ session.csrf }}">
+                <input type="hidden" name="button" value="{{ row.use.id }}">
+                <input type="hidden" name="actor" value="{{ pc_id }}">
+                {% if row.use.options %}
+                <select name="option" aria-label="{{ row.use.label }} on" required>
+                  {% for value, label in row.use.options %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
+                </select>
+                {% endif %}
+                <button class="button secondary" type="submit">{{ row.use.label }}</button>
+              </form>
+              {% elif row.use %}
+              <p class="muted">{{ row.use.reason or "Not now: a roll is waiting." }}</p>
+              {% elif row.note %}
+              <p class="muted">{{ row.note }}</p>
+              {% endif %}
+            </li>
+            {% endfor %}
+          </ul>
+        </section>
+        {% endfor %}
+      </dialog>
+      {% endif %}
       {% if summary.jobs %}
       <dialog class="drawer" id="jobs" aria-labelledby="jobs-heading">
         <header class="sheet-heading">

@@ -374,6 +374,27 @@ class ExtraBars(Protocol):
     def bars(self, character: JSON) -> tuple[Bar, ...]: ...
 
 
+@dataclass(frozen=True)
+class AbilityRow:
+    """One line of the Abilities drawer (D-093): what the ability costs and does, and its
+    Use button when it is used on its own. ``note`` says how else it is used, such as on a
+    roll or always on."""
+
+    name: str
+    text: str = ""
+    cost: str = ""
+    use: Button | None = None
+    note: str = ""
+
+
+@runtime_checkable
+class AbilityLists(Protocol):
+    """Optional: a character's abilities for the Abilities drawer. A Use button's id goes
+    to :meth:`Ruleset.press` like a fight panel button."""
+
+    def ability_rows(self, actor: str, state: JSON) -> tuple[AbilityRow, ...]: ...
+
+
 @runtime_checkable
 class ItemHints(Protocol):
     """Optional: an example of how a player would use an item, for the inventory (#229)."""

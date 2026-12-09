@@ -288,3 +288,8 @@ def test_an_arrival_that_wont_apply_cannot_join(
     session.play_turn("Hale rides in while I lie stunned")
     assert session._state.entities["lantern"].attrs["members"] == ["tova"]
     assert "hale" not in session._state.scene.present
+
+
+def test_a_whole_set_on_a_missing_faction_is_rejected() -> None:
+    delta = StateDelta("set", "ghost", "", {"kind": "faction", "name": "Lantern Company"})
+    assert check_extracted(delta, _state(), ["pc"], "") == "there is no such faction"

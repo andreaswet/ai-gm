@@ -625,6 +625,8 @@ class CampaignSession:
         pipeline = TurnPipeline(self.ruleset, providers, store, self._prompts, self._player_id)
         if self.setting is not None and self.setting.personalities:
             pipeline.personalities = self.setting.personalities
+        if self.setting is not None:
+            pipeline.names = self.setting.names
         return pipeline
 
     def _waiting_turn(self) -> Waiting | None:

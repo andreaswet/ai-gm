@@ -82,6 +82,17 @@ description = "A stooped ferryman with tar-black hands."
 home = "east_landing"
 ```
 
+- **Rarer names** are optional: a `[rarer_names]` table maps a first name
+  that AI models overuse to a list of replacements. When a new person gets a
+  listed first name, the game swaps it for a replacement about three times in
+  four, in the saved record and in the story text alike. People already known
+  are never renamed.
+
+```toml
+[rarer_names]
+Elara = ["Ysolde", "Brenna", "Maud"]
+```
+
 The campaign copies the places and people when you create it. Keep the pack folder
 installed to reopen that campaign. The game reads the pack without modifying it.
 Lore files can live alongside the manifest, for example in a `lore` folder.

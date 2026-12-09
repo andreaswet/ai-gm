@@ -75,6 +75,7 @@ from aigm.pipeline.minds import (
     parse_minds,
     people_brief,
 )
+from aigm.pipeline.names import rarer_names
 from aigm.pipeline.people import (
     MORE_SCHEMA,
     PERSONALITIES,
@@ -319,6 +320,8 @@ class TurnPipeline:
         default_factory=lambda: PERSONALITIES
     )
     """The setting's personality types, or the defaults (D-068)."""
+    names: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+    """The setting's overused names, each with replacements (#232)."""
 
     def run(
         self,
@@ -1072,7 +1075,10 @@ class TurnPipeline:
         extracted: list[StateDelta] = []
         output = _extractor_output(extraction.text, dropped)
         facts_saved = 0
-        parsed = [(proposal, *_parse_delta(proposal)) for proposal in _proposals(output, dropped)]
+        proposals = _proposals(output, dropped)
+        # Overused names become rarer, in the record and the narration alike (#232).
+        narration = rarer_names(proposals, narration, new_state, self.names, dice)
+        parsed = [(proposal, *_parse_delta(proposal)) for proposal in proposals]
         pcs = new_state.pcs(self.player_id)
         # A character who can't act changes nothing in the scene (6b below).
         blocked = self.ruleset.cannot_act(
@@ -1316,6 +1322,7 @@ def replay(
     prompts: TurnPrompts,
     player_id: str,
     retrieve_k: int = 8,
+    names: Mapping[str, tuple[str, ...]] | None = None,
 ) -> TurnResult:
     """Re-run a stored turn from the state before it, its seed and its logged LLM output.
 
@@ -1324,7 +1331,8 @@ def replay(
 
     ``memory`` receives the replayed writes; pass a scratch store to leave the
     campaign untouched. The player's picks at a waiting roll are made again in
-    order, and the judge's answers come from the log (D-038).
+    order, and the judge's answers come from the log (D-038). Pass the setting's ``names``
+    to swap overused names as the turn did (#232).
     """
     scripted: dict[str, list[Completion]] = {role: [] for role in (*ROLES, "sheet")}
     for call in event.llm_calls:
@@ -1335,6 +1343,7 @@ def replay(
     if scripted["sheet"]:  # a turn played without a sheet writer is replayed without one
         providers = replace(providers, sheet=FakeProvider(scripted["sheet"]))
     pipeline = TurnPipeline(ruleset, providers, memory, prompts, player_id, retrieve_k)
+    pipeline.names = names or {}
     actor = event.action.actor if event.action else None
     if event.resolution is not None:
         details = event.resolution.details

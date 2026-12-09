@@ -167,6 +167,28 @@ class MemoryStore:
                 self._write_entity(entity, event.turn)
             self._write_event(event, tokens, cost, narrator_input)
 
+    def written_on(self, turn: int) -> list[str]:
+        """The IDs of the records last written on ``turn``."""
+        rows = self._connection.execute(
+            "SELECT id FROM entities WHERE last_seen_turn = ? ORDER BY id", (turn,)
+        )
+        return [row[0] for row in rows]
+
+    def undo_turn(
+        self, turn: int, restored: Iterable[tuple[Entity, int]], removed: Iterable[str]
+    ) -> None:
+        """Delete the latest turn and put back the records it wrote, in one transaction
+        (D-085): ``restored`` with the turn each was last changed, and ``removed`` gone."""
+        with self._connection:
+            latest = self._connection.execute("SELECT MAX(turn) FROM events").fetchone()[0]
+            if latest != turn:
+                raise ValueError("Campaign turn is out of date. Reopen the campaign.")
+            self._connection.execute("DELETE FROM events WHERE turn = ?", (turn,))
+            for eid in removed:
+                self._connection.execute("DELETE FROM entities WHERE id = ?", (eid,))
+            for entity, last_seen_turn in restored:
+                self._write_entity(entity, last_seen_turn)
+
     def narrator_input(self, turn: int) -> NarratorInput | None:
         """What the narrator was sent on ``turn``, or None if it wasn't recorded."""
         row = self._connection.execute(

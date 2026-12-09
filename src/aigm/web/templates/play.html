@@ -319,6 +319,17 @@
           <span id="thinking" class="thinking" role="status"></span>
         </p>
       </form>
+      {% if latest %}
+      <details class="undo-turn">
+        <summary>Undo last turn</summary>
+        <form method="post" action="{{ url_for('undo', name=name).path }}">
+          <input type="hidden" name="csrf" value="{{ session.csrf }}">
+          <input type="hidden" name="turn" value="{{ latest.turn }}">
+          <p class="muted">This takes back turn {{ latest.turn }} and everything it changed. Played again, it rolls the same dice.</p>
+          <button class="button secondary" type="submit">Yes, undo turn {{ latest.turn }}</button>
+        </form>
+      </details>
+      {% endif %}
       {% endif %}
       {% if summary %}
       <dialog class="drawer" id="character-sheet" aria-labelledby="sheet-label character-name">

@@ -42,12 +42,14 @@ class Foe:
 
     ``danger`` is one of :data:`DANGER_WORDS`, or ``None`` when the model gave
     none. A ruleset uses it only on the character's first fight (D-033). ``creature``
-    is one of :data:`CREATURE_WORDS`, or ``None``, used the same way (D-049).
+    is one of :data:`CREATURE_WORDS`, or ``None``, used the same way (D-049). ``kind`` is
+    a foe kind the ruleset offers, or ``None``; the ruleset checks it (D-054).
     """
 
     id: str
     danger: str | None = None
     creature: str | None = None
+    kind: str | None = None
 
 
 @dataclass(frozen=True)

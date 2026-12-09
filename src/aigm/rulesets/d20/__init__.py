@@ -33,9 +33,11 @@ it in ``GameState.fight`` (see :mod:`aigm.rulesets.d20.fight`): who is in it, nu
 cards dealt each round, who has fled, surrendered or been bound, and the end. Foes act
 in card order and a foe who is down, out or bound doesn't attack; someone joining waits
 for the next round. The fight ends, won or lost, when no foe or no player character can
-fight. Attacks and damage are still the contract's minimal shape (D-033) until the next
-combat issues replace them: a foe's first fight gives it HP, an attack chance and a
-damage die from its danger word, and each foe still up rolls one attack.
+fight. A foe's first fight copies the pack's sheet for the kind the AI names (D-054): HP,
+WP, the attributes and skills it lists, weapon, armor, damage bonus and creature word. A
+sheet foe attacks with its weapon like a player character. A foe with no known kind still
+gets the stopgap numbers from its danger word (D-033): HP, an attack chance and a damage
+die. Each foe still up rolls one attack.
 
 Waiting (D-042, D-044, D-048, D-049): on their turn a player character, or a non-player
 character the AI as GM runs, may swap cards with someone later who hasn't acted or
@@ -90,6 +92,7 @@ advance time for activities, rests and injury care.
 from __future__ import annotations
 
 import json
+import logging
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -117,7 +120,17 @@ from aigm.ruleset import (
     UnknownTargetError,
 )
 from aigm.rulesets.d20 import fight as fights
-from aigm.rulesets.d20.pack import SIDES, Armor, Mishap, RulesPack, Weapon, load_rules_pack
+from aigm.rulesets.d20.pack import (
+    SIDES,
+    Armor,
+    FoeSheet,
+    Mishap,
+    RulesPack,
+    Weapon,
+    load_rules_pack,
+)
+
+logger = logging.getLogger(__name__)
 
 NATURAL_SUCCESS = 1
 NATURAL_FAILURE = 20
@@ -166,6 +179,9 @@ CODE_ONLY = (
     "dropped_weapon",
     "persuadable",
     "rested",
+    "foe_kind",
+    "nature",
+    "abilities",
 )
 """Sheet entries the rules write; the extractor may not create them (D-036)."""
 DEFENCES = ("parry", "dodge", "take")
@@ -462,6 +478,9 @@ class D20:
                 "damage": {"type": "integer", "minimum": 1},
                 "danger": {"enum": list(DANGER_WORDS)},
                 "creature": {"enum": list(CREATURE_WORDS)},
+                "foe_kind": {"enum": list(self.pack.foes)},
+                "nature": {"type": "array", "items": {"type": "string"}},
+                "abilities": {"type": "array", "items": {"type": "string"}},
                 "damage_bonus": {"type": "integer", "minimum": 0},
                 "persuadable": {"type": "boolean"},
                 "weapon": {
@@ -685,7 +704,21 @@ class D20:
                     },
                 },
                 *self._recovery_actions(),
-            ]
+            ],
+            **self._foe_kinds(),
+        }
+
+    def _foe_kinds(self) -> JSON:
+        """The foe kinds the intent AI picks from on a foe's first fight (D-054)."""
+        if not self.pack.foes:
+            return {}
+        return {
+            "foe_kinds": {
+                "description": "Give each foe's `kind` on its first fight: one of these, "
+                "by what the foe is. Its creature word is shown for each.",
+                "enum": list(self.pack.foes),
+                "creatures": {kind: sheet.creature for kind, sheet in self.pack.foes.items()},
+            }
         }
 
     def _recovery_actions(self) -> list[JSON]:
@@ -1361,10 +1394,20 @@ class D20:
         return Resolution(won, summary, deltas, {**d, **new})
 
     def _first_fight(self, changes: _Changes, foe: Foe, dice: Dice) -> None:
-        """Give a character its fight numbers, once. Characters that have them keep them."""
+        """Give a character its fight numbers, once. Characters that have them keep them.
+
+        A kind from the pack copies its foe sheet (D-054); without one the danger word gives
+        stopgap numbers (D-033) until monster sheets land.
+        """
         char = changes[foe.id]
-        if "attack" in char:
+        if "attack" in char or "foe_kind" in char:
             return
+        sheet = self.pack.foes.get(foe.kind or "")
+        if sheet is not None:
+            self._copy_sheet(changes, foe.id, foe.kind or "", sheet)
+            return
+        if self.pack.foes:
+            logger.warning("no foe sheet %r for %r; using its danger word", foe.kind, foe.id)
         word = foe.danger if foe.danger in DANGER else DEFAULT_DANGER
         danger = DANGER[word]
         low, high = danger.hp
@@ -1377,6 +1420,33 @@ class D20:
         changes.set(foe.id, "danger", word)
         if foe.creature in CREATURE_WORDS:
             changes.set(foe.id, "creature", foe.creature)
+
+    @staticmethod
+    def _copy_sheet(changes: _Changes, eid: str, kind: str, sheet: FoeSheet) -> None:
+        """Copy a foe sheet onto a new foe. The sheet, not the AI, sets the creature word."""
+        values: JSON = {
+            "foe_kind": kind,
+            "creature": sheet.creature,
+            "hp": sheet.hp,
+            "max_hp": sheet.hp,
+            **sheet.attributes,
+            "skills": dict(sheet.skills),
+            "damage_bonus": sheet.damage_bonus,
+        }
+        if sheet.wp is not None:
+            values.update(wp=sheet.wp, max_wp=sheet.wp)
+        optional = {
+            "weapon": sheet.weapon,
+            "armor": sheet.armor,
+            "helmet": sheet.helmet,
+            "movement": sheet.movement,
+            "persuadable": sheet.persuadable,
+            "nature": list(sheet.nature) or None,
+            "abilities": list(sheet.abilities) or None,
+        }
+        values.update({k: v for k, v in optional.items() if v is not None})
+        for path, value in values.items():
+            changes.set(eid, path, value)
 
     def resolve_attacks(
         self,
@@ -1656,7 +1726,7 @@ class D20:
             hit.append(target)
             low = fights.is_prone(fight, target)  # a crouching character is easier to hit
             boons = [f"{target_name} is prone"] if low else []
-            roll = roll_under(char["attack"], boons, [], dice, f"{name} attack")
+            roll = self._foe_roll(char, boons, dice, name, f"{name} attack")
             damage, defence, defended, counter_damage, moved_by = 0, None, False, None, 0
             if roll.success:
                 # Someone down (at 0 HP and not rallied) can't parry or dodge: no pause.
@@ -2003,17 +2073,36 @@ class D20:
             return None
         return used
 
+    def _foe_roll(self, char: JSON, boons: list[str], dice: Dice, name: str, label: str) -> D20Roll:
+        """A foe's attack roll: its stopgap chance (D-033), else its sheet's weapon skill
+        with the same banes a player character would get (D-054)."""
+        if "attack" in char:
+            return roll_under(char["attack"], boons, [], dice, label)
+        weapon = self._wielded(char)
+        if weapon is None:
+            return roll_under(self.pack.npc_skill, boons, [], dice, label)
+        attribute, chance = self._target(char, weapon.skill, name, npc=True)
+        banes = self._condition_banes(char, attribute, weapon.skill)
+        banes += self._weapon_banes(char, weapon)
+        return roll_under(chance, boons, banes, dice, label)
+
     def _foe_damage(
         self, char: JSON, target: JSON, roll: D20Roll, dice: Dice, name: str, prone: bool = False
     ) -> int:
-        """A foe's hit: its damage die, doubled on a critical hit, plus the pack's die against
-        someone prone, less the target's armor."""
-        damage = sum(dice.roll(1, char["damage"], label=f"{name} damage"))
+        """A foe's hit: its damage die (a sheet's weapon dice and damage bonus), doubled on a
+        critical hit, plus the pack's die against someone prone, less the target's armor."""
+        weapon = None if "damage" in char else self._wielded(char)
+        dice_of = (1, char["damage"]) if weapon is None else weapon.damage
+        damage = sum(dice.roll(*dice_of, label=f"{name} damage"))
         if roll.natural == NATURAL_SUCCESS:  # a critical hit: the foe's dice are doubled
-            damage += sum(dice.roll(1, char["damage"], label=f"{name} critical"))
+            damage += sum(dice.roll(*dice_of, label=f"{name} critical"))
+        kind = char.get("damage_type")
+        if weapon is not None:
+            damage += self._bonus(char, weapon, dice, name)
+            kind = next(iter(weapon.types), None)
         if prone and self.pack.prone_damage:
             damage += sum(dice.roll(1, self.pack.prone_damage, label=f"{name} prone damage"))
-        return max(0, damage - self._armor(target, char.get("damage_type")))
+        return max(0, damage - self._armor(target, kind))
 
     def _movement(self, char: JSON) -> int | None:
         """A character's movement in meters: their own, else the pack's; ``None`` when the
@@ -2077,9 +2166,9 @@ class D20:
                 changes = _Changes(state)
                 for foe in close:
                     foe_char, foe_name = chars[foe], entity_title(chars[foe]) or foe
-                    if "attack" not in foe_char:
+                    if "attack" not in foe_char and "foe_kind" not in foe_char:
                         continue
-                    hit = roll_under(foe_char["attack"], [], [], dice, f"{foe_name} free attack")
+                    hit = self._foe_roll(foe_char, [], dice, foe_name, f"{foe_name} free attack")
                     damage = (
                         self._foe_damage(foe_char, char, hit, dice, foe_name) if hit.success else 0
                     )
@@ -2364,8 +2453,11 @@ class D20:
         """The sides of the damage bonus die an attribute gives (0 for none), or ``None`` when
         the character has no such attribute or it gives no bonus."""
         value = char.get(attribute or "")
-        if attribute not in self.pack.bonus_attributes or not _whole(value, 1):
+        if attribute not in self.pack.bonus_attributes:
             return None
+        if not _whole(value, 1):  # a foe sheet gives its damage bonus die directly (D-054)
+            own = char.get("damage_bonus")
+            return own if "foe_kind" in char and _whole(own, 0) else None
         rows = self.pack.bonus
         return next((die for up_to, die in rows if value <= up_to), rows[-1][1] if rows else 0)
 
@@ -2430,13 +2522,18 @@ class D20:
         return max(0, rolled + self._bonus(char, weapon, dice, name) - self._armor(foe, kind))
 
     def _too_weak(self, char: JSON, weapon: Weapon) -> bool:
-        """Under half the weapon's requirement, a character can't use it at all."""
-        return 2 * char.get(self.pack.strength or "", 0) < weapon.requires
+        """Under half the weapon's requirement, a character can't use it at all. A foe
+        sheet without the strength attribute wields its own weapon."""
+        strength = char.get(self.pack.strength or "")
+        if strength is None and "foe_kind" in char:
+            return False
+        return 2 * (strength or 0) < weapon.requires
 
     def _weapon_banes(self, char: JSON, weapon: Weapon) -> list[str]:
         """Banes a weapon puts on attacks and parries with it: too heavy, or damaged."""
         banes = []
-        if weapon.requires > char.get(self.pack.strength or "", 0):
+        strength = char.get(self.pack.strength or "")
+        if (strength is not None or "foe_kind" not in char) and weapon.requires > (strength or 0):
             banes.append("a weapon too heavy for them")
         if char.get("weapon_damaged") and weapon is self._weapon(char):
             banes.append("a damaged weapon")
@@ -3059,7 +3156,15 @@ class D20:
             raise IntentError(f"pick one of {', '.join(dict(pressed.options))}")
         chars = state["entities"]
         up = self._foes_up(state) if state.get("fight") else []
-        foes = tuple(Foe(eid, chars[eid].get("danger"), chars[eid].get("creature")) for eid in up)
+        foes = tuple(
+            Foe(
+                eid,
+                chars[eid].get("danger"),
+                chars[eid].get("creature"),
+                chars[eid].get("foe_kind"),
+            )
+            for eid in up
+        )
         if button in ("hold", "pick_up"):
             return Action(button, actor, foes=foes)
         if button.startswith("rest_"):
@@ -3401,6 +3506,10 @@ class D20:
             )
         if path == "danger":
             return value in DANGER_WORDS
+        if path == "foe_kind":
+            return value in pack.foes
+        if path in ("nature", "abilities"):
+            return isinstance(value, list) and all(isinstance(v, str) and v for v in value)
         if path == "creature":
             return value in CREATURE_WORDS
         if path in pack.attributes:

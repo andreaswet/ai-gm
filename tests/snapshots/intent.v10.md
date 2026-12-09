@@ -45,7 +45,11 @@ character fights (it has no `danger` among the known entities), also give
 it. Use `normal` when unsure. At the same time give `creature`: `humanoid` for
 people and other beings who think and talk like people, `animal` for ordinary
 beasts, or `monster` for unnatural or monstrous creatures. Use `humanoid` when
-unsure. Use an empty list when nobody fights the player.
+unsure. If the action schema lists `foe_kinds`, also give `kind` on a foe's
+first fight: the listed kind whose numbers fit it. A new look is fine (a "frost
+wolf" can use a wolf's kind); an ordinary person uses the nearest ordinary kind.
+Never make up a kind that isn't listed.
+Use an empty list when nobody fights the player.
 
 `surprise` is for the moment a fight begins: when one side attacks the other
 and catches it unaware, judge it like a game master at the table and list the

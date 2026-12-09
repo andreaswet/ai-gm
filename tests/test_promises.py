@@ -118,6 +118,22 @@ def test_a_done_jobs_reward_becomes_the_givers_promise() -> None:
     *_, owed = deltas[0].value
     assert owed["what"] == "Two silver" and owed["job"] == "job_1" and owed["by"] == "them"
     assert len(deltas[0].value) == 5
+    # The same reward from a second job is a second debt.
+    _apply(state, deltas)
+    state.add(Entity("job_3", "job", job))
+    deltas, _, _ = _run({}, state, done_jobs=["job_3"])
+    assert [p.get("job") for p in deltas[0].value[-2:]] == ["job_1", "job_3"]
+
+
+def test_intent_waits_for_the_persons_sheet() -> None:
+    state = _state()
+    del state.entities["osk"].attrs[SHEET]
+    state.entities["osk"].attrs[PROMISES] = [
+        {"n": 1, "by": "them", "what": "A crossing", "status": "open"}
+    ]
+    assert intent_deltas(state, Dice(3)) == []
+    state.entities["osk"].attrs[SHEET] = {"personality": {"name": "Caretaker"}}
+    assert intent_deltas(state, Dice(3))[0].value[0]["intent"] == "mean it"
 
 
 def test_a_reward_paid_as_the_job_is_done_is_kept_not_owed() -> None:

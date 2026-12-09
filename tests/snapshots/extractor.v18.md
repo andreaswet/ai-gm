@@ -235,6 +235,25 @@ most 15 words. A rumour or a guess is not a death, and never report a player
 character or a death in a fight; the rules keep those. Code marks the person
 dead, takes them out of the scene and fails the jobs they gave.
 
+## Crimes
+
+Code keeps the player's crimes on the place where they happened, under the
+place's `crimes`; never write `crimes` yourself. Report three lists, and leave
+each out when nothing like it happened:
+- `crimes`: a player character did something the place's people would call a
+  crime this turn, such as theft, assault, murder, trespass or fraud. Give
+  `what` (at most 15 words), `place` (the place ID), `victim` (a saved
+  character's ID, only if there is one) and `seen_by`: the IDs of saved
+  characters who saw it, or `"nobody"`. Add `"guard": true` when a guard or
+  watchman was among them.
+- `crimes_told`: someone was told about a saved crime or found out, or it
+  became common talk. Give the `place` and `crime` number from that place's
+  `crimes`, and `to`: the character's ID, or `common in <place ID>`. Add
+  `"guard": true` when they told a guard or the watch.
+- `crimes_settled`: a saved crime was settled, such as a fine paid, a pardon or
+  a sentence served. Give the `place`, the `crime` number and a one-line
+  `reason`.
+
 The `scene` object says what changed in the current scene during this
 narration. People stay in the scene until the narration says otherwise, so
 report only changes:

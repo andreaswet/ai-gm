@@ -49,6 +49,7 @@ from aigm.llm import (
 from aigm.memory import EntityRecord, RetrievedMemory
 from aigm.pipeline.apply import _apply_checked, _committed_delta
 from aigm.pipeline.companions import bond, companion_deltas
+from aigm.pipeline.deaths import death_deltas
 from aigm.pipeline.extraction import (
     MISSING_CAME_ALONG,
     DroppedDelta,
@@ -1169,6 +1170,10 @@ class TurnPipeline:
                 state.scene, new_state.scene, report, state.pcs(self.player_id)
             )
             new_state = _apply_scene(self.ruleset, new_state, presence, turn, extracted, dropped)
+        # 6b'. Deaths outside a fight: dead in the records, out of the scene (#305).
+        deaths, bad_deaths = death_deltas(output, new_state, new_state.pcs(self.player_id))
+        dropped += [DroppedDelta(row, reason) for row, reason in bad_deaths]
+        new_state = _apply_scene(self.ruleset, new_state, deaths, turn, extracted, dropped)
         # 6c. Code keeps where each character was last seen (D-032, golden rule 7).
         here = last_place_deltas(new_state, new_state.pcs(self.player_id))
         # Who belonged to each group before the dead leave: killing a member still counts

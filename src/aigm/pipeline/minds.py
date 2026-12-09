@@ -19,6 +19,7 @@ from collections.abc import Collection
 from aigm.core import Event, GameState
 from aigm.core.names import entity_name, entity_title
 from aigm.pipeline.companions import ID_ROWS, JOINS_SCHEMA, companion_line
+from aigm.pipeline.deaths import DEATHS_SCHEMA
 from aigm.pipeline.extraction import EXTRACTOR_SCHEMA, LAST_PLACE
 from aigm.pipeline.items import ITEMS_SCHEMA
 from aigm.pipeline.jobs import JOB_SCHEMAS
@@ -88,6 +89,7 @@ EXTRACTOR_OUTPUT: JSON = {
         "items": ITEMS_SCHEMA,
         **JOB_SCHEMAS,
         **PROMISE_SCHEMAS,
+        "deaths": DEATHS_SCHEMA,
     },
 }
 """The extractor's output with its knowledge (D-070), relationship and companion (D-067),

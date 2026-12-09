@@ -115,6 +115,7 @@ from aigm.ruleset import (
     JSON,
     Action,
     AttackRecord,
+    Bar,
     Button,
     Choice,
     ClockUnit,
@@ -4373,6 +4374,14 @@ class D20:
             f"{changes.name(action.actor)} spends a day tending {name}'s {injury['text']} {word}"
         )
         return Resolution(roll.success, summary, changes.deltas, details)
+
+    def bars(self, character: JSON) -> tuple[Bar, ...]:
+        """Willpower under the HP bar (issue #282), named by the pack's attribute."""
+        wp = character.get("wp")
+        if not isinstance(wp, int):
+            return ()
+        top = character.get("max_wp")
+        return (Bar("WP", wp, max(wp, top if isinstance(top, int) else wp)),)
 
     def health(self, character: JSON) -> tuple[int, int] | None:
         hp = character.get("hp")

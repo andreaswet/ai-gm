@@ -358,6 +358,22 @@ class PeopleSeeds(Protocol):
         ...
 
 
+@dataclass(frozen=True)
+class Bar:
+    """A pool a character's plate shows under its HP, such as willpower (issue #282)."""
+
+    label: str
+    current: int
+    maximum: int
+
+
+@runtime_checkable
+class ExtraBars(Protocol):
+    """Optional: more bars for a party member's plate than :meth:`Ruleset.health`."""
+
+    def bars(self, character: JSON) -> tuple[Bar, ...]: ...
+
+
 class CreationError(ValueError):
     """A character creation choice the rules refuse, with a message for the player."""
 

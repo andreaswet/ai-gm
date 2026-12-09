@@ -53,10 +53,12 @@ from aigm.pipeline.relations import relationship, step
 from aigm.ruleset import (
     JSON,
     AttackRecord,
+    Bar,
     CharacterCreation,
     Choice,
     CreationError,
     CreationStep,
+    ExtraBars,
     Panel,
     Pick,
     RollCard,
@@ -202,6 +204,8 @@ class EntityView:
     description: str | None = None
     health: tuple[int, int] | None = None
     """Current and max HP from the ruleset, where the snapshot asked for it (D-033)."""
+    bars: tuple[Bar, ...] = ()
+    """More pools for a party member's plate, such as willpower (issue #282)."""
 
     @property
     def title(self) -> str:
@@ -847,10 +851,14 @@ class CampaignSession:
             state = self._state
         location = state.scene.location
 
+        pcs = state.party or [self._player_id]
+        extra = self.ruleset if isinstance(self.ruleset, ExtraBars) else None
+
         def view(eid: str) -> EntityView:
             entity = state.entities.get(eid)
             health = self.ruleset.health(entity.to_json()) if entity else None
-            return replace(_entity_view(state, eid), health=health)
+            bars = extra.bars(entity.to_json()) if extra and entity and eid in pcs else ()
+            return replace(_entity_view(state, eid), health=health, bars=bars)
 
         return SceneSnapshot(
             turn=state.turn,

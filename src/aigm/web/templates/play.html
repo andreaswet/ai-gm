@@ -9,6 +9,12 @@
       <span>{{ current }}/{{ maximum }} HP{% if current == 0 %} · Down{% endif %}</span>
     </div>
   {% endif %}
+  {% for bar in entity.bars %}
+    <div class="cast-health extra-bar">
+      <meter min="0" max="{{ bar.maximum }}" value="{{ bar.current }}" aria-label="{{ entity.title }} {{ bar.label }}"></meter>
+      <span>{{ bar.current }}/{{ bar.maximum }} {{ bar.label }}</span>
+    </div>
+  {% endfor %}
 {% endmacro %}
 {% macro name_plate(entity, in_party) %}
   <li class="name-plate{% if in_party %} in-party{% endif %}">

@@ -180,7 +180,7 @@ def _narrator_input(
         SECTION_PLAYER: estimate_tokens(slots["player_input"]),
         SECTION_SCENE: estimate_tokens(slots["scene"]),
         SECTION_RULES: estimate_tokens(slots["brief"]),
-        SECTION_ENTITIES: estimate_tokens("\n".join(entity_text)),
+        SECTION_ENTITIES: estimate_tokens("\n".join([*entity_text, slots.get("people", "")])),
         SECTION_EVENTS: estimate_tokens("\n".join(event_text)),
     }
     total = estimate_tokens("".join(m["content"] for m in messages))
@@ -217,7 +217,8 @@ def _entity_line(record: EntityRecord) -> str:
     entity = record.entity
     name, label = entity_name(entity.attrs), entity_label(entity.attrs)
     marked = (NAME_KEY, LABEL_KEY) if name or label else ()
-    attrs = {k: v for k, v in entity.attrs.items() if k not in marked}
+    # A person's sheet is listed under them in the people brief, never here (D-070).
+    attrs = {k: v for k, v in entity.attrs.items() if k not in marked and k != "sheet"}
     if entity.kind == "place":
         attrs.pop("description", None)  # Place descriptions are supplied in the scene chain.
         if entity.scale is not None:

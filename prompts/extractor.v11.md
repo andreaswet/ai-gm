@@ -112,6 +112,18 @@ When the narration gives a proper name to an existing entity that has no
 `target`, `name` as `path` and the name as `value`. Do not propose a `name`
 for an entity that already has one.
 
+## Who knows what
+
+Add a `knows` list when a character learned about the player this turn: each entry
+has the character's `id` and `how`: `met` (saw the player face to face),
+`introduced` (learned the player's name) or `heard` (heard about the player from
+others). Add a `told` list when someone was told or found out another character's
+secret (the `secret` on that character's sheet): each entry has `secret_of` (the
+ID of the character whose secret it is) and `to` (the ID of who now knows it, or
+`common in <place ID>` when it became common talk in a place). Leave both out when
+nothing like that happened. Code keeps these; never write `knows_player` or a
+sheet yourself.
+
 The `scene` object says what changed in the current scene during this
 narration. People stay in the scene until the narration says otherwise, so
 report only changes:
@@ -141,13 +153,13 @@ engine validates proposals before applying them. Return JSON only.
 ---
 
 ## Current scene
-Mira stands at the toll gate.
+$scene
 
 ## Existing entities
-{"rowan": {"kind": "npc", "name": "Rowan"}}
+$entities
 
 ## Player input
-I offer Rowan ${amount} in silver.
+$player_input
 
 ## Narration
-Rowan closes the gate. A copper bell hangs beside it.
+$narration

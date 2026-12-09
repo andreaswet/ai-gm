@@ -7,6 +7,7 @@ import logging
 from typing import Any
 
 from aigm.core import GameState
+from aigm.pipeline.minds import MINDS_SCHEMA
 from aigm.ruleset import CREATURE_WORDS, DANGER_WORDS, JSON, Action, Foe
 
 log = logging.getLogger("aigm.pipeline.turn")  # one logger for the whole turn, as before
@@ -61,6 +62,7 @@ def _intent_schema() -> JSON:
                     },
                 },
             },
+            "minds": MINDS_SCHEMA,
             "surprise": {
                 "type": "array",
                 "description": "When a fight begins this turn: the IDs of the characters "

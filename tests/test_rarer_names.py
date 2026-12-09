@@ -12,7 +12,8 @@ import pytest
 from aigm.core import Entity, GameState, Scene
 from aigm.dice import Dice
 from aigm.llm import Completion, FakeProvider, Usage
-from aigm.pipeline import Providers
+from aigm.memory import MemoryStore
+from aigm.pipeline import Providers, TurnPrompts, replay
 from aigm.pipeline.names import rarer_names
 from aigm.session import CampaignSession
 from aigm.session.settings import SettingPackError, load_setting_pack
@@ -98,8 +99,25 @@ def test_a_campaign_saves_and_shows_the_swapped_name(tmp_path: Path) -> None:
             setting_id="brackenreach",
             data_dir=data,
         )
+        before = game._state.copy()
+        shutil.copy(game.path, tmp_path / "scratch.sqlite3")
         result = game.play_turn("I look around")
         name = game._state.entities["healer"].attrs["name"]
         assert result.narration == f"{name} waves from the bank."
         names.add(name)
+        with MemoryStore(game.path) as store:
+            event = list(store.iter_events())[-1]
+        with MemoryStore(tmp_path / "scratch.sqlite3") as scratch:
+            again = replay(
+                event,
+                before,
+                ruleset=game.ruleset,
+                memory=scratch,
+                prompts=TurnPrompts.load(),
+                player_id=game._player_id,
+                names=game.setting.names,
+            )
+        assert again.event.narration == event.narration
+        assert again.state.entities["healer"].attrs["name"] == name
+        (tmp_path / "scratch.sqlite3").unlink()
     assert names - {"Elara"}

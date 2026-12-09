@@ -1322,6 +1322,7 @@ def replay(
     prompts: TurnPrompts,
     player_id: str,
     retrieve_k: int = 8,
+    names: Mapping[str, tuple[str, ...]] | None = None,
 ) -> TurnResult:
     """Re-run a stored turn from the state before it, its seed and its logged LLM output.
 
@@ -1330,7 +1331,8 @@ def replay(
 
     ``memory`` receives the replayed writes; pass a scratch store to leave the
     campaign untouched. The player's picks at a waiting roll are made again in
-    order, and the judge's answers come from the log (D-038).
+    order, and the judge's answers come from the log (D-038). Pass the setting's ``names``
+    to swap overused names as the turn did (#232).
     """
     scripted: dict[str, list[Completion]] = {role: [] for role in (*ROLES, "sheet")}
     for call in event.llm_calls:
@@ -1341,6 +1343,7 @@ def replay(
     if scripted["sheet"]:  # a turn played without a sheet writer is replayed without one
         providers = replace(providers, sheet=FakeProvider(scripted["sheet"]))
     pipeline = TurnPipeline(ruleset, providers, memory, prompts, player_id, retrieve_k)
+    pipeline.names = names or {}
     actor = event.action.actor if event.action else None
     if event.resolution is not None:
         details = event.resolution.details

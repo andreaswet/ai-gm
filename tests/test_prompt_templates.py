@@ -42,15 +42,16 @@ RENDER_CASES = {
 SNAPSHOT_CASES = [
     (
         "intent",
-        10,
+        11,
         {
             **RENDER_CASES["intent"],
             "entities": INTENT_ENTITIES,
             "recent": "- turn 3: Rowan lowers the bar across the road.",
+            "people": "People here. Each acts only on what is listed under them:\n- Rowan (rowan)",
         },
     ),
-    ("narrator", 6, RENDER_CASES["narrator"]),
-    ("extractor", 10, RENDER_CASES["extractor"]),
+    ("narrator", 7, {**RENDER_CASES["narrator"], "people": "(none)"}),
+    ("extractor", 11, RENDER_CASES["extractor"]),
     (
         "judge",
         1,
@@ -110,9 +111,9 @@ def test_only_the_loaded_prompt_versions_are_kept() -> None:
     kept = {path.name for path in Path(__file__).parents[1].joinpath("prompts").glob("*.v*.md")}
     loaded = TurnPrompts.load()
     assert kept == {
-        "intent.v10.md",
-        "narrator.v6.md",
-        "extractor.v10.md",
+        "intent.v11.md",
+        "narrator.v7.md",
+        "extractor.v11.md",
         "judge.v1.md",
         "foe.v2.md",
         "foe_choice.v2.md",
@@ -147,7 +148,7 @@ def test_default_extractor_prompt_offers_three_entity_kinds() -> None:
 
 def test_default_intent_prompt_lists_foes_with_danger_words() -> None:
     intent = TurnPrompts.load().intent
-    assert intent == load_prompt("intent", 10)
+    assert intent == load_prompt("intent", 11)
     assert "## Last turn\n$recent" in intent.user
     for instruction in (
         "risky or uncertain attempt whose outcome matters",
@@ -167,9 +168,9 @@ def test_load_prompt_requires_known_revision() -> None:
 
 def test_render_prompt_requires_all_slots() -> None:
     with pytest.raises(KeyError, match="brief"):
-        load_prompt("narrator", 6).render(player_input=PLAYER_INPUT, scene=SCENE, memory=MEMORY)
+        load_prompt("narrator", 7).render(player_input=PLAYER_INPUT, scene=SCENE, memory=MEMORY)
     with pytest.raises(KeyError, match="recent"):
-        load_prompt("intent", 10).render(**RENDER_CASES["intent"], entities=INTENT_ENTITIES)
+        load_prompt("intent", 11).render(**RENDER_CASES["intent"], entities=INTENT_ENTITIES)
 
 
 def test_load_prompt_rejects_path_names() -> None:

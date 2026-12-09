@@ -40,7 +40,6 @@ from aigm.llm import Completion, FakeProvider, Message, PromptTemplate, Provider
 from aigm.memory import EntityRecord, RetrievedMemory
 from aigm.pipeline.apply import _apply_checked, _committed_delta
 from aigm.pipeline.extraction import (
-    EXTRACTOR_SCHEMA,
     MISSING_CAME_ALONG,
     DroppedDelta,
     _apply_extracted,
@@ -66,6 +65,13 @@ from aigm.pipeline.intent import (
     _parse_also,
     _parse_foes,
     _parse_surprise,
+)
+from aigm.pipeline.minds import (
+    EXTRACTOR_OUTPUT,
+    knowledge_deltas,
+    logged_minds,
+    parse_minds,
+    people_brief,
 )
 from aigm.pipeline.people import (
     MORE_SCHEMA,
@@ -156,8 +162,8 @@ class Memory(Protocol):
 class TurnPrompts:
     """Templates for the model roles. Slots are listed in prompts/README.md.
 
-    intent:    $player_input $actor $scene $action_schema $entities $recent
-    narrator:  $player_input $scene $brief $memory
+    intent:    $player_input $actor $scene $action_schema $entities $recent $people
+    narrator:  $player_input $scene $brief $people $memory
     extractor: $player_input $narration $scene $entities
     judge:     $scene $player_input $question $option $answer (the intent model, D-038)
     foe:       $scene $foe $targets $log (the intent model, D-045)
@@ -179,9 +185,9 @@ class TurnPrompts:
     def load(
         cls,
         *,
-        intent: int = 10,
-        narrator: int = 6,
-        extractor: int = 10,
+        intent: int = 11,
+        narrator: int = 7,
+        extractor: int = 11,
         judge: int = 1,
         foe: int = 2,
         foe_choice: int = 2,
@@ -373,6 +379,10 @@ class TurnPipeline:
                     action_schema=json.dumps(self.ruleset.action_schema(), sort_keys=True),
                     entities=_render_intent_entities(state, known),
                     recent="\n".join(_turn_line(event) for event in recent[-1:]) or "(none)",
+                    people=people_brief(
+                        state, pcs, logged_minds(recent[-1] if recent else None, state, pcs)
+                    )
+                    or "(none)",
                 ),
                 calls,
                 json_schema=_intent_schema(),
@@ -1021,10 +1031,15 @@ class TurnPipeline:
         memory = _without_turns(memory, {e.turn for e in recent})
 
         # 5. Narrate (prose only; cannot change state)
+        # This turn's mind lines, from the intent call (D-070); a pressed button has none.
+        intent_out = next((_intent_data(c.text) for c in calls if c.role == "intent"), None)
+        minds, bad_minds = parse_minds(intent_out, state, state.pcs(self.player_id))
+        dropped += [DroppedDelta(row, reason) for row, reason in bad_minds]
         narrator_slots = {
             "player_input": player_input,
             "scene": _render_scene(new_state),
             "brief": brief,
+            "people": people_brief(new_state, new_state.pcs(self.player_id), minds) or "(none)",
             "memory": _render_memory(memory, recent),
         }
         narrator_messages = self.prompts.narrator.render(**narrator_slots)
@@ -1048,7 +1063,7 @@ class TurnPipeline:
                 entities=json.dumps(extractor_entities(new_state, hits), sort_keys=True),
             ),
             calls,
-            json_schema=EXTRACTOR_SCHEMA,
+            json_schema=EXTRACTOR_OUTPUT,
         )
         extracted: list[StateDelta] = []
         output = _extractor_output(extraction.text, dropped)
@@ -1113,6 +1128,10 @@ class TurnPipeline:
         here = last_place_deltas(new_state, new_state.pcs(self.player_id))
         here += faction_upkeep(new_state)  # the dead leave the player's factions (D-059)
         new_state = _apply_scene(self.ruleset, new_state, here, turn, extracted, dropped)
+        # 6c'. Who now knows the player, and who was told a secret (D-070).
+        learned, bad = knowledge_deltas(output, new_state, new_state.pcs(self.player_id))
+        dropped += [DroppedDelta(row, reason) for row, reason in bad]
+        new_state = _apply_scene(self.ruleset, new_state, learned, turn, extracted, dropped)
 
         # 6d. People sheets (D-068): step 1 for the newly named, step 2 for those met again.
         new_state = self._people(state, new_state, narration, dice, calls, extracted, dropped)

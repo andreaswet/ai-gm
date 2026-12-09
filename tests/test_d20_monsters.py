@@ -153,12 +153,15 @@ def test_natural_armor_resistance_and_immunity() -> None:
     assert hp == 30 - 5
 
 
-def test_a_monster_free_attack_hits_with_its_row() -> None:
-    state = _state(last_attack=5)
-    rows = [5]  # a d6 that repeats the last row takes row 6, which does no damage
-    changes = _Changes(state)
-    row = RS._monster_row(changes, "wyrm", Scripted(*rows), "Wyrm")
-    assert row is WYRM.attacks[5] and RS._monster_damage(row, {}, Scripted(), "Wyrm") == 0
+def test_a_monster_free_attack_brings_its_rows_effect() -> None:
+    state = _state(last_attack=1)
+    # A failed evade roll (20), then row 4 (bile: d4 ignoring armor, and clumsy), d4 gives 2.
+    result = RS.resolve(Action("move", "pc", {}), state, Scripted(20, 4, 2))
+    (free,) = result.details["free"]
+    assert free["hit"] and free["damage"] == 2
+    assert free["effects"] == [WYRM.attacks[3].text, "Wren is clumsy"]
+    assert any(d.path == "conditions" and d.value == ["clumsy"] for d in result.deltas)
+    assert "Wren is clumsy." in RS.narration_brief(result)
 
 
 @pytest.mark.parametrize(

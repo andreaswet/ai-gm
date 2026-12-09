@@ -2273,9 +2273,15 @@ class D20:
                     if "attack" not in foe_char and "foe_kind" not in foe_char:
                         continue
                     monster = self._monster_row(changes, foe, dice, foe_name)
-                    if monster is not None:  # it hits; only its damage counts here
+                    effects: list[str] = []
+                    if monster is not None:  # it hits, with its row's damage and effect
                         hit = D20Roll(SIDES, (), 0, True)
                         damage = self._monster_damage(monster, char, dice, foe_name)
+                        fight, effect = self._monster_effect(
+                            monster, state, fight, changes, foe, action.actor, dice, action.actor
+                        )
+                        effects = [monster.text, *effect.get("log", [])]
+                        details.setdefault("slip", []).extend(effect.get("slip", []))
                     else:
                         hit = self._foe_roll(
                             foe_char, [], dice, foe_name, f"{foe_name} free attack"
@@ -2287,13 +2293,15 @@ class D20:
                         )
                     self._hurt(changes, action.actor, damage, True, True, harm)
                     free.append({"name": foe_name, "hit": hit.success, "damage": damage})
+                    if effects:
+                        free[-1]["effects"] = effects
                 deltas = changes.deltas
                 down = changes[action.actor]
                 if down.get("dead") or (char["hp"] > 0 and down["hp"] == 0):  # felled by the blows
                     return Resolution(
                         False,
                         f"{name} fails to break away and falls",
-                        deltas,
+                        [*deltas, StateDelta("set", FIGHT_TARGET, "", fight)],
                         details,
                     )
         sign = -1 if toward else 1
@@ -3861,6 +3869,7 @@ class D20:
         for row in details.get("free", []):
             outcome = f"hit, {_size(row['damage'], top)}" if row["hit"] else "miss"
             lines.append(f"{row['name']} gets a free attack as they break away: {outcome}.")
+            lines.extend(f"{effect.rstrip('.')}." for effect in row.get("effects", []))
         lines += self._death_lines(details)
         if time := details.get("time_of_day"):
             lines.append(f"Game time is now {time}.")

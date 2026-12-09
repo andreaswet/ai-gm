@@ -1819,3 +1819,41 @@ def test_a_d20_character_from_the_sample_pack(client: TestClient, tmp_path: Path
     sheet = client.get("/campaigns/made").text
     assert "Wren" in sheet
     assert client.get(url).status_code == 404
+
+
+class _LuckBar:
+    """A made-up ruleset bar: the plate knows no d20 names (issue #282)."""
+
+    def __init__(self, inner: object) -> None:
+        self._inner = inner
+
+    def __getattr__(self, name: str) -> object:
+        return getattr(self._inner, name)
+
+    def bars(self, character: dict) -> tuple:
+        from aigm.ruleset import Bar
+
+        return (Bar("Luck", 2, 5),)
+
+
+def test_party_plates_show_the_rulesets_extra_bars(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from aigm.session import campaign as campaign_module
+
+    token = login(client)
+    create_campaign(client, token, "plain")
+    assert "extra-bar" not in client.get("/campaigns/plain").text  # simple_d6 has none
+    real = campaign_module.load_ruleset
+    monkeypatch.setattr(campaign_module, "load_ruleset", lambda *a, **k: _LuckBar(real(*a, **k)))
+    page = client.get("/campaigns/plain").text
+    assert "<span>2/5 Luck</span>" in page and 'aria-label="Rowan Luck"' not in page
+    assert 'Luck"></meter>' in page
+    monkeypatch.setattr(campaign_module, "load_ruleset", real)
+    shutil.copytree(
+        Path(__file__).parents[1] / "playtests" / "rules" / "sample",
+        tmp_path / "campaigns" / "rules" / "sample",
+    )
+    form = {"csrf": token, "name": "d20", "ruleset": "d20", "character": "Wren", "rules": "sample"}
+    client.post("/campaigns", data=form)
+    assert "<span>9/9 WP</span>" in client.get("/campaigns/d20").text

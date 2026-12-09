@@ -45,6 +45,7 @@
   --red-dark: #5c1f23;
   --on-red: #fbf6ea;
   --gold: #a8792a;
+  --pool: #34567a;
   --bad: var(--red);
   --good: #2e5a36;
   --radius: .5rem;
@@ -85,6 +86,7 @@
   --red-dark: #e8b866;
   --on-red: #1a1410;
   --gold: #dba74a;
+  --pool: #7fa6d1;
   --bad: #de6f66;
   --good: #86c995;
 }
@@ -472,6 +474,9 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 .cast-health meter::-webkit-meter-bar { border: 0; border-radius: 1rem; background: var(--paper-edge); }
 .cast-health meter::-webkit-meter-optimum-value { border-radius: 1rem; background: var(--bad); }
 .cast-health meter::-moz-meter-bar { border-radius: 1rem; background: var(--bad); }
+
+.cast-health.extra-bar meter::-webkit-meter-optimum-value { background: var(--pool); }
+.cast-health.extra-bar meter::-moz-meter-bar { background: var(--pool); }
 
 .cast-health.down { color: var(--bad); font-weight: 700; }
 .cast-health.down meter {

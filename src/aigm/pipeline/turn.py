@@ -54,6 +54,7 @@ from aigm.pipeline.appointments import (
     clock_text,
     missed_deltas,
 )
+from aigm.pipeline.beliefs import belief_deltas
 from aigm.pipeline.companions import bond, companion_deltas
 from aigm.pipeline.crimes import crime_deltas, crimes_brief
 from aigm.pipeline.deaths import death_deltas
@@ -1258,7 +1259,10 @@ class TurnPipeline:
         dates, bad_dates = appointment_deltas(
             output, new_state, self.ruleset.clock_units(), extractor_narration
         )
+        # What people believe after the player lied to them (D-088).
+        lies, bad_lies = belief_deltas(output, acted, new_state, pcs, turn)
         bad += [*bad_acts, *bad_bonds, *bad_items, *bad_jobs, *bad_vows, *bad_crimes, *bad_dates]
+        bad += bad_lies
         dropped += [DroppedDelta(row, reason) for row, reason in bad]
         new_state = _apply_scene(
             self.ruleset,
@@ -1273,6 +1277,7 @@ class TurnPipeline:
                 *vows,
                 *wrongs,
                 *dates,
+                *lies,
                 *past_goals,
             ],
             turn,

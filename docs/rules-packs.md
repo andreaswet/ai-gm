@@ -111,7 +111,14 @@ friend in the fight takes the weapon's damage with the bonus).
 ability is added), `boon` and `no_roll` (on a test of one of its `skills`, or any),
 `swap_skill` (another skill stands in), `boon_condition` (a boon, then the user takes
 `condition`; `except_attribute` excludes that attribute's skills), `gm` (the GM tells
-what it reveals; `roll` names a skill code rolls first) and `mark_prey`. Other effects
+what it reveals; `roll` names a skill code rolls first), `mark_prey`, and for attacks
+`extra_damage` (`dice`, paid only on a hit), `unarmed_dice` (an unarmed blow rolls
+`dice`), `attack_boon` and `sneak` (a melee attack with a `subtle` weapon on a foe next
+to another party member: no parry or dodge, a boon, one more weapon die). `when` says
+when an attack ability fits: `monster`, `sneak`, `still_two_handed` (not moved this
+round), `grudge` (the foe has hurt the user) or `prey` (marked within a day). A `boon`
+whose `skills` include the unarmed skill helps a grapple. NPCs with abilities and WP use
+fitting attack abilities on their own. Other effects
 are listed in `src/aigm/rulesets/d20/abilities.py` and show as not built yet.
 `[character] abilities` lists the starting character's abilities. Creation adds the
 kin's and the profession's ability.

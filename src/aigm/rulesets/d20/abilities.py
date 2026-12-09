@@ -18,7 +18,12 @@ ON_TEST = ("boon", "no_roll", "swap_skill", "boon_condition")
 """Named on a test the ability changes."""
 OWN_ACTION = ("gm", "mark_prey")
 """Used on their own, with the ``ability`` action or the Use button."""
-ON_ATTACK = ("extra_damage", "attack_boon", "sneak")
+ON_ATTACK = ("extra_damage", "unarmed_dice", "attack_boon", "sneak")
+WHEN = ("monster", "sneak", "still_two_handed", "grudge", "prey")
+"""When an attack ability fits: against a monster, on a sneak attack, with a two-handed
+weapon when the user hasn't moved this round, against someone who has hurt the user, or
+against the user's marked prey."""
+PREY_DAYS = 1
 AT_DEFENCE = ("free_parry", "free_dodge", "defence_boon", "parry_ranged", "redirect", "guard")
 AT_ROUND = ("keep_card", "two_cards")
 FIGHT_ACTION = ("rally_cry", "inspire", "frenzy", "cleave", "twin_shot", "dual_wield")
@@ -43,7 +48,7 @@ NEEDS = {
     "smash_object": "objects with armor",
 }
 """Effects that wait on a rule the game doesn't have yet: what each needs."""
-COMING = ON_ATTACK + AT_DEFENCE + AT_ROUND + FIGHT_ACTION + ("rest_heal", "fear_immune")
+COMING = AT_DEFENCE + AT_ROUND + FIGHT_ACTION + ("rest_heal", "fear_immune")
 """Effects the next ability issues build (#352 to #355); greyed until then."""
 
 
@@ -72,6 +77,8 @@ class Ability:
     """The skill a ``gm`` effect rolls, if any; the GM answers only on a success."""
     free: bool = False
     """Not an action in a fight."""
+    when: str | None = None
+    """When an attack ability fits, one of :data:`WHEN`."""
 
 
 def parse(table: object, skills: dict[str, str], conditions: dict[str, str]) -> dict[str, Ability]:
@@ -118,6 +125,13 @@ def parse(table: object, skills: dict[str, str], conditions: dict[str, str]) -> 
         roll = row.get("roll")
         if roll is not None and roll not in skills and roll not in attributes:
             raise ValueError(f"{where}: roll must be a skill or attribute")
+        when = row.get("when")
+        if when is not None and when not in WHEN:
+            raise ValueError(f"{where}: when must be one of {', '.join(WHEN)}")
+        if effect in ("extra_damage", "unarmed_dice") and dice is None:
+            raise ValueError(f"{where}: {effect} needs dice")
+        if effect in ("extra_damage", "attack_boon") and when is None:
+            raise ValueError(f"{where}: {effect} needs when")
         except_attribute = row.get("except_attribute")
         if except_attribute is not None and except_attribute not in attributes:
             raise ValueError(f"{where}: unknown attribute {except_attribute!r}")
@@ -136,6 +150,7 @@ def parse(table: object, skills: dict[str, str], conditions: dict[str, str]) -> 
             condition,
             roll,
             _flag(row, "free", where),
+            when,
         )
     return out
 
@@ -271,3 +286,108 @@ def brief_lines(who: str, rows: list[JSON]) -> list[str]:
         + "."
         for row in rows
     ]
+
+
+@dataclass(frozen=True)
+class Strike:
+    """What an attack ability checks about the attack it is named on."""
+
+    foe_id: str
+    foe: JSON
+    skill: str
+    two_handed: bool
+    subtle: bool
+    unarmed: bool
+    ranged: bool
+    moved: bool
+    ally_near: bool
+    clock: int
+    day: int
+
+
+def attack_reason(ability: Ability, char: JSON, strike: Strike, sneaking: bool = False) -> str:
+    """Why ``ability`` doesn't fit this attack, or ``""``."""
+    name, effect, when = ability.name, ability.effect, ability.when
+    if effect == "boon":
+        if ability.skills and strike.skill not in ability.skills:
+            return f"{name} works only on {', '.join(ability.skills)}."
+        return ""
+    if effect not in ON_ATTACK:
+        return f"{name} doesn't go with an attack."
+    if effect == "unarmed_dice" and not strike.unarmed:
+        return f"{name} works only on an unarmed attack."
+    if effect == "sneak":
+        if strike.ranged:
+            return f"{name} works only in melee."
+        if not strike.subtle:
+            return f"{name} needs a subtle weapon."
+        if not strike.ally_near:
+            return f"{name} needs someone of the party next to the foe."
+    if ability.skills and strike.skill not in ability.skills:
+        return f"{name} works only with {', '.join(ability.skills)}."
+    if when == "monster" and strike.foe.get("creature") != "monster":
+        return f"{name} works only against a monster."
+    if when == "sneak" and not sneaking:
+        return f"{name} works only on a sneak attack."
+    if when == "still_two_handed":
+        if strike.ranged or not strike.two_handed:
+            return f"{name} needs a two-handed melee weapon."
+        if strike.moved:
+            return f"{name} works only if you haven't moved this round."
+    if when == "grudge" and strike.foe_id not in char.get("hurt_by", []):
+        return f"{name} works only against someone who has hurt you."
+    if when == "prey":
+        prey = char.get("prey")
+        if not isinstance(prey, dict) or prey.get("id") != strike.foe_id:
+            return f"{name} works only against your marked prey."
+        if strike.clock - prey.get("at", 0) > PREY_DAYS * strike.day:
+            return f"{name}: the prey's scent is more than a day old."
+    return ""
+
+
+@dataclass
+class AttackUse:
+    """What the abilities named on an attack do."""
+
+    used: list[Ability]
+    boons: list[str]
+    extra: list[Ability]
+    """Extra damage, paid only on a hit."""
+    unarmed: Ability | None = None
+    sneak: Ability | None = None
+    now: int = 0
+    on_hit: int = 0
+
+
+def on_attack(
+    table: dict[str, Ability], char: JSON, names: object, strike: Strike, who: str, maneuver: bool
+) -> AttackUse:
+    used = pick(table, char, names, who)
+    sneaking = any(a.effect == "sneak" for a in used)
+    out = AttackUse(used, [], [])
+    for ability in used:
+        if maneuver and ability.effect != "boon":
+            raise IntentError(f"{ability.name} doesn't go with that special attack")
+        if not maneuver and ability.effect == "boon":
+            raise IntentError(f"{ability.name} doesn't go with an attack")
+        if reason := attack_reason(ability, char, strike, sneaking):
+            raise IntentError(reason.rstrip("."))
+        if ability.effect in ("extra_damage", "unarmed_dice"):
+            out.on_hit += ability.wp
+            if ability.effect == "unarmed_dice":
+                out.unarmed = ability
+            else:
+                out.extra.append(ability)
+            continue
+        out.now += ability.wp
+        out.boons.append("sneak attack" if ability.effect == "sneak" else ability.name)
+        if ability.effect == "sneak":
+            out.sneak = ability
+    if short := wp_short(char, out.now + out.on_hit, " and ".join(a.name for a in used)):
+        raise IntentError(short)
+    return out
+
+
+def keeps_grudges(table: dict[str, Ability], char: JSON) -> bool:
+    """Whether code must remember who hurt this character: only for a grudge ability."""
+    return any(a.when == "grudge" for a in held(table, char))

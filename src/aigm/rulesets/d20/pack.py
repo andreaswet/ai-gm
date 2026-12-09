@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any
 
 from aigm.ruleset import RulesPackError
+from aigm.rulesets.d20.creation import Creation, parse_creation
 from aigm.rulesets.d20.fear import FearRow, read_table
 
 ATTRIBUTE_COUNT = 6
@@ -254,6 +255,8 @@ class RulesPack:
     crafting_skill: str | None = None
     people: People | None = None
     """What a new person's sheet draws from (D-068), or ``None``."""
+    creation: Creation | None = None
+    """Step-by-step character creation (D-055), or ``None`` for the fixed sheet."""
 
     @property
     def max_attribute(self) -> int:
@@ -417,6 +420,7 @@ def _pack(data: dict[str, Any]) -> RulesPack:
         foes=foes,
         crafting_skill=crafting,
         people=_people(data.get("people")),
+        creation=parse_creation(data.get("creation"), attributes, skills, weapons, armor),
     )
 
 

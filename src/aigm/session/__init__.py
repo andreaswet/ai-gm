@@ -34,6 +34,15 @@ from aigm.session.campaign import (
     delete_campaign,
     load_ruleset,
 )
+from aigm.session.portraits import (
+    PORTRAIT_LIMIT,
+    PortraitError,
+    delete_portraits,
+    portrait_ids,
+    read_portrait,
+    remove_portrait,
+    save_portrait,
+)
 from aigm.session.providers import config_path, fake_providers, live_providers
 from aigm.session.setting_upload import (
     SETTING_UPLOAD_LIMIT,
@@ -62,6 +71,8 @@ __all__ = [
     "IntentError",
     "NarratorView",
     "OldCampaignError",
+    "PORTRAIT_LIMIT",
+    "PortraitError",
     "ProvidersFactory",
     "RoleCost",
     "RulesPackError",
@@ -86,6 +97,7 @@ __all__ = [
     "create_campaign",
     "data_directory",
     "delete_campaign",
+    "delete_portraits",
     "fake_providers",
     "install_setting_archive",
     "list_rules_packs",
@@ -93,4 +105,8 @@ __all__ = [
     "live_providers",
     "load_ruleset",
     "load_setting_pack",
+    "portrait_ids",
+    "read_portrait",
+    "remove_portrait",
+    "save_portrait",
 ]

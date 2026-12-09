@@ -1103,3 +1103,9 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
   .web-play .fight-button.has-target .button { flex: 1 0 100%; }
   .web-play .fight-at { display: none; }
 }
+
+/* Player-character portraits (D-065). */
+.portrait-controls { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-2) var(--space-4); margin-block-start: var(--space-4); }
+.portrait-controls label { display: grid; gap: var(--space-1); font-size: .86rem; color: var(--muted); }
+.portrait { inline-size: 7rem; aspect-ratio: 1; object-fit: cover; border: var(--stroke) solid var(--rule); border-radius: .25rem; }
+.plate-portrait { float: inline-start; inline-size: 2.25rem; aspect-ratio: 1; object-fit: cover; margin-inline-end: var(--space-2); border-radius: 50%; }

@@ -20,7 +20,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from python_multipart.exceptions import MultipartParseError
 from starlette.concurrency import run_in_threadpool
-from starlette.datastructures import UploadFile
+from starlette.datastructures import FormData, UploadFile
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.formparsers import MultiPartException
 from starlette.middleware.sessions import SessionMiddleware
@@ -30,6 +30,7 @@ from aigm.registry import available
 from aigm.session import (
     INTENT_ERROR_MESSAGE,
     MAX_PARTY,
+    PORTRAIT_LIMIT,
     RULES_ERROR_MESSAGE,
     SETTING_UPLOAD_LIMIT,
     WAITING_MESSAGE,
@@ -38,6 +39,7 @@ from aigm.session import (
     CampaignSession,
     IntentError,
     OldCampaignError,
+    PortraitError,
     ProvidersFactory,
     RulesPackError,
     SettingPackError,
@@ -49,10 +51,15 @@ from aigm.session import (
     config_path,
     data_directory,
     delete_campaign,
+    delete_portraits,
     install_setting_archive,
     list_rules_packs,
     list_settings,
     live_providers,
+    portrait_ids,
+    read_portrait,
+    remove_portrait,
+    save_portrait,
 )
 
 from .auth import COOKIE_NAME, SESSION_SECONDS, Auth
@@ -81,6 +88,7 @@ TESTING_SECONDS = 365 * 24 * 60 * 60
 LOG = logging.getLogger(__name__)
 Field = Annotated[str, Form()]
 SETTING_FORM_LIMIT = SETTING_UPLOAD_LIMIT + 64 * 1024  # Multipart framing and CSRF field.
+PORTRAIT_FORM_LIMIT = PORTRAIT_LIMIT + 64 * 1024
 BAD_PICK_MESSAGE = "Pick one of the options and write a short answer, then try again."
 
 
@@ -94,7 +102,7 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
     data_dir.mkdir(parents=True, exist_ok=True)
     config = config_path()
     storage_monitor = StorageMonitor(data_dir, StorageLimits.load(config))
-    setting_upload_lock = Lock()
+    upload_lock = Lock()  # One upload checks free space and writes at a time.
     factory = providers_factory
     if factory is None:
         providers = live_providers(config)
@@ -223,24 +231,42 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
             status_code=status_code,
         )
 
-    @app.post("/settings/upload")
-    async def upload_setting(request: Request) -> Response:
+    async def upload_form(request: Request, limit: int, max_fields: int) -> FormData | bool:
+        """The parsed form, or whether a refused form was too large."""
         received = 0
 
         async def limited_receive() -> Message:
             nonlocal received
             message = await request.receive()
             received += len(message.get("body", b""))
-            if received > SETTING_FORM_LIMIT:
+            if received > limit:
                 # The multipart parser closes its temporary files on this error.
-                raise MultiPartException("The ZIP must be 20 MB or smaller.")
+                raise MultiPartException("The upload is too large.")
             return message
 
         bounded = Request(request.scope, receive=limited_receive)
         try:
-            form = await bounded.form(max_files=1, max_fields=1)
+            return await bounded.form(max_files=1, max_fields=max_fields)
         except (StarletteHTTPException, MultiPartException, MultipartParseError):
-            too_large = received > SETTING_FORM_LIMIT
+            return received > limit
+
+    def upload_room() -> int | None:
+        """Bytes an upload may use and keep the D-016 reserve free, or ``None`` if unknown."""
+        storage = storage_monitor.read()
+        if storage is None:
+            return None
+        reserve = ceil(
+            (storage.used_bytes + storage.free_bytes)
+            * storage_monitor.limits.min_free_percent
+            / 100
+        )
+        return storage.free_bytes - reserve
+
+    @app.post("/settings/upload")
+    async def upload_setting(request: Request) -> Response:
+        form = await upload_form(request, SETTING_FORM_LIMIT, max_fields=1)
+        if not isinstance(form, FormData):
+            too_large = form
             problem = "The ZIP must be 20 MB or smaller." if too_large else "Invalid upload form."
             return await run_in_threadpool(
                 campaign_list,
@@ -262,20 +288,14 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
 
     def save_setting(request: Request, source: BinaryIO) -> Response:
         try:
-            with setting_upload_lock:
-                storage = storage_monitor.read()
-                if storage is None:
+            with upload_lock:
+                available = upload_room()
+                if available is None:
                     return campaign_list(
                         request,
                         upload_errors=("The server could not check its free storage.",),
                         status_code=503,
                     )
-                reserve = ceil(
-                    (storage.used_bytes + storage.free_bytes)
-                    * storage_monitor.limits.min_free_percent
-                    / 100
-                )
-                available = storage.free_bytes - reserve
                 if available < 0:
                     raise SettingUploadNoSpace(
                         "Server storage is too full to install this setting."
@@ -340,6 +360,10 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
         except (OSError, sqlite3.Error):
             LOG.exception("Could not create campaign %s", name)
             return campaign_list(request, error="Could not create the campaign.", status_code=500)
+        try:
+            delete_portraits(data_dir, name)  # Left behind if an old campaign's cleanup failed.
+        except OSError:
+            LOG.exception("Could not clear old portraits for campaign %s", name)
         return RedirectResponse(request.url_for("play", name=name).path, status_code=303)
 
     def existing_campaign_path(name: str) -> Path:
@@ -384,6 +408,10 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
         except OSError:
             LOG.exception("Could not delete campaign %s", name)
             return campaign_list(request, error="Could not delete the campaign.", status_code=500)
+        try:
+            delete_portraits(data_dir, name)
+        except OSError:
+            LOG.exception("Could not delete portraits for campaign %s", name)
         return RedirectResponse(request.url_for("campaigns").path, status_code=303)
 
     @contextmanager
@@ -443,6 +471,7 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
             scene=scene,
             scene_now=scene.display(),
             has_map=session.setting is not None and session.setting.picture is not None,
+            portraits=portrait_ids(data_dir, name),
             error=error,
             action=action,
             status_code=status_code,
@@ -496,6 +525,82 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
             raise HTTPException(404, "This campaign has no map picture.")
         data, media_type = picture
         return Response(data, media_type=media_type, headers={"X-Content-Type-Options": "nosniff"})
+
+    @app.get("/campaigns/{name}/portrait/{character}")
+    def portrait(name: str, character: str) -> Response:
+        existing_campaign_path(name)
+        picture = read_portrait(data_dir, name, character)
+        if picture is None:
+            raise HTTPException(404, "No portrait.")
+        data, media_type = picture
+        return Response(data, media_type=media_type, headers={"X-Content-Type-Options": "nosniff"})
+
+    @app.post("/campaigns/{name}/portrait")
+    async def portrait_upload(request: Request, name: str) -> Response:
+        """Upload, replace or remove a player character's portrait (D-065)."""
+        form = await upload_form(request, PORTRAIT_FORM_LIMIT, max_fields=3)
+        if not isinstance(form, FormData):
+            problem = "The picture must be 2 MB or smaller." if form else "Invalid upload form."
+            return await run_in_threadpool(
+                change_portrait, request, name, "", None, problem, 413 if form else 400
+            )
+        try:
+            token = form.get("csrf")
+            verify_form(request, token if isinstance(token, str) else "")
+            character = form.get("character")
+            character = character if isinstance(character, str) else ""
+            if form.get("remove") == "on":
+                return await run_in_threadpool(change_portrait, request, name, character, None)
+            upload = form.get("picture")
+            if not isinstance(upload, UploadFile) or not upload.filename:
+                return await run_in_threadpool(
+                    change_portrait, request, name, character, None, "Choose a picture.", 400
+                )
+            data = await upload.read()
+            return await run_in_threadpool(change_portrait, request, name, character, data)
+        finally:
+            await form.close()
+
+    def change_portrait(
+        request: Request,
+        name: str,
+        character: str,
+        data: bytes | None,
+        problem: str = "",
+        status_code: int = 400,
+    ) -> Response:
+        """Save ``data`` as the portrait, or remove it when ``data`` is ``None``."""
+        with open_campaign(existing_campaign_path(name)) as session:
+            if problem:
+                return play_page(request, name, session, status_code=status_code, error=problem)
+            summary = session.summary()
+            characters = {pc for pc, _, _ in summary.party} or {summary.player_id}
+            try:
+                if character not in characters:
+                    raise PortraitError("Unknown character.")
+                if data is None:
+                    remove_portrait(data_dir, name, character)
+                else:
+                    with upload_lock:
+                        room = upload_room()
+                        if room is not None and room >= len(data):
+                            save_portrait(data_dir, name, character, data)
+                    if room is None or room < len(data):
+                        return play_page(
+                            request,
+                            name,
+                            session,
+                            status_code=507,
+                            error="Server storage is too full to keep this picture.",
+                        )
+            except PortraitError as exc:
+                return play_page(request, name, session, status_code=400, error=str(exc))
+            except OSError:
+                LOG.exception("Could not change a portrait for campaign %s", name)
+                return play_page(
+                    request, name, session, status_code=500, error="Could not save the picture."
+                )
+        return RedirectResponse(request.url_for("play", name=name).path, status_code=303)
 
     @app.get("/campaigns/{name}/story")
     def story(request: Request, name: str, page: int = 1) -> Response:

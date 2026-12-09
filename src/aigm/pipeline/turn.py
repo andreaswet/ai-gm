@@ -87,7 +87,7 @@ from aigm.pipeline.intent import (
     _parse_foes,
     _parse_surprise,
 )
-from aigm.pipeline.items import item_deltas
+from aigm.pipeline.items import item_deltas, items_brief
 from aigm.pipeline.jobs import job_deltas, jobs_brief
 from aigm.pipeline.minds import (
     EXTRACTOR_OUTPUT,
@@ -1092,6 +1092,7 @@ class TurnPipeline:
             new_state, new_state.pcs(self.player_id), self.prompts.jobs, self.job_examples
         )
         brief += appointments_brief(new_state, self.ruleset.clock_units())
+        brief += items_brief(new_state)
         query = " ".join([player_input, resolution.summary if resolution else ""])
         memory = _overlay(
             self.memory.retrieve(new_state.scene, query, self.retrieve_k), state, new_state

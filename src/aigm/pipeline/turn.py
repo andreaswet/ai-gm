@@ -81,6 +81,7 @@ from aigm.ruleset import (
     DeclinedChoices,
     Foe,
     FoeTurn,
+    GMActionChoices,
     IntentError,
     Pick,
     RelatedActions,
@@ -135,6 +136,7 @@ class TurnPrompts:
     extractor: $narration $scene $entities
     judge:     $scene $player_input $question $option $answer (the intent model, D-038)
     foe:       $scene $foe $targets $log (the intent model, D-045)
+    foe_choice: $question $foe $options $log (the intent model)
     """
 
     intent: PromptTemplate
@@ -142,6 +144,7 @@ class TurnPrompts:
     extractor: PromptTemplate
     judge: PromptTemplate
     foe: PromptTemplate
+    foe_choice: PromptTemplate = field(default_factory=lambda: load_prompt("foe_choice", 1))
 
     @classmethod
     def load(
@@ -152,6 +155,7 @@ class TurnPrompts:
         extractor: int = 8,
         judge: int = 1,
         foe: int = 2,
+        foe_choice: int = 1,
     ) -> TurnPrompts:
         """Load the given revision of each prompt from ``prompts/``; defaults are the latest."""
         return cls(
@@ -160,6 +164,7 @@ class TurnPrompts:
             load_prompt("extractor", extractor),
             load_prompt("judge", judge),
             load_prompt("foe", foe),
+            load_prompt("foe_choice", foe_choice),
         )
 
 
@@ -436,7 +441,8 @@ class TurnPipeline:
                 if isinstance(self.ruleset, CompelledTurns) and order.actor in state.entities:
                     resolution = self.ruleset.resolve_compelled(order, state_json, dice)
                 if resolution is None and action is not None:
-                    resolution = self.ruleset.resolve(action, state_json, dice)
+                    prepared = self._prepare_action(action, acting_state, calls)
+                    resolution = self.ruleset.resolve(prepared, state_json, dice)
             except UnknownTargetError as exc:
                 intent_error = f"unknown target ID {exc}"
             except IntentError as exc:
@@ -687,17 +693,26 @@ class TurnPipeline:
         """
         ids = [eid for eid, _ in turn.targets]
         waits = {f"wait:{eid}": eid for eid, _ in turn.waits}
+        options = "\n".join(f"{eid}: {name}" for eid, name in turn.targets)
+        history = "\n".join(turn.log) or "(nothing yet this round)"
         try:
-            completion = self._call(
-                "foe",
-                self.prompts.foe.render(
+            prompt = (
+                self.prompts.foe_choice.render(
+                    question=turn.question, foe=turn.name, options=options, log=history
+                )
+                if turn.question
+                else self.prompts.foe.render(
                     scene=_render_scene(state),
                     foe=turn.name,
-                    targets="\n".join(f"{eid}: {name}" for eid, name in turn.targets),
+                    targets=options,
                     waits="\n".join(f"wait:{eid}: {name}" for eid, name in turn.waits)
                     or "(the foe can't wait)",
-                    log="\n".join(turn.log) or "(nothing yet this round)",
-                ),
+                    log=history,
+                )
+            )
+            completion = self._call(
+                "foe",
+                prompt,
                 calls,
                 json_schema={
                     "type": "object",
@@ -714,6 +729,16 @@ class TurnPipeline:
         if isinstance(target, str) and target in waits:
             return {"wait": waits[target]}
         return {"target": target if target in ids else ids[0]}
+
+    def _prepare_action(
+        self, action: Action, state: GameState, calls: list[LLMCall], pick: Pick | None = None
+    ) -> Action:
+        if isinstance(self.ruleset, GMActionChoices) and (
+            decision := self.ruleset.action_choice(action, state.to_json(), pick)
+        ):
+            option = self._pick_target(decision, state, calls)["target"]
+            return self.ruleset.with_action_choice(action, option)
+        return action
 
     def resume(self, waiting: Waiting, pick: Pick | None) -> TurnResult | Waiting:
         """Go on from a waiting roll with the player's pick, or with ``None`` to go on.
@@ -782,7 +807,10 @@ class TurnPipeline:
                 )
             state_json = (waiting.acting_state or waiting.state).to_json()
             if not waiting.defence:  # a defence pick is read by the foes' attacks, not applied here
-                resolution = self.ruleset.choose(action, resolution, pick, state_json, dice)
+                prepared = self._prepare_action(
+                    action, waiting.acting_state or waiting.state, calls, pick
+                )
+                resolution = self.ruleset.choose(prepared, resolution, pick, state_json, dice)
             resolution = replace(resolution, details={**resolution.details, "picks": picks})
             choices = (
                 ()

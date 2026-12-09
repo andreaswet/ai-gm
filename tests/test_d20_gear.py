@@ -62,7 +62,7 @@ def test_two_dice_attacks_replay_from_button_or_typed_intent(
     shutil.copytree(SAMPLE, data / "rules" / "sample")
     path = data / "fight.sqlite3"
     usage = Usage(1, 1, 0)
-    intent = FakeProvider(
+    intent_reply = (
         [
             Completion(
                 '{"kind":"attack","params":{"target":"foe","damage_type":"blunt"},'
@@ -70,7 +70,10 @@ def test_two_dice_attacks_replay_from_button_or_typed_intent(
                 usage,
             )
         ]
+        if critical
+        else []
     )
+    intent = FakeProvider([*intent_reply, Completion('{"target":"take"}', usage)])
 
     def providers(_text: str) -> Providers:
         return Providers(
@@ -89,14 +92,15 @@ def test_two_dice_attacks_replay_from_button_or_typed_intent(
     session = CampaignSession.open(path, providers_factory=providers, data_dir=data)
     if critical:
         result = session.start_turn("I strike Rook with the blunt side of my hookblade.")
-        assert len(intent.calls) == 1
+        assert len(intent.calls) == 2  # player intent and the foe's defence
         prompt = intent.calls[0].messages[-1]["content"]
         assert "Hookblade" in prompt and "damage_type" in prompt
     else:
         attack = next(button for button in session.panel().buttons if button.id == "attack")
         assert [label for _, label in attack.options] == ["Rook (slash)", "Rook (blunt)"]
         result = session.press_turn("attack", attack.options[1][0])
-        assert not intent.calls
+        assert len(intent.calls) == 1  # only the foe's defence
+    assert "dodge" in intent.calls[-1].json_schema["properties"]["target"]["enum"]
     while isinstance(result, WaitingView):
         result = session.choose(None)
     damage_rolls = [r for r in result.rolls if r.label in ("Wren damage", "Wren critical")]

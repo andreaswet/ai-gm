@@ -211,6 +211,19 @@ class FoeTurn:
     targets: tuple[tuple[str, str], ...]
     log: tuple[str, ...] = ()
     waits: tuple[tuple[str, str], ...] = ()
+    question: str = ""
+    """When set, the offered options answer this question instead of choosing a target."""
+
+
+@runtime_checkable
+class GMActionChoices(Protocol):
+    """A ruleset can ask the GM for a decision that applies during an action."""
+
+    def action_choice(
+        self, action: Action, state: JSON, pick: Pick | None = None
+    ) -> FoeTurn | None: ...
+
+    def with_action_choice(self, action: Action, option: str) -> Action: ...
 
 
 @dataclass(frozen=True)

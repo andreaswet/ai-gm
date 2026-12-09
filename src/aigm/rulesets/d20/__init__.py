@@ -125,7 +125,7 @@ from aigm.ruleset import (
     StateDelta,
     UnknownTargetError,
 )
-from aigm.rulesets.d20 import equipment, fear, maneuvers
+from aigm.rulesets.d20 import equipment, fear, maneuvers, npc_combat
 from aigm.rulesets.d20 import fight as fights
 from aigm.rulesets.d20.pack import (
     SIDES,
@@ -365,7 +365,7 @@ def _action_lines(resolution: Resolution | None, actor: str) -> list[str]:
         return []
     details = resolution.details
     attack = resolution.player_attack
-    if attack is None:
+    if attack is None or details.get("defended"):
         lines = [resolution.summary] if resolution.summary else []
     else:
         rows = [attack, AttackRecord.from_json(details.get("free_attack"))]
@@ -1229,7 +1229,11 @@ class D20:
         if "foe" not in details:
             return []
         if not details["attack"]["hit"]:
-            if "pushed" in details or details.get("natural") == NATURAL_FAILURE:
+            if (
+                "pushed" in details
+                or details.get("defended")
+                or details.get("natural") == NATURAL_FAILURE
+            ):
                 return []
             return self._push_choice(action, details, state)
         out: list[Choice] = []
@@ -1390,6 +1394,11 @@ class D20:
                 topped, deltas=[*topped.deltas, *paid], details={**topped.details, "harm": harm}
             )
         again = self._attack(action, state, dice, again=True)
+        hurt = {d.path: d.value for d in again.deltas if d.op == "set" and d.target == action.actor}
+        if hurt:  # a counterattack on the retry: pay the push on top of it, keeping both losses
+            me = {**state["entities"][action.actor], **hurt}
+            after = {**state, "entities": {**state["entities"], action.actor: me}}
+            paid, pushed, cost, push_harm = self._pay_push(action.actor, pick, offered, after)
         summary = (
             f"{resolution.summary}. {name} pushes the roll, {cost}{_push_reason(pushed)}, "
             f"and tries again: {again.summary}. The pushed result stands"
@@ -1621,10 +1630,15 @@ class D20:
         """The next foe to attack when it has more than one character to choose from and no
         pick yet (D-045). Plays the attacks on ``dice`` up to it; the caller passes a copy."""
         pending = self._attacks(action, resolution, state, dice, ask=True, phase=phase)[1]
-        if pending is None or pending["kind"] != "target":
+        if pending is None or pending["kind"] not in ("target", "critical"):
             return None
         return FoeTurn(
-            pending["foe"], pending["name"], pending["options"], pending["log"], pending["waits"]
+            pending["foe"],
+            pending["name"],
+            pending["options"],
+            pending["log"],
+            pending["waits"],
+            pending.get("question", ""),
         )
 
     def _attacks(
@@ -1728,15 +1742,17 @@ class D20:
         fear_reactions: list[str] = []
         if not before:
             log += _action_lines(resolution, actor_name)
-        queue = list(foes)
+        queue = [(f, None) for f in foes]
         while queue:
-            foe = queue.pop(0)
+            foe, extra_target = queue.pop(0)
             char = changes[foe.id]
             name = changes.name(foe.id)
             options = self._targets(fight, actor, changes, state)
             if not options:
                 break  # no one to attack, no roll: the foes left keep their turn for later
             up = fights.can_fight(fight, foe.id, char) and _hp(char, name) > 0
+            if not up and extra_target:
+                continue
             grapples = fight.get("grapples", {})
             grapple_state = {
                 **state,
@@ -1763,7 +1779,16 @@ class D20:
                 if reaction.details.get("fear_turn") and rage_hit is None:
                     done.append(foe.id)
                     continue
-            if rage_hit is None:
+            if extra_target:
+                monster = None
+                target = extra_target
+                if target not in options:
+                    continue
+                target_name = changes.name(target)
+                low = fights.is_prone(fight, target)
+                boons = [f"{target_name} is prone"] if low else []
+                roll = self._foe_roll(char, boons, dice, name, f"{name} extra attack")
+            elif rage_hit is None:
                 waits = (
                     self._npc_waits(fight, foe.id, changes, done, fighting, before) if up else []
                 )
@@ -1785,9 +1810,10 @@ class D20:
                     if fight is not None and other in waits:
                         fight = _swap({**fight, "acted": done}, foe.id, other)
                         log.append(f"{name} waits and lets {changes.name(other)} go first")
-                        queue, done, round_over = self._turns(
+                        remaining, done, round_over = self._turns(
                             fight, actor, fighting, changes, before, True
                         )
+                        queue = [(f, None) for f in remaining]
                         continue
                 done.append(foe.id)
                 if not up:
@@ -1842,10 +1868,41 @@ class D20:
                 roll = _rolled(rage_hit["chance"], rage_hit["roll"])
             hit.append(target)
             damage, defence, defended, counter_damage, moved_by = 0, None, False, None, 0
+            critical = "double"
             effects: list[str] = []
             broken = None
             if roll.success:
-                # A downed character or the target of a fear attack can't react.
+                if (
+                    roll.natural == NATURAL_SUCCESS
+                    and "foe_kind" in char
+                    and char.get("creature") != "monster"
+                    and not extra_target
+                ):
+                    at_hand = self._wielded(char)
+                    critical_options = [("double", "Double the weapon dice")]
+                    if at_hand and at_hand.piercing:
+                        critical_options.append(("armor", "Ignore armor"))
+                    if not partner:
+                        critical_options.extend(
+                            (f"extra:{p}", f"Extra attack on {changes.name(p)}")
+                            for p in options
+                            if p != target
+                        )
+                    if len(critical_options) > 1:
+                        if not chosen and ask:
+                            return Resolution(True, ""), {
+                                "kind": "critical",
+                                "foe": foe.id,
+                                "name": name,
+                                "options": tuple(critical_options),
+                                "log": (*(fight or {}).get("log", []), *log),
+                                "waits": (),
+                                "question": f"Choose a critical effect against {target_name}.",
+                            }
+                        selected = chosen.pop(0).get("target") if chosen else None
+                        if selected in dict(critical_options):
+                            critical = selected
+                # Someone down (at 0 HP and not rallied) can't parry or dodge: no pause.
                 down = _hp(changes[target], target_name) == 0 and not changes[target].get("rallied")
                 terror = monster is not None and monster.effect == "fear"
                 parry_item = None
@@ -1916,6 +1973,7 @@ class D20:
                                 low,
                                 weapon_only=rage_hit is not None,
                                 raw=True,
+                                critical=critical,
                             )
                         broken = equipment.break_parry(
                             target, changes[target], parry_item, parrying, force
@@ -1953,7 +2011,10 @@ class D20:
                         name,
                         low,
                         weapon_only=rage_hit is not None,
+                        critical=critical,
                     )
+                    if critical.startswith("extra:"):
+                        queue.insert(0, (foe, critical.removeprefix("extra:")))
             attacks.append(
                 {
                     "attacker": foe.id,
@@ -2290,6 +2351,7 @@ class D20:
         *,
         weapon_only: bool = False,
         raw: bool = False,
+        critical: str = "double",
     ) -> int:
         """A foe's hit: its damage die (a sheet's weapon dice and damage bonus), doubled on a
         critical hit, plus the pack's die against someone prone, less the target's armor."""
@@ -2300,7 +2362,7 @@ class D20:
         )
         dice_of = (1, char["damage"]) if weapon is None else weapon.damage
         damage = sum(dice.roll(*dice_of, label=f"{name} damage"))
-        if roll.natural == NATURAL_SUCCESS:
+        if roll.natural == NATURAL_SUCCESS and critical == "double":
             damage += sum(dice.roll(*dice_of, label=f"{name} critical"))
         kind = char.get("damage_type")
         if weapon is not None:
@@ -2308,7 +2370,7 @@ class D20:
             kind = next(iter(weapon.types), None)
         if prone and self.pack.prone_damage:
             damage += sum(dice.roll(1, self.pack.prone_damage, label=f"{name} prone damage"))
-        return damage if raw else max(0, damage - self._armor(target, kind))
+        return damage if raw or critical == "armor" else max(0, damage - self._armor(target, kind))
 
     def _movement(self, char: JSON) -> int | None:
         """A character's movement in meters: their own, else the pack's; ``None`` when the
@@ -2835,12 +2897,17 @@ class D20:
         name: str,
         dice: Dice,
         weapon: Weapon | None = None,
+        *,
+        npc: bool = False,
     ) -> D20Roll | None:
         """Roll a parry (the weapon's skill) or a dodge (the pack's evade skill)."""
+        if npc and char.get("creature") == "monster":
+            fixed = self.pack.npc.monster_evade if self.pack.npc else None
+            return roll_under(fixed, [], [], dice, f"{name} {how}") if fixed is not None else None
         skill = weapon.skill if how == "parry" and weapon else self.pack.evade_skill
         if skill is None:
             return None
-        attribute, chance = self._target(char, skill, name)
+        attribute, chance = self._target(char, skill, name, npc=npc)
         banes = self._condition_banes(char, attribute, skill)
         if how == "parry" and weapon:
             banes += self._weapon_banes(char, weapon)
@@ -2877,6 +2944,13 @@ class D20:
         if weapon is not None and weapon is self._weapon(char):
             return self.pack.mishaps
         return tuple(m for m in self.pack.mishaps if m.effect == "none")
+
+    def action_choice(
+        self, action: Action, state: JSON, pick: Pick | None = None
+    ) -> FoeTurn | None:
+        return npc_combat.action_choice(self, action, state, pick)
+
+    with_action_choice = staticmethod(npc_combat.with_action_choice)
 
     def _struck_with(self, char: JSON, details: JSON) -> Weapon | None:
         """The weapon an attack was made with: unarmed while grappling, else the one in hand."""
@@ -2995,20 +3069,47 @@ class D20:
         if len(weapon.types) > 1:
             details["damage_type"] = kind
         details["foe_max"] = _top(foe)
-        if roll.success:
-            # Weapon dice and bonus dice are kept apart: a critical hit doubles only the first.
-            weapon_dice = sum(dice.roll(*weapon.damage, label=f"{name} damage"))
-            crit = roll.natural == NATURAL_SUCCESS
-            # A critical hit doubles the weapon's dice unless the attacker picks another effect.
-            doubled = sum(dice.roll(*weapon.damage, label=f"{name} critical")) if crit else 0
-            extra = self._bonus(char, weapon, dice, name)
-            if prone and pack.prone_damage:
-                extra += sum(dice.roll(1, pack.prone_damage, label=f"{name} prone damage"))
-            armor = 0 if weak else self._armor(foe, kind)
-            damage = self._resisted(foe, kind, max(0, weapon_dice + doubled + extra - armor))
-            deltas += self._hit_deltas(target, foe, damage)
-            details.update(weapon_dice=weapon_dice, extra=extra, crit=crit, weak_spot=weak)
-            details["harm"] = self._killed(deltas, foe_name)
+        reaction = npc_combat.defend(self, action, state, target, dice) if roll.success else None
+        stopped, parrying, item = False, None, ""
+        summary = ""
+        if reaction:
+            how, rolled, item = reaction
+            parrying = pack.weapons.get(item)
+            fight = {**fight, "reacted": [*fight.get("reacted", []), target]}
+            deltas.append(StateDelta("set", FIGHT_TARGET, "", fight))
+            slip.append([foe_name, f"{how}: {rolled.kept} against {rolled.target}"])
+            slip.extend(["Bane", f"{foe_name}: {b}"] for b in rolled.banes)
+            dragon = rolled.natural == NATURAL_SUCCESS
+            stopped = rolled.success and (roll.natural != NATURAL_SUCCESS or dragon)
+            if stopped:
+                summary = f"{foe_name} stops {name}'s attack with a {how}"
+                if dragon and parrying and roll.natural != NATURAL_SUCCESS:
+                    changes = _Changes(state)
+                    harm: list[JSON] = []
+                    counter = self._counter(foe, char, dice, foe_name, parrying)
+                    self._hurt(changes, action.actor, counter, True, True, harm)
+                    deltas.extend(changes.deltas)
+                    details["harm"] = harm
+                    summary += f"; {foe_name} strikes back"
+                details["defended"] = True
+        if roll.success and (not stopped or (parrying and parrying.durability is not None)):
+            weapon_dice, doubled, extra = self._weapon_damage(
+                char, weapon, dice, name, prone, roll.natural == NATURAL_SUCCESS
+            )
+            if stopped:
+                if broken := equipment.break_parry(
+                    target, foe, item, parrying, weapon_dice + doubled + extra
+                ):
+                    deltas.append(broken)
+                    summary += f"; the {item} breaks"
+            else:
+                armor = 0 if weak else self._armor(foe, kind)
+                damage = self._resisted(foe, kind, max(0, weapon_dice + doubled + extra - armor))
+                deltas += self._hit_deltas(target, foe, damage)
+                details.update(
+                    weapon_dice=weapon_dice, extra=extra, crit=bool(doubled), weak_spot=weak
+                )
+                details["harm"] = self._killed(deltas, foe_name)
         elif roll.natural == NATURAL_FAILURE and (mishaps := self._mishaps(char, weapon)):
             (draw,) = dice.roll(1, len(mishaps), label=f"{name} mishap")
             mishap = mishaps[draw - 1]
@@ -3018,22 +3119,25 @@ class D20:
             elif mishap.effect == "dropped":
                 deltas.append(StateDelta("set", action.actor, "dropped_weapon", char["weapon"]))
                 deltas.append(StateDelta("set", action.actor, "weapon", None))
+        hit = roll.success and not stopped
         details.update(
             roll=roll.kept,
             natural=roll.natural,
-            attack={"name": name, "target": foe_name, "hit": roll.success, "damage": damage},
+            attack={"name": name, "target": foe_name, "hit": hit, "damage": damage},
         )
-        word = f"hits {foe_name} for {damage} damage" if roll.success else f"misses {foe_name}"
-        return self._closed(
-            Resolution(
-                roll.success,
-                f"{name} {word} (rolled {roll.kept} against {chance})",
-                deltas,
-                details,
-            ),
-            steps,
-            helper,
-        )
+        word = f"hits {foe_name} for {damage} damage" if hit else f"misses {foe_name}"
+        summary = summary or f"{name} {word} (rolled {roll.kept} against {chance})"
+        return self._closed(Resolution(hit, summary, deltas, details), steps, helper)
+
+    def _weapon_damage(
+        self, char: JSON, weapon: Weapon, dice: Dice, name: str, prone: bool, double: bool
+    ) -> tuple[int, int, int]:
+        base = sum(dice.roll(*weapon.damage, label=f"{name} damage"))
+        crit = sum(dice.roll(*weapon.damage, label=f"{name} critical")) if double else 0
+        extra = self._bonus(char, weapon, dice, name)
+        if prone and self.pack.prone_damage:
+            extra += sum(dice.roll(1, self.pack.prone_damage, label=f"{name} prone damage"))
+        return base, crit, extra
 
     @staticmethod
     def _closed(resolution: Resolution, steps: int, helper: str | None) -> Resolution:
@@ -4093,7 +4197,11 @@ class D20:
     def narration_brief(self, resolution: Resolution) -> str:
         details = resolution.details
         summary = resolution.summary
-        if (strike := details.get("attack")) is not None and "foe_max" in details:
+        if (
+            (strike := details.get("attack")) is not None
+            and "foe_max" in details
+            and not details.get("defended")
+        ):
             # The size of the blow in words; the numbers stay on the slip (D-035).
             hit = f"hits {strike['target']}: {_size(strike['damage'], details['foe_max'])}"
             summary = f"{strike['name']} {hit if strike['hit'] else 'misses ' + strike['target']}"

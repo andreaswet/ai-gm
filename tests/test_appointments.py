@@ -13,6 +13,7 @@ from aigm.pipeline.appointments import (
     appointment_deltas,
     appointments,
     appointments_brief,
+    clock_text,
     missed_deltas,
 )
 from aigm.pipeline.extraction import check_extracted
@@ -119,3 +120,10 @@ def test_a_turn_without_a_clock_drops_the_row_with_a_reason() -> None:
         result = pipeline.run("When is the fair?", state, 1)
     assert not appointments(result.state)
     assert any("no clock" in d.reason for d in result.dropped)
+
+
+def test_the_extractor_gets_the_time_now_and_the_unit_sizes() -> None:
+    assert (
+        clock_text(5, UNITS) == "Now: Day 2, shift 2. Units: shift (the smallest); 1 day = 4 shift."
+    )
+    assert clock_text(0, ()) == "(none)"

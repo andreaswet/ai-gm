@@ -48,7 +48,12 @@ from aigm.llm import (
 )
 from aigm.memory import EntityRecord, RetrievedMemory
 from aigm.pipeline.apply import _apply_checked, _committed_delta
-from aigm.pipeline.appointments import appointment_deltas, appointments_brief, missed_deltas
+from aigm.pipeline.appointments import (
+    appointment_deltas,
+    appointments_brief,
+    clock_text,
+    missed_deltas,
+)
 from aigm.pipeline.companions import bond, companion_deltas
 from aigm.pipeline.crimes import crime_deltas, crimes_brief
 from aigm.pipeline.deaths import death_deltas
@@ -1104,7 +1109,7 @@ class TurnPipeline:
                 player_input=player_input,
                 narration=narration,
                 scene=_render_scene(new_state),
-                clock_units=", ".join(u.name for u in self.ruleset.clock_units()) or "(none)",
+                clock=clock_text(new_state.clock, self.ruleset.clock_units()),
                 entities=json.dumps(extractor_entities(new_state, hits), sort_keys=True),
             ),
             calls,
@@ -1116,6 +1121,7 @@ class TurnPipeline:
         facts_saved = 0
         proposals = _proposals(output, dropped)
         # Overused names become rarer, in the record and the narration alike (#232).
+        extractor_narration = narration  # what the extractor quoted from (D-084)
         narration = rarer_names(proposals, narration, new_state, self.names, dice)
         parsed = [(proposal, *_parse_delta(proposal)) for proposal in proposals]
         pcs = new_state.pcs(self.player_id)
@@ -1224,7 +1230,7 @@ class TurnPipeline:
         wrongs, bad_crimes = crime_deltas(output, new_state, pcs)
         # Things set for a later time on the clock (D-084).
         dates, bad_dates = appointment_deltas(
-            output, new_state, self.ruleset.clock_units(), narration
+            output, new_state, self.ruleset.clock_units(), extractor_narration
         )
         bad += [*bad_acts, *bad_bonds, *bad_items, *bad_jobs, *bad_vows, *bad_crimes, *bad_dates]
         dropped += [DroppedDelta(row, reason) for row, reason in bad]

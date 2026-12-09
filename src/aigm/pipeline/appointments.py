@@ -195,6 +195,19 @@ def _line(state: GameState, aid: str, record: JSON, units: tuple[ClockUnit, ...]
     return f"{line} ({clock_label(record['at'], units)})"
 
 
+def clock_text(clock: int, units: tuple[ClockUnit, ...]) -> str:
+    """The time now and the clock units with their sizes, for the extractor to turn "at
+    dawn" or "on day 4" into an amount from now; ``(none)`` in a game with no clock."""
+    if not units:
+        return "(none)"
+    sizes = [f"{units[0].name} (the smallest)"]
+    sizes += [
+        f"1 {big.name} = {big.size // small.size} {small.name}"
+        for small, big in zip(units, units[1:], strict=False)
+    ]
+    return f"Now: {clock_label(clock, units)}. Units: {'; '.join(sizes)}."
+
+
 def appointments_brief(state: GameState, units: tuple[ClockUnit, ...]) -> str:
     """Narrator context: open appointments due soon, and those whose time has passed."""
     if not units:

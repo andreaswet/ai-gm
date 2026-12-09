@@ -33,7 +33,7 @@ RENDER_CASES = {
     "extractor": {
         "player_input": PLAYER_INPUT,
         "scene": SCENE,
-        "clock_units": "round, stretch, shift, day",
+        "clock": "Now: Day 1, shift 2. Units: shift (the smallest); 1 day = 4 shift.",
         "entities": json.dumps({"rowan": {"kind": "npc", "name": "Rowan"}}),
         "narration": "Rowan closes the gate. A copper bell hangs beside it.",
     },

@@ -264,8 +264,9 @@ each out when nothing like it happened:
   character says or the world shows counts, never the player's words alone; a
   made-up deadline someone states still counts. Give `what` (at most 15
   words), `where` (a place ID, if known), `who` (character IDs, if any), `when`
-  (an `amount` and a `unit` from Clock units below, counted from
-  now) and `quote`: the exact words from the narration that set it.
+  (an `amount` and a `unit` from Game clock below, counted from now; for a
+  set time such as dawn or day 4, count from the time now) and `quote`: the
+  exact words from the narration that set it.
 - `appointments_closed`: an open appointment happened or was called off this
   turn. Give the `appointment` ID, the `status` (`done` or `called off`) and a
   one-line `reason`.
@@ -301,8 +302,8 @@ engine validates proposals before applying them. Return JSON only.
 ## Current scene
 Mira stands at the toll gate.
 
-## Clock units
-round, stretch, shift, day
+## Game clock
+Now: Day 1, shift 2. Units: shift (the smallest); 1 day = 4 shift.
 
 ## Existing entities
 {"rowan": {"kind": "npc", "name": "Rowan"}}

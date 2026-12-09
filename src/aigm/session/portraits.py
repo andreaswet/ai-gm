@@ -1,4 +1,4 @@
-"""Portrait pictures the player uploads for their characters (D-065).
+"""Portrait pictures the player uploads for their characters (D-066).
 
 Each campaign keeps its portraits in ``<data dir>/portraits/<campaign>/``, one
 file per player character, named ``<character id>.<png|jpg|webp>``.

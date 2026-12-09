@@ -537,7 +537,7 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
 
     @app.post("/campaigns/{name}/portrait")
     async def portrait_upload(request: Request, name: str) -> Response:
-        """Upload, replace or remove a player character's portrait (D-065)."""
+        """Upload, replace or remove a player character's portrait (D-066)."""
         form = await upload_form(request, PORTRAIT_FORM_LIMIT, max_fields=3)
         if not isinstance(form, FormData):
             problem = "The picture must be 2 MB or smaller." if form else "Invalid upload form."

@@ -10,11 +10,22 @@ from aigm.core import Entity, GameState, Scene
 from aigm.llm import Completion, FakeProvider, Usage
 from aigm.memory import MemoryStore
 from aigm.pipeline import Providers, TurnPipeline, TurnPrompts
-from aigm.pipeline.extraction import STANDING, check_extracted, faction_upkeep, founded
+from aigm.pipeline.extraction import (
+    STANDING,
+    check_extracted,
+    faction_upkeep,
+    founded,
+    goal_history,
+)
 from aigm.pipeline.relations import group_deltas, groups_brief, relation_deltas, step
 from aigm.ruleset import StateDelta
 
-GUILD = {"kind": "faction", "name": "Ferrymen's Guild", "members": ["osk"]}
+GUILD = {
+    "kind": "faction",
+    "name": "Ferrymen's Guild",
+    "goal": "Keep the crossing toll for guild boats only",
+    "members": ["osk"],
+}
 NARRATION = "Osk taps the badge of the Ferrymen's Guild on his oilskin."
 
 
@@ -49,6 +60,9 @@ def test_the_narration_names_a_group_with_a_saved_member() -> None:
     # Any saved character may belong, not only those present.
     away = StateDelta("create", "guild", "", {**GUILD, "members": ["bram"]})
     assert check_extracted(away, state, ["pc"], "", narration=NARRATION) is None
+    aimless = {k: v for k, v in GUILD.items() if k != "goal"}
+    no_goal = StateDelta("create", "guild", "", aimless)
+    assert "needs a goal" in check_extracted(no_goal, state, ["pc"], "", narration=NARRATION)
     nobody = StateDelta("create", "guild", "", {**GUILD, "members": []})
     assert "saved member" in check_extracted(nobody, state, ["pc"], "", narration=NARRATION)
     unnamed = check_extracted(delta, state, ["pc"], "I wave.", narration="Osk nods.")
@@ -86,8 +100,24 @@ def test_the_brief_shows_the_groups_step_when_a_member_is_here() -> None:
     state = _guild(_state(), score=-30)
     brief = groups_brief(state)
     assert f"Ferrymen's Guild, {step(-30)} toward the player (here: Osk)" in brief
+    assert "wants: Keep the crossing toll" in brief
     state.scene.present.remove("osk")
     assert groups_brief(state) == ""
+
+
+def test_a_new_goal_keeps_the_old_one_in_the_groups_history() -> None:
+    state = _guild(_state())
+    new = StateDelta("set", "guild", "goal", "Win back the river from the smugglers")
+    assert check_extracted(new, state, ["pc"]) is None
+    assert goal_history(new, state, 7) == StateDelta(
+        "set", "guild", "past_goals", [{"goal": GUILD["goal"], "turn": 7}]
+    )
+    state.entities["guild"].attrs.update(goal=new.value, past_goals=[{"goal": "Old", "turn": 7}])
+    assert "wanted before: Old" in groups_brief(state)
+    long = StateDelta("set", "guild", "goal", "word " * 21)
+    assert "at most" in (check_extracted(long, state, ["pc"]) or "")
+    written = StateDelta("set", "guild", "past_goals", [])
+    assert check_extracted(written, state, ["pc"])
 
 
 def test_the_dead_leave_a_group_in_the_world() -> None:

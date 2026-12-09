@@ -13,7 +13,9 @@ The extractor reports three lists, and code checks each row:
   in the narration for theirs. A favour or a debt owed is a promise too.
 - ``promises_kept`` and ``promises_broken``: an open promise was kept or broken, by number.
 
-A done job with a promised reward becomes the giver's open promise (D-064). A promise the
+A done job with a promised reward becomes the giver's open promise (D-064). When the reward
+is paid the same turn, the extractor names the ``job`` in ``promises_kept`` instead of a
+number, and the promise is recorded as kept. A promise the
 player breaks counts as a lie found out toward that person (D-067), unless the extractor
 already reported an act for them this turn.
 """
@@ -68,10 +70,11 @@ PROMISE_SCHEMAS: JSON = {
             "description": f"Open promises {how} this turn.",
             "items": {
                 "type": "object",
-                "required": ["person", "promise", "reason"],
+                "required": ["person", "reason"],
                 "properties": {
                     "person": _TEXT,
                     "promise": {"type": "integer", "minimum": 1},
+                    "job": _TEXT,
                     "reason": _TEXT,
                 },
             },
@@ -171,11 +174,27 @@ def promise_deltas(
         mine.append({**row, **extra})
         return None
 
+    kept_rows = data.get("promises_kept", [])
+    kept_rows = kept_rows if isinstance(kept_rows, list) else []
+    paid = {
+        (row.get("person"), row.get("job")): _text(row.get("reason"), "reason")
+        for row in kept_rows
+        if isinstance(row, dict) and "job" in row
+    }
     for jid in done_jobs:
         job = state.entities[jid].attrs if jid in state.entities else {}
         reward, giver = job.get("reward"), person(job.get("giver"))
         if giver and isinstance(reward, str) and reward.strip().lower() not in NOTHING:
-            add(giver, "them", reward, owed=True, job=jid)
+            fresh = add(giver, "them", reward, owed=True, job=jid) is None
+            if fresh and paid.get((giver, jid)):  # paid as the job was done
+                row = own(giver)[-1]
+                row.update(status="kept", reason=paid.pop((giver, jid)), intent="mean it")
+                changed.add((giver, row["n"]))
+    bad += [
+        (row, "a job is named only, with a reason, for a reward paid as the job is done")
+        for row in kept_rows
+        if isinstance(row, dict) and "job" in row and (row.get("person"), row.get("job")) in paid
+    ]
 
     rows = data.get("promises_made", [])
     for row in rows if isinstance(rows, list) else []:
@@ -201,6 +220,8 @@ def promise_deltas(
         rows = data.get(key, [])
         for row in rows if isinstance(rows, list) else []:
             info = row if isinstance(row, dict) else {}
+            if status == "kept" and "job" in info:
+                continue  # a reward paid as its job was done, handled above
             eid, n = person(info.get("person")), info.get("promise")
             mine = own(eid) if eid else []
             found = next((p for p in mine if p.get("n") == n), None) if type(n) is int else None

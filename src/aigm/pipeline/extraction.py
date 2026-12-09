@@ -40,11 +40,12 @@ CODE_ONLY = (
     "companionship",
     "promises",
     "standing",
+    "past_goals",
 )
 """Fields only code writes: the last known place, a faction's founder, a person's sheet,
 what they know about the player, how they feel about them, whether and how they travel
 with the party, and the promises between them and the player (D-032, D-059, D-067, D-068,
-D-070, D-079), and a group's standing with the player (D-080)."""
+D-070, D-079), and a group's standing with the player and its past goals (D-080)."""
 EXTRACTOR_SCHEMA: JSON = {
     "type": "object",
     "required": ["deltas", "scene"],
@@ -216,7 +217,9 @@ FOUNDER = "founder"
 STANDING = "standing"
 """A group in the world's standing with the player, kept by code (D-080): the same
 ``score`` as a person's relationship (D-067)."""
-FACTION_KEYS = frozenset({"kind", "name", "description", "members", "founded"})
+GOAL_LIMIT = 20
+"""Word limit of a group's goal (D-080): what it wants now, for the narrator to use."""
+FACTION_KEYS = frozenset({"kind", "name", "description", "goal", "members", "founded"})
 FOUNDED = "founded"
 """Set to true on a new faction the player founds (D-059), not one they mention (D-080)."""
 
@@ -246,10 +249,11 @@ def _check_faction(
     narration: str = "",
 ) -> str | None:
     """A new faction is either the player's own, founded and named in their input this
-    turn (D-059), or a group in the world: named in the narration, with at least one saved
-    character shown to belong to it (D-080). Then only its ``description`` (within its
-    limit) and ``members`` change. A character joins the player's faction only if they are
-    present; a group in the world may list any saved character. Anyone may be dropped."""
+    turn (D-059), or a group in the world: named in the narration, with a ``goal`` and at
+    least one saved character shown to belong to it (D-080). Then only its ``description``,
+    ``goal`` (within their limits) and ``members`` change. A character joins the player's
+    faction only if they are present; a group in the world may list any saved character.
+    Anyone may be dropped."""
     value = delta.value
     world = False
     if delta.op == "create" and not delta.path:
@@ -267,6 +271,8 @@ def _check_faction(
             world = True
             if not value.get("members"):
                 return "a group in the world needs at least one saved member"
+            if "goal" not in value:
+                return "a group in the world needs a goal: what it wants now"
         else:
             return "a group in the world must be named in the narration"
         if world and any(
@@ -274,24 +280,28 @@ def _check_faction(
             for e in state.entities.values()
         ):
             return "that faction already exists"
-        fields = {k: v for k, v in value.items() if k in ("description", "members")}
+        fields = {k: v for k, v in value.items() if k in ("description", "goal", "members")}
         joined: Collection[str] = ()
     elif delta.target not in state.entities:
         return "there is no such faction"
     elif not ({FOUNDER, STANDING} & state.entities[delta.target].attrs.keys()):
         return "an old faction entry is left as it is"
-    elif delta.op == "set" and delta.path in ("description", "members"):
+    elif delta.op == "set" and delta.path in ("description", "goal", "members"):
         fields = {delta.path: value}
         joined = state.entities[delta.target].attrs.get("members", [])
         world = world_faction(state.entities[delta.target])
     else:
-        return "the extractor may only change a faction's description or members"
+        return "the extractor may only change a faction's description, goal or members"
     if "description" in fields:
         text = fields["description"]
         if not isinstance(text, str) or not text.strip():
             return "description must be a non-empty text"
         if len(text.split()) > FACTION_LIMIT:
             return f"description is over its {FACTION_LIMIT} word limit; the old text stays"
+    if "goal" in fields:
+        goal = fields["goal"]
+        if not isinstance(goal, str) or not 0 < len(goal.split()) <= GOAL_LIMIT:
+            return f"goal must be one line of at most {GOAL_LIMIT} words"
     if "members" in fields:
         members = fields["members"]
         if not isinstance(members, list) or not all(isinstance(m, str) for m in members):
@@ -323,6 +333,23 @@ def founded(delta: StateDelta, founder: str) -> StateDelta:
                 delta.op, delta.target, "", {**value, **(kept or {STANDING: {"score": 0}})}
             )
     return delta
+
+
+PAST_GOALS = "past_goals"
+"""A group's goals it reached or gave up, oldest first, kept by code (D-080)."""
+
+
+def goal_history(delta: StateDelta, state: GameState, turn: int) -> StateDelta | None:
+    """When a checked ``set`` gives a faction a new goal, the old one goes to its history."""
+    entity = state.entities.get(delta.target)
+    if delta.op != "set" or delta.path != "goal" or entity is None or entity.kind != FACTION:
+        return None
+    old = entity.attrs.get("goal")
+    if not isinstance(old, str) or old == delta.value:
+        return None
+    past = entity.attrs.get(PAST_GOALS)
+    rows = past if isinstance(past, list) else []
+    return StateDelta("set", delta.target, PAST_GOALS, [*rows, {"goal": old, "turn": turn}])
 
 
 def faction_upkeep(state: GameState) -> list[StateDelta]:

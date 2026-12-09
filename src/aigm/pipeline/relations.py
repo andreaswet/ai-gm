@@ -204,7 +204,7 @@ def group_deltas(
 
 def groups_brief(state: GameState) -> str:
     """Narrator context: groups in the world with a member present, their standing step
-    with the player and their description (D-080). Story only, no dice."""
+    with the player, their goal and their description (D-080). Story only, no dice."""
     lines = []
     for entity in state.entities.values():
         members = entity.attrs.get("members")
@@ -218,12 +218,17 @@ def groups_brief(state: GameState) -> str:
         names = ", ".join(entity_title(state.entities[m].attrs) or m for m in here)
         line = f"- {entity.attrs.get('name', entity.id)}, {step(score)} toward the player"
         line += f" (here: {names})"
+        if entity.attrs.get("goal"):
+            line += f"; wants: {entity.attrs['goal']}"
+        past = entity.attrs.get("past_goals")
+        if isinstance(past, list) and past and isinstance(past[-1], dict):
+            line += f"; wanted before: {past[-1].get('goal')}"
         if entity.attrs.get("description"):
             line += f": {entity.attrs['description']}"
         lines.append(line)
     if not lines:
         return ""
     return (
-        "\nGroups here. A member acts on their own feelings and their group's standing:\n"
-        + "\n".join(lines)
+        "\nGroups here. A member acts on their own feelings, works toward what their group "
+        "wants, and treats the player by its standing:\n" + "\n".join(lines)
     )

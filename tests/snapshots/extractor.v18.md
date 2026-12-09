@@ -96,7 +96,9 @@ record for the same person.
 ## Factions
 
 A faction is an entity of kind `faction` with only `name`, a `description` of
-what the group is for (at most 100 words), and `members` (character IDs). Create
+what the group is for (at most 100 words), a `goal` (what it wants now, one line
+of at most 20 words, such as "Drive the smugglers off the east docks") and
+`members` (character IDs). Create
 one in two cases only:
 - The player's own input this turn founds a group and names it (such as "I
   found the Lantern Company"). Use exactly the name the player wrote, add
@@ -105,11 +107,13 @@ one in two cases only:
 - The narration names an organised group, such as a guild, a cult, a noble
   house or the town watch, and shows at least one character in Existing
   entities belongs to it. Use the name as the narration gives it; `members` are
-  the saved characters the story shows belong to it. A group named only in the
+  the saved characters the story shows belong to it, and give it a `goal`. A
+  group named only in the
   player's words is not created this way, and never create one twice.
 
 For an existing faction, `set` its `description` when play shows what the group
-has done, and `set` its `members` to the whole new list when the story shows a
+has done, `set` its `goal` when the group reaches it or wants something new, and
+`set` its `members` to the whole new list when the story shows a
 saved character joining or belonging to it, or when a member dies or leaves.
 For the player's own faction, only characters present may join. Never change a
 faction's name. A group in the world has a standing with the player, kept by
@@ -216,7 +220,8 @@ one. Report three lists, and leave each out when nothing like it happened:
   The quote is the player's exact words this turn for a player's promise, or the
   exact words from the narration for theirs. A job's reward is not reported here.
 - `promises_kept`: an open promise was kept this turn. Give the `person`, the
-  `promise` number and a one-line `reason`.
+  `promise` number and a one-line `reason`. When a job is done this turn and
+  its giver pays the reward at once, give the `job` ID instead of a number.
 - `promises_broken`: an open promise was broken this turn. Report the player's
   broken promise when the person finds out it was broken. Give the `person`,
   the `promise` number and a one-line `reason`.

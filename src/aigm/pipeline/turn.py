@@ -64,6 +64,7 @@ from aigm.pipeline.extraction import (
     extractor_entities,
     faction_upkeep,
     founded,
+    goal_history,
     last_place_deltas,
     player_factions,
     usually_here_brief,
@@ -1105,6 +1106,7 @@ class TurnPipeline:
             json_schema=EXTRACTOR_OUTPUT,
         )
         extracted: list[StateDelta] = []
+        past_goals: list[StateDelta] = []  # a group's replaced goals (D-080)
         output = _extractor_output(extraction.text, dropped)
         facts_saved = 0
         proposals = _proposals(output, dropped)
@@ -1133,6 +1135,8 @@ class TurnPipeline:
             elif delta is not None:
                 # The player founds a faction (D-059), or the story names a group (D-080).
                 delta = founded(delta, acting)
+                if old := goal_history(delta, new_state, turn):
+                    past_goals.append(old)
             if delta is not None:
                 try:
                     new_state, delta = _apply_extracted(self.ruleset, new_state, delta, dropped)
@@ -1212,7 +1216,7 @@ class TurnPipeline:
         new_state = _apply_scene(
             self.ruleset,
             new_state,
-            [*learned, *felt, *standing, *bonds, *moved, *work, *vows],
+            [*learned, *felt, *standing, *bonds, *moved, *work, *vows, *past_goals],
             turn,
             extracted,
             dropped,

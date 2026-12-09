@@ -740,6 +740,7 @@ class D20:
                                     "the actor with this attempt, if any: their exact ID.",
                                 },
                                 **trader,
+                                **self._item_params(),
                                 "passive": {
                                     "type": "boolean",
                                     "description": "True when the game master calls for "
@@ -957,6 +958,31 @@ class D20:
                 "enum": list(self.pack.foes),
                 "creatures": {kind: sheet.creature for kind, sheet in self.pack.foes.items()},
             }
+        }
+
+    def _item_params(self) -> JSON:
+        """Test params naming the items that matter, when the pack gives items effects."""
+        rules = self.pack.items.values()
+        if not any(r.boon or r.bane or r.needed or r.required or r.reach for r in rules):
+            return {}
+        listed = [
+            k
+            for k, r in self.pack.items.items()
+            if r.boon or r.bane or r.needed or r.required or r.reach
+        ]
+        return {
+            "items": {
+                "type": "array",
+                "items": {"enum": listed},
+                "description": "Every listed item whose having or lacking matters for this "
+                "attempt, carried or not, such as lockpicks for a lock or a blanket in the "
+                "cold. The rules add the boons and banes; leave them out of the reasons.",
+            },
+            "meters": {
+                "type": "integer",
+                "description": "Only when a listed item's range matters, such as a "
+                "grappling hook: how far, in meters.",
+            },
         }
 
     def _trade_actions(self) -> list[JSON]:
@@ -1205,6 +1231,12 @@ class D20:
             raise IntentError("a test needs a skill or attribute")
         attribute, target = self._target(char, skill, name)
         boons, banes = _reasons(params, "boons"), _reasons(params, "banes")
+        found, lacking, refusal = carry.item_effects(
+            self.pack, char, skill, params.get("items"), params.get("meters")
+        )
+        if refusal is not None:  # issue #327: code, not the AI, judges what items do
+            return Resolution(False, f"{name} can't: {refusal}", [], {"refused": True})
+        boons, banes = [*boons, *found], [*banes, *lacking]
         opponent = params.get("opponent")
         if opponent is not None and not isinstance(opponent, dict):
             raise IntentError("the opponent must be an object")
@@ -3204,7 +3236,23 @@ class D20:
             raise IntentError(f"{name} can't act now")
         if target == actor_id and not rally and not alone:
             raise IntentError(f"{name} can't save their own life with others around")
-        if not rally:
+        boons: list[str] = []
+        used: list[StateDelta] = []
+        if not rally and rules.bandage:  # a counted item, one used each try (issue #327)
+            skill, banes = rules.heal_skill, []
+            items = carry.carried(actor)
+            key = next((k for k in items if k.lower() == rules.bandage.lower()), None)
+            if key is None:
+                banes.append(f"no {rules.bandage.lower()}")
+            else:
+                left = {k: n - (k == key) for k, n in items.items()}
+                used.append(
+                    StateDelta("set", actor_id, "items", {k: n for k, n in left.items() if n})
+                )
+            boons = [  # carried items that help this skill, such as surgical tools
+                k for k in items if (r := carry._rule(self.pack, k)) and skill in r.boon
+            ]
+        elif not rally:
             skill, banes = (
                 rules.heal_skill,
                 [] if actor.get("bandages") is True else ["no bandages"],
@@ -3215,17 +3263,18 @@ class D20:
             skill, banes = rules.rally_skill, []
         attribute, chance = self._target(actor, skill, name)
         banes += self._condition_banes(actor, attribute, skill)
-        roll = roll_under(chance, [], banes, dice, f"{name} {'rally' if rally else 'save'} roll")
-        slip = [["Bane", r] for r in banes] + [["Roll", f"{roll.kept} against {chance}"]]
+        roll = roll_under(chance, boons, banes, dice, f"{name} {'rally' if rally else 'save'} roll")
+        slip = [["Boon", r] for r in boons] + [["Bane", r] for r in banes]
+        slip.append(["Roll", f"{roll.kept} against {chance}"])
         details: JSON = {"slip": slip, "natural": roll.natural, "roll": roll.kept}
-        deltas: list[StateDelta] = []
+        deltas: list[StateDelta] = list(used)
         verb = "rallies" if rally else "tries to save"
         if roll.success and rally:
             deltas.append(StateDelta("set", target, "rallied", True))
         elif roll.success:
             changes = _Changes(state)
             details["saved"] = self._recover(changes, target, dice)
-            deltas = changes.deltas
+            deltas = [*used, *changes.deltas]
         details["tend"] = {"name": name, "target": theirs, "rally": rally, "ok": roll.success}
         word = "succeeds" if roll.success else "fails"
         return Resolution(roll.success, f"{name} {verb} {theirs} and {word}", deltas, details)

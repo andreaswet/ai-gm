@@ -247,6 +247,8 @@ rolls = 3
 recover = 6
 rally_skill = "Pleading"
 heal_skill = "Mending"
+# Optional (#327): the item a life-saving try uses up; without one the try has a bane.
+bandage = "Bandages"
 # A survivor who fails an HP-attribute roll draws a d20 injury: the first row that fits.
 # days = [dice, sides] of healing time; no days = lasting. bane = attributes hit by a bane.
 injuries = [
@@ -466,3 +468,28 @@ limit = 2
 
 [services."Road toll"]
 price = 5
+
+# Items that change rolls (#327): boon/bane = skills it helps or hinders when it matters
+# and is carried, needed = skills with a bane without it, required = skills that can't be
+# tried without it, reach = an attribute: works up to that many meters, a bane to twice.
+[items.Lockpicks]
+boon = ["Sneaking"]
+price = 40
+
+[items.Bandages]
+price = 5
+
+[items."Bone saw"]
+boon = ["Mending"]
+
+[items."Wool blanket"]
+needed = ["GRT"]
+
+[items."Fine coat"]
+boon = ["Pleading"]
+
+[items."Tinderbox"]
+required = ["Tracking"]
+
+[items."Hook and line"]
+reach = "MIG"

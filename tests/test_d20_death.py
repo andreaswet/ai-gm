@@ -9,7 +9,7 @@ import pytest
 
 from aigm import registry
 from aigm.dice import Dice, Roll
-from aigm.ruleset import Action, Foe, IntentError, Resolution, RulesPackError
+from aigm.ruleset import Action, Foe, IntentError, Resolution, RulesPackError, StateDelta
 from aigm.rulesets.d20 import D20, DAY
 from aigm.rulesets.d20 import fight as fights
 from aigm.rulesets.d20.pack import load_rules_pack
@@ -228,11 +228,13 @@ def test_saving_a_life_stops_the_death_rolls_and_gives_hp_back() -> None:
     pc = _apply(state, result)["entities"]["pc"]
     assert pc["hp"] == 4 and pc["death"] is None and pc["rallied"] is False
     assert "no longer at 0 HP" in RS.narration_brief(result)
-    # With bandages there is no bane, and a failed roll can be tried again.
+    # With bandages there is no bane, each try uses one up (#327), and a failed roll can be
+    # tried again.
     state = _state(**DOWN)
-    state["entities"]["ash"]["bandages"] = True
+    state["entities"]["ash"]["items"] = {"Bandages": 2}
     result = RS.resolve(Action("save_life", "ash", {"target": "pc"}), state, Scripted(19))
-    assert not result.success and result.deltas == [] and result.details["slip"][0][0] == "Roll"
+    assert not result.success and result.details["slip"][0][0] == "Roll"
+    assert result.deltas == [StateDelta("set", "ash", "items", {"Bandages": 1})]
 
 
 def test_only_a_character_alone_can_save_their_own_life() -> None:

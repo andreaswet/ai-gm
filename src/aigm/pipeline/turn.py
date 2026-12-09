@@ -85,6 +85,7 @@ from aigm.pipeline.minds import (
     logged_minds,
     parse_minds,
     people_brief,
+    people_sheets,
 )
 from aigm.pipeline.names import rarer_names
 from aigm.pipeline.people import (
@@ -178,7 +179,7 @@ class TurnPrompts:
     """Templates for the model roles. Slots are listed in prompts/README.md.
 
     intent:    $player_input $actor $scene $action_schema $entities $recent $people
-    narrator:  $player_input $scene $brief $people $memory
+    narrator:  $player_input $scene $brief $people $memory, and $sheets from v12
     extractor: $player_input $narration $scene $entities
     judge:     $scene $player_input $question $option $answer (the intent model, D-038)
     foe:       $scene $foe $targets $log (the intent model, D-045)
@@ -1060,13 +1061,18 @@ class TurnPipeline:
         intent_out = next((_intent_data(c.text) for c in calls if c.role == "intent"), None)
         minds, bad_minds = parse_minds(intent_out, state, state.pcs(self.player_id))
         dropped += [DroppedDelta(row, reason) for row, reason in bad_minds]
+        # A narrator prompt with a $sheets slot gets the sheets apart, before its cache mark.
+        apart = "$sheets" in self.prompts.narrator.user
+        pcs_now = new_state.pcs(self.player_id)
         narrator_slots = {
             "player_input": player_input,
             "scene": _render_scene(new_state),
             "brief": brief,
-            "people": people_brief(new_state, new_state.pcs(self.player_id), minds) or "(none)",
+            "people": people_brief(new_state, pcs_now, minds, sheets=not apart) or "(none)",
             "memory": _render_memory(memory, recent),
         }
+        if apart:
+            narrator_slots["sheets"] = people_sheets(new_state, pcs_now) or "(none)"
         narrator_messages = self.prompts.narrator.render(**narrator_slots)
         narrator_input = _narrator_input(
             narrator_messages, narrator_slots, memory, recent, new_state

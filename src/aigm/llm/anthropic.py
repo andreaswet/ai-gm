@@ -19,6 +19,10 @@ _UNSUPPORTED_FORCED_TOOL_CHOICE = 'tool_choice: type "tool" and "any" are not su
 # for an hour: a player's pause between turns can be longer than the 5-minute default.
 # Prefixes under the model's minimum (512 tokens on current models) are simply not cached.
 _CACHE = {"type": "ephemeral", "ttl": "1h"}
+# The part of a user prompt above its cache mark (people's sheets) changes every few turns,
+# when someone comes or goes, so it uses the 5-minute cache: its writes cost 1.25x input
+# against 2x for an hour, and turns in play are usually minutes apart (D-078).
+_SHORT_CACHE = {"type": "ephemeral"}
 
 
 class AnthropicProvider:
@@ -48,6 +52,14 @@ class AnthropicProvider:
                 if conversation:
                     raise ValueError("Anthropic requires system messages before the conversation")
                 system.append(message["content"])
+            elif conversation and conversation[-1]["role"] == role == "user":
+                # A prompt split at its cache mark: one turn, the earlier part cached.
+                last = conversation[-1]
+                content = last["content"]
+                if isinstance(content, str):
+                    content = [{"type": "text", "text": content}]
+                content[-1]["cache_control"] = _SHORT_CACHE
+                last["content"] = [*content, {"type": "text", "text": message["content"]}]
             else:
                 conversation.append({"role": role, "content": message["content"]})
 

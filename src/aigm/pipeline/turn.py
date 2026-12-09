@@ -145,6 +145,7 @@ from aigm.pipeline.story import (
     story_due,
     story_turns,
 )
+from aigm.pipeline.wants import want_deltas
 from aigm.ruleset import (
     JSON,
     Action,
@@ -1262,7 +1263,9 @@ class TurnPipeline:
         # What people believe after the player lied to them (D-088).
         lies, bad_lies = belief_deltas(output, acted, new_state, pcs, turn)
         bad += [*bad_acts, *bad_bonds, *bad_items, *bad_jobs, *bad_vows, *bad_crimes, *bad_dates]
-        bad += bad_lies
+        # A want that came true or became impossible gets a new one (D-089).
+        hopes, bad_hopes = want_deltas(output, new_state, pcs, turn)
+        bad += [*bad_lies, *bad_hopes]
         dropped += [DroppedDelta(row, reason) for row, reason in bad]
         new_state = _apply_scene(
             self.ruleset,
@@ -1278,6 +1281,7 @@ class TurnPipeline:
                 *wrongs,
                 *dates,
                 *lies,
+                *hopes,
                 *past_goals,
             ],
             turn,

@@ -2,19 +2,12 @@
 {% set campaign_title = name|replace("-", " ") %}
 {% block title %}Map · {{ campaign_title }} · AI Game Master{% endblock %}
 {% block body_attributes %} class="single-page reading-page map-page"{% endblock %}
-{% block folio_class %} map-folio{% endblock %}
 {% block brand %}
   <a class="brand" href="{{ url_for('campaigns').path }}" aria-label="{{ campaign_title }} · All campaigns">
     <span class="imprint" aria-hidden="true"></span>{{ campaign_title }}
   </a>
 {% endblock %}
-{% block navigation %}
-  <nav aria-label="Campaign navigation">
-    <a href="{{ url_for('story', name=name).path }}">Story so far</a>
-  </nav>
-{% endblock %}
 {% block content %}
-  {% include "_campaign_tabs.html" %}
   <header class="listing-header map-heading">
     <h1>{{ campaign_map.name }}</h1>
     {% if campaign_map.marker %}

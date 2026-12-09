@@ -619,7 +619,15 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
             story = session.story(max(page, 1), STORY_PAGE_SIZE)
             if story.page > story.pages:
                 story = session.story(story.pages, STORY_PAGE_SIZE)
-            return render(request, "story.html", name=name, story=story, summary=session.summary())
+            has_map = session.setting is not None and session.setting.picture is not None
+            return render(
+                request,
+                "story.html",
+                name=name,
+                story=story,
+                summary=session.summary(),
+                has_map=has_map,
+            )
 
     def storage_refusal(request: Request, name: str, action: str = "") -> Response | None:
         """The page to show when there is too little storage to save a turn, else ``None``."""

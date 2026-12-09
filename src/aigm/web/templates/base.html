@@ -15,6 +15,7 @@
         <span class="imprint" aria-hidden="true"></span>AI Game Master
       </a>
       {% endblock %}
+      {% if active_tab %}{% include "_campaign_tabs.html" %}{% endif %}
       {% block navigation %}{% endblock %}
     </div>
   </header>

@@ -57,6 +57,7 @@ def _intent_schema() -> JSON:
                         "id": {"type": "string"},
                         "danger": {"enum": list(DANGER_WORDS)},
                         "creature": {"enum": list(CREATURE_WORDS)},
+                        "kind": {"type": "string"},
                     },
                 },
             },
@@ -134,7 +135,8 @@ def _parse_foes(data: Any, state: GameState, defender: str, turn: int) -> tuple[
 
     A foe must be present in the scene and not the defender. A danger word that
     isn't one of :data:`DANGER_WORDS` is dropped, leaving the foe without one; so is a
-    creature word that isn't one of :data:`CREATURE_WORDS` (D-049).
+    creature word that isn't one of :data:`CREATURE_WORDS` (D-049), and a kind that isn't
+    text. The ruleset checks the kind itself (D-054).
     """
     raw = data.get("foes") if isinstance(data, dict) else None
     if raw is None:
@@ -162,7 +164,11 @@ def _parse_foes(data: Any, state: GameState, defender: str, turn: int) -> tuple[
             if creature is not None and creature not in CREATURE_WORDS:
                 log.warning("turn %d: dropped creature word %r for foe %r", turn, creature, eid)
                 creature = None
-            foes.setdefault(eid, Foe(eid, danger, creature))
+            kind = item.get("kind")
+            if kind is not None and not (isinstance(kind, str) and kind.strip()):
+                log.warning("turn %d: dropped foe kind %r for foe %r", turn, kind, eid)
+                kind = None
+            foes.setdefault(eid, Foe(eid, danger, creature, kind and kind.strip()))
             continue
         log.warning("turn %d: dropped intent foe %r: %s", turn, item, reason)
     return tuple(foes.values())

@@ -79,15 +79,21 @@ def action_from_json(d: JSON) -> Action:
         kind=d["kind"],
         actor=d["actor"],
         params=dict(d.get("params", {})),
-        foes=tuple(Foe(f["id"], f.get("danger"), f.get("creature")) for f in d.get("foes", [])),
+        foes=tuple(
+            Foe(f["id"], f.get("danger"), f.get("creature"), f.get("kind"))
+            for f in d.get("foes", [])
+        ),
     )
 
 
 def _foe_to_json(f: Foe) -> JSON:
-    """A foe as the event log keeps it; the creature word only when there is one (D-049)."""
+    """A foe as the event log keeps it; the creature word and kind only when there is one
+    (D-049, D-054)."""
     data: JSON = {"id": f.id, "danger": f.danger}
     if f.creature is not None:
         data["creature"] = f.creature
+    if f.kind is not None:
+        data["kind"] = f.kind
     return data
 
 

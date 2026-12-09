@@ -24,6 +24,8 @@ NAME_LIMIT = 6
 """Most words in an item's name."""
 MOST = 99
 """The most of one item a row may move."""
+COIN_MOST = 100_000
+"""The most coins a row may move."""
 
 ITEMS_SCHEMA: JSON = {
     "type": "array",
@@ -140,7 +142,7 @@ def item_deltas(
             bad.append((row, f"an item needs a name of up to {NAME_LIMIT} words"))
         elif change not in CHANGES:
             bad.append((row, f"change must be one of {', '.join(CHANGES)}"))
-        elif type(count) is not int or not 1 <= count <= MOST:
+        elif type(count) is not int or not 1 <= count <= (COIN_MOST if coin(name, units) else MOST):
             bad.append((row, f"count must be a whole number from 1 to {MOST}"))
         elif change == "given" and (not person(data.get("to")) or data.get("to") == eid):
             bad.append((row, "an item is given to someone else who is present"))

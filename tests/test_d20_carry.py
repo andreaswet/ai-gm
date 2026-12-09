@@ -118,3 +118,18 @@ def test_coins_are_kept_by_code() -> None:
     assert RS.validate_delta(StateDelta("set", "pc", "coins", {"mark": 3}), state)
     assert not RS.validate_delta(StateDelta("set", "pc", "coins", {"ducat": 3}), state)
     assert not RS.validate_delta(StateDelta("create", "pc", "coins", {"mark": 3}), state)
+
+
+def test_closing_in_to_attack_laden_rolls_too() -> None:
+    state = _fight(_pc(items={"Iron anvil": 3}))
+    fights_state = state["fight"]
+    state["fight"] = fights.with_distance(fights_state, "orc", 8)
+    stuck = RS.resolve(Action("attack", "pc", {"target": "orc"}), state, Scripted(20))
+    assert not stuck.success and stuck.details["stuck"] == 10
+    used = RS._turn_after(state["fight"], Action("attack", "pc", {}), stuck, None)
+    assert used is not None and not used["action"] and used["moved"] == 10
+
+
+def test_a_hundred_coins_and_more_move_in_one_row() -> None:
+    found, bad = _coins({}, [{"id": "pc", "item": "penny", "change": "gained", "count": 250}])
+    assert bad == [] and found == {"pc": {"penny": 250}}

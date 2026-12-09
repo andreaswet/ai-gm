@@ -2605,6 +2605,9 @@ class D20:
             return used  # a refused order uses nothing and ends nothing
         if kind in ("release", "put_down"):
             return used
+        if details.get("stuck"):  # too laden to close in for an attack (#323)
+            used["moved"] += details["stuck"]
+            return used
         if kind not in (*ACTIONS, *FREE_ACTIONS, "move"):
             return None
         if kind == "move":
@@ -3354,6 +3357,10 @@ class D20:
                 raise IntentError(f"{foe_name} is out of reach")
             if fights.is_prone(fight, action.actor):
                 raise IntentError(f"{name} is prone: stand up first (a free action)")
+            used = fights.turn_used(fight, action.actor)
+            if not used["moved"] and (stuck := self._laden(action.actor, state, dice)):
+                # Too laden to close in: the movement is gone, the action is not (#323).
+                return replace(stuck, details={**stuck.details, "stuck": movement})
             # Movement is not an action: close in with the movement left, then strike.
             steps = min(apart, movement)
             fight = fights.with_distance(fight, target, apart - steps)

@@ -87,7 +87,7 @@ SNAPSHOT_CASES = [
     ),
     (
         "sheet",
-        1,
+        2,
         {
             "person": json.dumps({"id": "rowan", "name": "Rowan", "label": "the gatekeeper"}),
             "seed": json.dumps({"personality": {"name": "Gossip"}, "kin": "hill-folk"}),
@@ -117,7 +117,7 @@ def test_only_the_loaded_prompt_versions_are_kept() -> None:
         "judge.v1.md",
         "foe.v2.md",
         "foe_choice.v2.md",
-        "sheet.v1.md",
+        "sheet.v2.md",
         "sheet_more.v1.md",
         "anthropic-respond.v1.md",
     }

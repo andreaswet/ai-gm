@@ -16,6 +16,8 @@ Hidden fields, only for the game master:
 - `core`: who they are on an ordinary day.
 - `wants`: the long-term wish that drives their choices.
 - `moment_of_truth`: what they do when things get really bad.
+- `manner`: how they act in different situations: with strangers, with friends, when they mean something, when angry.
+- `offers`: optional: what they can do for the player, such as introductions, teaching, a service or a place to stay. Never a promise that it will work. Leave it out when nothing fits.
 - `secret`: optional, one sentence. Leave it out when nothing fits.
 - `romance`: optional, one of the listed attitudes.
 - `roots`: one to three IDs from the setting below (a place, group or person) that tie them to it: their home, a group they belong to, someone who matters to them.
@@ -27,13 +29,13 @@ Return one JSON object with these fields.
 ---
 
 The person:
-$person
+{"id": "rowan", "name": "Rowan", "label": "the gatekeeper"}
 
 Fixed by the rules (personality type: what they want, and how they are won over; and any picks from the game's lists):
-$seed
+{"personality": {"name": "Gossip"}, "kin": "hill-folk"}
 
 The setting where they live (places, and the people and groups saved there, by ID):
-$setting
+{"places": [], "people_and_groups": {}}
 
 What just happened:
-$narration
+Rowan closes the gate.

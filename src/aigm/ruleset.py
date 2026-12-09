@@ -270,7 +270,7 @@ class CardHealth:
 
 @dataclass(frozen=True)
 class RollCard:
-    """What the dice panel shows for one roll (D-062). The ruleset writes every word; the
+    """What the dice panel shows for one roll (D-065). The ruleset writes every word; the
     engine draws it without knowing what it means.
 
     ``outcome`` is the badge, such as "Hit"; ``good`` colours it, from the roller's side
@@ -500,7 +500,7 @@ class Ruleset(Protocol):
         ...
 
     def roll_cards(self, resolution: Resolution) -> list[RollCard]:
-        """The dice panel's cards for a resolved turn, in the order rolled (D-062).
+        """The dice panel's cards for a resolved turn, in the order rolled (D-065).
 
         Built from ``resolution`` alone, so a saved turn shows the same cards when read
         back. Must not raise for a resolution saved by an older version: leave out what's

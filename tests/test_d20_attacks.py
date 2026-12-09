@@ -1,5 +1,5 @@
 """Attacks and damage in the d20 ruleset: weapons, armor, criticals, mishaps, topple, the
-defence pause and the dice panel's cards (D-035, D-036, D-062)."""
+defence pause and the dice panel's cards (D-035, D-036, D-065)."""
 
 from __future__ import annotations
 
@@ -648,7 +648,7 @@ def test_a_good_parry_or_dodge_lets_the_player_move_up_to_two_or_four_metres() -
     assert fights.distance(fight, "orc") == 2 and "step" in result.details["attacks"][0]
 
 
-# The dice panel's cards (D-062)
+# The dice panel's cards (D-065)
 
 
 def test_a_player_hit_shows_the_roll_the_target_number_the_damage_and_hp() -> None:

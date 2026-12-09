@@ -416,7 +416,7 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 }
 .cast-health.down meter::-webkit-meter-bar { background: transparent; }
 
-/* The dice panel (D-062) */
+/* The dice panel (D-065) */
 .dice-link {
   display: block;
   min-block-size: 2.75rem;

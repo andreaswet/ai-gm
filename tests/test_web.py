@@ -1064,7 +1064,7 @@ def test_testing_mode_shows_diagnostics_and_is_remembered(client: TestClient) ->
     assert "<dt>Odds</dt><dd>Normal</dd>" in normal
     assert "<dt>Test</dt><dd>Body test</dd>" in normal
     assert re.search(r"<dt>Result</dt><dd><strong>(Success|Failure)</strong>", normal)
-    # The dice panel is for every player, not only in testing mode (D-062).
+    # The dice panel is for every player, not only in testing mode (D-065).
     assert 'aria-controls="dice-panel"' in normal and "body test · 2d6: " in normal
     assert 'href="/campaigns/first/story"' in normal and "You make your move." in normal
     assert 'aria-pressed="false">Testing mode: off' in normal
@@ -1470,7 +1470,7 @@ def test_d20_campaign_uses_a_rules_pack_from_the_data_directory(
     if "Your roll is waiting" in played.text:  # a failed roll waits for Push or Continue
         played = client.post(f"{play_url}/choose", data={"csrf": token})
     assert "Climbing roll · 2d20: " in played.text
-    assert '<span class="roll-title">Climbing</span>' in played.text  # its dice card (D-062)
+    assert '<span class="roll-title">Climbing</span>' in played.text  # its dice card (D-065)
     assert "<dt>Bane</dt><dd>wet &lt;rock&gt;</dd>" in played.text
     assert "<dt>Bane</dt><dd>wet &lt;rock&gt;</dd>" in played.text
     assert re.search(r"<dt>Roll</dt><dd>\d+ against 16</dd>", played.text)

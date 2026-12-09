@@ -391,7 +391,7 @@ class SimpleD6:
         return True
 
     def roll_cards(self, resolution: Resolution) -> list[RollCard]:
-        """A card for the player's test or attack, then one per foe attack (D-062)."""
+        """A card for the player's test or attack, then one per foe attack (D-065)."""
         details = resolution.details
         cards: list[RollCard] = []
         hits = details.get("hits")

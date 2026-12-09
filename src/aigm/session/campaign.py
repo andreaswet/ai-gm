@@ -112,7 +112,7 @@ class TurnView:
     slip: tuple[tuple[str, str], ...] = ()
     """Rows the ruleset adds to the roll slip, such as each boon with its reason (D-037)."""
     cards: tuple[RollCard, ...] = ()
-    """The dice panel's cards for this turn's rolls (D-062)."""
+    """The dice panel's cards for this turn's rolls (D-065)."""
 
 
 @dataclass(frozen=True)

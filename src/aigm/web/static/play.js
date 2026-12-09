@@ -76,7 +76,7 @@ function openOnWide() {
 wide.addEventListener("change", openOnWide);
 openOnWide();
 
-// The dice panel (D-062): a button opens it, at a turn's first roll when it names one.
+// The dice panel (D-065): a button opens it, at a turn's first roll when it names one.
 const dicePanel = document.querySelector("#dice-panel");
 document.querySelectorAll("[data-dice-turn]").forEach((button) => {
   button.addEventListener("click", () => {

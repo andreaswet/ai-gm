@@ -102,7 +102,11 @@ def _parse_delta(proposal: Any) -> tuple[StateDelta | None, str | None]:
 
 
 def check_extracted(
-    delta: StateDelta, state: GameState, pcs: Collection[str], player_input: str = ""
+    delta: StateDelta,
+    state: GameState,
+    pcs: Collection[str],
+    player_input: str = "",
+    arriving: Collection[str] = (),
 ) -> str | None:
     """Why an extractor proposal breaks the D-032 rules, or ``None`` when it may apply.
 
@@ -116,7 +120,7 @@ def check_extracted(
     if (entity is not None and entity.kind == FACTION) or (
         not delta.path and isinstance(value, dict) and value.get("kind") == FACTION
     ):
-        return _check_faction(delta, state, player_input)
+        return _check_faction(delta, state, player_input, arriving)
     if delta.op == "set":
         entity = state.entities.get(delta.target)
         if delta.path not in TEXT_LIMITS:
@@ -167,7 +171,9 @@ def _names(name: str, text: str) -> bool:
     )
 
 
-def _check_faction(delta: StateDelta, state: GameState, player_input: str) -> str | None:
+def _check_faction(
+    delta: StateDelta, state: GameState, player_input: str, arriving: Collection[str]
+) -> str | None:
     """A faction is the player's own (D-059): a new one only when the player's input this
     turn names it; then only its ``description`` (within its limit) and ``members`` change.
     A character joins only if they exist and are present; anyone may be dropped."""
@@ -207,7 +213,7 @@ def _check_faction(delta: StateDelta, state: GameState, player_input: str) -> st
             member = state.entities.get(eid)
             if member is None or member.kind != "character":
                 return f"{eid!r} is not a known character"
-            if eid not in state.scene.present:
+            if eid not in state.scene.present and eid not in arriving:
                 return f"{eid!r} isn't here to join"
     return None
 
@@ -283,7 +289,9 @@ def extractor_entities(state: GameState, found: Collection[str]) -> JSON:
     entity is one short line, its name or label, so the input doesn't grow with every
     character ever met."""
     full = set(state.scene.present) | {p.id for p in state.place_chain(state.scene.location)}
-    full |= set(found)
+    full |= set(found) | {
+        eid for eid, e in state.entities.items() if e.kind == FACTION and FOUNDER in e.attrs
+    }
     known = state.to_json()["entities"]
     return {
         eid: record if eid in full else _short_line(record) for eid, record in sorted(known.items())

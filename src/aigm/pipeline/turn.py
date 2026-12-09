@@ -1021,9 +1021,13 @@ class TurnPipeline:
         facts_saved = 0
         parsed = [(proposal, *_parse_delta(proposal)) for proposal in _proposals(output, dropped)]
         pcs = new_state.pcs(self.player_id)
+        # Someone who arrives this turn may join a faction in the same turn (D-059).
+        reported = output.get("scene") if isinstance(output, dict) else None
+        arriving = reported.get("arrived") if isinstance(reported, dict) else None
+        arriving = [a for a in arriving if isinstance(a, str)] if isinstance(arriving, list) else []
         for proposal, delta, reason in _parents_first(parsed, new_state):
             if delta is not None and (
-                reason := check_extracted(delta, new_state, pcs, player_input)
+                reason := check_extracted(delta, new_state, pcs, player_input, arriving)
             ):
                 delta = None
             elif delta is not None:

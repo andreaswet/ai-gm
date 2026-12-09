@@ -229,3 +229,34 @@ def test_the_extractor_sees_the_players_input(tmp_path: Path) -> None:
     session.play_turn("I found the Lantern Company with Tova")
     sent = json.dumps(extractors[-1].calls[0].messages)
     assert "## Player input\\nI found the Lantern Company with Tova" in sent
+
+
+def test_the_extractor_always_sees_the_players_factions_in_full() -> None:
+    from aigm.pipeline.extraction import extractor_entities
+
+    shown = extractor_entities(_state(), found=[])
+    assert shown["lantern"]["members"] == ["tova", "gone"]
+    assert shown["old"] == "faction: Old Guild"  # not the player's: one line
+
+
+def test_someone_arriving_this_turn_may_join() -> None:
+    state = _state()
+    state.add(Entity("hale", "character", {"name": "Hale"}))
+    delta = StateDelta("set", "lantern", "members", ["tova", "gone", "hale"])
+    assert check_extracted(delta, state, ["pc"], "") is not None
+    assert check_extracted(delta, state, ["pc"], "", arriving=["hale"]) is None
+
+
+def test_an_arrival_joins_in_the_same_turn(tmp_path: Path) -> None:
+    SCRIPT["Hale rides in and joins us"] = (
+        "Hale reins in and swears to the Company.",
+        {
+            "deltas": [members(["tova", "hale"])],
+            "scene": {"came_along": [], "arrived": ["hale"]},
+        },
+    )
+    session = game(tmp_path)
+    session.play_turn("I found the Lantern Company with Tova")
+    session.play_turn("Hale rides in and joins us")
+    assert session._state.entities["lantern"].attrs["members"] == ["tova", "hale"]
+    assert "hale" in session._state.scene.present

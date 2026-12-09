@@ -1670,6 +1670,17 @@ def test_each_party_member_has_their_own_portrait(client: TestClient) -> None:
     assert client.get("/campaigns/trio/portrait/pc1").status_code == 404
 
 
+def test_story_is_a_tab_in_the_top_bar(client: TestClient) -> None:
+    token = login(client)
+    create_campaign(client, token)
+
+    journal = client.get("/campaigns/first/story").text
+    masthead = journal.split('<header class="masthead">', 1)[1].split("</header>", 1)[0]
+
+    assert '<a href="/campaigns/first/story" aria-current="page">Story</a>' in masthead
+    assert '<a href="/campaigns/first">Play</a>' in masthead
+
+
 def test_the_start_screen_lists_starts_and_checks_the_setting(
     client: TestClient,
     tmp_path: Path,

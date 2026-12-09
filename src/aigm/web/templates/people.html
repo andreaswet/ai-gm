@@ -2,19 +2,12 @@
 {% set campaign_title = name|replace("-", " ") %}
 {% block title %}People · {{ campaign_title }} · AI Game Master{% endblock %}
 {% block body_attributes %} class="single-page reading-page people-page"{% endblock %}
-{% block folio_class %} people-folio{% endblock %}
 {% block brand %}
   <a class="brand" href="{{ url_for('campaigns').path }}" aria-label="{{ campaign_title }} · All campaigns">
     <span class="imprint" aria-hidden="true"></span>{{ campaign_title }}
   </a>
 {% endblock %}
-{% block navigation %}
-  <nav aria-label="Campaign navigation">
-    <a href="{{ url_for('story', name=name).path }}">Story so far</a>
-  </nav>
-{% endblock %}
 {% block content %}
-  {% include "_campaign_tabs.html" %}
   <header class="listing-header">
     <h1>People</h1>
   </header>
@@ -22,6 +15,7 @@
     <ul class="people-list">
       {% for person in people %}
         <li class="person" id="person-{{ person.id }}">
+          <span class="face" aria-hidden="true">{{ person.name[:1] }}</span>
           <h2>{{ person.name }}</h2>
           {% if person.place %}<p class="section-note">Last seen · {{ person.place }}</p>{% endif %}
           {% if person.step %}

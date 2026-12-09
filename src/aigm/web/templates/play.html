@@ -41,8 +41,9 @@
       <a class="brand" href="{{ url_for('campaigns').path }}" aria-label="{{ campaign_title }} · All campaigns">
         <span class="imprint" aria-hidden="true"></span>{{ campaign_title }}
       </a>
+      {% set active_tab = "play" %}
+      {% include "_campaign_tabs.html" %}
       <nav aria-label="Campaign navigation">
-        {% if summary %}<a href="{{ url_for('story', name=name).path }}">Story so far</a>{% endif %}
         <details class="settings">
           <summary>Settings</summary>
           <ul><li>
@@ -58,9 +59,7 @@
     </div>
   </header>
   <div class="wrapper">
-    <div class="folio single-play has-tabs">
-      {% set active_tab = "play" %}
-      {% include "_campaign_tabs.html" %}
+    <div class="folio single-play">
       <main class="play-scroll" tabindex="0">
         {{ self.storage_notice() }}
         <header class="scene-overview">

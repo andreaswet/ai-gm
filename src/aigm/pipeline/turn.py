@@ -57,7 +57,7 @@ from aigm.pipeline.appointments import (
 from aigm.pipeline.beliefs import belief_deltas
 from aigm.pipeline.companions import bond, companion_deltas
 from aigm.pipeline.crimes import crime_deltas, crimes_brief
-from aigm.pipeline.deaths import death_deltas
+from aigm.pipeline.deaths import dead, death_deltas
 from aigm.pipeline.extraction import (
     MISSING_CAME_ALONG,
     DroppedDelta,
@@ -1213,6 +1213,17 @@ class TurnPipeline:
                 # Missing or invalid on a move: fall back to D-019's rule. See D-021.
                 log.warning("turn %d: move without a valid came_along list", turn)
                 dropped.append(DroppedDelta(report.raw, MISSING_CAME_ALONG))
+            for eid in [e for e in report.arrived if dead(new_state, e)]:
+                dropped.append(DroppedDelta({"arrived": eid}, "the dead don't arrive"))
+            for eid in [e for e in report.came_along or [] if dead(new_state, e)]:
+                dropped.append(DroppedDelta({"came_along": eid}, "a body stays where it fell"))
+            report = replace(
+                report,
+                arrived=[e for e in report.arrived if not dead(new_state, e)],
+                came_along=None
+                if report.came_along is None
+                else [e for e in report.came_along if not dead(new_state, e)],
+            )
             presence = _presence_deltas(
                 state.scene, new_state.scene, report, state.pcs(self.player_id)
             )

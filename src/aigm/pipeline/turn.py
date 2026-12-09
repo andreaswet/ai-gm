@@ -77,6 +77,8 @@ from aigm.ruleset import (
     JSON,
     Action,
     Choice,
+    CompelledTurns,
+    DeclinedChoices,
     Foe,
     FoeTurn,
     IntentError,
@@ -427,10 +429,14 @@ class TurnPipeline:
         resolution_failed = False
         if action is not None and action.actor not in state.entities:
             intent_error = f"unknown actor {action.actor!r}"
-        elif action is not None and spent is None:
+        elif spent is None:
             state_json = acting_state.to_json()
             try:
-                resolution = self.ruleset.resolve(action, state_json, dice)
+                order = action or Action(FREEFORM, acting, foes=foes)
+                if isinstance(self.ruleset, CompelledTurns) and order.actor in state.entities:
+                    resolution = self.ruleset.resolve_compelled(order, state_json, dice)
+                if resolution is None and action is not None:
+                    resolution = self.ruleset.resolve(action, state_json, dice)
             except UnknownTargetError as exc:
                 intent_error = f"unknown target ID {exc}"
             except IntentError as exc:
@@ -464,6 +470,19 @@ class TurnPipeline:
                     **({"refused": True} if intent_error or resolution_failed else {}),
                 },
             )
+
+        if (
+            action is not None
+            and action.actor not in pcs
+            and resolution is not None
+            and isinstance(self.ruleset, DeclinedChoices)
+        ):
+            while (
+                settled := self.ruleset.decline_choice(
+                    action, resolution, acting_state.to_json(), dice
+                )
+            ) is not None:
+                resolution = settled
 
         # 2a. Other player characters' actions in the same message, outside fights (issue 164).
         # Each is resolved with its own roll; the first action that resolves leads the turn.
@@ -717,6 +736,22 @@ class TurnPipeline:
                     skip["phase"] = "before"
             details = {**resolution.details, "picks": [*waiting.picks, skip]}
             resolution = replace(resolution, details=details)
+            if not waiting.defence and isinstance(self.ruleset, DeclinedChoices):
+                state_json = (waiting.acting_state or waiting.state).to_json()
+                settled = self.ruleset.decline_choice(action, resolution, state_json, dice)
+                if settled is not None:
+                    resolution = settled
+                if settled is not None and (
+                    choices := tuple(self.ruleset.choices(action, settled, state_json))
+                ):
+                    return replace(
+                        waiting,
+                        resolution=resolution,
+                        choices=choices,
+                        dice=dice,
+                        calls=calls,
+                        rejection=None,
+                    )
         if pick is not None:
             choice = next((c for c in waiting.choices if c.id == pick.choice), None)
             if choice is None:

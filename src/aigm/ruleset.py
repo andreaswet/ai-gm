@@ -253,6 +253,24 @@ class AttackRecord:
 
 
 @runtime_checkable
+class DeclinedChoices(Protocol):
+    """Optional continuation when declining a roll choice still has consequences."""
+
+    def decline_choice(
+        self, action: Action, resolution: Resolution, state: JSON, dice: Dice
+    ) -> Resolution | None:
+        """Return the result of continuing, or None when the existing result stands."""
+        ...
+
+
+@runtime_checkable
+class CompelledTurns(Protocol):
+    """Optional rules that resolve a character's turn before their intended action."""
+
+    def resolve_compelled(self, action: Action, state: JSON, dice: Dice) -> Resolution | None: ...
+
+
+@runtime_checkable
 class RelatedActions(Protocol):
     """Optional ruleset support for actions that share an interval in one message."""
 

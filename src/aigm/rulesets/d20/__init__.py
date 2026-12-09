@@ -116,6 +116,7 @@ from aigm.ruleset import (
     StateDelta,
     UnknownTargetError,
 )
+from aigm.rulesets.d20 import fear
 from aigm.rulesets.d20 import fight as fights
 from aigm.rulesets.d20.pack import SIDES, Armor, Mishap, RulesPack, Weapon, load_rules_pack
 
@@ -156,6 +157,7 @@ DANGER = {
 DEFAULT_DANGER = "normal"
 NOT_FIGHTERS = ("place", "item")
 CODE_ONLY = (
+    "fear_effect",
     "movement",
     "dead",
     "death",
@@ -750,7 +752,7 @@ class D20:
                     "target",
                 )
             )
-        return actions
+        return [*actions, *fear.action_specs(self)]
 
     def _target(self, char: JSON, skill: str, name: str, npc: bool = False) -> tuple[str, int]:
         """The attribute a roll uses and the chance to roll under.
@@ -827,6 +829,8 @@ class D20:
         return eid
 
     def resolve(self, action: Action, state: JSON, dice: Dice) -> Resolution:
+        if action.kind == "fear":
+            return fear.resolve_action(self, action, state, dice)
         if action.kind == "hazard":
             return self._hazard(action, state, dice)
         if (reason := self.cannot_act(action, state)) is not None:
@@ -1071,6 +1075,8 @@ class D20:
 
     def choices(self, action: Action, resolution: Resolution, state: JSON) -> list[Choice]:
         """Push, under the player's own failed roll that isn't a natural 20."""
+        if action.kind == "fear":
+            return fear.choices(self, resolution, state)
         details = resolution.details
         if action.kind == "attack":
             return self._attack_choices(action, details, state)
@@ -1206,6 +1212,8 @@ class D20:
     def choose(
         self, action: Action, resolution: Resolution, pick: Pick, state: JSON, dice: Dice
     ) -> Resolution:
+        if action.kind == "fear":
+            return fear.continue_fear(self, resolution, state, dice, pick)
         offered = self.choices(action, resolution, state)
         if (
             action.kind == "attack"
@@ -1268,6 +1276,16 @@ class D20:
         new.update(roll=roll.kept, dice=list(roll.dice), natural=roll.natural, slip=slip)
         deltas = [*resolution.deltas, *paid]
         return Resolution(success, summary, deltas, {**details, **new})
+
+    def decline_choice(
+        self, action: Action, resolution: Resolution, state: JSON, dice: Dice
+    ) -> Resolution | None:
+        if action.kind == "fear" and "fear_pending" in resolution.details:
+            return fear.continue_fear(self, resolution, state, dice)
+        return None
+
+    def resolve_compelled(self, action: Action, state: JSON, dice: Dice) -> Resolution | None:
+        return fear.compelled_turn(self, action, state, dice)
 
     def _push_attack(
         self,
@@ -1583,6 +1601,7 @@ class D20:
         stood: list[str] = []
         harm: list[JSON] = []
         log: list[str] = []  # the round so far (D-043): the action's result, then the foes'
+        fear_reactions: list[str] = []
         if not before:
             log += _action_lines(resolution, actor_name)
         queue = list(foes)
@@ -1594,6 +1613,15 @@ class D20:
             if not options:
                 break  # no one to attack, no roll: the foes left keep their turn for later
             up = fights.can_fight(fight, foe.id, char) and _hp(char, name) > 0
+            if up and fight and char.get("fear_effect") and char.get("creature") != "monster":
+                fight, reaction = fear.npc_turn(self, state, fight, changes, foe.id, dice)
+                log.append(reaction.summary)
+                fear_reactions.append(reaction.summary)
+                defence_slip.extend(reaction.details.get("slip", []))
+                harm.extend(reaction.details.get("harm", []))
+                if reaction.details.get("fear_turn"):
+                    done.append(foe.id)
+                    continue
             waits = self._npc_waits(fight, foe.id, changes, done, fighting, before) if up else []
             # A non-player character who may wait first chooses: wait, or whom to attack
             # (D-049). The pick also stands as the target when it attacks.
@@ -1799,6 +1827,8 @@ class D20:
             "harm": [*base.details.get("harm", []), *harm],  # the action's, then the foes'
             "pc_max": _top(changes[actor]),
         }
+        if fear_reactions:
+            details["fear_reactions"] = [*base.details.get("fear_reactions", []), *fear_reactions]
         if before and defence_slip:
             details["defence_slip"] = defence_slip
         elif not before and (defence_slip or base.details.get("defence_slip")):
@@ -1983,6 +2013,10 @@ class D20:
         actor, kind = action.actor, action.kind
         details = resolution.details if resolution else {}
         used = fights.turn_used(fight, actor)
+        if details.get("fear_turn"):
+            return None
+        if kind == "fear" and fights.can_fight(fight, actor, changes[actor]):
+            return used
         if details.get("refused") and fights.can_fight(fight, actor, changes[actor]):
             return used  # a refused order uses nothing and ends nothing
         if kind not in (*ACTIONS, *FREE_ACTIONS, "move"):
@@ -2273,6 +2307,8 @@ class D20:
 
     def cannot_act(self, action: Action, state: JSON) -> str | None:
         """A dead character, or one at 0 HP who hasn't rallied, can only rally or be tended."""
+        if action.kind == "fear":
+            return None
         actor = state["entities"].get(action.actor)
         if actor is None:
             return None
@@ -3158,6 +3194,10 @@ class D20:
         self, action: Action, state: JSON, dice: Dice, earlier: Sequence[tuple[JSON, Resolution]]
     ) -> Resolution:
         """Party members declaring rests together start at the same game time."""
+        if action.kind == "fear":
+            return fear.resolve_action(self, action, state, dice, offer_push=False)
+        if (reaction := self.resolve_compelled(action, state, dice)) is not None:
+            return reaction
         if action.kind == "rest" and action.params.get("unit") in ("stretch", "shift"):
             clock = state.get("clock", 0)
             for _, result in reversed(earlier):
@@ -3479,6 +3519,9 @@ class D20:
             if strike["hit"] and not strike["damage"]:
                 summary = f"{strike['name']} hits {strike['target']} but the armor stops the blow"
         lines = [summary + "."] if summary else []
+        if details.get("fear_turn"):
+            lines.append("The acting character spends this turn on the fear reaction above.")
+        lines.extend(f"{reaction}." for reaction in details.get("fear_reactions", []))
         if (push := details.get("pushed")) and details.get("first_try"):
             cost = (
                 f"becoming {push['condition']}"

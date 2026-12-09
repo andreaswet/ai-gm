@@ -10,6 +10,15 @@
     </div>
   {% endif %}
 {% endmacro %}
+{% macro name_plate(entity, in_party) %}
+  <li class="name-plate{% if in_party %} in-party{% endif %}">
+    {% if entity.id in portraits %}<img class="plate-portrait" src="{{ url_for('portrait', name=name, character=entity.id).path }}" alt="">
+    {% else %}<span class="face" aria-hidden="true">{{ entity.title[:1] }}</span>{% endif %}
+    <strong>{{ entity.title }}</strong>
+    {% if entity.role and not in_party %}<span class="plate-role">{{ entity.role }}</span>{% endif %}
+    {{ health_bar(entity) }}
+  </li>
+{% endmacro %}
 {% macro portrait_controls(pc_id, pc_name) %}
   <div class="portrait-controls">
     {% if pc_id in portraits %}
@@ -60,6 +69,18 @@
   </header>
   <div class="wrapper">
     <div class="folio single-play">
+      {% if scene and (scene.present or (scene.player and scene.player.health is not none)) %}
+      {% set party_ids = summary.party|map(attribute=0)|list if summary else [] %}
+      <aside class="scene-rail" aria-labelledby="cast-heading">
+        <h2 class="kicker" id="cast-heading">In this scene</h2>
+        <ul class="cast-list">
+          {% if scene.player and scene.player.health is not none %}{{ name_plate(scene.player, true) }}{% endif %}
+          {% for entity in scene.present if not scene.player or scene.player.health is none or entity.id != scene.player.id %}
+          {{ name_plate(entity, entity.id in party_ids) }}
+          {% endfor %}
+        </ul>
+      </aside>
+      {% endif %}
       <main class="play-scroll" tabindex="0">
         {{ self.storage_notice() }}
         <header class="scene-overview">
@@ -67,28 +88,6 @@
           {% if scene and scene.clock %}<p class="kicker game-clock">{{ scene.clock }}</p>{% endif %}
           {% if scene and scene.location and scene.location.description %}
             <p class="place-description">{{ scene.location.description }}</p>
-          {% endif %}
-          {% if scene and (scene.present or (scene.player and scene.player.health is not none)) %}
-          <section class="cast" aria-labelledby="cast-heading">
-            <h2 class="kicker" id="cast-heading">In this scene</h2>
-            <ul class="cast-list">
-              {% if scene.player and scene.player.health is not none %}
-              <li class="name-plate">
-                {% if scene.player.id in portraits %}<img class="plate-portrait" src="{{ url_for('portrait', name=name, character=scene.player.id).path }}" alt="">{% endif %}
-                <strong>{{ scene.player.title }}</strong>
-                {{ health_bar(scene.player) }}
-              </li>
-              {% endif %}
-              {% for entity in scene.present if not scene.player or scene.player.health is none or entity.id != scene.player.id %}
-              <li class="name-plate">
-                {% if entity.id in portraits %}<img class="plate-portrait" src="{{ url_for('portrait', name=name, character=entity.id).path }}" alt="">{% endif %}
-                <strong>{{ entity.title }}</strong>
-                {% if entity.role %}<span class="plate-role">{{ entity.role }}</span>{% endif %}
-                {{ health_bar(entity) }}
-              </li>
-              {% endfor %}
-            </ul>
-          </section>
           {% endif %}
         </header>
         {% if summary %}
@@ -286,20 +285,25 @@
       <form id="composer" class="composer" method="post" action="{{ url_for('turn', name=name).path }}" data-turn>
         {% if error or intent_error %}<p class="notice" role="alert">{{ error or intent_error }}</p>{% endif %}
         <input type="hidden" name="csrf" value="{{ session.csrf }}">
-        {% if summary and summary.party %}
-        <label class="field-label" for="actor">Who acts?</label>
-        <select id="actor" name="actor">
-          <option value="">Whoever the words name</option>
-          {% for pc_id, pc_name, _ in summary.party %}<option value="{{ pc_id }}">{{ pc_name }}</option>{% endfor %}
-        </select>
-        {% endif %}
-        <label class="field-label" for="action">What do you do?</label>
-        <textarea id="action" name="action" rows="2" maxlength="8000" required>{{ action }}</textarea>
-        <div class="composer-controls">
+        <div class="composer-tools">
+          {% if summary and summary.party %}
+          <label class="field-label" for="actor">Who acts?</label>
+          <select id="actor" name="actor">
+            <option value="">Whoever the words name</option>
+            {% for pc_id, pc_name, _ in summary.party %}<option value="{{ pc_id }}">{{ pc_name }}</option>{% endfor %}
+          </select>
+          {% endif %}
           {% if summary %}<button class="button secondary" id="open-sheet" type="button" aria-controls="character-sheet" aria-haspopup="dialog">Character sheet</button>{% endif %}
-          <span id="thinking" class="thinking" role="status"></span>
+        </div>
+        <label class="visually-hidden" for="action">What do you do?</label>
+        <div class="say-box">
+          <textarea id="action" name="action" rows="2" maxlength="8000" placeholder="What do you do?" required>{{ action }}</textarea>
           <button class="button" type="submit">Send turn</button>
         </div>
+        <p class="composer-foot">
+          <span class="enter-hint">Enter to send, Shift+Enter for a new line</span>
+          <span id="thinking" class="thinking" role="status"></span>
+        </p>
       </form>
       {% endif %}
       {% if summary %}

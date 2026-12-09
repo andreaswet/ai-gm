@@ -115,6 +115,13 @@ def resolve(rules: D20, action: Action, state: JSON) -> Resolution:
             result = done(f"{who} picks up the {thing}", **fields)
             return Resolution(True, result.summary, [*result.deltas, _fight(fight)])
         key = next((k for k in items if k.lower() == thing.lower()), None)
+        found = next(
+            (k for k, w in rules.pack.weapons.items() if w.improvised and k == thing), None
+        )
+        if key is None and found is not None:  # the GM says the scene has one (issue #372)
+            if not _hands_free(rules, char, found):
+                raise IntentError(f"{who} has no free hand for the {found}")
+            return done(f"{who} grabs the {found}", weapon=found)
         if key is None or key not in rules.pack.weapons:
             raise IntentError(f"there is no {thing or 'such weapon'} to pick up")
         if not _hands_free(rules, char, key):

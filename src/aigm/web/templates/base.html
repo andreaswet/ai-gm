@@ -4,10 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1{% block viewport %}{% endblock %}">
   <title>{% block title %}AI Game Master{% endblock %}</title>
-  <link rel="stylesheet" href="{{ url_for('static', path='/theme.css').path }}">
+  <link rel="stylesheet" href="{{ url_for('static', path='/theme.css').path }}?v={{ asset_version }}">
+  <script src="{{ url_for('static', path='/theme.js').path }}?v={{ asset_version }}"></script>
 </head>
 <body{% block body_attributes %} class="single-page"{% endblock %}>
-  {% block layout %}
   <header class="masthead">
     <div class="masthead-inner">
       {% block brand %}
@@ -16,9 +16,28 @@
       </a>
       {% endblock %}
       {% if active_tab %}{% include "_campaign_tabs.html" %}{% endif %}
-      {% block navigation %}{% endblock %}
+      {% if session.authenticated %}
+      <details class="settings">
+        <summary>Settings</summary>
+        <ul>
+          <li>
+            <button class="button secondary" type="button" data-theme-switch>
+              <span class="when-light">Switch to dark mode</span><span class="when-dark">Switch to light mode</span>
+            </button>
+          </li>
+          {% block settings %}{% endblock %}
+          <li>
+            <form method="post" action="{{ url_for('logout').path }}">
+              <input type="hidden" name="csrf" value="{{ session.csrf }}">
+              <button class="button secondary" type="submit">Sign out</button>
+            </form>
+          </li>
+        </ul>
+      </details>
+      {% endif %}
     </div>
   </header>
+  {% block page %}
   <div class="wrapper">
     <main class="folio{% block folio_class %}{% endblock %}">
       {% block storage_notice %}

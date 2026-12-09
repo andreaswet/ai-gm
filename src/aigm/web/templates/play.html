@@ -43,30 +43,24 @@
 {% block title %}{{ name }} · AI Game Master{% endblock %}
 {% block viewport %}, viewport-fit=cover, interactive-widget=resizes-content{% endblock %}
 {% block body_attributes %} class="single-page reading-page pinned-play web-play"{% endblock %}
-{% block layout %}
-  {% set campaign_title = name|replace("-", " ") %}
-  <header class="masthead">
-    <div class="masthead-inner">
-      <a class="brand" href="{{ url_for('campaigns').path }}" aria-label="{{ campaign_title }} · All campaigns">
-        <span class="imprint" aria-hidden="true"></span>{{ campaign_title }}
-      </a>
-      {% set active_tab = "play" %}
-      {% include "_campaign_tabs.html" %}
-      <nav aria-label="Campaign navigation">
-        <details class="settings">
-          <summary>Settings</summary>
-          <ul><li>
-            <form method="post" action="{{ url_for('testing_mode').path }}">
-              <input type="hidden" name="csrf" value="{{ session.csrf }}">
-              <input type="hidden" name="name" value="{{ name }}">
-              <input type="hidden" name="enabled" value="{{ 'off' if testing else 'on' }}">
-              <button class="button secondary" aria-pressed="{{ 'true' if testing else 'false' }}">Testing mode: {{ "on" if testing else "off" }}</button>
-            </form>
-          </li></ul>
-        </details>
-      </nav>
-    </div>
-  </header>
+{% set active_tab = "play" %}
+{% set campaign_title = name|replace("-", " ") %}
+{% block brand %}
+  <a class="brand" href="{{ url_for('campaigns').path }}" aria-label="{{ campaign_title }} · All campaigns">
+    <span class="imprint" aria-hidden="true"></span>{{ campaign_title }}
+  </a>
+{% endblock %}
+{% block settings %}
+  <li>
+    <form method="post" action="{{ url_for('testing_mode').path }}">
+      <input type="hidden" name="csrf" value="{{ session.csrf }}">
+      <input type="hidden" name="name" value="{{ name }}">
+      <input type="hidden" name="enabled" value="{{ 'off' if testing else 'on' }}">
+      <button class="button secondary" aria-pressed="{{ 'true' if testing else 'false' }}">Testing mode: {{ "on" if testing else "off" }}</button>
+    </form>
+  </li>
+{% endblock %}
+{% block page %}
   <div class="wrapper">
     <div class="folio single-play">
       {% if scene and (scene.present or (scene.player and scene.player.health is not none)) %}

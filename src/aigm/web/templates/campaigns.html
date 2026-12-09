@@ -1,13 +1,5 @@
 {% extends "base.html" %}
 {% block title %}Campaigns · AI Game Master{% endblock %}
-{% block navigation %}
-  <nav aria-label="Campaign navigation">
-    <form method="post" action="{{ url_for('logout').path }}">
-      <input type="hidden" name="csrf" value="{{ session.csrf }}">
-      <button class="masthead-action" type="submit">Sign out</button>
-    </form>
-  </nav>
-{% endblock %}
 {% block content %}
   <header class="listing-header">
     <h1>Campaigns</h1>

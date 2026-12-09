@@ -8,6 +8,7 @@ import secrets
 import sqlite3
 from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
+from hashlib import sha256
 from math import ceil
 from pathlib import Path
 from threading import Lock
@@ -111,6 +112,11 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     templates = Jinja2Templates(directory=ASSETS / "templates")
     templates.env.filters["narration_blocks"] = narration_blocks
+    # Browsers keep static files for a day; a changed file gets a new address.
+    assets = sorted((ASSETS / "static").glob("*.*"))
+    templates.env.globals["asset_version"] = sha256(
+        b"".join(asset.read_bytes() for asset in assets)
+    ).hexdigest()[:8]
     app.mount("/static", StaticFiles(directory=ASSETS / "static"), name="static")
 
     @app.middleware("http")

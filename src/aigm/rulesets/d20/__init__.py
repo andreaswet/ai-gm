@@ -205,8 +205,27 @@ CODE_ONLY = (
     "ferocity",
     "size",
     "last_attack",
+    # fight numbers and gear (issue #315): only the rules and the sheets set them
+    "hp",
+    "max_hp",
+    "wp",
+    "max_wp",
+    "attack",
+    "damage",
+    "damage_bonus",
+    "weapon",
+    "armor",
+    "helmet",
+    "shield",
+    "danger",
+    "creature",
+    "skills",
+    "conditions",
+    "knocked_out",
+    "peacekeeper",
 )
-"""Sheet entries the rules write; the extractor may not create them (D-036)."""
+"""Sheet entries the rules write; the extractor may not create them (D-036). The pack's
+attributes are code-only too (issue #315)."""
 DEFENCES = ("parry", "dodge", "take")
 ACTIONS = ("test", "attack", "rally", "save_life", "pick_up", "rest", "escape", "use_item")
 """What takes a character's action on their turn in a fight (D-056); later, spells and
@@ -4483,7 +4502,8 @@ class D20:
             return path != "" or (
                 delta.op == "set" and (delta.value is None or isinstance(delta.value, dict))
             )
-        if path.split(".")[0] in CODE_ONLY and delta.op == "create":
+        head = path.split(".")[0]
+        if delta.op == "create" and (head in CODE_ONLY or head in pack.attributes):
             return False  # only code writes these; a model can only create what is missing
         if path in ("hp", "wp"):
             return _whole(value, 0)

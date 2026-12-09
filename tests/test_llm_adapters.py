@@ -131,7 +131,7 @@ def test_anthropic_caches_the_first_part_of_a_split_user_prompt() -> None:
         {
             "role": "user",
             "content": [
-                {"type": "text", "text": "Sheets.", "cache_control": CACHE},
+                {"type": "text", "text": "Sheets.", "cache_control": {"type": "ephemeral"}},
                 {"type": "text", "text": "This turn."},
             ],
         }

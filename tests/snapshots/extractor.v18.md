@@ -226,6 +226,15 @@ one. Report three lists, and leave each out when nothing like it happened:
   broken promise when the person finds out it was broken. Give the `person`,
   the `promise` number and a one-line `reason`.
 
+## Deaths
+
+Add a `deaths` list when the narration shows or confirms that a saved character
+died outside a fight this turn, such as a hanging, poison, a trap or their body
+being found. Each entry has the character's `id` and a one-line `cause` of at
+most 15 words. A rumour or a guess is not a death, and never report a player
+character or a death in a fight; the rules keep those. Code marks the person
+dead, takes them out of the scene and fails the jobs they gave.
+
 The `scene` object says what changed in the current scene during this
 narration. People stay in the scene until the narration says otherwise, so
 report only changes:

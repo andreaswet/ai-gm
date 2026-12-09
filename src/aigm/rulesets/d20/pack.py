@@ -18,7 +18,7 @@ sample pack used by tests.
 from __future__ import annotations
 
 import tomllib
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -299,6 +299,8 @@ def _pack(data: dict[str, Any]) -> RulesPack:
         _text(kind, "foes"): _foe(kind, row, attributes, skills, weapons, armor, helmets)
         for kind, row in data.get("foes", {}).items()
     }
+    # Bare hands are not a weapon to hold: a sheet naming them attacks unarmed.
+    foes = {k: replace(s, weapon=None) if s.weapon == unarmed else s for k, s in foes.items()}
     if unarmed is None and any(sheet.weapon is None for sheet in foes.values()):
         raise ValueError("a foe sheet without a weapon needs combat.unarmed")
     for key, table in (("weapon", weapons), ("armor", armor), ("helmet", helmets)):

@@ -165,6 +165,11 @@ def test_a_foe_sheet_without_a_weapon_needs_an_unarmed_attack(tmp_path: Path) ->
     text = (SAMPLE / "rules.toml").read_text().replace('weapon = "Club"\narmor', "armor")
     (tmp_path / "rules.toml").write_text(text)
     assert load_rules_pack(tmp_path).foes["cutpurse"].weapon is None  # Fists, unarmed
+    fists = text.replace(
+        'creature = "humanoid"\nhp = 7', 'creature = "humanoid"\nhp = 7\nweapon = "Fists"'
+    )
+    (tmp_path / "rules.toml").write_text(fists)
+    assert load_rules_pack(tmp_path).foes["cutpurse"].weapon is None  # bare hands aren't held
     (tmp_path / "rules.toml").write_text(text.replace('unarmed = "Fists"', ""))
     with pytest.raises(RulesPackError, match="without a weapon needs combat.unarmed"):
         load_rules_pack(tmp_path)

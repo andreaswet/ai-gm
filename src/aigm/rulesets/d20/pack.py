@@ -25,6 +25,8 @@ from pathlib import Path
 from typing import Any
 
 from aigm.ruleset import RulesPackError
+from aigm.rulesets.d20.abilities import Ability
+from aigm.rulesets.d20.abilities import parse as parse_abilities
 from aigm.rulesets.d20.creation import Creation, parse_creation
 from aigm.rulesets.d20.fear import FearRow, read_table
 from aigm.rulesets.d20.hazards import DiseaseRules, PoisonRules, read_disease, read_poison
@@ -376,6 +378,8 @@ class RulesPack:
     """Step-by-step character creation (D-055), or ``None`` for the fixed sheet."""
     ranged_mishaps: tuple[Mishap, ...] = ()
     """What a natural 20 on a ranged attack draws (optional rule, issue #338)."""
+    abilities: dict[str, Ability] = field(default_factory=dict)
+    """Heroic and kin abilities by name (D-093)."""
     money: dict[str, int] = field(default_factory=dict)
     """Each coin's worth in the smallest coin (issue #323)."""
     carry: Carry | None = None
@@ -461,6 +465,13 @@ def _pack(data: dict[str, Any]) -> RulesPack:
         raise ValueError("character: trained skills must come from the skill list")
     character = {"attributes": values, "trained": trained}
     character.update({k: raw[k] for k in ("weapon", "armor", "helmet", "shield") if k in raw})
+    abilities = parse_abilities(data.get("abilities"), skills, conditions)
+    if "abilities" in raw:
+        if not isinstance(raw["abilities"], list) or any(
+            a not in abilities for a in raw["abilities"]
+        ):
+            raise ValueError("character abilities must name abilities in the pack")
+        character["abilities"] = list(raw["abilities"])
     if "crafting_tools" in raw:
         character["crafting_tools"] = _flag(raw, "crafting_tools", "character")
     npc_skill = data["npc_skill"]
@@ -565,6 +576,7 @@ def _pack(data: dict[str, Any]) -> RulesPack:
         items=items,
         creation=parse_creation(data.get("creation"), attributes, skills, weapons, armor, helmets),
         ranged_mishaps=ranged,
+        abilities=abilities,
         money=_money(data.get("money")),
         services={k: _service(k, v) for k, v in data.get("services", {}).items()},
         trade=_trade(data.get("trade"), skills, conditions),

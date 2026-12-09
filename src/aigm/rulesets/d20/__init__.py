@@ -113,6 +113,7 @@ from aigm.ruleset import (
     CREATURE_WORDS,
     DANGER_WORDS,
     JSON,
+    AbilityRow,
     Action,
     AttackRecord,
     Bar,
@@ -132,6 +133,7 @@ from aigm.ruleset import (
     UnknownTargetError,
 )
 from aigm.rulesets.d20 import (
+    abilities,
     carry,
     creation,
     equipment,
@@ -218,6 +220,8 @@ CODE_ONLY = (
     "ferocity",
     "size",
     "last_attack",
+    "hurt_by",
+    "prey",
     # fight numbers and gear (issue #315): only the rules and the sheets set them
     "hp",
     "max_hp",
@@ -262,6 +266,7 @@ ACTIONS = (
     "rest",
     "escape",
     "use_item",
+    "ability",
     "carry",
     "take_off",
     "put_on",
@@ -646,7 +651,9 @@ class D20:
         return creation.roll_rest(self.pack, draft, dice)
 
     def finish(self, draft: JSON) -> JSON:
-        return creation.finish(self.pack, draft)
+        sheet = creation.finish(self.pack, draft)
+        # Passive abilities, such as more max HP, apply as they're added (D-093).
+        return abilities.grant(self.pack.abilities, {**sheet, "abilities": []}, sheet["abilities"])
 
     def new_character(self, spec: JSON) -> JSON:
         """The pack's starting character with the given name (D-024)."""
@@ -667,7 +674,7 @@ class D20:
         }
         if pack.character.get("items"):  # carried items, kept by code (issue #271)
             gear["items"] = {name: 1 for name in pack.character["items"]}
-        return {
+        sheet = {
             "name": spec.get("name", "Nameless"),
             **values,
             "skills": skills,
@@ -678,6 +685,7 @@ class D20:
             "conditions": [],
             **gear,
         }
+        return abilities.grant(pack.abilities, sheet, pack.character.get("abilities", []))
 
     def action_schema(self) -> JSON:
         skill = {"enum": [*self.pack.skills, *self.pack.attributes]}
@@ -735,6 +743,7 @@ class D20:
                                     "items": {"type": "string"},
                                     "description": REASONS.format(verb="help"),
                                 },
+                                **self._roll_ability_fields(),
                                 "banes": {
                                     "type": "array",
                                     "items": {"type": "string"},
@@ -799,6 +808,7 @@ class D20:
                                     "description": "True to topple instead of striking.",
                                 },
                                 "maneuver": {"enum": ["disarm", "grapple", "weak_spot"]},
+                                **self._attack_ability_field(),
                                 "helper": {
                                     "type": "string",
                                     "description": "One character present, not a foe, who "
@@ -940,6 +950,7 @@ class D20:
                     },
                 },
                 *self._recovery_actions(),
+                *self._ability_action(),
                 *self._trade_actions(),
                 _action_spec("escape", "Try to escape a grapple.", {}),
                 _action_spec("release", "Release the foe the actor is grappling.", {}),
@@ -953,6 +964,74 @@ class D20:
             ],
             **self._foe_kinds(),
         }
+
+    def _roll_ability_fields(self) -> JSON:
+        """Test fields for abilities that change the roll (D-093); none without abilities."""
+        names = [a.name for a in self.pack.abilities.values() if a.effect in abilities.ON_TEST]
+        if not names:
+            return {}
+        return {
+            "abilities": {
+                "type": "array",
+                "items": {"enum": names},
+                "description": "Only when the player says their character uses one of "
+                "their own abilities on this roll (see their sheet). Code checks and pays it.",
+            },
+            "instead_of": {
+                "type": "string",
+                "description": "With an ability that lets another skill stand in: the skill "
+                "the roll would normally use. As a lenient game master, allow it when the "
+                "player's reason is plausible.",
+            },
+        }
+
+    def _attack_ability_field(self) -> JSON:
+        names = [
+            a.name
+            for a in self.pack.abilities.values()
+            if a.effect in abilities.ON_ATTACK
+            or (
+                a.effect == "boon"
+                and self.pack.unarmed in self.pack.weapons
+                and set(a.skills) & {self.pack.weapons[self.pack.unarmed].skill}
+            )
+        ]
+        if not names:
+            return {}
+        return {
+            "abilities": {
+                "type": "array",
+                "items": {"enum": names},
+                "description": "Only when the player says their character uses one of their "
+                "own abilities with this attack. Code checks it fits and pays it; extra damage "
+                "is paid only on a hit.",
+            }
+        }
+
+    def _ability_action(self) -> list[JSON]:
+        names = [a.name for a in self.pack.abilities.values() if a.effect in abilities.OWN_ACTION]
+        if not names:
+            return []
+        return [
+            _action_spec(
+                "ability",
+                "Use one of the actor's own abilities on its own, when the player says so: "
+                "one the game master answers or that marks a creature. Abilities that change "
+                "a roll go on the test instead.",
+                {
+                    "name": {"enum": names},
+                    "target": {
+                        "type": "string",
+                        "description": "The exact ID of the creature it is used on, if any.",
+                    },
+                    "question": {
+                        "type": "string",
+                        "description": "What the player asks or wants to learn, if anything.",
+                    },
+                },
+                "name",
+            )
+        ]
 
     def _foe_kinds(self) -> JSON:
         """The foe kinds the intent AI picks from on a foe's first fight (D-054)."""
@@ -1230,6 +1309,8 @@ class D20:
             return self._use_item(action, state, dice)
         if action.kind == "wait":
             return self._wait(action, state)
+        if action.kind == "ability":
+            return self._ability(action, state, dice)
         if action.kind != "test":
             raise ValueError(f"unknown action kind {action.kind!r}")
         entities = state["entities"]
@@ -1272,6 +1353,17 @@ class D20:
                 spent = {**fight, "reacted": [*fight.get("reacted", []), helper]}
                 helped = [StateDelta("set", FIGHT_TARGET, "", spent)]
         banes += self._condition_banes(char, attribute, skill)
+        use = abilities.on_test(
+            self.pack.abilities, char, params, skill, attribute, name, opposed=opponent is not None
+        )
+        boons += use.boons
+        helped += abilities.pay(action.actor, char, use.cost)
+        if use.condition:
+            helped.append(StateDelta("add", action.actor, "conditions", use.condition))
+        if use.no_roll is not None:
+            if group:
+                raise IntentError(f"{use.no_roll.name} works for {name} alone, not a group")
+            return self._no_roll(action, state, use, skill, name, helped, time)
 
         def mine() -> D20Roll:
             return roll_under(target, boons, banes, dice, f"{skill} roll")
@@ -1283,6 +1375,14 @@ class D20:
             if items
         )
         details: JSON = {"skill": skill, "target": target, "boons": boons, "banes": banes}
+        if use.used:
+            details.update(abilities=abilities.record(use.used), ability_user=name)
+            slip += [["Ability", f"{a.name} ({a.wp} WP)" if a.wp else a.name] for a in use.used]
+        if use.instead_of:
+            details["instead_of"] = use.instead_of
+            slip.append(["Skill", f"{skill} instead of {use.instead_of}"])
+        if use.condition:
+            slip.append(["Condition", f"{name} becomes {use.condition}"])
         if helper:
             details["helper"] = helper
         if passive:
@@ -1348,6 +1448,95 @@ class D20:
             helped += changes.deltas
             summary += f". A {unit} passes because {reason}"
         return Resolution(success=success, summary=summary, deltas=helped, details=details)
+
+    def _no_roll(
+        self,
+        action: Action,
+        state: JSON,
+        use: abilities.TestUse,
+        skill: str,
+        name: str,
+        deltas: list[StateDelta],
+        time: tuple[str, str] | None,
+    ) -> Resolution:
+        """A test an ability makes succeed without a roll (D-093)."""
+        ability = use.no_roll
+        assert ability is not None
+        details: JSON = {
+            "skill": skill,
+            "abilities": abilities.record(use.used),
+            "ability_user": name,
+            "no_roll": ability.name,
+            "slip": [["Ability", f"{ability.name}: no roll needed"]],
+        }
+        summary = f"{name} succeeds at {skill} without a roll, using {ability.name}"
+        if time:
+            unit, reason = time
+            changes = _Changes(state)
+            details.update(self._elapse(state, changes, ACTIVITY_TIME[unit]))
+            deltas = [*deltas, *changes.deltas]
+            summary += f". A {unit} passes because {reason}"
+        return Resolution(True, summary, deltas, details)
+
+    def _ability(self, action: Action, state: JSON, dice: Dice) -> Resolution:
+        """An ability used on its own: the GM tells what it reveals, or prey is marked
+        (D-093)."""
+        char = state["entities"][action.actor]
+        name = entity_title(char) or action.actor
+        (ability,) = abilities.pick(self.pack.abilities, char, [action.params.get("name")], name)
+        if reason := self._ability_reason(action.actor, ability, state):
+            raise IntentError(reason)
+        deltas = abilities.pay(action.actor, char, ability.wp)
+        details: JSON = {
+            "abilities": abilities.record([ability]),
+            "ability_user": name,
+            "own_ability": True,
+        }
+        slip = [["Ability", f"{ability.name} ({ability.wp} WP)" if ability.wp else ability.name]]
+        summary = f"{name} uses {ability.name}"
+        success = True
+        if ability.effect == "mark_prey":
+            prey = action.params.get("target")
+            present = (state.get("scene") or {}).get("present", [])
+            if prey not in state["entities"] or prey not in present or prey == action.actor:
+                raise IntentError(f"{ability.name} needs a creature present to mark")
+            deltas.append(
+                StateDelta("set", action.actor, "prey", {"id": prey, "at": state.get("clock", 0)})
+            )
+            summary += f" and marks {entity_title(state['entities'][prey]) or prey} as prey"
+        elif ability.roll is not None:
+            skill = ability.roll
+            attribute, target = self._target(char, skill, name)
+            banes = self._condition_banes(char, attribute, skill)
+            roll = roll_under(target, [], banes, dice, f"{skill} roll")
+            success = roll.success
+            slip += [["Bane", b] for b in banes]
+            slip.append(["Roll", f"{roll.kept} against {target}"])
+            details.update(
+                skill=skill,
+                target=target,
+                boons=[],
+                banes=banes,
+                roll=roll.kept,
+                dice=list(roll.dice),
+                natural=roll.natural,
+            )
+            summary += f" and {'succeeds' if success else 'fails'} at {skill}"
+            summary += f" (rolled {roll.kept} against {target})"
+        if question := action.params.get("question"):
+            details["question"] = str(question)
+        details["slip"] = slip
+        details["gm_tells"] = ability.effect == "gm" and success
+        return Resolution(success, summary, deltas, details)
+
+    def _ability_reason(self, actor: str, ability: abilities.Ability, state: JSON) -> str:
+        """Why ``actor`` can't use ``ability`` on its own now, or ``""``."""
+        char = state["entities"][actor]
+        if reason := abilities.not_built(ability):
+            return reason
+        if ability.effect not in abilities.OWN_ACTION:
+            return f"{ability.name} is used on a roll, not on its own."
+        return abilities.wp_short(char, ability.wp, ability.name)
 
     def _unswayed(self, char: JSON, skill: str, other: JSON) -> Resolution | None:
         """A failed roll without dice when the skill is the pack's persuasion and the other
@@ -2096,6 +2285,8 @@ class D20:
 
         queue: list[tuple[Foe, str | None, MonsterAttack | None]] = [(f, None, None) for f in foes]
         while queue:
+            npc_extra: list[abilities.Ability] = []
+            npc_used: list[str] = []
             foe, extra_target, area_row = queue.pop(0)
             char = changes[foe.id]
             name = changes.name(foe.id)
@@ -2263,6 +2454,11 @@ class D20:
                 low = fights.is_prone(fight, target) and shot is None  # easier to hit in melee
                 boons = [f"{target_name} is prone"] if low else []
                 monster = self._monster_row(changes, foe.id, dice, name)
+                if monster is None and abilities.held(self.pack.abilities, char):
+                    moved = any(m["name"] == name for m in moves)
+                    npc_extra, npc_used = self._npc_attack_abilities(
+                        changes, foe.id, target, boons, shot is not None, moved
+                    )
                 if shot is not None:
                     shot_banes = self._shot_banes({}, char, self._weapon(char), apart, name)
                     roll = self._foe_roll(char, boons, dice, name, f"{name} shot", shot_banes)
@@ -2479,7 +2675,20 @@ class D20:
                         low,
                         weapon_only=rage_hit is not None,
                         critical=critical,
+                        extra_dice=tuple(a.dice for a in npc_extra if a.dice),
                     )
+                    if npc_extra:  # extra damage costs its WP only on a hit (D-093)
+                        cost = sum(a.wp for a in npc_extra)
+                        changes.set(foe.id, "wp", changes[foe.id].get("wp", 0) - cost)
+                        npc_used += [a.name for a in npc_extra]
+                    if (
+                        damage
+                        and foe.id not in changes[target].get("hurt_by", [])
+                        and abilities.keeps_grudges(self.pack.abilities, changes[target])
+                    ):
+                        changes.set(
+                            target, "hurt_by", [*changes[target].get("hurt_by", []), foe.id]
+                        )
                     if critical.startswith("extra:"):
                         queue.insert(0, (foe, critical.removeprefix("extra:"), None))
             attacks.append(
@@ -2500,6 +2709,8 @@ class D20:
                     "phase": phase,
                 }
             )
+            if roll.success and npc_used:
+                attacks[-1]["abilities"] = npc_used
             if roll.dice:  # a monster's attack hits with no roll (D-054)
                 attacks[-1].update(roll=roll.kept, chance=roll.target, dice=list(roll.dice))
                 attacks[-1]["banes"] = list(roll.banes)
@@ -3044,6 +3255,51 @@ class D20:
         banes += self._weapon_banes(char, weapon) + (extra or [])
         return roll_under(chance, boons, banes, dice, label)
 
+    def _npc_attack_abilities(
+        self,
+        changes: _Changes,
+        foe: str,
+        target: str,
+        boons: list[str],
+        ranged: bool,
+        moved: bool,
+    ) -> tuple[list[abilities.Ability], list[str]]:
+        """An NPC uses its fitting attack abilities on its own while its WP lasts (D-093):
+        boons now, and extra damage kept for a hit. Returns the extra damage and the names
+        of the boons used."""
+        char = changes[foe]
+        weapon = self._wielded(char)
+        wp = char.get("wp", 0) if type(char.get("wp")) is int else 0
+        strike = abilities.Strike(
+            target,
+            changes[target],
+            weapon.skill if weapon else "",
+            bool(weapon and weapon.grip == 2),
+            bool(weapon and weapon.subtle),
+            weapon is None or weapon is self.pack.weapons.get(self.pack.unarmed),
+            ranged,
+            moved,
+            False,
+            changes.clock,
+            DAY,
+        )
+        extra: list[abilities.Ability] = []
+        used: list[str] = []
+        for ability in abilities.held(self.pack.abilities, char):
+            if ability.effect not in ("attack_boon", "extra_damage") or ability.wp > wp:
+                continue
+            if abilities.attack_reason(ability, char, strike):
+                continue
+            wp -= ability.wp
+            if ability.effect == "extra_damage":
+                extra.append(ability)
+            else:
+                boons.append(ability.name)
+                used.append(ability.name)
+        if used:
+            changes.set(foe, "wp", wp + sum(a.wp for a in extra))
+        return extra, used
+
     def _foe_damage(
         self,
         char: JSON,
@@ -3056,6 +3312,7 @@ class D20:
         weapon_only: bool = False,
         raw: bool = False,
         critical: str = "double",
+        extra_dice: tuple[tuple[int, int], ...] = (),
     ) -> int:
         """A foe's hit: its damage die (a sheet's weapon dice and damage bonus), doubled on a
         critical hit, plus the pack's die against someone prone, less the target's armor."""
@@ -3074,6 +3331,8 @@ class D20:
             kind = next(iter(weapon.types), None)
         if prone and self.pack.prone_damage:
             damage += sum(dice.roll(1, self.pack.prone_damage, label=f"{name} prone damage"))
+        for more in extra_dice:  # an NPC's extra-damage ability (D-093)
+            damage += sum(dice.roll(*more, label=f"{name} ability damage"))
         return damage if raw or critical == "armor" else max(0, damage - self._armor(target, kind))
 
     def _movement(self, char: JSON) -> int | None:
@@ -3441,7 +3700,8 @@ class D20:
         if actor is None:
             return None
         who = entity_title(actor) or action.actor
-        if action.kind not in ("freeform", "hold") and (why := hazards.cannot_act(actor)):
+        idle = ("freeform", "hold", *(("rest", "pass_time") if actor.get("asleep") else ()))
+        if action.kind not in idle and (why := hazards.cannot_act(actor)):
             return why
         partner, held = maneuvers.partner(state, action.actor)
         if (held and action.kind not in ("escape", "freeform", "hold")) or (
@@ -4034,9 +4294,24 @@ class D20:
                 fight = {**fight, "reacted": [*fight.get("reacted", []), helper]}
                 state = {**state, "fight": fight}
                 closed = [StateDelta("set", FIGHT_TARGET, "", fight)]
+        unarmed_now = bool(held or bare or weapon is pack.weapons.get(pack.unarmed))
+        strike = self._strike(state, action.actor, target, weapon, ranged, steps, unarmed_now)
+        use = abilities.on_attack(
+            pack.abilities,
+            char,
+            action.params.get("abilities"),
+            strike,
+            name,
+            move in maneuvers.MANEUVERS,
+        )
         if move in maneuvers.MANEUVERS:
-            toppled = self._maneuver(move, action, state, dice, weapon, name, foe_name, help_boon)
-            toppled = replace(toppled, deltas=[*closed, *toppled.deltas])
+            toppled = self._maneuver(
+                move, action, state, dice, weapon, name, foe_name, help_boon + use.boons
+            )
+            paid = abilities.pay(action.actor, char, use.now)
+            toppled = replace(toppled, deltas=[*closed, *toppled.deltas, *paid])
+            if use.used:
+                toppled.details.update(abilities=abilities.record(use.used), ability_user=name)
             return self._closed(toppled, steps, helper)
         kind = None if bare else action.params.get("damage_type")
         if kind is None and len(weapon.types) < 2:
@@ -4054,7 +4329,7 @@ class D20:
                 raise IntentError("only a piercing weapon can find a weak spot")
             banes = [*banes, "Weak spot"]
         prone = fights.is_prone(fight, target) and not ranged  # a boon in melee only
-        boons = [*([f"{foe_name} is prone"] if prone else []), *help_boon]
+        boons = [*([f"{foe_name} is prone"] if prone else []), *help_boon, *use.boons]
         roll = roll_under(chance, boons, banes, dice, f"{weapon.skill} attack")
         slip = [["Boon", r] for r in boons] + [["Bane", r] for r in banes]
         if len(weapon.types) > 1:
@@ -4078,7 +4353,11 @@ class D20:
         if len(weapon.types) > 1:
             details["damage_type"] = kind
         details["foe_max"] = _top(foe)
-        reaction = npc_combat.defend(self, action, state, target, dice) if roll.success else None
+        reaction = (
+            npc_combat.defend(self, action, state, target, dice)
+            if roll.success and use.sneak is None  # a sneak attack can't be parried or dodged
+            else None
+        )
         stopped, parrying, item = False, None, ""
         summary = ""
         if reaction:
@@ -4110,8 +4389,9 @@ class D20:
                     summary += f"; {foe_name} strikes back"
                 details["defended"] = True
         if roll.success and (not stopped or (parrying and parrying.durability is not None)):
+            dealt = weapon if use.unarmed is None else replace(weapon, damage=use.unarmed.dice)
             weapon_dice, doubled, extra = self._weapon_damage(
-                char, weapon, dice, name, prone, roll.natural == NATURAL_SUCCESS
+                char, dealt, dice, name, prone, roll.natural == NATURAL_SUCCESS
             )
             if stopped:
                 if broken := equipment.break_parry(
@@ -4120,8 +4400,23 @@ class D20:
                     deltas.append(broken)
                     summary += f"; the {item} breaks"
             else:
+                if use.sneak is not None:  # one more weapon die on a sneak attack
+                    extra += sum(dice.roll(1, weapon.damage[1], label=f"{name} sneak attack"))
+                for more in use.extra:
+                    assert more.dice is not None
+                    extra += sum(dice.roll(*more.dice, label=f"{name} {more.name}"))
                 armor = 0 if weak else self._armor(foe, kind)
                 damage = self._resisted(foe, kind, max(0, weapon_dice + doubled + extra - armor))
+                if (
+                    damage
+                    and action.actor not in foe.get("hurt_by", [])
+                    and abilities.keeps_grudges(pack.abilities, foe)
+                ):
+                    deltas.append(
+                        StateDelta(
+                            "set", target, "hurt_by", [*foe.get("hurt_by", []), action.actor]
+                        )
+                    )
                 deltas += self._hit_deltas(target, foe, damage, brawl)
                 details.update(
                     weapon_dice=weapon_dice, extra=extra, crit=bool(doubled), weak_spot=weak
@@ -4146,6 +4441,14 @@ class D20:
             if apart:
                 deltas.append(StateDelta("set", action.actor, "weapon_away", apart))
         hit = roll.success and not stopped
+        if use.used:
+            spent = [a for a in use.used if hit or a.effect not in ("extra_damage", "unarmed_dice")]
+            deltas += abilities.pay(action.actor, char, use.now + (use.on_hit if hit else 0))
+            if spent:
+                details.update(abilities=abilities.record(spent), ability_user=name)
+                slip.extend(["Ability", f"{a.name} ({a.wp} WP)" if a.wp else a.name] for a in spent)
+            if use.sneak is not None:
+                details["sneak"] = True
         details.update(
             roll=roll.kept,
             natural=roll.natural,
@@ -4154,6 +4457,39 @@ class D20:
         word = f"hits {foe_name} for {damage} damage" if hit else f"misses {foe_name}"
         summary = summary or f"{name} {word} (rolled {roll.kept} against {chance})"
         return self._closed(Resolution(hit, summary, deltas, details), steps, helper)
+
+    def _strike(
+        self,
+        state: JSON,
+        actor: str,
+        target: str,
+        weapon: Weapon,
+        ranged: bool,
+        steps: int,
+        unarmed: bool,
+    ) -> abilities.Strike:
+        """What attack abilities check about this attack (D-093)."""
+        fight, chars = state.get("fight") or {}, state["entities"]
+        moved = bool(steps or fights.turn_used(fight, actor)["moved"])
+        # Party members share one distance to each foe: another one up stands by it in melee.
+        near = fights.distance(fight, target) <= max(self._reach(weapon), self.pack.reach)
+        ally = any(
+            p != actor and p in chars and fights.can_fight(fight, p, chars[p])
+            for p in fight.get("pcs", [])
+        )
+        return abilities.Strike(
+            target,
+            chars[target],
+            weapon.skill,
+            weapon.grip == 2,
+            weapon.subtle,
+            unarmed,
+            ranged,
+            moved,
+            near and ally,
+            state.get("clock", 0),
+            DAY,
+        )
 
     def _weapon_damage(
         self, char: JSON, weapon: Weapon, dice: Dice, name: str, prone: bool, double: bool
@@ -4847,8 +5183,41 @@ class D20:
             )
             for kind in FREE_ACTIONS
         ]
+        ability_buttons = []
+        for ability in abilities.held(self.pack.abilities, char):
+            if ability.effect not in abilities.ON_ATTACK or weapon is None:
+                continue
+            pool = shot if bow else reach
+            fits = []
+            for t in pool:
+                strike = self._strike(
+                    state, actor, t[0], weapon, bool(bow), 0, weapon is unarmed or bool(partner)
+                )
+                sneaking = ability.when == "sneak" and any(
+                    a.effect == "sneak" and not abilities.attack_reason(a, char, strike, True)
+                    for a in abilities.held(self.pack.abilities, char)
+                )
+                if not abilities.attack_reason(ability, char, strike, sneaking):
+                    fits.append(t)
+            usable = (can_shoot if bow else can_hit) and bool(fits)
+            short = abilities.wp_short(char, ability.wp, ability.name)
+            reason = (
+                (no_shot if bow else no_attack)
+                if not (can_shoot if bow else can_hit)
+                else (short or f"No foe in reach fits {ability.name}.")
+            )
+            ability_buttons.append(
+                Button(
+                    f"attack_ability:{ability.name}",
+                    f"{'Shoot' if bow else 'Attack'} with {ability.name}",
+                    usable and not short,
+                    reason,
+                    options(kinds, tuple(fits)),
+                )
+            )
         buttons = (
             Button("attack", "Attack", can_hit, no_attack, strikes),
+            *ability_buttons,
             Button("shoot", "Shoot or throw", can_shoot, no_shot, options(kinds, shot)),
             Button(
                 "topple",
@@ -4936,7 +5305,67 @@ class D20:
         fight = state.get("fight")
         return fights.next_pc(fight, state["entities"]) if fight and "cards" in fight else None
 
+    def ability_rows(self, actor: str, state: JSON) -> tuple[AbilityRow, ...]:
+        """The Abilities drawer for ``actor`` (D-093)."""
+        char = state["entities"].get(actor)
+        if char is None:
+            return ()
+        rows: list[AbilityRow] = []
+        present = (state.get("scene") or {}).get("present", [])
+        party = set(state.get("party") or [actor])
+        for ability in abilities.held(self.pack.abilities, char):
+            cost = f"{ability.wp} WP" if ability.wp else ""
+            use, note = None, ""
+            if ability.effect in abilities.PASSIVE and ability.effect not in abilities.NEEDS:
+                note = "Always on."
+            elif reason := abilities.not_built(ability):
+                note = reason
+            elif ability.effect in abilities.ON_TEST:
+                note = "Say it when you try something it fits; it is added to the roll."
+            else:
+                reason = self._ability_reason(actor, ability, state)
+                fight = state.get("fight")
+                if (
+                    not reason
+                    and fight
+                    and (why := self.cannot_act(Action("ability", actor), state))
+                ):
+                    reason = why[0].upper() + why[1:] + "."
+                options: tuple[tuple[str, str], ...] = ()
+                if ability.effect == "mark_prey":
+                    options = tuple(
+                        (e, entity_title(state["entities"][e]) or e)
+                        for e in present
+                        if e in state["entities"]
+                        and e not in party
+                        and state["entities"][e].get("kind") not in NOT_FIGHTERS
+                    )
+                    if not options and not reason:
+                        reason = "Nobody here to mark."
+                use = Button(
+                    f"ability:{ability.name}",
+                    f"Use {ability.name}",
+                    enabled=not reason,
+                    reason=reason,
+                    options=options,
+                )
+            rows.append(AbilityRow(ability.name, ability.text, cost, use, note))
+        return tuple(rows)
+
     def press(self, actor: str, button: str, option: str | None, state: JSON) -> Action:
+        if button.startswith("ability:"):
+            row = next(
+                (r for r in self.ability_rows(actor, state) if r.use and r.use.id == button),
+                None,
+            )
+            if row is None or row.use is None:
+                raise IntentError(f"there is no button {button!r} now")
+            if not row.use.enabled:
+                raise IntentError(row.use.reason)
+            if row.use.options and option not in dict(row.use.options):
+                raise IntentError(f"pick one of {', '.join(dict(row.use.options))}")
+            params = {"name": row.name, **({"target": option} if option else {})}
+            return Action("ability", actor, params)
         panel = self.panel(actor, state)
         offered = {b.id: b for b in panel.buttons} if panel else {}
         pressed = offered.get(button)
@@ -4972,6 +5401,11 @@ class D20:
         if button in (*gear.FREE, "pick_up_item", "take_off", "put_on"):
             kind, params = gear.press(self, actor, button, option)
             return Action(kind, actor, params, foes)
+        ability = None
+        if button.startswith("attack_ability:"):  # Attack with an ability (D-093)
+            ability = button.removeprefix("attack_ability:")
+            bow = self._weapon(chars[actor])
+            button = "shoot" if bow is not None and bow.range is not None else "attack"
         if button in ("attack", "shoot", "topple", "weak_spot", "disarm", "grapple"):
             target, kind, helper = option, None, None
             if option is not None and option.startswith("["):  # [target, damage type, helper]
@@ -4989,6 +5423,8 @@ class D20:
                 params["maneuver"] = button
             if button == "shoot":
                 params["ranged"] = True
+            if ability is not None:
+                params["abilities"] = [ability]
             return Action("attack", actor, params, foes)
         params = {
             "dash": button.startswith("dash"),
@@ -5489,6 +5925,17 @@ class D20:
             if strike["hit"] and not strike["damage"]:
                 summary = f"{strike['name']} hits {strike['target']} but the armor stops the blow"
         lines = [summary + "."] if summary else []
+        if details.get("abilities"):
+            who = details.get("ability_user") or "The character"
+            if details.get("gm_tells"):
+                lines.append(
+                    f"{who}'s ability works: as game master, give what it promises from what "
+                    "the game knows, honestly and helpfully"
+                    + (f". They ask: {details['question']}." if details.get("question") else ".")
+                )
+            elif details.get("own_ability") and details.get("roll") is not None:
+                lines.append(f"The roll failed: {who} learns nothing from the ability.")
+            lines.extend(abilities.brief_lines(who, details["abilities"]))
         if details.get("fear_turn"):
             lines.append("The acting character spends this turn on the fear reaction above.")
         lines.extend(f"{reaction}." for reaction in details.get("fear_reactions", []))
@@ -5569,6 +6016,8 @@ class D20:
             if row.get("shot") is not None:
                 move = f" (a shot or throw from {row['shot']} m)"
             lines.append(f"{attack.attacker} attacks {attack.target}{move}: {outcome}.")
+            if row.get("abilities"):
+                lines.append(f"{attack.attacker} uses {', '.join(row['abilities'])}.")
             lines.extend(f"{effect}." for effect in row.get("effects", []))
             lines.extend(f"{line}." for line in _mishap_lines(row, attack.attacker))
         for name in details.get("stood", []):

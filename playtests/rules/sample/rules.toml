@@ -189,6 +189,14 @@ no_parry = true
 no_damage_bonus = false
 metal = true
 
+# A small blade for sneak attacks.
+[weapons.Dirk]
+skill = "Blades"
+damage = 4
+type = "pierce"
+piercing = true
+subtle = true
+
 [armor.Leather]
 value = 1
 bonus = { blunt = 2 }
@@ -396,6 +404,74 @@ say = "I drink the healing draught"
 [items."Flask of oil"]
 say = "I throw the flask of oil at the wolf"
 
+# Optional: heroic and kin abilities (D-093). Names and wording made up for tests; code
+# knows only the effect. wp is the cost per use; requires/level gate learning it later.
+[abilities.Stout]
+text = "Tougher than most: 2 more max HP."
+effect = "max_hp"
+amount = 2
+
+[abilities."Steady mind"]
+text = "2 more max WP."
+effect = "max_wp"
+amount = 2
+
+[abilities.Reed-sense]
+text = "Ask the marsh where the safe path lies."
+effect = "gm"
+wp = 1
+kin = true
+
+[abilities.Sure-footed]
+text = "A boon when climbing."
+effect = "boon"
+skills = ["Climbing"]
+wp = 1
+kin = true
+
+[abilities."Steady oar"]
+text = "A boon on Swimming."
+effect = "boon"
+skills = ["Swimming"]
+wp = 1
+requires = ["Swimming"]
+level = 12
+
+[abilities.River-wise]
+text = "After watching someone talk a while, roll Noticing to tell whether they lie."
+effect = "gm"
+roll = "Noticing"
+wp = 2
+requires = ["Tracking"]
+level = 12
+
+[abilities."Quick exit"]
+text = "Slip away unseen without a roll."
+effect = "no_roll"
+skills = ["Sneaking"]
+wp = 1
+requires = ["Sneaking"]
+level = 12
+
+[abilities."Any port"]
+text = "Use another skill than the usual one, if you can say why it fits."
+effect = "swap_skill"
+wp = 1
+kin = true
+
+[abilities."Hot blood"]
+text = "A boon on a roll not based on WIT, but you become glum."
+effect = "boon_condition"
+except_attribute = "WIT"
+condition = "glum"
+wp = 1
+kin = true
+
+[abilities."Scent of prey"]
+text = "Mark a creature as your prey and follow its scent for a day."
+effect = "mark_prey"
+wp = 1
+kin = true
 # Optional: coins (issue #323). Each coin's worth in the smallest one. Made up.
 [money]
 crown = 100
@@ -538,3 +614,58 @@ virulence = 10
 
 [items."Fever moss"]
 price = 15
+
+[abilities.Wyrm-bane]
+text = "Name it with an attack on a monster: one more D8 damage on a hit."
+effect = "extra_damage"
+when = "monster"
+dice = [1, 8]
+wp = 3
+requires = ["Blades"]
+level = 12
+
+[abilities."Heavy swing"]
+text = "A two-handed blow when you haven't moved this round: one more D8 damage on a hit."
+effect = "extra_damage"
+when = "still_two_handed"
+dice = [1, 8]
+wp = 3
+
+[abilities."Knife in the dark"]
+text = "One more D8 damage on a sneak attack that hits."
+effect = "extra_damage"
+when = "sneak"
+dice = [1, 8]
+wp = 3
+
+[abilities."Stab in the back"]
+text = "With a subtle weapon, a foe next to a friend of yours is struck as in a sneak attack."
+effect = "sneak"
+skills = ["Blades"]
+wp = 3
+
+[abilities."Stone fist"]
+text = "An unarmed blow does 2D6."
+effect = "unarmed_dice"
+dice = [2, 6]
+wp = 1
+
+[abilities."Old grudge"]
+text = "A boon when attacking someone who has hurt you."
+effect = "attack_boon"
+when = "grudge"
+wp = 1
+kin = true
+
+[abilities."Prey's bane"]
+text = "A boon when attacking your marked prey."
+effect = "attack_boon"
+when = "prey"
+wp = 1
+kin = true
+
+[abilities."Firm grip"]
+text = "A boon on Brawling to grapple or hold on."
+effect = "boon"
+skills = ["Brawling"]
+wp = 1

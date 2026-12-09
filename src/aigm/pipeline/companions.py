@@ -13,6 +13,7 @@ from __future__ import annotations
 from collections.abc import Collection
 
 from aigm.core import SCENE_TARGET, GameState
+from aigm.pipeline.deaths import dead
 from aigm.ruleset import JSON, StateDelta
 
 COMPANION = "companion"
@@ -84,10 +85,16 @@ def companion_deltas(
         entity = state.entities.get(eid) if isinstance(eid, str) else None
         return entity is not None and entity.kind == "character" and eid not in pcs
 
+    for eid in state.entities:  # a companion who died is a companion no more (issue #318)
+        if dead(state, eid) and bond(state, eid) is not None:
+            deltas += [StateDelta("set", eid, COMPANION, False), StateDelta("set", eid, BOND, None)]
+            done.add(eid)
     for row in _rows(data, "joins", bad):
         eid = row.get("id") if isinstance(row, dict) else None
         lines = {k: row.get(k) for k in ("approves", "disapproves", "goal")} if eid else {}
-        if not person(eid) or eid not in state.scene.present:
+        if dead(state, eid):
+            bad.append((row, "the dead can't join"))
+        elif not person(eid) or eid not in state.scene.present:
             bad.append((row, "only a character present can join"))
         elif bond(state, eid) is not None or eid in done:
             bad.append((row, "already a companion"))

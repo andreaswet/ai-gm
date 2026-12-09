@@ -113,6 +113,25 @@ natural 20 on a shot draws: the melee effects plus `out_of_ammo` (the ammo item
 is used up; a weapon without ammo draws again), `broken` and `friend` (a random
 friend in the fight takes the weapon's damage with the bonus).
 
+`[abilities.<name>]` is optional (D-093). Each heroic or kin ability has a one-line
+`text`, a `wp` cost per use (left out for none), the `requires` skills (any one) and
+`level` needed to learn it later, `kin = true` for a kin's innate ability, and an
+`effect` that code runs. Effects so far: `max_hp` and `max_wp` (add `amount` when the
+ability is added), `boon` and `no_roll` (on a test of one of its `skills`, or any),
+`swap_skill` (another skill stands in), `boon_condition` (a boon, then the user takes
+`condition`; `except_attribute` excludes that attribute's skills), `gm` (the GM tells
+what it reveals; `roll` names a skill code rolls first), `mark_prey`, and for attacks
+`extra_damage` (`dice`, paid only on a hit), `unarmed_dice` (an unarmed blow rolls
+`dice`), `attack_boon` and `sneak` (a melee attack with a `subtle` weapon on a foe next
+to another party member: no parry or dodge, a boon, one more weapon die). `when` says
+when an attack ability fits: `monster`, `sneak`, `still_two_handed` (not moved this
+round), `grudge` (the foe has hurt the user) or `prey` (marked within a day). A `boon`
+whose `skills` include the unarmed skill helps a grapple. NPCs with abilities and WP use
+fitting attack abilities on their own. Other effects
+are listed in `src/aigm/rulesets/d20/abilities.py` and show as not built yet.
+`[character] abilities` lists the starting character's abilities. Creation adds the
+kin's and the profession's ability.
+
 A foe sheet can say `never_breaks = true` for a foe that never flees or
 surrenders (issue #317). Any other foe may give up once it is badly hurt (half
 its HP or less) or most of its side is down: the AI as GM picks fight on, flee

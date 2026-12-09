@@ -12,6 +12,7 @@ from collections.abc import Collection, Mapping
 
 from aigm.core import GameState
 from aigm.core.names import entity_title
+from aigm.pipeline.deaths import dead
 from aigm.pipeline.extraction import STANDING, world_faction
 from aigm.ruleset import JSON, StateDelta
 
@@ -133,6 +134,9 @@ def relation_deltas(
     for row in knows if isinstance(knows, list) else []:
         meeting = row.get("first_meeting") if isinstance(row, dict) else None
         eid = row.get("id") if isinstance(row, dict) else None
+        if meeting is not None and dead(state, eid):
+            bad.append((row, "the dead meet no one"))
+            continue
         if meeting is None or not person(eid) or relationship(state, eid) or eid in rels:
             continue  # only a character's first meeting sets where they start
         if (new := start(meeting)) is None:
@@ -150,7 +154,9 @@ def relation_deltas(
         witness = row.get("witness") if isinstance(row, dict) else None
         if _group(state, eid):
             continue  # an act on a whole group: see group_deltas
-        if not person(eid):
+        if dead(state, eid):
+            bad.append((row, "the dead feel nothing about it"))
+        elif not person(eid):
             bad.append((row, "an act needs a non-player character's ID or a group's"))
         elif eid in moved:
             bad.append((row, "one change per character per turn"))

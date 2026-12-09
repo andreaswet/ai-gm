@@ -20,6 +20,7 @@ from aigm.core import Event, GameState
 from aigm.core.names import entity_name, entity_title
 from aigm.pipeline.extraction import EXTRACTOR_SCHEMA, LAST_PLACE
 from aigm.pipeline.people import SHEET
+from aigm.pipeline.relations import ACTS_SCHEMA, FIRST_MEETINGS, relationship, step
 from aigm.ruleset import JSON, StateDelta
 
 log = logging.getLogger("aigm.pipeline.turn")
@@ -54,7 +55,11 @@ KNOWS_SCHEMA: JSON = {
     "items": {
         "type": "object",
         "required": ["id", "how"],
-        "properties": {"id": {"type": "string"}, "how": {"enum": list(KNOWS_FROM)}},
+        "properties": {
+            "id": {"type": "string"},
+            "how": {"enum": list(KNOWS_FROM)},
+            "first_meeting": {"enum": list(FIRST_MEETINGS)},
+        },
     },
 }
 TOLD_SCHEMA: JSON = {
@@ -68,9 +73,14 @@ TOLD_SCHEMA: JSON = {
 
 EXTRACTOR_OUTPUT: JSON = {
     **EXTRACTOR_SCHEMA,
-    "properties": {**EXTRACTOR_SCHEMA["properties"], "knows": KNOWS_SCHEMA, "told": TOLD_SCHEMA},
+    "properties": {
+        **EXTRACTOR_SCHEMA["properties"],
+        "knows": KNOWS_SCHEMA,
+        "told": TOLD_SCHEMA,
+        "acts": ACTS_SCHEMA,
+    },
 }
-"""The extractor's output with its knowledge reports (D-070)."""
+"""The extractor's output with its knowledge (D-070) and relationship (D-067) reports."""
 
 
 def people_here(state: GameState, pcs: Collection[str]) -> list[str]:
@@ -172,6 +182,8 @@ def people_brief(state: GameState, pcs: Collection[str], minds: dict[str, JSON])
         if (mind := minds.get(eid)) is not None:
             lines.append(f"  - mind: {mind['mind']} [{mind['stance']}]")
         lines.append(f"  - knows the player: {knows_player(state, eid)}")
+        if (rel := relationship(state, eid)) is not None:
+            lines.append(f"  - feels toward the player: {step(rel['score'])}")
         sheet = attrs.get(SHEET)
         if isinstance(sheet, dict):
             own = {k: v for k, v in sheet.items() if k not in ("secret", KNOWN_BY)}

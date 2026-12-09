@@ -117,12 +117,28 @@ for an entity that already has one.
 Add a `knows` list when a character learned about the player this turn: each entry
 has the character's `id` and `how`: `met` (saw the player face to face),
 `introduced` (learned the player's name) or `heard` (heard about the player from
-others). Add a `told` list when someone was told or found out another character's
+others). When a character meets the player for the first time, also give
+`first_meeting`: how they meet them: `afraid`, `hostile`, `wary`, `curious` or
+`welcoming`. Add a `told` list when someone was told or found out another character's
 secret (the `secret` on that character's sheet): each entry has `secret_of` (the
 ID of the character whose secret it is) and `to` (the ID of who now knows it, or
 `common in <place ID>` when it became common talk in a place). Leave both out when
-nothing like that happened. Code keeps these; never write `knows_player` or a
-sheet yourself.
+nothing like that happened.
+
+## How people feel about the player
+
+Add an `acts` list when the player did something to a character, or to people
+they care about, that would change how that character feels about the player.
+Each entry has the character's `id`, the `kind` of act and the `witness`. Kinds:
+`small help`, `real help`, `small harm`, `real harm`, `lie or theft found out`
+(only when the character finds out), `betrayal` (rare: breaking real trust),
+`defining act` (rare: saving their life, a great sacrifice for them) and `amends`
+(something done or paid to make up for harm; an apology alone is not an act).
+`witness` is `seen` (they saw it or it was done to them), `their people` (it was
+done to someone they care about) or `heard` (others told them). Plain words with
+nothing done are not an act. At most one act per character; when unsure, leave
+it out. Never give a number; code decides how much it counts. Code keeps these; never write `knows_player`, a
+sheet or a `relationship` yourself.
 
 The `scene` object says what changed in the current scene during this
 narration. People stay in the scene until the narration says otherwise, so

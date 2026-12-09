@@ -129,6 +129,8 @@ def _offer(
     person = state.entities.get(giver) if isinstance(giver, str) else None
     if person is None or person.kind != "character" or giver in pcs:
         return "a job's giver must be a known character who is not a player character"
+    if person.attrs.get("dead") is True:
+        return "the dead give no jobs"
     if giver not in here:
         return "a job's giver must be present"
     if giver in givers:

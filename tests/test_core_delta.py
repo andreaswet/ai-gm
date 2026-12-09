@@ -141,7 +141,7 @@ def test_create_entity():
 
 
 @pytest.mark.parametrize(
-    "value", [{"text": "..."}, {"kind": "scenery"}, {"kind": "npc"}, {"kind": "faction"}]
+    "value", [{"text": "..."}, {"kind": "scenery"}, {"kind": "npc"}, {"kind": "guild"}]
 )
 def test_create_entity_requires_an_allowed_kind(value: dict) -> None:
     with pytest.raises(DeltaError, match="entity kind .* is not allowed"):

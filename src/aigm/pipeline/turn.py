@@ -53,7 +53,10 @@ from aigm.pipeline.extraction import (
     _scene_report,
     check_extracted,
     extractor_entities,
+    faction_upkeep,
+    founded,
     last_place_deltas,
+    player_factions,
 )
 from aigm.pipeline.intent import (
     FREEFORM,
@@ -155,7 +158,7 @@ class TurnPrompts:
         *,
         intent: int = 10,
         narrator: int = 6,
-        extractor: int = 9,
+        extractor: int = 10,
         judge: int = 1,
         foe: int = 2,
         foe_choice: int = 2,
@@ -976,6 +979,7 @@ class TurnPipeline:
             if done is not None:
                 took_part.update(str(e) for e in done.details.get("acting", []))
         brief += _passive_pcs(new_state, self.player_id, took_part)
+        brief += player_factions(new_state)
         query = " ".join([player_input, resolution.summary if resolution else ""])
         memory = _overlay(
             self.memory.retrieve(new_state.scene, query, self.retrieve_k), state, new_state
@@ -1017,8 +1021,12 @@ class TurnPipeline:
         parsed = [(proposal, *_parse_delta(proposal)) for proposal in _proposals(output, dropped)]
         pcs = new_state.pcs(self.player_id)
         for proposal, delta, reason in _parents_first(parsed, new_state):
-            if delta is not None and (reason := check_extracted(delta, new_state, pcs)):
+            if delta is not None and (
+                reason := check_extracted(delta, new_state, pcs, player_input)
+            ):
                 delta = None
+            elif delta is not None:
+                delta = founded(delta, acting)  # the player founds a faction (D-059)
             if delta is not None:
                 try:
                     new_state, delta = _apply_extracted(self.ruleset, new_state, delta, dropped)
@@ -1058,6 +1066,7 @@ class TurnPipeline:
             new_state = _apply_scene(self.ruleset, new_state, presence, turn, extracted, dropped)
         # 6c. Code keeps where each character was last seen (D-032, golden rule 7).
         here = last_place_deltas(new_state, new_state.pcs(self.player_id))
+        here += faction_upkeep(new_state)  # the dead leave the player's factions (D-059)
         new_state = _apply_scene(self.ruleset, new_state, here, turn, extracted, dropped)
 
         # 7. Persist: entities from the validated state only, then the event

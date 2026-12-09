@@ -68,6 +68,9 @@ class Weapon:
     strength attribute (issue #338)."""
     ammo: str | None = None
     """An item the character must carry to shoot, such as a quiver (issue #338)."""
+    improvised: bool = False
+    """Found in the scene rather than carried: the GM says one is there and a character
+    grabs it (issue #372)."""
 
 
 @dataclass(frozen=True)
@@ -270,6 +273,10 @@ class ItemRule:
     """An attribute: it works up to that many meters, with a bane up to twice as far."""
     poison: str | None = None
     """A dose of this pack poison, used up when the GM calls the poison (issue #363)."""
+    ammo: str | None = None
+    """It counts as this ammo item for weapons that need it, such as a cheaper quiver."""
+    armor_times: int = 1
+    """Shots using it as ammo count the target's armor this many times (issue #372)."""
 
 
 SUPPLY = ("common", "uncommon", "rare", "unique")
@@ -736,7 +743,15 @@ def _weapon(name: str, row: dict[str, Any], skills: dict[str, str], strength: st
         ammo=ammo,
         **{
             key: _flag(row, key, where)
-            for key in ("subtle", "long", "no_parry", "no_damage_bonus", "metal", "brawl")
+            for key in (
+                "subtle",
+                "long",
+                "no_parry",
+                "no_damage_bonus",
+                "metal",
+                "brawl",
+                "improvised",
+            )
         },
     )
 
@@ -800,9 +815,9 @@ def _item(name: str, row: object) -> ItemRule:
     numbers = {"weight": 0 if row.get("tiny") else row.get("weight", 1)}
     if "price" in row:
         numbers["price"] = row["price"]
-    numbers |= {k: row[k] for k in ("per_row", "capacity") if k in row}
+    numbers |= {k: row[k] for k in ("per_row", "capacity", "armor_times") if k in row}
     for key, value in numbers.items():
-        if type(value) is not int or value < (1 if key == "per_row" else 0):
+        if type(value) is not int or value < (1 if key in ("per_row", "armor_times") else 0):
             raise ValueError(f"items.{name}.{key} must be a whole number")
     heal_dice = None if heal is None else _dice_pair(heal, f"items.{name}.heal")
     skills = {
@@ -814,7 +829,12 @@ def _item(name: str, row: object) -> ItemRule:
         raise ValueError(f"items.{name}.reach must name an attribute")
     if poison is not None and not isinstance(poison, str):
         raise ValueError(f"items.{name}.poison must name a poison")
-    return ItemRule(heal_dice, say, supply=supply, reach=reach, poison=poison, **skills, **numbers)
+    ammo = row.get("ammo")
+    if ammo is not None and not (isinstance(ammo, str) and ammo.strip()):
+        raise ValueError(f"items.{name}.ammo must name an ammo item")
+    return ItemRule(
+        heal_dice, say, supply=supply, reach=reach, poison=poison, ammo=ammo, **skills, **numbers
+    )
 
 
 def _service(name: str, row: object) -> Service:

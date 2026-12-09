@@ -104,7 +104,10 @@ the same table (issue #177).
 A weapon can shoot or be thrown (issue #338). `range` (meters) makes it a ranged
 weapon that only shoots; `thrown` (a whole number) lets a melee weapon be thrown
 as far as that many times `combat.strength`. `ammo` names an item the shooter
-must carry, such as a quiver. A shot at up to the range has no bane, up to double
+must carry, such as a quiver; an item with `ammo = "<that item>"` counts as it,
+and its `armor_times` (default 1) multiplies the target's armor on those shots
+(issue #372). A weapon with `improvised = true` is found in the scene, not
+carried: when the GM says one is there, `pick_up` puts it in a free hand. A shot at up to the range has no bane, up to double
 the range one bane, and within 2 m one bane; farther is out of reach.
 `no_damage_bonus` suits crossbows. A thrown weapon lands by the target and is
 picked up like a dropped one. An armor or helmet `bane` list may hold the word

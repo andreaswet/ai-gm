@@ -152,7 +152,9 @@ def test_full_turn_end_to_end(tmp_path: Path) -> None:
         assert by_id["npc"].entity.attrs["hp"] == result.state.entities["npc"].attrs["hp"]
         assert by_id["npc"].last_seen_turn == 1
         assert by_id["innkeeper"].last_seen_turn == 1
-        assert [h.entity.id for h in stored.hits] == ["innkeeper"]
+        assert stored.hits == ()  # present records take no search slot (D-084)
+        found = store.retrieve(Scene(present=["npc"]), "Lantern", 5).hits
+        assert [h.entity.id for h in found] == ["innkeeper"]
         assert store.retrieve(Scene(), "bites", 5).hits[0].event == result.event
 
 

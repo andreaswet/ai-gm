@@ -255,8 +255,8 @@ class MemoryStore:
     def retrieve(self, scene: Scene, query: str, k: int) -> RetrievedMemory:
         """Return present entities and up to k ranked matches.
 
-        Query terms match word forms ("goblins" finds "goblin"). A record can also
-        appear as both a present entity and a search hit.
+        Query terms match word forms ("goblins" finds "goblin"). A present entity is
+        not repeated as a search hit.
         """
         if k < 0:
             raise ValueError("k must be non-negative")
@@ -277,20 +277,26 @@ class MemoryStore:
                 if row is not None:
                     scene_entities.append(_read_entity(row))
 
-            hits = self._search(match, k) if match and k else ()
+            # Records already present don't take a search slot (D-084).
+            hits = self._search(match, k, entity_ids) if match and k else ()
             return RetrievedMemory(scene_entities=tuple(scene_entities), hits=hits)
 
-    def _search(self, match: str, k: int) -> tuple[EventRecord | EntityRecord, ...]:
+    def _search(self, match: str, k: int, skip: set[str]) -> tuple[EventRecord | EntityRecord, ...]:
+        # Equal ranks go to the newer turn (D-084).
         matches = self._connection.execute(
             """
             SELECT kind, source_id FROM memory_search
             WHERE memory_search MATCH ?
-            ORDER BY rank, kind, source_id LIMIT ?
+            ORDER BY rank, kind, source_id DESC LIMIT ?
             """,
-            (match, k),
+            (match, k + len(skip)),
         )
         hits: list[EventRecord | EntityRecord] = []
         for kind, source_id in matches:
+            if len(hits) == k:
+                break
+            if kind == "entity" and source_id in skip:
+                continue
             if kind == "event":
                 row = self._connection.execute(
                     "SELECT * FROM events WHERE turn = ?", (source_id,)

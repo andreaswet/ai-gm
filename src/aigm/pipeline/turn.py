@@ -188,7 +188,7 @@ class TurnPrompts:
         cls,
         *,
         intent: int = 11,
-        narrator: int = 7,
+        narrator: int = 8,
         extractor: int = 13,
         judge: int = 1,
         foe: int = 2,

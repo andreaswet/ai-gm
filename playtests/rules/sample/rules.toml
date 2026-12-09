@@ -78,6 +78,8 @@ PRE = 12
 [combat]
 movement = 10
 evade_skill = "Evading"
+# Most weapons kept at hand, the one in hand and a shield included (#324).
+at_hand = 3
 # Meters within which a melee attack reaches.
 reach = 2
 

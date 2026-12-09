@@ -329,6 +329,8 @@ class RulesPack:
     """Each coin's worth in the smallest coin (issue #323)."""
     carry: Carry | None = None
     """Carrying capacity, or ``None`` for a pack without encumbrance (issue #323)."""
+    at_hand: int = 1
+    """Most weapons a character keeps at hand, the one in hand and a shield included."""
 
     @property
     def max_attribute(self) -> int:
@@ -417,6 +419,9 @@ def _pack(data: dict[str, Any]) -> RulesPack:
     crafting = combat.get("crafting_skill")
     if crafting is not None and crafting not in skills:
         raise ValueError("combat.crafting_skill must come from the skill list")
+    at_hand = combat.get("at_hand", 1)
+    if type(at_hand) is not int or at_hand < 1:
+        raise ValueError("combat.at_hand must be a positive whole number")
     reach = combat.get("reach", 0)
     if type(reach) is not int or reach < 0:
         raise ValueError("combat.reach must be a whole number of meters")
@@ -491,6 +496,7 @@ def _pack(data: dict[str, Any]) -> RulesPack:
         },
         foes=foes,
         crafting_skill=crafting,
+        at_hand=at_hand,
         people=_people(data.get("people")),
         items={name: _item(name, row) for name, row in data.get("items", {}).items()},
         creation=parse_creation(data.get("creation"), attributes, skills, weapons, armor),

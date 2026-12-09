@@ -125,3 +125,9 @@ good at), `professions` (professions only people have, besides creation's) and
 `schools` (magic schools a person may know). With `skill_level` set, the sheet AI
 picks a profession, two to four skills, optionally one ability of that
 profession, and magic for a magic user; code checks the picks (D-091).
+
+`combat.at_hand` is the most weapons a character keeps at hand, the one in hand
+and a shield included (default 1). The others are kept in `at_hand`. Drawing,
+swapping, putting away and dropping are free on the character's turn; picking up
+from the ground or the pack and putting armor or a helmet on or off take the
+action (#324). What is dropped in a fight lies in the fight's `ground` list.

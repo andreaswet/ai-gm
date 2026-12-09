@@ -136,6 +136,7 @@ from aigm.rulesets.d20 import (
     creation,
     equipment,
     fear,
+    gear,
     maneuvers,
     npc_combat,
     person_stats,
@@ -237,6 +238,7 @@ CODE_ONLY = (
     "weapon_away",
     "coins",
     carry.CARRYING,
+    gear.AT_HAND,
 )
 """Sheet entries the rules write; the extractor may not create them (D-036). The pack's
 attributes are code-only too (issue #315)."""
@@ -253,6 +255,8 @@ ACTIONS = (
     "escape",
     "use_item",
     "carry",
+    "take_off",
+    "put_on",
 )
 """What takes a character's action on their turn in a fight (D-056); later, spells and
 abilities join them."""
@@ -603,6 +607,7 @@ class D20:
                     "type": "object",
                     "additionalProperties": {"type": "integer", "minimum": 1},
                 },
+                gear.AT_HAND: {"type": "array", "items": {"enum": list(self.pack.weapons)}},
                 "coins": {
                     "type": "object",
                     "properties": dict.fromkeys(self.pack.money, {"type": "integer"}),
@@ -858,10 +863,14 @@ class D20:
                     if any(r.heal for r in self.pack.items.values())
                     else []
                 ),
-                {
-                    "description": "Pick up the weapon the character dropped in a fight.",
-                    "properties": {"kind": {"const": "pick_up"}, "params": {"properties": {}}},
-                },
+                _action_spec(
+                    "pick_up",
+                    "Pick up a weapon or item from the ground in a fight, or take a weapon "
+                    "out of the inventory into hand: an action. With no item, the weapon "
+                    "a mishap knocked away.",
+                    {"item": {"type": "string", "description": "Its name."}},
+                ),
+                *gear.schema(self),
                 _action_spec(
                     "carry",
                     "Lift a person to carry them, such as a fallen friend. A carrier can't "
@@ -1112,8 +1121,10 @@ class D20:
             return self._free(action, state)
         if action.kind == "attack":
             return self._attack(action, state, dice)
-        if action.kind == "pick_up":
+        if action.kind == "pick_up" and not action.params.get("item"):
             return self._pick_up(action, state, dice)
+        if action.kind in (*gear.FREE, "pick_up", "take_off", "put_on"):
+            return gear.resolve(self, action, state)
         if action.kind in ("carry", "put_down"):
             return self._carry(action, state)
         if action.kind == "use_item":
@@ -2774,7 +2785,7 @@ class D20:
             return used
         if details.get("refused") and fights.can_fight(fight, actor, changes[actor]):
             return used  # a refused order uses nothing and ends nothing
-        if kind in ("release", "put_down"):
+        if kind in ("release", "put_down", *gear.FREE):
             return used
         if details.get("stuck"):  # too laden to move this round (#323)
             used["moved"] += details["stuck"]
@@ -4636,6 +4647,7 @@ class D20:
                 ),
             ),
             *free,
+            *gear.buttons(self, char, fight, up and not partner, acts and not partner, why),
             Button(
                 "wait",
                 "Wait",
@@ -4691,6 +4703,9 @@ class D20:
             return Action("wait", actor, {"with": option}, foes)
         if button in FREE_ACTIONS:
             return Action(button, actor, foes=foes)
+        if button in (*gear.FREE, "pick_up_item", "take_off", "put_on"):
+            kind, params = gear.press(self, actor, button, option)
+            return Action(kind, actor, params, foes)
         if button in ("attack", "shoot", "topple", "weak_spot", "disarm", "grapple"):
             target, kind, helper = option, None, None
             if option is not None and option.startswith("["):  # [target, damage type, helper]
@@ -5081,6 +5096,12 @@ class D20:
         if path == "coins":  # kept by code (issue #323)
             return isinstance(value, dict) and all(
                 k in pack.money and _whole(n, 1) for k, n in value.items()
+            )
+        if path == gear.AT_HAND:
+            return (
+                isinstance(value, list)
+                and len(value) < pack.at_hand
+                and all(w in pack.weapons for w in value)
             )
         if path == carry.CARRYING:
             return value is None or (isinstance(value, str) and value in state["entities"])

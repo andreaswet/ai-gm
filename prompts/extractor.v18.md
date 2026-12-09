@@ -207,7 +207,8 @@ one. Report three lists, and leave each out when nothing like it happened:
   The quote is the player's exact words this turn for a player's promise, or the
   exact words from the narration for theirs. A job's reward is not reported here.
 - `promises_kept`: an open promise was kept this turn. Give the `person`, the
-  `promise` number and a one-line `reason`.
+  `promise` number and a one-line `reason`. When a job is done this turn and
+  its giver pays the reward at once, give the `job` ID instead of a number.
 - `promises_broken`: an open promise was broken this turn. Report the player's
   broken promise when the person finds out it was broken. Give the `person`,
   the `promise` number and a one-line `reason`.

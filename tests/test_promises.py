@@ -120,6 +120,21 @@ def test_a_done_jobs_reward_becomes_the_givers_promise() -> None:
     assert len(deltas[0].value) == 5
 
 
+def test_a_reward_paid_as_the_job_is_done_is_kept_not_owed() -> None:
+    state = _state()
+    state.add(Entity("job_1", "job", {"giver": "osk", "reward": "Two silver", "status": "done"}))
+    paid = {"person": "osk", "job": "job_1", "reason": "He hands over two silver"}
+    deltas, _, bad = _run({"promises_kept": [paid]}, state, done_jobs=["job_1"])
+    assert bad == []
+    (kept,) = deltas[0].value
+    assert kept["status"] == "kept" and kept["job"] == "job_1" and kept["intent"] == "mean it"
+    # A job named for a job not done this turn, or without a reason, is rejected.
+    assert _run({"promises_kept": [paid]}, state)[2]
+    bare = {**paid, "reason": ""}
+    deltas, _, bad = _run({"promises_kept": [bare]}, state, done_jobs=["job_1"])
+    assert bad and deltas[0].value[0]["status"] == "open"
+
+
 def test_the_people_brief_lists_open_and_broken_promises_and_the_extractor_cant_write_them() -> (
     None
 ):

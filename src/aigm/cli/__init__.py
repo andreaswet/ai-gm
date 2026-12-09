@@ -62,6 +62,12 @@ def main() -> int:
         help="maximum turns across all runs (default: %(default)s)",
     )
 
+    scripted.add_argument(
+        "--narrator",
+        type=int,
+        help="narrator prompt version to test, such as a candidate (default: the current one)",
+    )
+
     args = parser.parse_args()
     try:
         if args.command == "new":
@@ -81,6 +87,7 @@ def main() -> int:
                 config=args.config,
                 out=args.out,
                 max_turns=args.max_turns,
+                narrator=args.narrator,
             )
         else:
             if not args.campaign.is_file():

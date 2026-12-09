@@ -13,7 +13,7 @@ from aigm.cli.playtest_scenario import (
     load_scenario,
     load_scenarios,
 )
-from aigm.cli.playtest_style import evaluate_style, repeated_phrases
+from aigm.cli.playtest_style import STYLE_KINDS, evaluate_style, repeated_phrases
 from aigm.dice import Dice
 from aigm.llm import Completion, FakeProvider, Usage
 from aigm.pipeline import Providers, turn_seed
@@ -325,7 +325,9 @@ def test_committed_scenarios_run_offline(
     report = json.loads((out / "report.json").read_text(encoding="utf-8"))
     assert report["totals"]["turns"] == len(loaded.turns)
     assert report["totals"]["checks_total"] == sum(len(turn.checks) for turn in loaded.turns)
-    assert all(len(turn["style"]["checks"]) == 4 for turn in report["runs"][0]["turns"])
+    assert all(
+        len(turn["style"]["checks"]) == len(STYLE_KINDS) for turn in report["runs"][0]["turns"]
+    )
 
 
 def test_smoke_cli_offline_writes_both_reports_when_checks_fail(tmp_path: Path) -> None:
@@ -722,13 +724,14 @@ named = ["wine cellar"]
     ]
     assert [check["passed"] for check in second["checks"]] == [False, True, True, True]
     assert all(check["passed"] for check in first["style"]["checks"])
-    assert {check["kind"]: check["text"] for check in second["style"]["checks"]} == {
+    second_style = [c for c in second["style"]["checks"] if c["kind"] in STYLE_KINDS[:4]]
+    assert {check["kind"]: check["text"] for check in second_style} == {
         "point of view": "Ash Grey",
         "ending": "",
         "repetition": "the forge burns hot beneath the chimney",
         "speaker": "You, you, Ash, Innkeeper",
     }
-    assert all(not check["passed"] for check in second["style"]["checks"])
+    assert all(not check["passed"] for check in second_style)
     assert {item["role"]: item["cost_usd"] for item in first["cost_by_role"]} == {
         "intent": 0.001,
         "narrator": 0.02,

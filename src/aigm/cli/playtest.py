@@ -4,13 +4,14 @@ import json
 import tomllib
 from collections import Counter
 from dataclasses import asdict, dataclass, replace
+from inspect import signature
 from itertools import groupby, product
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from aigm.core import Event
 from aigm.memory import MemoryStore
-from aigm.pipeline import DroppedDelta
+from aigm.pipeline import DroppedDelta, TurnPrompts
 from aigm.session import (
     CampaignSession,
     EntityView,
@@ -115,9 +116,19 @@ class Report:
     scenarios: tuple[ScenarioTotals, ...]
     totals: Totals
     style_totals: StyleTotals
+    narrator: int | None = None
+    """The narrator prompt version played, so versions can be compared (D-071)."""
 
 
-def playtest(path: Path, *, runs: int, config: Path | None, out: Path, max_turns: int) -> None:
+def playtest(
+    path: Path,
+    *,
+    runs: int,
+    config: Path | None,
+    out: Path,
+    max_turns: int,
+    narrator: int | None = None,
+) -> None:
     if runs < 1 or max_turns < 1:
         raise ValueError("--runs and --max-turns must be positive")
     scenarios = load_scenarios(path)
@@ -128,10 +139,11 @@ def playtest(path: Path, *, runs: int, config: Path | None, out: Path, max_turns
         )
 
     factory = _provider_factory(config if config is not None else config_path())
+    prompts = TurnPrompts.load() if narrator is None else TurnPrompts.load(narrator=narrator)
     attempted_runs = []
     error = None
     for scenario, repeat in product(scenarios, range(1, runs + 1)):
-        run, error = _run(scenario, repeat, factory)
+        run, error = _run(scenario, repeat, factory, prompts)
         attempted_runs.append(run)
         if error is not None:
             break
@@ -143,6 +155,7 @@ def playtest(path: Path, *, runs: int, config: Path | None, out: Path, max_turns
         style_totals=_style_totals(
             tuple(run.turns for run in attempted_runs), stopped=error is not None
         ),
+        narrator=narrator or signature(TurnPrompts.load).parameters["narrator"].default,
     )
     out.mkdir(parents=True, exist_ok=True)
     (out / "report.json").write_text(
@@ -166,7 +179,7 @@ def _provider_factory(config: Path) -> ProvidersFactory:
 
 
 def _run(
-    scenario: Scenario, run: int, factory: ProvidersFactory
+    scenario: Scenario, run: int, factory: ProvidersFactory, prompts: TurnPrompts | None = None
 ) -> tuple[RunReport, Exception | None]:
     seed = scenario.seed + run - 1
     error = None
@@ -181,10 +194,13 @@ def _run(
             rules_pack=scenario.rules,
             data_dir=data_directory(default=scenario.path.parent),
         )
+        if prompts is not None:
+            session._prompts = prompts
         turns = []
         known_ids = {entity.id for entity in session.scene_snapshot().entities}
         earlier_cast: dict[int, tuple[EntityView, ...]] = {}
         earlier_sentences: set[str] = set()
+        spent: dict[str | None, set[str]] = {}
         for turn in scenario.turns:
             try:
                 result = session.play_turn(turn.say)
@@ -212,7 +228,9 @@ def _run(
                     result.cost_usd,
                     result.cost_by_role,
                     evaluate_checks(turn.checks, scene, rolled=rolled, earlier_cast=earlier_cast),
-                    evaluate_style(result.narration, scenario.player, scene, earlier_sentences),
+                    evaluate_style(
+                        result.narration, scenario.player, scene, earlier_sentences, spent
+                    ),
                     _dice_report(event, result) if result.rolls else None,
                     scene.location.description if scene.location else None,
                     result.facts_saved or 0,
@@ -332,6 +350,8 @@ def _style_totals(runs: tuple[tuple[TurnReport, ...], ...], *, stopped: bool) ->
 
 def _markdown(report: Report) -> str:
     sections = ["# Play-test report"]
+    if report.narrator is not None:
+        sections.append(f"**Narrator prompt** · v{report.narrator}")
     stopped = report.runs[-1]
     if stopped.error is not None:
         sections.append(

@@ -136,7 +136,7 @@ class TurnPrompts:
     extractor: $narration $scene $entities
     judge:     $scene $player_input $question $option $answer (the intent model, D-038)
     foe:       $scene $foe $targets $log (the intent model, D-045)
-    foe_choice: $question $foe $options $log (the intent model)
+    foe_choice: $scene $question $foe $options $log (the intent model)
     """
 
     intent: PromptTemplate
@@ -144,7 +144,7 @@ class TurnPrompts:
     extractor: PromptTemplate
     judge: PromptTemplate
     foe: PromptTemplate
-    foe_choice: PromptTemplate = field(default_factory=lambda: load_prompt("foe_choice", 1))
+    foe_choice: PromptTemplate = field(default_factory=lambda: load_prompt("foe_choice", 2))
 
     @classmethod
     def load(
@@ -155,7 +155,7 @@ class TurnPrompts:
         extractor: int = 8,
         judge: int = 1,
         foe: int = 2,
-        foe_choice: int = 1,
+        foe_choice: int = 2,
     ) -> TurnPrompts:
         """Load the given revision of each prompt from ``prompts/``; defaults are the latest."""
         return cls(
@@ -698,7 +698,11 @@ class TurnPipeline:
         try:
             prompt = (
                 self.prompts.foe_choice.render(
-                    question=turn.question, foe=turn.name, options=options, log=history
+                    scene=_render_scene(state),
+                    question=turn.question,
+                    foe=turn.name,
+                    options=options,
+                    log=history,
                 )
                 if turn.question
                 else self.prompts.foe.render(

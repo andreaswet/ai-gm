@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
 
 from test_d20 import ScriptedDice
@@ -14,7 +15,7 @@ from aigm.memory import MemoryStore
 from aigm.pipeline import Providers, TurnPipeline, TurnPrompts
 from aigm.pipeline.intent import _parse_foes
 from aigm.ruleset import Action, Foe, FoeTurn, Resolution
-from aigm.rulesets.d20 import with_rules_pack
+from aigm.rulesets.d20 import D20, with_rules_pack
 
 SAMPLE = Path(__file__).resolve().parents[1] / "playtests" / "rules" / "sample"
 RS = with_rules_pack(SAMPLE)
@@ -120,7 +121,8 @@ def test_the_creature_word_is_kept_from_the_first_fight() -> None:
     state["scene"]["present"].append("imp")
     state["fight"] = None
     action = Action("hold", "p", foes=(Foe("imp", "weak", "monster"),))
-    result = RS.resolve_attacks(action, None, state, Dice(1))
+    # A pack with foe sheets takes the creature word from the sheet instead (D-062).
+    result = D20(replace(RS.pack, foes={})).resolve_attacks(action, None, state, Dice(1))
     assert any(
         d.target == "imp" and d.path == "creature" and d.value == "monster" for d in result.deltas
     )

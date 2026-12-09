@@ -36,6 +36,8 @@ from aigm.ruleset import (
 )
 
 ATTRIBUTES = ("body", "mind", "reflex", "charm")
+CODE_ONLY = ("hp", "max_hp", "attack", "danger", *ATTRIBUTES)
+"""Sheet entries a model may not create; the rules set them (issue #315)."""
 DEFAULT_ATTRIBUTE = 2
 ODDS_DICE = {"easier": 1, "normal": 0, "harder": -1}
 HIT = 5
@@ -380,6 +382,8 @@ class SimpleD6:
         return hp, max(hp, _max_hp(character))
 
     def validate_delta(self, delta: StateDelta, state: JSON) -> bool:
+        if delta.op == "create" and delta.path.split(".")[0] in CODE_ONLY:
+            return False  # only the rules write fight numbers (issue #315)
         if delta.path == "hp":
             return _whole(delta.value, 0)
         if delta.path in ("max_hp", "attack"):

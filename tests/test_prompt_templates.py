@@ -33,6 +33,7 @@ RENDER_CASES = {
     "extractor": {
         "player_input": PLAYER_INPUT,
         "scene": SCENE,
+        "clock": "Now: Day 1, shift 2. Units: shift (the smallest); 1 day = 4 shift.",
         "entities": json.dumps({"rowan": {"kind": "npc", "name": "Rowan"}}),
         "narration": "Rowan closes the gate. A copper bell hangs beside it.",
     },
@@ -76,7 +77,7 @@ SNAPSHOT_CASES = [
     ),
     (
         "foe_choice",
-        2,
+        3,
         {
             "scene": SCENE,
             "question": "Choose a critical effect against Rowan.",
@@ -104,6 +105,14 @@ SNAPSHOT_CASES = [
             "narration": "Rowan opens the gate again.",
         },
     ),
+    (
+        "summary",
+        1,
+        {
+            "story": "You came to Brightwater and took Olla's job.",
+            "turns": "Turn 5: Olla hands you the cellar key.",
+        },
+    ),
 ]
 
 
@@ -117,9 +126,10 @@ def test_only_the_loaded_prompt_versions_are_kept() -> None:
         "extractor.v18.md",
         "judge.v1.md",
         "foe.v2.md",
-        "foe_choice.v2.md",
+        "foe_choice.v3.md",
         "sheet.v2.md",
         "sheet_more.v2.md",
+        "summary.v1.md",
         "anthropic-respond.v1.md",
         "jobs.v1.md",
     }

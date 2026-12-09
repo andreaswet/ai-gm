@@ -48,7 +48,14 @@ from aigm.llm import (
 )
 from aigm.memory import EntityRecord, RetrievedMemory
 from aigm.pipeline.apply import _apply_checked, _committed_delta
+from aigm.pipeline.appointments import (
+    appointment_deltas,
+    appointments_brief,
+    clock_text,
+    missed_deltas,
+)
 from aigm.pipeline.companions import bond, companion_deltas
+from aigm.pipeline.crimes import crime_deltas, crimes_brief
 from aigm.pipeline.deaths import death_deltas
 from aigm.pipeline.extraction import (
     MISSING_CAME_ALONG,
@@ -129,6 +136,14 @@ from aigm.pipeline.render import (
     _turn_line,
     _without_turns,
 )
+from aigm.pipeline.story import ROLE as SUMMARY
+from aigm.pipeline.story import (
+    STORY_EVERY,
+    capped,
+    latest_story,
+    story_due,
+    story_turns,
+)
 from aigm.ruleset import (
     JSON,
     Action,
@@ -150,6 +165,8 @@ from aigm.ruleset import (
 )
 
 log = logging.getLogger(__name__)
+REASON_WORDS = 25
+"""Most words kept of the AI as GM's reason for a foe's decision (issue #316)."""
 
 ROLES = ("intent", "narrator", "extractor")
 NO_MECHANICS = "No mechanics apply; nothing was rolled and nothing changed."
@@ -197,6 +214,7 @@ class TurnPrompts:
     foe_choice: $scene $question $foe $options $log (the intent model)
     sheet:     $person $seed $setting $narration (D-068)
     sheet_more: $person $characters $narration (D-068)
+    summary:   $story $turns (D-085)
     """
 
     intent: PromptTemplate
@@ -204,9 +222,10 @@ class TurnPrompts:
     extractor: PromptTemplate
     judge: PromptTemplate
     foe: PromptTemplate
-    foe_choice: PromptTemplate = field(default_factory=lambda: load_prompt("foe_choice", 2))
+    foe_choice: PromptTemplate = field(default_factory=lambda: load_prompt("foe_choice", 3))
     sheet: PromptTemplate = field(default_factory=lambda: load_prompt("sheet", 2))
     sheet_more: PromptTemplate = field(default_factory=lambda: load_prompt("sheet_more", 2))
+    summary: PromptTemplate = field(default_factory=lambda: load_prompt("summary", 1))
     jobs: str = field(default_factory=lambda: load_fragment("jobs", 1))
     """How to make up a good job, added to the narrator's brief (D-064)."""
 
@@ -219,9 +238,10 @@ class TurnPrompts:
         extractor: int = 18,
         judge: int = 1,
         foe: int = 2,
-        foe_choice: int = 2,
+        foe_choice: int = 3,
         sheet: int = 2,
         sheet_more: int = 2,
+        summary: int = 1,
     ) -> TurnPrompts:
         """Load the given revision of each prompt from ``prompts/``; defaults are the latest."""
         return cls(
@@ -233,6 +253,7 @@ class TurnPrompts:
             load_prompt("foe_choice", foe_choice),
             load_prompt("sheet", sheet),
             load_prompt("sheet_more", sheet_more),
+            load_prompt("summary", summary),
         )
 
 
@@ -244,6 +265,9 @@ class Providers:
     sheet: Provider | None = None
     """Writes people sheets (D-068); live play uses the extractor's model. ``None`` writes
     no sheets."""
+    summary: Provider | None = None
+    """Rewrites the story so far (D-085); live play uses the intent model. ``None`` keeps
+    none."""
 
 
 @dataclass
@@ -803,7 +827,10 @@ class TurnPipeline:
                 calls,
                 json_schema={
                     "type": "object",
-                    "properties": {"target": {"type": "string", "enum": [*ids, *waits]}},
+                    "properties": {
+                        "target": {"type": "string", "enum": [*ids, *waits]},
+                        "reason": {"type": "string"},
+                    },
                     "required": ["target"],
                 },
             )
@@ -815,7 +842,11 @@ class TurnPipeline:
         target = data.get("target") if isinstance(data, dict) else None
         if isinstance(target, str) and target in waits:
             return {"wait": waits[target]}
-        return {"target": target if target in ids else ids[0]}
+        pick: JSON = {"target": target if target in ids else ids[0]}
+        reason = data.get("reason") if isinstance(data, dict) and turn.question else None
+        if isinstance(reason, str) and reason.strip() and target in ids:
+            pick["reason"] = " ".join(reason.split()[:REASON_WORDS])
+        return pick
 
     def _prepare_action(
         self, action: Action, state: GameState, calls: list[LLMCall], pick: Pick | None = None
@@ -1056,16 +1087,18 @@ class TurnPipeline:
             if done is not None:
                 took_part.update(str(e) for e in done.details.get("acting", []))
         brief += _passive_pcs(new_state, self.player_id, took_part)
-        brief += player_factions(new_state) + groups_brief(new_state)
+        brief += player_factions(new_state) + groups_brief(new_state) + crimes_brief(new_state)
         brief += usually_here_brief(new_state, new_state.pcs(self.player_id))
         brief += jobs_brief(
             new_state, new_state.pcs(self.player_id), self.prompts.jobs, self.job_examples
         )
+        brief += appointments_brief(new_state, self.ruleset.clock_units())
         query = " ".join([player_input, resolution.summary if resolution else ""])
         memory = _overlay(
             self.memory.retrieve(new_state.scene, query, self.retrieve_k), state, new_state
         )
         memory = _without_turns(memory, {e.turn for e in recent})
+        story = latest_story(self.memory, state.turn) if self.providers.summary else ""
 
         # 5. Narrate (prose only; cannot change state)
         # This turn's mind lines, from the intent call (D-070); a pressed button has none.
@@ -1080,13 +1113,13 @@ class TurnPipeline:
             "scene": _render_scene(new_state),
             "brief": brief,
             "people": people_brief(new_state, pcs_now, minds, sheets=not apart) or "(none)",
-            "memory": _render_memory(memory, recent),
+            "memory": _render_memory(memory, recent, story),
         }
         if apart:
             narrator_slots["sheets"] = people_sheets(new_state, pcs_now) or "(none)"
         narrator_messages = self.prompts.narrator.render(**narrator_slots)
         narrator_input = _narrator_input(
-            narrator_messages, narrator_slots, memory, recent, new_state
+            narrator_messages, narrator_slots, memory, recent, new_state, story
         )
         narration = self._call("narrator", narrator_messages, calls).text
 
@@ -1102,6 +1135,7 @@ class TurnPipeline:
                 player_input=player_input,
                 narration=narration,
                 scene=_render_scene(new_state),
+                clock=clock_text(new_state.clock, self.ruleset.clock_units()),
                 entities=json.dumps(extractor_entities(new_state, hits), sort_keys=True),
             ),
             calls,
@@ -1113,6 +1147,7 @@ class TurnPipeline:
         facts_saved = 0
         proposals = _proposals(output, dropped)
         # Overused names become rarer, in the record and the narration alike (#232).
+        extractor_narration = narration  # what the extractor quoted from (D-084)
         narration = rarer_names(proposals, narration, new_state, self.names, dice)
         parsed = [(proposal, *_parse_delta(proposal)) for proposal in proposals]
         pcs = new_state.pcs(self.player_id)
@@ -1218,22 +1253,45 @@ class TurnPipeline:
         # Items change hands only through code (D-055, issue #271).
         units = self.ruleset.coin_units() if isinstance(self.ruleset, Coins) else None
         moved, bad_items = item_deltas(output, new_state, pcs, units)
-        bad += [*bad_acts, *bad_bonds, *bad_items, *bad_jobs, *bad_vows]
+        # Places remember the player's crimes, and who knows about them (D-083).
+        wrongs, bad_crimes = crime_deltas(output, new_state, pcs)
+        # Things set for a later time on the clock (D-084).
+        dates, bad_dates = appointment_deltas(
+            output, new_state, self.ruleset.clock_units(), extractor_narration
+        )
+        bad += [*bad_acts, *bad_bonds, *bad_items, *bad_jobs, *bad_vows, *bad_crimes, *bad_dates]
         dropped += [DroppedDelta(row, reason) for row, reason in bad]
         new_state = _apply_scene(
             self.ruleset,
             new_state,
-            [*learned, *felt, *standing, *bonds, *moved, *work, *vows, *past_goals],
+            [
+                *learned,
+                *felt,
+                *standing,
+                *bonds,
+                *moved,
+                *work,
+                *vows,
+                *wrongs,
+                *dates,
+                *past_goals,
+            ],
             turn,
             extracted,
             dropped,
         )
+        # Appointments the brief showed as passed are missed now, unless closed above.
+        missed = missed_deltas(new_state)
+        new_state = _apply_scene(self.ruleset, new_state, missed, turn, extracted, dropped)
 
         # 6d. People sheets (D-068): step 1 for the newly named, step 2 for those met again.
         new_state = self._people(state, new_state, narration, dice, calls, extracted, dropped)
         # 6e. The hidden intent of new promises, now that new people have a personality.
         intents = intent_deltas(new_state, dice)
         new_state = _apply_scene(self.ruleset, new_state, intents, turn, extracted, dropped)
+        # 6f. The story so far, rewritten every few turns (D-085).
+        if self.providers.summary is not None and story_due(turn):
+            self._story(story, turn, narration, calls)
 
         # 7. Persist: entities from the validated state only, then the event
         event = Event(
@@ -1320,6 +1378,23 @@ class TurnPipeline:
             )
             state = _apply_scene(self.ruleset, state, deltas, state.turn, extracted, dropped)
         return state
+
+    def _story(self, story: str, turn: int, narration: str, calls: list[LLMCall]) -> None:
+        """Log a new story so far, capped by code, as a ``summary`` call (D-085). A failed
+        call keeps the old one: the turn is worth more than its summary."""
+        assert self.providers.summary is not None
+        earlier = self.memory.recent_events(STORY_EVERY - 1)[::-1]
+        messages = self.prompts.summary.render(
+            story=story or "(none yet)", turns=story_turns(earlier, turn, narration)
+        )
+        try:
+            completion = self.providers.summary.complete(messages)
+        except Exception as exc:
+            log.warning("turn %d: story so far not rewritten: %s", turn, exc)
+            return
+        u = completion.usage
+        text = capped(completion.text)
+        calls.append(LLMCall(SUMMARY, text, u.input_tokens, u.output_tokens, u.cost_usd))
 
     def _upkeep(
         self, state: GameState, resolution: Resolution | None, dice: Dice, turn: int
@@ -1415,7 +1490,7 @@ def replay(
     order, and the judge's answers come from the log (D-038). Pass the setting's ``names``
     to swap overused names as the turn did (#232).
     """
-    scripted: dict[str, list[Completion]] = {role: [] for role in (*ROLES, "sheet")}
+    scripted: dict[str, list[Completion]] = {role: [] for role in (*ROLES, "sheet", SUMMARY)}
     for call in event.llm_calls:
         usage = Usage(call.input_tokens, call.output_tokens, call.cost_usd)
         # The judge and the foe picks are the intent model, called after the intent step.
@@ -1423,6 +1498,8 @@ def replay(
     providers = Providers(*(FakeProvider(scripted[role]) for role in ROLES))
     if scripted["sheet"]:  # a turn played without a sheet writer is replayed without one
         providers = replace(providers, sheet=FakeProvider(scripted["sheet"]))
+    if scripted[SUMMARY]:
+        providers = replace(providers, summary=FakeProvider(scripted[SUMMARY]))
     pipeline = TurnPipeline(ruleset, providers, memory, prompts, player_id, retrieve_k)
     pipeline.names = names or {}
     actor = event.action.actor if event.action else None

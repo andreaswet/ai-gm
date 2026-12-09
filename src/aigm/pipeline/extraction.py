@@ -41,11 +41,13 @@ CODE_ONLY = (
     "promises",
     "standing",
     "past_goals",
+    "crimes",
 )
 """Fields only code writes: the last known place, a faction's founder, a person's sheet,
 what they know about the player, how they feel about them, whether and how they travel
 with the party, and the promises between them and the player (D-032, D-059, D-067, D-068,
-D-070, D-079), and a group's standing with the player and its past goals (D-080)."""
+D-070, D-079), and a group's standing with the player and its past goals (D-080),
+and a place's crimes (D-083)."""
 EXTRACTOR_SCHEMA: JSON = {
     "type": "object",
     "required": ["deltas", "scene"],
@@ -137,15 +139,19 @@ def check_extracted(
     entity = state.entities.get(delta.target)
     if reason := _name_taken(delta, state):
         return reason
-    if (entity is not None and entity.kind == JOB) or (
-        not delta.path and isinstance(value, dict) and value.get("kind") == JOB
-    ):
-        return "jobs are kept by code; report them in the job lists"
+    for kind in (JOB, APPOINTMENT):
+        if (entity is not None and entity.kind == kind) or (
+            not delta.path and isinstance(value, dict) and value.get("kind") == kind
+        ):
+            return f"{kind}s are kept by code; report them in the {kind} lists"
     if (entity is not None and entity.kind == FACTION) or (
         not delta.path and isinstance(value, dict) and value.get("kind") == FACTION
     ):
         return _check_faction(delta, state, player_input, arriving, narration)
     home: object = None
+    if delta.op == "set" and (place := state.entities.get(delta.target)) is not None:
+        if place.kind == "place":
+            return _check_place_rewrite(delta, place.attrs)
     if delta.op == "set":
         entity = state.entities.get(delta.target)
         if delta.path not in (*TEXT_LIMITS, HOME):
@@ -182,6 +188,26 @@ def check_extracted(
     return None
 
 
+PLACE_LIMIT = 60
+"""Word limit of a place's description (D-030)."""
+PLACE_FIXED = ("scale", "inside", "name", "label")
+
+
+def _check_place_rewrite(delta: StateDelta, attrs: JSON) -> str | None:
+    """A place's ``description``, or one of its existing text details, may be rewritten
+    after a lasting change (D-086). Its place in the world and its names stay."""
+    path = delta.path
+    if path in PLACE_FIXED or path.split(".")[0] in CODE_ONLY:
+        return f"a place's {path or 'record'} can't be rewritten"
+    if path != "description" and not isinstance(attrs.get(path), str):
+        return "only a place's description or an existing text detail can be rewritten"
+    if not isinstance(delta.value, str) or not delta.value.strip():
+        return f"{path} must be a non-empty text"
+    if path == "description" and len(delta.value.split()) > PLACE_LIMIT:
+        return f"description is over its {PLACE_LIMIT} word limit; the old text stays"
+    return None
+
+
 def _name_taken(delta: StateDelta, state: GameState) -> str | None:
     """A new character name must not be one another character already has (D-068)."""
     entity = state.entities.get(delta.target)
@@ -209,6 +235,8 @@ def _name_taken(delta: StateDelta, state: GameState) -> str | None:
 CODE_ONLY_KEYS = frozenset(CODE_ONLY)
 FACTION = "faction"
 JOB = "job"
+APPOINTMENT = "appointment"
+"""Something set for a later time on the game clock, kept by code (D-084)."""
 """A job someone offered the party, written only by code (D-064, ``pipeline.jobs``)."""
 FACTION_LIMIT = 100
 """Word limit of a faction's description (D-059). Tuned here after play-tests."""
@@ -454,13 +482,15 @@ def extractor_entities(state: GameState, found: Collection[str]) -> JSON:
             for eid, e in state.entities.items()
             if e.kind == FACTION and {FOUNDER, STANDING} & e.attrs.keys()
         }
-        | {eid for eid, e in state.entities.items() if e.kind == JOB}
+        | {eid for eid, e in state.entities.items() if e.kind in (JOB, APPOINTMENT)}
+        | {eid for eid, e in state.entities.items() if e.kind == "place" and "crimes" in e.attrs}
     )
     known = state.to_json()["entities"]
     return {
         eid: record if eid in full else _short_line(record)
         for eid, record in sorted(known.items())
-        if record.get("kind") != JOB or record.get("status") in ("offered", "accepted")
+        if (record.get("kind") != JOB or record.get("status") in ("offered", "accepted"))
+        and (record.get("kind") != APPOINTMENT or record.get("status") == "open")
     }
 
 

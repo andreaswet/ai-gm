@@ -1406,3 +1406,8 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 .job .muted { color: var(--muted); }
 .job-done, .job-failed, .job-dropped { opacity: .7; }
 .job form { margin-block-start: var(--space-2); }
+
+/* Undo last turn (D-085): a quiet fold under the composer. */
+.undo-turn { margin-block-start: var(--space-2); color: var(--muted); font-size: .85rem; }
+.undo-turn summary { cursor: pointer; }
+.undo-turn form { margin-block-start: var(--space-2); }

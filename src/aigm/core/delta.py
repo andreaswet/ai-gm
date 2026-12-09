@@ -143,8 +143,11 @@ def apply_delta(state: GameState, delta: StateDelta) -> GameState:
         if entity is not None and entity.kind != before.kind and entity.kind not in ENTITY_KINDS:
             raise DeltaError(f"entity kind {entity.kind!r} is not allowed")
         if entity is not None and entity.kind == before.kind == "place":
-            if before.attrs.get("description") != entity.attrs.get("description"):
-                raise DeltaError("a place's description cannot change")
+            description = entity.attrs.get("description")
+            if description != before.attrs.get("description"):
+                # Rewritten only after a lasting change, within its limit (D-086).
+                if not isinstance(description, str) or not 0 < len(description.split()) <= 60:
+                    raise DeltaError("a place's description is a text of at most 60 words")
         if _place_fields(before) != _place_fields(entity):
             if entity is not None and entity.kind == "place":
                 validate_place(new, entity)

@@ -13,6 +13,7 @@ with turns another session may have committed to the same file.
 from __future__ import annotations
 
 import copy
+import json
 import secrets
 import shutil
 import stat
@@ -80,6 +81,7 @@ HIDDEN = (
     "creation",
     "promises",
     "standing",
+    "crimes",
 )
 """Fields only the AI reads: hidden notes (D-032), the full people sheet (D-068), the raw
 relationship record (D-067; the People tab shows its step), what they know (D-070) and a
@@ -466,6 +468,11 @@ _waiting: dict[Path, Waiting] = {}
 campaign's lock: a restart drops them and the player sends the action again (D-038)."""
 
 
+_undos: dict[Path, int] = {}
+"""How many turns were undone in each campaign file, so an open session that saw the
+turn before the undo rebuilds its state (D-085)."""
+
+
 def _campaign_lock(path: Path) -> threading.RLock:
     key = path.resolve()
     with _locks_guard:
@@ -559,6 +566,7 @@ class CampaignSession:
         self._providers_factory = providers_factory
         self._prompts = TurnPrompts.load()
         self._lock = _campaign_lock(path)
+        self._undos = _undos.get(path.resolve(), 0)
 
     @classmethod
     def open(
@@ -997,8 +1005,50 @@ class CampaignSession:
     def _open(self) -> Iterator[MemoryStore]:
         """Hold the campaign lock with the store open and the state up to date."""
         with self._lock, MemoryStore(self.path, require_campaign=True) as store:
+            if self._undos != _undos.get(self.path.resolve(), 0):
+                self._restart(store)  # another session undid a turn
             self._catch_up(store)
             yield store
+
+    def _restart(self, store: MemoryStore) -> None:
+        """Forget the played turns and replay them from the start state."""
+        has_map = self._state.has_map
+        self._state = store.load_campaign()[3]
+        self._state.has_map = has_map
+        self._latest = None
+        self._locations.clear()
+        self._item_changes.clear()
+        self._undos = _undos.get(self.path.resolve(), 0)
+        self._catch_up(store)
+
+    def undo_turn(self, turn: int | None = None) -> None:
+        """Take back the latest turn (D-085): delete it, put back the records it wrote,
+        and rebuild the state from the turns before it. ``turn``, if given, must be the
+        latest turn, so a repeated request doesn't undo two. Raises
+        :class:`TurnWaitingError` while a roll waits, and ``LookupError`` with no turn."""
+        with self._open() as store:
+            if self._waiting_turn() is not None:
+                raise TurnWaitingError
+            last = self._state.turn
+            if last == 0 or (turn is not None and turn != last):
+                raise LookupError("There is no such turn to undo.")
+            touched = store.written_on(last)  # the records the undone turn wrote
+            seen = dict.fromkeys(touched, 0)
+            before = store.load_campaign()[3]
+            for event in store.iter_events():
+                if event.turn == last:
+                    break
+                old = {eid: _dump(before, eid) for eid in touched}
+                before = _replayed(before, event)
+                seen.update({e: event.turn for e in touched if _dump(before, e) != old[e]})
+            store.undo_turn(
+                last,
+                [(before.entities[eid], seen[eid]) for eid in touched if eid in before.entities],
+                [eid for eid in touched if eid not in before.entities],
+            )
+            key = self.path.resolve()
+            _undos[key] = _undos.get(key, 0) + 1
+            self._restart(store)
 
     def _catch_up(self, store: MemoryStore) -> None:
         """Apply turns committed since this session last looked, in order."""
@@ -1006,12 +1056,8 @@ class CampaignSession:
         for event in store.iter_events(after_turn=state.turn):
             party = state.party or [self._player_id]
             before = {pc: carried(state.entities[pc].attrs) for pc in party}
-            for delta in event.resolution.deltas if event.resolution else ():
-                state = apply_recorded_delta(state, delta)
-            for delta in event.extracted:
-                state = apply_recorded_delta(state, delta)
+            state = _replayed(state, event)
             self._item_changes[event.turn] = _item_changes(state, before)
-            state.turn = event.turn
             self._latest = event
             self._record_location(state)
         self._state = state
@@ -1061,6 +1107,21 @@ class CampaignSession:
             cards=tuple(self.ruleset.roll_cards(resolution)) if resolution and event.rolls else (),
             item_changes=self._item_changes.get(event.turn, ()),
         )
+
+
+def _replayed(state: GameState, event: Event) -> GameState:
+    """``state`` after ``event``'s logged deltas, as reopening a campaign applies them."""
+    for delta in event.resolution.deltas if event.resolution else ():
+        state = apply_recorded_delta(state, delta)
+    for delta in event.extracted:
+        state = apply_recorded_delta(state, delta)
+    state.turn = event.turn
+    return state
+
+
+def _dump(state: GameState, eid: str) -> str | None:
+    entity = state.entities.get(eid)
+    return None if entity is None else json.dumps(entity.to_json(), sort_keys=True)
 
 
 def _item_changes(state: GameState, before: dict[str, dict[str, int]]) -> tuple[ItemChange, ...]:

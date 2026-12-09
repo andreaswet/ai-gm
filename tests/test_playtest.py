@@ -1076,15 +1076,14 @@ def test_rolled_check_ignores_foes_attacks(tmp_path: Path, monkeypatch: pytest.M
     guard = '{"deltas":[],"scene":{"came_along":[],"arrived":["guard"]}}'
     create = (
         '{"deltas":[{"op":"create","target":"guard","path":"",'
-        '"value":{"kind":"character","label":"guard","hp":3,"max_hp":3,"attack":9}}],'
-        + guard[len('{"deltas":[],') :]
+        '"value":{"kind":"character","label":"guard"}}],' + guard[len('{"deltas":[],') :]
     )
     providers = Providers(
         intent=FakeProvider(
             [
                 Completion('{"kind":"freeform","foes":[]}', usage),
-                Completion('{"kind":"freeform","foes":[{"id":"guard"}]}', usage),
-                Completion('{"kind":"rest","foes":[{"id":"guard"}]}', usage),
+                Completion('{"kind":"freeform","foes":[{"id":"guard","danger":"tough"}]}', usage),
+                Completion('{"kind":"rest","foes":[{"id":"guard","danger":"tough"}]}', usage),
             ]
         ),
         narrator=FakeProvider([Completion("The guard swings.", usage)] * 3),
@@ -1105,7 +1104,9 @@ def test_rolled_check_ignores_foes_attacks(tmp_path: Path, monkeypatch: pytest.M
     assert rest["dice"]["action"] == "rest"
     assert [roll["label"] for roll in rest["dice"]["rolls"]] == ["guard attack"]
     assert "can't rest while fighting guard" in rest["dice"]["result"]
-    assert wait["dice"]["action"] is None and wait["dice"]["rolls"][0]["label"] == "guard attack"
+    assert wait["dice"]["action"] is None and "guard attack" in [
+        roll["label"] for roll in wait["dice"]["rolls"]
+    ]
     assert "**Dice** · No player action" in (out / "report.md").read_text(encoding="utf-8")
 
 

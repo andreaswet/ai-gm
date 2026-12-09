@@ -96,7 +96,7 @@ def test_no_target_no_roll_for_the_down_fled_surrendered_and_bound() -> None:
     result = _attack(state, "orc", "imp", "bat")
     assert result.details["attacks"] == []
     states = {row["id"]: row["state"] for row in result.details["fight"]}
-    assert states == {"pc": "unhurt", "orc": "at 0 HP", "imp": "fled", "bat": "a prisoner"}
+    assert states == {"pc": "unhurt", "orc": "dead", "imp": "fled", "bat": "a prisoner"}
 
 
 def test_a_fight_is_won_when_no_foe_can_fight_and_the_fight_is_cleared() -> None:

@@ -15,7 +15,7 @@ from aigm.ruleset import JSON
 
 KIND_KEY = "kind"
 DEFAULT_KIND = "thing"
-ENTITY_KINDS = ("character", "place", "item", "faction", "job")
+ENTITY_KINDS = ("character", "place", "item", "faction", "job", "appointment")
 """Kinds a new entity may have. The pipeline admits a faction only when the player founds
 one (D-059)."""
 PLACE_SCALES = ("region", "location", "area")

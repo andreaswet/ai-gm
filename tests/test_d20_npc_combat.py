@@ -138,3 +138,20 @@ def test_npc_critical_can_give_a_free_attack_on_another_pc(tmp_path: Path) -> No
         assert all(r.label != "Rook critical" for r in result.event.rolls)
         assert [r.label for r in result.event.rolls].count("Rook extra attack") == 1
         assert result.state.to_json()["fight"]["acted"] == ["rook", "p"]
+
+
+def test_a_pushed_attack_keeps_both_the_hp_paid_and_the_counterattack() -> None:
+    from aigm.dice import Dice
+
+    game = setup().to_json()
+    game["entities"]["p"].update(
+        hp=13, wp=0, conditions=["worn", "feverish", "clumsy", "muddled", "fearful", "glum"]
+    )
+    action = RULES.with_action_choice(RULES.press("p", "attack", "rook", game), "parry:Spear")
+    first = RULES.resolve(action, game, Dice(1))
+    assert not first.success
+    retry = RULES.choose(action, first, Pick("push", text="again"), game, Dice(22))
+    assert retry.details["defended"] and "strikes back" in retry.summary
+    hp = [d.value for d in retry.deltas if d.target == "p" and d.path == "hp"]
+    counter = 13 - hp[0]
+    assert counter > 0 and hp[-1] == 13 - counter - 3  # both the counterattack and 3 HP paid

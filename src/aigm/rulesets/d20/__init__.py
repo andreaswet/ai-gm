@@ -1394,6 +1394,11 @@ class D20:
                 topped, deltas=[*topped.deltas, *paid], details={**topped.details, "harm": harm}
             )
         again = self._attack(action, state, dice, again=True)
+        hurt = {d.path: d.value for d in again.deltas if d.op == "set" and d.target == action.actor}
+        if hurt:  # a counterattack on the retry: pay the push on top of it, keeping both losses
+            me = {**state["entities"][action.actor], **hurt}
+            after = {**state, "entities": {**state["entities"], action.actor: me}}
+            paid, pushed, cost, push_harm = self._pay_push(action.actor, pick, offered, after)
         summary = (
             f"{resolution.summary}. {name} pushes the roll, {cost}{_push_reason(pushed)}, "
             f"and tries again: {again.summary}. The pushed result stands"

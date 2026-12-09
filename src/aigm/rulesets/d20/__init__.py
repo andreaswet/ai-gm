@@ -689,6 +689,7 @@ class D20:
         return abilities.grant(pack.abilities, sheet, pack.character.get("abilities", []))
 
     def action_schema(self) -> JSON:
+        improvised = [k for k, w in self.pack.weapons.items() if w.improvised]
         skill = {"enum": [*self.pack.skills, *self.pack.attributes]}
         costly = ""
         if self.pack.npc and self.pack.npc.persuasion:
@@ -901,7 +902,13 @@ class D20:
                     "pick_up",
                     "Pick up a weapon or item from the ground in a fight, or take a weapon "
                     "out of the inventory into hand: an action. With no item, the weapon "
-                    "a mishap knocked away.",
+                    "a mishap knocked away."
+                    + (
+                        " When you judge the scene has something to hand (a stool, a bottle, "
+                        f"a rock), it can be grabbed as one of: {', '.join(improvised)}."
+                        if improvised
+                        else ""
+                    ),
                     {"item": {"type": "string", "description": "Its name."}},
                 ),
                 *gear.schema(self),
@@ -4216,7 +4223,7 @@ class D20:
         reach = self._range(char, weapon, name)
         if reach is None:
             return (), f"{name} has no ranged or throwing weapon in hand."
-        if weapon.ammo and not any(k.lower() == weapon.ammo.lower() for k in _items(char)):
+        if weapon.ammo and self._ammo(char, weapon) is None:
             return (), f"{name} has no {weapon.ammo} left."
         fight = state.get("fight")
         shot = tuple(t for t in targets if fights.distance(fight, t[0]) <= 2 * reach)
@@ -4236,6 +4243,21 @@ class D20:
         if weapon.thrown is not None and apart <= self._reach(weapon):
             return None
         return self._range(char, weapon, name)
+
+    def _ammo(self, char: JSON, weapon: Weapon) -> tuple[str, int] | None:
+        """The carried item a shot uses as the weapon's ammo, and how many times it counts
+        the target's armor (issue #372): the named ammo first, else an item that counts as
+        it. ``None`` without any."""
+        if not weapon.ammo:
+            return None
+        found = []
+        for key in _items(char):
+            rule = next((r for k, r in self.pack.items.items() if k.lower() == key.lower()), None)
+            if key.lower() == weapon.ammo.lower():
+                found.insert(0, (key, rule.armor_times if rule else 1))
+            elif rule and rule.ammo and rule.ammo.lower() == weapon.ammo.lower():
+                found.append((key, rule.armor_times))
+        return next(iter(found), None)
 
     def _is_ranged(self, char: JSON, params: JSON) -> bool:
         """Whether an attack is a shot or throw: asked for, or a weapon that only shoots."""
@@ -4260,11 +4282,7 @@ class D20:
         reach = None if weapon is None else self._range(char, weapon, name)
         if weapon is None or reach is None:
             raise IntentError(f"{name} can't shoot or throw the {char.get('weapon')}")
-        if (
-            weapon.ammo
-            and "foe_kind" not in char
-            and not any(k.lower() == weapon.ammo.lower() for k in _items(char))
-        ):
+        if weapon.ammo and "foe_kind" not in char and self._ammo(char, weapon) is None:
             raise IntentError(f"{name} has no {weapon.ammo} left")
         if apart > 2 * reach:
             raise IntentError(f"the target is {apart} m away, beyond {2 * reach} m")
@@ -4426,6 +4444,8 @@ class D20:
             shot_banes = self._shot_banes(action.params, char, weapon, apart, name)
         elif weapon.range is not None:
             raise IntentError(f"{name} can't strike in melee with the {char.get('weapon')}")
+        ammo = self._ammo(char, weapon) if ranged else None
+        times = ammo[1] if ammo else 1  # cheap ammo counts armor more (issue #372)
         closed: list[StateDelta] = []
         person = fights.brawler(foe)
         brawl, turned, bare = bool(fight.get("brawl")) and person, "", False
@@ -4596,7 +4616,7 @@ class D20:
                 for more in use.extra:
                     assert more.dice is not None
                     extra += sum(dice.roll(*more.dice, label=f"{name} {more.name}"))
-                armor = 0 if weak else self._armor(foe, kind)
+                armor = 0 if weak else self._armor(foe, kind) * times
                 damage = self._resisted(foe, kind, max(0, weapon_dice + doubled + extra - armor))
                 if (
                     damage
@@ -4610,7 +4630,11 @@ class D20:
                     )
                 deltas += self._hit_deltas(target, foe, damage, brawl)
                 details.update(
-                    weapon_dice=weapon_dice, extra=extra, crit=bool(doubled), weak_spot=weak
+                    weapon_dice=weapon_dice,
+                    extra=extra,
+                    crit=bool(doubled),
+                    weak_spot=weak,
+                    armor_times=times,
                 )
                 details.update(crit_dice=doubled, armor=armor)
                 details["harm"] = self._killed(deltas, foe_name)
@@ -4846,7 +4870,8 @@ class D20:
         target = details["foe"]
         foe = state["entities"][target]
         kind = details.get("damage_type", next(iter(weapon.types), None))
-        armor = 0 if details.get("weak_spot") else self._armor(foe, kind)
+        times = details.get("armor_times", 1)
+        armor = 0 if details.get("weak_spot") else self._armor(foe, kind) * times
         damage = self._resisted(
             foe, kind, max(0, details["weapon_dice"] + details["extra"] - armor)
         )

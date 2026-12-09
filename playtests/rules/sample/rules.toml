@@ -175,6 +175,25 @@ type = "pierce"
 piercing = true
 thrown = 2
 
+# Improvised weapons (issue #372): found in the scene, never bought. The GM says one is there
+# and a character grabs it; a light one can be thrown.
+[weapons."Light junk"]
+skill = "Brawling"
+damage = 5
+type = "blunt"
+thrown = 1
+durability = 2
+improvised = true
+brawl = true
+
+[weapons."Heavy junk"]
+skill = "Brawling"
+damage = [2, 5]
+type = "blunt"
+grip = 2
+durability = 2
+improvised = true
+
 # A made-up weapon to exercise the optional gear fields.
 [weapons.Hookblade]
 skill = "Blades"
@@ -576,6 +595,11 @@ boon = ["Pleading"]
 
 [items."Tinderbox"]
 required = ["Tracking"]
+
+# Cheap ammo (issue #372): counts as a Quiver, and shots with it count armor twice.
+[items."Reed quiver"]
+ammo = "Quiver"
+armor_times = 2
 
 [items."Hook and line"]
 reach = "MIG"

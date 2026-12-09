@@ -157,6 +157,16 @@ who leaves the party or is sent away. Leave these out when nothing like that
 happened. Code keeps these; never write `companion` or `companionship`
 yourself.
 
+## Items
+
+Add an `items` list only when the narration shows a character present gaining,
+using up, dropping or giving away an item they can carry. Each entry has the
+character's `id`, the `item` in a few words, the `change` (`gained`, `used`,
+`dropped` or `given`), a `count` when more than one, and for `given` the `id`
+of who receives it in `to`. Use the item's name as the character's items list
+shows it. Worn armor and the weapon in hand are not items here. Code keeps the
+items; never write `items` yourself.
+
 The `scene` object says what changed in the current scene during this
 narration. People stay in the scene until the narration says otherwise, so
 report only changes:
@@ -186,13 +196,13 @@ engine validates proposals before applying them. Return JSON only.
 ---
 
 ## Current scene
-Mira stands at the toll gate.
+$scene
 
 ## Existing entities
-{"rowan": {"kind": "npc", "name": "Rowan"}}
+$entities
 
 ## Player input
-I offer Rowan ${amount} in silver.
+$player_input
 
 ## Narration
-Rowan closes the gate. A copper bell hangs beside it.
+$narration

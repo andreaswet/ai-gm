@@ -1,0 +1,57 @@
+"""Items kept by code (D-055, issue #271)."""
+
+from __future__ import annotations
+
+from aigm.core import Entity, GameState, Scene
+from aigm.pipeline.items import ITEMS, item_deltas
+
+
+def _state() -> GameState:
+    state = GameState(scene=Scene("inn", ["pc", "osk"]))
+    state.add(Entity("pc", "character", {"name": "Wren", ITEMS: {"Rope": 1, "Healing draught": 2}}))
+    state.add(Entity("osk", "character", {"name": "Osk"}))
+    state.add(Entity("tova", "character", {"name": "Tova"}))  # not here
+    state.add(Entity("inn", "place", {"name": "Inn"}))
+    return state
+
+
+def _apply(state: GameState, rows: list) -> tuple[dict, list]:
+    deltas, bad = item_deltas({"items": rows}, state, ["pc"])
+    return {d.target: d.value for d in deltas}, bad
+
+
+def test_using_giving_and_gaining_move_items() -> None:
+    changed, bad = _apply(
+        _state(),
+        [
+            {"id": "pc", "item": "healing draught", "change": "used"},
+            {"id": "pc", "item": "Rope", "change": "given", "to": "osk"},
+            {"id": "pc", "item": "Silver key", "change": "gained"},
+            {"id": "osk", "item": "Fish", "change": "gained", "count": 3},
+        ],
+    )
+    assert bad == []
+    assert changed == {
+        "pc": {"Healing draught": 1, "Silver key": 1},
+        "osk": {"Rope": 1, "Fish": 3},
+    }
+
+
+def test_proposals_for_items_not_carried_or_people_not_here_are_refused() -> None:
+    changed, bad = _apply(
+        _state(),
+        [
+            {"id": "pc", "item": "Lantern", "change": "used"},
+            {"id": "pc", "item": "Healing draught", "change": "dropped", "count": 3},
+            {"id": "tova", "item": "Coin", "change": "gained"},
+            {"id": "pc", "item": "Rope", "change": "given", "to": "tova"},
+            {"id": "pc", "item": "Rope", "change": "stolen"},
+            {"id": "inn", "item": "Barrel", "change": "gained"},
+        ],
+    )
+    assert changed == {} and len(bad) == 6
+    assert "doesn't carry" in bad[0][1]
+
+
+def test_no_report_changes_nothing() -> None:
+    assert item_deltas({}, _state(), ["pc"]) == ([], [])

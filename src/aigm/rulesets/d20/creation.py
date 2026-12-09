@@ -410,5 +410,5 @@ def finish(pack: RulesPack, draft: JSON) -> JSON:
     if kit.armor:
         sheet["armor"] = kit.armor
     if kit.items:
-        sheet["items"] = list(kit.items)
+        sheet["items"] = dict.fromkeys(kit.items, 1)
     return sheet

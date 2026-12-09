@@ -277,7 +277,11 @@ def test_a_pack_can_equip_a_helmet_on_the_starting_sheet(tmp_path: Path) -> None
     (tmp_path / "rules.toml").write_text(text)
     rules = D20(load_rules_pack(tmp_path))
     assert rules.new_character({})["helmet"] == "Visor"
-    assert rules.character_schema()["properties"]["helmet"]["enum"] == ["Visor", None]
+    assert rules.character_schema()["properties"]["helmet"]["enum"] == [
+        "Visor",
+        "Greathelm",
+        None,
+    ]
 
 
 @pytest.mark.parametrize(

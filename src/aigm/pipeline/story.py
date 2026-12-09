@@ -1,4 +1,4 @@
-"""The running story so far that the narrator reads (D-084).
+"""The running story so far that the narrator reads (D-085).
 
 Every ``STORY_EVERY`` turns the summary model rewrites it from the previous one and
 the latest turns' narration. It is stored as that turn's logged ``summary`` call, so

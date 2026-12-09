@@ -130,7 +130,7 @@ def _without_turns(memory: RetrievedMemory, turns: set[int]) -> RetrievedMemory:
 
 
 def _render_memory(memory: RetrievedMemory, recent: Sequence[Event], story: str = "") -> str:
-    lines = [f"Story so far:\n{story}"] if story else []  # D-084
+    lines = [f"Story so far:\n{story}"] if story else []  # D-085
     lines.append("Present:")
     lines += [f"- {_entity_line(r)}" for r in memory.scene_entities] or ["- (none)"]
     lines.append("Related memories:")

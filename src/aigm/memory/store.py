@@ -277,12 +277,12 @@ class MemoryStore:
                 if row is not None:
                     scene_entities.append(_read_entity(row))
 
-            # Records already present don't take a search slot (D-084).
+            # Records already present don't take a search slot (D-085).
             hits = self._search(match, k, entity_ids) if match and k else ()
             return RetrievedMemory(scene_entities=tuple(scene_entities), hits=hits)
 
     def _search(self, match: str, k: int, skip: set[str]) -> tuple[EventRecord | EntityRecord, ...]:
-        # Equal ranks go to the newer turn (D-084).
+        # Equal ranks go to the newer turn (D-085).
         matches = self._connection.execute(
             """
             SELECT kind, source_id FROM memory_search

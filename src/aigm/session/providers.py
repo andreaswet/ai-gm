@@ -18,7 +18,7 @@ def config_path() -> Path:
 def live_providers(path: Path | None = None) -> Providers:
     """Build the three role providers from ``[models]`` and ``[pricing]`` in a TOML file.
     People sheets are written by the extractor's model (D-068), the story so far by the
-    intent model (D-084)."""
+    intent model (D-085)."""
     path = config_path() if path is None else path
     models = load_models(path)
     with path.open("rb") as config:

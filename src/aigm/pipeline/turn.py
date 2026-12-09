@@ -205,7 +205,7 @@ class TurnPrompts:
     foe_choice: $scene $question $foe $options $log (the intent model)
     sheet:     $person $seed $setting $narration (D-068)
     sheet_more: $person $characters $narration (D-068)
-    summary:   $story $turns (D-084)
+    summary:   $story $turns (D-085)
     """
 
     intent: PromptTemplate
@@ -257,7 +257,7 @@ class Providers:
     """Writes people sheets (D-068); live play uses the extractor's model. ``None`` writes
     no sheets."""
     summary: Provider | None = None
-    """Rewrites the story so far (D-084); live play uses the intent model. ``None`` keeps
+    """Rewrites the story so far (D-085); live play uses the intent model. ``None`` keeps
     none."""
 
 
@@ -1251,7 +1251,7 @@ class TurnPipeline:
         # 6e. The hidden intent of new promises, now that new people have a personality.
         intents = intent_deltas(new_state, dice)
         new_state = _apply_scene(self.ruleset, new_state, intents, turn, extracted, dropped)
-        # 6f. The story so far, rewritten every few turns (D-084).
+        # 6f. The story so far, rewritten every few turns (D-085).
         if self.providers.summary is not None and story_due(turn):
             self._story(story, turn, narration, calls)
 
@@ -1342,7 +1342,7 @@ class TurnPipeline:
         return state
 
     def _story(self, story: str, turn: int, narration: str, calls: list[LLMCall]) -> None:
-        """Log a new story so far, capped by code, as a ``summary`` call (D-084). A failed
+        """Log a new story so far, capped by code, as a ``summary`` call (D-085). A failed
         call keeps the old one: the turn is worth more than its summary."""
         assert self.providers.summary is not None
         earlier = self.memory.recent_events(STORY_EVERY - 1)[::-1]

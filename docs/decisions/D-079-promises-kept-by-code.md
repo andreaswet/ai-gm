@@ -13,7 +13,7 @@
   - the turn it was made.
   
   A favour owed or a debt is a promise too.
-- **How it is made.** The extractor reports `promises_made`. A player's promise needs the player's own words this turn as `quote`. Theirs needs words from the narration. The person must be present, and has at most 4 open promises.
+- **How it is made.** The extractor reports `promises_made`. A player's promise needs the player's own words this turn as `quote`. Theirs needs words from the narration. The person must be present, and has at most 4 open promises; a job's reward is added even past that.
 - **Hidden intent.** When a character promises, code rolls their intent with the turn's dice, after that turn's people sheets are written so a new person's personality counts: they mean it (80%), plan to pay less (12%), or plan to renege (8%). A Schemer's odds are 40%, 30% and 30%. An Innocent, Caretaker or Penitent always means it. The player never sees the intent. The narrator does, and plays them to it.
 - **A reminder, not a guarantee.** Open and broken promises are listed under the person in People here whenever they are present, so a promise doesn't fade with time. Nothing forces anyone to keep one. Coins and items still change hands only when the story shows it (D-055).
 - **Kept or broken.** The extractor reports `promises_kept` and `promises_broken` by number, each with a one-line reason.

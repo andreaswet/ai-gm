@@ -29,6 +29,7 @@ from aigm.pipeline.jobs import JOB_SCHEMAS
 from aigm.pipeline.people import PUBLIC, SHEET, STEP, WRITTEN
 from aigm.pipeline.promises import PROMISE_SCHEMAS, promise_lines
 from aigm.pipeline.relations import ACTS_SCHEMA, FIRST_MEETINGS, relationship, step
+from aigm.pipeline.talk import TALK_SCHEMA
 from aigm.pipeline.wants import WANT_RESOLVED_SCHEMA
 from aigm.ruleset import JSON, StateDelta
 
@@ -97,12 +98,13 @@ EXTRACTOR_OUTPUT: JSON = {
         **APPOINTMENT_SCHEMAS,
         "lied_to": LIED_TO_SCHEMA,
         "want_resolved": WANT_RESOLVED_SCHEMA,
+        "place_talk": TALK_SCHEMA,
     },
 }
 """The extractor's output with its knowledge (D-070), relationship and companion (D-067),
 item (D-055), job (D-064), promise (D-079), death (D-082), crime (D-083),
-appointment (D-084), lie (D-088) and want (D-089)
-reports."""
+appointment (D-084), lie (D-088), want (D-089) and place talk
+(D-090) reports."""
 
 
 def people_here(state: GameState, pcs: Collection[str]) -> list[str]:

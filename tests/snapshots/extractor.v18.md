@@ -286,6 +286,14 @@ each out when nothing like it happened:
   a sentence served. Give the `place`, the `crime` number and a one-line
   `reason`.
 
+Add a `place_talk` list when what people in a place say about the player
+changes: the player did a big deed there or one became known there (slew a
+beast that threatened a village, saved a child, burned the mill), or after a
+crime there. Each entry has the `place` ID, the whole new `line` of what people
+there say about the player now, in at most 25 words, and why: a `deed` in at
+most 15 words, or the `crime` number from that place's `crimes`. Code keeps the
+place's `talk`; never write it yourself.
+
 ## Things set for later
 
 Code keeps things set for a later time on the game clock; never create or

@@ -142,6 +142,7 @@ from aigm.rulesets.d20 import (
     maneuvers,
     npc_combat,
     person_stats,
+    prisoners,
     trade,
 )
 from aigm.rulesets.d20 import fight as fights
@@ -243,6 +244,9 @@ CODE_ONLY = (
     "weapon_away",
     "never_breaks",
     "surrendered",
+    "leader",
+    "aim",
+    prisoners.PRISONER_OF,
     "coins",
     carry.CARRYING,
     gear.AT_HAND,
@@ -908,6 +912,7 @@ class D20:
                     "target",
                 ),
                 _action_spec("put_down", "Put down the person the actor carries.", {}),
+                *prisoners.action_specs(),
                 {
                     "description": "End the character's turn in a fight (only while a fight "
                     "is on): they hold back, or are done after moving or acting.",
@@ -1272,6 +1277,10 @@ class D20:
             return self._rest(action, state, dice)
         if action.kind == "care_injury":
             return self._care_injury(action, state, dice)
+        if action.kind == "take_prisoner":
+            return prisoners.take(self, action, state)
+        if action.kind == "free_prisoner":
+            return prisoners.free(self, action, state, dice)
         if action.kind == "repair":
             return equipment.repair(self, action, state, dice)
         if action.kind in ("escape", "release"):
@@ -2020,6 +2029,8 @@ class D20:
             "size": sheet.size,
             "peacekeeper": sheet.peacekeeper or None,
             "never_breaks": sheet.never_breaks or None,
+            "leader": sheet.leader or None,
+            "aim": sheet.aim,
         }
         values.update({k: v for k, v in optional.items() if v is not None})
         for path, value in values.items():
@@ -2140,6 +2151,7 @@ class D20:
             "area",
             "fate",
             "morale",
+            "spoils",
         ):
             return None
         return FoeTurn(
@@ -2789,6 +2801,16 @@ class D20:
                     pending = self._fates(changes, fight, chosen, ask, [*fight["log"]], details)
                     if pending is not None:
                         return Resolution(True, ""), pending
+                    beaten = result == "lost" and prisoners.party_down(fight, changes)
+                    foe = prisoners.captor(fight, changes) if beaten else None
+                    if foe is not None:  # foes stand over the beaten party (issue #370)
+                        if not chosen and ask:
+                            log_now = [*fight["log"]]
+                            return Resolution(True, ""), prisoners.question(
+                                fight, changes, foe, log_now
+                            )
+                        pick = chosen.pop(0) if chosen else {}
+                        details["spoils"] = prisoners.apply(self, changes, fight, foe, pick, dice)
                 changes.deltas.append(StateDelta("set", FIGHT_TARGET, "", after))
         elif existing and not before:
             # Nobody fights this turn: a fight left over from earlier is over.
@@ -2832,8 +2854,8 @@ class D20:
 
     def _morale(self, fight: JSON, changes: _Changes, eid: str) -> str | None:
         """Why a foe's morale may break now, or ``None`` (D-035, issue #317): it is badly hurt,
-        or most of its side is down. Each reason is put to the AI as GM once a fight; a foe
-        the pack marks ``never_breaks`` never gives up."""
+        most of its side is down, or its leader is down (issue #370). Each reason is put to the
+        AI as GM once a fight; a foe the pack marks ``never_breaks`` never gives up."""
         char = changes[eid]
         if char.get("never_breaks") or eid in fight["pcs"] or char.get("companion") is True:
             return None
@@ -2848,6 +2870,8 @@ class D20:
         down = [f for f in side if not fights.can_fight(fight, f, changes[f])]
         if len(side) > 1 and len(down) * 2 > len(side):
             reasons.append("most of its side is down")
+        if not char.get("leader") and any(changes[f].get("leader") for f in down):
+            reasons.append("its leader is down")  # issue #370
         asked = fight.get("morale", {}).get(eid, [])
         return next((r for r in reasons if r not in asked), None)
 
@@ -3686,6 +3710,8 @@ class D20:
         if actor is None:
             return None
         who = entity_title(actor) or action.actor
+        if (bound := prisoners.bound(state, action.actor, action.kind)) is not None:
+            return bound
         partner, held = maneuvers.partner(state, action.actor)
         if (held and action.kind not in ("escape", "freeform", "hold")) or (
             partner and action.kind in ("stand", "move", "wait")
@@ -6002,6 +6028,10 @@ class D20:
             word = "survives, badly hurt" if fate["fate"] == "lives" else "dies of their wounds"
             why = f" ({fate['reason'].rstrip('.')})" if fate.get("reason") else ""
             lines.append(f"{fate['name']} {word}{why}.")
+        if spoils := details.get("spoils"):
+            why = f" ({spoils['reason'].rstrip('.')})" if spoils.get("reason") else ""
+            lines.append(f"The foes decide what to do with the beaten party{why}.")
+            lines.extend(f"{line}." for line in spoils["lines"])
         lines.extend(f"{line}." for line in details.get("brawl_turned", []))
         if details["fight"]:
             states = "; ".join(f"{f['name']} is {f['state']}" for f in details["fight"])

@@ -276,6 +276,8 @@ hp = 7
 skills = { Blades = 11, Evading = 12, Sneaking = 13 }
 weapon = "Club"
 armor = "Leather"
+# What its kind usually does with a beaten party (issue #370): rob, capture, kill or leave.
+aim = "rob"
 
 # A foe with a ranged weapon shoots from where it stands instead of closing in.
 [foes.poacher]
@@ -297,6 +299,8 @@ damage_bonus = 4
 nature = ["mortal"]
 abilities = ["Stand fast"]
 peacekeeper = true
+# Its side may lose heart when it is down (issue #370).
+leader = true
 
 [foes.marsh-hound]
 creature = "animal"

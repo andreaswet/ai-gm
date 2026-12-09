@@ -125,8 +125,17 @@ kin's and the profession's ability.
 
 A foe sheet can say `never_breaks = true` for a foe that never flees or
 surrenders (issue #317). Any other foe may give up once it is badly hurt (half
-its HP or less) or most of its side is down: the AI as GM picks fight on, flee
+its HP or less) most of its side is down, or a foe on its side whose sheet says
+`leader = true` is down (issue #370): the AI as GM picks fight on, flee
 or surrender, once per reason in a fight.
+
+A foe sheet's optional `aim` (`rob`, `capture`, `kill` or `leave`) is what its
+kind usually does once the whole party is down (D-035). The AI as GM picks one
+of the four with a reason and code applies it: robbers take every item and
+coin and leave, captors take prisoners (a dying character only after a
+successful roll of the death rules' `heal_skill`), killers finish the party,
+and leavers go. Prisoners are kept with `prisoner_of`: they don't fight, and a
+bound player character can't attack or handle gear until freed.
 
 `[items."<name>"]` is optional, one table per item with a rule: `heal = [dice,
 sides]` for a potion, `say` for a usage example, and for carrying (issue #323)

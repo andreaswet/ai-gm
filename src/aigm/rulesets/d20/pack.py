@@ -228,9 +228,13 @@ class FoeSheet:
     ferocity: int | None = None
     size: str | None = None
     peacekeeper: bool = False
+    """Guards and the like: they capture rather than kill (issue #226)."""
     never_breaks: bool = False
     """It never flees or surrenders, however the fight goes (D-035, issue #317)."""
-    """Guards and the like: they capture rather than kill (issue #226)."""
+    leader: bool = False
+    """Its side may break when it is down (issue #370)."""
+    aim: str | None = None
+    """What its kind usually does with a beaten party: rob, capture, kill or leave."""
 
 
 @dataclass(frozen=True)
@@ -950,8 +954,12 @@ def _foe(
         raise ValueError(f"{where}: persuadable must be a boolean")
     peacekeeper = row.get("peacekeeper", False)
     never_breaks = row.get("never_breaks", False)
-    if type(peacekeeper) is not bool or type(never_breaks) is not bool:
-        raise ValueError(f"{where}: peacekeeper and never_breaks must be booleans")
+    leader = row.get("leader", False)
+    if type(peacekeeper) is not bool or type(never_breaks) is not bool or type(leader) is not bool:
+        raise ValueError(f"{where}: peacekeeper, never_breaks and leader must be booleans")
+    aim = row.get("aim")
+    if aim is not None and aim not in ("rob", "capture", "kill", "leave"):
+        raise ValueError(f"{where}: aim must be rob, capture, kill or leave")
     words = {}
     for key in ("nature", "abilities"):
         items = row.get(key, [])
@@ -992,6 +1000,8 @@ def _foe(
         persuadable=persuadable,
         peacekeeper=peacekeeper,
         never_breaks=never_breaks,
+        leader=leader,
+        aim=aim,
         **gear,
         **words,
     )

@@ -29,7 +29,8 @@ def action_choice(rules: D20, action: Action, state: JSON, pick: Pick | None) ->
     if pick is not None and pick.choice not in ("crit_attack", "push"):
         return None
     target = pick.option if pick and pick.choice == "crit_attack" else action.params.get("target")
-    options = options_for(rules, state, action.actor, target)
+    ranged = rules._is_ranged(state["entities"][action.actor], action.params)
+    options = options_for(rules, state, action.actor, target, ranged)
     if options:
         char = state["entities"][target]
         return FoeTurn(
@@ -48,7 +49,11 @@ def with_action_choice(action: Action, option: str) -> Action:
     )
 
 
-def options_for(rules: D20, state: JSON, actor: str, target: object) -> tuple[tuple[str, str], ...]:
+def options_for(
+    rules: D20, state: JSON, actor: str, target: object, ranged: bool = False
+) -> tuple[tuple[str, str], ...]:
+    """How a foe may meet a strike: take it, dodge, or parry. Against a shot only a shield
+    parries, so a monster can only dodge (issue #338)."""
     fight = state.get("fight")
     if not fight or not isinstance(target, str) or target not in rules._foes_up(state):
         return ()
@@ -65,14 +70,16 @@ def options_for(rules: D20, state: JSON, actor: str, target: object) -> tuple[tu
     if monster:
         if rules.pack.npc and rules.pack.npc.monster_evade is not None:
             options = [("dodge", "Dodge")]
-            if not attacker_is_monster:
+            if not attacker_is_monster and not ranged:
                 options.append(("parry", "Parry"))
     elif "foe_kind" in char:
         if rules.pack.evade_skill:
             options.append(("dodge", "Dodge"))
         if not attacker_is_monster:
             options.extend(
-                (f"parry:{w}", f"Parry with {w}") for w in equipment.parries(rules, char)
+                (f"parry:{w}", f"Parry with {w}")
+                for w in equipment.parries(rules, char)
+                if not ranged or w == char.get("shield")
             )
     return (("take", "Take the blow"), *options) if options else ()
 
@@ -82,7 +89,8 @@ def defend(
 ) -> tuple[str, D20Roll, str] | None:
     if not isinstance(action, DefendedAttack) or action.defence == "take":
         return None
-    if action.defence not in dict(options_for(rules, state, action.actor, target)):
+    ranged = rules._is_ranged(state["entities"][action.actor], action.params)
+    if action.defence not in dict(options_for(rules, state, action.actor, target, ranged)):
         return None
     how, _, item = action.defence.partition(":")
     foe = state["entities"][target]

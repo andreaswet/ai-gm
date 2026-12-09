@@ -1943,3 +1943,20 @@ def test_the_jobs_list_shows_jobs_and_a_drop_button(client: TestClient, tmp_path
     assert '<li class="done"><span class="visually-hidden">Done: </span>Find the goat' in page
     assert 'value="I drop the job: Bring the goat home."' in page
     assert "Drop this job" in page
+
+
+def test_undo_takes_back_the_last_turn_once(client: TestClient) -> None:
+    token = login(client)
+    create_campaign(client, token)
+    assert "Undo last turn" not in client.get("/campaigns/first").text
+    for action in ("step 1", "step 2"):
+        page = client.post("/campaigns/first/turn", data={"action": action, "csrf": token}).text
+    assert "Yes, undo turn 2" in page
+    page = client.post("/campaigns/first/undo", data={"turn": "2", "csrf": token}).text
+    assert "You act: step 1" in page and "You act: step 2" not in page
+    assert "Yes, undo turn 1" in page
+    again = client.post("/campaigns/first/undo", data={"turn": "2", "csrf": token})
+    assert again.status_code == 409 and "already undone" in again.text
+    assert "You act: step 1" in again.text
+    refused = client.post("/campaigns/first/undo", data={"turn": "1", "csrf": "bad"})
+    assert refused.status_code in (400, 403)

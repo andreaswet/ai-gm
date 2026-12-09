@@ -777,6 +777,23 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
                 )
         return after_turn(request, name, result)
 
+    @app.post("/campaigns/{name}/undo")
+    def undo(request: Request, name: str, turn: Field = "", csrf: Field = "") -> Response:
+        """Take back the latest turn (D-085). ``turn`` names it, so a second press of the
+        same button can't undo the turn before it."""
+        verify_form(request, csrf)
+        path = existing_campaign_path(name)
+        with open_campaign(path) as session:
+            try:
+                session.undo_turn(int(turn) if turn.isdigit() else -1)
+            except TurnWaitingError:
+                return play_page(request, name, session, status_code=409, error=WAITING_MESSAGE)
+            except LookupError:
+                return play_page(
+                    request, name, session, status_code=409, error="That turn is already undone."
+                )
+        return RedirectResponse(request.url_for("play", name=name).path, status_code=303)
+
     @app.post("/campaigns/{name}/press")
     def press(
         request: Request,

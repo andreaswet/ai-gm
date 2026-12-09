@@ -41,6 +41,7 @@
   --shadow: #38281d22;
   --red: #7b2c2d;
   --red-dark: #5c1f23;
+  --good: #2e5a36;
   --display: "Cormorant Garamond", Georgia, serif;
   --serif: "Source Serif 4", Georgia, serif;
   --space-1: .25rem;
@@ -414,6 +415,139 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
   background: repeating-linear-gradient(135deg, var(--facing-paper) 0 3px, var(--rule) 3px 4px);
 }
 .cast-health.down meter::-webkit-meter-bar { background: transparent; }
+
+/* The dice panel (D-062) */
+.dice-link {
+  display: block;
+  min-block-size: 2.75rem;
+  margin-inline-start: auto;
+  padding: 0 var(--space-2);
+  border: 0;
+  background: none;
+  color: var(--red);
+  font-size: .78rem;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.dice-turn + .dice-turn { margin-block-start: var(--space-5); }
+.dice-turn > .kicker { border-block-end: var(--stroke) solid var(--paper-edge); }
+
+.roll-card {
+  margin-block: var(--space-2);
+  border: var(--stroke) solid var(--paper-edge);
+  background: var(--facing-paper);
+}
+
+.roll-card summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-block-size: 2.75rem;
+  padding: var(--space-1) var(--space-3);
+  cursor: pointer;
+  list-style: none;
+}
+.roll-card summary::-webkit-details-marker { display: none; }
+
+.roll-die {
+  flex: none;
+  inline-size: 1.1rem;
+  block-size: 1.1rem;
+  background: var(--red);
+  clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+}
+.roll-card[open] .roll-die { background: var(--ink); }
+
+.roll-title { flex: 1; font: 600 1.05rem/1.2 var(--display); }
+
+.roll-badge {
+  padding: 0 var(--space-2);
+  border: var(--stroke) solid currentColor;
+  border-radius: 1rem;
+  font-size: .72rem;
+  font-weight: 700;
+  letter-spacing: .05em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.roll-badge.good { color: var(--good); }
+.roll-badge.bad { color: var(--red); }
+
+.roll-card-body {
+  padding: 0 var(--space-3) var(--space-2);
+  border-block-start: var(--stroke) solid var(--paper-edge);
+  font-size: .85rem;
+}
+
+.roll-card-sub {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-block: var(--space-2);
+  color: var(--red);
+  font-weight: 600;
+}
+
+.roll-part { margin: var(--space-2) 0 0; }
+.roll-part div { display: flex; justify-content: space-between; gap: var(--space-3); }
+.roll-part div:not(.roll-part-head) { padding-inline-start: var(--space-3); color: var(--muted); }
+.roll-part dd { margin: 0; }
+.roll-part-head { font-weight: 700; }
+
+.roll-versus {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-block: var(--space-2);
+  color: var(--good);
+  font-weight: 700;
+}
+.roll-versus.short { color: var(--red); }
+.roll-margin {
+  flex: 1;
+  text-align: center;
+  font-size: .78rem;
+  background: linear-gradient(currentColor, currentColor) center / 100% 1px no-repeat;
+}
+.roll-margin span { padding-inline: var(--space-2); background: var(--facing-paper); }
+.roll-box {
+  min-inline-size: 2rem;
+  padding: 0 var(--space-1);
+  border: var(--stroke) solid currentColor;
+  border-radius: .3rem;
+  text-align: center;
+}
+
+.roll-health {
+  display: grid;
+  gap: .15rem;
+  margin-block-start: var(--space-2);
+}
+.roll-health meter { appearance: none; inline-size: 100%; block-size: .45rem; }
+.roll-health meter::-webkit-meter-bar {
+  background: var(--paper);
+  border: var(--stroke) solid var(--rule);
+  border-radius: 0;
+}
+.roll-health meter::-webkit-meter-optimum-value,
+.roll-health meter::-webkit-meter-suboptimum-value,
+.roll-health meter::-webkit-meter-even-less-good-value { background: var(--red); }
+.roll-health meter::-moz-meter-bar { background: var(--red); }
+
+.roll-note { margin: var(--space-2) 0 0; font-style: italic; }
+
+.roll-steps {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0 var(--space-3) var(--space-3);
+}
+
+.raw-dice { margin-block-start: var(--space-2); font-size: .78rem; color: var(--muted); }
+.raw-dice summary { min-block-size: 2.75rem; display: flex; align-items: center; cursor: pointer; }
+.raw-dice ul { margin: 0; padding-inline-start: var(--space-5); }
 
 .story { grid-area: story; min-inline-size: 0; }
 .turn { max-inline-size: var(--measure); }

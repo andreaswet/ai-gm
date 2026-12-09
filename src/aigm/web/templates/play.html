@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "_story_turn.html" import story_turn %}
+{% from "_dice_panel.html" import dice_panel %}
 {% macro health_bar(entity) %}
   {% if entity.health is not none %}
     {% set current, maximum = entity.health %}
@@ -80,13 +81,13 @@
           {% for turn in history %}
             {% if not loop.first %}<div class="ornament" aria-hidden="true"><span class="imprint"></span></div>{% endif %}
             <article class="turn" aria-label="Turn {{ turn.turn }}"{% if loop.last and not waiting %} id="latest-turn"{% endif %}>
-              {{ story_turn(turn, summary.player_name) }}
+              {{ story_turn(turn, summary.player_name, dice=true) }}
             </article>
           {% endfor %}
           {% if waiting %}
             {% if history %}<div class="ornament" aria-hidden="true"><span class="imprint"></span></div>{% endif %}
             <article class="turn waiting-turn" aria-label="Turn {{ waiting.turn.turn }}, waiting" id="latest-turn">
-              {{ story_turn(waiting.turn, summary.player_name) }}
+              {{ story_turn(waiting.turn, summary.player_name, dice=true) }}
             </article>
           {% endif %}
         </section>
@@ -149,21 +150,6 @@
               </dl>
             </details>
             {% endif %}
-            <details>
-              <summary>Dice</summary>
-              {% if latest and latest.rolls %}
-                <ul>
-                  {% for roll in latest.rolls %}
-                    <li>{{ roll.label }} ({{ roll.results|length }}d{{ roll.sides }})
-                        · {{ roll.results|join(", ") }}</li>
-                  {% endfor %}
-                </ul>
-              {% elif latest %}
-                <p>No rolls on turn {{ latest.turn }}.</p>
-              {% else %}
-                <p>No turns played yet.</p>
-              {% endif %}
-            </details>
         </details>
         {% endif %}
         {% endif %}
@@ -290,7 +276,7 @@
         <label class="field-label" for="action">What do you do?</label>
         <textarea id="action" name="action" rows="2" maxlength="8000" required>{{ action }}</textarea>
         <div class="composer-controls">
-          {% if summary %}<button class="button secondary" id="open-sheet" type="button" aria-controls="character-sheet" aria-haspopup="dialog">Character sheet</button>{% endif %}
+          {% if summary %}<span class="sheet-tools"><button class="button secondary" id="open-sheet" type="button" aria-controls="character-sheet" aria-haspopup="dialog">Character sheet</button><button class="button secondary" type="button" data-dice-turn aria-controls="dice-panel" aria-haspopup="dialog">Dice</button></span>{% endif %}
           <span id="thinking" class="thinking" role="status"></span>
           <button class="button" type="submit">Send turn</button>
         </div>
@@ -323,6 +309,7 @@
         </dl>
         {% endfor %}
       </dialog>
+      {{ dice_panel((history + [waiting.turn]) if waiting else history) }}
       {% endif %}
     </div>
   </div>

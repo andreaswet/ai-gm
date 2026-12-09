@@ -122,11 +122,13 @@ from aigm.ruleset import (
     PanelRow,
     Pick,
     Resolution,
+    RollCard,
     StateDelta,
     UnknownTargetError,
 )
 from aigm.rulesets.d20 import equipment, fear, maneuvers, npc_combat
 from aigm.rulesets.d20 import fight as fights
+from aigm.rulesets.d20.cards import roll_cards
 from aigm.rulesets.d20.pack import (
     SIDES,
     Armor,
@@ -1871,6 +1873,7 @@ class D20:
             critical = "double"
             effects: list[str] = []
             broken = None
+            reaction: D20Roll | None = None
             if roll.success:
                 if (
                     roll.natural == NATURAL_SUCCESS
@@ -2029,8 +2032,13 @@ class D20:
                     **({"broken": parry_item} if broken else {}),
                     "foe_max": _top(changes[foe.id]),
                     "target_max": _top(changes[target]),
+                    "hp_before": changes[target].get("hp"),
                 }
             )
+            if roll.dice:  # a monster's attack hits with no roll (D-054)
+                attacks[-1].update(roll=roll.kept, chance=roll.target, dice=list(roll.dice))
+            if reaction is not None:
+                attacks[-1]["reaction"] = {"roll": reaction.kept, "target": reaction.target}
             if monster is not None:
                 attacks[-1].update(move=monster.text, effects=effects)
                 log.append(f"{name}: {monster.text}")
@@ -2038,6 +2046,7 @@ class D20:
             log.extend(effects)
             # A fall before this turn's upkeep waits a turn for its first death roll.
             self._hurt(changes, target, damage, True, before, harm)
+            attacks[-1]["hp_after"] = changes[target].get("hp")
         shown = [
             {
                 "id": eid,
@@ -3064,6 +3073,8 @@ class D20:
         damage = 0
         deltas: list[StateDelta] = list(closed)
         details: JSON = {"skill": weapon.skill, "foe": target, "hp_before": hp, "slip": slip}
+        details.update(chance=chance, dice=list(roll.dice), boons=boons, banes=banes)
+        details["weapon"] = next((k for k, w in pack.weapons.items() if w is weapon), "")
         if held:
             details["unarmed"] = True  # crit picks and mishaps use the fists, not the weapon
         if len(weapon.types) > 1:
@@ -3078,6 +3089,7 @@ class D20:
             fight = {**fight, "reacted": [*fight.get("reacted", []), target]}
             deltas.append(StateDelta("set", FIGHT_TARGET, "", fight))
             slip.append([foe_name, f"{how}: {rolled.kept} against {rolled.target}"])
+            details["reaction"] = {"how": how, "roll": rolled.kept, "target": rolled.target}
             slip.extend(["Bane", f"{foe_name}: {b}"] for b in rolled.banes)
             dragon = rolled.natural == NATURAL_SUCCESS
             stopped = rolled.success and (roll.natural != NATURAL_SUCCESS or dragon)
@@ -3109,6 +3121,7 @@ class D20:
                 details.update(
                     weapon_dice=weapon_dice, extra=extra, crit=bool(doubled), weak_spot=weak
                 )
+                details.update(crit_dice=doubled, armor=armor)
                 details["harm"] = self._killed(deltas, foe_name)
         elif roll.natural == NATURAL_FAILURE and (mishaps := self._mishaps(char, weapon)):
             (draw,) = dice.roll(1, len(mishaps), label=f"{name} mishap")
@@ -3279,6 +3292,8 @@ class D20:
             "crit": False,
             "crit_pick": pick.choice,
             "attack": {**details["attack"], "damage": damage},
+            "armor": 0,
+            "crit_dice": 0,
         }
         summary = f"{resolution.summary}. A critical hit: {word}, {damage} damage in all"
         return Resolution(resolution.success, summary, deltas, {**details, **new})
@@ -3299,6 +3314,8 @@ class D20:
         new: JSON = {
             "harm": self._killed(deltas, entity_title(foe) or target),
             "attack": {**details["attack"], "damage": damage},
+            "armor": armor,
+            "crit_dice": 0,
         }
         return replace(resolution, deltas=deltas, details={**details, **new})
 
@@ -4193,6 +4210,9 @@ class D20:
             elif row.get("outcome") == "recovered":
                 lines += _comeback(row)
         return lines
+
+    def roll_cards(self, resolution: Resolution) -> list[RollCard]:
+        return roll_cards(resolution)
 
     def narration_brief(self, resolution: Resolution) -> str:
         details = resolution.details

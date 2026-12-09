@@ -15,6 +15,7 @@ from aigm.ruleset import (
     Foe,
     FoeTurn,
     Resolution,
+    RollCard,
     Ruleset,
 )
 
@@ -51,6 +52,15 @@ def test_schemas_are_dicts(rs):
 
 def test_brief_is_text(rs):
     assert isinstance(rs.narration_brief(Resolution(success=True, summary="x")), str)
+
+
+def test_roll_cards_for_foe_attacks_and_none_for_nothing(rs):
+    assert rs.roll_cards(Resolution(success=True, summary="x")) == []
+    action = Action("freeform", "pc", foes=(Foe("foe"),))
+    result = rs.resolve_attacks(action, None, _fight(rs), Dice(3))
+    cards = rs.roll_cards(result)
+    assert cards and all(isinstance(card, RollCard) for card in cards)
+    assert cards[-1].title == "Brute → Hero"
 
 
 def _fight(rs: Ruleset) -> dict:

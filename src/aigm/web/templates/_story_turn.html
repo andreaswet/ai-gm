@@ -1,4 +1,4 @@
-{% macro story_turn(turn, player_name) %}
+{% macro story_turn(turn, player_name, dice=false) %}
   <figure class="margin-note">
     <figcaption class="kicker">{{ player_name }} · Turn {{ turn.turn }}</figcaption>
     <blockquote class="prose">{{ turn.player_input }}</blockquote>
@@ -20,6 +20,7 @@
       {% endfor %}
     </dl>
     {% endif %}
+    {% if dice and turn.rolls %}<button class="dice-link" type="button" data-dice-turn="{{ turn.turn }}" aria-controls="dice-panel" aria-haspopup="dialog">Show the dice</button>{% endif %}
   </figure>
   {{ turn.narration|narration_blocks }}
 {% endmacro %}

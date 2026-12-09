@@ -47,7 +47,7 @@ from aigm.pipeline import (
     Waiting,
     turn_seed,
 )
-from aigm.ruleset import JSON, AttackRecord, Choice, Panel, Pick, Ruleset
+from aigm.ruleset import JSON, AttackRecord, Choice, Panel, Pick, RollCard, Ruleset
 from aigm.session.settings import SettingPack, load_setting, place_position, rules_pack_folder
 
 INTENT_ERROR_MESSAGE = "I couldn't resolve that action. Try rephrasing or naming your target."
@@ -108,6 +108,8 @@ class TurnView:
     combat_test: str | None = None
     slip: tuple[tuple[str, str], ...] = ()
     """Rows the ruleset adds to the roll slip, such as each boon with its reason (D-037)."""
+    cards: tuple[RollCard, ...] = ()
+    """The dice panel's cards for this turn's rolls (D-062)."""
 
 
 @dataclass(frozen=True)
@@ -832,6 +834,7 @@ class CampaignSession:
             attacks=(player_attack, *foe_attacks) if player_attack else foe_attacks,
             combat_test=combat_test,
             slip=slip,
+            cards=tuple(self.ruleset.roll_cards(resolution)) if resolution and event.rolls else (),
         )
 
 

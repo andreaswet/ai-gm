@@ -682,3 +682,42 @@ wp = 1
 text = "Draw two initiative cards and keep the lower."
 effect = "two_cards"
 wp = 2
+
+[abilities."Double cut"]
+text = "One swing at two foes in reach, each hit on its own."
+effect = "cleave"
+skills = ["Blades"]
+wp = 3
+
+[abilities."Two stones"]
+text = "Two shots in one roll with a bane, at one foe or two."
+effect = "twin_shot"
+skills = ["Slings"]
+wp = 3
+
+[abilities."Both hands"]
+text = "An extra attack with a second one-handed weapon, with a bane."
+effect = "dual_wield"
+wp = 3
+
+[abilities.Hurl]
+text = "Throw a one-handed melee weapon up to your MIG in meters."
+effect = "throw_melee"
+wp = 2
+
+[abilities."War cry"]
+text = "Every other friend in the fight shakes off a condition."
+effect = "rally_cry"
+wp = 3
+
+[abilities."Marching song"]
+text = "Allies get a boon, or foes a bane, on every roll until your next turn."
+effect = "inspire"
+wp = 3
+
+[abilities."Red mist"]
+text = "Become muddled and fight on: a boon in melee, no parry or dodge; worn after."
+effect = "frenzy"
+condition = "muddled"
+after = "worn"
+wp = 3

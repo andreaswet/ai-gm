@@ -17,7 +17,7 @@ PASSIVE = ("max_hp", "max_wp", "school")
 """Applied once, when the ability is added to a sheet."""
 ON_TEST = ("boon", "no_roll", "swap_skill", "boon_condition")
 """Named on a test the ability changes."""
-OWN_ACTION = ("gm", "mark_prey", "keep_card", "two_cards")
+OWN_ACTION = ("gm", "mark_prey", "keep_card", "two_cards", "rally_cry", "inspire", "frenzy")
 """Used on their own, with the ``ability`` action or the Use button."""
 ON_ATTACK = ("extra_damage", "unarmed_dice", "attack_boon", "sneak")
 WHEN = ("monster", "sneak", "still_two_handed", "grudge", "prey", "dodge", "shield")
@@ -28,8 +28,9 @@ shield (which may then parry a monster's attack, but not an area attack)."""
 PREY_DAYS = 1
 AT_DEFENCE = ("free_parry", "free_dodge", "defence_boon", "parry_ranged", "redirect", "guard")
 AT_ROUND = ("keep_card", "two_cards")
-FIGHT_ACTION = ("rally_cry", "inspire", "frenzy", "cleave", "twin_shot", "dual_wield")
-FIGHT_ACTION += ("throw_melee",)
+VARIANTS = ("cleave", "twin_shot", "dual_wield", "throw_melee")
+"""Attacks an ability changes: one roll on two foes, two arrows, a second weapon, a throw."""
+FIGHT_ACTION = ("rally_cry", "inspire", "frenzy", *VARIANTS)
 ELSEWHERE = ("rest_heal", "fear_immune", "fall", "water", "craft", "smash_object", "two_spells")
 EFFECTS = (
     *PASSIVE,
@@ -50,8 +51,8 @@ NEEDS = {
     "smash_object": "objects with armor",
 }
 """Effects that wait on a rule the game doesn't have yet: what each needs."""
-COMING = FIGHT_ACTION + ("rest_heal", "fear_immune")
-"""Effects the next ability issues build (#352 to #355); greyed until then."""
+COMING = ("rest_heal", "fear_immune")
+"""Effects the next ability issue builds (#355); greyed until then."""
 
 
 @dataclass(frozen=True)
@@ -81,6 +82,8 @@ class Ability:
     """Not an action in a fight."""
     when: str | None = None
     """When an attack ability fits, one of :data:`WHEN`."""
+    after: str | None = None
+    """The condition a ``frenzy`` leaves when it ends."""
 
 
 def parse(table: object, skills: dict[str, str], conditions: dict[str, str]) -> dict[str, Ability]:
@@ -127,6 +130,9 @@ def parse(table: object, skills: dict[str, str], conditions: dict[str, str]) -> 
         roll = row.get("roll")
         if roll is not None and roll not in skills and roll not in attributes:
             raise ValueError(f"{where}: roll must be a skill or attribute")
+        after = row.get("after")
+        if after is not None and after not in conditions:
+            raise ValueError(f"{where}: unknown condition {after!r}")
         when = row.get("when")
         if when is not None and when not in WHEN:
             raise ValueError(f"{where}: when must be one of {', '.join(WHEN)}")
@@ -153,6 +159,7 @@ def parse(table: object, skills: dict[str, str], conditions: dict[str, str]) -> 
             roll,
             _flag(row, "free", where),
             when,
+            after,
         )
     return out
 
@@ -364,7 +371,7 @@ class AttackUse:
 def on_attack(
     table: dict[str, Ability], char: JSON, names: object, strike: Strike, who: str, maneuver: bool
 ) -> AttackUse:
-    used = pick(table, char, names, who)
+    used = [a for a in pick(table, char, names, who) if a.effect not in VARIANTS]
     sneaking = any(a.effect == "sneak" for a in used)
     out = AttackUse(used, [], [])
     for ability in used:

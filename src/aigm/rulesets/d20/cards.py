@@ -24,9 +24,10 @@ def roll_cards(resolution: Resolution) -> list[RollCard]:
         own.append(_attack_card(details, attack))
     elif isinstance(details.get("roll"), int) and isinstance(details.get("target"), int):
         own.append(_test_card(details, resolution.success))
-    free = details.get("free_attack")
-    if isinstance(free, dict) and isinstance(free.get("name"), str):
-        own.append(_free_card(free))
+    for key in ("free_attack", "ability_attack"):
+        free = details.get(key)
+        if isinstance(free, dict) and isinstance(free.get("name"), str):
+            own.append(_free_card(free))
     before: list[RollCard] = []
     after: list[RollCard] = []
     rows = details.get("attacks")
@@ -194,7 +195,9 @@ def _free_card(free: JSON) -> RollCard:
         f"{free['name']} → {free.get('target', '?')}",
         "Hit" if hit else "Miss",
         hit,
-        "Free attack after a critical hit",
+        f"With {free['why']}"
+        if isinstance(free.get("why"), str)
+        else "Free attack after a critical hit",
         parts=(CardPart("Damage", str(free.get("damage", 0))),) if hit else (),
         notes=notes,
     )

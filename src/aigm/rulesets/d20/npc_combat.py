@@ -118,6 +118,9 @@ def defend(
     how, _, name = how.partition("+")
     foe = state["entities"][target]
     weapon = rules.pack.weapons.get(item)
-    reaction = rules._defend(how, foe, entity_title(foe) or target, dice, weapon, npc=True)
+    banes = rules._song(state, target, True)
+    reaction = rules._defend(
+        how, foe, entity_title(foe) or target, dice, weapon, npc=True, banes=banes
+    )
     free = rules.pack.abilities.get(name) if name else None
     return (how, reaction, item, free) if reaction else None

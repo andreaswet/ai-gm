@@ -16,6 +16,15 @@ from aigm.pipeline.jobs import OPEN, jobs
 from aigm.ruleset import JSON, StateDelta
 
 CAUSE_LIMIT = 15
+
+
+def dead(state: GameState, eid: object) -> bool:
+    """Whether ``eid`` is a character who has died: they no longer arrive, join, offer jobs
+    or meet anyone (issue #318). Their body stays where it fell."""
+    entity = state.entities.get(eid) if isinstance(eid, str) else None
+    return entity is not None and entity.attrs.get("dead") is True
+
+
 DEATHS_SCHEMA: JSON = {
     "type": "array",
     "description": "Characters the narration shows or confirms died this turn outside a fight.",

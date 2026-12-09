@@ -102,9 +102,12 @@ def _quoted(quote: object, text: str) -> bool:
 
 def intent_deltas(state: GameState, dice: Dice) -> list[StateDelta]:
     """Roll the hidden intent of each open promise someone made that has none yet. Run
-    after people sheets are written, so a new person's personality sets the odds."""
+    after people sheets are written, and wait for a person's sheet, so their personality
+    sets the odds."""
     deltas = []
     for eid in sorted(state.entities):
+        if _personality(state, eid) is None:
+            continue  # their sheet is still to come; roll once it is written
         mine = promises(state, eid)
         if any(p.get("by") == "them" and "intent" not in p for p in mine):
             rolled = [
@@ -117,10 +120,16 @@ def intent_deltas(state: GameState, dice: Dice) -> list[StateDelta]:
     return deltas
 
 
+def _personality(state: GameState, eid: str) -> str | None:
+    sheet = state.entities[eid].attrs.get(SHEET)
+    kind = sheet.get("personality") if isinstance(sheet, dict) else None
+    name = kind.get("name") if isinstance(kind, dict) else None
+    return name if isinstance(name, str) else None
+
+
 def intent(dice: Dice, state: GameState, eid: str) -> str:
     """The hidden intent of someone who promised, rolled with the turn's dice."""
-    sheet = state.entities[eid].attrs.get(SHEET)
-    kind = sheet.get("personality", {}).get("name") if isinstance(sheet, dict) else None
+    kind = _personality(state, eid)
     if kind in TRUSTY:
         return "mean it"
     (roll,) = dice.roll(1, 100, f"{BACKGROUND}promise intent")
@@ -161,12 +170,15 @@ def promise_deltas(
         return lists[eid]
 
     def add(eid: str, by: str, what: str, *, owed: bool = False, **extra: str) -> str | None:
-        """Add an open promise. A job's reward (``owed``) is never refused for the limit;
-        one already open with the same text is the same promise."""
+        """Add an open promise. A job's reward (``owed``) is never refused for the limit,
+        and is the same promise only for the same job; another promise already open with
+        the same text is the same promise."""
         mine = own(eid)
-        if any(
-            p.get("status") == "open" and p.get("what") == what and p.get("by") == by for p in mine
-        ):
+        if owed:
+            same = [p for p in mine if p.get("job") == extra.get("job")]
+        else:
+            same = [p for p in mine if p.get("status") == "open" and "job" not in p]
+        if any(p.get("what") == what and p.get("by") == by for p in same):
             return "that promise is already open"
         if not owed and sum(p.get("status") == "open" for p in mine) >= MAX_OPEN:
             return f"{eid} already has {MAX_OPEN} open promises"

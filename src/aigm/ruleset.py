@@ -347,6 +347,15 @@ class RelatedActions(Protocol):
 
 
 @runtime_checkable
+class PeopleSeeds(Protocol):
+    """Optional: who people are in this game (D-068), such as kin, profession and a stock
+    stat type, picked with ``dice`` when a person first gets a sheet. Keys and values are
+    short texts the sheet writer reads."""
+
+    def person_seed(self, dice: Dice) -> dict[str, str]: ...
+
+
+@runtime_checkable
 class Ruleset(Protocol):
     id: str
     name: str

@@ -20,8 +20,8 @@ import copy
 import hashlib
 import json
 import logging
-from collections.abc import Iterable, Sequence
-from dataclasses import dataclass, field, replace
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import asdict, dataclass, field, replace
 from typing import Any, Protocol
 
 from aigm.core import (
@@ -67,6 +67,23 @@ from aigm.pipeline.intent import (
     _parse_foes,
     _parse_surprise,
 )
+from aigm.pipeline.people import (
+    MORE_SCHEMA,
+    PERSONALITIES,
+    SHEET,
+    SHEET_SCHEMA,
+    SHEETS_PER_TURN,
+    Personality,
+    check_more,
+    check_sheet,
+    more_deltas,
+    more_slots,
+    need_more,
+    need_sheet,
+    pick_personality,
+    sheet_deltas,
+    sheet_slots,
+)
 from aigm.pipeline.render import (
     _acting_pcs,
     _narrator_input,
@@ -89,6 +106,7 @@ from aigm.ruleset import (
     FoeTurn,
     GMActionChoices,
     IntentError,
+    PeopleSeeds,
     Pick,
     RelatedActions,
     Resolution,
@@ -143,6 +161,8 @@ class TurnPrompts:
     judge:     $scene $player_input $question $option $answer (the intent model, D-038)
     foe:       $scene $foe $targets $log (the intent model, D-045)
     foe_choice: $scene $question $foe $options $log (the intent model)
+    sheet:     $person $seed $setting $narration (D-068)
+    sheet_more: $person $characters $narration (D-068)
     """
 
     intent: PromptTemplate
@@ -151,6 +171,8 @@ class TurnPrompts:
     judge: PromptTemplate
     foe: PromptTemplate
     foe_choice: PromptTemplate = field(default_factory=lambda: load_prompt("foe_choice", 2))
+    sheet: PromptTemplate = field(default_factory=lambda: load_prompt("sheet", 1))
+    sheet_more: PromptTemplate = field(default_factory=lambda: load_prompt("sheet_more", 1))
 
     @classmethod
     def load(
@@ -162,6 +184,8 @@ class TurnPrompts:
         judge: int = 1,
         foe: int = 2,
         foe_choice: int = 2,
+        sheet: int = 1,
+        sheet_more: int = 1,
     ) -> TurnPrompts:
         """Load the given revision of each prompt from ``prompts/``; defaults are the latest."""
         return cls(
@@ -171,6 +195,8 @@ class TurnPrompts:
             load_prompt("judge", judge),
             load_prompt("foe", foe),
             load_prompt("foe_choice", foe_choice),
+            load_prompt("sheet", sheet),
+            load_prompt("sheet_more", sheet_more),
         )
 
 
@@ -179,6 +205,9 @@ class Providers:
     intent: Provider
     narrator: Provider
     extractor: Provider
+    sheet: Provider | None = None
+    """Writes people sheets (D-068); live play uses the extractor's model. ``None`` writes
+    no sheets."""
 
 
 @dataclass
@@ -276,6 +305,10 @@ class TurnPipeline:
     prompts: TurnPrompts
     player_id: str
     retrieve_k: int = 8
+    personalities: Mapping[str, tuple[Personality, ...]] = field(
+        default_factory=lambda: PERSONALITIES
+    )
+    """The setting's personality types, or the defaults (D-068)."""
 
     def run(
         self,
@@ -1080,6 +1113,9 @@ class TurnPipeline:
         here += faction_upkeep(new_state)  # the dead leave the player's factions (D-059)
         new_state = _apply_scene(self.ruleset, new_state, here, turn, extracted, dropped)
 
+        # 6d. People sheets (D-068): step 1 for the newly named, step 2 for those met again.
+        new_state = self._people(state, new_state, narration, dice, calls, extracted, dropped)
+
         # 7. Persist: entities from the validated state only, then the event
         event = Event(
             turn=turn,
@@ -1112,6 +1148,47 @@ class TurnPipeline:
             action_rolls,
             resolution.details.get("pre_rolls", 0) if resolution else 0,
         )
+
+    def _people(
+        self,
+        before: GameState,
+        state: GameState,
+        narration: str,
+        dice: Dice,
+        calls: list[LLMCall],
+        extracted: list[StateDelta],
+        dropped: list[DroppedDelta],
+    ) -> GameState:
+        """Write people sheets, at most ``SHEETS_PER_TURN`` a turn. A sheet that fails the
+        checks is dropped whole; the person gets another try the next time they're due."""
+        if self.providers.sheet is None:
+            return state
+        pcs = state.pcs(self.player_id)
+        first = need_sheet(state, pcs)
+        jobs = [(eid, True) for eid in first]
+        jobs += [(eid, False) for eid in need_more(before, state, pcs) if eid not in first]
+        for eid, new in jobs[:SHEETS_PER_TURN]:
+            if new:
+                seed: JSON = {"personality": asdict(pick_personality(dice, self.personalities))}
+                if isinstance(self.ruleset, PeopleSeeds):
+                    seed.update(self.ruleset.person_seed(dice))
+                messages = self.prompts.sheet.render(**sheet_slots(state, eid, seed, narration))
+            else:
+                messages = self.prompts.sheet_more.render(**more_slots(state, eid, narration))
+            schema = SHEET_SCHEMA if new else MORE_SCHEMA
+            text = self._call("sheet", messages, calls, json_schema=schema).text
+            data = _intent_data(text)
+            check = check_sheet if new else check_more
+            if reason := check(data, state, eid):
+                log.warning("turn %d: dropped sheet for %r: %s", state.turn, eid, reason)
+                dropped.append(DroppedDelta({"sheet": eid, "output": text}, reason))
+                continue
+            old = state.entities[eid].attrs.get(SHEET, {})
+            deltas = (
+                sheet_deltas(eid, data, seed, state.turn) if new else more_deltas(eid, old, data)
+            )
+            state = _apply_scene(self.ruleset, state, deltas, state.turn, extracted, dropped)
+        return state
 
     def _upkeep(
         self, state: GameState, resolution: Resolution | None, dice: Dice, turn: int
@@ -1179,7 +1256,7 @@ class TurnPipeline:
         json_schema: JSON | None = None,
     ) -> Completion:
         # The judge and the foe picks are the intent model acting as the GM (D-038, D-045).
-        provider: Provider = getattr(self.providers, "intent" if role in GM_ROLES else role)
+        provider: Provider = getattr(self.providers, _provider_role(role))
         completion = provider.complete(messages, json_schema=json_schema)
         u = completion.usage
         calls.append(LLMCall(role, completion.text, u.input_tokens, u.output_tokens, u.cost_usd))
@@ -1205,14 +1282,14 @@ def replay(
     campaign untouched. The player's picks at a waiting roll are made again in
     order, and the judge's answers come from the log (D-038).
     """
-    scripted: dict[str, list[Completion]] = {role: [] for role in ROLES}
+    scripted: dict[str, list[Completion]] = {role: [] for role in (*ROLES, "sheet")}
     for call in event.llm_calls:
         usage = Usage(call.input_tokens, call.output_tokens, call.cost_usd)
         # The judge and the foe picks are the intent model, called after the intent step.
-        scripted["intent" if call.role in GM_ROLES else call.role].append(
-            Completion(call.text, usage)
-        )
+        scripted[_provider_role(call.role)].append(Completion(call.text, usage))
     providers = Providers(*(FakeProvider(scripted[role]) for role in ROLES))
+    if scripted["sheet"]:  # a turn played without a sheet writer is replayed without one
+        providers = replace(providers, sheet=FakeProvider(scripted["sheet"]))
     pipeline = TurnPipeline(ruleset, providers, memory, prompts, player_id, retrieve_k)
     actor = event.action.actor if event.action else None
     if event.resolution is not None:
@@ -1241,6 +1318,11 @@ def replay(
     while not isinstance(result, TurnResult):
         result = pipeline.resume(result, None)
     return result
+
+
+def _provider_role(role: str) -> str:
+    """The provider a role's call goes to: the GM roles use the intent model (D-038, D-045)."""
+    return "intent" if role in GM_ROLES else role
 
 
 def _changed_entities(before: GameState, after: GameState) -> list[Entity]:

@@ -181,6 +181,7 @@ def test_bad_reports_are_dropped_and_knowledge_only_rises() -> None:
     }
     deltas, bad = knowledge_deltas(report, state, [])
     assert deltas == [] and len(bad) == 3
+    assert len(knowledge_deltas({"knows": "tova", "told": None}, state, [])[1]) == 2
     for delta in (
         StateDelta("set", "tova", KNOWS_PLAYER, "name"),
         StateDelta("create", "tova", KNOWS_PLAYER, "name"),

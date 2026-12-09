@@ -196,7 +196,11 @@ def knowledge_deltas(
     data = report if isinstance(report, dict) else {}
     deltas: list[StateDelta] = []
     bad: list[tuple[object, str]] = []
-    for row in data.get("knows") or []:
+    for key in ("knows", "told"):
+        if not isinstance(data.get(key, []), list):
+            bad.append((data[key], f"{key} must be a list"))
+    rows = {k: v if isinstance(v := data.get(k), list) else [] for k in ("knows", "told")}
+    for row in rows["knows"]:
         eid = row.get("id") if isinstance(row, dict) else None
         how = row.get("how") if isinstance(row, dict) else None
         entity = state.entities.get(eid) if isinstance(eid, str) else None
@@ -207,7 +211,7 @@ def knowledge_deltas(
         elif KNOWS.index(KNOWS_FROM[how]) > KNOWS.index(knows_player(state, eid)):
             deltas.append(StateDelta("set", eid, KNOWS_PLAYER, KNOWS_FROM[how]))
     told: dict[str, list[str]] = {}
-    for row in data.get("told") or []:
+    for row in rows["told"]:
         owner = row.get("secret_of") if isinstance(row, dict) else None
         to = row.get("to") if isinstance(row, dict) else None
         entity = state.entities.get(owner) if isinstance(owner, str) else None

@@ -163,6 +163,14 @@ nothing done are not an act. At most one act per character; when unsure, leave
 it out. Never give a number; code decides how much it counts. Code keeps these; never write `knows_player`, a
 sheet or a `relationship` yourself.
 
+Add a `lied_to` list when the player tells a character present something about
+themselves or events that the narration shows isn't true, such as a false name
+or a made-up reason for being there. Each entry has the character's `id` and
+the `claim` as they now believe it, in at most 15 words, such as "The player is
+called Brannoc, a wool trader from the coast". Code keeps what they believe
+until they find out (`lie or theft found out` in `acts`); never write
+`believes` yourself.
+
 ## Companions
 
 Add a `joins` list only when a character and a player character clearly agreed
@@ -181,15 +189,22 @@ yourself.
 ## Items
 
 Add an `items` list only when the narration shows a character present gaining,
-using up, dropping or giving away an item they can carry. Each entry has the
-character's `id`, the `item` in a few words, the `change` (`gained`, `used`,
-`dropped` or `given`), a `count` when more than one, and for `given` the `id`
-of who receives it in `to`. Use the item's name as the character's items list
-shows it. Worn armor and the weapon in hand are not items here. Coins are
-items too: the coin's name as the character's coins show it, such as `silver`,
-and the number of coins as `count`; a payment is `given` to whoever is paid.
-Code keeps items and coins and makes change; never write `items` or `coins`
-yourself.
+using up, dropping, giving away, picking up, lending or returning an item they
+can carry. Each entry has the character's `id`, the `item` in a few words, the
+`change`, a `count` when more than one, and for `given`, `lent` and `returned`
+the `id` of who receives it in `to`. Changes:
+- `gained`: new to the game, such as bought, found on a body or made.
+- `used`: used up or destroyed.
+- `dropped`: left, hidden or put down at the current place; it stays there.
+- `picked up`: taken from the current place's `items`.
+- `given`: handed over for good.
+- `lent`: handed over to be given back; code remembers the owner.
+- `returned`: a borrowed item given back to its owner (`to`).
+Use the item's name as the character's or the place's items list shows it.
+Worn armor and the weapon in hand are not items here. Coins are items too: the
+coin's name as the character's coins show it, such as `silver`, and the number
+of coins as `count`; a payment is `given` to whoever is paid. Code keeps items
+and coins and makes change; never write `items`, `coins` or `borrowed` yourself.
 
 ## Jobs
 

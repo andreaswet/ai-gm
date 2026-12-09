@@ -136,6 +136,7 @@ from aigm.rulesets.d20 import fight as fights
 from aigm.rulesets.d20.cards import roll_cards
 from aigm.rulesets.d20.pack import (
     SIDES,
+    WEAPON_MISHAPS,
     Armor,
     FoeSheet,
     Mishap,
@@ -223,6 +224,8 @@ CODE_ONLY = (
     "conditions",
     "knocked_out",
     "peacekeeper",
+    "weapon_stuck",
+    "weapon_away",
     "coins",
     carry.CARRYING,
 )
@@ -1067,7 +1070,7 @@ class D20:
         if action.kind == "attack":
             return self._attack(action, state, dice)
         if action.kind == "pick_up":
-            return self._pick_up(action, state)
+            return self._pick_up(action, state, dice)
         if action.kind in ("carry", "put_down"):
             return self._carry(action, state)
         if action.kind == "use_item":
@@ -2071,6 +2074,18 @@ class D20:
                 target_name = changes.name(target)
                 low = fights.is_prone(fight, target)
                 roll = _rolled(rage_hit["chance"], rage_hit["roll"])
+            foe_mishap: JSON = {}
+            if (
+                monster is None
+                and rage_hit is None
+                and roll.dice
+                and roll.natural == NATURAL_FAILURE
+                and (mishaps := self._mishaps(char, self._wielded(char)))
+            ):  # foes draw mishaps too (s3-26, issue #177)
+                scratch = {**state, "fight": fight}
+                fight = self._mishap(changes, scratch, foe.id, target, mishaps, dice, foe_mishap)[1]
+                harm.extend(foe_mishap.pop("harm", []))
+                defence_slip.extend(foe_mishap.pop("slip", []))
             hit.append(target)
             capture = bool(char.get("peacekeeper")) and target not in (fight or {}).get(
                 "deadly", []
@@ -2262,11 +2277,13 @@ class D20:
                 attacks[-1]["banes"] = list(roll.banes)
             if reaction is not None:
                 attacks[-1]["reaction"] = {"roll": reaction.kept, "target": reaction.target}
+            attacks[-1].update(foe_mishap)
             if monster is not None:
                 attacks[-1].update(move=monster.text, effects=effects)
                 log.append(f"{name}: {monster.text}")
             log.append(_attack_line(attacks[-1], target_name))
             log.extend(effects)
+            log.extend(_mishap_lines(foe_mishap, name))
             # A fall before this turn's upkeep waits a turn for its first death roll.
             self._hurt(changes, target, damage, True, before, harm, brawl_blow)
             attacks[-1]["hp_after"] = changes[target].get("hp")
@@ -2803,11 +2820,18 @@ class D20:
                     f"{name} is already next to {entity_title(chars[toward]) or toward}"
                 )
         close = [f for f in up if fights.distance(fight, f) <= self._foe_reach(chars[f])]
+        if toward is not None:  # closing on one foe leaves the others in reach behind (#177)
+            close = [f for f in close if f != toward]
+            leaving = [
+                f for f in close if fights.distance(fight, f) + meters > self._foe_reach(chars[f])
+            ]
+        else:
+            leaving = close
         deltas: list[StateDelta] = []
         free: list[JSON] = []
         harm: list[JSON] = []
         details: JSON = {"free": free, "harm": harm, "pc_max": _top(char)}
-        if toward is None and close and pack.evade_skill:
+        if leaving and pack.evade_skill:
             attribute, chance = self._target(char, pack.evade_skill, name)
             banes = self._condition_banes(char, attribute, pack.evade_skill)
             if banes:
@@ -2816,33 +2840,12 @@ class D20:
             if not roll.success:
                 # Each foe left behind gets a free attack that can't be parried or dodged.
                 changes = _Changes(state)
-                for foe in close:
-                    foe_char, foe_name = chars[foe], entity_title(chars[foe]) or foe
-                    if "attack" not in foe_char and "foe_kind" not in foe_char:
-                        continue
-                    monster = self._monster_row(changes, foe, dice, foe_name)
-                    effects: list[str] = []
-                    if monster is not None:  # it hits, with its row's damage and effect
-                        hit = D20Roll(SIDES, (), 0, True)
-                        damage = self._monster_damage(monster, char, dice, foe_name)
-                        fight, effect = self._monster_effect(
-                            monster, state, fight, changes, foe, action.actor, dice, action.actor
-                        )
-                        effects = [monster.text, *effect.get("log", [])]
-                        details.setdefault("slip", []).extend(effect.get("slip", []))
-                    else:
-                        hit = self._foe_roll(
-                            foe_char, [], dice, foe_name, f"{foe_name} free attack"
-                        )
-                        damage = (
-                            self._foe_damage(foe_char, char, hit, dice, foe_name)
-                            if hit.success
-                            else 0
-                        )
-                    self._hurt(changes, action.actor, damage, True, True, harm)
-                    free.append({"name": foe_name, "hit": hit.success, "damage": damage})
-                    if effects:
-                        free[-1]["effects"] = effects
+                for foe in leaving:
+                    fight, blow = self._free_blow(
+                        changes, state, fight, foe, action.actor, dice, harm, details
+                    )
+                    if blow is not None:
+                        free.append(blow)
                 deltas = changes.deltas
                 down = changes[action.actor]
                 if down.get("dead") or (char["hp"] > 0 and down["hp"] == 0):  # felled by the blows
@@ -2854,9 +2857,10 @@ class D20:
                         else deltas,
                         details,
                     )
-        sign = -1 if toward else 1
-        for foe in [toward] if toward else up:
-            fight = fights.with_distance(fight, foe, fights.distance(fight, foe) + sign * meters)
+        if toward:
+            fight = fights.with_distance(fight, toward, fights.distance(fight, toward) - meters)
+        for foe in close if toward else up:
+            fight = fights.with_distance(fight, foe, fights.distance(fight, foe) + meters)
         word = "closes in on" if toward else "moves away from"
         target = (entity_title(chars[toward]) or toward) if toward else "the foes"
         failed = " after failing to evade" if free else ""
@@ -2866,6 +2870,53 @@ class D20:
             [*deltas, StateDelta("set", FIGHT_TARGET, "", fight)],
             {**details, "moved": meters, "dash": dash},
         )
+
+    @staticmethod
+    def _party(fight: JSON | None, eid: str, char: JSON) -> bool:
+        """Whether a fighter is on the player's side: a player character or a companion."""
+        return eid in (fight or {}).get("pcs", [eid]) or char.get("companion") is True
+
+    def _free_blow(
+        self,
+        changes: _Changes,
+        state: JSON,
+        fight: JSON | None,
+        attacker: str,
+        target: str,
+        dice: Dice,
+        harm: list[JSON],
+        details: JSON,
+    ) -> tuple[JSON | None, JSON | None]:
+        """A free attack that can't be parried or dodged: a monster's row hits, anyone else
+        rolls. ``None`` for someone with nothing to attack with."""
+        char, victim = changes[attacker], changes[target]
+        name = changes.name(attacker)
+        if (
+            not self._party(fight, attacker, char)
+            and "attack" not in char
+            and ("foe_kind" not in char)
+        ):
+            return fight, None  # a foe with no fight numbers yet
+        if self._party(fight, attacker, char) and self._wielded(char) is None:
+            return fight, None
+        monster = self._monster_row(changes, attacker, dice, name)
+        effects: list[str] = []
+        if monster is not None:  # it hits, with its row's damage and effect
+            hit = D20Roll(SIDES, (), 0, True)
+            damage = self._monster_damage(monster, victim, dice, name)
+            fight, effect = self._monster_effect(
+                monster, state, fight, changes, attacker, target, dice, target
+            )
+            effects = [monster.text, *effect.get("log", [])]
+            details.setdefault("slip", []).extend(effect.get("slip", []))
+        else:
+            hit = self._foe_roll(char, [], dice, name, f"{name} free attack")
+            damage = self._foe_damage(char, victim, hit, dice, name) if hit.success else 0
+        self._hurt(changes, target, damage, self._party(fight, target, victim), True, harm)
+        blow: JSON = {"name": name, "hit": hit.success, "damage": damage}
+        if effects:
+            blow["effects"] = effects
+        return fight, blow
 
     def _hurt(
         self,
@@ -3351,7 +3402,50 @@ class D20:
         """The mishaps a natural 20 on an attack can draw: unarmed, none that harm a weapon."""
         if weapon is not None and weapon is self._weapon(char):
             return self.pack.mishaps
-        return tuple(m for m in self.pack.mishaps if m.effect == "none")
+        return tuple(m for m in self.pack.mishaps if m.effect not in WEAPON_MISHAPS)
+
+    def _mishap(
+        self,
+        changes: _Changes,
+        state: JSON,
+        eid: str,
+        foe: str,
+        mishaps: tuple[Mishap, ...],
+        dice: Dice,
+        details: JSON,
+    ) -> tuple[Mishap, JSON | None]:
+        """Draw a mishap for ``eid``'s natural 20 against ``foe`` and apply its effect (issue
+        #177). Writes the text, and any free attack or self-inflicted harm, to ``details``."""
+        name, char = changes.name(eid), changes[eid]
+        fight = state.get("fight")
+        (draw,) = dice.roll(1, len(mishaps), label=f"{name} mishap")
+        mishap = mishaps[draw - 1]
+        details["mishap"] = mishap.text
+        weapon = char.get("weapon")
+        if mishap.effect == "damaged":
+            changes.set(eid, "weapon_damaged", True)
+        elif mishap.effect in ("dropped", "stuck", "tossed"):
+            changes.set(eid, "dropped_weapon", weapon)
+            changes.set(eid, "weapon", None)
+            if mishap.effect == "stuck":
+                changes.set(eid, "weapon_stuck", True)
+            elif mishap.effect == "tossed":
+                (away,) = dice.roll(1, 3, label=f"{name} weapon tossed")
+                changes.set(eid, "weapon_away", away + 3)
+                details["tossed"] = away + 3
+        elif mishap.effect == "free_attack" and fights.can_fight(fight, foe, changes[foe]):
+            harm = details.setdefault("harm", [])
+            fight, blow = self._free_blow(changes, state, fight, foe, eid, dice, harm, details)
+            if blow is not None:
+                details["mishap_blow"] = {**blow, "max": _top(changes[eid])}
+        elif mishap.effect == "self_hit" and (own := self._wielded(char)) is not None:
+            kind = next(iter(own.types), None)
+            rolled = sum(dice.roll(*own.damage, label=f"{name} hits themselves"))
+            damage = self._resisted(char, kind, max(0, rolled - self._armor(char, kind)))
+            harm = details.setdefault("harm", [])
+            self._hurt(changes, eid, damage, self._party(fight, eid, char), True, harm)
+            details["self_hit"] = {"name": name, "damage": damage, "max": _top(char)}
+        return mishap, fight
 
     def action_choice(
         self, action: Action, state: JSON, pick: Pick | None = None
@@ -3556,14 +3650,13 @@ class D20:
                 details.update(crit_dice=doubled, armor=armor)
                 details["harm"] = self._killed(deltas, foe_name)
         elif roll.natural == NATURAL_FAILURE and (mishaps := self._mishaps(char, weapon)):
-            (draw,) = dice.roll(1, len(mishaps), label=f"{name} mishap")
-            mishap = mishaps[draw - 1]
-            details["mishap"] = mishap.text
-            if mishap.effect == "damaged":
-                deltas.append(StateDelta("set", action.actor, "weapon_damaged", True))
-            elif mishap.effect == "dropped":
-                deltas.append(StateDelta("set", action.actor, "dropped_weapon", char["weapon"]))
-                deltas.append(StateDelta("set", action.actor, "weapon", None))
+            changes = _Changes({**state, "fight": fight})
+            _, fight = self._mishap(
+                changes, {**state, "fight": fight}, action.actor, target, mishaps, dice, details
+            )
+            deltas += changes.deltas
+            if fight is not state["fight"]:
+                deltas.append(StateDelta("set", FIGHT_TARGET, "", fight))
         hit = roll.success and not stopped
         details.update(
             roll=roll.kept,
@@ -3823,8 +3916,10 @@ class D20:
             else []
         )
 
-    def _pick_up(self, action: Action, state: JSON) -> Resolution:
-        """Pick up the weapon a mishap knocked away; it takes the character's action."""
+    def _pick_up(self, action: Action, state: JSON, dice: Dice) -> Resolution:
+        """Pick up the weapon a mishap knocked away; it takes the character's action. A
+        tossed weapon is first walked to with the movement left; a stuck one takes a roll of
+        the strength attribute to pull free (issue #177)."""
         char = state["entities"][action.actor]
         name = entity_title(char) or action.actor
         dropped = char.get("dropped_weapon")
@@ -3835,11 +3930,30 @@ class D20:
         weapon = self.pack.weapons.get(dropped)
         if self._weapon(char) or (weapon and weapon.grip == 2 and char.get("shield")):
             raise IntentError(f"{name} does not have enough free hands")
+        details: JSON = {}
+        away = char.get("weapon_away") or 0
+        if away:
+            if away > self._left(state.get("fight"), action.actor, char):
+                raise IntentError(f"the {dropped} lies {away} m away: not enough movement left")
+            details["closed"] = away  # walking there uses the movement (D-056)
         deltas = [
             StateDelta("set", action.actor, "weapon", dropped),
             StateDelta("set", action.actor, "dropped_weapon", None),
         ]
-        return Resolution(True, f"{name} picks up the {dropped}", deltas)
+        if away:
+            deltas.append(StateDelta("set", action.actor, "weapon_away", None))
+        if char.get("weapon_stuck") and self.pack.strength:
+            attribute = self.pack.strength
+            _, chance = self._target(char, attribute, name)
+            banes = self._condition_banes(char, attribute)
+            roll = roll_under(chance, [], banes, dice, f"{attribute} roll")
+            details.update(roll=roll.kept, chance=chance, natural=roll.natural)
+            details["slip"] = [*(["Bane", b] for b in banes), ["Roll", f"{roll.kept} vs {chance}"]]
+            if not roll.success:
+                return Resolution(False, f"{name} can't pull the {dropped} free", [], details)
+            deltas.append(StateDelta("set", action.actor, "weapon_stuck", False))
+            return Resolution(True, f"{name} pulls the {dropped} free", deltas, details)
+        return Resolution(True, f"{name} picks up the {dropped}", deltas, details)
 
     def _laden(self, eid: str, state: JSON, dice: Dice) -> Resolution | None:
         """An over-encumbered character rolls the pack's carry attribute to move on; a
@@ -4269,12 +4383,20 @@ class D20:
             Button("dash_away", "Dash away", can_dash, no_dash),
             Button(
                 "pick_up",
-                "Pick up weapon",
+                "Pull weapon free" if char.get("weapon_stuck") else "Pick up weapon",
                 acts
                 and not partner
                 and not self._weapon(char)
-                and bool(char.get("dropped_weapon")),
-                no_act if up and not acts else why or "No dropped weapon to pick up.",
+                and bool(char.get("dropped_weapon"))
+                and (char.get("weapon_away") or 0) <= self._left(fight, actor, char),
+                no_act
+                if up and not acts
+                else why
+                or (
+                    f"The weapon lies {char['weapon_away']} m away: not enough movement left."
+                    if char.get("dropped_weapon") and char.get("weapon_away")
+                    else "No dropped weapon to pick up."
+                ),
             ),
             *free,
             Button(
@@ -4696,7 +4818,9 @@ class D20:
             return isinstance(value, bool)
         if path in ("damage_bonus", "movement"):
             return _whole(value, 0)
-        if path in ("weapon_damaged", "dead", "rallied", "bandages", "persuadable"):
+        if path == "weapon_away":
+            return value is None or _whole(value, 1)
+        if path in ("weapon_damaged", "weapon_stuck", "dead", "rallied", "bandages", "persuadable"):
             return isinstance(value, bool)
         if path == "death":
             return value is None or (
@@ -4835,6 +4959,8 @@ class D20:
             lines.append("A natural 20: a special failure, worse than a plain one.")
         if details.get("mishap"):
             lines.append(f"A natural 20 on the attack, a mishap: {details['mishap']}.")
+            name = (details.get("attack") or {}).get("name", "")
+            lines.extend(f"{line}." for line in _mishap_lines(details, name)[1:])
         if details.get("weak_spot") and (details.get("attack") or {}).get("hit"):
             lines.append("The blow found a weak spot in the foe's armor.")
         if details.get("crit"):
@@ -4888,6 +5014,7 @@ class D20:
             move = f" ({row['move']})" if row.get("move") else ""
             lines.append(f"{attack.attacker} attacks {attack.target}{move}: {outcome}.")
             lines.extend(f"{effect}." for effect in row.get("effects", []))
+            lines.extend(f"{line}." for line in _mishap_lines(row, attack.attacker))
         for name in details.get("stood", []):
             lines.append(f"{name} gets back on its feet.")
         for move in details.get("moves", []):
@@ -4930,6 +5057,23 @@ class D20:
             lines.append(f"Now: {states}.")
         lines.append(FIGHT_RULES)
         return " ".join(lines)
+
+
+def _mishap_lines(details: JSON, name: str) -> list[str]:
+    """What a mishap did, in fixed words with no numbers (issue #177)."""
+    if not details.get("mishap"):
+        return []
+    lines = [f"{name} rolls a natural 20, a mishap: {details['mishap']}"]
+    if details.get("tossed"):
+        lines.append(f"The weapon lands {details['tossed']} m away")
+    if blow := details.get("mishap_blow"):
+        outcome = f"hit, {_size(blow['damage'], blow['max'])}" if blow["hit"] else "miss"
+        lines.append(
+            f"{blow['name']} gets a free attack that can't be parried or dodged: {outcome}"
+        )
+    if own := details.get("self_hit"):
+        lines.append(f"{own['name']} hits themselves: {_size(own['damage'], own['max'])}")
+    return lines
 
 
 def _brawl_after(resolution: Resolution, state: JSON) -> bool:

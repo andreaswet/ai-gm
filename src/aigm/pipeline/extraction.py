@@ -42,12 +42,15 @@ CODE_ONLY = (
     "standing",
     "past_goals",
     "crimes",
+    "borrowed",
+    "believes",
 )
 """Fields only code writes: the last known place, a faction's founder, a person's sheet,
 what they know about the player, how they feel about them, whether and how they travel
 with the party, and the promises between them and the player (D-032, D-059, D-067, D-068,
 D-070, D-079), and a group's standing with the player and its past goals (D-080),
-and a place's crimes (D-083)."""
+and a place's crimes (D-083), what a character borrowed (D-087)
+and what they believe after the player lied (D-088)."""
 EXTRACTOR_SCHEMA: JSON = {
     "type": "object",
     "required": ["deltas", "scene"],
@@ -164,12 +167,16 @@ def check_extracted(
         if delta.path.split(".")[0] in CODE_ONLY:
             return f"{delta.path!r} is kept by code"
         entity = state.entities.get(delta.target)
+        if entity is not None and entity.kind == "place" and delta.path.split(".")[0] == "items":
+            return "items left at a place are kept by code; report them in the items list"
         is_character = entity is not None and entity.kind == "character"
         texts = {delta.path: value} if is_character and delta.path in TEXT_LIMITS else {}
         home = value if is_character and delta.path == HOME else None
     elif isinstance(value, dict):
         if CODE_ONLY_KEYS & value.keys():
             return "a new entity can't set fields kept by code"
+        if value.get("kind") == "place" and "items" in value:
+            return "items left at a place are kept by code; report them in the items list"
         texts = {k: value[k] for k in TEXT_LIMITS if k in value}
         home = value.get(HOME)
         if value.get("kind") != "character":
@@ -190,7 +197,7 @@ def check_extracted(
 
 PLACE_LIMIT = 60
 """Word limit of a place's description (D-030)."""
-PLACE_FIXED = ("scale", "inside", "name", "label")
+PLACE_FIXED = ("scale", "inside", "name", "label", "items")
 
 
 def _check_place_rewrite(delta: StateDelta, attrs: JSON) -> str | None:

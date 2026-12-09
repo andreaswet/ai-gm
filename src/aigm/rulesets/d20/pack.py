@@ -74,11 +74,17 @@ class Armor:
 class Mishap:
     text: str
     effect: str = "none"
-    """``none``, ``damaged`` (the weapon gives a bane until mended) or ``dropped`` (the
-    weapon leaves the character's hand; its name is kept as ``dropped_weapon``)."""
+    """``none``; ``damaged`` (the weapon gives a bane until mended); ``dropped`` (the weapon
+    leaves the character's hand; its name is kept as ``dropped_weapon``); ``stuck`` (as
+    dropped, but picking it up takes a roll of the strength attribute); ``tossed`` (as
+    dropped, D3+3 m away: picking it up uses that much movement); ``free_attack`` (the foe
+    gets a free attack that can't be parried or dodged); ``self_hit`` (the attacker takes
+    the weapon's damage, without the damage bonus). Issue #177."""
 
 
-MISHAP_EFFECTS = ("none", "damaged", "dropped")
+MISHAP_EFFECTS = ("none", "damaged", "dropped", "stuck", "tossed", "free_attack", "self_hit")
+WEAPON_MISHAPS = ("damaged", "dropped", "stuck", "tossed")
+"""Mishaps that need a weapon in hand: bare hands draw only the others."""
 
 
 @dataclass(frozen=True)

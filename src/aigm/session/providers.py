@@ -28,7 +28,12 @@ def live_providers(path: Path | None = None) -> Providers:
             raise ValueError(f"Missing [models].{role} in {path}")
         try:
             rates = prices[role]
-            pricing = Pricing(rates["input_per_million"], rates["output_per_million"])
+            pricing = Pricing(
+                rates["input_per_million"],
+                rates["output_per_million"],
+                rates.get("cache_read_per_million"),
+                rates.get("cache_write_per_million"),
+            )
         except (KeyError, TypeError) as exc:
             raise ValueError(
                 f"Set input_per_million and output_per_million in [pricing.{role}] in {path}"

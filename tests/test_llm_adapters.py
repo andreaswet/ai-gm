@@ -21,6 +21,7 @@ MESSAGES: tuple[Message, ...] = ({"role": "user", "content": "Roll the dice"},)
 SCHEMA = {"type": "object", "properties": {"kind": {"type": "string"}}}
 PRICING = Pricing(2, 8)
 USAGE = Usage(20, 5, 0.00008)
+CACHE = {"type": "ephemeral", "ttl": "1h"}
 FORCED_TOOL_CHOICE_ERROR = 'tool_choice: type "tool" and "any" are not supported for this model'
 
 
@@ -98,8 +99,21 @@ def test_anthropic_combines_system_messages_and_counts_cache_tokens() -> None:
         model="test-model",
         max_tokens=128,
         messages=list(MESSAGES),
-        system="Narrate the scene.\n\nKeep it short.",
+        system=[
+            {"type": "text", "text": "Narrate the scene.\n\nKeep it short.", "cache_control": CACHE}
+        ],
     )
+
+
+def test_anthropic_prices_cache_reads_and_writes_at_their_own_rates() -> None:
+    provider, _ = anthropic_stub("end_turn", SimpleNamespace(type="text", text="test"))
+    provider._pricing = Pricing(2, 8, cache_read_per_million=0.1, cache_write_per_million=4)
+
+    usage = provider.complete(MESSAGES).usage
+
+    # 10 uncached at 2, 6 read at 0.1, 4 written at 4, 5 output at 8.
+    assert usage.input_tokens == 20
+    assert usage.cost_usd == pytest.approx((10 * 2 + 6 * 0.1 + 4 * 4 + 5 * 8) / 1_000_000)
 
 
 def test_anthropic_omits_system_in_plain_text_request() -> None:
@@ -151,17 +165,23 @@ def test_anthropic_retries_unsupported_forced_tool_choice_and_remembers_it() -> 
     }
     auto_call = call(
         **request,
-        system=(
-            "Return JSON only.\n\n"
-            "Call the `respond` tool exactly once with the JSON object for your final response.\n"
-            "Return the object as tool input only."
-        ),
+        system=[
+            {
+                "type": "text",
+                "text": (
+                    "Return JSON only.\n\n"
+                    "Call the `respond` tool exactly once with the JSON object for your final "
+                    "response.\nReturn the object as tool input only."
+                ),
+                "cache_control": CACHE,
+            }
+        ],
         tool_choice={"type": "auto", "disable_parallel_tool_use": True},
     )
     assert create.call_args_list == [
         call(
             **request,
-            system="Return JSON only.",
+            system=[{"type": "text", "text": "Return JSON only.", "cache_control": CACHE}],
             tool_choice={"type": "tool", "name": "respond", "disable_parallel_tool_use": True},
         ),
         auto_call,
@@ -181,7 +201,7 @@ def test_anthropic_reports_usage_when_auto_tool_choice_returns_plain_text() -> N
     assert error.value.usage == USAGE
     assert create.call_count == 2
     assert create.call_args.kwargs["tool_choice"]["type"] == "auto"
-    assert create.call_args.kwargs["system"].startswith("Call the `respond` tool")
+    assert create.call_args.kwargs["system"][0]["text"].startswith("Call the `respond` tool")
 
 
 def test_anthropic_does_not_retry_other_bad_requests() -> None:

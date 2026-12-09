@@ -221,6 +221,7 @@ CODE_ONLY = (
     "last_attack",
     "hurt_by",
     "prey",
+    "ready",
     # fight numbers and gear (issue #315): only the rules and the sheets set them
     "hp",
     "max_hp",
@@ -1486,7 +1487,12 @@ class D20:
         slip = [["Ability", f"{ability.name} ({ability.wp} WP)" if ability.wp else ability.name]]
         summary = f"{name} uses {ability.name}"
         success = True
-        if ability.effect == "mark_prey":
+        if ability.effect in abilities.AT_ROUND:  # paid as the next round's cards are dealt
+            readied = [*dict.fromkeys([*char.get("ready", []), ability.name])]
+            deltas = [StateDelta("set", action.actor, "ready", readied)]
+            details["free_ability"] = True
+            summary += " when the next round begins"
+        elif ability.effect == "mark_prey":
             prey = action.params.get("target")
             present = (state.get("scene") or {}).get("present", [])
             if prey not in state["entities"] or prey not in present or prey == action.actor:
@@ -2096,8 +2102,95 @@ class D20:
                 enabled=dodge,
                 reason=spent or "This rules pack has no dodge rule.",
             ),
+            *self._ability_defences(pending, state, whom),
             Choice("take", "Take it", f"{whom}Let {attacker}'s blow land."),
         ]
+
+    def _ability_parries(self, char: JSON, pending: JSON, used: list[abilities.Ability]) -> dict:
+        """What ``char`` may parry with when using ``used`` (D-093)."""
+        parries = equipment.parries(self, char)
+        shield = char.get("shield")
+        if pending.get("shot") and not any(a.effect == "parry_ranged" for a in used):
+            parries = {k: w for k, w in parries.items() if k == shield}
+        if any(a.effect == "defence_boon" for a in used):
+            parries = {k: w for k, w in parries.items() if k == shield}
+        return parries
+
+    def _ability_defences(self, pending: JSON, state: JSON, whom: str) -> list[Choice]:
+        """Parries and dodges with abilities, and passing the blow on (D-093)."""
+        char, attacker, table = pending["defender"], pending["attacker"], self.pack.abilities
+        if not table:
+            return []
+        out: list[Choice] = []
+        grappling = pending.get("unavailable") and not pending.get("spent_action")
+        crit = " A critical hit: only a 1 stops it." if pending["crit"] else ""
+        for how in ("parry", "dodge"):
+            if how == "dodge" and not self.pack.evade_skill:
+                continue
+            for used in abilities.defence_combos(table, char, how, bool(pending.get("shot"))):
+                free = any(a.effect == f"free_{how}" for a in used)
+                shield = any(a.effect == "defence_boon" for a in used) and how == "parry"
+                reason = ""
+                if grappling or (pending.get("spent_action") and not free):
+                    reason = pending["unavailable"]
+                if how == "parry":
+                    parries = self._ability_parries(char, pending, used)
+                    if not parries:
+                        reason = reason or "Nothing in hand can parry that way."
+                    if pending.get("no_parry") and not (shield and not pending.get("area")):
+                        reason = reason or f"{attacker}'s attack can be dodged, not parried."
+                    options = tuple((i, i) for i in parries) if len(parries) > 1 else ()
+                else:
+                    options = ()
+                names = [a.name for a in used]
+                cost = sum(a.wp for a in used)
+                out.append(
+                    Choice(
+                        "+".join([how, *names]),
+                        f"{how.capitalize()} with {' and '.join(names)}",
+                        f"{whom}{cost} WP."
+                        + (" It doesn't use your action." if free else "")
+                        + crit,
+                        options=options,
+                        enabled=not reason,
+                        reason=reason,
+                    )
+                )
+        if pending.get("area"):
+            return out
+        target = pending["target"]
+        chars = state["entities"]
+        others = [p for p in pending.get("pcs", []) if p != target]
+        for ability in abilities.held(table, char):
+            if ability.effect != "redirect":
+                continue
+            short = abilities.wp_short(char, ability.wp, ability.name)
+            options = tuple((p, entity_title(chars[p]) or p) for p in others)
+            out.append(
+                Choice(
+                    f"swap:{ability.name}",
+                    ability.name,
+                    f"{whom}{ability.wp} WP: the blow lands on someone next to you instead.",
+                    options=options,
+                    enabled=bool(options) and not short,
+                    reason=short or "Nobody of the party is next to you.",
+                )
+            )
+        guards: dict[str, list[str]] = {}
+        for p in others:
+            for ability in abilities.held(table, chars[p]):
+                if ability.effect == "guard" and not abilities.wp_short(chars[p], ability.wp, ""):
+                    guards.setdefault(ability.name, []).append(p)
+        for name, who in guards.items():
+            out.append(
+                Choice(
+                    f"swap:{name}",
+                    name,
+                    f"{table[name].wp} WP: a guardian draws {attacker}'s blow onto themselves.",
+                    options=tuple((p, entity_title(chars[p]) or p) for p in who),
+                )
+            )
+        return out
 
     @staticmethod
     def _step_choice(pending: JSON) -> Choice:
@@ -2178,7 +2271,8 @@ class D20:
         defences = [
             (p["choice"] or "take", p.get("option"))
             for p in picks
-            if (p["choice"] in DEFENCES or p.get("defence")) and not _is_step(p)
+            if (p["choice"] in DEFENCES or abilities.is_defence(p["choice"]) or p.get("defence"))
+            and not _is_step(p)
         ]
         # After a good parry or dodge the player may move: one pick each, skipped means none.
         steps = [
@@ -2550,46 +2644,92 @@ class D20:
                 no_parry = char.get("creature") == "monster" and (
                     monster is None or not monster.parry
                 )
-                unavailable = ""
-                if target in spent:
-                    unavailable = f"{target_name} has already used their action this round."
-                elif maneuvers.partner({**grapple_state, "fight": fight}, target)[0]:
-                    unavailable = f"{target_name} is grappling."
-                if down or terror:
-                    defence = "take"
-                elif hits < len(defences):
-                    defence, parry_item = defences[hits]
-                elif ask:
-                    return Resolution(True, ""), {
-                        "kind": "defence",
-                        "attacker": name,
-                        "defender": changes[target],
-                        "crit": roll.natural == NATURAL_SUCCESS,
-                        "unavailable": unavailable,
-                        "no_parry": no_parry,
-                        "shot": shot is not None,
-                    }
-                if not down and not terror:
-                    hits += 1  # only hits that paused count against the picks
-                if (defence in ("parry", "dodge") and unavailable) or (
+                area = monster is not None and monster.area
+                swapped = False
+                while True:  # passing the blow on to someone else asks them anew (D-093)
+                    unavailable = ""
+                    if target in spent:
+                        unavailable = f"{target_name} has already used their action this round."
+                    elif maneuvers.partner({**grapple_state, "fight": fight}, target)[0]:
+                        unavailable = f"{target_name} is grappling."
+                    if down or terror:
+                        defence = "take"
+                    elif hits < len(defences):
+                        defence, parry_item = defences[hits]
+                    elif ask:
+                        return Resolution(True, ""), {
+                            "kind": "defence",
+                            "attacker": name,
+                            "defender": changes[target],
+                            "target": target,
+                            "crit": roll.natural == NATURAL_SUCCESS,
+                            "unavailable": unavailable,
+                            "spent_action": target in spent,
+                            "no_parry": no_parry,
+                            "shot": shot is not None,
+                            "area": area or swapped,
+                            "pcs": [
+                                p
+                                for p in pcs
+                                if p != target
+                                and fights.can_fight(fight, p, changes[p])
+                                and _hp(changes[p], p) > 0
+                            ],
+                        }
+                    if not down and not terror:
+                        hits += 1  # only hits that paused count against the picks
+                    if defence and defence.startswith("swap:") and not (swapped or area):
+                        new = self._pass_blow(changes, fight, pcs, target, defence, parry_item)
+                        if new is not None:
+                            defence_slip.append(
+                                [
+                                    "Ability",
+                                    f"{defence.removeprefix('swap:')}: "
+                                    f"{changes.name(new)} takes the blow",
+                                ]
+                            )
+                            target, target_name, swapped = new, changes.name(new), True
+                            down = _hp(changes[target], target_name) == 0 and not changes[
+                                target
+                            ].get("rallied")
+                            continue
+                    break
+                how, names = abilities.split_defence(defence or "take")
+                used = self._defence_abilities(changes[target], how, names, shot, area)
+                defence = how if how in DEFENCES else "take"
+                free = any(a.effect == f"free_{defence}" for a in used)
+                if (defence in ("parry", "dodge") and unavailable and not free) or (
                     defence == "dodge" and not self.pack.evade_skill
                 ):
                     defence = "take"  # the character's turn is spent: no reaction left
                 parrying = None
                 if defence == "parry":
-                    eligible = equipment.parries(self, changes[target])
-                    if shot is not None:  # only a shield stops a shot
-                        shield = changes[target].get("shield")
-                        eligible = {k: w for k, w in eligible.items() if k == shield}
+                    eligible = self._ability_parries(
+                        changes[target], {"shot": shot is not None}, used
+                    )
                     parry_item = parry_item or next(iter(eligible), None)
                     parrying = eligible.get(parry_item)
-                    if no_parry or parrying is None:
+                    shield_block = any(a.effect == "defence_boon" for a in used) and not area
+                    if (no_parry and not shield_block) or parrying is None:
                         defence = "take"
-                if defence in ("parry", "dodge"):
+                if defence == "take":
+                    used = []
+                if defence in ("parry", "dodge") and not free:
                     spent.add(target)  # a parry or dodge uses up the character's turn
                     reacted.append(target)
+                if used:
+                    wp_now = changes[target].get("wp", 0)
+                    changes.set(target, "wp", wp_now - sum(a.wp for a in used))
+                    defence_slip.extend(["Ability", f"{target_name}: {a.name}"] for a in used)
                 reaction = (
-                    self._defend(defence, changes[target], target_name, dice, parrying)
+                    self._defend(
+                        defence,
+                        changes[target],
+                        target_name,
+                        dice,
+                        parrying,
+                        boons=[a.name for a in used if a.effect == "defence_boon"],
+                    )
                     if defence in ("parry", "dodge")
                     else None
                 )
@@ -2784,6 +2924,15 @@ class D20:
                 after = (
                     None if result else (fights.next_round(fight, dice) if round_over else fight)
                 )
+                if after is not None and round_over:  # round-start abilities (D-093)
+                    after, readied, lines = abilities.round_start(
+                        self.pack.abilities, fight, after, {e: changes[e] for e in pcs}, dice
+                    )
+                    for eid, values in readied.items():
+                        for path, value in values.items():
+                            changes.set(eid, path, value)
+                    if lines:
+                        after = {**after, "log": lines}
                 if after is None:
                     _come_to(changes, chars)
                     pending = self._fates(changes, fight, chosen, ask, [*fight["log"]], details)
@@ -3200,7 +3349,7 @@ class D20:
             return used
         if details.get("refused") and fights.can_fight(fight, actor, changes[actor]):
             return used  # a refused order uses nothing and ends nothing
-        if kind in ("release", "put_down", *gear.FREE):
+        if kind in ("release", "put_down", *gear.FREE) or details.get("free_ability"):
             return used
         if details.get("stuck"):  # too laden to move this round (#323)
             used["moved"] += details["stuck"]
@@ -3691,6 +3840,8 @@ class D20:
             partner and action.kind in ("stand", "move", "wait")
         ):
             return f"{who} is in a grapple"
+        if action.kind == "ability" and abilities.is_free(self.pack.abilities, action.params):
+            return None if state.get("fight") else "that ability is used only in a fight"
         if action.kind not in ("freeform", "hold") and action.actor in (
             state.get("fight") or {}
         ).get("reacted", []):
@@ -3909,6 +4060,42 @@ class D20:
             out["slip"] = scared.details.get("slip", [])
         return fight, out
 
+    def _defence_abilities(
+        self, char: JSON, how: str, names: list[str], shot: int | None, area: bool
+    ) -> list[abilities.Ability]:
+        """The abilities a defence pick names, if they fit and can be paid (D-093);
+        otherwise none."""
+        if how not in ("parry", "dodge") or not names:
+            return []
+        for combo in abilities.defence_combos(self.pack.abilities, char, how, shot is not None):
+            if [a.name for a in combo] == names:
+                return combo
+        return []
+
+    def _pass_blow(
+        self,
+        changes: _Changes,
+        fight: JSON | None,
+        pcs: list[str],
+        target: str,
+        pick: str,
+        other: str | None,
+    ) -> str | None:
+        """Who takes a blow passed on with an ability, paying its WP; ``None`` when the
+        pick doesn't hold (D-093)."""
+        ability = self.pack.abilities.get(pick.removeprefix("swap:"))
+        if ability is None or other == target or other not in pcs or fight is None:
+            return None
+        if not fights.can_fight(fight, other, changes[other]) or _hp(changes[other], other) == 0:
+            return None
+        holder = {"redirect": target, "guard": other}.get(ability.effect)
+        if holder is None or ability.name not in (changes[holder].get("abilities") or []):
+            return None
+        if abilities.wp_short(changes[holder], ability.wp, ability.name):
+            return None
+        changes.set(holder, "wp", changes[holder].get("wp", 0) - ability.wp)
+        return other
+
     def _parry_reason(self, char: JSON, name: str) -> str:
         if equipment.parries(self, char):
             return ""
@@ -3932,6 +4119,7 @@ class D20:
         weapon: Weapon | None = None,
         *,
         npc: bool = False,
+        boons: list[str] | None = None,
     ) -> D20Roll | None:
         """Roll a parry (the weapon's skill) or a dodge (the pack's evade skill)."""
         if npc and char.get("creature") == "monster":
@@ -3944,7 +4132,7 @@ class D20:
         banes = self._condition_banes(char, attribute, skill)
         if how == "parry" and weapon:
             banes += self._weapon_banes(char, weapon)
-        return roll_under(chance, [], banes, dice, f"{name} {how}")
+        return roll_under(chance, list(boons or []), banes, dice, f"{name} {how}")
 
     def _counter(self, char: JSON, foe: JSON, dice: Dice, name: str, weapon: Weapon) -> int:
         """A parry's dragon counterattack: the weapon's dice and bonus against the attacker,
@@ -4334,14 +4522,18 @@ class D20:
         stopped, parrying, item = False, None, ""
         summary = ""
         if reaction:
-            how, rolled, item = reaction
+            how, rolled, item, free = reaction
             parrying = pack.weapons.get(item)
-            # The defence uses up a card; a monster with Ferocity may have more (D-062).
-            fight = fights.use_card(fight, target) or {
-                **fight,
-                "reacted": [*fight.get("reacted", []), target],
-            }
-            deltas.append(StateDelta("set", FIGHT_TARGET, "", fight))
+            if free is not None:  # an ability's parry or dodge leaves the card (D-093)
+                deltas.append(StateDelta("set", target, "wp", foe.get("wp", 0) - free.wp))
+                slip.append([foe_name, f"uses {free.name}"])
+            else:
+                # The defence uses up a card; a monster with Ferocity may have more (D-062).
+                fight = fights.use_card(fight, target) or {
+                    **fight,
+                    "reacted": [*fight.get("reacted", []), target],
+                }
+                deltas.append(StateDelta("set", FIGHT_TARGET, "", fight))
             slip.append([foe_name, f"{how}: {rolled.kept} against {rolled.target}"])
             details["reaction"] = {"how": how, "roll": rolled.kept, "target": rolled.target}
             slip.extend(["Bane", f"{foe_name}: {b}"] for b in rolled.banes)
@@ -5276,6 +5468,10 @@ class D20:
                 note = reason
             elif ability.effect in abilities.ON_TEST:
                 note = "Say it when you try something it fits; it is added to the roll."
+            elif ability.effect in abilities.ON_ATTACK:
+                note = f"In a fight, pick Attack with {ability.name}, or say it as you attack."
+            elif ability.effect in abilities.AT_DEFENCE:
+                note = "Offered when a blow is about to land."
             else:
                 reason = self._ability_reason(actor, ability, state)
                 fight = state.get("fight")

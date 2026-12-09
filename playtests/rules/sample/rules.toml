@@ -189,6 +189,12 @@ no_parry = true
 no_damage_bonus = false
 metal = true
 
+# A shield: a one-handed parrying item named as a character's shield.
+[weapons.Buckler]
+skill = "Blades"
+damage = 4
+type = "blunt"
+
 # A small blade for sneak attacks.
 [weapons.Dirk]
 skill = "Blades"
@@ -624,3 +630,51 @@ text = "A boon on Brawling to grapple or hold on."
 effect = "boon"
 skills = ["Brawling"]
 wp = 1
+
+[abilities."Iron guard"]
+text = "Parry without using your action."
+effect = "free_parry"
+wp = 3
+
+[abilities."Light feet"]
+text = "Dodge without using your action."
+effect = "free_dodge"
+wp = 3
+
+[abilities.Slippery]
+text = "A boon when dodging."
+effect = "defence_boon"
+when = "dodge"
+wp = 1
+kin = true
+
+[abilities."Shield wall"]
+text = "A boon when parrying with a shield, which can then stop a monster's blow."
+effect = "defence_boon"
+when = "shield"
+wp = 2
+
+[abilities."Turn the bolt"]
+text = "Parry a shot with a melee weapon."
+effect = "parry_ranged"
+wp = 1
+
+[abilities."Duck behind"]
+text = "A blow meant for you lands on a friend next to you instead."
+effect = "redirect"
+wp = 3
+
+[abilities.Bodyguard]
+text = "A foe attacking a friend next to you must attack you instead."
+effect = "guard"
+wp = 2
+
+[abilities."Old hand"]
+text = "Keep last round's initiative card."
+effect = "keep_card"
+wp = 1
+
+[abilities."Quick start"]
+text = "Draw two initiative cards and keep the lower."
+effect = "two_cards"
+wp = 2

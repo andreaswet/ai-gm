@@ -1,0 +1,172 @@
+"""Buying, selling and haggling with coins (issue #326, D-092).
+
+Prices, supply and services come from the pack's ``[items]``, ``[services]`` and
+``[trade]`` tables. Code checks who sells, what supply allows, and the coins, and moves
+coins and items. A haggling roll (the pack's ``trade.skill``) sets the next deal's price
+with that trader: a success moves it by ``trade.haggle`` percent, a natural success halves
+it (doubles it when selling), and a natural failure ends dealing with that trader.
+"""
+
+from __future__ import annotations
+
+from math import ceil
+from typing import TYPE_CHECKING
+
+from aigm import coins
+from aigm.core.names import entity_title
+from aigm.ruleset import JSON, Action, IntentError, Resolution, StateDelta
+
+if TYPE_CHECKING:
+    from aigm.dice import Dice
+    from aigm.rulesets.d20 import D20
+    from aigm.rulesets.d20.pack import ItemRule
+
+BARGAIN = "bargain"
+"""The last haggling roll: ``{"with": trader ID or None, "result": GOOD/GREAT/NONE/OFF}``."""
+PAID_CARE = "paid_care"
+"""The healer a character has paid; that healer's next care of them succeeds."""
+DRINKS = "drinks"
+"""``{"shift": shift number, "count": drinks}`` for the drink limit."""
+GOOD, GREAT, NONE, OFF = "good", "great", "none", "off"
+PERCENT = (25, 400)
+"""The range of a local price change the GM may set, in percent."""
+
+
+def bargain(rules: D20, actor: str, trader: object, success: bool, natural: int | None) -> JSON:
+    """What a haggling roll leaves for the next deal (natural 1 and 20 are the extremes)."""
+    result = OFF if natural == 20 else GREAT if natural == 1 else GOOD if success else NONE
+    return {"with": trader if isinstance(trader, str) else None, "result": result}
+
+
+def _rule(rules: D20, name: str) -> tuple[str, ItemRule] | None:
+    return next(((k, r) for k, r in rules.pack.items.items() if k.lower() == name.lower()), None)
+
+
+def _service(rules: D20, name: str):  # noqa: ANN202 - the pack's Service
+    return next(((k, s) for k, s in rules.pack.services.items() if k.lower() == name.lower()), None)
+
+
+def _shift(state: JSON) -> int:
+    from aigm.rulesets.d20 import ACTIVITY_TIME  # the clock's rounds per shift
+
+    clock = state.get("clock")
+    rounds = clock if isinstance(clock, int) else 0
+    return rounds // ACTIVITY_TIME["shift"]
+
+
+def resolve(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
+    """Buy or sell with someone present."""
+    chars, params, actor = state["entities"], action.params, action.actor
+    pack, units = rules.pack, rules.pack.money
+    buying = action.kind == "buy"
+    who = entity_title(chars[actor]) or actor
+    other = rules._present(state, params.get("trader"), "trader", (actor,))
+    them = entity_title(chars[other]) or other
+    count = params.get("count", 1)
+    if type(count) is not int or not 1 <= count <= 99:
+        raise IntentError("count must be a whole number from 1 to 99")
+    if not units:
+        raise IntentError("this rules pack has no money")
+    found = _rule(rules, str(params.get("item", "")))
+    service = _service(rules, str(params.get("item", ""))) if buying else None
+    if found is None and service is None:
+        raise IntentError(f"the rules give {params.get('item')!r} no price")
+    deal = chars[actor].get(BARGAIN) or {}
+    if deal.get("with") in (None, other) and deal.get("result") == OFF:
+        raise IntentError(f"{them} won't deal with {who} after the last haggling")
+    percent = params.get("price_percent", 100)
+    if type(percent) is not int or not PERCENT[0] <= percent <= PERCENT[1]:
+        raise IntentError(f"price_percent must be from {PERCENT[0]} to {PERCENT[1]}")
+    if percent != 100 and not str(params.get("price_reason") or "").strip():
+        raise IntentError("a local price change needs a reason")
+    if found is not None:
+        name, rule = found
+        if rule.price is None:
+            raise IntentError(f"{name} can't be bought or sold for coins")
+        base = rule.price
+    else:
+        name, rule, base = service[0], None, service[1].price
+    if buying and rule is not None:
+        supply = rule.supply
+        if supply == "unique":
+            raise IntentError(f"{name} is unique: it is found, never bought")
+        if supply == "rare" and not params.get("special_order"):
+            raise IntentError(f"{name} is rare: it must be ordered specially")
+        if supply == "uncommon" and not (params.get("maker") or params.get("special_order")):
+            raise IntentError(f"{name} is uncommon: only its maker sells it")
+    haggle = deal.get("result") if deal.get("with") in (None, other) else None
+    factor = percent / 100
+    if haggle == GOOD:
+        factor *= (100 - pack.trade.haggle) / 100 if buying else (100 + pack.trade.haggle) / 100
+    elif haggle == GREAT:
+        factor *= 0.5 if buying else 2
+    if not buying:
+        factor *= pack.trade.sell / 100
+    total = ceil(base * count * factor) if buying else int(base * count * factor)
+    mine = coins.purse(chars[actor], units)
+    deltas: list[StateDelta] = []
+    items = dict(chars[actor].get("items") or {})
+    if buying:
+        if not coins.pay_worth(mine, total, units):
+            have = coins.words(coins.worth(mine, units), units)
+            raise IntentError(f"{who} has {have}, and it costs {coins.words(total, units)}")
+        theirs = coins.purse(chars[other], units)
+        coins.add(theirs, total, units)
+        deltas.append(StateDelta("set", other, coins.COINS, theirs))
+        if rule is not None:
+            items[name] = items.get(name, 0) + count
+            deltas.append(StateDelta("set", actor, "items", items))
+    else:
+        key = next((k for k in items if k.lower() == name.lower()), None)
+        if key is None or items[key] < count:
+            raise IntentError(f"{who} doesn't carry {count} {name}")
+        items[key] -= count
+        deltas.append(StateDelta("set", actor, "items", {k: n for k, n in items.items() if n}))
+        coins.add(mine, total, units)
+    deltas.append(StateDelta("set", actor, coins.COINS, mine))
+    if haggle is not None:
+        deltas.append(StateDelta("set", actor, BARGAIN, None))
+    details: JSON = {"price": coins.words(total, units)}
+    verb = "buys" if buying else "sells"
+    summary = f"{who} {verb} {count} {name} {'from' if buying else 'to'} {them} for "
+    summary += coins.words(total, units)
+    if haggle in (GOOD, GREAT):
+        summary += " after haggling"
+    if service is not None:
+        extra, note = _effect(rules, state, actor, other, service[1], count, params)
+        deltas += extra
+        summary += note
+    return Resolution(True, summary, deltas, details)
+
+
+def _effect(
+    rules: D20, state: JSON, actor: str, seller: str, service, count: int, params: JSON
+) -> tuple[list[StateDelta], str]:  # noqa: ANN001 - the pack's Service
+    """A paid healer's care that will succeed, or drinks past the limit giving a condition."""
+    chars = state["entities"]
+    if service.effect == "healer":
+        patient = params.get("patient") or actor
+        if patient not in chars:
+            raise IntentError("name who the healer tends")
+        return [StateDelta("set", patient, PAID_CARE, seller)], (
+            f"; {entity_title(chars[seller]) or seller}'s care will succeed"
+        )
+    if service.effect != "drink" or not service.limit:
+        return [], ""
+    char, shift = chars[actor], _shift(state)
+    drunk = char.get(DRINKS) if isinstance(char.get(DRINKS), dict) else {}
+    before = drunk.get("count", 0) if drunk.get("shift") == shift else 0
+    after = before + count
+    deltas = [StateDelta("set", actor, DRINKS, {"shift": shift, "count": after})]
+    over = max(0, after - max(before, service.limit))
+    condition = rules.pack.trade.drunk
+    if not over or condition is None:
+        return deltas, ""
+    has = list(char.get("conditions") or [])
+    for _ in range(over):  # the pack's drink condition first, then the next unmarked one
+        new = next((c for c in (condition, *rules.pack.conditions) if c not in has), None)
+        if new is not None:
+            has.append(new)
+    if has != list(char.get("conditions") or []):
+        deltas.append(StateDelta("set", actor, "conditions", has))
+    return deltas, f"; one too many: {', '.join(has)}"

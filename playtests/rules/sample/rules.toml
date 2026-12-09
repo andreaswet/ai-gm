@@ -409,6 +409,7 @@ divide = 2
 coins_per_row = 100
 
 [items."Trail ration"]
+price = 1
 per_row = 4
 
 [items.Rucksack]
@@ -433,3 +434,35 @@ weakness = "none"
 kit = "kit1"
 memento = "A letter never sent"
 look = "Tall and stooped, ink on every finger"
+
+# Optional: haggling and selling (#326). skill = the haggling roll, haggle = percent a won
+# roll moves the next price, sell = percent of the price a seller gets, drunk = the condition
+# a drink past a service's limit gives. Prices are in the smallest coin. Made up.
+[trade]
+skill = "Pleading"
+haggle = 20
+sell = 50
+drunk = "muddled"
+
+[items.Lantern]
+price = 30
+
+[items."Moon pearl"]
+price = 5000
+supply = "unique"
+
+[items."Glass eye"]
+price = 400
+supply = "rare"
+
+[services."Healer's care"]
+price = 50
+effect = "healer"
+
+[services."Mug of cider"]
+price = 2
+effect = "drink"
+limit = 2
+
+[services."Road toll"]
+price = 5

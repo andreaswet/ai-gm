@@ -439,6 +439,12 @@ def create_campaign(
     return ruleset
 
 
+def campaign_rules_pack(path: Path) -> str | None:
+    """The rules pack a campaign was made with, read without replaying its turns."""
+    with _campaign_lock(path), MemoryStore(path, require_campaign=True) as store:
+        return store.campaign_rules_pack()
+
+
 def load_ruleset(
     ruleset_id: str, rules_pack: str | None = None, data_dir: Path | None = None
 ) -> Ruleset:

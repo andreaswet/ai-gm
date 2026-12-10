@@ -8,7 +8,7 @@ games stay off GitHub.
 To install a pack, put its folder inside the `rules` folder in `AIGM_DATA_DIR`
 (`data` in the current directory when it is unset). The folder name is the pack
 ID and must start with a letter or digit, then letters, digits, hyphens or
-underscores. The folder holds one file, `rules.toml`.
+underscores. The folder holds `rules.toml` and, if you like, a `pictures` folder (see below).
 
 Choose the pack under **Rules pack** when you create a campaign. At the command
 line, use `aigm new campaign.sqlite3 --ruleset d20 --rules sample`. A campaign
@@ -19,6 +19,22 @@ The made-up [sample pack](../playtests/rules/sample/rules.toml) shows every fiel
 with comments. Play-tests use it with `rules = "sample"` in the scenario, as in
 [d20.toml](../playtests/d20.toml). To use it in the app, copy the `sample` folder
 to `$AIGM_DATA_DIR/rules/sample`.
+
+## Pictures (D-121)
+
+A pack may also hold a `pictures` folder. The character creator shows a picture
+for an option when the folder has a file named after it: the option's name in
+lower case, with spaces and other signs turned into hyphens. A kin called
+`Marsh-folk` uses `pictures/marsh-folk.webp`, and a skill called
+`Hunting & Fishing` uses `pictures/hunting-fishing.webp`.
+
+- `<name>.webp` is the large picture on the detail page. An upright picture on a
+  transparent background, about 900 pixels tall, works best.
+- `<name>-card.webp` is the small picture on the option's card. It is optional:
+  without it the card shows the top of the large picture.
+- PNG, JPEG, GIF and WebP files work. Keep each file small (a few hundred KB),
+  because a step can show many at once.
+- An option without a picture shows its initial.
 
 ## What goes in rules.toml
 

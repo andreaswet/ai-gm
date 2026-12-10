@@ -52,6 +52,7 @@ from aigm.session import (
     TurnView,
     TurnWaitingError,
     campaign_access,
+    campaign_rules_pack,
     config_path,
     data_directory,
     delete_campaign,
@@ -61,9 +62,12 @@ from aigm.session import (
     list_settings,
     live_providers,
     load_setting,
+    picture_slug,
     portrait_ids,
     read_portrait,
+    read_rules_picture,
     remove_portrait,
+    rules_pictures,
     save_portrait,
 )
 from aigm.web.board import board_svg, board_tags, plain_svg
@@ -564,6 +568,18 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
             s.id: [{o.id: o.name for o in s.options}.get(p, p) for p in s.picked]
             for s in view.steps
         }
+        # An option's pictures come from the rules pack, by the option's name (D-121).
+        files = rules_pictures(campaign_rules_pack(existing_campaign_path(name)), data_dir)
+        pictures: dict[str, dict[str, object]] = {}
+        for option in step.options:
+            slug = picture_slug(option.name)
+            large, card = files.get(slug), files.get(f"{slug}-card")
+            if large or card:
+                pictures[option.id] = {
+                    "large": request.url_for("rules_picture", name=name, file=large or card).path,
+                    "card": request.url_for("rules_picture", name=name, file=card or large).path,
+                    "crop": card is None,  # a large picture is cut to its top for the card
+                }
         # The hero's numbers: the first step that only shows facts.
         stats = next(
             (s.facts for s in view.steps if s.facts and not s.options and not s.picked), ()
@@ -576,6 +592,7 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
             step=step,
             shown=shown,
             picked_names=picked_names,
+            pictures=pictures,
             stats=stats,
             error=error,
             status_code=400 if error else 200,
@@ -610,6 +627,20 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
                 location = request.url_for("creator", name=name, pc=pc).path
                 location += f"?step={quote(step)}" if action == "choose" else ""
             return RedirectResponse(location, status_code=303)
+
+    @app.get("/campaigns/{name}/rules/pictures/{file}")
+    def rules_picture(name: str, file: str) -> Response:
+        """A picture from the campaign's rules pack (D-121)."""
+        try:
+            pack = campaign_rules_pack(existing_campaign_path(name))
+            picture = read_rules_picture(pack, file, data_dir)
+        except (OSError, sqlite3.Error, ValueError) as exc:
+            raise HTTPException(404, "No such picture.") from exc
+        if picture is None:
+            raise HTTPException(404, "No such picture.")
+        data, media_type = picture
+        headers = {"X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=300"}
+        return Response(data, media_type=media_type, headers=headers)
 
     @app.get("/campaigns/{name}/map")
     def campaign_map(request: Request, name: str) -> Response:

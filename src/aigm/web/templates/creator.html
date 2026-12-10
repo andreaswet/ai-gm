@@ -92,6 +92,8 @@
                       <button class="option{% if picked %} picked{% endif %}" name="choice" value="{{ option.id }}"
                               aria-pressed="{{ 'true' if picked else 'false' }}">
                     {% endif %}
+                      {% set picture = pictures.get(option.id) %}
+                      {% if picture %}<span class="card-picture{% if picture.crop %} crop{% endif %}"><img src="{{ picture.card }}" alt="" data-picture></span>{% endif %}
                       <span class="glyph" aria-hidden="true">{{ option.name[:1]|upper }}</span>
                       <span class="option-name">{{ option.name }}</span>
                       {% if picked %}<span class="option-note">Chosen</span>
@@ -119,16 +121,19 @@
       <section class="creator-right" id="detail" aria-label="Details">
         {% if shown %}
           {% set picked = shown.id in step.picked %}
-          {% set long = shown.description|length > 160 %}
+          {# The first sentence stands beside the picture; a longer text follows whole, below. #}
+          {% set sentences = shown.description.split(". ") %}
+          {% set picture = pictures.get(shown.id) %}
           <a class="to-list" href="#step-heading">Back to the list</a>
           <div class="detail-head">
+            {% if picture %}<img class="option-portrait" src="{{ picture.large }}" alt="" data-picture>{% endif %}
             <span class="plate" aria-hidden="true">{{ shown.name[:1]|upper }}</span>
             <div>
               <h2>{{ shown.name }}</h2>
-              {% if shown.description and not long %}<p class="lede">{{ shown.description }}</p>{% endif %}
+              {% if shown.description %}<p class="lede">{{ sentences[0] }}{% if sentences|length > 1 %}.{% endif %}</p>{% endif %}
               <dl class="stats">
                 {% if shown.family %}<div><dt>{{ step.title }}</dt><dd>{{ shown.family }}</dd></div>{% endif %}
-                {% for fact in shown.facts if ": " in fact and fact|length < 60 %}
+                {% for fact in shown.facts if ": " in fact and fact|length < 40 %}
                   {% set label, _, value = fact.partition(": ") %}
                   <div><dt>{{ label }}</dt><dd>{{ value }}</dd></div>
                 {% endfor %}
@@ -146,12 +151,20 @@
               <button class="button" name="choice" value="{{ shown.id }}">Choose {{ shown.name }}</button>
             {% endif %}
           </form>
-          {% if long %}<p class="drop-cap">{{ shown.description }}</p>{% endif %}
+          {% if sentences|length > 1 %}<p class="drop-cap">{{ shown.description }}</p>{% endif %}
           {% set lines = [] %}
-          {% for fact in shown.facts if not (": " in fact and fact|length < 60) %}{% set _ = lines.append(fact) %}{% endfor %}
+          {% for fact in shown.facts if not (": " in fact and fact|length < 40) %}{% set _ = lines.append(fact) %}{% endfor %}
           {% if lines %}
-            <div class="ornament" aria-hidden="true"><span class="imprint"></span></div>
-            <ul class="traits">{% for fact in lines %}<li>{{ fact }}</li>{% endfor %}</ul>
+            <svg class="flourish" viewBox="0 0 400 24" aria-hidden="true">
+              <path d="M4 12H150C162 12 168 4 176 4C183 4 185 11 179 13C174 14 172 9 176 8M150 12C162 12 168 20 176 20C183 20 185 13 179 11M396 12H250C238 12 232 4 224 4C217 4 215 11 221 13C226 14 228 9 224 8M250 12C238 12 232 20 224 20C217 20 215 13 221 11M200 4L208 12L200 20L192 12Z"/>
+            </svg>
+            <h3 class="group-head">Details</h3>
+            <ul class="traits">
+              {% for fact in lines %}
+                {% set label, colon, value = fact.partition(": ") %}
+                <li>{% if colon %}<b>{{ label }}:</b> {{ value }}{% else %}{{ fact }}{% endif %}</li>
+              {% endfor %}
+            </ul>
           {% endif %}
         {% else %}
           <div class="detail-head">

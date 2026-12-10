@@ -1,10 +1,12 @@
-"""Journeys by the shift (issue #373, D-097): distance, travel shifts a day, forced marches,
+"""Journeys by the shift (issue #373, D-097; encounters #460): distance, travel shifts a day, forced marches,
 pathfinding, mishaps, and mounts and vehicles.
 
 The pack's ``[journey]`` table holds the numbers and ``[mounts]`` the animals and vehicles;
 code knows only the effects. The GM names a destination and its distance once (with a
 reason); code keeps the journey on each traveller (``journey``) and moves it a shift at a
-time. Each traveller's ``travelled`` counts their shifts of travel that day.
+time. Each traveller's ``travelled`` counts their shifts of travel that day. With
+``encounter`` (die sides), code rolls that die each shift of travel and each night camped
+in the wild; on a 1 the brief tells the GM to bring in an encounter of their own (D-119).
 """
 
 from __future__ import annotations
@@ -77,6 +79,8 @@ class Journey:
     mishaps: tuple[Mishap, ...]
     map: str | None = None
     spyglass: str | None = None
+    encounter: int | None = None
+    """Die sides: an encounter on a 1, rolled each shift of travel and each wild camp."""
 
 
 @dataclass(frozen=True)
@@ -125,6 +129,9 @@ def read(raw: object, skills: dict[str, str], conditions: dict[str, str]) -> Jou
         terrain[name] = Terrain(percent, row.get("path") is True, row.get("bane") is True)
     if not terrain:
         raise ValueError("journey.terrain needs at least one kind")
+    encounter = raw.get("encounter")
+    if encounter is not None and (type(encounter) is not int or encounter < 2):
+        raise ValueError("journey.encounter must be die sides of at least 2")
     rows = raw.get("mishaps")
     if not isinstance(rows, list) or not rows:
         raise ValueError("journey.mishaps needs a list of rows")
@@ -142,6 +149,7 @@ def read(raw: object, skills: dict[str, str], conditions: dict[str, str]) -> Jou
         mishaps=mishaps,
         map=raw.get("map"),
         spyglass=raw.get("spyglass"),
+        encounter=encounter,
     )
 
 
@@ -252,7 +260,7 @@ def action_specs(rules: D20) -> list[JSON]:
             "Start a journey by naming where to and how far it is in km, judged from the map "
             "or the story, with a reason; later shifts of the same journey need only the "
             "terrain. A long journey to a far part of the world can instead be a cut in the "
-            "story with pass_time. Meeting someone on the way is the GM's call next turn.",
+            "story with pass_time. Code rolls for random encounters on the way.",
             "properties": {
                 "kind": {"const": "travel"},
                 "params": {
@@ -404,8 +412,28 @@ def travel(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
     for eid in party:
         changes.set(eid, JOURNEY, trip)
     details.update(rules._elapse(state, changes, SHIFT, dice, actor))
+    if met := encounter(rules, dice, slip, "on the way"):
+        lines.append(met)
+        details["encounter"] = True
     success = guided.success if guided is not None else True  # the card shows the roll
     return Resolution(success, ". ".join(lines), changes.deltas, details)
+
+
+def encounter(rules: D20, dice: Dice, slip: list[list[str]], when: str) -> str | None:
+    """Roll the pack's encounter die (D-119); on a 1, the brief line that asks the GM to make
+    one up. The book's tables stay out: the GM picks what fits the place."""
+    rule = rules.pack.journey
+    if rule is None or rule.encounter is None:
+        return None
+    (n,) = dice.roll(1, rule.encounter, label="random encounter")
+    slip.append(["Encounter die", f"{n} on d{rule.encounter}"])
+    if n != 1:
+        return None
+    return (
+        f"A random encounter {when}: the GM brings in someone or something the party meets, "
+        "chosen to fit the place from the setting and the bestiary (a traveller, a beast, "
+        "a monster or a strange sight; not always a fight)"
+    )
 
 
 def _why(params: JSON) -> str:

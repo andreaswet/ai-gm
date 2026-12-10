@@ -35,8 +35,8 @@ def _start(**more: object) -> dict:
 
 
 def test_a_road_shift_covers_the_foot_distance_and_takes_a_shift() -> None:
-    result = _go(_state(), Dice(1), **_start())
-    assert result.details["km"] == 12 and not result.details["slip"]
+    result = _go(_state(), Scripted(4), **_start())
+    assert result.details["km"] == 12 and result.details["slip"] == [["Encounter die", "4 on d6"]]
     assert _set(result, journey.JOURNEY) == {"to": "Fenmouth", "km": 50, "done": 12, "lost": False}
     assert [d.value for d in result.deltas if d.target == CLOCK_TARGET] == [SHIFT]
     assert "38 km to go" in result.summary
@@ -179,3 +179,35 @@ def test_one_who_gets_over_the_ditch_helps_the_other() -> None:
     over = _go(state, Scripted(20, 3, 3, 20, 20, 2), terrain="open", **_start())
     assert over.details["km"] == 12
     assert _set(over, journey.JOURNEY, "q")["done"] == 12
+
+
+def test_each_shift_rolls_for_an_encounter_and_a_one_asks_the_gm_for_one() -> None:
+    quiet = _go(_state(), Scripted(2), **_start())
+    assert "encounter" not in quiet.summary and "encounter" not in quiet.details
+    met = _go(_state(), Scripted(1), **_start())
+    assert met.details["encounter"] is True
+    assert "A random encounter on the way" in met.summary and "bestiary" in met.summary
+
+
+def test_the_encounter_die_comes_from_the_pack() -> None:
+    assert journey.read({**_raw(), "encounter": 8}, SKILLS, CONDITIONS).encounter == 8
+    assert journey.read(_raw(), SKILLS, CONDITIONS).encounter is None
+    with pytest.raises(ValueError, match="encounter"):
+        journey.read({**_raw(), "encounter": 1}, SKILLS, CONDITIONS)
+
+
+SKILLS = {"Tracking": "WIS"}
+CONDITIONS = {"worn": "STR"}
+
+
+def _raw() -> dict:
+    return {
+        "skill": "Tracking",
+        "km": 12,
+        "mounted_km": 24,
+        "shifts": 2,
+        "most": 3,
+        "forced": "worn",
+        "terrain": {"road": {"path": True}},
+        "mishaps": [{"text": "Mist"}],
+    }

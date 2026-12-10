@@ -11,7 +11,7 @@
 - **Per day:** code counts each traveller's shifts of travel that day. Past the normal number, the player must ask for a forced march; it gives the pack's condition, is refused to anyone who already has it, and nobody goes past the most. Weapons in hand are put away for the march. Over-encumbered travellers roll to move on, as before.
 - **Pathfinding:** none on a road or path. Otherwise the pathfinder rolls each shift; a natural success doubles the shift's distance and a failure rolls a mishap. A lost party makes no progress until the pathfinder finds the way again.
 - **Mounts and vehicles:** `[mounts]` lists animals and vehicles (riders, extra carrying rows, animals needed to pull). Riding needs a seat on an animal for everyone; vehicles add rows only when pulled, and don't make the party mounted.
-- **Encounters** on the way are the GM's call in the next turn; there is no random encounter table in code (D-072).
+- **Encounters** on the way are the GM's call in the next turn; there is no random encounter table in code (D-072). Amended by D-119: code now rolls when one happens; the GM still decides what it is.
 - Mishaps that need rules owned elsewhere (cold, a savage animal) are told to the GM in the row's text; the GM then calls the cold roll or starts the fight.
 
 **Why:** The book runs journeys by the shift with fixed numbers, rolls and a mishap table. Keeping distance and progress in code stops the narrator from losing track of how far the party has come (golden rule 7). The GM's judgement stays where the book leaves it to the GM: distances on a rough map, terrain, and what is met on the way.

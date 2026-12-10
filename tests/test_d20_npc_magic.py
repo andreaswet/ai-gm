@@ -9,7 +9,7 @@ import pytest
 from aigm import registry
 from aigm.core.delta import FIGHT_TARGET
 from aigm.dice import Dice, Roll
-from aigm.ruleset import Action, IntentError, Resolution
+from aigm.ruleset import Action, IntentError, Pick, Resolution
 from aigm.rulesets.d20 import D20, _Changes
 from aigm.rulesets.d20 import fight as fights
 
@@ -68,7 +68,9 @@ def test_a_foe_sheet_brings_its_spells() -> None:
 
 def test_an_npc_mage_casts_in_a_fight_paying_wp_and_using_its_turn() -> None:
     state = _state()
-    result = _npc_cast(state, Scripted(5, 4, 4), spell="Brine dart", target="pc")
+    result = _npc_cast(state, Scripted(5), spell="Brine dart", target="pc")
+    action = Action("npc_cast", "pc", {"caster": "witch"})
+    result = RS.choose(action, result, Pick("take"), state, Scripted(4, 4))  # Wren takes it
     sets = _sets(result)
     assert result.success and sets[("witch", "wp")] == 6 - result.details["spell"]["wp"]
     assert sets[("pc", "hp")] < state["entities"]["pc"]["hp"]

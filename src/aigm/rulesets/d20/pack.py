@@ -239,6 +239,8 @@ class MonsterAttack:
     """The monster heals as much as the row's damage."""
     fear_bane: bool = False
     """The fear roll of a fear row has a bane."""
+    magic: bool = False
+    """A magical attack: a ward or a counter-spell takes damage dice off it (issue #418)."""
 
 
 @dataclass(frozen=True)
@@ -1199,6 +1201,7 @@ ROW_FIELDS = {
     "prone_damage",
     "drain",
     "fear_bane",
+    "magic",
 }
 
 
@@ -1271,6 +1274,7 @@ def _monster_attack(
         prone_damage=dice("prone_damage"),
         drain=_flag(row, "drain", where),
         fear_bane=_flag(row, "fear_bane", where),
+        magic=_flag(row, "magic", where),
     )
 
 

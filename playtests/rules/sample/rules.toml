@@ -358,7 +358,8 @@ attacks = [
   { text = "It lashes out with its tail.", damage = [2, 6], type = "blunt", effect = "knock_down" },
   { text = "It snaps with needle teeth.", damage = [1, 10], type = "pierce" },
   { text = "It rams its whole bulk forward.", damage = [1, 8], type = "blunt", effect = "push", push = 4 },
-  { text = "It sprays a stinging bile all around.", damage = [1, 4], effect = "condition", condition = "clumsy", ignore_armor = true, area = true },
+  # magic: a ward or a counter-spell takes damage dice off the row (issue #418).
+  { text = "It sprays a stinging bile all around.", damage = [1, 4], effect = "condition", condition = "clumsy", ignore_armor = true, area = true, magic = true },
   { text = "It rises and lets out a drowning wail.", effect = "fear", fear_bane = true },
   { text = "It coils around its prey.", effect = "held", parry = true },
 ]
@@ -1301,6 +1302,17 @@ time = "reaction"
 dice = [1, 6]
 power = false
 range = "personal"
+requires = ["gesture"]
+
+# A counter-spell (issue #418): a reaction that cuts an enemy spell's power level, or a
+# magical monster attack's damage dice, by its own power level.
+[spells."Break the flow"]
+school = "general"
+rank = 2
+text = "Snag another mage's spell as it leaves their hands."
+effect = "counter"
+time = "reaction"
+range = 10
 requires = ["gesture"]
 
 [spells."Share strength"]

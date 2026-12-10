@@ -7,7 +7,9 @@ from typing import TYPE_CHECKING
 
 from aigm.core.names import entity_title
 from aigm.ruleset import JSON, Action, FoeTurn, Pick
-from aigm.rulesets.d20 import abilities, equipment, maneuvers
+from aigm.rulesets.d20 import abilities, equipment, lasting, magic, maneuvers, spell_effects
+from aigm.rulesets.d20 import fight as fights
+from aigm.rulesets.d20.magic import Spell
 
 if TYPE_CHECKING:
     from aigm.dice import Dice
@@ -51,13 +53,20 @@ def _spell_choice(rules: D20, action: Action, state: JSON, pick: Pick | None) ->
     name = action.params.get("spell")
     spell = rules.pack.spells.get(name) if isinstance(name, str) else None
     target = action.params.get("target")
-    if spell is None or spell.defence == "none" or spell.area or pick is not None:
+    if spell is None or spell.area or pick is not None:
+        return None
+    if spell.defence == "none" and (spell.trick or spell.effect not in spell_effects.HOSTILE):
         return None
     options = tuple(
         (key, label)
         for key, label in options_for(rules, state, action.actor, target, ranged=True)
-        if "+" not in key and (spell.defence == "ranged" or not key.startswith("parry"))
+        if "+" not in key
+        and (spell.defence == "ranged" or not key.startswith("parry"))
+        and spell.defence != "none"
     )
+    options += _counters(rules, state, target, spell)
+    if options and options[0][0] != "take":
+        options = (("take", "Take the blow"), *options)
     if len(options) < 2 or not isinstance(target, str):
         return None
     char = state["entities"][target]
@@ -68,6 +77,30 @@ def _spell_choice(rules: D20, action: Action, state: JSON, pick: Pick | None) ->
         tuple(state["fight"].get("log", [])),
         question="How should this foe meet the spell if it is cast?",
     )
+
+
+def _counters(rules: D20, state: JSON, target: object, spell: Spell) -> tuple[tuple[str, str], ...]:
+    """Counter-spells the target foe may cast at a player's spell (issue #418): known and
+    ready, the WP there, and the caster within range."""
+    fight = state.get("fight")
+    if (
+        spell.trick
+        or not fight
+        or not isinstance(target, str)
+        or target not in rules._foes_up(state)
+    ):
+        return ()
+    char = state["entities"][target]
+    out = []
+    for name in magic.known(char):
+        counter = rules.pack.spells.get(name)
+        if counter is None or counter.effect != "counter":
+            continue
+        reason, _ = lasting.reaction_levels(rules, char, target, counter, state)
+        far = fights.distance(fight, target)
+        if not reason and (not isinstance(counter.range, int) or far <= counter.range):
+            out.append((f"counter:{name}", f"Counter with {name}"))
+    return tuple(out)
 
 
 def with_action_choice(action: Action, option: str) -> Action:

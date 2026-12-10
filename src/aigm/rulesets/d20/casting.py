@@ -2,11 +2,21 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from aigm.core.names import entity_title
 from aigm.ruleset import JSON, Action, Button, Choice, IntentError, Pick, Resolution, StateDelta
-from aigm.rulesets.d20 import abilities, arcana, gear, lasting, magic, spell_effects, study
+from aigm.rulesets.d20 import (
+    abilities,
+    answers,
+    arcana,
+    gear,
+    lasting,
+    magic,
+    spell_effects,
+    study,
+)
 from aigm.rulesets.d20 import fight as fights
 from aigm.rulesets.d20.magic import Spell
 
@@ -131,7 +141,8 @@ def check(rules: D20, actor: str, spell_name: object, state: JSON, *, grimoire: 
     return spell
 
 
-def cast(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
+def cast(rules: D20, action: Action, state: JSON, dice: Dice, hold: bool = False) -> Resolution:
+    """Cast a spell; ``hold`` leaves a spell that works waiting to land (issue #418)."""
     from aigm.rulesets.d20 import ACTIVITY_TIME, SIDES, _Changes, roll_under
 
     pack, params, actor = rules.pack, action.params, action.actor
@@ -302,7 +313,7 @@ def cast(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
         summary += f". It takes {'twice ' if grimoire else ''}a {spell.time}"
     details["slip"] = slip
     resolution = Resolution(success, summary, changes.deltas, details)
-    return _effect(rules, action, state, resolution, dice) if success else resolution
+    return _effect(rules, action, state, resolution, dice) if success and not hold else resolution
 
 
 def resolve(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
@@ -333,7 +344,17 @@ def resolve(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
     keep = ("spell", "power", "target", "also", "targets", "dodging", "indoors")
     cast_action = Action("cast", caster, {k: params[k] for k in keep if k in params})
     held = lasting.concentrating(state, caster)
-    result = cast(rules, cast_action, state, dice)
+    result = cast(rules, cast_action, state, dice, hold=True)
+    if result.success:
+        waiting = {"caster": caster, "name": who, "params": cast_action.params}
+        found = answers.asks(
+            rules, _applied(state, result.deltas), {**result.details, answers.ANSWER: waiting}
+        )
+        if found:  # the players may answer it before it lands (issue #418)
+            pending = {**waiting, "asks": found, "answers": {}}
+            result = replace(result, details={**result.details, answers.ANSWER: pending})
+        else:
+            result = _effect(rules, cast_action, state, result, dice)
     result = lasting.after_action(rules, cast_action, state, held, result)
     deltas = list(result.deltas)
     if fight and caster in fight.get("fighters", []):
@@ -375,7 +396,47 @@ def _effect(
     the GM (D-101)."""
     details = {**resolution.details, "spell_works": True}
     out = Resolution(resolution.success, resolution.summary, resolution.deltas, details)
+    pick = getattr(action, "defence", "")
+    if isinstance(pick, str) and pick.startswith(answers.COUNTER):  # a foe's counter-spell
+        out = _foe_counter(rules, action, state, out, pick.removeprefix(answers.COUNTER), dice)
+        if out.details["spell"]["power"] <= 0:
+            return out
     return spell_effects.apply(rules, action, state, out, dice)
+
+
+def _foe_counter(
+    rules: D20, action: Action, state: JSON, resolution: Resolution, name: str, dice: Dice
+) -> Resolution:
+    """The target foe casts a counter-spell at the player's working spell, on the GM's pick
+    (issue #418): at the lowest power level that undoes it, or the highest it can pay for."""
+    from aigm.rulesets.d20 import _applied, _Changes
+
+    foe = action.params.get("target")
+    details = dict(resolution.details)
+    now = _applied(state, resolution.deltas)
+    spell = rules.pack.spells.get(name)
+    if not isinstance(foe, str) or spell is None or spell.effect != "counter":
+        return resolution
+    reason, levels = lasting.reaction_levels(rules, now["entities"][foe], foe, spell, now)
+    if reason or not levels:
+        return resolution
+    power = details["spell"]["power"]
+    level = next((p for p in levels if p >= power), levels[-1])
+    changes = _Changes(now)
+    done = lasting.react(rules, changes, foe, name, level, dice, False)
+    left = power - done["cut"]
+    details["slip"] = [*details.get("slip", []), *done["slip"]]
+    summary = resolution.summary
+    if done["cut"]:
+        details["spell"] = {**details["spell"], "power": left}
+        details["countered"] = {"by": changes.name(foe), "spell": name, "left": left}
+        summary += (
+            f", but {changes.name(foe)}'s {name} unravels it: no effect"
+            if left <= 0
+            else f"; {changes.name(foe)}'s {name} weakens it to power level {left}"
+        )
+    deltas = [*resolution.deltas, *changes.deltas]
+    return Resolution(resolution.success, summary, deltas, details)
 
 
 def choices(rules: D20, action: Action, resolution: Resolution, state: JSON) -> list[Choice]:
@@ -596,6 +657,16 @@ def brief_lines(details: JSON) -> list[str]:
     if spell.get("reading"):
         return [f"{who} reads the spell from the grimoire; it isn't cast yet."]
     lines = []
+    countered = details.get("countered")
+    if countered:  # a counter-spell (issue #418)
+        cut = (
+            "unravels it before it lands: it has no effect"
+            if countered["left"] <= 0
+            else f"weakens it to power level {countered['left']}"
+        )
+        lines.append(f"{countered['by']}'s {countered['spell']} {cut}.")
+        if countered["left"] <= 0:
+            return lines
     if details.get("spell_works"):
         line = f"{who}'s spell {spell['name']} works"
         if spell.get("text"):

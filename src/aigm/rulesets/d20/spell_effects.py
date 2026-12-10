@@ -112,7 +112,9 @@ def apply(
         if spell.effect in HOSTILE and fight is not None:
             how = _defence(action, spell, eid, i, details)
             if how is not None:
-                fight, rolled = _defend(rules, fight, changes, eid, how, dragon, dice)
+                fight, rolled = _defend(
+                    rules, fight, changes, eid, how, dragon, dice, eid not in party
+                )
                 if rolled is not None:
                     row["defence"] = {"how": how, "roll": rolled[0], "target": rolled[1]}
                     if rolled[2]:
@@ -175,18 +177,28 @@ def _defence(action: Action, spell: Spell, eid: str, i: int, details: JSON) -> s
     a dodge for those the GM says try one in an area."""
     if spell.defence == "none":
         return None
+    answered = (details.get("answers") or {}).get(eid)  # a player's pick (issue #418)
+    if answered is not None:
+        return None if answered == "take" else answered
     if i == 0 and not spell.area:
         pick = getattr(action, "defence", "take")
-        return None if pick == "take" else pick
+        return None if pick == "take" or pick.startswith("counter:") else pick
     dodging = action.params.get("dodging") or []
     return "dodge" if isinstance(dodging, list) and eid in dodging else None
 
 
 def _defend(
-    rules: D20, fight: JSON, changes: _Changes, eid: str, pick: str, dragon: bool, dice: Dice
+    rules: D20,
+    fight: JSON,
+    changes: _Changes,
+    eid: str,
+    pick: str,
+    dragon: bool,
+    dice: Dice,
+    npc: bool = True,
 ) -> tuple[JSON, tuple[int, int, bool] | None]:
-    """A foe's dodge or shield parry against a spell, using its card. Against a natural 1
-    only a natural 1 stops it."""
+    """A dodge or shield parry against a spell, using the defender's card. Against a natural
+    1 only a natural 1 stops it."""
     char, name = changes[eid], changes.name(eid)
     if eid not in fight.get("cards", {}) or any(
         eid in fight.get(key, []) for key in ("acted", "reacted")
@@ -197,7 +209,7 @@ def _defend(
     weapon = rules.pack.weapons.get(item) if how == "parry" else None
     if how == "parry" and (weapon is None or item != char.get("shield")):
         return fight, None
-    rolled = rules._defend(how, char, name, dice, weapon, npc=True)
+    rolled = rules._defend(how, char, name, dice, weapon, npc=npc)
     if rolled is None:
         return fight, None
     fight = fights.use_card(fight, eid) or {**fight, "reacted": [*fight.get("reacted", []), eid]}

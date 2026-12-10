@@ -45,10 +45,14 @@ def blow(
     dice: Dice,
     name: str,
     prone: bool,
+    fewer: int = 0,
 ) -> tuple[int, int]:
     """A row's damage, less armor unless it ignores armor, and the meters a ``thrown`` row
     hurls the victim (the damage is the same number). ``prone`` counts the row's own
-    knock-down."""
+    knock-down. A ``magic`` row rolls one damage die fewer for each power level of a ward
+    on the target and of a counter-spell cast against it (``fewer``, issue #418)."""
+    from aigm.rulesets.d20 import lasting
+
     meters = 0
     rolled = 0
     if row.thrown is not None:
@@ -59,7 +63,10 @@ def blow(
         count, sides = weapon.damage
         rolled += sum(dice.roll(count * row.weapon_times, sides, label=f"{name} weapon damage"))
     if row.damage is not None:
-        rolled += sum(dice.roll(*row.damage, label=f"{name} damage"))
+        count, sides = row.damage
+        count -= lasting.ward(target) + fewer if row.magic else 0
+        if count > 0:
+            rolled += sum(dice.roll(count, sides, label=f"{name} damage"))
     if row.prone_damage is not None and (prone or row.effect == "knock_down"):
         rolled += sum(dice.roll(*row.prone_damage, label=f"{name} damage on the prone"))
     if not rolled:

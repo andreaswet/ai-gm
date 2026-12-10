@@ -39,6 +39,8 @@ from aigm.core import (
     entity_name,
     entity_title,
 )
+from aigm.core.board import Board
+from aigm.core.board import reach as board_reach
 from aigm.core.clock import clock_label
 from aigm.core.delta import apply_recorded_delta
 from aigm.dice import BACKGROUND, Dice
@@ -70,6 +72,7 @@ from aigm.ruleset import (
     CreationError,
     CreationStep,
     ExtraBars,
+    FightBoards,
     ItemHints,
     Panel,
     Pick,
@@ -311,6 +314,29 @@ class PersonView:
     score: int | None
     health: tuple[int, int] | None
     description: str
+
+
+@dataclass(frozen=True)
+class BoardMarker:
+    id: str
+    name: str
+    mark: str
+    """One or two characters drawn on the marker: an initial, or a number among look-alikes."""
+    party: bool
+    square: tuple[int, int]
+    current: bool = False
+
+
+@dataclass(frozen=True)
+class BoardView:
+    """The fight board as the play page shows it (D-120)."""
+
+    board: Board
+    markers: tuple[BoardMarker, ...]
+    reach: frozenset[tuple[int, int]]
+    """The squares the character whose turn it is can still walk to this turn."""
+    size: int
+    picture: bool
 
 
 @dataclass(frozen=True)
@@ -1111,6 +1137,52 @@ class CampaignSession:
             player=view(state.pcs(self._player_id)[0]),
             clock=clock_label(state.clock, self.ruleset.clock_units()),
         )
+
+    def board_view(self) -> BoardView | None:
+        """The fight board and who stands where, when the fight in progress is on one."""
+        if not isinstance(self.ruleset, FightBoards):
+            return None
+        with self._open():
+            state = self._state
+            view = self.ruleset.fight_board(state.to_json())
+        if view is None:
+            return None
+        data, positions = view
+        board = Board.from_json(data)
+        party = set(data.get("party", []))
+        names = {
+            eid: entity_title(state.entities[eid].attrs) or eid
+            for eid in positions
+            if eid in state.entities
+        }
+        firsts = [names[e][:1].upper() for e in positions if e not in party and e in names]
+        markers, counts = [], dict.fromkeys(firsts, 0)
+        left = data.get("left") or {}
+        for eid, square in positions.items():
+            if eid not in names:
+                continue
+            mark = names[eid][:1].upper() or "?"
+            if eid not in party and firsts.count(mark) > 1:
+                counts[mark] += 1
+                mark = str(counts[mark])
+            markers.append(BoardMarker(eid, names[eid], mark, eid in party, square, eid in left))
+        reach_squares: frozenset[tuple[int, int]] = frozenset()
+        for eid, meters in left.items():
+            if eid in positions and isinstance(meters, int) and meters > 0:
+                foes = {sq for e, sq in positions.items() if e not in party}
+                taken = set(positions.values())
+                steps = meters // int(data.get("size", 2))
+                found = board_reach(board, positions[eid], steps, foes)
+                reach_squares = frozenset(sq for sq in found if sq not in taken)
+        picture = (
+            board.picture is not None
+            and self.setting is not None
+            and any(b.id == board.id and b.picture for b in self.setting.boards)
+        )
+        return BoardView(board, tuple(markers), reach_squares, int(data.get("size", 2)), picture)
+
+    def board_picture(self, board_id: str) -> tuple[bytes, str] | None:
+        return self.setting.read_board_picture(board_id) if self.setting is not None else None
 
     def map_view(self) -> MapView | None:
         """Return the campaign's original plotted places and its current marker."""

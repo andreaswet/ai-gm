@@ -126,6 +126,21 @@
             <p class="place-description">{{ scene.location.description }}</p>
           {% endif %}
         </header>
+        {% if board_svg %}
+        <details class="fight-board" open>
+          <summary>Board · {{ board.board.name }}</summary>
+          <figure class="board-figure">
+            <div class="board-scroll">{{ board_svg }}</div>
+            <figcaption class="board-legend">
+              <span><i class="key party"></i>party</span>
+              <span><i class="key foe"></i>foes</span>
+              <span><i class="key wall"></i>wall</span>
+              {% for tag in board_tags %}<span><i class="key {{ 'rough' if tag == 'rough' else 'tag' }}"></i>{{ tag }}</span>{% endfor %}
+              {% if board.reach %}<span><i class="key reach"></i>can reach this turn</span>{% endif %}
+            </figcaption>
+          </figure>
+        </details>
+        {% endif %}
         {% if summary %}
         <section class="story" aria-label="Latest turns">
           {% if not history or history[0].turn == 1 %}

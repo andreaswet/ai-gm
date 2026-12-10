@@ -87,6 +87,8 @@ class SettingPack:
     """False hides the place dots on a map that already prints its names (D-103)."""
     boards: tuple[Board, ...] = ()
     """Square-grid fight boards, for a place or generic by environment (D-040, D-120)."""
+    folder: Path | None = None
+    """The pack folder, where board pictures are read from."""
 
     def find_start(self, start_id: str) -> Start:
         """The start with this ID; ``KeyError`` when the pack has none."""
@@ -100,21 +102,32 @@ class SettingPack:
 
     def read_picture(self) -> tuple[bytes, str] | None:
         """Read a raster map while pack replacement is paused."""
-        picture = self.picture
-        if picture is None:
+        return _read_picture(self.picture)
+
+    def read_board_picture(self, board_id: str) -> tuple[bytes, str] | None:
+        """Read a board's artwork (D-120), if the pack has the board and the picture."""
+        board = next((b for b in self.boards if b.id == board_id), None)
+        if board is None or board.picture is None or self.folder is None:
             return None
-        with _SETTINGS_LOCK:
-            if picture.parent.is_symlink() or picture.is_symlink() or not picture.is_file():
-                return None
-            try:
-                with picture.open("rb") as file:
-                    header = file.read(12)
-                    media_type = picture_media_type(picture, header)
-                    if media_type is not None:
-                        return header + file.read(), media_type
-            except FileNotFoundError:
-                return None
+        return _read_picture(self.folder / board.picture)
+
+
+def _read_picture(picture: Path | None) -> tuple[bytes, str] | None:
+    """A pack picture's bytes and media type, read while pack replacement is paused."""
+    if picture is None:
         return None
+    with _SETTINGS_LOCK:
+        if picture.parent.is_symlink() or picture.is_symlink() or not picture.is_file():
+            return None
+        try:
+            with picture.open("rb") as file:
+                header = file.read(12)
+                media_type = picture_media_type(picture, header)
+                if media_type is not None:
+                    return header + file.read(), media_type
+        except FileNotFoundError:
+            return None
+    return None
 
 
 def data_directory(default: Path = Path("data")) -> Path:
@@ -266,6 +279,7 @@ def load_setting_pack(folder: Path) -> SettingPack:
         tuple(" ".join(e.split()) for e in examples),
         show_dots,
         boards,
+        folder,
     )
 
 

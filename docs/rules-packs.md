@@ -105,7 +105,11 @@ to `$AIGM_DATA_DIR/rules/sample`.
 - A severe injury in `[death]` can give `days = [dice, sides]` for its duration,
   `bane` for the affected attributes, and `play` for a narrator-facing effect.
   A lasting injury can also give `loss` as a table of positive reductions to
-  attributes, `max_hp` or `max_wp`.
+  attributes, `max_hp` or `max_wp`. Optional effects (issue #407): `hurt =
+  [dice, sides]` (damage on every roll of a `bane` attribute or its skills),
+  `movement` (`"half"` or meters lost), `one_hand` (no two-handed or second
+  weapon), `nightmares` (a fear roll each shift slept) and `weakness` (lasting:
+  a player character gets a new weakness from `[creation]`).
 
 The intent model can propose a `pass_time` action or a test with a `time`
 object. Both take a `unit` of `stretch` or `shift` and a brief `reason`.
@@ -307,7 +311,8 @@ whole as ready-made characters.
 Trade (D-092, #326): an item can give `price` (in the smallest coin) and
 `supply` (`common`, `uncommon`, `rare` or `unique`). `[services."<name>"]` have
 a `price`, and optionally `effect = "healer"` (that healer's next care succeeds)
-or `effect = "drink"` with a `limit` a shift. `[trade]` gives the haggling
+or `effect = "drink"` with a `limit` a shift, or `effect = "groom"` (a bath or
+haircut: heals one condition, at most once in `limit` days, issue #407). `[trade]` gives the haggling
 `skill`, `haggle` (percent a won roll moves the next price), `sell` (percent of
 the price a seller gets) and `drunk` (the condition past the drink limit).
 

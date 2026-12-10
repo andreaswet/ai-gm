@@ -272,6 +272,7 @@ CODE_ONLY = (
     trade.BARGAIN,
     trade.PAID_CARE,
     trade.DRINKS,
+    trade.GROOMED,
     *hazards.FIELDS,
     "spells",
     "prepared",
@@ -1390,7 +1391,44 @@ class D20:
         held = lasting.concentrating(state, action.actor) if action.kind in ACTIONS else []
         result = self._resolve(action, state, dice)
         result = lasting.after_action(self, action, state, held, result)
+        result = self._injury_hurts(action, state, result, dice)
         return experience.on_roll(self, action, state, result)
+
+    def _injury_hurts(
+        self, action: Action, state: JSON, result: Resolution, dice: Dice
+    ) -> Resolution:
+        """An injury that hurts deals its dice each time the actor rolls one of its
+        attributes or their skills (issue #407)."""
+        details, char = result.details, state["entities"].get(action.actor) or {}
+        skill = details.get("skill")
+        if not isinstance(skill, str) or details.get("roll") is None or char.get("dead"):
+            return result
+        attribute = self.pack.skills.get(skill, skill)
+        hurts = [
+            i
+            for i in char.get("injuries") or []
+            if i.get("hurt") and attribute in (i.get("bane") or [])
+        ]
+        if not hurts:
+            return result
+        changes, harm = _Changes(_applied(state, result.deltas)), []
+        name, pc = changes.name(action.actor), self._party(state.get("fight"), action.actor, char)
+        hurt = []
+        for injury in hurts:
+            damage = sum(dice.roll(*injury["hurt"], label=f"{name} {injury['text']}"))
+            self._hurt(changes, action.actor, damage, pc, True, harm)
+            hurt.append({"name": name, "injury": injury["text"], "damage": damage})
+        slip = [*details.get("slip", []), *([h["injury"], f"{h['damage']} damage"] for h in hurt)]
+        return replace(
+            result,
+            deltas=[*result.deltas, *changes.deltas],
+            details={
+                **details,
+                "slip": slip,
+                "injury_hurt": hurt,
+                "harm": [*details.get("harm", []), *harm],
+            },
+        )
 
     def _resolve(self, action: Action, state: JSON, dice: Dice) -> Resolution:
         if action.kind == "end_session":
@@ -3938,6 +3976,11 @@ class D20:
         own = (own if _whole(own, 0) else self.pack.movement) + lasting.boost_total(
             char, "movement"
         )
+        for injury in char.get("injuries") or []:  # a broken leg or a lost toe (issue #407)
+            if injury.get("movement") == "half":
+                own //= 2
+            elif _whole(injury.get("movement"), 1):
+                own = max(0, own - injury["movement"])
         return perils.movement(self, char, own)
 
     def _left(self, fight: JSON | None, eid: str, char: JSON) -> int:
@@ -4283,6 +4326,20 @@ class D20:
             if row.play is not None:
                 injury["play"] = row.play
                 out["play"] = row.play
+            if row.hurt is not None:
+                injury["hurt"] = list(row.hurt)
+            if row.movement is not None:
+                injury["movement"] = row.movement
+            for flag in ("one_hand", "nightmares"):
+                if getattr(row, flag):
+                    injury[flag] = True
+            creation = self.pack.creation
+            if row.weakness and not char.get("companion") and creation and creation.weaknesses:
+                fresh = [w for w in creation.weaknesses if w != char.get("weakness")]
+                if fresh:  # a changed personality: a new weakness (issue #407)
+                    (pick,) = dice.roll(1, len(fresh), label=f"{name} new weakness")
+                    changes.set(eid, "weakness", fresh[pick - 1])
+                    out["weakness"] = fresh[pick - 1]
             for path, amount in row.loss.items():
                 if _whole(char.get(path), 1):
                     changes.set(eid, path, max(1, char[path] - amount))
@@ -4686,6 +4743,11 @@ class D20:
         rolled += self._bonus(char, weapon, dice, name)
         return self._resisted(foe, kind, max(0, rolled - self._armor(foe, kind)))
 
+    @staticmethod
+    def _one_hand(char: JSON) -> str:
+        """The injury that leaves only one hand free, if any (issue #407)."""
+        return next((i["text"] for i in char.get("injuries") or [] if i.get("one_hand")), "")
+
     def _too_weak(self, char: JSON, weapon: Weapon) -> bool:
         """Under half the weapon's requirement, a character can't use it at all. A foe
         sheet without the strength attribute wields its own weapon."""
@@ -4955,6 +5017,8 @@ class D20:
             weapon = weapon_as
         if weapon is None:
             raise IntentError(f"{name} has no weapon in hand and this pack has no unarmed attack")
+        if weapon.grip == 2 and (arm := self._one_hand(char)):
+            raise IntentError(f"{name} can't wield a two-handed weapon with {arm}")
         if self._too_weak(char, weapon):
             raise IntentError(f"{name} is not strong enough to use that weapon")
         if weapon is self._weapon(char) and (
@@ -5251,6 +5315,8 @@ class D20:
             params["ranged"] = True
             first_kw["extra_banes"] = banes = (ability.name,)
         elif ability.effect == "dual_wield":
+            if arm := self._one_hand(char):
+                raise IntentError(f"{ability.name} needs both arms, not {arm}")
             off_name = action.params.get("off_hand") or next(
                 (w for w in gear.ready(char) if self._one_handed_melee(w)), None
             )
@@ -6612,7 +6678,7 @@ class D20:
             if params["interrupted"]:
                 return Resolution(False, f"{name}'s {unit} rest is interrupted. {reason}")
         details: JSON = {"slip": []}
-        summary_note = ""
+        summary_note, slept = "", unit == "shift" and self.pack.sleep is None
         shared = dict(interval or {"start": start, "end": start, "participants": []})
         camper = self._camp_ability(actor, params, state) if unit == "shift" else None
         if unit == "shift" and (
@@ -6713,6 +6779,7 @@ class D20:
                 summary_note = f". {name} can't sleep in armor, so this rest is not sleep"
             else:
                 needs.slept(changes, actor, start + SHIFT)
+                slept = True
         if unit != "round":
             end = max(changes.clock, start + ACTIVITY_TIME[unit])
             if end > changes.clock:
@@ -6725,6 +6792,22 @@ class D20:
                 "end": end,
                 "participants": [*participants, actor, *details.get("acting", [])],
             }
+        nightmare = next(
+            (i for i in changes[actor].get("injuries") or [] if i.get("nightmares")), None
+        )
+        if slept and nightmare is not None and self.pack.fear:
+            fright = fear.resolve_fear_attack(
+                self,
+                _applied(state, changes.deltas),
+                dice,
+                actor,
+                reason=f"nightmares from {nightmare['text']}",
+                player=actor,
+            )  # a fear roll each shift slept (issue #407)
+            changes.deltas.extend(fright.deltas)
+            details["fear"] = fright.details.get("fear", [])
+            details["slip"] += fright.details.get("slip", [])
+            summary_note += f". {fright.summary}"
         summary = f"{name} completes a {unit} rest"
         if reason:
             summary += f". {reason}"
@@ -7037,6 +7120,10 @@ class D20:
                 summary = f"{strike['name']} hits {strike['target']} but the armor stops the blow"
         lines = [summary + "."] if summary else []
         lines += casting.brief_lines(details)
+        lines += [
+            f"{h['name']}'s {h['injury']} hurts with the effort: {h['damage']} damage."
+            for h in details.get("injury_hurt", [])
+        ]
         lines += [
             f"{line}: concentration broken." for line in details.get("concentration_lost", [])
         ]

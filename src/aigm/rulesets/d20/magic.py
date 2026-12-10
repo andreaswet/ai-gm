@@ -37,11 +37,17 @@ EFFECTS = (
     "charge",
     "permanence",
 )
-BUILT = ("gm", "damage", "heal", "push", "test_harm")
+BUILT = (
+    "gm", "damage", "heal", "push", "test_harm", "hold", "resist", "boost", "ward", "protect",
+    "dispel",
+)  # fmt: skip
 """Effects code runs today; the others wait on later magic issues (D-101)."""
 TIMES = ("action", "reaction", "stretch", "shift")
 RITUALS = ("stretch", "shift")
 DEFENCES = ("none", "dodge", "ranged")
+BOOSTS = ("armor", "movement", "boon", "unarmed")
+RESISTS = ("sleep", "control")
+ESCAPES = ("action", "turn")
 DURATIONS = ("instant", "round", "stretch", "shift", "concentration", "permanent")
 REQUIREMENTS = ("word", "gesture", "focus", "ingredient")
 AREAS = ("sphere", "cone")
@@ -101,7 +107,20 @@ class Spell:
     not_sizes: tuple[str, ...] = ()
     """Foe sizes it has no effect on."""
     skill: str | None = None
-    """The skill a ``test_harm`` target rolls; on a failure it takes the dice."""
+    """The skill a ``test_harm`` target rolls (on a failure it takes the dice), or the skill
+    or attribute a ``hold`` target rolls to break free."""
+    boost: str | None = None
+    """What a ``boost`` raises while it lasts: ``armor``, ``movement`` (``amount`` a power
+    level), ``boon`` (on rolls of ``boosts``) or ``unarmed`` (``dice`` on unarmed hits)."""
+    amount: int = 0
+    boosts: tuple[str, ...] = ()
+    resist: str | None = None
+    """A resisted spell: ``sleep`` or ``control`` (D-101)."""
+    condition: str | None = None
+    """The condition a sleep spell's target gets even when it resists."""
+    escape: str = "action"
+    """How a ``hold`` target breaks free: a roll as its ``action``, or a free roll each
+    ``turn``."""
 
 
 MISHAP_EFFECTS = (
@@ -204,7 +223,7 @@ def parse(
     )
     magic = Magic(str(attribute), tuple(schools), grimoire, **numbers, metal=metal, mishaps=mishaps)
     skills.update(dict.fromkeys(schools, magic.attribute))
-    return magic, _spells(spells, magic, skills)
+    return magic, _spells(spells, magic, {**skills, **dict.fromkeys(attributes, "")}, conditions)
 
 
 def _dice(value: object, where: str) -> tuple[int, int]:
@@ -215,7 +234,9 @@ def _dice(value: object, where: str) -> tuple[int, int]:
     return (value[0], value[1])
 
 
-def _numbers(row: dict[str, Any], where: str, effect: str, skills: dict[str, str]) -> JSON:
+def _numbers(
+    row: dict[str, Any], where: str, effect: str, skills: dict[str, str], conditions: dict[str, str]
+) -> JSON:
     """The effect's own numbers and flags."""
     out: JSON = {}
     if "dice" in row:
@@ -247,12 +268,41 @@ def _numbers(row: dict[str, Any], where: str, effect: str, skills: dict[str, str
             out[key] = value
     if out.get("injuries") not in (None, "healing", "any"):
         raise ValueError(f"{where}.injuries must be healing or any")
-    if effect == "test_harm" and out.get("skill") not in skills:
-        raise ValueError(f"{where}: test_harm needs a skill from the pack")
+    if effect in ("test_harm", "hold") and out.get("skill") not in skills:
+        raise ValueError(f"{where}: {effect} needs a skill from the pack")
+    for key, words, needed in (
+        ("boost", BOOSTS, effect == "boost"),
+        ("resist", RESISTS, effect == "resist"),
+        ("escape", ESCAPES, False),
+    ):
+        value = row.get(key)
+        if value is None and not needed:
+            continue
+        if value not in words:
+            raise ValueError(f"{where}.{key} must be one of {', '.join(words)}")
+        out[key] = value
+    amount = row.get("amount", 0)
+    if type(amount) is not int or amount < 0:
+        raise ValueError(f"{where}.amount must be a whole number")
+    out["amount"] = amount
+    boosts = row.get("boosts", [])
+    if not isinstance(boosts, list) or any(b not in skills for b in boosts):
+        raise ValueError(f"{where}.boosts must list skills from the pack")
+    out["boosts"] = tuple(boosts)
+    if out.get("boost") == "unarmed" and "dice" not in out:
+        raise ValueError(f"{where}: an unarmed boost needs dice")
+    if (condition := row.get("condition")) is not None:
+        if condition not in conditions:
+            raise ValueError(f"{where}.condition must be a condition from the pack")
+        out["condition"] = condition
+    if effect == "protect" and "dice" not in out:
+        raise ValueError(f"{where}: protect needs dice")
     return out
 
 
-def _spells(table: object, magic: Magic, skills: dict[str, str]) -> dict[str, Spell]:
+def _spells(
+    table: object, magic: Magic, skills: dict[str, str], conditions: dict[str, str]
+) -> dict[str, Spell]:
     if table is None:
         return {}
     if not isinstance(table, dict):
@@ -311,7 +361,7 @@ def _spells(table: object, magic: Magic, skills: dict[str, str]) -> dict[str, Sp
             items["focus"],
             items["ingredient"],
             tuple(prerequisite),
-            **_numbers(row, where, str(effect), skills),
+            **_numbers(row, where, str(effect), skills, conditions),
         )
     for spell in out.values():
         unknown = [p for p in spell.prerequisite if p not in out and p not in magic.schools]

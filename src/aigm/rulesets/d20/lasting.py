@@ -1,0 +1,386 @@
+"""Spells that last, resisted spells, dispels and reaction spells (D-101, issue #386).
+
+A lasting spell is an entry in the target's ``lasting`` list: the spell, its effect and
+power, the caster, and ``until`` on the game clock (``None`` for concentration or for good).
+Code reads the entries for armor, movement, boons, unarmed dice, wards and holds."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from aigm.ruleset import JSON, Action, IntentError, Resolution, StateDelta
+from aigm.rulesets.d20 import magic
+from aigm.rulesets.d20.magic import Spell
+
+if TYPE_CHECKING:
+    from aigm.dice import Dice
+    from aigm.rulesets.d20 import D20, D20Roll, _Changes
+
+LASTING = "lasting"
+"""Sheet entry: the spells running on a character."""
+KEEPS = ("hold", "boost", "ward")
+"""Effects kept as an entry while they last."""
+STUNNED = "stunned"
+"""Fight entry: those who lose their turn next round (a control spell)."""
+
+
+def entries(char: JSON) -> list[JSON]:
+    value = char.get(LASTING)
+    return [e for e in value if isinstance(e, dict)] if isinstance(value, list) else []
+
+
+def until(spell: Spell, clock: int) -> int | None:
+    """When the spell ends on the clock; ``None`` for concentration or for good."""
+    from aigm.rulesets.d20 import ACTIVITY_TIME, ROUND
+
+    if spell.duration in ("concentration", "permanent"):
+        return None
+    return clock + ACTIVITY_TIME.get(spell.duration, ROUND)
+
+
+def level_reasons(power: int, name: str) -> tuple[list[str], list[str]]:
+    """A roll against a spell: a boon against power level 1, a bane against level 3 and up."""
+    if power <= 1:
+        return [f"{name} is weak"], []
+    if power >= 3:
+        return [], [f"{name} is strong"]
+    return [], []
+
+
+def boost_total(char: JSON, kind: str) -> int:
+    return sum(e["amount"] * e["power"] for e in entries(char) if e.get("boost") == kind)
+
+
+def boons(char: JSON, skill: str) -> list[str]:
+    """The boons running spells give a roll of ``skill``."""
+    return [e["spell"] for e in entries(char) if e.get("boost") == "boon" and skill in e["boosts"]]
+
+
+def unarmed(char: JSON, dice: Dice, name: str) -> int:
+    """Extra damage on an unarmed hit from a running spell."""
+    total = 0
+    for e in entries(char):
+        if e.get("boost") == "unarmed":
+            count, sides = e["dice"]
+            total += sum(dice.roll(count + e["power"] - 1, sides, label=f"{name} {e['spell']}"))
+    return total
+
+
+def ward(char: JSON) -> int:
+    """How much a running ward lowers the power of a spell cast at the character."""
+    return max((e["power"] for e in entries(char) if e["effect"] == "ward"), default=0)
+
+
+def held(char: JSON) -> JSON | None:
+    return next((e for e in entries(char) if e["effect"] == "hold"), None)
+
+
+def land(
+    rules: D20,
+    spell: Spell,
+    changes: _Changes,
+    caster: str,
+    eid: str,
+    power: int,
+    fight: JSON | None,
+    dice: Dice,
+    row: JSON,
+    pc: bool,
+) -> JSON | None:
+    """A lasting, resisted or dispel spell takes hold on ``eid``. Fills ``row`` for the
+    narrator and returns the fight, which a control spell changes."""
+    char = changes[eid]
+    if spell.effect == "dispel":
+        row.update(_dispel(changes, eid, power, spell))
+        return fight
+    if spell.effect == "resist":
+        return _resisted(rules, spell, changes, caster, eid, power, fight, dice, row, pc)
+    entry: JSON = {
+        "spell": spell.name,
+        "effect": spell.effect,
+        "power": power,
+        "caster": caster,
+        "until": until(spell, changes.clock),
+        **({"concentration": True} if spell.duration == "concentration" else {}),
+    }
+    if spell.effect == "boost":
+        entry.update(boost=spell.boost, amount=spell.amount, boosts=list(spell.boosts))
+        if spell.dice:
+            entry["dice"] = list(spell.dice)
+    if spell.effect == "hold":
+        entry.update(skill=spell.skill, escape=spell.escape)
+        row["held"] = True
+    kept = [e for e in entries(char) if not (e["spell"] == spell.name and e["caster"] == caster)]
+    changes.set(eid, LASTING, [*kept, entry])
+    row["lasting"] = spell.duration
+    return fight
+
+
+def _resisted(
+    rules: D20,
+    spell: Spell,
+    changes: _Changes,
+    caster: str,
+    eid: str,
+    power: int,
+    fight: JSON | None,
+    dice: Dice,
+    row: JSON,
+    pc: bool,
+) -> JSON | None:
+    """The target rolls the WP attribute against a sleep or control spell."""
+    char, name = changes[eid], changes.name(eid)
+    roll = _roll(rules, char, name, rules.pack.wp_attribute, power, spell.name, dice, pc)
+    row["test"] = {"skill": rules.pack.wp_attribute, "roll": roll.kept, "target": roll.target}
+    if roll.success:
+        row["resisted"] = True
+        if spell.resist == "sleep" and spell.condition:
+            if spell.condition not in char.get("conditions", []):
+                changes.deltas.append(StateDelta("add", eid, "conditions", spell.condition))
+            row["condition"] = spell.condition
+        return fight
+    if spell.resist == "sleep":
+        changes.set(
+            eid,
+            "asleep",
+            {
+                "until": until(spell, changes.clock),
+                "spell": spell.name,
+                "power": power,
+                "caster": caster,
+                **({"concentration": True} if spell.duration == "concentration" else {}),
+            },
+        )
+        row["asleep"] = True
+        return fight
+    row["controlled"] = True
+    if fight is None:
+        return fight
+    if eid in fight.get("acted", []) or eid in fight.get("reacted", []):
+        return {**fight, STUNNED: [*fight.get(STUNNED, []), eid]}
+    return {**fight, "reacted": [*fight.get("reacted", []), eid]}
+
+
+def _roll(
+    rules: D20,
+    char: JSON,
+    name: str,
+    skill: str,
+    power: int,
+    spell: str,
+    dice: Dice,
+    party: bool,
+    extra: list[str] | None = None,
+) -> D20Roll:
+    from aigm.rulesets.d20 import roll_under
+
+    attribute, chance = rules._target(char, skill, name, npc=not party)
+    boon, bane = level_reasons(power, spell)
+    banes = rules._condition_banes(char, attribute, skill) + bane
+    return roll_under(chance, [*boon, *(extra or [])], banes, dice, f"{name} {skill} roll")
+
+
+def _dispel(changes: _Changes, eid: str, power: int, spell: Spell) -> JSON:
+    """End the strongest running spell on ``eid`` no stronger than the dispel."""
+    char = changes[eid]
+    running = [e for e in entries(char) if e["power"] <= power]
+    sleep = char.get("asleep") or {}
+    if sleep.get("spell") and sleep.get("power", 0) <= power:
+        running.append({"spell": sleep["spell"], "power": sleep["power"], "effect": "sleep"})
+    if not running:
+        return {"note": f"{spell.name} finds no spell it can end"}
+    strongest = max(running, key=lambda e: e["power"])
+    if strongest["effect"] == "sleep":
+        changes.set(eid, "asleep", None)
+    else:
+        changes.set(eid, LASTING, [e for e in entries(char) if e is not strongest])
+    return {"dispelled": strongest["spell"]}
+
+
+def end_concentration(changes: _Changes, caster: str, keep: list[JSON] | None = None) -> list[str]:
+    """The caster's concentration breaks: every spell they hold by it ends, except ``keep``."""
+    lines: list[str] = []
+    keep = keep or []
+    for eid in list(changes._entities):
+        char = changes._copies.get(eid) or changes._entities[eid]
+        mine = [
+            e
+            for e in entries(char)
+            if e.get("concentration") and e["caster"] == caster and e not in keep
+        ]
+        if mine:
+            changes.set(eid, LASTING, [e for e in entries(changes[eid]) if e not in mine])
+            lines += [f"{e['spell']} on {changes.name(eid)} ends" for e in mine]
+        sleep = char.get("asleep") or {}
+        if sleep.get("concentration") and sleep.get("caster") == caster and sleep not in keep:
+            changes.set(eid, "asleep", None)
+            lines.append(f"{changes.name(eid)} wakes from {sleep['spell']}")
+    return lines
+
+
+def concentrating(state: JSON, caster: str) -> list[JSON]:
+    """What ``caster`` keeps going by concentration now."""
+    out = []
+    for char in state["entities"].values():
+        out += [e for e in entries(char) if e.get("concentration") and e["caster"] == caster]
+        sleep = char.get("asleep") or {}
+        if sleep.get("concentration") and sleep.get("caster") == caster:
+            out.append(sleep)
+    return out
+
+
+def after_action(
+    rules: D20, action: Action, state: JSON, before: list[JSON], result: Resolution
+) -> Resolution:
+    """Another action breaks the caster's concentration on what was running before it."""
+    from aigm.rulesets.d20 import _applied, _Changes
+
+    if not before or result.details.get("free_cast") or result.details.get("refused"):
+        return result
+    now = _applied(state, list(result.deltas))
+    changes = _Changes(now)
+    current = concentrating(now, action.actor)
+    lines = end_concentration(changes, action.actor, [e for e in current if e not in before])
+    if not lines:
+        return result
+    details = {**result.details, "concentration_lost": lines}
+    return Resolution(result.success, result.summary, [*result.deltas, *changes.deltas], details)
+
+
+def expire(
+    rules: D20, changes: _Changes, end: int, rounds: int, dice: Dice, party: list[str]
+) -> list[str]:
+    """Spells whose time is up end; a hold that is fought off each turn gets its roll."""
+    from aigm.rulesets.d20 import ROUND
+
+    lines: list[str] = []
+    for eid in list(changes._entities):
+        running = entries(changes._copies.get(eid) or changes._entities[eid])
+        if not running:
+            continue
+        char, name = changes[eid], changes.name(eid)
+        kept = []
+        for e in running:
+            if e.get("until") is not None and e["until"] <= end:
+                lines.append(f"{e['spell']} on {name} ends")
+                continue
+            if e["effect"] == "hold" and e.get("escape") == "turn" and rounds <= ROUND:
+                roll = _roll(
+                    rules, char, name, e["skill"], e["power"], e["spell"], dice,
+                    eid in party,
+                )  # fmt: skip
+                if roll.success:
+                    lines.append(f"{name} breaks free of {e['spell']}")
+                    continue
+            kept.append(e)
+        if kept != running:
+            changes.set(eid, LASTING, kept)
+    return lines
+
+
+def break_free(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
+    """A held character rolls to break free, as their action; a helper gives a boon."""
+    from aigm.rulesets.d20 import _Changes
+
+    changes = _Changes(state)
+    char, name = changes[action.actor], changes.name(action.actor)
+    hold = held(char)
+    if hold is None:
+        raise IntentError(f"{name} isn't held by a spell")
+    extra = []
+    helper = action.params.get("helper")
+    if isinstance(helper, str) and helper in (state.get("scene") or {}).get("present", []):
+        extra.append(f"help from {changes.name(helper)}")
+    roll = _roll(
+        rules, char, name, hold["skill"], hold["power"], hold["spell"], dice,
+        action.actor in (state.get("party") or []), extra,
+    )  # fmt: skip
+    if roll.success:
+        changes.set(action.actor, LASTING, [e for e in entries(char) if e is not hold])
+    summary = (
+        f"{name} tries to break free of {hold['spell']}: "
+        f"{'free' if roll.success else 'still held'} (rolled {roll.kept} against {roll.target})"
+    )
+    slip = [["Bane", b] for b in roll.banes]
+    slip.append(["Roll", f"{hold['skill']} {roll.kept} against {roll.target}"])
+    return Resolution(
+        roll.success,
+        summary,
+        changes.deltas,
+        {"skill": hold["skill"], "roll": roll.kept, "target": roll.target, "slip": slip},
+    )
+
+
+def protect_choices(rules: D20, char: JSON, eid: str, state: JSON, whom: str) -> list[JSON]:
+    """Reaction spells that cut a blow's damage, for the defence pause: id, label, hint,
+    reason."""
+    from aigm.rulesets.d20 import casting
+
+    out = []
+    for name in magic.known(char):
+        spell = rules.pack.spells.get(name)
+        if spell is None or spell.effect != "protect" or spell.time != "reaction":
+            continue
+        reason = ""
+        try:
+            casting.check(rules, eid, name, state, grimoire=False)
+        except IntentError as exc:
+            reason = str(exc)
+        cost = magic.cost(rules.pack.magic, spell, 1) if rules.pack.magic else 0
+        if not reason and char.get("wp", 0) < cost:
+            reason = f"Needs {cost} WP."
+        out.append(
+            {
+                "id": f"spell:{name}",
+                "label": f"Cast {name}",
+                "hint": f"{whom}{cost} WP: a reaction spell that softens the blow. "
+                "It doesn't use your action.",
+                "reason": reason,
+            }
+        )
+    return out
+
+
+def protect(rules: D20, changes: _Changes, eid: str, name: str, dice: Dice, pc: bool) -> JSON:
+    """Cast a reaction spell that cuts the blow's damage: WP, a school roll, then dice."""
+    from aigm.rulesets.d20 import roll_under
+
+    pack, char, who = rules.pack, changes[eid], changes.name(eid)
+    spell = pack.spells[name]
+    assert pack.magic is not None
+    cost = magic.cost(pack.magic, spell, 1)
+    if char.get("wp", 0) < cost:
+        return {"cut": 0, "slip": [["Spell", f"{name}: not enough WP"]]}
+    changes.set(eid, "wp", char.get("wp", 0) - cost)
+    school = magic.school_of(pack.magic, spell, char.get("skills") or {})
+    slip = [["Spell", f"{who}: {name}, {cost} WP"]]
+    if school is not None and not spell.trick:
+        attribute, chance = rules._target(char, school, who, npc=not pc)
+        banes = rules._condition_banes(char, attribute, school)
+        roll = roll_under(chance, [], banes, dice, f"{who} {school} roll")
+        slip.append(["Roll", f"{school} {roll.kept} against {chance}"])
+        if not roll.success:
+            return {"cut": 0, "slip": slip, "failed": name}
+    assert spell.dice is not None
+    cut = sum(dice.roll(*spell.dice, label=f"{name} softens the blow"))
+    slip.append(["Spell", f"{name} takes {cut} off the damage"])
+    return {"cut": cut, "slip": slip, "spell": name}
+
+
+def brief_lines(row: JSON) -> list[str]:
+    """What the narrator hears about a lasting, resisted or dispel spell on one target."""
+    who = row["name"]
+    if row.get("dispelled"):
+        return [f"{row['dispelled']} on {who} is ended."]
+    if row.get("resisted"):
+        cond = f", but is left {row['condition']}" if row.get("condition") else ""
+        return [f"{who} resists the spell{cond}."]
+    if row.get("asleep"):
+        return [f"{who} falls into a magical sleep; a blow wakes them."]
+    if row.get("controlled"):
+        return [f"{who} is under the caster's control and loses their next turn."]
+    if row.get("held"):
+        return [f"{who} is held fast by the spell."]
+    if row.get("lasting"):
+        return [f"The spell takes hold on {who} ({row['lasting']})."]
+    return []

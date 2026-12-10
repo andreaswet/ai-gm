@@ -1163,6 +1163,116 @@ only = ["undead"]
 ignore_armor = true
 requires = ["word"]
 
+# Lasting, resisted and reaction spells (issue #386): boost (boost = armor or movement with
+# `amount` a power level, boon with `boosts` skills, unarmed with `dice`), hold (`skill` to
+# break free, `escape` = action or turn), resist (resist = sleep or control; `condition`
+# for a sleeper who resists), ward (lowers hostile spell power by its own), dispel, and
+# protect (a reaction at the defence pause that takes `dice` off a blow). A duration of
+# concentration ends when the caster acts again, is hurt or gives in to fear.
+[spells."Tide shell"]
+school = "Tidecraft"
+rank = 1
+text = "A skin of hard water covers someone."
+effect = "boost"
+boost = "armor"
+amount = 1
+duration = "stretch"
+range = "touch"
+requires = ["word", "gesture"]
+
+[spells."Quick current"]
+school = "Tidecraft"
+rank = 1
+text = "The water carries your feet."
+effect = "boost"
+boost = "movement"
+amount = 4
+duration = "round"
+range = "personal"
+requires = ["word"]
+
+[spells."Sure stroke"]
+school = "general"
+rank = 1
+text = "Your limbs remember the water."
+effect = "boost"
+boost = "boon"
+boosts = ["Swimming"]
+duration = "concentration"
+range = "touch"
+requires = ["word"]
+
+[spells."Ember fists"]
+school = "Emberlore"
+rank = 1
+text = "Your fists glow like coals."
+effect = "boost"
+boost = "unarmed"
+dice = [1, 6]
+duration = "round"
+range = "personal"
+requires = ["gesture"]
+
+[spells."Kelp snare"]
+school = "Tidecraft"
+rank = 1
+text = "Wet weed wraps a foe's legs."
+effect = "hold"
+skill = "MIG"
+escape = "action"
+duration = "concentration"
+range = 10
+defence = "dodge"
+requires = ["word", "gesture"]
+
+[spells."Lull"]
+school = "Tidecraft"
+rank = 2
+text = "The sound of the sea sends a foe to sleep."
+effect = "resist"
+resist = "sleep"
+condition = "muddled"
+duration = "shift"
+range = 10
+requires = ["word"]
+
+[spells."Bidding"]
+school = "Emberlore"
+rank = 2
+text = "A foe does one thing you say."
+effect = "resist"
+resist = "control"
+range = 10
+requires = ["word"]
+
+[spells."Still mind"]
+school = "general"
+rank = 1
+text = "Hostile magic slides off someone."
+effect = "ward"
+duration = "shift"
+range = "touch"
+requires = ["word", "gesture"]
+
+[spells."Unweave"]
+school = "general"
+rank = 1
+text = "End a spell on someone."
+effect = "dispel"
+range = 10
+requires = ["word", "gesture"]
+
+[spells."Spray shield"]
+school = "Tidecraft"
+rank = 1
+text = "A burst of spray softens a blow."
+effect = "protect"
+time = "reaction"
+dice = [1, 6]
+power = false
+range = "personal"
+requires = ["gesture"]
+
 [creation.professions.tide-witch]
 description = "Reads the water and bends it a little."
 key = "WIT"

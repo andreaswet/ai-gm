@@ -238,9 +238,9 @@ def test_spell_dice_are_checked_in_the_pack() -> None:
     from aigm.rulesets.d20 import magic
 
     with pytest.raises(ValueError, match="needs dice"):
-        magic._numbers({}, "spells.X", "damage", {})
+        magic._numbers({}, "spells.X", "damage", {}, {})
     with pytest.raises(ValueError, match="test_harm needs a skill"):
-        magic._numbers({"dice": [1, 6]}, "spells.X", "test_harm", {})
+        magic._numbers({"dice": [1, 6]}, "spells.X", "test_harm", {}, {})
 
 
 def test_cast_buttons_aim_at_foes_in_range() -> None:

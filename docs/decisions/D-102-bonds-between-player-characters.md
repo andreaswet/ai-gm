@@ -15,4 +15,4 @@
 
 **Why:** Andreas wants to explore how their characters relate to each other (2026-12-10). The rulebook has no bond rules, so this follows the nearest ones: weakness for scenes that tempt, the session-end questions for the reward. Prices and steps live in code (golden rule 7). Sending a bond only when both PCs are present keeps the cost of a turn about the same.
 
-**Status:** accepted
+**Status:** partly superseded by D-104 (the bond levels)

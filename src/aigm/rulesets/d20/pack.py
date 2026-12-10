@@ -33,6 +33,8 @@ from aigm.rulesets.d20.creation import Creation, parse_creation
 from aigm.rulesets.d20.experience import Experience
 from aigm.rulesets.d20.experience import read as read_experience
 from aigm.rulesets.d20.fear import FearRow, read_table
+from aigm.rulesets.d20.food import Food
+from aigm.rulesets.d20.food import read as read_food
 from aigm.rulesets.d20.hazards import DiseaseRules, PoisonRules, read_disease, read_poison
 from aigm.rulesets.d20.journey import Journey, Mount, read_mounts
 from aigm.rulesets.d20.journey import read as read_journey
@@ -285,6 +287,10 @@ class ItemRule:
     ammo: str | None = None
     """It counts as this ammo item for weapons that need it, such as a cheaper quiver."""
     armor_times: int = 1
+    slaughter: tuple[int, int] | None = None
+    """A food animal: dice of raw meat rations when slaughtered (issue #375)."""
+    raw: str | None = None
+    """``meat`` or ``plant`` for food eaten raw; the hunger rules read it (issue #375)."""
     """Shots using it as ammo count the target's armor this many times (issue #372)."""
 
 
@@ -431,6 +437,8 @@ class RulesPack:
     """Making camp in the wild (issue #374)."""
     experience: Experience | None = None
     """Sessions and advancement (issue #366), or ``None``."""
+    food: Food | None = None
+    """Hunting, fishing, gathering and cooking (issue #375)."""
 
     @property
     def max_attribute(self) -> int:
@@ -629,6 +637,7 @@ def _pack(data: dict[str, Any]) -> RulesPack:
         **dict(zip(("hunger", "cold", "sleep"), read_needs(data, skills, items), strict=True)),
         camp=read_camp(data.get("camp"), skills),
         experience=read_experience(data.get("experience")),
+        food=read_food(data.get("food"), skills),
     )
 
 
@@ -867,8 +876,22 @@ def _item(name: str, row: object) -> ItemRule:
     ammo = row.get("ammo")
     if ammo is not None and not (isinstance(ammo, str) and ammo.strip()):
         raise ValueError(f"items.{name}.ammo must name an ammo item")
+    raw = row.get("raw")
+    if raw not in (None, "meat", "plant"):
+        raise ValueError(f"items.{name}.raw must be meat or plant")
+    slaughter = row.get("slaughter")
+    slaughter = None if slaughter is None else _dice_pair(slaughter, f"items.{name}.slaughter")
     return ItemRule(
-        heal_dice, say, supply=supply, reach=reach, poison=poison, ammo=ammo, **skills, **numbers
+        heal_dice,
+        say,
+        supply=supply,
+        reach=reach,
+        ammo=ammo,
+        poison=poison,
+        raw=raw,
+        slaughter=slaughter,
+        **skills,
+        **numbers,
     )
 
 

@@ -140,6 +140,7 @@ from aigm.rulesets.d20 import (
     equipment,
     experience,
     fear,
+    food,
     gear,
     hazards,
     journey,
@@ -1248,6 +1249,7 @@ class D20:
             *perils.action_specs(self),
             *journey.action_specs(self),
             *needs.action_specs(self),
+            *food.action_specs(self),
         ]
 
     def _target(self, char: JSON, skill: str, name: str, npc: bool = False) -> tuple[str, int]:
@@ -1352,6 +1354,8 @@ class D20:
             return self._rest(action, state, dice)
         if action.kind == "care_injury":
             return self._care_injury(action, state, dice)
+        if action.kind == "forage":
+            return food.resolve(self, action, state, dice)
         if action.kind == "travel":
             return journey.travel(self, action, state, dice)
         if action.kind == "tend_sick":

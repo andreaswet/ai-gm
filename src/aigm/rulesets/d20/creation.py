@@ -101,10 +101,10 @@ class Creation:
     """Ready-made characters: name to a finished draft (issue #325)."""
     any_ability: bool = False
     """The optional rule: the starting heroic ability may be any one, not only the
-    profession's (D-106)."""
+    profession's (D-108)."""
     solo_ability: bool = False
     """A campaign that starts with one player character gives them one more heroic ability
-    (the solo rules, D-106). The draft's ``party_size`` says how many start."""
+    (the solo rules, D-108). The draft's ``party_size`` says how many start."""
 
 
 def _texts(value: object, where: str) -> tuple[str, ...]:

@@ -401,7 +401,7 @@ names = ["Tamsin", "Orrin", "Hedda"]
 attribute_floor = 3
 food_item = "Trail ration"
 coin = "mark"
-# Issue #415 (D-106): any heroic ability may start, and a lone starting hero gets one more.
+# Issue #415 (D-108): any heroic ability may start, and a lone starting hero gets one more.
 any_ability = true
 solo_ability = true
 movement.attribute = "FIN"
@@ -1427,7 +1427,7 @@ inspire_wp = 1
 price = 40
 inspire_reach = 30
 
-# The solo rules (issue #415, D-106). Made up. when = "alone": only while no other player
+# The solo rules (issue #415, D-108). Made up. when = "alone": only while no other player
 # character or companion is with the user. extra_card: two cards and turns a round;
 # free_push: push without a condition, paying the WP.
 [abilities."Host of one"]

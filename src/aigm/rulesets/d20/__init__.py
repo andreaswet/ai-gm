@@ -289,7 +289,7 @@ CODE_ONLY = (
 attributes are code-only too (issue #315)."""
 DEFENCES = ("parry", "dodge", "take")
 ABILITY = "ability:"
-"""A push option that uses a ``free_push`` ability instead of a condition (D-106)."""
+"""A push option that uses a ``free_push`` ability instead of a condition (D-108)."""
 CLOSE_SHOT = 2
 """Meters within which a shot at the target has a bane (issue #338)."""
 ACTIONS = (
@@ -1738,7 +1738,7 @@ class D20:
 
     def _on_own(self, eid: str, chars: Any, state: JSON) -> bool:
         """No other player character or companion, alive, is here with ``eid`` (the solo
-        rules, D-106). ``chars`` gives each entity's current sheet."""
+        rules, D-108). ``chars`` gives each entity's current sheet."""
         party = state.get("party") or []
         for other in (state.get("scene") or {}).get("present", []):
             if other == eid or other not in state["entities"]:
@@ -1969,7 +1969,7 @@ class D20:
         if offered.options:
             if pick.option not in dict(offered.options):
                 raise IntentError(f"{pick.option!r} isn't a condition you can take")
-            if pick.option.startswith(ABILITY):  # a push without a condition (D-106)
+            if pick.option.startswith(ABILITY):  # a push without a condition (D-108)
                 char = state["entities"][actor]
                 ability = self.pack.abilities[pick.option.removeprefix(ABILITY)]
                 pushed.update(resource="wp", cost=ability.wp, ability=ability.name)
@@ -2616,7 +2616,7 @@ class D20:
         done: list[str] = []
         surprise: list[str] = []  # who attacked by surprise as the fight began (D-047)
         turn: JSON | None = None  # what the character has used of a turn that goes on (D-056)
-        extra_turn = False  # a lone hero spent one of two cards (D-106)
+        extra_turn = False  # a lone hero spent one of two cards (D-108)
 
         def chars_of(fight: JSON) -> dict[str, JSON]:
             return {p: changes[p] for p in fight["pcs"] if p in fight["cards"]}
@@ -2659,7 +2659,7 @@ class D20:
                     and fights.next_pc(fight, chars_of(fight)) == actor
                     and (later := fights.use_card(fight, actor)) is not None
                 )
-                if again:  # a lone hero's first card is spent; their second waits (D-106)
+                if again:  # a lone hero's first card is spent; their second waits (D-108)
                     fight = later
                     extra_turn = True
                 foes, done, round_over = self._turns(
@@ -3066,7 +3066,7 @@ class D20:
                 if defence in ("parry", "dodge") and not free:
                     spent.add(target)  # a parry or dodge uses up the character's turn
                     if target in fight["pcs"] and (later := fights.use_card(fight, target)):
-                        fight = later  # a lone hero's second card is still to come (D-106)
+                        fight = later  # a lone hero's second card is still to come (D-108)
                     else:
                         reacted.append(target)
                 if used:
@@ -3290,7 +3290,7 @@ class D20:
                     if changes.clock // SHIFT == (changes.clock + ROUND) // SHIFT:
                         elapsed.pop("time_of_day")
                     details.update(elapsed)
-                if round_over and not result:  # a lone hero's extra card (D-106)
+                if round_over and not result:  # a lone hero's extra card (D-108)
                     lone = self._lone_cards(pcs, changes, state)
                     kept = {e: n for e, n in fight.get("ferocity", {}).items() if e not in pcs}
                     fight = {**fight, "ferocity": kept | lone}

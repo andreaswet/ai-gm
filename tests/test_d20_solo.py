@@ -1,5 +1,5 @@
 """The solo rules' abilities, another starting ability and the solo extra one (issue #415,
-D-106). Abilities and creation data are the sample pack's, all made up."""
+D-108). Abilities and creation data are the sample pack's, all made up."""
 
 from __future__ import annotations
 

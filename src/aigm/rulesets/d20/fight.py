@@ -29,7 +29,7 @@ from the next round. ``out`` and ``prisoners`` are written by code only (D-036):
 fighter who fled or surrendered, and one who is bound and no longer fights.
 
 A monster with Ferocity above 1 (``ferocity``) draws that many cards a round and takes a turn
-on each (D-062); so does a lone player character with an ability for it (D-106).
+on each (D-062); so does a lone player character with an ability for it (D-108).
 ``cards`` holds its next card still to use and ``more`` its later ones, in
 rising order. Acting or defending uses the card in ``cards`` (``use_card``); a monster joins
 ``acted`` or ``reacted`` only once its last card is used.

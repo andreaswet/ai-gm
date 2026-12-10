@@ -1997,3 +1997,21 @@ def test_the_abilities_drawer_uses_an_ability(client: TestClient, tmp_path: Path
         data={"csrf": token, "button": "ability:Reed-sense", "actor": "player"},
     )
     assert "I use Reed-sense" in client.get("/campaigns/gift/story").text
+
+
+def test_bonds_are_set_on_the_sheet_or_suggested_by_the_ai(client: TestClient) -> None:
+    token = login(client)
+    data = {"csrf": token, "name": "pair", "ruleset": "simple_d6", "character": "Ash, Bram"}
+    created = client.post("/campaigns", data=data, follow_redirects=False)
+    page = client.get(created.headers["location"])
+    assert "Toward Bram" in page.text and "Toward Ash" in page.text
+    form = {"csrf": token, "pc": "player", "other": "pc2", "level": "Warm"}
+    saved = client.post(
+        "/campaigns/pair/bond", data={**form, "line": "Bram owes me", "action": "save"}
+    )
+    assert saved.status_code == 200 and 'value="Bram owes me"' in saved.text
+    assert "<option selected>Warm</option>" in saved.text
+    suggested = client.post("/campaigns/pair/bond", data={**form, "action": "suggest"})
+    assert suggested.status_code == 200 and "Bram owes me" not in suggested.text
+    bad = client.post("/campaigns/pair/bond", data={**form, "level": "Smitten", "line": ""})
+    assert bad.status_code == 400

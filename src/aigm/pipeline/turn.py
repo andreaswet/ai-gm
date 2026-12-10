@@ -55,6 +55,13 @@ from aigm.pipeline.appointments import (
     missed_deltas,
 )
 from aigm.pipeline.beliefs import belief_deltas
+from aigm.pipeline.bonds import (
+    BOND_ACTS_SCHEMA,
+    acts_asked,
+    bond_deltas,
+    bond_scene,
+    bonds_brief,
+)
 from aigm.pipeline.companions import bond, companion_deltas
 from aigm.pipeline.crimes import crime_deltas, crimes_brief
 from aigm.pipeline.deaths import dead, death_deltas
@@ -166,6 +173,7 @@ from aigm.ruleset import (
     RelatedActions,
     Resolution,
     Ruleset,
+    Sessions,
     StateDelta,
     UnknownTargetError,
 )
@@ -234,6 +242,9 @@ class TurnPrompts:
     summary: PromptTemplate = field(default_factory=lambda: load_prompt("summary", 1))
     jobs: str = field(default_factory=lambda: load_fragment("jobs", 1))
     """How to make up a good job, added to the narrator's brief (D-064)."""
+    bonds: str = field(default_factory=lambda: "\n\n" + load_fragment("bonds", 1))
+    """How to report acts between player characters, added to the extractor's message on
+    turns where one may have acted toward another (D-102)."""
 
     @classmethod
     def load(
@@ -442,7 +453,7 @@ class TurnPipeline:
                 "intent",
                 self.prompts.intent.render(
                     player_input=player_input,
-                    actor=_render_actor(state, pcs, actor or pcs[0]),
+                    actor=_render_actor(state, pcs, actor or pcs[0]) + bonds_brief(state, pcs),
                     scene=scene_text,
                     action_schema=json.dumps(self.ruleset.action_schema(), sort_keys=True),
                     entities=_render_intent_entities(state, known),
@@ -1229,6 +1240,13 @@ class TurnPipeline:
         )
         brief += appointments_brief(new_state, self.ruleset.clock_units())
         brief += items_brief(new_state) + talk_brief(new_state)
+        # Bonds between PCs, only while two share the scene (D-102, D-104).
+        brief += bonds_brief(new_state, new_state.pcs(self.player_id))
+        session = None
+        if isinstance(self.ruleset, Sessions):
+            session = self.ruleset.session_of(acting, new_state.to_json())
+        scene_text, bond_marks = bond_scene(new_state, new_state.pcs(self.player_id), session, dice)
+        brief += scene_text
         query = " ".join([player_input, resolution.summary if resolution else ""])
         memory = _overlay(
             self.memory.retrieve(new_state.scene, query, self.retrieve_k), state, new_state
@@ -1265,18 +1283,23 @@ class TurnPipeline:
             new_state.scene, " ".join([player_input, narration]), self.retrieve_k
         ).hits
         hits = [h.entity.id for h in found if isinstance(h, EntityRecord)]
-        extraction = self._call(
-            "extractor",
-            self.prompts.extractor.render(
-                player_input=player_input,
-                narration=narration,
-                scene=_render_scene(new_state),
-                clock=clock_text(new_state.clock, self.ruleset.clock_units()),
-                entities=json.dumps(extractor_entities(new_state, hits), sort_keys=True),
-            ),
-            calls,
-            json_schema=EXTRACTOR_OUTPUT,
+        extractor_messages = self.prompts.extractor.render(
+            player_input=player_input,
+            narration=narration,
+            scene=_render_scene(new_state),
+            clock=clock_text(new_state.clock, self.ruleset.clock_units()),
+            entities=json.dumps(extractor_entities(new_state, hits), sort_keys=True),
         )
+        schema = EXTRACTOR_OUTPUT
+        # The bond-act field only when one PC may have acted toward another (D-102).
+        if acts_asked(new_state, pcs_now, acting, player_input):
+            schema = {
+                **schema,
+                "properties": {**schema["properties"], "bond_acts": BOND_ACTS_SCHEMA},
+            }
+            last = extractor_messages[-1]
+            extractor_messages[-1] = {**last, "content": last["content"] + self.prompts.bonds}
+        extraction = self._call("extractor", extractor_messages, calls, json_schema=schema)
         extracted: list[StateDelta] = []
         past_goals: list[StateDelta] = []  # a group's replaced goals (D-080)
         output = _extractor_output(extraction.text, dropped)
@@ -1411,7 +1434,9 @@ class TurnPipeline:
         bad += [*bad_acts, *bad_bonds, *bad_items, *bad_jobs, *bad_vows, *bad_crimes, *bad_dates]
         # A want that came true or became impossible gets a new one (D-089).
         hopes, bad_hopes = want_deltas(output, new_state, pcs, turn)
-        bad += [*bad_lies, *bad_hopes]
+        # How one PC's acts toward another move their bond, priced like an NPC's (D-104).
+        ties, bad_ties = bond_deltas(output, new_state, pcs, turn)
+        bad += [*bad_lies, *bad_hopes, *bad_ties]
         dropped += [DroppedDelta(row, reason) for row, reason in bad]
         new_state = _apply_scene(
             self.ruleset,
@@ -1428,6 +1453,8 @@ class TurnPipeline:
                 *dates,
                 *lies,
                 *hopes,
+                *ties,
+                *bond_marks,
                 *past_goals,
             ],
             turn,

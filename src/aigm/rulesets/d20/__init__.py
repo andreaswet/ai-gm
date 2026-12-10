@@ -674,6 +674,9 @@ class D20:
             },
         }
 
+    def session_of(self, actor: str, state: JSON) -> int | None:
+        return experience.session_of(self, actor, state)
+
     def coin_units(self) -> dict[str, int]:
         return dict(self.pack.money)
 

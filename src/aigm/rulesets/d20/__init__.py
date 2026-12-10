@@ -3029,7 +3029,7 @@ class D20:
                         if not self._keeps_feet(changes[foe.id], name, dice, log):
                             fight = fights.with_prone(fight, foe.id, True)
                             continue
-                    if stride:  # a long-reach row attacks from its reach (D-114)
+                    if stride:  # a long-reach row attacks from its reach (D-115)
                         far = monsters.row_reach(self, char)
                         apart = max(far if far > self.pack.reach else 0, apart - stride)
                         fight = fights.with_distance(fight, foe.id, apart)
@@ -4131,7 +4131,7 @@ class D20:
         pack has no movement rules (D-056)."""
         if self.pack.movement is None:
             return None
-        own = char.get("fly") or char.get("movement")  # a flier flies (D-114)
+        own = char.get("fly") or char.get("movement")  # a flier flies (D-115)
         own = lasting.movement(char, own if _whole(own, 0) else self.pack.movement)
         for injury in char.get("injuries") or []:  # a broken leg or a lost toe (issue #407)
             if injury.get("movement") == "half":
@@ -4656,7 +4656,7 @@ class D20:
         """How far a foe attacks: a sheet foe's weapon reach, else the pack's (D-054)."""
         if "attack" in char:
             return self.pack.reach
-        # A monster row may reach further (D-114).
+        # A monster row may reach further (D-115).
         return max(self._reach(self._wielded(char)), monsters.row_reach(self, char))
 
     def _reach(self, weapon: Weapon | None) -> int:
@@ -4726,7 +4726,7 @@ class D20:
             return None
         armed = monsters.has_weapon(self, char)
         # A row that needs the weapon is rolled again without one (D-107), and one that
-        # doesn't reach this far is rolled again (D-114).
+        # doesn't reach this far is rolled again (D-115).
         usable = [n for n, a in enumerate(sheet.attacks, 1) if armed or not a.weapon]
         base = self._reach(self._wielded(char))
         near = [n for n in usable if max(base, sheet.attacks[n - 1].reach) >= apart]
@@ -5335,7 +5335,7 @@ class D20:
             shot_banes = self._shot_banes(action.params, char, weapon, apart, name)
         elif weapon.range is not None:
             raise IntentError(f"{name} can't strike in melee with the {char.get('weapon')}")
-        elif foe.get("airborne") and not weapon.long:  # D-114
+        elif foe.get("airborne") and not weapon.long:  # D-115
             raise IntentError(f"{foe_name} is in the air: only a shot or a long weapon reaches it")
         if monsters.blind(char, state.get("clock", 0)):  # as in darkness (D-111)
             if ranged:

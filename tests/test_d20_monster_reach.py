@@ -1,4 +1,4 @@
-"""Monster reach, flying, swimming and moving after an attack (D-114, issue #423). Uses the
+"""Monster reach, flying, swimming and moving after an attack (D-115, issue #423). Uses the
 made-up sample reed drake and eel hound only."""
 
 from __future__ import annotations

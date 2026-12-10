@@ -709,7 +709,7 @@ def high_hit(char: JSON, target: str, foe: JSON, ranged: bool, params: JSON) -> 
     return char.get(CLIMBED) == target
 
 
-# Reach, flying and movement after an attack (D-114).
+# Reach, flying and movement after an attack (D-115).
 
 
 def row_reach(rules: D20, char: JSON) -> int:

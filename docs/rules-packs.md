@@ -95,7 +95,7 @@ to `$AIGM_DATA_DIR/rules/sample`.
   it); a sheet with `returns = true` is banished for a shift at 0 HP and the GM's
   `lay_to_rest` ends it; `high_spot = [dice, sides]` lets characters climb on (or shoot
   `from_above`) for double damage, falling off for those dice.
-  Reach and movement (D-114): a row's `reach` (meters) lets it attack from that far; a
+  Reach and movement (D-115): a row's `reach` (meters) lets it attack from that far; a
   sheet's `fly` (meters) replaces `movement`; `airborne = true` (needs `fly`) means only
   shots and long weapons reach it, and it flies off after attacking; `swim = true` means
   water doesn't slow or hinder it.

@@ -493,7 +493,7 @@ attacks = [
   { text = "It shakes itself.", damage = [1, 4], type = "blunt" },
 ]
 
-# Made up: a flier that stays in the air, with a long-reach row (D-114).
+# Made up: a flier that stays in the air, with a long-reach row (D-115).
 [foes.reed-drake]
 creature = "monster"
 hp = 18
@@ -510,7 +510,7 @@ attacks = [
   { text = "It rakes.", damage = [1, 6], type = "slash" },
 ]
 
-# Made up: a swimmer (D-114).
+# Made up: a swimmer (D-115).
 [foes.eel-hound]
 creature = "animal"
 hp = 9

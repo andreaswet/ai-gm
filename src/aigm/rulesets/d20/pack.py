@@ -287,7 +287,7 @@ class MonsterAttack:
     curses: tuple[MagicMishap, ...] = ()
     """A ``curse`` row's own table, in the magic mishap format; one is rolled (D-113)."""
     reach: int = 0
-    """Meters the row reaches when that is more than the pack's melee reach (D-114)."""
+    """Meters the row reaches when that is more than the pack's melee reach (D-115)."""
 
 
 @dataclass(frozen=True)
@@ -325,12 +325,12 @@ class FoeSheet:
     high_spot: tuple[int, int] | None = None
     """It has a weak spot high up, reached by climbing on; the dice are the fall (D-113)."""
     fly: int | None = None
-    """Meters it flies in a turn, instead of its ``movement`` (D-114)."""
+    """Meters it flies in a turn, instead of its ``movement`` (D-115)."""
     airborne: bool = False
     """It stays in the air: only shots and long weapons reach it, and it flies off after
-    attacking (D-114)."""
+    attacking (D-115)."""
     swim: bool = False
-    """Water doesn't slow it or hinder its fighting (D-114)."""
+    """Water doesn't slow it or hinder its fighting (D-115)."""
     harmed_by: tuple[str, ...] = ()
     """Damage types, or ``magic``, that get past ``immune = ["all"]`` and ``resist =
     ["weapons"]`` (D-109)."""

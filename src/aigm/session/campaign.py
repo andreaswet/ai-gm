@@ -438,7 +438,7 @@ def _initialize_campaign(
     ]
     if build and isinstance(ruleset, CharacterCreation) and ruleset.creation_steps({}):
         for member in members:  # each is made step by step before the first turn (#223)
-            draft = {"name": member.attrs["name"]}
+            draft = {"name": member.attrs["name"], "party_size": len(members)}
             member.attrs[CREATION] = {"draft": draft, "n": 0, "rolls": []}
     scene = Scene(present=[m.id for m in members], summary=OPENING_SCENE)
     state = GameState(entities={m.id: m for m in members}, scene=scene)
@@ -661,7 +661,11 @@ class CampaignSession:
             elif action == "roll_rest":
                 record["draft"] = self.ruleset.roll_rest(record["draft"], dice)
             elif action == "start_over":
-                record["draft"] = {"name": record["draft"].get("name") or entity.attrs["name"]}
+                old = record["draft"]
+                record["draft"] = {
+                    "name": old.get("name") or entity.attrs["name"],
+                    **({"party_size": old["party_size"]} if "party_size" in old else {}),
+                }
             elif action == "finish":
                 entity.attrs = self.ruleset.finish(record["draft"])
                 store.replace_initial_state(self._state)

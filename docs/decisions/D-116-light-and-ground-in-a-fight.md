@@ -10,7 +10,7 @@
 - **Monsters see in the dark** unless their sheet says `dark_blind`.
 - **A leap** is part of a move: up to half the movement; a quarter or less needs no roll, more needs the footing roll.
 - **The footing skill** is a pack field (`[combat] footing_skill`), the evade skill when left out.
-- **Not here:** light sources (torches, lamps, candles), which come in their own change.
+- **Light sources** are pack items with a radius and a die. Lighting one is an action and needs fire: a carried fire-starter, a fire or light the GM says is at hand (with a reason), or, outside a fight, a stretch and the pack's kindling roll. A lit light takes a hand, unless it is the weapon. It burns up to a shift; each stretch its die is rolled and a 1 puts it out. A torch also rolls when it hits as a weapon, a candle when its bearer attacks or is attacked. A light that goes out is used up, unless it burns fuel: then it stays and takes a dose each time it is lit. The GM still names the fight's light; code doesn't work out who stands inside a light's radius.
 
 **Why:** Book pp. 43 and 83 give these as fixed rules for a place, so the place belongs to the fight's state, not to each roll (golden rule 7). Keeping it in the fight lets foes' turns, which code runs without a GM call, follow the same light and ground.
 

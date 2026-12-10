@@ -71,6 +71,16 @@ to `$AIGM_DATA_DIR/rules/sample`.
 - `[disease]` (issue #363) gives `damage = [dice, sides]`, the sick `condition`
   and an optional `herbs` item that gives a carer a boon. Each
   `[diseases.<name>]` has a `virulence`.
+- `[foes.<kind>]` (D-054) is a foe sheet. A monster's sheet has six `attacks` rows,
+  rolled by code. A row has `text` and may have `damage` and `type`, `effect`
+  (`knock_down`, `push` with meters, `condition`, `fear`, `poison`, `disease`, `held`),
+  `condition` (a pack condition or `any`, with any effect), `parry` (`true`, or
+  `"shield"` for a shield only), `dodge = false`, `ignore_armor`, `area`, and (D-106)
+  `target` (an attribute, or `metal`: code aims at the highest), `targets` (how many it
+  hits; the GM names the rest), `strikes` (dice for several strikes, each defended),
+  `thrown` (dice for meters hurled, the same damage, landing prone), `weapon` with
+  `weapon_times` (the sheet's weapon dice, rolled again without a weapon),
+  `prone_damage`, `drain` (the monster heals the damage) and `fear_bane`.
 - `[falling]` (issue #364) gives `meters` of height per damage die, the die
   `sides`, and the `skill` whose success halves the dice.
 - `[water]` (issue #364) gives the swim `skill`, the `heavy` armor that gives a

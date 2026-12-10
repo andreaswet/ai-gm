@@ -135,6 +135,7 @@ def test_the_action_schema_lists_the_foe_kinds() -> None:
         "marsh-witch",
         "marsh-hound",
         "bog-wyrm",
+        "thorn-ogre",
     ]
     assert kinds["creatures"]["marsh-hound"] == "animal"
 

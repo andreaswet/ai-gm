@@ -359,8 +359,24 @@ attacks = [
   { text = "It snaps with needle teeth.", damage = [1, 10], type = "pierce" },
   { text = "It rams its whole bulk forward.", damage = [1, 8], type = "blunt", effect = "push", push = 4 },
   { text = "It sprays a stinging bile all around.", damage = [1, 4], effect = "condition", condition = "clumsy", ignore_armor = true, area = true },
-  { text = "It rises and lets out a drowning wail.", effect = "fear" },
+  { text = "It rises and lets out a drowning wail.", effect = "fear", fear_bane = true },
   { text = "It coils around its prey.", effect = "held", parry = true },
+]
+
+# A made-up armed monster showing the other row fields (D-106).
+[foes.thorn-ogre]
+creature = "monster"
+hp = 24
+movement = 8
+weapon = "Greataxe"
+size = "large"
+attacks = [
+  { text = "It flings its foe away.", thrown = [1, 6], type = "blunt", condition = "any" },
+  { text = "It brings its axe down twice over.", weapon = true, weapon_times = 2, damage = [1, 4], parry = true },
+  { text = "It goes for the strongest and bowls them over.", target = "MIG", damage = [1, 6], prone_damage = [1, 4], effect = "knock_down" },
+  { text = "It rakes two foes at once and licks its claws.", targets = 2, damage = [1, 6], type = "slash", drain = true },
+  { text = "It flails at whoever clanks the most.", target = "metal", strikes = [1, 3], damage = [1, 4], parry = "shield" },
+  { text = "It bites with rotten teeth.", damage = [1, 6], effect = "disease", disease = "Marsh ague", dodge = false },
 ]
 
 # What a new person is rolled on (D-068). Made up for tests.

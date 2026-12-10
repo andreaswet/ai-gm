@@ -192,6 +192,17 @@ off instead), `curse` or `animal` (kept on the sheet until a morning roll of 1 o
 `ends` die; `kinds` lists the foe sheets an animal row picks from), `friend`, `backfire`,
 `younger` or `older` (one age group in `[creation.ages]`, attributes follow the table),
 or `demon` (the GM brings one within a shift).
+Spell effects in code (issue #385): `damage`, `heal` and `push` roll `dice`
+(`[count, sides]`; each power level beyond 1 adds a die), and `test_harm` makes the
+target roll `skill` and takes the dice on a failure. Options: `defence` (`none`,
+`dodge`, or `ranged`: dodge, or parry with a shield like a shot; an area spell defaults to
+`dodge`, and the GM names who is caught and who dodges), `chain` (dice for each jump to a
+random foe near the last), `extra_targets` (a level beyond 1 may hit one more target
+instead of adding a die), `only` (natures it works on), `not_monsters`, `not_sizes`,
+`ignore_armor`, `ignore_metal`, `damage_type`, `indoors_double` (twice the WP indoors),
+`injuries` (`healing` or `any`: a healing spell also heals one severe injury),
+`others_only` and `prone` (a push leaves its targets prone). A natural 1's "double" pick
+counts the damage or healing twice.
 
 A foe sheet can say `never_breaks = true` for a foe that never flees or
 surrenders (issue #317). Any other foe may give up once it is badly hurt (half

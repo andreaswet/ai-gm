@@ -20,6 +20,8 @@ class DefendedAttack(Action):
 
 
 def action_choice(rules: D20, action: Action, state: JSON, pick: Pick | None) -> FoeTurn | None:
+    if action.kind == "cast":
+        return _spell_choice(rules, action, state, pick)
     if (
         action.kind != "attack"
         or action.params.get("topple")
@@ -41,6 +43,31 @@ def action_choice(rules: D20, action: Action, state: JSON, pick: Pick | None) ->
             question="How should this foe react if the incoming strike hits?",
         )
     return None
+
+
+def _spell_choice(rules: D20, action: Action, state: JSON, pick: Pick | None) -> FoeTurn | None:
+    """How a foe meets a spell aimed at it that can be dodged, or parried with a shield like
+    a shot (D-101). An area spell's dodges are named in the cast instead."""
+    name = action.params.get("spell")
+    spell = rules.pack.spells.get(name) if isinstance(name, str) else None
+    target = action.params.get("target")
+    if spell is None or spell.defence == "none" or spell.area or pick is not None:
+        return None
+    options = tuple(
+        (key, label)
+        for key, label in options_for(rules, state, action.actor, target, ranged=True)
+        if "+" not in key and (spell.defence == "ranged" or not key.startswith("parry"))
+    )
+    if len(options) < 2 or not isinstance(target, str):
+        return None
+    char = state["entities"][target]
+    return FoeTurn(
+        target,
+        entity_title(char) or target,
+        options,
+        tuple(state["fight"].get("log", [])),
+        question="How should this foe meet the spell if it is cast?",
+    )
 
 
 def with_action_choice(action: Action, option: str) -> Action:

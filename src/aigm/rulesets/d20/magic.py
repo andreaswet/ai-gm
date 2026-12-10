@@ -37,10 +37,11 @@ EFFECTS = (
     "charge",
     "permanence",
 )
-BUILT = ("gm",)
+BUILT = ("gm", "damage", "heal", "push", "test_harm")
 """Effects code runs today; the others wait on later magic issues (D-101)."""
 TIMES = ("action", "reaction", "stretch", "shift")
 RITUALS = ("stretch", "shift")
+DEFENCES = ("none", "dodge", "ranged")
 DURATIONS = ("instant", "round", "stretch", "shift", "concentration", "permanent")
 REQUIREMENTS = ("word", "gesture", "focus", "ingredient")
 AREAS = ("sphere", "cone")
@@ -72,6 +73,35 @@ class Spell:
     """An item used up by the casting, when the ingredient is an item."""
     prerequisite: tuple[str, ...] = ()
     """Spells or schools, any one of which must be known to learn it."""
+    dice: tuple[int, int] | None = None
+    """Damage, healing or push dice at power level 1; each level beyond adds a die."""
+    chain: tuple[tuple[int, int], ...] = ()
+    """Dice for each further target the spell jumps to, near the one before."""
+    defence: str = "none"
+    """How a target may meet it: ``none``, ``dodge``, or ``ranged`` (dodge, or parry with a
+    shield, as a shot)."""
+    damage_type: str | None = None
+    ignore_armor: bool = False
+    ignore_metal: bool = False
+    """Metal armor doesn't help against it."""
+    only: tuple[str, ...] = ()
+    """Natures it works on (such as undead); empty for anyone."""
+    not_monsters: bool = False
+    extra_targets: bool = False
+    """Each level beyond the first may hit one more target instead of adding a die."""
+    indoors_double: bool = False
+    """Costs twice the WP indoors."""
+    injuries: str | None = None
+    """A healing spell also heals one severe injury: ``healing`` (one that heals with time)
+    or ``any``."""
+    others_only: bool = False
+    """It can't be cast on the caster."""
+    prone: bool = False
+    """A push spell leaves its targets prone."""
+    not_sizes: tuple[str, ...] = ()
+    """Foe sizes it has no effect on."""
+    skill: str | None = None
+    """The skill a ``test_harm`` target rolls; on a failure it takes the dice."""
 
 
 MISHAP_EFFECTS = (
@@ -174,10 +204,55 @@ def parse(
     )
     magic = Magic(str(attribute), tuple(schools), grimoire, **numbers, metal=metal, mishaps=mishaps)
     skills.update(dict.fromkeys(schools, magic.attribute))
-    return magic, _spells(spells, magic)
+    return magic, _spells(spells, magic, skills)
 
 
-def _spells(table: object, magic: Magic) -> dict[str, Spell]:
+def _dice(value: object, where: str) -> tuple[int, int]:
+    if not (
+        isinstance(value, list) and len(value) == 2 and all(type(d) is int and d > 0 for d in value)
+    ):
+        raise ValueError(f"{where} must be [count, sides]")
+    return (value[0], value[1])
+
+
+def _numbers(row: dict[str, Any], where: str, effect: str, skills: dict[str, str]) -> JSON:
+    """The effect's own numbers and flags."""
+    out: JSON = {}
+    if "dice" in row:
+        out["dice"] = _dice(row["dice"], f"{where}.dice")
+    elif effect in ("damage", "heal", "push", "test_harm"):
+        raise ValueError(f"{where}: {effect} needs dice")
+    chain = row.get("chain", [])
+    if not isinstance(chain, list):
+        raise ValueError(f"{where}.chain must list dice")
+    out["chain"] = tuple(_dice(d, f"{where}.chain") for d in chain)
+    defence = row.get("defence", "dodge" if row.get("area") else "none")
+    if defence not in DEFENCES:
+        raise ValueError(f"{where}: defence must be one of {', '.join(DEFENCES)}")
+    out["defence"] = defence
+    for key in (
+        "ignore_armor", "ignore_metal", "not_monsters", "extra_targets", "indoors_double",
+        "others_only", "prone",
+    ):  # fmt: skip
+        out[key] = _flag(row, key, where, False)
+    for key in ("only", "not_sizes"):
+        value = row.get(key, [])
+        if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+            raise ValueError(f"{where}.{key} must list words")
+        out[key] = tuple(value)
+    for key in ("damage_type", "injuries", "skill"):
+        if (value := row.get(key)) is not None:
+            if not isinstance(value, str):
+                raise ValueError(f"{where}.{key} must be a word")
+            out[key] = value
+    if out.get("injuries") not in (None, "healing", "any"):
+        raise ValueError(f"{where}.injuries must be healing or any")
+    if effect == "test_harm" and out.get("skill") not in skills:
+        raise ValueError(f"{where}: test_harm needs a skill from the pack")
+    return out
+
+
+def _spells(table: object, magic: Magic, skills: dict[str, str]) -> dict[str, Spell]:
     if table is None:
         return {}
     if not isinstance(table, dict):
@@ -236,6 +311,7 @@ def _spells(table: object, magic: Magic) -> dict[str, Spell]:
             items["focus"],
             items["ingredient"],
             tuple(prerequisite),
+            **_numbers(row, where, str(effect), skills),
         )
     for spell in out.values():
         unknown = [p for p in spell.prerequisite if p not in out and p not in magic.schools]

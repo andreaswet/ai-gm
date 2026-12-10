@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 from aigm.core.names import entity_title
 from aigm.ruleset import JSON, Action, Button, Choice, IntentError, Pick, Resolution, StateDelta
-from aigm.rulesets.d20 import abilities, gear, magic
+from aigm.rulesets.d20 import abilities, gear, magic, spell_effects
 from aigm.rulesets.d20 import fight as fights
 from aigm.rulesets.d20.magic import Spell
 
@@ -161,8 +161,15 @@ def cast(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
             )
         changes.set(actor, CASTING, None)
     target = _in_range(rules, spell, params.get("target"), state, actor)
+    aimed: list[str] = []
+    if spell.effect in spell_effects.EFFECTS:
+        aimed = spell_effects.targets(rules, spell, action, state)
+        for eid in aimed[1:] if not spell.area else ():
+            _in_range(rules, spell, eid, state, actor)
     power = magic.power_level(pack.magic, spell, params.get("power"))
     wp_cost = magic.cost(pack.magic, spell, power)
+    if spell.indoors_double and params.get("indoors") is True:
+        wp_cost *= 2
     wp = char.get("wp", 0) if isinstance(char.get("wp"), int) else 0
     slip: list[list[str]] = []
     free = ""
@@ -214,6 +221,7 @@ def cast(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
         "caster": who,
         **({"free_cast": free} if free else {}),
         **({"spell_target": changes.name(target)} if target else {}),
+        **({"aimed": aimed} if aimed else {}),
     }
     level = f" at power level {power}" if spell.power else ""
     summary = f"{who} casts {spell.name}{level}"
@@ -270,7 +278,7 @@ def cast(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
         summary += f". It takes {'twice ' if grimoire else ''}a {spell.time}"
     details["slip"] = slip
     resolution = Resolution(success, summary, changes.deltas, details)
-    return _effect(rules, action, resolution) if success else resolution
+    return _effect(rules, action, state, resolution, dice) if success else resolution
 
 
 def _in_range(rules: D20, spell: Spell, target: object, state: JSON, actor: str) -> str | None:
@@ -298,10 +306,14 @@ def _party(state: JSON) -> list[str]:
     return list(state.get("party") or [])
 
 
-def _effect(rules: D20, action: Action, resolution: Resolution) -> Resolution:
-    """What a spell that worked does. Effects the GM tells are only told (D-101)."""
+def _effect(
+    rules: D20, action: Action, state: JSON, resolution: Resolution, dice: Dice
+) -> Resolution:
+    """What a spell that worked does: damage, healing and pushes in code, the rest told by
+    the GM (D-101)."""
     details = {**resolution.details, "spell_works": True}
-    return Resolution(resolution.success, resolution.summary, resolution.deltas, details)
+    out = Resolution(resolution.success, resolution.summary, resolution.deltas, details)
+    return spell_effects.apply(rules, action, state, out, dice)
 
 
 def choices(rules: D20, action: Action, resolution: Resolution, state: JSON) -> list[Choice]:
@@ -350,6 +362,7 @@ def choose(
             summary += ". The caster may cast another spell at once, with a bane"
         else:
             summary += f". {spell['name']} goes off with double force"
+            return spell_effects.double(rules, state, Resolution(True, summary, deltas, details))
         return Resolution(True, summary, deltas, details)
     paid, pushed, cost, _harm = rules._pay_push(action.actor, pick, offered["push"], state)
     skill, target = details["skill"], details["target"]
@@ -381,7 +394,7 @@ def choose(
         details["slip"] = [*details["slip"], *found.get("slip", [])]
         deltas += changes.deltas
     out = Resolution(roll.success, summary, deltas, details)
-    return _effect(rules, action, out) if roll.success else out
+    return _effect(rules, action, state, out, dice) if roll.success else out
 
 
 def free_cast(rules: D20, actor: str, params: JSON, state: JSON) -> bool:
@@ -452,10 +465,39 @@ def rows(rules: D20, actor: str, state: JSON) -> list[tuple[str, str, str, Butto
             if spell.power
             else ()
         )
+        if spell.effect in spell_effects.EFFECTS:  # the button picks a target at level 1
+            options = _aims(rules, spell, actor, state)
+            if not reason and spell.area and not state.get("fight"):
+                reason = "Say in your words who it catches."
+            elif not reason and not spell.area and not options:
+                reason = "There is no one to cast it at."
         label = f"Cast {name}" + (" from the grimoire" if grimoire else "")
         button = Button(f"cast:{name}", label, enabled=not reason, reason=reason, options=options)
         out.append((name, spell.text, cost, button, note))
     return out
+
+
+def _aims(rules: D20, spell: Spell, actor: str, state: JSON) -> tuple[tuple[str, str], ...]:
+    """Whom a Cast button may aim a single-target spell at: foes in range in a fight, or
+    for healing the caster and the others present who aren't foes."""
+    if spell.area:
+        return ()
+    chars, fight = state["entities"], state.get("fight")
+    present = (state.get("scene") or {}).get("present", [])
+    foes = rules._foes_up(state) if fight else []
+    if spell.effect == "heal":
+        ids = [e for e in present if e not in foes and isinstance(chars[e].get("hp"), int)]
+        ids = [e for e in ids if not (spell.others_only and e == actor)]
+    else:
+        ids = foes if fight else [e for e in present if e != actor]
+    out = []
+    for eid in ids:
+        try:
+            _in_range(rules, spell, eid, state, actor)
+        except IntentError:
+            continue
+        out.append((eid, entity_title(chars[eid]) or eid))
+    return tuple(out)
 
 
 def press(rules: D20, actor: str, button: str, option: str | None, state: JSON) -> Action:
@@ -470,8 +512,14 @@ def press(rules: D20, actor: str, button: str, option: str | None, state: JSON) 
         raise IntentError(f"pick one of {', '.join(dict(use.options))}")
     char = state["entities"][actor]
     params: JSON = {"spell": name}
-    if option:
-        params["power"] = int(option)
+    spell = rules.pack.spells[name]
+    if spell.effect not in spell_effects.EFFECTS:
+        if option:
+            params["power"] = int(option)
+    elif spell.area:
+        params["targets"] = rules._foes_up(state)
+    elif option:
+        params["target"] = option
     if name not in magic.ready(rules.pack.spells, char):
         params["grimoire"] = True
     return Action("cast", actor, params)
@@ -501,6 +549,7 @@ def brief_lines(details: JSON) -> list[str]:
             f"{who}'s spell {spell['name']} fails: it has no effect, though the WP is spent. "
             "Describe how freely, without any lasting effect."
         )
+    lines += spell_effects.brief_lines(details)
     if details.get("body"):
         lines.append(f"{who} draws power from their own body and is hurt by it.")
     if found := details.get("magic_mishap"):
@@ -527,6 +576,28 @@ def schema(rules: D20) -> list[JSON]:
         "target": {
             "type": "string",
             "description": "The exact ID of whom it is cast on, if not the caster.",
+        },
+        "also": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "For a spell that can hit more targets at higher power: the "
+            "exact IDs of the extra targets, one for each level beyond 1.",
+        },
+        "targets": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "As game master, for an area spell: the exact IDs of everyone "
+            "caught in the area.",
+        },
+        "dodging": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "As game master, for an area spell in a fight: the IDs of foes "
+            "caught who try to dodge it (it uses their turn).",
+        },
+        "indoors": {
+            "type": "boolean",
+            "description": "True when the spell is cast indoors or underground.",
         },
         "grimoire": {
             "type": "boolean",

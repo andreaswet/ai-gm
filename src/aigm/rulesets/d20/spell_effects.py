@@ -15,7 +15,10 @@ if TYPE_CHECKING:
     from aigm.dice import Dice
     from aigm.rulesets.d20 import D20, _Changes
 
-EFFECTS = ("damage", "heal", "push", "test_harm", "hold", "resist", "boost", "ward", "dispel")
+EFFECTS = (
+    "damage", "heal", "push", "test_harm", "hold", "resist", "boost", "ward", "dispel",
+    "transfer",
+)  # fmt: skip
 """Spell effects this module carries out."""
 HOSTILE = ("damage", "push", "test_harm", "hold", "resist")
 """Effects a ward weakens."""
@@ -118,6 +121,9 @@ def apply(
                         continue
         if spell.effect == "heal":
             row.update(_heal(rules, spell, changes, eid, count, sides, dice))
+            continue
+        if spell.effect == "transfer":
+            row.update(_transfer(changes, action, eid, count, sides, dice))
             continue
         if spell.effect in ("hold", "resist", "boost", "ward", "dispel"):
             if lower:
@@ -250,6 +256,23 @@ def _heal(
     return out
 
 
+def _transfer(
+    changes: _Changes, action: Action, eid: str, count: int, sides: int, dice: Dice
+) -> JSON:
+    """Move WP between the caster and the target: ``give`` (the default) or ``take``, up to
+    what the giver has and the taker can hold."""
+    take = action.params.get("direction") == "take"
+    giver, taker = (eid, action.actor) if take else (action.actor, eid)
+    rolled = sum(dice.roll(count, sides, label="WP moved")) if count else 0
+    have = changes[giver].get("wp", 0)
+    room = changes[taker].get("max_wp", 0) - changes[taker].get("wp", 0)
+    moved = max(0, min(rolled, have, room))
+    if moved:
+        changes.set(giver, "wp", have - moved)
+        changes.set(taker, "wp", changes[taker].get("wp", 0) + moved)
+    return {"moved": moved, "from": changes.name(giver), "to": changes.name(taker)}
+
+
 def _chain(
     rules: D20,
     spell: Spell,
@@ -340,6 +363,8 @@ def brief_lines(details: JSON) -> list[str]:
             if row.get("injury"):
                 line += f" and recovers from {row['injury']}"
             lines.append(line + ".")
+        elif "moved" in row:
+            lines.append(f"{row['moved']} WP pass from {row['from']} to {row['to']}.")
         elif said := lasting.brief_lines(row):
             lines += said
         elif row.get("test") and "damage" not in row:

@@ -43,7 +43,6 @@ EFFECTS = (
     *ELSEWHERE,
 )
 NEEDS = {
-    "school": "learning magic",
     "craft": "crafting with prices",
     "smash_object": "objects with armor",
 }

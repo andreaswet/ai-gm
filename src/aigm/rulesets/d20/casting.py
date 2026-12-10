@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 from aigm.core.names import entity_title
 from aigm.ruleset import JSON, Action, Button, Choice, IntentError, Pick, Resolution, StateDelta
-from aigm.rulesets.d20 import abilities, gear, lasting, magic, spell_effects
+from aigm.rulesets.d20 import abilities, gear, lasting, magic, spell_effects, study
 from aigm.rulesets.d20 import fight as fights
 from aigm.rulesets.d20.magic import Spell
 
@@ -56,6 +56,8 @@ def check_prepare(rules: D20, char: JSON, names: object) -> list[str]:
     for name in out:
         if name not in have:
             raise IntentError(f"{who} doesn't know the spell {name!r}")
+        if name in study.unrecorded(char):
+            raise IntentError(f"{name} isn't written in {who}'s grimoire yet")
     limit = prepared_limit(rules, char)
     if len(out) > limit:
         raise IntentError(f"{who} can keep only {limit} spells prepared")
@@ -107,6 +109,8 @@ def check(rules: D20, actor: str, spell_name: object, state: JSON, *, grimoire: 
             raise IntentError("a reaction spell can't be cast from the grimoire")
         if not has_grimoire(rules, char):
             raise IntentError(f"{who} has no grimoire")
+        if spell.name in study.unrecorded(char):
+            raise IntentError(f"{spell.name} isn't written in {who}'s grimoire yet")
     elif spell.name not in magic.ready(pack.spells, char):
         raise IntentError(
             f"{spell.name} isn't prepared: cast it from the grimoire (twice as long) or "
@@ -243,6 +247,8 @@ def cast(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
         banes = rules._condition_banes(char, attribute, school)
         if again:
             banes.append("a second spell at once")
+        if spell.effect == "transfer" and params.get("unwilling") is True:
+            banes.append("an unwilling target")
         roll = roll_under(target, [], banes, dice, f"{school} roll")
         success = roll.success
         slip += [["Bane", b] for b in banes]
@@ -636,6 +642,14 @@ def schema(rules: D20) -> list[JSON]:
         "indoors": {
             "type": "boolean",
             "description": "True when the spell is cast indoors or underground.",
+        },
+        "direction": {
+            "enum": ["give", "take"],
+            "description": "For a spell that moves WP: give the caster's WP or take the target's.",
+        },
+        "unwilling": {
+            "type": "boolean",
+            "description": "As game master: true when the target of a WP-moving spell refuses it.",
         },
         "grimoire": {
             "type": "boolean",

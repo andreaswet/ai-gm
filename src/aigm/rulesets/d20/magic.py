@@ -39,7 +39,7 @@ EFFECTS = (
 )
 BUILT = (
     "gm", "damage", "heal", "push", "test_harm", "hold", "resist", "boost", "ward", "protect",
-    "dispel",
+    "dispel", "transfer",
 )  # fmt: skip
 """Effects code runs today; the others wait on later magic issues (D-101)."""
 TIMES = ("action", "reaction", "stretch", "shift")
@@ -172,6 +172,8 @@ class Magic:
     """Metal armor or a metal weapon at hand blocks magic."""
     mishaps: tuple[MagicMishap, ...] = ()
     """The magical mishap table a natural 20 on a casting roll rolls on (D-081)."""
+    study_skill: str = ""
+    """The skill rolled to learn a spell from a found grimoire; the attribute if empty."""
 
 
 def parse(
@@ -221,7 +223,13 @@ def parse(
         _mishap(row, f"magic.mishaps[{i}]", conditions)
         for i, row in enumerate(table.get("mishaps", []))
     )
-    magic = Magic(str(attribute), tuple(schools), grimoire, **numbers, metal=metal, mishaps=mishaps)
+    study = table.get("study_skill", attribute)
+    if study not in skills and study not in attributes:
+        raise ValueError("magic.study_skill must be a skill or attribute")
+    magic = Magic(
+        str(attribute), tuple(schools), grimoire, **numbers, metal=metal, mishaps=mishaps,
+        study_skill=str(study),
+    )  # fmt: skip
     skills.update(dict.fromkeys(schools, magic.attribute))
     return magic, _spells(spells, magic, {**skills, **dict.fromkeys(attributes, "")}, conditions)
 
@@ -241,7 +249,7 @@ def _numbers(
     out: JSON = {}
     if "dice" in row:
         out["dice"] = _dice(row["dice"], f"{where}.dice")
-    elif effect in ("damage", "heal", "push", "test_harm"):
+    elif effect in ("damage", "heal", "push", "test_harm", "transfer"):
         raise ValueError(f"{where}: {effect} needs dice")
     chain = row.get("chain", [])
     if not isinstance(chain, list):

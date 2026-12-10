@@ -283,7 +283,12 @@ def _cold(rules: D20, changes: _Changes, eid: str, end: int, dice: Dice) -> list
     from aigm.rulesets.d20 import roll_under
 
     cold, lines = rules.pack.cold, []
-    while cold and (chill := changes[eid].get("cold")) and chill["next"] <= end:
+    while (
+        cold
+        and (chill := changes[eid].get("cold"))
+        and chill.get("next") is not None  # chilled by a spell, not exposed (#419)
+        and chill["next"] <= end
+    ):
         char, name = changes[eid], changes.name(eid)
         if char.get("dead"):
             break

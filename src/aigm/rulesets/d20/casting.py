@@ -150,7 +150,7 @@ def cast(rules: D20, action: Action, state: JSON, dice: Dice, hold: bool = False
     item_spell = arcana.bound(
         state["entities"][actor], params.get("from_item"), str(params.get("spell"))
     )
-    if item_spell is not None:  # a spell bound into an item: no WP, no roll (D-101)
+    if item_spell is not None:  # a spell bound into an item: no roll (D-101)
         spell = pack.spells[item_spell["spell"]]
     else:
         spell = check(rules, actor, params.get("spell"), state, grimoire=grimoire)
@@ -193,13 +193,15 @@ def cast(rules: D20, action: Action, state: JSON, dice: Dice, hold: bool = False
         wp_cost *= 2
     wp = char.get("wp", 0) if isinstance(char.get("wp"), int) else 0
     slip: list[list[str]] = []
-    if item_spell is not None:
-        power, wp_cost = item_spell["power"], 0
+    if item_spell is not None:  # the user pays its WP (issue #419)
+        power = item_spell["power"]
+        wp_cost = magic.cost(pack.magic, spell, power)
         item = str(params["from_item"])
-        rest = {k: v for k, v in (char.get(arcana.BOUND) or {}).items() if k != item}
-        changes.set(actor, arcana.BOUND, rest)
+        if not item_spell.get("permanent"):  # used up, unless made permanent
+            rest = {k: v for k, v in (char.get(arcana.BOUND) or {}).items() if k != item}
+            changes.set(actor, arcana.BOUND, rest)
         slip.append(["Item", f"{spell.name} released from the {item}"])
-    elif (store := arcana.stored(char, params.get("wp_from"))) > 0:
+    if (store := arcana.stored(char, params.get("wp_from"))) > 0:
         drawn = min(store, wp_cost)
         item = str(params["wp_from"])
         changes.set(actor, arcana.STORES, {**(char.get(arcana.STORES) or {}), item: store - drawn})
@@ -220,7 +222,7 @@ def cast(rules: D20, action: Action, state: JSON, dice: Dice, hold: bool = False
     body = 0
     if wp >= wp_cost:
         changes.set(actor, "wp", wp - wp_cost)
-    elif wp == 0 and params.get("body_die") is not None:
+    elif wp == 0 and params.get("body_die") is not None and item_spell is None:
         sides = params["body_die"]
         if sides not in magic.BODY_DICE:
             raise IntentError(
@@ -278,6 +280,8 @@ def cast(rules: D20, action: Action, state: JSON, dice: Dice, hold: bool = False
             banes.append("a second spell at once")
         if spell.effect == "transfer" and params.get("unwilling") is True:
             banes.append("an unwilling target")
+        if spell.area and params.get("sparing") is True:  # issue #419
+            banes.append("sparing someone in the area")
         roll = roll_under(target, [], banes, dice, f"{school} roll")
         success = roll.success
         slip += [["Bane", b] for b in banes]
@@ -341,7 +345,7 @@ def resolve(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
             raise IntentError(f"{who} can't act now")
         if caster in (*fight.get("acted", []), *fight.get("reacted", [])):
             raise IntentError(f"{who} has had their turn this round")
-    keep = ("spell", "power", "target", "also", "targets", "dodging", "indoors")
+    keep = ("spell", "power", "target", "also", "targets", "dodging", "sparing", "indoors")
     cast_action = Action("cast", caster, {k: params[k] for k in keep if k in params})
     held = lasting.concentrating(state, caster)
     result = cast(rules, cast_action, state, dice, hold=True)
@@ -728,6 +732,11 @@ def schema(rules: D20) -> list[JSON]:
             "description": "As game master, for an area spell in a fight: the IDs of foes "
             "caught who try to dodge it (it uses their turn).",
         },
+        "sparing": {
+            "type": "boolean",
+            "description": "For an area spell: the caster leaves someone in the area out "
+            "(they are not in targets). It gives a bane on the casting roll.",
+        },
         "indoors": {
             "type": "boolean",
             "description": "True when the spell is cast indoors or underground.",
@@ -770,7 +779,9 @@ def schema(rules: D20) -> list[JSON]:
             else {}
         ),
     }
-    aim = {k: cast[k] for k in ("power", "target", "also", "targets", "dodging", "indoors")}
+    aim = {
+        k: cast[k] for k in ("power", "target", "also", "targets", "dodging", "sparing", "indoors")
+    }
     return [
         {
             "description": "As GM, call this when a non-player character who knows magic "

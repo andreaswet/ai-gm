@@ -213,6 +213,8 @@ class MonsterAttack:
     """Whether the row can catch several characters; the AI as GM names who (D-062)."""
     poison: str | None = None
     """The pack poison an ``effect = "poison"`` row gives (issue #363)."""
+    magic: bool = False
+    """A magical attack: a ward or a counter-spell takes damage dice off it (issue #418)."""
 
 
 @dataclass(frozen=True)
@@ -1148,6 +1150,7 @@ def _monster_attack(where: str, row: object, conditions: dict[str, str]) -> Mons
         "ignore_armor",
         "area",
         "poison",
+        "magic",
     }:
         raise ValueError(f"{where}: unknown fields")
     poison = row.get("poison")
@@ -1177,6 +1180,7 @@ def _monster_attack(where: str, row: object, conditions: dict[str, str]) -> Mons
         ignore_armor=_flag(row, "ignore_armor", where),
         area=_flag(row, "area", where),
         poison=poison,
+        magic=_flag(row, "magic", where),
     )
 
 

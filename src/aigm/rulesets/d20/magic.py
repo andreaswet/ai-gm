@@ -29,6 +29,7 @@ EFFECTS = (
     "boost",
     "ward",
     "protect",
+    "counter",
     "dispel",
     "transfer",
     "summon",
@@ -39,11 +40,15 @@ EFFECTS = (
 )
 BUILT = (
     "gm", "damage", "heal", "push", "test_harm", "hold", "resist", "boost", "ward", "protect",
-    "dispel", "transfer", "summon", "resurrect", "bind", "charge", "permanence",
+    "counter", "dispel", "transfer", "summon", "resurrect", "bind", "charge", "permanence",
 )  # fmt: skip
 """Effects code runs today; the others wait on later magic issues (D-101)."""
 TIMES = ("action", "reaction", "stretch", "shift")
 RITUALS = ("stretch", "shift")
+REACTIONS = ("protect", "counter")
+"""Effects cast as a reaction to an attack or a spell: ``protect`` cuts a blow's damage by
+dice, ``counter`` cuts an enemy spell's power, or a magical monster attack's dice, by its own
+power level."""
 DEFENCES = ("none", "dodge", "ranged")
 BOOSTS = ("armor", "movement", "boon", "unarmed")
 RESISTS = ("sleep", "control")
@@ -318,6 +323,8 @@ def _numbers(
     out["within"] = tuple(within)
     if effect == "protect" and "dice" not in out:
         raise ValueError(f"{where}: protect needs dice")
+    if effect == "counter" and row.get("time") != "reaction":
+        raise ValueError(f"{where}: counter is cast as a reaction")
     return out
 
 

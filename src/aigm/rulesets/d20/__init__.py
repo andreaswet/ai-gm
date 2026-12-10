@@ -134,6 +134,7 @@ from aigm.ruleset import (
 )
 from aigm.rulesets.d20 import (
     abilities,
+    answers,
     arcana,
     camp,
     carry,
@@ -1825,6 +1826,8 @@ class D20:
             return self._attack_choices(action, details, state)
         if action.kind == "cast":
             return casting.choices(self, action, resolution, state)
+        if action.kind == "npc_cast":
+            return answers.choices(self, resolution, state)
         if action.kind != "test" or "pushed" in details or "roll" not in details:
             return []
         if details.get("passive"):
@@ -1985,6 +1988,8 @@ class D20:
             return fear.continue_fear(self, resolution, state, dice, pick)
         if action.kind == "cast":
             return casting.choose(self, action, resolution, pick, state, dice)
+        if action.kind == "npc_cast":
+            return answers.choose(self, action, resolution, pick, state, dice)
         offered = self.choices(action, resolution, state)
         if (
             action.kind in ("attack", "escape")
@@ -2053,6 +2058,8 @@ class D20:
     ) -> Resolution | None:
         if action.kind == "fear" and "fear_pending" in resolution.details:
             return fear.continue_fear(self, resolution, state, dice)
+        if action.kind == "npc_cast" and answers.ANSWER in resolution.details:
+            return answers.choose(self, action, resolution, None, state, dice)
         return None
 
     def resolve_compelled(self, action: Action, state: JSON, dice: Dice) -> Resolution | None:
@@ -2296,8 +2303,17 @@ class D20:
             ),
             *self._ability_defences(pending, state, whom),
             *(
-                Choice(c["id"], c["label"], c["hint"], enabled=not c["reason"], reason=c["reason"])
-                for c in lasting.protect_choices(self, char, pending["target"], state, whom)
+                Choice(
+                    c["id"],
+                    c["label"],
+                    c["hint"],
+                    options=c["options"],
+                    enabled=not c["reason"],
+                    reason=c["reason"],
+                )
+                for c in lasting.protect_choices(
+                    self, char, pending["target"], state, whom, bool(pending.get("magic"))
+                )
             ),
             Choice("take", "Take it", f"{whom}Let {attacker}'s blow land."),
         ]
@@ -2802,7 +2818,7 @@ class D20:
                     log.append(turned[-1])
             brawl_blow = capture or (bool(fight and fight.get("brawl")) and fights.brawler(char))
             damage, defence, defended, counter_damage, moved_by = 0, None, False, None, 0
-            ward_cut = 0
+            ward_cut = fewer_dice = 0
             critical = "double"
             effects: list[str] = []
             broken = None
@@ -2869,6 +2885,7 @@ class D20:
                             "no_parry": no_parry,
                             "shot": shot is not None,
                             "area": area or swapped,
+                            "magic": monster is not None and monster.magic,
                             "pcs": [
                                 p
                                 for p in pcs
@@ -2897,12 +2914,21 @@ class D20:
                     break
                 if defence and defence.startswith("spell:"):  # a reaction spell (D-101)
                     spell_name = defence.removeprefix("spell:")
-                    if spell_name in casting.magic.known(changes[target]):
-                        warded = lasting.protect(
-                            self, changes, target, spell_name, dice, target in pcs
+                    reacting = self.pack.spells.get(spell_name)
+                    fits = reacting is not None and (
+                        reacting.effect == "protect"
+                        or (reacting.effect == "counter" and monster is not None and monster.magic)
+                    )
+                    if fits and reacting and spell_name in casting.magic.known(changes[target]):
+                        power = int(parry_item) if (parry_item or "").isdigit() else 1
+                        warded = lasting.react(
+                            self, changes, target, spell_name, power, dice, target in pcs
                         )
                         defence_slip.extend(warded["slip"])
-                        ward_cut = warded["cut"]
+                        if reacting.effect == "counter":
+                            fewer_dice = warded["cut"]
+                        else:
+                            ward_cut = warded["cut"]
                     defence = "take"
                 how, names = abilities.split_defence(defence or "take")
                 used = self._defence_abilities(changes[target], how, names, shot, area)
@@ -3000,7 +3026,7 @@ class D20:
                             "apart": fights.distance(fight, foe.id),
                         }
                 if not defended and monster is not None:
-                    damage = self._monster_damage(monster, changes[target], dice, name)
+                    damage = self._monster_damage(monster, changes[target], dice, name, fewer_dice)
                     fight, effect = self._monster_effect(
                         monster, state, fight, changes, foe.id, target, dice, actor
                     )
@@ -4281,11 +4307,20 @@ class D20:
         changes.set(eid, "last_attack", row)
         return sheet.attacks[row - 1]
 
-    def _monster_damage(self, row: MonsterAttack, target: JSON, dice: Dice, name: str) -> int:
-        """A monster attack's damage dice, less armor unless the row ignores it."""
+    def _monster_damage(
+        self, row: MonsterAttack, target: JSON, dice: Dice, name: str, fewer: int = 0
+    ) -> int:
+        """A monster attack's damage dice, less armor unless the row ignores it. A magical
+        row rolls one die fewer for each power level of a ward on the target and of a
+        counter-spell cast against it (``fewer``, issue #418)."""
         if row.damage is None:
             return 0
-        rolled = sum(dice.roll(*row.damage, label=f"{name} damage"))
+        count, sides = row.damage
+        if row.magic:
+            count -= lasting.ward(target) + fewer
+        if count <= 0:
+            return 0
+        rolled = sum(dice.roll(count, sides, label=f"{name} damage"))
         return max(0, rolled - (0 if row.ignore_armor else self._armor(target, row.type)))
 
     def _monster_effect(

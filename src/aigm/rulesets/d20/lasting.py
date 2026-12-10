@@ -313,49 +313,80 @@ def break_free(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolutio
     )
 
 
-def protect_choices(rules: D20, char: JSON, eid: str, state: JSON, whom: str) -> list[JSON]:
-    """Reaction spells that cut a blow's damage, for the defence pause: id, label, hint,
-    reason."""
-    from aigm.rulesets.d20 import casting
-
+def protect_choices(
+    rules: D20, char: JSON, eid: str, state: JSON, whom: str, magical: bool = False
+) -> list[JSON]:
+    """Reaction spells for the defence pause: id, label, hint, options (power levels the
+    caster can pay for) and reason. A ``protect`` spell softens any blow; a ``counter`` spell
+    only a magical monster attack (issue #418)."""
     out = []
     for name in magic.known(char):
         spell = rules.pack.spells.get(name)
-        if spell is None or spell.effect != "protect" or spell.time != "reaction":
+        if spell is None or spell.time != "reaction":
             continue
-        reason = ""
-        try:
-            casting.check(rules, eid, name, state, grimoire=False)
-        except IntentError as exc:
-            reason = str(exc)
-        cost = magic.cost(rules.pack.magic, spell, 1) if rules.pack.magic else 0
-        if not reason and char.get("wp", 0) < cost:
-            reason = f"Needs {cost} WP."
+        if spell.effect != "protect" and not (magical and spell.effect == "counter"):
+            continue
+        reason, levels = reaction_levels(rules, char, eid, spell, state)
+        what = "softens the blow" if spell.effect == "protect" else "weakens the magic"
         out.append(
             {
                 "id": f"spell:{name}",
                 "label": f"Cast {name}",
-                "hint": f"{whom}{cost} WP: a reaction spell that softens the blow. "
+                "hint": f"{whom}{_costs(rules, spell, levels)}: a reaction spell that {what}. "
                 "It doesn't use your action.",
+                "options": tuple((str(p), f"Power {p}") for p in levels) if len(levels) > 1 else (),
                 "reason": reason,
             }
         )
     return out
 
 
-def protect(rules: D20, changes: _Changes, eid: str, name: str, dice: Dice, pc: bool) -> JSON:
-    """Cast a reaction spell that cuts the blow's damage: WP, a school roll, then dice."""
+def reaction_levels(
+    rules: D20, char: JSON, eid: str, spell: Spell, state: JSON
+) -> tuple[str, list[int]]:
+    """Why ``eid`` can't cast this reaction spell now, or ``""``, and the power levels it
+    can pay for."""
+    from aigm.rulesets.d20 import casting
+
+    pack = rules.pack
+    assert pack.magic is not None
+    try:
+        casting.check(rules, eid, spell.name, state, grimoire=False)
+    except IntentError as exc:
+        return str(exc), []
+    top = pack.magic.levels if spell.power else 1
+    wp = char.get("wp", 0) if isinstance(char.get("wp"), int) else 0
+    levels = [p for p in range(1, top + 1) if magic.cost(pack.magic, spell, p) <= wp]
+    if not levels:
+        return f"Needs {magic.cost(pack.magic, spell, 1)} WP.", []
+    return "", levels
+
+
+def _costs(rules: D20, spell: Spell, levels: list[int]) -> str:
+    assert rules.pack.magic is not None
+    costs = [magic.cost(rules.pack.magic, spell, p) for p in levels or [1]]
+    return f"{costs[0]} WP" if len(costs) == 1 else f"{costs[0]}-{costs[-1]} WP"
+
+
+def react(
+    rules: D20, changes: _Changes, eid: str, name: str, power: int, dice: Dice, pc: bool
+) -> JSON:
+    """Cast a reaction spell (D-101): WP, then a school roll. A ``protect`` spell cuts the
+    blow's damage by its dice, one more a level; a ``counter`` spell cuts by its power level
+    (issue #418). Returns ``cut`` (0 when it fails) and ``slip``."""
     from aigm.rulesets.d20 import roll_under
 
     pack, char, who = rules.pack, changes[eid], changes.name(eid)
     spell = pack.spells[name]
     assert pack.magic is not None
-    cost = magic.cost(pack.magic, spell, 1)
+    power = power if spell.power and 1 <= power <= pack.magic.levels else 1
+    cost = magic.cost(pack.magic, spell, power)
     if char.get("wp", 0) < cost:
         return {"cut": 0, "slip": [["Spell", f"{name}: not enough WP"]]}
     changes.set(eid, "wp", char.get("wp", 0) - cost)
     school = magic.school_of(pack.magic, spell, char.get("skills") or {})
-    slip = [["Spell", f"{who}: {name}, {cost} WP"]]
+    level = f" at power level {power}" if spell.power else ""
+    slip = [["Spell", f"{who}: {name}{level}, {cost} WP"]]
     if school is not None and not spell.trick:
         attribute, chance = rules._target(char, school, who, npc=not pc)
         banes = rules._condition_banes(char, attribute, school)
@@ -363,8 +394,12 @@ def protect(rules: D20, changes: _Changes, eid: str, name: str, dice: Dice, pc: 
         slip.append(["Roll", f"{school} {roll.kept} against {chance}"])
         if not roll.success:
             return {"cut": 0, "slip": slip, "failed": name}
+    if spell.effect == "counter":
+        slip.append(["Spell", f"{name} cuts the power by {power}"])
+        return {"cut": power, "slip": slip, "spell": name}
     assert spell.dice is not None
-    cut = sum(dice.roll(*spell.dice, label=f"{name} softens the blow"))
+    count, sides = spell.dice
+    cut = sum(dice.roll(count + power - 1, sides, label=f"{name} softens the blow"))
     slip.append(["Spell", f"{name} takes {cut} off the damage"])
     return {"cut": cut, "slip": slip, "spell": name}
 

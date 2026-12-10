@@ -29,6 +29,7 @@ from aigm.rulesets.d20.abilities import Ability
 from aigm.rulesets.d20.abilities import parse as parse_abilities
 from aigm.rulesets.d20.creation import Creation, parse_creation
 from aigm.rulesets.d20.fear import FearRow, read_table
+from aigm.rulesets.d20.hazards import DiseaseRules, PoisonRules, read_disease, read_poison
 from aigm.rulesets.d20.journey import Journey, Mount, read_mounts
 from aigm.rulesets.d20.journey import read as read_journey
 
@@ -199,6 +200,8 @@ class MonsterAttack:
     ignore_armor: bool = False
     area: bool = False
     """Whether the row can catch several characters; the AI as GM names who (D-062)."""
+    poison: str | None = None
+    """The pack poison an ``effect = "poison"`` row gives (issue #363)."""
 
 
 @dataclass(frozen=True)
@@ -270,6 +273,8 @@ class ItemRule:
     """Skills that can't be tried without it when it matters."""
     reach: str | None = None
     """An attribute: it works up to that many meters, with a bane up to twice as far."""
+    poison: str | None = None
+    """A dose of this pack poison, used up when the GM calls the poison (issue #363)."""
     ammo: str | None = None
     """It counts as this ammo item for weapons that need it, such as a cheaper quiver."""
     armor_times: int = 1
@@ -400,6 +405,10 @@ class RulesPack:
     """Journeys by the shift (issue #373)."""
     mounts: dict[str, Mount] = field(default_factory=dict)
     """Animals and vehicles that carry riders and load (issue #373)."""
+    poison: PoisonRules | None = None
+    """Poisons and their effects (issue #363), or ``None``."""
+    disease: DiseaseRules | None = None
+    """Diseases and the sickness rules (issue #363), or ``None``."""
 
     @property
     def max_attribute(self) -> int:
@@ -591,6 +600,8 @@ def _pack(data: dict[str, Any]) -> RulesPack:
         carry=_carry(data.get("carry"), attributes),
         journey=read_journey(data.get("journey"), skills, conditions),
         mounts=read_mounts(data.get("mounts")),
+        poison=read_poison(data.get("poison"), conditions, data.get("poisons"), items, foes),
+        disease=read_disease(data.get("disease"), conditions, data.get("diseases"), items),
     )
 
 
@@ -821,13 +832,17 @@ def _item(name: str, row: object) -> ItemRule:
         key: tuple(_text(v, f"items.{name}.{key}") for v in row.get(key, []))
         for key in ("boon", "bane", "needed", "required")
     }
-    reach = row.get("reach")
+    reach, poison = row.get("reach"), row.get("poison")
     if reach is not None and not isinstance(reach, str):
         raise ValueError(f"items.{name}.reach must name an attribute")
+    if poison is not None and not isinstance(poison, str):
+        raise ValueError(f"items.{name}.poison must name a poison")
     ammo = row.get("ammo")
     if ammo is not None and not (isinstance(ammo, str) and ammo.strip()):
         raise ValueError(f"items.{name}.ammo must name an ammo item")
-    return ItemRule(heal_dice, say, supply=supply, reach=reach, ammo=ammo, **skills, **numbers)
+    return ItemRule(
+        heal_dice, say, supply=supply, reach=reach, poison=poison, ammo=ammo, **skills, **numbers
+    )
 
 
 def _service(name: str, row: object) -> Service:
@@ -1044,8 +1059,12 @@ def _monster_attack(where: str, row: object, conditions: dict[str, str]) -> Mons
         "parry",
         "ignore_armor",
         "area",
+        "poison",
     }:
         raise ValueError(f"{where}: unknown fields")
+    poison = row.get("poison")
+    if poison is not None and (row.get("effect") != "poison" or not isinstance(poison, str)):
+        raise ValueError(f"{where}: only a poison row names a poison")
     effect = row.get("effect", "none")
     if effect not in MONSTER_EFFECTS:
         raise ValueError(f"{where}: effect must be one of {', '.join(MONSTER_EFFECTS)}")
@@ -1069,6 +1088,7 @@ def _monster_attack(where: str, row: object, conditions: dict[str, str]) -> Mons
         parry=_flag(row, "parry", where),
         ignore_armor=_flag(row, "ignore_armor", where),
         area=_flag(row, "area", where),
+        poison=poison,
     )
 
 

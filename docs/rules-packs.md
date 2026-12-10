@@ -62,6 +62,15 @@ to `$AIGM_DATA_DIR/rules/sample`.
 - `[hazards]` maps a source of harm, such as a fall or trap, to `[dice, sides]`.
   The GM can name a source outside combat. Code rolls its damage and checks
   the target's HP.
+- `[poison]` (issue #363) gives `lethal = [dice, sides]`, the conditions for
+  `paralysing` and `sleeping` poisons, an optional `antidote` item, and an
+  optional `robust` ability name with `robust_step`: an NPC rolls against max HP
+  less that step per copy. Each `[poisons.<name>]` has `kind` (lethal, paralysing
+  or sleeping) and `potency`. An item with `poison = "<name>"` is a dose, and a
+  monster attack row with `effect = "poison"` names its `poison`.
+- `[disease]` (issue #363) gives `damage = [dice, sides]`, the sick `condition`
+  and an optional `herbs` item that gives a carer a boon. Each
+  `[diseases.<name>]` has a `virulence`.
 - A severe injury in `[death]` can give `days = [dice, sides]` for its duration,
   `bane` for the affected attributes, and `play` for a narrator-facing effect.
   A lasting injury can also give `loss` as a table of positive reductions to
@@ -133,8 +142,14 @@ boon or foes a bane on every roll until the user's next turn), `frenzy` (takes
 0 HP and leaves `after`). Attack variants named with an attack: `cleave` (one roll on
 two foes in reach, slashing weapon), `twin_shot` (two shots in one roll with a bane),
 `dual_wield` (an extra attack with a one-handed weapon at hand, with a bane) and
-`throw_melee` (a one-handed melee weapon thrown up to the strength attribute in meters). Other effects
-are listed in `src/aigm/rulesets/d20/abilities.py` and show as not built yet.
+`throw_melee` (a one-handed melee weapon thrown up to the strength attribute in meters).
+`rest_heal` works on a stretch rest: `dice` extra HP, `wp_dice` extra WP and `amount`
+extra conditions cleared. With `wp = 0` it works on every stretch rest; a paid one needs
+the "Stretch rest with" button or `abilities` on the rest. `fear_immune` resists a fear
+test without the roll for its WP, offered after a failed roll; NPCs and companions use it
+on their own. Effects that wait on missing rules (`school`, `two_spells`, `fall`, `water`,
+`craft`, `smash_object`) are listed in `src/aigm/rulesets/d20/abilities.py` and show as
+not built yet.
 `[character] abilities` lists the starting character's abilities. Creation adds the
 kin's and the profession's ability.
 

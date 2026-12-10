@@ -394,7 +394,7 @@ def travel(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
         lines.append(f"{km} km covered, {trip['km'] - trip['done']} km to go")
     for eid in party:
         changes.set(eid, JOURNEY, trip)
-    details.update(rules._elapse(state, changes, SHIFT))
+    details.update(rules._elapse(state, changes, SHIFT, dice))
     success = guided.success if guided is not None else True  # the card shows the roll
     return Resolution(success, ". ".join(lines), changes.deltas, details)
 

@@ -604,6 +604,51 @@ armor_times = 2
 [items."Hook and line"]
 reach = "MIG"
 
+# Optional (#363): poisons. The GM names one; code rolls its potency against the HP attribute
+# in an open opposed roll. lethal = damage dice each turn (once when resisted); paralysing and
+# sleeping give these conditions. An NPC rolls against max HP, less robust_step per copy of
+# the robust ability. Made-up numbers.
+[poison]
+lethal = [1, 4]
+paralysing = "worn"
+sleeping = "clumsy"
+antidote = "Antidote"
+robust = "Thick hide"
+robust_step = 3
+
+[poisons."Adder venom"]
+kind = "lethal"
+potency = 11
+
+[poisons.Stiffroot]
+kind = "paralysing"
+potency = 8
+
+[poisons."Dream moss"]
+kind = "sleeping"
+potency = 13
+
+[items.Antidote]
+price = 60
+
+[items."Vial of adder venom"]
+poison = "Adder venom"
+price = 90
+
+# Optional (#363): diseases. Virulence against the HP attribute; a loss makes the character
+# ill a day later, with this condition and damage dice then and on each lost daily roll.
+# herbs = an item that gives a carer a boon. Made up.
+[disease]
+damage = [1, 4]
+condition = "feverish"
+herbs = "Fever moss"
+
+[diseases."Marsh ague"]
+virulence = 10
+
+[items."Fever moss"]
+price = 15
+
 [abilities.Wyrm-bane]
 text = "Name it with an attack on a monster: one more D8 damage on a hit."
 effect = "extra_damage"
@@ -796,3 +841,21 @@ tiny = true
 
 [items.Barrow]
 tiny = true
+[abilities."Quick mend"]
+effect = "rest_heal"
+wp = 2
+dice = [1, 6]
+text = "Heals an extra die of HP on a stretch rest."
+
+[abilities."Still mind"]
+effect = "rest_heal"
+kin = true
+dice = [1, 6]
+wp_dice = [1, 6]
+amount = 1
+text = "On a stretch rest, heals extra HP and WP and clears one more condition. Hard to wake."
+
+[abilities.Unshaken]
+effect = "fear_immune"
+wp = 3
+text = "Resists fear without rolling."

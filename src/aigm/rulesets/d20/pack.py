@@ -28,6 +28,8 @@ from aigm.ruleset import RulesPackError
 from aigm.rulesets.d20.abilities import Ability
 from aigm.rulesets.d20.abilities import parse as parse_abilities
 from aigm.rulesets.d20.creation import Creation, parse_creation
+from aigm.rulesets.d20.experience import Experience
+from aigm.rulesets.d20.experience import read as read_experience
 from aigm.rulesets.d20.fear import FearRow, read_table
 from aigm.rulesets.d20.hazards import DiseaseRules, PoisonRules, read_disease, read_poison
 from aigm.rulesets.d20.needs import Cold, Hunger, Sleep
@@ -415,6 +417,8 @@ class RulesPack:
     cold: Cold | None = None
     sleep: Sleep | None = None
     """Food, cold and sleep on the clock (issue #365), each ``None`` when left out."""
+    experience: Experience | None = None
+    """Sessions and advancement (issue #366), or ``None``."""
 
     @property
     def max_attribute(self) -> int:
@@ -609,6 +613,7 @@ def _pack(data: dict[str, Any]) -> RulesPack:
         falling=read_falling(data.get("falling"), skills),
         water=read_water(data.get("water"), skills, armor),
         **dict(zip(("hunger", "cold", "sleep"), read_needs(data, skills, items), strict=True)),
+        experience=read_experience(data.get("experience")),
     )
 
 

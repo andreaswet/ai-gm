@@ -1,0 +1,354 @@
+"""Experience: marks, the end of a session and advancement rolls (issue #366, D-097).
+
+A dragon or demon on a skill roll marks that skill. At the end of a session (the player
+presses End session after the pack's least number of turns), code answers the questions it
+can check from its own records and the AI as GM judges the rest; each yes is a mark on a
+skill the player picks (the GM picks for companions). Then code rolls a D20 per marked
+skill: above the level, the skill goes up one, to the pack's cap. Kept on the sheet, by code
+only: ``marks``, ``session``, ``visited``, ``memento_used`` and ``weakness_gone``.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, replace
+from typing import TYPE_CHECKING, Any
+
+from aigm.core.names import entity_title
+from aigm.dice import Dice
+from aigm.ruleset import JSON, Action, Button, Choice, IntentError, Pick, Resolution, StateDelta
+
+if TYPE_CHECKING:
+    from aigm.rulesets.d20 import D20, _Changes
+
+FIELDS = ("marks", "session", "visited", "memento_used", "weakness_gone")
+QUESTIONS = (
+    "took part in the session",
+    "explored a new place",
+    "defeated a dangerous foe",
+    "overcame an obstacle without force",
+    "gave in to their weakness",
+)
+
+
+@dataclass(frozen=True)
+class Experience:
+    turns: int
+    """Turns a session lasts at least before End session is offered."""
+
+
+def read(raw: Any) -> Experience | None:
+    if raw is None:
+        return None
+    turns = raw.get("turns") if isinstance(raw, dict) else None
+    if type(turns) is not int or turns < 1:
+        raise ValueError("experience.turns must be a whole number")
+    return Experience(turns)
+
+
+def _people(state: JSON, actor: str) -> list[str]:
+    chars = state["entities"]
+    pcs = state.get("party") or [actor]
+    return [
+        e
+        for e, c in chars.items()
+        if (e in pcs or c.get("companion") is True) and not c.get("dead") and "skills" in c
+    ]
+
+
+def _session(char: JSON) -> JSON:
+    return char.get("session") or {"n": 1, "since": 0}
+
+
+def _marked(char: JSON, deltas: list[StateDelta], eid: str) -> list[str]:
+    """The marks on a sheet after earlier deltas in this resolution."""
+    marks = list(char.get("marks") or [])
+    for d in deltas:
+        if d.target == eid and d.path == "marks" and isinstance(d.value, list):
+            marks = list(d.value)
+    return marks
+
+
+def on_roll(rules: D20, action: Action, state: JSON, result: Resolution) -> Resolution:
+    """After an action: a dragon or demon marks the skill rolled, and the actor's session
+    record notes a place they haven't been before."""
+    from aigm.rulesets.d20 import NATURAL_FAILURE, NATURAL_SUCCESS
+
+    if rules.pack.experience is None:
+        return result
+    eid, chars = action.actor, state["entities"]
+    char = chars.get(eid)
+    if char is None or eid not in _people(state, eid) or "skills" not in char:
+        return result
+    deltas = list(result.deltas)
+    skill = result.details.get("skill")
+    if skill is None and action.kind == "attack":
+        weapon = rules._wielded(char) or rules.pack.weapons.get(rules.pack.unarmed or "")
+        skill = weapon.skill if weapon else None
+    natural = result.details.get("natural")
+    if natural in (NATURAL_SUCCESS, NATURAL_FAILURE) and skill in rules.pack.skills:
+        marks = _marked(char, deltas, eid)
+        if skill not in marks:
+            deltas.append(StateDelta("set", eid, "marks", [*marks, skill]))
+    place = state.get("scene", {}).get("location")
+    if place and place not in (char.get("visited") or []):
+        deltas.append(StateDelta("set", eid, "visited", [*(char.get("visited") or []), place]))
+        if char.get("visited") is not None:  # the first place seen isn't new
+            deltas.append(StateDelta("set", eid, "session", {**_session(char), "new_place": True}))
+    return result if deltas == result.deltas else replace(result, deltas=deltas)
+
+
+def won(rules: D20, changes: _Changes, fight: JSON) -> None:
+    """A won fight counts as a dangerous foe defeated, for everyone on the player's side."""
+    if rules.pack.experience is None:
+        return
+    for e in fight.get("fighters", []):
+        char = changes[e]
+        if (e in fight.get("pcs", []) or char.get("companion") is True) and "skills" in char:
+            changes.set(e, "session", {**_session(char), "foe": True})
+
+
+def button(rules: D20, actor: str, state: JSON) -> Button | None:
+    """End session, offered outside fights once the session is long enough."""
+    rule = rules.pack.experience
+    if rule is None or state.get("fight"):
+        return None
+    char = state["entities"][actor]
+    played = state.get("turn", 0) - _session(char)["since"]
+    if played < rule.turns:
+        why = f"A session lasts at least {rule.turns} turns ({played} so far)."
+        return Button("end_session", "End session", False, why)
+    from aigm.rulesets.d20 import SHIFT
+
+    rested = (char.get("rested") or {}).get("shift")
+    good = rested is not None and rested >= state.get("clock", 0) // SHIFT - 1
+    label = "Good place to stop: End session" if good else "End session"
+    return Button("end_session", label, intent=True)
+
+
+def action_spec(rules: D20) -> list[JSON]:
+    from aigm.rulesets.d20 import _action_spec
+
+    if rules.pack.experience is None:
+        return []
+    ids = {"type": "array", "items": {"type": "string"}}
+    return [
+        _action_spec(
+            "end_session",
+            "The player ends the session. As GM, judge leniently from the whole story of this "
+            "session: who overcame an obstacle without force or violence (obstacle), who "
+            "gave in to their weakness (gave_in), and who clearly acted against it (overcame). "
+            "For each companion, list the skills that fit what they did, best first.",
+            {
+                "obstacle": ids,
+                "gave_in": ids,
+                "overcame": ids,
+                "reason": {"type": "string", "description": "A short reason for each yes."},
+                "companion_skills": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "id": {"type": "string"},
+                            "skills": {"type": "array", "items": {"enum": list(rules.pack.skills)}},
+                        },
+                    },
+                },
+            },
+            "obstacle",
+            "gave_in",
+            "overcame",
+            "reason",
+        )
+    ]
+
+
+def end_session(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
+    """Answer the five questions for everyone; companions' marks are placed now, the
+    player characters' wait for the player's picks."""
+    from aigm.rulesets.d20 import _reason
+
+    if rules.pack.experience is None:
+        raise IntentError("this rules pack has no experience rules")
+    rules._outside_fight(action, state)
+    if (why := button(rules, action.actor, state)) is None or not why.enabled:
+        raise IntentError(why.reason if why else "the session can't end now")
+    params, chars = action.params, state["entities"]
+    lists = {}
+    for key in ("obstacle", "gave_in", "overcame"):
+        value = params.get(key, [])
+        if not isinstance(value, list):
+            raise IntentError(f"{key} must list character IDs")
+        lists[key] = set(value)
+    reason = _reason(params, "reason")
+    wanted = {
+        row.get("id"): list(row.get("skills") or [])
+        for row in params.get("companion_skills") or []
+        if isinstance(row, dict)
+    }
+    rows, picks, deltas = [], [], []
+    for eid in _people(state, action.actor):
+        char, name = chars[eid], entity_title(chars[eid]) or eid
+        session, pc = _session(char), not chars[eid].get("companion")
+        weakness = pc and bool(char.get("weakness"))
+        answers = [
+            True,
+            bool(session.get("new_place")),
+            bool(session.get("foe")),
+            eid in lists["obstacle"],
+            weakness and eid in lists["gave_in"] and eid not in lists["overcame"],
+        ]
+        count = sum(answers)
+        if weakness and eid in lists["overcame"]:
+            count += 2
+            deltas += [
+                StateDelta("set", eid, "weakness", None),
+                StateDelta("set", eid, "weakness_gone", session["n"]),
+            ]
+        yes = [q for q, a in zip(QUESTIONS, answers, strict=True) if a]
+        rows.append({"id": eid, "name": name, "yes": yes, "marks": count})
+        if pc:
+            picks.append([eid, count])
+        else:
+            deltas += _companion_marks(rules, eid, char, count, wanted.get(eid, []), dice)
+    due = [e for e, _ in picks if new_weakness_due(chars[e])]
+    details: JSON = {
+        "session_end": {"picks": picks, "rows": rows, "reason": reason, "weakness": due}
+    }
+    if not any(n for _, n in picks):
+        return _advance(rules, action, state, deltas, details, dice)
+    return Resolution(True, "The session ends", deltas, details)
+
+
+def _companion_marks(
+    rules: D20, eid: str, char: JSON, count: int, wanted: list[str], dice: Dice
+) -> list[StateDelta]:
+    """The GM's skills for a companion, best first; any left are drawn from their best."""
+    marks = list(char.get("marks") or [])
+    by_level = sorted(char["skills"], key=lambda s: -char["skills"][s])
+    pool = [s for s in (*wanted, *by_level) if s in rules.pack.skills]
+    for skill in dict.fromkeys(pool):
+        if count <= 0:
+            break
+        if skill not in marks:
+            marks.append(skill)
+            count -= 1
+    return [StateDelta("set", eid, "marks", marks)]
+
+
+def _pending(details: JSON) -> tuple[str, int] | None:
+    for eid, count in (details.get("session_end") or {}).get("picks", []):
+        if count:
+            return eid, count
+    return None
+
+
+def choices(rules: D20, resolution: Resolution, state: JSON) -> list[Choice]:
+    """A pick of an unmarked skill for each mark a player character earned, then a new
+    weakness for anyone a full session past overcoming theirs."""
+    pending = _pending(resolution.details)
+    if pending is None:
+        due = (resolution.details.get("session_end") or {}).get("weakness") or []
+        if not due:
+            return []
+        name = entity_title(state["entities"][due[0]]) or due[0]
+        ask = "A new weakness, in a few words, ideally from what happened in play."
+        return [Choice("weakness", f"Pick a new weakness for {name}", ask=ask)]
+    eid, count = pending
+    char = state["entities"][eid]
+    marks = _marked(char, resolution.deltas, eid)
+    options = tuple((s, s) for s in rules.pack.skills if s not in marks)
+    name = entity_title(char) or eid
+    word = "mark" if count == 1 else "marks"
+    return [Choice("mark", f"Mark a skill for {name}", f"{count} {word} to place", options)]
+
+
+def choose(
+    rules: D20, action: Action, resolution: Resolution, pick: Pick, state: JSON, dice: Dice
+) -> Resolution:
+    offered = choices(rules, resolution, state)
+    end = resolution.details.get("session_end") or {}
+    if offered and offered[0].id == "weakness" and pick.choice == "weakness":
+        text = " ".join(pick.text.split()[:12])
+        if not text:
+            raise IntentError("write the new weakness")
+        eid, *rest = end["weakness"]
+        deltas = [
+            *resolution.deltas,
+            StateDelta("set", eid, "weakness", text),
+            StateDelta("set", eid, "weakness_gone", None),
+        ]
+        details = {**resolution.details, "session_end": {**end, "weakness": rest}}
+        return replace(resolution, deltas=deltas, details=details)
+    if not offered or pick.choice != "mark" or pick.option not in dict(offered[0].options):
+        raise IntentError("pick an unmarked skill")
+    eid, _ = _pending(resolution.details) or ("", 0)
+    marks = _marked(state["entities"][eid], resolution.deltas, eid)
+    deltas = [*resolution.deltas, StateDelta("set", eid, "marks", [*marks, pick.option])]
+    picks = [[e, n - 1 if e == eid else n] for e, n in end["picks"]]
+    details = {**resolution.details, "session_end": {**end, "picks": picks}}
+    if _pending(details) is not None:
+        return Resolution(True, resolution.summary, deltas, details)
+    return _advance(rules, action, state, deltas, details, dice)
+
+
+def _advance(
+    rules: D20,
+    action: Action,
+    state: JSON,
+    deltas: list[StateDelta],
+    details: JSON,
+    dice: Dice,
+) -> Resolution:
+    """A D20 per marked skill: above the level, one up to the cap. Marks clear and a new
+    session begins."""
+    cap, chars, lines, rolls = rules.pack.max_attribute, state["entities"], [], []
+    turn = state.get("turn", 0)
+    for eid in _people(state, action.actor):
+        char, name = chars[eid], entity_title(chars[eid]) or eid
+        skills = dict(char["skills"])
+        for skill in _marked(char, deltas, eid):
+            level = skills.get(skill, 0)
+            (roll,) = dice.roll(1, 20, label=f"{name} {skill} advancement")
+            up = roll > level and level < cap
+            if up:
+                skills[skill] = level + 1
+            rolls.append({"name": name, "skill": skill, "roll": roll, "up": up})
+            lines.append(f"{name}'s {skill} {'improves' if up else 'stays'}")
+        if skills != char["skills"]:
+            deltas.append(StateDelta("set", eid, "skills", skills))
+        deltas.append(StateDelta("set", eid, "marks", []))
+        session = _session(char)
+        deltas.append(StateDelta("set", eid, "session", {"n": session["n"] + 1, "since": turn}))
+    end = {**details["session_end"], "rolls": rolls}
+    slip = [
+        [r["name"], f"{r['skill']}: {r['roll']}, {'+1' if r['up'] else 'no change'}"] for r in rolls
+    ]
+    summary = ". ".join(["The session ends", *lines])
+    return Resolution(True, summary, deltas, {**details, "session_end": end, "slip": slip})
+
+
+def brief(details: JSON) -> list[str]:
+    end = details.get("session_end")
+    if not end:
+        return []
+    lines = ["The session is over. Close this part of the story at a calm moment"]
+    for row in end["rows"]:
+        lines.append(f"{row['name']}: {', '.join(row['yes'])}")
+    return lines
+
+
+def memento(rules: D20, char: JSON) -> bool:
+    """Whether a player character's memento can heal an extra condition this session."""
+    if rules.pack.experience is None or not char.get("memento") or char.get("companion"):
+        return False
+    return char.get("memento_used") != _session(char)["n"]
+
+
+def memento_used(char: JSON) -> int:
+    return _session(char)["n"]
+
+
+def new_weakness_due(char: JSON) -> bool:
+    """A full session without a weakness after overcoming one: time to pick a new one."""
+    gone = char.get("weakness_gone")
+    return gone is not None and not char.get("weakness") and _session(char)["n"] > gone

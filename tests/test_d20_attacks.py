@@ -150,15 +150,19 @@ def test_a_natural_20_draws_a_mishap_from_the_pack() -> None:
     state = _state()
     result = _attack(state, Scripted(20, 2))  # the second mishap: the weapon is damaged
     assert not result.success and result.details["mishap"] == "the weapon is damaged"
-    assert [(d.target, d.path, d.value) for d in result.deltas] == [("pc", "weapon_damaged", True)]
+    assert [(d.target, d.path, d.value) for d in result.deltas] == [
+        ("pc", "weapon_damaged", True),
+        ("pc", "marks", ["Blades"]),  # a demon marks the skill (D-097)
+    ]
     assert "a mishap" in RS.narration_brief(result)
     dropped = _attack(state, Scripted(20, 3))  # the third: the weapon flies from their hand
     assert [(d.path, d.value) for d in dropped.deltas] == [
         ("dropped_weapon", "Sword"),
         ("weapon", None),
+        ("marks", ["Blades"]),
     ]
     plain = _attack(state, Scripted(20, 1))
-    assert plain.deltas == [] and plain.details["mishap"]
+    assert [d.path for d in plain.deltas] == ["marks"] and plain.details["mishap"]
 
 
 def test_topple_is_the_weapon_skill_against_evading_and_standing_up_is_free() -> None:
@@ -168,7 +172,7 @@ def test_topple_is_the_weapon_skill_against_evading_and_standing_up_is_free() ->
     (delta,) = won.deltas
     assert fights.is_prone(delta.value, "orc")
     lost = _attack(state, Scripted(20, 3), button="topple")
-    assert not lost.success and lost.deltas == []
+    assert not lost.success and [d.path for d in lost.deltas] == ["marks"]
     state["fight"] = {**delta.value, "cards": {"pc": 2, "orc": 1}}
     action = Action("hold", "pc", foes=(Foe("orc"),))
     result = RS.resolve_attacks(action, None, state, Scripted(15))

@@ -861,3 +861,6 @@ price = 70
 [services."Hot stew"]
 price = 3
 effect = "meal"
+# Optional (#366): sessions and advancement. End session is offered after this many turns.
+[experience]
+turns = 3

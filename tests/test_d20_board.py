@@ -1,0 +1,154 @@
+"""d20 fights on a square-grid board: placement, distances, moves and line of sight (D-120)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from aigm import registry
+from aigm.core import FIGHT_TARGET
+from aigm.core.board import parse_board
+from aigm.dice import Dice
+from aigm.pipeline.intent import FREEFORM
+from aigm.ruleset import Action, Foe, IntentError, Resolution
+from aigm.rulesets.d20 import D20, surroundings
+from aigm.rulesets.d20 import fight as fights
+
+SAMPLE = Path(__file__).resolve().parents[1] / "playtests" / "rules" / "sample"
+RS = registry.load("d20", SAMPLE)
+assert isinstance(RS, D20)
+
+HALL = parse_board(
+    "hall",
+    "A hall",
+    """
+    ##########
+    #P......F#
+    #...#....#
+    #P..#..rF#
+    ##########
+    """,
+    {"r": "rough"},
+    environment="hall",
+)
+
+
+def _orc() -> dict:
+    return {"kind": "character", "name": "Orc", "hp": 6, "max_hp": 6, "attack": 20, "damage": 2}
+
+
+def _state(**at: tuple[int, int]) -> dict:
+    fight = fights.join(None, ["pc", "orc"], ["pc"], Dice(1))
+    fight = fights.on_board(fight, HALL, 2, ["pc", "orc"])
+    for eid, spot in at.items():
+        fight = fights._with_at(fight, eid, spot)
+    return {
+        "scene": {"location": None, "present": ["pc", "orc"], "summary": ""},
+        "fight": fight,
+        "entities": {
+            "pc": {"kind": "character", **RS.new_character({"name": "Wren"})},
+            "orc": _orc(),
+        },
+    }
+
+
+def _fight(result) -> dict:
+    return [d for d in result.deltas if d.target == FIGHT_TARGET][-1].value
+
+
+def test_a_fight_starts_on_the_start_squares() -> None:
+    fight = _state()["fight"]
+    assert fights.at(fight, "pc") == (1, 1) and fights.at(fight, "orc") == (8, 1)
+    assert fights.distance(fight, "orc") == 14 == fights.distance(fight, "pc", "orc")
+
+
+def test_more_fighters_than_start_squares_take_the_nearest_free_ones() -> None:
+    fight = fights.join(None, ["pc", "a", "b", "c"], ["pc"], Dice(1))
+    fight = fights.on_board(fight, HALL, 2, ["pc", "a", "b", "c"])
+    assert fights.at(fight, "a") == (8, 1) and fights.at(fight, "b") == (8, 3)
+    assert fights.at(fight, "c") == (7, 1)
+
+
+def test_a_fight_begun_with_a_board_is_set_on_it() -> None:
+    state = _state()
+    del state["fight"]
+    action = Action(FREEFORM, "pc", foes=(Foe("orc"),), board=HALL.to_json())
+    result = RS.resolve_attacks(action, Resolution(True, ""), state, Dice(1))
+    fight = _fight(result)
+    assert fights.board_of(fight) == HALL
+    assert fights.at(fight, "pc") is not None and fights.at(fight, "orc") is not None
+
+
+def test_next_to_each_other_is_melee_and_two_squares_is_4_m() -> None:
+    fight = _state(pc=(5, 1), orc=(6, 2))["fight"]
+    assert fights.distance(fight, "pc", "orc") == 0
+    fight = fights._with_at(fight, "orc", (7, 1))
+    assert fights.distance(fight, "pc", "orc") == 4
+
+
+def test_moving_closer_walks_the_squares_and_stops_next_to_the_foe() -> None:
+    state = _state(pc=(3, 1), orc=(8, 1))
+    result = RS.resolve(RS.press("pc", "move_in", "orc", state), state, Dice(1))
+    fight = _fight(result)
+    assert fights.at(fight, "orc") == (8, 1)  # the foe stays put
+    assert fights.distance(fight, "pc", "orc") == 0 and fights.at(fight, "pc") == (7, 1)
+    assert result.details["moved"] == 8
+
+
+def test_a_wall_makes_the_walk_longer() -> None:
+    # From B4 to the orc at G4 the wall at E3-E4 is in the way: round its end at E2.
+    state = _state(pc=(1, 3), orc=(6, 3))
+    result = RS.resolve(RS.press("pc", "move_in", "orc", state), state, Dice(1))
+    assert fights.distance(_fight(result), "pc", "orc") == 0
+    assert fights.at(_fight(result), "pc") == (5, 2) and result.details["moved"] == 8
+
+
+def test_moving_away_from_melee_takes_the_evade_roll() -> None:
+    state = _state(pc=(6, 1), orc=(7, 1))
+    dice = Dice(3)
+    result = RS.resolve(RS.press("pc", "move_away", None, state), state, dice)
+    assert [roll.label for roll in dice.log] == [f"{RS.pack.evade_skill} roll"]
+    assert fights.distance(_fight(result), "pc", "orc") > 0
+    calm = _state(pc=(4, 1), orc=(8, 1))
+    dice = Dice(3)
+    RS.resolve(RS.press("pc", "move_away", None, calm), calm, dice)
+    assert dice.log == []  # nobody in reach: no roll
+
+
+def test_a_wall_blocks_a_shot_and_someone_in_the_way_gives_a_bane() -> None:
+    fight = _state(pc=(1, 3), orc=(7, 3))["fight"]
+    assert fights.sight(fight, "pc", "orc") == "blocked"
+    fight = fights._with_at(fights._with_at(fight, "pc", (1, 1)), "orc", (7, 1))
+    assert fights.sight(fight, "pc", "orc") == "clear"
+    fight = fights.place(
+        {**fight, "fighters": [*fight["fighters"], "ally"], "pcs": ["pc", "ally"]}, []
+    )
+    fight = fights._with_at(fight, "ally", (4, 1))
+    assert fights.sight(fight, "pc", "orc") == "partly"
+
+
+def test_a_rough_square_counts_as_rough_ground() -> None:
+    fight = _state(orc=(7, 3))["fight"]
+    assert surroundings.rough(fight, "orc") and not surroundings.rough(fight, "pc")
+
+
+def test_a_foe_walks_to_the_nearest_party_member() -> None:
+    state = _state(pc=(1, 1), orc=(8, 1))
+    fight = fights.with_distance(state["fight"], "orc", 6)
+    assert fights.at(fight, "orc") == (4, 1) and fights.distance(fight, "orc") == 6
+    fight = fights.with_distance(fight, "orc", 0)
+    assert fights.at(fight, "orc") == (2, 1) and fights.distance(fight, "orc") == 0
+
+
+def test_without_a_board_distances_work_as_before() -> None:
+    fight = fights.join(None, ["pc", "orc"], ["pc"], Dice(1))
+    fight = fights.with_distance(fight, "orc", 6)
+    assert fights.distance(fight, "orc") == 6 == fights.distance(fight, "pc", "orc")
+    assert fights.board_of(fight) is None and fights.sight(fight, "pc", "orc") == "clear"
+
+
+def test_moving_away_from_a_corner_with_nowhere_farther_is_refused() -> None:
+    state = _state(pc=(1, 1), orc=(8, 3))
+    with pytest.raises(IntentError, match="no free square"):
+        RS.resolve(RS.press("pc", "move_away", None, state), state, Dice(1))

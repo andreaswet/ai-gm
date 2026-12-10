@@ -105,7 +105,13 @@ def _counters(rules: D20, state: JSON, target: object, spell: Spell) -> tuple[tu
 
 def with_action_choice(action: Action, option: str) -> Action:
     return DefendedAttack(
-        action.kind, action.actor, action.params, action.foes, action.surprise, option
+        action.kind,
+        action.actor,
+        action.params,
+        action.foes,
+        action.surprise,
+        option,
+        board=action.board,
     )
 
 

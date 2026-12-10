@@ -107,6 +107,7 @@ from itertools import accumulate
 from pathlib import Path
 from typing import Any
 
+from aigm.core.board import Board
 from aigm.core.delta import CLOCK_TARGET, FIGHT_TARGET, SCENE_TARGET
 from aigm.core.names import entity_label, entity_name, entity_title
 from aigm.dice import BACKGROUND, Dice
@@ -2204,7 +2205,7 @@ class D20:
                 (f, entity_title(chars[f]) or f)
                 for f in self._foes_up(state)
                 if f != details["foe"]
-                and fights.distance(fight, f) <= self._reach(weapon)
+                and fights.distance(fight, f, action.actor) <= self._reach(weapon)
                 and not maneuvers.partner(state, action.actor)[0]
             )
             out += [
@@ -2285,7 +2286,7 @@ class D20:
             and pick.choice in dict.fromkeys(c.id for c in offered)
         ):
             if pick.choice == "shove":
-                return self._shove(resolution, state, pick.option)
+                return self._shove(resolution, state, pick.option, action.actor)
             return self._crit(action, resolution, pick, state, dice)
         if not offered or offered[0].id != "push" or pick.choice != "push":
             raise IntentError(f"no choice {pick.choice!r} now")
@@ -2856,6 +2857,11 @@ class D20:
             }
             ferocity |= self._lone_cards(pcs, changes, state)
             fight = fights.join(existing, ids, pcs, dice, groups, taken, ferocity)
+            if existing is None and action.board is not None:  # D-120
+                board = Board.from_json(action.board)
+                fight = fights.on_board(fight, board, self.pack.reach or 2, ids)
+            else:
+                fight = fights.place(fight, ids)
             if existing is None and sneaks and party_surprise:  # their first blow (issue #410)
                 fight = {**fight, "sneak": list(party_surprise)}
             if existing is None and self._starts_brawl(action, changes, foes):
@@ -3062,6 +3068,7 @@ class D20:
                     # A shooter comes only as close as its range (issue #339).
                     apart = max(shot, apart - stride)
                     fight = fights.with_distance(fight, foe.id, apart)
+                    apart = fights.distance(fight, foe.id)  # walls may keep it farther (D-120)
                     moves.append({"name": name, "meters": apart})
                     log.append(f"{name} moves in, now {apart} m away")
                 if shot is not None:
@@ -3076,7 +3083,7 @@ class D20:
                         if not self._keeps_feet(changes[foe.id], name, dice, log):
                             fight = fights.with_prone(fight, foe.id, True)
                             continue
-                    if stride and surroundings.rough(fight):  # issue #411
+                    if stride and surroundings.rough(fight, foe.id):  # issue #411
                         if not self._keeps_feet(changes[foe.id], name, dice, log, footing=True):
                             fight = fights.with_prone(fight, foe.id, True)
                             continue
@@ -3084,11 +3091,23 @@ class D20:
                         far = monsters.row_reach(self, char)
                         apart = max(far if far > self.pack.reach else 0, apart - stride)
                         fight = fights.with_distance(fight, foe.id, apart)
+                        apart = fights.distance(fight, foe.id)  # D-120
                         moves.append({"name": name, "meters": apart})
                         log.append(
                             f"{name} moves in, now {apart} m away" if apart else f"{name} closes in"
                         )
                     if apart > reach:
+                        continue
+                if fights.board_of(fight) is not None:  # only those it reaches (D-120)
+                    options = [
+                        t
+                        for t in options
+                        if fights.distance(fight, foe.id, t)
+                        <= (reach if shot is None else 2 * shot)
+                        and (shot is None or fights.sight(fight, foe.id, t) != "blocked")
+                    ]
+                    if not options:
+                        log.append(f"{name} can't reach anyone from where it stands")
                         continue
                 # A monster's row first: a row that names its target needs no GM (D-107).
                 monster = self._monster_row(changes, foe.id, dice, name, apart)
@@ -3156,14 +3175,17 @@ class D20:
                         groping.append(name)
                         continue
                 if shot is not None:
+                    apart = fights.distance(fight, foe.id, target)
                     shot_banes = self._shot_banes(
                         surroundings.shot_params(fight), char, self._weapon(char), apart, name
                     )
+                    if fights.sight(fight, foe.id, target) == "partly":  # D-120
+                        shot_banes.append(f"{target_name} is partly hidden behind someone")
                     roll = self._foe_roll(char, boons, dice, name, f"{name} shot", shot_banes)
                 elif monster is None:
                     banes = riding.from_ground(self, changes[target], char)
                     banes += self._song(state, foe.id, True) + surroundings.cramped(
-                        fight, self._weapon(char)
+                        fight, self._weapon(char), foe.id
                     )
                     roll = self._foe_roll(char, boons, dice, name, f"{name} attack", banes)
                 else:  # a monster attack always hits (D-054)
@@ -3444,18 +3466,18 @@ class D20:
                             changes.set(target, broken.path, broken.value)
                 if defended:
                     if stepped < len(steps):
-                        apart = fights.distance(fight, foe.id)
+                        apart = fights.distance(fight, foe.id, target)
                         step = max(-apart, steps[stepped])
                         stepped += 1
                         if step:
-                            fight = fights.with_distance(fight, foe.id, apart + step)
+                            fight = fights.with_distance(fight, foe.id, apart + step, walker=target)
                             moved_by = step
                     elif ask:
                         return Resolution(True, ""), {
                             "kind": "step",
                             "move": defence,
                             "attacker": name,
-                            "apart": fights.distance(fight, foe.id),
+                            "apart": fights.distance(fight, foe.id, target),
                         }
                 if not defended and monster is not None:
                     damage, meters = monsters.blow(
@@ -3747,7 +3769,7 @@ class D20:
             and self._party(fight, p, changes[p])
             and fights.can_fight(fight, p, changes[p])
             and self._wielded(changes[p]) is not None
-            and apart <= self._reach(self._wielded(changes[p]))
+            and fights.distance(fight, eid, p) <= self._reach(self._wielded(changes[p]))
         ]
         evade = self._defend("dodge", char, name, dice, npc=True) if near else None
         if evade is not None and not evade.success:
@@ -4313,13 +4335,32 @@ class D20:
         if toward is not None and toward not in up:
             raise IntentError(f"{toward!r} is not a foe to move toward")
         if toward is not None:
-            meters = min(meters, fights.distance(fight, toward))  # never past the foe
+            meters = min(meters, fights.distance(fight, toward, action.actor))  # never past
             if meters <= 0:
                 raise IntentError(
                     f"{name} is already next to {entity_title(chars[toward]) or toward}"
                 )
-        close = [f for f in up if fights.distance(fight, f) <= self._foe_reach(chars[f])]
-        if toward is not None:  # closing on one foe leaves the others in reach behind (#177)
+        walked: JSON | None = None
+        if fights.at(fight, action.actor) is not None:  # on a board the character walks (D-120)
+            walked = self._walk(fight, action.actor, toward, meters)
+            if walked == fight:
+                raise IntentError(f"{name} has no free square to move to")
+            close = [
+                f
+                for f in up
+                if fights.distance(fight, f, action.actor) <= self._foe_reach(chars[f])
+            ]
+            leaving = [
+                f
+                for f in close
+                if fights.distance(walked, f, action.actor) > self._foe_reach(chars[f])
+            ]
+            meters = fights.walked(fight, walked, action.actor)
+        else:
+            close = [f for f in up if fights.distance(fight, f) <= self._foe_reach(chars[f])]
+        if walked is not None:
+            pass  # who it leaves behind is known already
+        elif toward is not None:  # closing on one foe leaves the others in reach behind (#177)
             close = [f for f in close if f != toward]
             leaving = [
                 f for f in close if fights.distance(fight, f) + meters > self._foe_reach(chars[f])
@@ -4356,10 +4397,13 @@ class D20:
                         else deltas,
                         details,
                     )
-        if toward:
+        if walked is not None:
+            fight = {**fight, "board": walked["board"]}  # after any free blows
+        elif toward:
             fight = fights.with_distance(fight, toward, fights.distance(fight, toward) - meters)
-        for foe in close if toward else up:
-            fight = fights.with_distance(fight, foe, fights.distance(fight, foe) + meters)
+        if walked is None:
+            for foe in close if toward else up:
+                fight = fights.with_distance(fight, foe, fights.distance(fight, foe) + meters)
         word = "closes in on" if toward else "moves away from"
         target = (entity_title(chars[toward]) or toward) if toward else "the foes"
         failed = " after failing to evade" if free else ""
@@ -4369,6 +4413,15 @@ class D20:
             [*deltas, StateDelta("set", FIGHT_TARGET, "", fight)],
             {**details, "moved": meters + door, "dash": dash},
         )
+
+    @staticmethod
+    def _walk(fight: JSON, eid: str, toward: str | None, meters: int) -> JSON:
+        """The fight with ``eid`` walked ``meters`` on the board: toward a foe, or away from
+        the nearest ones (D-120)."""
+        if toward is not None:
+            apart = fights.distance(fight, toward, eid)
+            return fights.with_distance(fight, toward, apart - meters, walker=eid)
+        return fights.with_distance(fight, eid, fights.distance(fight, eid) + meters)
 
     @staticmethod
     def _party(fight: JSON | None, eid: str, char: JSON) -> bool:
@@ -4912,15 +4965,18 @@ class D20:
             )
         hurts = damage is None or damage > 0 or (row.damage is None and not row.weapon)
         if row.thrown is not None and fight is not None:
-            apart = fights.distance(fight, eid) + meters
-            fight = fights.with_prone(fights.with_distance(fight, eid, apart), target, True)
+            apart = fights.distance(fight, eid, target) + meters
+            fight = fights.with_distance(fight, eid, apart, target, walker=target)
+            fight = fights.with_prone(fight, target, True)
+            apart = fights.distance(fight, eid, target)
             out["log"].append(f"{name} is hurled {meters} m and lands prone, {apart} m away")
         if row.effect == "knock_down" and fight is not None:
             fight = fights.with_prone(fight, target, True)
             out["log"].append(f"{name} is knocked down")
         elif row.effect == "push" and fight is not None:
-            apart = fights.distance(fight, eid) + row.push
-            fight = fights.with_distance(fight, eid, apart)
+            apart = fights.distance(fight, eid, target) + row.push
+            fight = fights.with_distance(fight, eid, apart, target, walker=target)
+            apart = fights.distance(fight, eid, target)
             out["log"].append(f"{name} is thrown back, now {apart} m away")
         elif row.effect == "disease" and row.disease and self.pack.disease and hurts:
             caught = hazards.expose(self, changes, target, row.disease, dice)
@@ -5187,7 +5243,7 @@ class D20:
         if leap is not None and (type(leap) is not int or leap < 1 or 2 * leap > full):
             raise IntentError(f"{name} can leap at most {full // 2} m")
         why = [
-            *(["the rough ground"] if surroundings.rough(fight) else []),
+            *(["the rough ground"] if surroundings.rough(fight, action.actor) else []),
             *([f"a {leap} m leap"] if leap and 4 * leap > full else []),
         ]
         log: list[str] = []
@@ -5287,7 +5343,12 @@ class D20:
         if weapon.ammo and self._ammo(char, weapon) is None:
             return (), f"{name} has no {weapon.ammo} left."
         fight = state.get("fight")
-        shot = tuple(t for t in targets if fights.distance(fight, t[0]) <= 2 * reach)
+        shot = tuple(
+            t
+            for t in targets
+            if fights.distance(fight, t[0], actor) <= 2 * reach
+            and fights.sight(fight, actor, t[0]) != "blocked"
+        )
         return shot, "" if shot else f"No foe is within {2 * reach} m."
 
     def _foe_shot(self, char: JSON, name: str, apart: int) -> int | None:
@@ -5524,8 +5585,13 @@ class D20:
         if ranged:
             if move or held or (weapon is not self._weapon(char) and weapon_as is None):
                 raise IntentError(f"{name} needs a ranged or throwing weapon in hand to shoot")
-            apart = fights.distance(fight, target)
+            apart = fights.distance(fight, target, action.actor)
             shot_banes = self._shot_banes(lit, char, weapon, apart, name)
+            seen = fights.sight(fight, action.actor, target)  # D-120
+            if seen == "blocked":
+                raise IntentError(f"{name} has no clear shot at {foe_name}: a wall is in the way")
+            if seen == "partly":
+                shot_banes.append(f"{foe_name} is partly hidden behind someone")
         elif weapon.range is not None:
             raise IntentError(f"{name} can't strike in melee with the {char.get('weapon')}")
         elif foe.get("airborne") and not weapon.long:  # D-115
@@ -5571,7 +5637,7 @@ class D20:
         if fight is not state["fight"]:
             state = {**state, "fight": fight}
             closed.append(StateDelta("set", FIGHT_TARGET, "", fight))
-        apart = fights.distance(fight, target)
+        apart = fights.distance(fight, target, action.actor)
         reach = self._reach(weapon)
         movement = self._left(fight, action.actor, char)
         steps = 0
@@ -5588,7 +5654,9 @@ class D20:
                 return fell  # a fall on rough ground: the same (issue #411)
             # Movement is not an action: close in with the movement left, then strike.
             steps = min(apart, movement)
-            fight = fights.with_distance(fight, target, apart - steps)
+            fight = fights.with_distance(fight, target, apart - steps, walker=action.actor)
+            if fights.distance(fight, target, action.actor) > reach:  # walls in the way (D-120)
+                raise IntentError(f"{foe_name} is out of reach")
             state = {**state, "fight": fight}
             closed.append(StateDelta("set", FIGHT_TARGET, "", fight))
         helper = action.params.get("helper")
@@ -5660,7 +5728,11 @@ class D20:
             chance = min(chance, self._target(char, ride, name)[1])
             banes += riding.banes(self, char)
         banes += shot_banes + list(extra_banes)
-        banes += [] if ranged else perils.melee_banes(char) + surroundings.cramped(fight, weapon)
+        banes += (
+            []
+            if ranged
+            else perils.melee_banes(char) + surroundings.cramped(fight, weapon, action.actor)
+        )
         weak = bool(action.params.get("weak_spot") or move == "weak_spot")
         if weak:  # a special attack, declared before the roll: a bane, then armor is ignored
             if not weapon.piercing:
@@ -5986,13 +6058,13 @@ class D20:
         fight, chars = state.get("fight") or {}, state["entities"]
         moved = bool(steps or fights.turn_used(fight, actor)["moved"])
         # Party members share one distance to each foe: another one up stands by it in melee.
-        near = fights.distance(fight, target) <= max(self._reach(weapon), self.pack.reach)
+        near = fights.distance(fight, target, actor) <= max(self._reach(weapon), self.pack.reach)
         ally = any(
             p != actor and p in chars and fights.can_fight(fight, p, chars[p])
             for p in fight.get("pcs", [])
         )
         reach = self._range(chars[actor], weapon, actor) if ranged else None
-        beyond = reach is not None and fights.distance(fight, target) > reach
+        beyond = reach is not None and fights.distance(fight, target, actor) > reach
         return abilities.Strike(
             target,
             chars[target],
@@ -6245,7 +6317,9 @@ class D20:
         deltas = [*resolution.deltas, *extra.deltas]
         return Resolution(resolution.success, summary, deltas, {**resolution.details, **new})
 
-    def _shove(self, resolution: Resolution, state: JSON, way: str | None) -> Resolution:
+    def _shove(
+        self, resolution: Resolution, state: JSON, way: str | None, shover: str
+    ) -> Resolution:
         """Push the foe just hit 2 m, farther away, to the side or closer: no movement cost
         and no free attacks."""
         if way not in SHOVES:
@@ -6256,7 +6330,8 @@ class D20:
             if delta.target == FIGHT_TARGET and isinstance(delta.value, dict):
                 fight = delta.value
                 break
-        moved = fights.with_distance(fight, target, fights.distance(fight, target) + SHOVES[way])
+        apart = fights.distance(fight, target, shover)
+        moved = fights.with_distance(fight, target, apart + SHOVES[way], shover)
         foe = state["entities"][target]
         name = entity_title(foe) or target
         deltas = [*resolution.deltas, StateDelta("set", FIGHT_TARGET, "", moved)]
@@ -6573,7 +6648,9 @@ class D20:
                 + (", has acted" if eid in fight.get("acted", []) else "")
                 + (", prone" if fights.is_prone(fight, eid) else "")
                 + (
-                    f", {fights.distance(fight, eid)} m away" if fights.distance(fight, eid) else ""
+                    f", {fights.distance(fight, eid, actor)} m away"
+                    if eid != actor and fights.distance(fight, eid, actor)
+                    else ""
                 ),
                 self.health(chars[eid]),
             )
@@ -6599,7 +6676,7 @@ class D20:
             else f"{who} has no movement left this turn."
         )
         can_dash = up and acts and bool(self.pack.movement) and not prone
-        far = tuple(t for t in targets if fights.distance(fight, t[0]) > 0)
+        far = tuple(t for t in targets if fights.distance(fight, t[0], actor) > 0)
 
         def no_far(can: bool, reason: str) -> str:
             return "Every foe is already close." if can and not far else reason
@@ -6617,7 +6694,7 @@ class D20:
             t
             for t in targets
             if (not partner or t[0] == partner)
-            and (not has_distance or fights.distance(fight, t[0]) <= span)
+            and (not has_distance or fights.distance(fight, t[0], actor) <= span)
         )
         kinds: tuple[str | None, ...] = (None,)
         if weapon is not None and len(weapon.types) > 1:
@@ -6658,7 +6735,8 @@ class D20:
                 for t in targets
                 if chars[t[0]].get("creature") != "monster"
                 and not maneuvers.partner(state, t[0])[0]
-                and fights.distance(fight, t[0]) <= self._reach(unarmed) + (0 if prone else left)
+                and fights.distance(fight, t[0], actor)
+                <= self._reach(unarmed) + (0 if prone else left)
             ),
         )
         weak = weapon is not None and self._too_weak(chars[actor], weapon)

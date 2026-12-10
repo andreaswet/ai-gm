@@ -654,7 +654,7 @@ def climb(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
         raise IntentError("name a foe in the fight whose weak spot is high up")
     changes = _Changes(state)
     char, name = changes[action.actor], changes.name(action.actor)
-    if fights.distance(fight, target) > rules._reach(rules._wielded(char)):
+    if fights.distance(fight, target, action.actor) > rules._reach(rules._wielded(char)):
         raise IntentError(f"{name} must be next to {changes.name(target)} to climb on")
     skill = falling.skill
     attribute, chance = rules._target(char, skill, name)

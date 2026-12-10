@@ -13,6 +13,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from aigm.ruleset import JSON
+from aigm.rulesets.d20 import fight as fights
 
 if TYPE_CHECKING:
     from aigm.rulesets.d20.pack import FoeSheet, Weapon
@@ -83,12 +84,16 @@ def in_dark(fight: JSON | None, char: JSON, sheet: FoeSheet | None) -> bool:
     return level(fight, "light") == "dark" and not sees_in_dark(char, sheet)
 
 
-def cramped(fight: JSON | None, weapon: Weapon | None) -> list[str]:
-    """The cramped ground's bane on a melee attack."""
-    if level(fight, "ground") != "cramped" or weapon is None:
+def cramped(fight: JSON | None, weapon: Weapon | None, eid: str | None = None) -> list[str]:
+    """The cramped ground's bane on a melee attack: the fight's ground, or on a board the
+    attacker's square (D-120)."""
+    if weapon is None or weapon.piercing or weapon.subtle:
         return []
-    return [] if weapon.piercing or weapon.subtle else [reason(fight, "ground")]
+    if level(fight, "ground") == "cramped":
+        return [reason(fight, "ground")]
+    return ["a cramped spot"] if fights.tag_at(fight, eid) == "cramped" else []
 
 
-def rough(fight: JSON | None) -> bool:
-    return level(fight, "ground") == "rough"
+def rough(fight: JSON | None, eid: str | None = None) -> bool:
+    """Rough ground: the fight's, or on a board the mover's square (D-120)."""
+    return level(fight, "ground") == "rough" or fights.tag_at(fight, eid) == "rough"

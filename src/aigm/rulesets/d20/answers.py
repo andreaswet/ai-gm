@@ -80,7 +80,7 @@ def counters(rules: D20, state: JSON, details: JSON) -> list[tuple[str, str, lis
             if counter is None or counter.effect != "counter":
                 continue
             reason, levels = lasting.reaction_levels(rules, char, eid, counter, state)
-            far = fights.distance(fight, caster) if fight and isinstance(caster, str) else 0
+            far = fights.distance(fight, caster, eid) if fight and isinstance(caster, str) else 0
             if not reason and (not isinstance(counter.range, int) or far <= counter.range):
                 out.append((eid, name, levels))
     return out

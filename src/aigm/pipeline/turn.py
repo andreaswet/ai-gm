@@ -34,6 +34,7 @@ from aigm.core import (
     NarratorInput,
     Scene,
 )
+from aigm.core.board import Board, board_for_place, generic_board
 from aigm.core.names import entity_title
 from aigm.dice import Dice
 from aigm.llm import (
@@ -320,6 +321,8 @@ class _Plan:
     acting: str
     surprise: tuple[str, ...] = ()
     """Who attacks by surprise as the fight begins (D-047)."""
+    board: JSON | None = None
+    """The board a fight that begins this turn is fought on (D-120)."""
 
 
 @dataclass(frozen=True)
@@ -395,6 +398,8 @@ class TurnPipeline:
     """The setting's overused names, each with replacements (#232)."""
     job_examples: Sequence[str] = ()
     """The setting's own kinds of job (D-064)."""
+    boards: Sequence[Board] = ()
+    """The setting's fight boards (D-120)."""
 
     def run(
         self,
@@ -482,16 +487,19 @@ class TurnPipeline:
         else:
             # A button press: the ruleset already made the action, so there is no intent step.
             acting, action, foes, surprise = pressed.actor, pressed, pressed.foes, ()
+        board = self._fight_board(state, foes, dice)
+        if action is not None and board is not None:
+            action = replace(action, board=board)
 
         who = action.actor if action is not None else acting
-        plan = _Plan(actor, pressed, pcs, data, action, foes, acting, surprise)
+        plan = _Plan(actor, pressed, pcs, data, action, foes, acting, surprise, board)
         if who in pcs and (foes or state.fight):
             stub = Resolution(True, "")
             pause, stub = self._defence(
                 player_input,
                 state,
                 seed,
-                Action(FREEFORM, who, foes=foes, surprise=surprise),
+                Action(FREEFORM, who, foes=foes, surprise=surprise, board=board),
                 stub,
                 foes,
                 dice,
@@ -522,7 +530,7 @@ class TurnPipeline:
         pre: Resolution | None = None
         who = plan.action.actor if plan.action is not None else plan.acting
         try:
-            action = Action(FREEFORM, who, foes=plan.foes, surprise=plan.surprise)
+            action = Action(FREEFORM, who, foes=plan.foes, surprise=plan.surprise, board=plan.board)
             first = self.ruleset.resolve_attacks(action, stub, state.to_json(), dice, "before")
             _, committed = self._apply_resolution(state.copy(), first.deltas, turn)
             pre = replace(first, deltas=committed) if committed else None
@@ -566,7 +574,7 @@ class TurnPipeline:
         elif spent is None:
             state_json = acting_state.to_json()
             try:
-                order = action or Action(FREEFORM, acting, foes=foes)
+                order = action or Action(FREEFORM, acting, foes=foes, board=plan.board)
                 if isinstance(self.ruleset, CompelledTurns) and order.actor in state.entities:
                     resolution = self.ruleset.resolve_compelled(order, state_json, dice)
                 if resolution is None and action is not None:
@@ -689,7 +697,7 @@ class TurnPipeline:
             player_input,
             state,
             seed,
-            action or Action(FREEFORM, acting, foes=foes),
+            action or Action(FREEFORM, acting, foes=foes, board=plan.board),
             resolution or Resolution(True, ""),
             foes,
             dice,
@@ -714,6 +722,7 @@ class TurnPipeline:
             intent_error=intent_error,
             resolution_failed=resolution_failed,
             acting=action.actor if action is not None else acting,
+            board=plan.board,
             also=also,
             acting_state=acting_state,
         )
@@ -1156,6 +1165,15 @@ class TurnPipeline:
                 return reason.strip()
         return None
 
+    def _fight_board(self, state: GameState, foes: Sequence[Foe], dice: Dice) -> JSON | None:
+        """The board a fight that begins now is fought on: the place's, else a generic one
+        (D-040, D-120); ``None`` when a fight is already on, nobody fights or there is none."""
+        if not foes or state.fight is not None or not self.boards:
+            return None
+        chain = [place.id for place in state.place_chain(state.scene.location)]
+        board = board_for_place(self.boards, chain) or generic_board(self.boards, None, dice)
+        return board.to_json() if board is not None else None
+
     def _finish(
         self,
         player_input: str,
@@ -1174,6 +1192,7 @@ class TurnPipeline:
         also: Sequence[tuple[Action, Resolution]] = (),
         pending: Sequence[Action] = (),
         acting_state: GameState | None = None,
+        board: JSON | None = None,
     ) -> TurnResult:
         """Steps 3 to 7: apply, the foes' attacks, narrate, extract and save."""
         turn = state.turn + 1
@@ -1205,7 +1224,7 @@ class TurnPipeline:
         # 3b. The foes' attacks, after the player's action (D-033)
         if foes or new_state.fight:  # a fight in progress is reconciled even with no foes
             new_state, resolution = self._resolve_attacks(
-                action or Action(FREEFORM, defender, foes=foes),
+                action or Action(FREEFORM, defender, foes=foes, board=board),
                 resolution,
                 new_state,
                 dice,

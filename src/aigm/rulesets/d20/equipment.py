@@ -188,7 +188,7 @@ def marbles(rules: D20, action: Action, state: JSON) -> Resolution:
     foe_name = entity_title(chars[target]) or target
     if chars[target].get("creature") != "humanoid":
         raise IntentError(f"{gear.marbles} only trip humanoids")
-    if fights.distance(fight, target) > gear.marbles_range:
+    if fights.distance(fight, target, action.actor) > gear.marbles_range:
         raise IntentError(f"{foe_name} is more than {gear.marbles_range} m away")
     items = dict(char.get("items") or {})
     key = next((k for k in items if k.lower() == gear.marbles.lower() and items[k] > 0), None)

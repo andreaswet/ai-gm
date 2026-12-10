@@ -187,7 +187,7 @@ def _summon(
     row["summoned"] = value["name"]
     if fight is None:
         return fight
-    return fights.join(fight, [eid], list(fight["pcs"]), dice)
+    return fights.place(fights.join(fight, [eid], list(fight["pcs"]), dice), [eid])
 
 
 def _resurrect(

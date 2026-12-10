@@ -60,11 +60,13 @@ from aigm.session import (
     list_rules_packs,
     list_settings,
     live_providers,
+    load_setting,
     portrait_ids,
     read_portrait,
     remove_portrait,
     save_portrait,
 )
+from aigm.web.board import board_svg, board_tags, plain_svg
 
 from .auth import COOKIE_NAME, SESSION_SECONDS, Auth
 from .markup import narration_blocks
@@ -472,9 +474,18 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
         elif latest and latest.turn == intent_turn:
             notice = INTENT_ERROR_MESSAGE
         scene = session.scene_snapshot()
+        board = session.board_view()
+        art = (
+            request.url_for("board_picture", name=name, board=board.board.id).path
+            if board is not None and board.picture
+            else None
+        )
         return render(
             request,
             "play.html",
+            board=board,
+            board_svg=board_svg(board, art) if board is not None else None,
+            board_tags=board_tags(board.board) if board is not None else [],
             name=name,
             summary=summary,
             history=history,
@@ -615,6 +626,27 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
             raise HTTPException(404, "This campaign has no map picture.")
         data, media_type = picture
         return Response(data, media_type=media_type, headers={"X-Content-Type-Options": "nosniff"})
+
+    @app.get("/campaigns/{name}/board/{board}/picture")
+    def board_picture(name: str, board: str) -> Response:
+        with open_campaign(existing_campaign_path(name)) as session:
+            picture = session.board_picture(board)
+        if picture is None:
+            raise HTTPException(404, "This board has no picture.")
+        data, media_type = picture
+        return Response(data, media_type=media_type, headers={"X-Content-Type-Options": "nosniff"})
+
+    @app.get("/settings/{setting}/boards/{board}.svg")
+    def plain_board(setting: str, board: str) -> Response:
+        """The bare grid of a pack's board, to restyle as artwork (D-120)."""
+        try:
+            pack = load_setting(setting, data_dir)
+        except SettingPackError as exc:
+            raise HTTPException(404, "No such setting.") from exc
+        found = next((b for b in pack.boards if b.id == board), None)
+        if found is None:
+            raise HTTPException(404, "No such board.")
+        return Response(str(plain_svg(found)), media_type="image/svg+xml")
 
     @app.get("/campaigns/{name}/portrait/{character}")
     def portrait(name: str, character: str) -> Response:

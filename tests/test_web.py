@@ -31,6 +31,7 @@ from aigm.session import (
     SETTING_UPLOAD_LIMIT,
     CampaignSession,
     fake_providers,
+    load_setting_pack,
 )
 from aigm.web import create_app
 from aigm.web import storage as web_storage
@@ -2031,3 +2032,85 @@ def test_bonds_are_set_on_the_sheet_or_suggested_by_the_ai(client: TestClient) -
     assert suggested.status_code == 200 and "Bram owes me" not in suggested.text
     bad = client.post("/campaigns/pair/bond", data={**form, "level": "Smitten", "line": ""})
     assert bad.status_code == 400
+
+
+def _board_campaign(tmp_path: Path, picture: bool = False) -> Path:
+    """A d20 campaign in the board-road setting, in a fight on the road's board (D-120)."""
+    root = Path(__file__).parents[1] / "playtests"
+    data = tmp_path / "campaigns"
+    shutil.copytree(root / "rules" / "sample", data / "rules" / "sample")
+    pack = shutil.copytree(root / "settings" / "board-road", data / "settings" / "board-road")
+    if picture:
+        (pack / "road.png").write_bytes(PNG)
+        manifest = pack / "setting.toml"
+        manifest.write_text(
+            manifest.read_text().replace(
+                'place = "forest_road"', 'place = "forest_road"\npicture = "road.png"'
+            )
+        )
+    path = data / "road.sqlite3"
+    CampaignSession.create(
+        path,
+        "d20",
+        "Wren",
+        3,
+        providers_factory=fake_providers,
+        rules_pack="sample",
+        data_dir=data,
+        setting_id="board-road",
+    )
+    with sqlite3.connect(path) as db:
+        (raw,) = db.execute("SELECT initial_state FROM campaign").fetchone()
+        state = json.loads(raw)
+        orc = {"kind": "character", "name": "Orc", "hp": 6, "max_hp": 6}
+        state["entities"]["orc"] = orc
+        state["scene"]["present"] = [*state["scene"]["present"], "orc"]
+        board = load_setting_pack(pack).boards[0].to_json()
+        state["fight"] = {
+            "round": 1,
+            "pcs": ["player"],
+            "fighters": ["player", "orc"],
+            "cards": {"player": 1, "orc": 2},
+            "joining": [],
+            "board": {**board, "size": 2, "at": {"player": [2, 2], "orc": [12, 2]}},
+        }
+        db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
+    return path
+
+
+def test_the_play_page_shows_the_fight_board(client: TestClient, tmp_path: Path) -> None:
+    _board_campaign(tmp_path)
+    login(client)
+    page = client.get("/campaigns/road")
+    assert page.status_code == 200 and 'class="board-svg"' in page.text
+    assert "Board · The rutted road" in page.text
+    assert "Wren at C3 (acting now)" in page.text and "Orc at M3" in page.text
+    assert 'class="b-reach"' in page.text  # Wren may still move this turn
+    assert '<i class="key tag"></i>cramped' in page.text
+    assert client.get("/campaigns/road/board/rutted_road/picture").status_code == 404
+    plain = client.get("/settings/board-road/boards/beech_glade.svg")
+    assert plain.status_code == 200 and plain.headers["content-type"].startswith("image/svg")
+    assert "<text" not in plain.text and 'class="b-wall"' in plain.text
+    assert client.get("/settings/board-road/boards/nowhere.svg").status_code == 404
+
+
+def test_a_board_with_artwork_draws_it_under_the_markers(
+    client: TestClient, tmp_path: Path
+) -> None:
+    _board_campaign(tmp_path, picture=True)
+    login(client)
+    page = client.get("/campaigns/road")
+    assert '<image href="/campaigns/road/board/rutted_road/picture"' in page.text
+    art = client.get("/campaigns/road/board/rutted_road/picture")
+    assert art.status_code == 200 and art.content == PNG
+
+
+def test_no_board_no_board_section(client: TestClient, tmp_path: Path) -> None:
+    path = _board_campaign(tmp_path)
+    with sqlite3.connect(path) as db:
+        (raw,) = db.execute("SELECT initial_state FROM campaign").fetchone()
+        state = json.loads(raw)
+        del state["fight"]["board"]
+        db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
+    login(client)
+    assert 'class="board-svg"' not in client.get("/campaigns/road").text

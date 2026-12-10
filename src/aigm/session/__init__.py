@@ -4,6 +4,7 @@ Front ends handle input and output only. This package must never import
 ``aigm.cli`` or any web framework.
 """
 
+from aigm.core.board import Board, square_name
 from aigm.memory import OldCampaignError
 from aigm.pipeline.bonds import LEVELS as BOND_LEVELS
 from aigm.ruleset import IntentError, RulesPackError
@@ -12,6 +13,7 @@ from aigm.session.campaign import (
     MAX_PARTY,
     RULES_ERROR_MESSAGE,
     WAITING_MESSAGE,
+    BoardView,
     CampaignBusyError,
     CampaignEndedError,
     CampaignSession,
@@ -59,6 +61,7 @@ from aigm.session.settings import (
     data_directory,
     list_rules_packs,
     list_settings,
+    load_setting,
     load_setting_pack,
 )
 
@@ -96,6 +99,9 @@ __all__ = [
     "TurnWaitingError",
     "UsageView",
     "BOND_LEVELS",
+    "Board",
+    "BoardView",
+    "square_name",
     "WAITING_MESSAGE",
     "WaitingView",
     "campaign_access",
@@ -110,6 +116,7 @@ __all__ = [
     "list_settings",
     "live_providers",
     "load_ruleset",
+    "load_setting",
     "load_setting_pack",
     "portrait_ids",
     "read_portrait",

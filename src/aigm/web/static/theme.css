@@ -1065,6 +1065,59 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
   .map-page .folio { border-inline: 0; border-radius: 0; }
 }
 
+/* The fight board (D-120): the grid drawn from the pack's text, or its artwork, with a
+   marker per fighter. A view only; wide boards scroll sideways on a phone. */
+.fight-board {
+  margin-block: var(--space-4);
+  border-block: var(--double-rule);
+}
+.fight-board > summary {
+  display: flex;
+  align-items: baseline;
+  min-block-size: 2.75rem;
+  padding-block: var(--space-2);
+  color: var(--ink);
+  font: 700 1.3rem/1.2 var(--display);
+  list-style: none;
+}
+.fight-board > summary::-webkit-details-marker { display: none; }
+.fight-board > summary::after {
+  content: "Hide";
+  margin-inline-start: auto;
+  color: var(--red);
+  font: .82rem var(--serif);
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}
+.fight-board:not([open]) > summary::after { content: "Show"; }
+.board-figure { margin: 0; padding-block-end: var(--space-3); }
+.board-scroll { overflow-x: auto; }
+.board-svg { display: block; inline-size: 100%; min-inline-size: 20rem; block-size: auto; }
+.board-svg .b-label { fill: var(--muted); font: .8rem var(--serif); }
+.board-svg .b-open { fill: var(--card); }
+.board-svg .b-wall { fill: var(--binding); }
+.board-svg .b-door { fill: var(--card); }
+.board-svg .b-door-leaf { fill: var(--gold); }
+.board-svg .b-ascent { fill: var(--card); }
+.board-svg .b-step { stroke: var(--muted); stroke-width: 2; }
+.board-svg .b-tag { fill: var(--facing-paper); }
+.board-svg .b-hatch { stroke: var(--rule); stroke-width: 1.5; }
+.board-svg .b-art { fill: transparent; }
+.board-svg .b-grid { fill: none; stroke: var(--paper-edge); stroke-width: 1; }
+.board-svg .b-reach { fill: var(--gold); fill-opacity: .18; }
+.board-svg .b-party { fill: #34567a; stroke: var(--ink); stroke-width: 1.5; }
+.board-svg .b-foe { fill: #7b2c2d; stroke: var(--ink); stroke-width: 1.5; }
+.board-svg .b-current { fill: none; stroke: var(--gold); stroke-width: 4; }
+.board-svg .b-mark { fill: #fbf6ea; font: 700 1.05rem var(--serif); }
+.board-legend { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); margin-block-start: var(--space-2); color: var(--muted); font-size: .86rem; }
+.board-legend .key { display: inline-block; inline-size: .9rem; block-size: .9rem; margin-inline-end: .35rem; vertical-align: -.1rem; border: 1px solid var(--rule); }
+.board-legend .key.party { border-radius: 50%; background: #34567a; }
+.board-legend .key.foe { border-radius: 3px; background: #7b2c2d; }
+.board-legend .key.wall { background: var(--binding); }
+.board-legend .key.tag { background: var(--facing-paper); }
+.board-legend .key.rough { background: repeating-linear-gradient(45deg, var(--card) 0 3px, var(--rule) 3px 4px); }
+.board-legend .key.reach { background: color-mix(in srgb, var(--gold) 30%, var(--card)); }
+
 /* The fight panel (D-035, D-040): docked above the composer on narrow screens, where it folds
    away; on wide screens its controls and status move into the empty side margins. */
 .fight-panel {

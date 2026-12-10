@@ -171,5 +171,6 @@ def test_the_ruleset_shows_the_board_and_who_stands_where() -> None:
     assert view is not None
     data, positions = view
     assert data["id"] == "hall" and data["size"] == 2 and "at" not in data
+    assert data["party"] == ["pc"] and set(data.get("left", {})) <= {"pc"}
     assert positions == {"pc": (1, 1), "orc": (8, 3)}
     assert RS.fight_board({**state, "fight": None}) is None

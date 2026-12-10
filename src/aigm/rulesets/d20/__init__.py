@@ -7829,6 +7829,10 @@ class D20:
         if fights.board_of(fight) is None:
             return None
         board = {k: v for k, v in fight["board"].items() if k != "at"}
+        board["party"] = list(fight.get("pcs", []))
+        due = self.turn_of(state)
+        if due is not None and self.pack.movement:  # what the page shades as reachable
+            board["left"] = {due: self._left(fight, due, state["entities"][due])}
         return board, fights.standing(fight)
 
     def narration_brief(self, resolution: Resolution) -> str:

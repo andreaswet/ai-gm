@@ -401,8 +401,9 @@ class AbilityLists(Protocol):
 @runtime_checkable
 class FightBoards(Protocol):
     """Optional: the square-grid board of the fight in progress, for the AI and the play
-    page (D-120): the board's JSON with ``size`` (meters a square), and where each fighter
-    stands as ``(column, row)``; ``None`` when there is no fight on a board."""
+    page (D-120): the board's JSON with ``size`` (meters a square), ``party`` (the ids on
+    the player's side) and ``left`` (meters the character whose turn it is may still move),
+    and where each fighter stands as ``(column, row)``; ``None`` without a board fight."""
 
     def fight_board(self, state: JSON) -> tuple[JSON, dict[str, tuple[int, int]]] | None: ...
 

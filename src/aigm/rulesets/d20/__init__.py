@@ -159,6 +159,7 @@ from aigm.rulesets.d20 import (
     person_stats,
     prisoners,
     study,
+    surroundings,
     trade,
 )
 from aigm.rulesets.d20 import fight as fights
@@ -932,12 +933,7 @@ class D20:
                                     "for a clear shot.",
                                 },
                                 "obscured_reason": {"type": "string"},
-                                "light": {
-                                    "enum": ["dim", "dark"],
-                                    "description": "For a shot only, as game master: dim "
-                                    "or dark when the scene is so; leave out in good light.",
-                                },
-                                "light_reason": {"type": "string"},
+                                **surroundings.schema(),
                                 "shield": {
                                     "type": "boolean",
                                     "description": "True when the player strikes with their "
@@ -1075,6 +1071,12 @@ class D20:
                                     "description": "True to dash: twice as far, using "
                                     "the character's action.",
                                 },
+                                "leap": {
+                                    "type": "integer",
+                                    "description": "Meters of a leap on the way, over a "
+                                    "gap or an obstacle; code calls the roll.",
+                                },
+                                **surroundings.schema(),
                             },
                         },
                     },
@@ -1541,6 +1543,13 @@ class D20:
         if action.kind == "hold":
             char = state["entities"][action.actor]
             return Resolution(True, f"{entity_title(char) or action.actor} holds back and watches")
+        if action.kind in ("move", "attack") and state.get("fight"):
+            lit = surroundings.with_area(state["fight"], action.params)  # issue #411
+            if lit != state["fight"]:
+                done = self._resolve(action, {**state, "fight": lit}, dice)
+                return replace(
+                    done, deltas=[StateDelta("set", FIGHT_TARGET, "", lit), *done.deltas]
+                )
         if action.kind == "move":
             return self._move(action, state, dice)
         if action.kind in FREE_ACTIONS:
@@ -2784,6 +2793,7 @@ class D20:
         round_over = False
         done: list[str] = []
         surprise: list[str] = []  # who attacked by surprise as the fight began (D-047)
+        groping: list[str] = []  # foes who found no one in the dark (issue #411)
         turn: JSON | None = None  # what the character has used of a turn that goes on (D-056)
         extra_turn = False  # a lone hero spent one of two cards (D-108)
 
@@ -3034,6 +3044,10 @@ class D20:
                         if not self._keeps_feet(changes[foe.id], name, dice, log):
                             fight = fights.with_prone(fight, foe.id, True)
                             continue
+                    if stride and surroundings.rough(fight):  # issue #411
+                        if not self._keeps_feet(changes[foe.id], name, dice, log, footing=True):
+                            fight = fights.with_prone(fight, foe.id, True)
+                            continue
                     if stride:  # a long-reach row attacks from its reach (D-115)
                         far = monsters.row_reach(self, char)
                         apart = max(far if far > self.pack.reach else 0, apart - stride)
@@ -3095,13 +3109,23 @@ class D20:
                     npc_extra, npc_used = self._npc_attack_abilities(
                         changes, foe.id, target, boons, shot is not None, moved
                     )
+                if monster is None and surroundings.in_dark(
+                    fight, char, monsters.sheet(self, char)
+                ):
+                    if shot is not None or not self._sees(changes[foe.id], name, dice, log):
+                        log.append(f"{name} can't find {target_name} in the dark")  # #411
+                        groping.append(name)
+                        continue
                 if shot is not None:
-                    shot_banes = self._shot_banes({}, char, self._weapon(char), apart, name)
+                    shot_banes = self._shot_banes(
+                        surroundings.shot_params(fight), char, self._weapon(char), apart, name
+                    )
                     roll = self._foe_roll(char, boons, dice, name, f"{name} shot", shot_banes)
                 elif monster is None:
-                    roll = self._foe_roll(
-                        char, boons, dice, name, f"{name} attack", self._song(state, foe.id, True)
+                    banes = self._song(state, foe.id, True) + surroundings.cramped(
+                        fight, self._weapon(char)
                     )
+                    roll = self._foe_roll(char, boons, dice, name, f"{name} attack", banes)
                 else:  # a monster attack always hits (D-054)
                     roll = D20Roll(SIDES, (), 0, True)
                 if monster is not None and (monster.area or monster.targets > 1):
@@ -3498,6 +3522,8 @@ class D20:
                 details["surprise"] = surprise
             if sneaks:
                 details["sneaking"] = sneaks
+            if groping:
+                details["groping"] = groping
             details["order"] = [changes.name(e) for e in fights.acting_order(fight)]
             details["moves"] = [*base.details.get("moves", []), *moves]
             details["stood"] = [*base.details.get("stood", []), *stood]
@@ -4195,6 +4221,8 @@ class D20:
             raise IntentError(f"{name} has already used their action this turn and can't dash")
         if dash and monsters.blind(char, state.get("clock", 0)):
             raise IntentError(f"{name} is blinded and can't dash")  # D-111
+        if dash and surroundings.in_dark(fight, char, monsters.sheet(self, char)):
+            raise IntentError(f"{name} can't dash in the dark")  # issue #411
         if dash:
             used = {**used, "dash": True}
         meters = self._left({**fight, "turn": used}, action.actor, char)
@@ -4203,6 +4231,8 @@ class D20:
         if not used["moved"] and (stuck := self._laden(action.actor, state, dice)):
             # Too laden to move this round: the rest of the movement is gone.
             return replace(stuck, details={**stuck.details, "stuck": meters})
+        if fell := self._footing(action, state, dice, meters):
+            return fell
         toward = action.params.get("toward")
         up = self._foes_up(state)
         if toward is not None and toward not in up:
@@ -5041,9 +5071,45 @@ class D20:
             )
         )
 
-    def _keeps_feet(self, char: JSON, name: str, dice: Dice, log: list[str]) -> bool:
-        """An evade roll to move over marbles (issue #408); a failure is a fall."""
-        skill = self.pack.evade_skill
+    def _sees(self, char: JSON, name: str, dice: Dice, log: list[str]) -> bool:
+        """A foe's Awareness roll before a melee attack in the dark (issue #411)."""
+        look = self.pack.awareness_skill
+        if look is None:
+            return True
+        attribute, chance = self._target(char, look, name, npc=True)
+        banes = self._condition_banes(char, attribute, look)
+        return roll_under(chance, [], banes, dice, f"{name} {look} in the dark").success
+
+    def _footing(self, action: Action, state: JSON, dice: Dice, meters: int) -> Resolution | None:
+        """A footing roll to move on rough ground or to leap (issue #411). A failure is a
+        fall: prone, the rest of the movement gone, the action kept. A leap is up to half
+        the movement; a quarter or less needs no roll."""
+        fight, char = state["fight"], state["entities"][action.actor]
+        name = entity_title(char) or action.actor
+        leap, full = action.params.get("leap"), self._movement(char) or 0
+        if leap is not None and (type(leap) is not int or leap < 1 or 2 * leap > full):
+            raise IntentError(f"{name} can leap at most {full // 2} m")
+        why = [
+            *(["the rough ground"] if surroundings.rough(fight) else []),
+            *([f"a {leap} m leap"] if leap and 4 * leap > full else []),
+        ]
+        log: list[str] = []
+        if not why or self._keeps_feet(char, name, dice, log, footing=True):
+            return None
+        fight = fights.with_prone(fight, action.actor, True)
+        return Resolution(
+            False,
+            f"{name} falls on {' and '.join(why)}",
+            [StateDelta("set", FIGHT_TARGET, "", fight)],
+            {"stuck": meters, "fell": why},
+        )
+
+    def _keeps_feet(
+        self, char: JSON, name: str, dice: Dice, log: list[str], footing: bool = False
+    ) -> bool:
+        """An evade roll to move over marbles (issue #408), or the pack's footing roll on
+        rough ground or a leap (issue #411); a failure is a fall."""
+        skill = (footing and self.pack.footing_skill) or self.pack.evade_skill
         if skill is None:
             return True
         attribute, chance = self._target(char, skill, name, npc=True)
@@ -5354,29 +5420,33 @@ class D20:
             raise IntentError(reason)
         ranged = self._is_ranged(char, action.params)
         shot_banes: list[str] = []
+        lit = {**action.params, "light": None, **surroundings.shot_params(fight)}  # issue #411
         if ranged and perils.no_shooting(char):
             raise IntentError(f"{name} can't shoot or throw while in the water")
         if ranged:
             if move or held or (weapon is not self._weapon(char) and weapon_as is None):
                 raise IntentError(f"{name} needs a ranged or throwing weapon in hand to shoot")
             apart = fights.distance(fight, target)
-            shot_banes = self._shot_banes(action.params, char, weapon, apart, name)
+            shot_banes = self._shot_banes(lit, char, weapon, apart, name)
         elif weapon.range is not None:
             raise IntentError(f"{name} can't strike in melee with the {char.get('weapon')}")
         elif foe.get("airborne") and not weapon.long:  # D-115
             raise IntentError(f"{foe_name} is in the air: only a shot or a long weapon reaches it")
-        if monsters.blind(char, state.get("clock", 0)):  # as in darkness (D-111)
-            if ranged:
+        dark = surroundings.in_dark(fight, char, monsters.sheet(self, char))  # issue #411
+        if monsters.blind(char, state.get("clock", 0)) or (dark and not ranged):
+            if ranged:  # as in darkness (D-111)
                 raise IntentError(f"{name} is blinded and can't hit anything with a shot")
             if (look := pack.awareness_skill) is not None and not again and roll_as is None:
                 attribute, chance = self._target(char, look, name)
                 banes = self._condition_banes(char, attribute, look)
-                seen = roll_under(chance, [], banes, dice, f"{name} {look} while blinded")
+                why = "in the dark" if dark else "while blinded"
+                seen = roll_under(chance, [], banes, dice, f"{name} {look} {why}")
                 if not seen.success:
                     line = f"{look} {seen.kept} against {chance}"
                     return Resolution(
                         False,
-                        f"{name} is blinded and swings at nothing ({line})",
+                        f"{name} {'gropes in the dark' if dark else 'is blinded'} and swings at "
+                        f"nothing ({line})",
                         [],
                         {"blind": True, "slip": [["Roll", line]]},
                     )
@@ -5416,6 +5486,8 @@ class D20:
             if not used["moved"] and (stuck := self._laden(action.actor, state, dice)):
                 # Too laden to close in: the movement is gone, the action is not (#323).
                 return replace(stuck, details={**stuck.details, "stuck": movement})
+            if fell := self._footing(action, state, dice, movement):
+                return fell  # a fall on rough ground: the same (issue #411)
             # Movement is not an action: close in with the movement left, then strike.
             steps = min(apart, movement)
             fight = fights.with_distance(fight, target, apart - steps)
@@ -5464,7 +5536,7 @@ class D20:
         if stealth and use.sneak is None:
             use.boons.append("sneak attack")
         if use.far is not None:
-            shot_banes = self._shot_banes(action.params, char, weapon, apart, name, far=True)
+            shot_banes = self._shot_banes(lit, char, weapon, apart, name, far=True)
         if ranged and monsters.high_hit(char, target, foe, True, action.params):
             shot_banes.append("aiming at a weak spot from above")  # D-113
         if move in maneuvers.MANEUVERS:
@@ -5486,7 +5558,7 @@ class D20:
             char, weapon
         )
         banes += shot_banes + list(extra_banes)
-        banes += [] if ranged else perils.melee_banes(char)
+        banes += [] if ranged else perils.melee_banes(char) + surroundings.cramped(fight, weapon)
         weak = bool(action.params.get("weak_spot") or move == "weak_spot")
         if weak:  # a special attack, declared before the roll: a bane, then armor is ignored
             if not weapon.piercing:
@@ -7670,6 +7742,9 @@ class D20:
         if details.get("distances"):
             apart = ", ".join(f"{d['name']} {d['meters']} m" for d in details["distances"])
             lines.append(f"Distance from the party: {apart}.")
+        if details.get("groping"):
+            who = ", ".join(details["groping"])
+            lines.append(f"In the dark, {who} can't find anyone to strike this round.")
         for sneak in details.get("sneaking", []):
             how = "sneaks up unnoticed" if sneak["success"] else "is noticed while sneaking up"
             lines.append(f"{sneak['name']} {how} ({sneak['roll']} against {sneak['chance']}).")

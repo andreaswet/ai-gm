@@ -92,6 +92,9 @@ to `$AIGM_DATA_DIR/rules/sample`.
   `[combat] awareness_skill` is what a blinded character rolls before a melee attack.
   `[combat] sneak_skill` is what a player character rolls before attacking by surprise:
   a failed roll draws a card as usual (issue #410, D-114).
+  `[combat] footing_skill` is what a character rolls on rough ground or a long leap; the
+  evade skill when left out. A foe sheet's `dark_blind = true` marks a monster that can't
+  see in the dark (issue #411, D-116).
   Curses and more (D-113): a `curse` row lists `curses` in the magic mishap format
   (`curse`, `blind`, `animal`, `older`; `every = "shift"`, `lasting` so Dispel can't lift
   it); a sheet with `returns = true` is banished for a shift at 0 HP and the GM's

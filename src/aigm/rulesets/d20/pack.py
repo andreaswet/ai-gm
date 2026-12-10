@@ -320,6 +320,8 @@ class FoeSheet:
     """It flees once it is down to half its HP, half its flock (D-109)."""
     sunlight: str | None = None
     """``bane`` or ``stone``: what direct sunlight does to it (D-109)."""
+    dark_blind: bool = False
+    """A monster that can't see in the dark, as others can (issue #411)."""
     returns: bool = False
     """Beaten to 0 HP, it is banished for a shift and then returns (D-113)."""
     high_spot: tuple[int, int] | None = None
@@ -517,6 +519,9 @@ class RulesPack:
     awareness_skill: str | None = None
     """What a blinded character rolls before each melee attack (D-111)."""
     sneak_skill: str | None = None
+    footing_skill: str | None = None
+    """What a character rolls on rough ground or a long leap; the evade skill if none
+    (issue #411)."""
     """What a player character rolls to attack by surprise (issue #410)."""
     crafting_skill: str | None = None
     people: People | None = None
@@ -671,6 +676,9 @@ def _pack(data: dict[str, Any]) -> RulesPack:
     awareness = combat.get("awareness_skill")
     if awareness is not None and awareness not in skills:
         raise ValueError("combat.awareness_skill must come from the skill list")
+    footing = combat.get("footing_skill")
+    if footing is not None and footing not in skills:
+        raise ValueError("combat.footing_skill must come from the skill list")
     sneak = combat.get("sneak_skill")
     if sneak is not None and sneak not in skills:
         raise ValueError("combat.sneak_skill must come from the skill list")
@@ -785,6 +793,7 @@ def _pack(data: dict[str, Any]) -> RulesPack:
         sunlight=_sunlight(data.get("sunlight"), foes),
         awareness_skill=awareness,
         sneak_skill=sneak,
+        footing_skill=footing,
         crafting_skill=crafting,
         at_hand=at_hand,
         people=_people(data.get("people")),
@@ -1315,6 +1324,7 @@ def _foe(
         fly=fly,
         airborne=airborne,
         swim=_flag(row, "swim", where),
+        dark_blind=_flag(row, "dark_blind", where),
         high_spot=None
         if row.get("high_spot") is None
         else _dice_pair(row["high_spot"], f"{where} high_spot"),

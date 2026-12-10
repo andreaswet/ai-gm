@@ -2475,6 +2475,9 @@ class D20:
             "harmed_by": list(sheet.harmed_by) or None,
             "returns": sheet.returns or None,
             "high_spot": list(sheet.high_spot) if sheet.high_spot else None,
+            "fly": sheet.fly,
+            "airborne": sheet.airborne or None,
+            "swim": sheet.swim or None,
         }
         if sheet.flock:  # a swarm: each member's HP, Ferocity as many as are up (D-109)
             values.update(hp=sheet.hp * sheet.flock, max_hp=sheet.hp * sheet.flock)
@@ -3004,7 +3007,7 @@ class D20:
                     fight = fights.with_prone(fight, foe.id, False)
                     stood.append(name)  # standing up is free: the foe still acts
                     log.append(f"{name} gets up")
-                apart = fights.distance(fight, foe.id)
+                apart = start = fights.distance(fight, foe.id)
                 stride = self._movement(char)
                 reach = self._foe_reach(char)
                 shot = self._foe_shot(char, name, apart)
@@ -3026,8 +3029,9 @@ class D20:
                         if not self._keeps_feet(changes[foe.id], name, dice, log):
                             fight = fights.with_prone(fight, foe.id, True)
                             continue
-                    if stride:
-                        apart = max(0, apart - stride)
+                    if stride:  # a long-reach row attacks from its reach (D-115)
+                        far = monsters.row_reach(self, char)
+                        apart = max(far if far > self.pack.reach else 0, apart - stride)
                         fight = fights.with_distance(fight, foe.id, apart)
                         moves.append({"name": name, "meters": apart})
                         log.append(
@@ -3036,7 +3040,7 @@ class D20:
                     if apart > reach:
                         continue
                 # A monster's row first: a row that names its target needs no GM (D-107).
-                monster = self._monster_row(changes, foe.id, dice, name)
+                monster = self._monster_row(changes, foe.id, dice, name, apart)
                 aimed = monsters.aim(self, monster, options, changes) if monster else None
                 # Moves besides a plain strike: special attacks and helping (issue #409).
                 # They ride on the GM's pick of a target, so a lone target costs no extra call.
@@ -3467,6 +3471,11 @@ class D20:
                 if healed := monsters.drain(changes, foe.id, damage):  # D-107
                     log.append(healed)
             attacks[-1]["hp_after"] = changes[target].get("hp")
+            if fight is not None and monster is not None and not extra_target:
+                fight, off = monsters.back_off(self, fight, changes[foe.id], foe.id, monster, start)
+                if off:
+                    moves.append({"name": name, "meters": off})
+                    log.append(f"{name} backs off, now {off} m away")
         shown = [
             {
                 "id": eid,
@@ -4122,7 +4131,7 @@ class D20:
         pack has no movement rules (D-056)."""
         if self.pack.movement is None:
             return None
-        own = char.get("movement")
+        own = char.get("fly") or char.get("movement")  # a flier flies (D-115)
         own = lasting.movement(char, own if _whole(own, 0) else self.pack.movement)
         for injury in char.get("injuries") or []:  # a broken leg or a lost toe (issue #407)
             if injury.get("movement") == "half":
@@ -4645,7 +4654,10 @@ class D20:
 
     def _foe_reach(self, char: JSON) -> int:
         """How far a foe attacks: a sheet foe's weapon reach, else the pack's (D-054)."""
-        return self.pack.reach if "attack" in char else self._reach(self._wielded(char))
+        if "attack" in char:
+            return self.pack.reach
+        # A monster row may reach further (D-115).
+        return max(self._reach(self._wielded(char)), monsters.row_reach(self, char))
 
     def _reach(self, weapon: Weapon | None) -> int:
         return weapon.reach if weapon is not None and weapon.reach is not None else self.pack.reach
@@ -4704,7 +4716,7 @@ class D20:
         return monsters.resisted(char, kind, damage, magic)
 
     def _monster_row(
-        self, changes: _Changes, eid: str, dice: Dice, name: str
+        self, changes: _Changes, eid: str, dice: Dice, name: str, apart: int = 0
     ) -> MonsterAttack | None:
         """A monster's attack for this turn: a D6 on its table, never the row it used last
         (a repeat takes the next row, 6 wraps to 1). ``None`` for a foe without a table."""
@@ -4713,11 +4725,17 @@ class D20:
         if sheet is None or not sheet.attacks:
             return None
         armed = monsters.has_weapon(self, char)
-        while True:  # a row that needs the weapon is rolled again without one (D-107)
+        # A row that needs the weapon is rolled again without one (D-107), and one that
+        # doesn't reach this far is rolled again (D-115).
+        usable = [n for n, a in enumerate(sheet.attacks, 1) if armed or not a.weapon]
+        base = self._reach(self._wielded(char))
+        near = [n for n in usable if max(base, sheet.attacks[n - 1].reach) >= apart]
+        usable = near or usable
+        while True:
             (row,) = dice.roll(1, len(sheet.attacks), label=f"{name} monster attack")
-            if row == char.get("last_attack"):
+            if row == char.get("last_attack") and len(usable) > 1:
                 row = row % len(sheet.attacks) + 1
-            if armed or not sheet.attacks[row - 1].weapon:
+            if row in usable:
                 break
         changes.set(eid, "last_attack", row)
         return sheet.attacks[row - 1]
@@ -5317,6 +5335,8 @@ class D20:
             shot_banes = self._shot_banes(action.params, char, weapon, apart, name)
         elif weapon.range is not None:
             raise IntentError(f"{name} can't strike in melee with the {char.get('weapon')}")
+        elif foe.get("airborne") and not weapon.long:  # D-115
+            raise IntentError(f"{foe_name} is in the air: only a shot or a long weapon reaches it")
         if monsters.blind(char, state.get("clock", 0)):  # as in darkness (D-111)
             if ranged:
                 raise IntentError(f"{name} is blinded and can't hit anything with a shot")

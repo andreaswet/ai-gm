@@ -286,6 +286,8 @@ class MonsterAttack:
     """The victim heals no HP or WP until the GM says they are warm again."""
     curses: tuple[MagicMishap, ...] = ()
     """A ``curse`` row's own table, in the magic mishap format; one is rolled (D-113)."""
+    reach: int = 0
+    """Meters the row reaches when that is more than the pack's melee reach (D-115)."""
 
 
 @dataclass(frozen=True)
@@ -322,6 +324,13 @@ class FoeSheet:
     """Beaten to 0 HP, it is banished for a shift and then returns (D-113)."""
     high_spot: tuple[int, int] | None = None
     """It has a weak spot high up, reached by climbing on; the dice are the fall (D-113)."""
+    fly: int | None = None
+    """Meters it flies in a turn, instead of its ``movement`` (D-115)."""
+    airborne: bool = False
+    """It stays in the air: only shots and long weapons reach it, and it flies off after
+    attacking (D-115)."""
+    swim: bool = False
+    """Water doesn't slow it or hinder its fighting (D-115)."""
     harmed_by: tuple[str, ...] = ()
     """Damage types, or ``magic``, that get past ``immune = ["all"]`` and ``resist =
     ["weapons"]`` (D-109)."""
@@ -1276,6 +1285,9 @@ def _foe(
             raise ValueError(f"{where}: {key} must be a list of damage types")
         words[key] = tuple(_text(item, f"{where} {key}") for item in items)
     size = row.get("size")
+    fly, airborne = whole("fly", 1), _flag(row, "airborne", where)
+    if airborne and fly is None:
+        raise ValueError(f"{where}: an airborne foe needs fly movement")
     return FoeSheet(
         attacks=attacks,
         natural_armor=whole("natural_armor", 0) or 0,
@@ -1294,6 +1306,9 @@ def _foe(
         flock=flock,
         cowardly=_flag(row, "cowardly", where),
         returns=_flag(row, "returns", where),
+        fly=fly,
+        airborne=airborne,
+        swim=_flag(row, "swim", where),
         high_spot=None
         if row.get("high_spot") is None
         else _dice_pair(row["high_spot"], f"{where} high_spot"),
@@ -1339,6 +1354,7 @@ ROW_FIELDS = {
     "drop_now",
     "chill",
     "curses",
+    "reach",
 }
 
 
@@ -1399,6 +1415,9 @@ def _monster_attack(
     curses = row.get("curses", [])
     if not isinstance(curses, list) or (effect == "curse") != bool(curses):
         raise ValueError(f"{where}: a curse row, and only a curse row, lists its curses")
+    reach = row.get("reach", 0)
+    if type(reach) is not int or reach < 0:
+        raise ValueError(f"{where}: reach must be a whole number of meters")
     extra = row.get("lift_extra", 0)
     if type(extra) is not int or extra < 0:
         raise ValueError(f"{where}: lift_extra must be a whole number")
@@ -1439,6 +1458,7 @@ def _monster_attack(
         lift_extra=extra,
         drop_now=_flag(row, "drop_now", where),
         chill=_flag(row, "chill", where),
+        reach=reach,
         curses=tuple(
             parse_curse(c, f"{where} curse {i}", conditions) for i, c in enumerate(curses, 1)
         ),

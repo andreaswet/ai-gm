@@ -493,6 +493,32 @@ attacks = [
   { text = "It shakes itself.", damage = [1, 4], type = "blunt" },
 ]
 
+# Made up: a flier that stays in the air, with a long-reach row (D-115).
+[foes.reed-drake]
+creature = "monster"
+hp = 18
+movement = 6
+fly = 16
+airborne = true
+size = "large"
+attacks = [
+  { text = "It dives with its claws.", damage = [2, 6], type = "slash" },
+  { text = "It lashes its long tail.", damage = [1, 8], type = "blunt", reach = 8 },
+  { text = "It shrieks.", effect = "fear" },
+  { text = "It snaps.", damage = [1, 10], type = "pierce" },
+  { text = "It beats its wings.", damage = [1, 4], type = "blunt", effect = "push", push = 2 },
+  { text = "It rakes.", damage = [1, 6], type = "slash" },
+]
+
+# Made up: a swimmer (D-115).
+[foes.eel-hound]
+creature = "animal"
+hp = 9
+movement = 10
+swim = true
+skills = { Brawling = 12 }
+weapon = "Fangs"
+
 # Damage that direct sunlight deals to a foe sheet with sunlight (D-109): per stretch for
 # "bane", per round in a fight for "stone".
 [sunlight]

@@ -145,6 +145,9 @@ FIELDS = (
     "laid_to_rest",
     "returns",
     "high_spot",
+    "fly",
+    "airborne",
+    "swim",
 )
 """Sheet entries code writes from a foe sheet or the GM's sunlight call."""
 
@@ -156,6 +159,10 @@ def valid(path: str, value: object) -> bool:
         return isinstance(value, list) and all(isinstance(v, str) and v for v in value)
     if path == "climbed_on":
         return value is None or isinstance(value, str)
+    if path == "fly":
+        return value is None or (type(value) is int and value >= 1)
+    if path in ("airborne", "swim"):
+        return value in (None, True)
     if path == "high_spot":
         return isinstance(value, list) and len(value) == 2
     if path in ("flock_hp", "blind_until", "banished_until"):
@@ -700,3 +707,35 @@ def high_hit(char: JSON, target: str, foe: JSON, ranged: bool, params: JSON) -> 
     if ranged:
         return params.get("from_above") is True
     return char.get(CLIMBED) == target
+
+
+# Reach, flying and movement after an attack (D-115).
+
+
+def row_reach(rules: D20, char: JSON) -> int:
+    """The farthest any of a monster's rows reaches, or 0."""
+    sheet = rules.pack.foes.get(char.get("foe_kind") or "")
+    return max((a.reach for a in sheet.attacks), default=0) if sheet else 0
+
+
+def back_off(
+    rules: D20, fight: JSON, char: JSON, eid: str, row: MonsterAttack, start: int
+) -> tuple[JSON, int]:
+    """After its attack a monster moves on with the movement it has left: one in the air
+    flies off, and one whose row reaches far backs off to that reach. A row that holds or
+    carries its victim keeps it close. Returns the fight and the new distance, or 0."""
+    from aigm.rulesets.d20 import fight as fights
+
+    if row.effect in ("held", "carry"):
+        return fight, 0
+    apart = fights.distance(fight, eid)
+    left = max(0, (rules._movement(char) or 0) - max(0, start - apart))
+    if char.get("airborne"):
+        goal = apart + left
+    elif row.reach > rules.pack.reach:
+        goal = min(apart + left, row.reach)
+    else:
+        return fight, 0
+    if goal <= apart:
+        return fight, 0
+    return fights.with_distance(fight, eid, goal), goal

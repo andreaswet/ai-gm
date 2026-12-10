@@ -149,6 +149,7 @@ from aigm.rulesets.d20 import (
     gear,
     hazards,
     journey,
+    knacks,
     lasting,
     maneuvers,
     monsters,
@@ -290,6 +291,8 @@ CODE_ONLY = (
     crafts.SHARP,
     crafts.OBJECTS,
     "tanned",
+    knacks.PET_OF,
+    knacks.DISGUISE,
     *arcana.FIELDS,
 )
 """Sheet entries the rules write; the extractor may not create them (D-036). The pack's
@@ -318,7 +321,7 @@ ACTIONS = (
 )
 """What takes a character's action on their turn in a fight (D-056). A cast that is a
 reaction or a second spell doesn't (D-101)."""
-GM_CALLS = ("poison", "disease", "fall", "water", "cold", "npc_cast", "sunlight")
+GM_CALLS = ("poison", "disease", "fall", "water", "cold", "npc_cast", "see_through", "sunlight")
 """Hazards the GM calls (issues #363, #364): like fear, they don't use anyone's action."""
 FREE_ACTIONS = {"crouch": "drops prone", "stand": "gets back on their feet"}
 """Free actions a player character may take once each on their own turn (D-056)."""
@@ -421,6 +424,8 @@ def _gm_call(kind: str):  # noqa: ANN202 - the module that runs a GM call
         return casting
     if kind == "sunlight":
         return monsters
+    if kind == "see_through":
+        return knacks
     return perils if kind in ("fall", "water") else needs if kind == "cold" else hazards
 
 
@@ -1313,6 +1318,7 @@ class D20:
             *needs.action_specs(self),
             *food.action_specs(self),
             *crafts.action_specs(self),
+            *knacks.action_specs(self),
         ]
 
     def _target(self, char: JSON, skill: str, name: str, npc: bool = False) -> tuple[str, int]:
@@ -1451,7 +1457,9 @@ class D20:
         if action.kind in FREE_ACTIONS:
             return self._free(action, state)
         if action.kind == "attack":
-            return self._attack_variant(action, state, dice) or self._attack(action, state, dice)
+            sent = knacks.pay_command(self, action, state)  # an animal companion (D-111)
+            done = self._attack_variant(action, state, dice) or self._attack(action, state, dice)
+            return replace(done, deltas=[*sent, *done.deltas]) if sent else done
         if action.kind == "pick_up" and not action.params.get("item"):
             return self._pick_up(action, state, dice)
         if action.kind in (*gear.FREE, "pick_up", "take_off", "put_on"):
@@ -1713,6 +1721,20 @@ class D20:
             deltas.append(StateDelta("set", action.actor, perils.SAFE, True))
             details["free_ability"] = True
             summary += " and is safe from the water this round"
+        elif ability.effect in ("animal_companion", "disguise"):
+            target = action.params.get("target")
+            if ability.effect == "disguise" and target is None and char.get(knacks.DISGUISE):
+                deltas = [StateDelta("set", action.actor, knacks.DISGUISE, None)]
+                summary = f"{name} drops the disguise"
+            else:
+                made = (
+                    knacks.befriend if ability.effect == "animal_companion" else knacks.disguise
+                )(self, ability, action.actor, state, target)
+                deltas += made["deltas"]
+                summary += made["summary"]
+                changes = _Changes(state)
+                details.update(self._elapse(state, changes, STRETCH, dice, action.actor))
+                deltas += changes.deltas
         elif ability.effect == "mark_prey":
             prey = action.params.get("target")
             present = (state.get("scene") or {}).get("present", [])
@@ -6330,6 +6352,21 @@ class D20:
                     )
                     if not options and not reason:
                         reason = "Nobody here to mark."
+                if ability.effect in ("animal_companion", "disguise"):
+                    beast = ability.effect == "animal_companion"
+                    options = tuple(
+                        (e, entity_title(state["entities"][e]) or e)
+                        for e in present
+                        if e in state["entities"]
+                        and e not in party
+                        and e != actor
+                        and state["entities"][e].get("kind") == "character"
+                        and (state["entities"][e].get("creature") == "animal") == beast
+                    )
+                    if ability.effect == "disguise" and char.get(knacks.DISGUISE):
+                        options = (("", "Drop the disguise"), *options)
+                    if not options and not reason:
+                        reason = "No animal here." if beast else "Nobody here to copy."
                 use = Button(
                     f"ability:{ability.name}",
                     f"Use {ability.name}",

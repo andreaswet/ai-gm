@@ -30,6 +30,8 @@ OWN_ACTION = (
     "frenzy",
     "water_safe",
     "far_shot",
+    "animal_companion",
+    "disguise",
 )
 """Used on their own, with the ``ability`` action or the Use button. ``far_shot`` used on its
 own is told by the GM (seeing far); named on a shot it removes the range bane."""

@@ -68,7 +68,7 @@
       </dl>
     {% endif %}
     <form method="post" enctype="multipart/form-data" action="{{ url_for('upload_setting').path }}">
-      {% if upload_errors %}
+      {% if upload_errors and upload_kind == "setting" %}
         <div role="alert" class="notice">
           <p>Setting pack could not be uploaded.</p>
           <ul>{% for problem in upload_errors %}<li>{{ problem }}</li>{% endfor %}</ul>
@@ -79,6 +79,25 @@
       <input id="setting-pack" name="pack" type="file" accept=".zip,application/zip" aria-describedby="setting-upload-help" required>
       <p class="section-note" id="setting-upload-help">Upload one setting folder as a ZIP up to 20 MB. The same folder name replaces the installed pack.</p>
       <button class="button" type="submit">Upload setting pack</button>
+    </form>
+  </section>
+  <section class="campaign-section flow" aria-labelledby="rules-heading">
+    <h2 id="rules-heading">Rules packs</h2>
+    {% if rules_packs %}
+      <ul>{% for pack in rules_packs %}<li>{{ pack }}</li>{% endfor %}</ul>
+    {% endif %}
+    <form method="post" enctype="multipart/form-data" action="{{ url_for('upload_rules').path }}">
+      {% if upload_errors and upload_kind == "rules" %}
+        <div role="alert" class="notice">
+          <p>Rules pack could not be uploaded.</p>
+          <ul>{% for problem in upload_errors %}<li>{{ problem }}</li>{% endfor %}</ul>
+        </div>
+      {% endif %}
+      <input type="hidden" name="csrf" value="{{ session.csrf }}">
+      <label class="field-label" for="rules-pack">Rules pack ZIP</label>
+      <input id="rules-pack" name="pack" type="file" accept=".zip,application/zip" aria-describedby="rules-upload-help" required>
+      <p class="section-note" id="rules-upload-help">Upload one rules folder as a ZIP up to 20 MB: rules.toml and, if you like, a pictures folder. The same folder name replaces the installed pack, pictures included.</p>
+      <button class="button" type="submit">Upload rules pack</button>
     </form>
   </section>
   <section class="campaign-section flow" aria-labelledby="storage-heading">

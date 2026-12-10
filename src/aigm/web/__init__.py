@@ -57,6 +57,7 @@ from aigm.session import (
     data_directory,
     delete_campaign,
     delete_portraits,
+    install_rules_archive,
     install_setting_archive,
     list_rules_packs,
     list_settings,
@@ -97,6 +98,8 @@ TESTING_COOKIE = "aigm_testing"
 """Browser cookie for testing mode (D-020): display only, for every campaign."""
 TESTING_SECONDS = 365 * 24 * 60 * 60
 LOG = logging.getLogger(__name__)
+PackInstaller = Callable[..., None]
+"""Installs an uploaded pack ZIP: ``(source, data_dir, *, available_bytes)``."""
 Field = Annotated[str, Form()]
 SETTING_FORM_LIMIT = SETTING_UPLOAD_LIMIT + 64 * 1024  # Multipart framing and CSRF field.
 PORTRAIT_FORM_LIMIT = PORTRAIT_LIMIT + 64 * 1024
@@ -224,6 +227,7 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
         *,
         error: str = "",
         upload_errors: tuple[str, ...] = (),
+        upload_kind: str = "setting",
         status_code: int = 200,
     ) -> Response:
         files, folders = storage_entries(data_dir)
@@ -243,6 +247,7 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
             settings=settings,
             setting_errors=setting_errors,
             upload_errors=upload_errors,
+            upload_kind=upload_kind,
             error=error,
             status_code=status_code,
         )
@@ -280,57 +285,62 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
 
     @app.post("/settings/upload")
     async def upload_setting(request: Request) -> Response:
+        return await upload_pack(request, "setting", install_setting_archive)
+
+    @app.post("/rules/upload")
+    async def upload_rules(request: Request) -> Response:
+        return await upload_pack(request, "rules", install_rules_archive)
+
+    async def upload_pack(request: Request, kind: str, install: PackInstaller) -> Response:
+        """Install an uploaded setting or rules pack ZIP, or show what is wrong with it."""
+
+        def refuse(*problems: str, status_code: int = 400) -> Response:
+            return campaign_list(
+                request, upload_errors=problems, upload_kind=kind, status_code=status_code
+            )
+
+        def save(source: BinaryIO) -> Response:
+            try:
+                with upload_lock:
+                    available = upload_room()
+                    if available is None:
+                        return refuse(
+                            "The server could not check its free storage.", status_code=503
+                        )
+                    if available < 0:
+                        what = "setting" if kind == "setting" else "rules pack"
+                        raise SettingUploadNoSpace(
+                            f"Server storage is too full to install this {what}."
+                        )
+                    install(source, data_dir, available_bytes=available)
+            except SettingUploadTooLarge as exc:
+                return refuse(*exc.problems, status_code=413)
+            except SettingPackError as exc:
+                return refuse(*exc.problems)
+            except RulesPackError as exc:
+                return refuse(str(exc))
+            except SettingUploadNoSpace as exc:
+                return refuse(str(exc), status_code=507)
+            except OSError:
+                LOG.exception("Could not install %s pack", kind)
+                return refuse(f"Could not install the {kind} pack.", status_code=500)
+            anchor = "#settings-heading" if kind == "setting" else "#rules-heading"
+            return RedirectResponse(request.url_for("campaigns").path + anchor, status_code=303)
+
         form = await upload_form(request, SETTING_FORM_LIMIT, max_fields=1)
         if not isinstance(form, FormData):
             too_large = form
             problem = "The ZIP must be 20 MB or smaller." if too_large else "Invalid upload form."
-            return await run_in_threadpool(
-                campaign_list,
-                request,
-                upload_errors=(problem,),
-                status_code=413 if too_large else 400,
-            )
+            return await run_in_threadpool(refuse, problem, status_code=413 if too_large else 400)
         try:
             token = form.get("csrf")
             verify_form(request, token if isinstance(token, str) else "")
             upload = form.get("pack")
             if not isinstance(upload, UploadFile) or not upload.filename:
-                return await run_in_threadpool(
-                    campaign_list, request, upload_errors=("Choose a ZIP file.",), status_code=400
-                )
-            return await run_in_threadpool(save_setting, request, upload.file)
+                return await run_in_threadpool(refuse, "Choose a ZIP file.")
+            return await run_in_threadpool(save, upload.file)
         finally:
             await form.close()
-
-    def save_setting(request: Request, source: BinaryIO) -> Response:
-        try:
-            with upload_lock:
-                available = upload_room()
-                if available is None:
-                    return campaign_list(
-                        request,
-                        upload_errors=("The server could not check its free storage.",),
-                        status_code=503,
-                    )
-                if available < 0:
-                    raise SettingUploadNoSpace(
-                        "Server storage is too full to install this setting."
-                    )
-                install_setting_archive(source, data_dir, available_bytes=available)
-        except SettingUploadTooLarge as exc:
-            return campaign_list(request, upload_errors=exc.problems, status_code=413)
-        except SettingPackError as exc:
-            return campaign_list(request, upload_errors=exc.problems, status_code=400)
-        except SettingUploadNoSpace as exc:
-            return campaign_list(request, upload_errors=(str(exc),), status_code=507)
-        except OSError:
-            LOG.exception("Could not install setting pack")
-            return campaign_list(
-                request, upload_errors=("Could not install the setting pack.",), status_code=500
-            )
-        return RedirectResponse(
-            request.url_for("campaigns").path + "#settings-heading", status_code=303
-        )
 
     @app.post("/campaigns")
     def create(

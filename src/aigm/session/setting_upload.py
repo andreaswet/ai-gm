@@ -6,10 +6,14 @@ import stat
 import tempfile
 import zipfile
 import zlib
+from collections.abc import Callable
 from pathlib import Path
 from typing import BinaryIO
 
+from aigm import registry
+from aigm.ruleset import RulesPackError
 from aigm.session.settings import (
+    _PICTURE_FILE,
     _PICTURE_TYPES,
     _SETTINGS_LOCK,
     SettingPackError,
@@ -31,16 +35,46 @@ class SettingUploadNoSpace(OSError):
 
 def install_setting_archive(source: BinaryIO, data_dir: Path, *, available_bytes: int) -> None:
     """Validate an archive and install its pack under the settings lock."""
+    _install(source, data_dir, "settings", "setting.toml", load_setting_pack, available_bytes)
+
+
+def install_rules_archive(source: BinaryIO, data_dir: Path, *, available_bytes: int) -> None:
+    """Validate a rules pack archive, ``rules.toml`` and an optional ``pictures`` folder
+    (D-121), and install it."""
+    _install(source, data_dir, "rules", "rules.toml", _check_rules_pack, available_bytes)
+
+
+def _check_rules_pack(folder: Path) -> None:
+    """Refuse a staged rules pack that no ruleset can read, with that ruleset's reasons."""
+    problems: list[str] = []
+    for ruleset_id in registry.available():
+        if registry.uses_rules_pack(ruleset_id):
+            try:
+                registry.load(ruleset_id, folder)
+                return
+            except RulesPackError as exc:
+                problems.append(f"{ruleset_id}: {exc}")
+    raise SettingPackError("No ruleset can read this rules.toml", tuple(problems))
+
+
+def _install(
+    source: BinaryIO,
+    data_dir: Path,
+    kind: str,
+    manifest: str,
+    check: Callable[[Path], object],
+    available_bytes: int,
+) -> None:
     if source.seek(0, os.SEEK_END) > SETTING_UPLOAD_LIMIT:
         raise SettingUploadTooLarge("The ZIP must be 20 MB or smaller.")
     source.seek(0)
 
-    root = data_dir / "settings"
+    root = data_dir / kind
     if root.is_symlink():
-        raise SettingPackError("The settings folder must not be a symbolic link.")
+        raise SettingPackError(f"The {kind} folder must not be a symbolic link.")
     try:
         with zipfile.ZipFile(source) as archive:
-            setting_id, files = _archive_files(archive)
+            setting_id, files = _archive_files(archive, manifest)
             unpacked = sum(info.file_size for info in files.values())
             if unpacked > SETTING_UPLOAD_LIMIT:
                 raise SettingUploadTooLarge("The ZIP must unpack to 20 MB or less.")
@@ -51,7 +85,8 @@ def install_setting_archive(source: BinaryIO, data_dir: Path, *, available_bytes
                 for info in files.values()
             )
             if allocated > available_bytes:
-                raise SettingUploadNoSpace("Server storage is too full to install this setting.")
+                what = "setting" if kind == "settings" else "rules pack"
+                raise SettingUploadNoSpace(f"Server storage is too full to install this {what}.")
 
             root.mkdir(exist_ok=True)
             with tempfile.TemporaryDirectory(
@@ -60,14 +95,21 @@ def install_setting_archive(source: BinaryIO, data_dir: Path, *, available_bytes
                 staged = Path(work) / setting_id
                 staged.mkdir()
                 for name, info in files.items():
+                    (staged / name).parent.mkdir(exist_ok=True)
                     _unpack(archive, info, staged / name)
-                load_setting_pack(staged)
+                check(staged)
                 _publish(staged, root / setting_id)
     except (zipfile.BadZipFile, EOFError, NotImplementedError, UnicodeError, zlib.error) as exc:
         raise SettingPackError("The ZIP is invalid or damaged.") from exc
 
 
-def _archive_files(archive: zipfile.ZipFile) -> tuple[str, dict[str, zipfile.ZipInfo]]:
+def _archive_files(
+    archive: zipfile.ZipFile, manifest: str
+) -> tuple[str, dict[str, zipfile.ZipInfo]]:
+    """The pack's ID and its files by path inside the pack folder. A setting pack holds
+    ``setting.toml`` and pictures; a rules pack holds ``rules.toml`` and pictures in a
+    ``pictures`` folder (D-121)."""
+    rules = manifest == "rules.toml"
     roots: set[str] = set()
     files: dict[str, zipfile.ZipInfo] = {}
     seen: set[str] = set()
@@ -90,13 +132,24 @@ def _archive_files(archive: zipfile.ZipFile) -> tuple[str, dict[str, zipfile.Zip
         setting_id, *rest = parts
         validate_setting_id(setting_id)
         roots.add(setting_id)
-        if info.is_dir() and not rest:
+        if info.is_dir() and (not rest or (rules and rest == ["pictures"])):
             continue
-        if info.is_dir() or len(rest) != 1:
-            raise SettingPackError("Put setting.toml and pictures directly inside one pack folder.")
-        (name,) = rest
-        if name != "setting.toml" and Path(name).suffix.lower() not in _PICTURE_TYPES:
-            raise SettingPackError(f"Unsupported file type in ZIP: {name!r}.")
+        if rules and not info.is_dir() and len(rest) == 2 and rest[0] == "pictures":
+            if not _PICTURE_FILE.fullmatch(rest[1]) or Path(rest[1]).suffix not in _PICTURE_TYPES:
+                raise SettingPackError(
+                    f"Picture {rest[1]!r} can't be used. Name pictures with lower-case letters, "
+                    "digits and hyphens, ending in .png, .jpg, .gif or .webp."
+                )
+        elif info.is_dir() or len(rest) != 1:
+            raise SettingPackError(
+                "Put rules.toml directly inside one pack folder, and pictures in its "
+                "pictures folder."
+                if rules
+                else "Put setting.toml and pictures directly inside one pack folder."
+            )
+        elif rest[0] != manifest and (rules or Path(rest[0]).suffix.lower() not in _PICTURE_TYPES):
+            raise SettingPackError(f"Unsupported file type in ZIP: {rest[0]!r}.")
+        name = "/".join(rest)
         key = name.casefold()
         if key in seen:
             raise SettingPackError(f"Duplicate file in ZIP: {name!r}.")
@@ -107,8 +160,8 @@ def _archive_files(archive: zipfile.ZipFile) -> tuple[str, dict[str, zipfile.Zip
             raise SettingPackError("Use a regular ZIP without encryption or special compression.")
         seen.add(key)
         files[name] = info
-    if len(roots) != 1 or "setting.toml" not in files:
-        raise SettingPackError("The ZIP must contain one pack folder with a setting.toml file.")
+    if len(roots) != 1 or manifest not in files:
+        raise SettingPackError(f"The ZIP must contain one pack folder with a {manifest} file.")
     return roots.pop(), files
 
 
@@ -135,7 +188,7 @@ def _unpack(archive: zipfile.ZipFile, info: zipfile.ZipInfo, destination: Path) 
 def _publish(staged: Path, destination: Path) -> None:
     with _SETTINGS_LOCK:
         if destination.is_symlink() or (destination.exists() and not destination.is_dir()):
-            raise SettingPackError(f"Setting {destination.name!r} is not a regular folder.")
+            raise SettingPackError(f"Pack {destination.name!r} is not a regular folder.")
         if not destination.exists():
             staged.rename(destination)
             return

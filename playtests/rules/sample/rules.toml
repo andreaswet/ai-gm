@@ -791,6 +791,56 @@ condition = "muddled"
 after = "worn"
 wp = 3
 
+# Optional: journeys by the shift (issue #373, D-097). Made-up numbers. km per shift on foot
+# and mounted; shifts of travel a day, the most with a forced march, and the condition it
+# gives. The pathfinder rolls skill off paths: a bane without map, a boon with spyglass.
+[journey]
+skill = "Tracking"
+km = 12
+mounted_km = 24
+shifts = 2
+most = 3
+forced = "worn"
+map = "Chart"
+spyglass = "Far-glass"
+terrain = { road = { path = true }, open = {}, reeds = { percent = 50 }, bog = { percent = 50, bane = true } }
+# A failed pathfinding roll rolls one row. Effects: progress (half, none), lost, who (all,
+# random, pathfinder), roll (a skill; only failures suffer), help, repeat, damage, reduce
+# (items that take damage off), condition (or any), unless (an item that spares),
+# swap (items that become another), drop (a random item is lost).
+mishaps = [
+  { text = "Mist rolls in", progress = "half" },
+  { text = "Going round in circles", lost = true },
+  { text = "A deep ditch", roll = "Climbing", help = true, progress = "none" },
+  { text = "Midges", condition = "glum", unless = "Oilskin" },
+  { text = "A turned foot", who = "random", damage = [1, 5], reduce = { "Hobnails" = 2 } },
+  { text = "Snagged on thorns", who = "random", swap = { from = ["Fine coat"], to = "Tatters" } },
+  { text = "A strap snaps", who = "random", drop = true },
+  { text = "Sinking mud", roll = "Swimming", repeat = true },
+]
+
+# Optional: animals and vehicles (issue #373). riders = people carried, carry = extra rows,
+# pullers = animals a vehicle needs. A party rides when its animals seat everyone.
+[mounts.Pony]
+riders = 1
+carry = 4
+
+[mounts.Mule]
+carry = 4
+
+[mounts.Barrow]
+riders = 1
+carry = 10
+pullers = 1
+
+[items.Pony]
+tiny = true
+
+[items.Mule]
+tiny = true
+
+[items.Barrow]
+tiny = true
 [abilities."Quick mend"]
 effect = "rest_heal"
 wp = 2
@@ -861,8 +911,11 @@ price = 70
 [services."Hot stew"]
 price = 3
 effect = "meal"
+# Optional (#366): sessions and advancement. End session is offered after this many turns.
+[experience]
+turns = 3
 
-# Optional: magic (D-099). All made up. Schools are skills with no base chance; they use
+# Optional: magic (D-100). All made up. Schools are skills with no base chance; they use
 # `attribute`, whose base chance also caps the prepared spells. level_wp = WP per power
 # level, trick_wp = a trick's cost; a new mage picks start_spells rank 1 spells and
 # start_tricks tricks. Metal armor or a metal weapon at hand blocks magic.

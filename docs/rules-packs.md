@@ -82,6 +82,8 @@ to `$AIGM_DATA_DIR/rules/sample`.
   dice lost on a failure.
 - `[sleep]` (issue #365) gives the shifts `awake` before WP and conditions stop
   healing, and the `wp` dice lost each further shift.
+- `[experience]` (issue #366) gives the `turns` a session lasts at least before
+  End session is offered.
 - A severe injury in `[death]` can give `days = [dice, sides]` for its duration,
   `bane` for the affected attributes, and `play` for a narrator-facing effect.
   A lasting injury can also give `loss` as a table of positive reductions to
@@ -164,7 +166,7 @@ are listed in `src/aigm/rulesets/d20/abilities.py` and show as not built yet.
 `[character] abilities` lists the starting character's abilities. Creation adds the
 kin's and the profession's ability.
 
-`[magic]` is optional (D-099): `attribute` (every school uses it; its base chance caps
+`[magic]` is optional (D-100): `attribute` (every school uses it; its base chance caps
 the prepared spells), `schools` (new skill names with no base chance: only a character
 trained in one has it), `grimoire` (the item that holds a character's spells),
 `level_wp` (WP per power level, default 2), `trick_wp` (default 1), `levels` (highest
@@ -246,3 +248,22 @@ up to that many meters, with a bane up to twice as far). The intent AI names the
 items that matter on a test; code checks what is carried. `[death] bandage`
 names the item a life-saving try uses up; without one the try has a bane, and
 carried items with a `boon` on the healing skill help it.
+
+## Journeys, mounts and vehicles (issue #373, D-097)
+
+An optional `[journey]` table runs travel by the shift: `skill` (pathfinding),
+`km` and `mounted_km` per shift, `shifts` of travel a day, `most` with a forced
+march, `forced` (the condition a forced march gives), optional `map` and
+`spyglass` items, `terrain` kinds (`percent` of the distance, `path` for a road
+where nobody gets lost, `bane` for very hard ground) and `mishaps`, the rows a
+failed pathfinding roll draws from. A mishap row has `text` and any of:
+`progress` (`half`, `none`), `lost`, `who` (`all`, `random`, `pathfinder`),
+`roll` (a skill; only failures suffer the rest), `help`, `repeat`, `damage`,
+`reduce` (item = damage it takes off), `condition` (or `any`), `unless` (an
+item that spares its carrier), `swap` (`from` items that become `to`) and
+`drop` (a random carried item is lost). See the sample pack.
+
+An optional `[mounts.<item>]` table gives an animal or vehicle `riders`,
+`carry` (extra inventory rows for its owner) and `pullers` (animals a vehicle
+needs before it carries anything). A party rides only when its animals seat
+everyone. Mark the item itself `tiny = true` in `[items]` so it takes no row.

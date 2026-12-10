@@ -1,4 +1,4 @@
-"""Magic (D-099): schools, spells, preparing and casting.
+"""Magic (D-100): schools, spells, preparing and casting.
 
 The rules pack names each spell and picks one of the effects below; code knows only the
 effects. A character's sheet keeps the spells it knows in ``spells`` and the ones ready in
@@ -38,7 +38,7 @@ EFFECTS = (
     "permanence",
 )
 BUILT = ("gm",)
-"""Effects code runs today; the others wait on later magic issues (D-099)."""
+"""Effects code runs today; the others wait on later magic issues (D-100)."""
 TIMES = ("action", "reaction", "stretch", "shift")
 RITUALS = ("stretch", "shift")
 DURATIONS = ("instant", "round", "stretch", "shift", "concentration", "permanent")

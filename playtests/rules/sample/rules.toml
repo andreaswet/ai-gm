@@ -82,6 +82,8 @@ evade_skill = "Evading"
 at_hand = 3
 # Meters within which a melee attack reaches.
 reach = 2
+# What a blinded character rolls before each melee attack (D-111).
+awareness_skill = "Noticing"
 
 # Weapon requirements are measured against this attribute.
 strength = "MIG"
@@ -361,7 +363,7 @@ attacks = [
   # magic: a ward or a counter-spell takes damage dice off the row (issue #418).
   { text = "It sprays a stinging bile all around.", damage = [1, 4], effect = "condition", condition = "clumsy", ignore_armor = true, area = true, magic = true },
   { text = "It rises and lets out a drowning wail.", effect = "fear", fear_bane = true },
-  { text = "It coils around its prey.", effect = "held", parry = true },
+  { text = "It coils around its prey.", effect = "held", escape = "MIG", hold_damage = [1, 4], parry = true },
 ]
 
 # A made-up armed monster showing the other row fields (D-107).
@@ -438,6 +440,19 @@ attacks = [
   { text = "A grip on the heart.", damage = [1, 4], condition = "fearful", effect = "condition" },
   { text = "A flicker.", damage = [1, 2] },
   { text = "A rush.", damage = [1, 4], effect = "knock_down" },
+]
+
+# Made-up monster for attacks that hold, carry, possess, freeze, blind or chill (D-111).
+[foes.gloom-kite]
+creature = "monster"
+hp = 16
+attacks = [
+  { text = "It spits a sticky thread.", effect = "held", avoid = "Evading", escape = "MIG", escape_bane = true },
+  { text = "It snatches its prey and climbs.", effect = "carry", lift = [1, 6], lift_extra = 2 },
+  { text = "It grabs, lifts and lets go.", effect = "carry", lift = [1, 3], lift_extra = 3, drop_now = true },
+  { text = "It stares into a mind.", effect = "possess" },
+  { text = "Its breath freezes the blood.", damage = [1, 4], ignore_armor = true, effect = "frozen", chill = true },
+  { text = "It rakes at the eyes.", damage = [1, 4], effect = "blind" },
 ]
 
 # Damage that direct sunlight deals to a foe sheet with sunlight (D-109): per stretch for

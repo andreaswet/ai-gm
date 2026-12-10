@@ -288,7 +288,7 @@ def break_free(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolutio
     char, name = changes[action.actor], changes.name(action.actor)
     hold = held(char)
     if hold is None:
-        raise IntentError(f"{name} isn't held by a spell")
+        raise IntentError(f"{name} isn't held")
     extra = []
     helper = action.params.get("helper")
     if isinstance(helper, str) and helper in (state.get("scene") or {}).get("present", []):
@@ -297,11 +297,18 @@ def break_free(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolutio
         rules, char, name, hold["skill"], hold["power"], hold["spell"], dice,
         action.actor in (state.get("party") or []), extra,
     )  # fmt: skip
+    harm: list[JSON] = []
+    hurt = ""
     if roll.success:
         changes.set(action.actor, LASTING, [e for e in entries(char) if e is not hold])
+    elif hold.get("damage"):  # a monster's grip hurts on a failed try (D-111)
+        damage = sum(dice.roll(*hold["damage"], label=f"{name} crushed"))
+        rules._hurt(changes, action.actor, damage, True, True, harm)
+        hurt = f", and takes {damage} damage"
     summary = (
         f"{name} tries to break free of {hold['spell']}: "
         f"{'free' if roll.success else 'still held'} (rolled {roll.kept} against {roll.target})"
+        f"{hurt}"
     )
     slip = [["Bane", b] for b in roll.banes]
     slip.append(["Roll", f"{hold['skill']} {roll.kept} against {roll.target}"])
@@ -309,7 +316,13 @@ def break_free(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolutio
         roll.success,
         summary,
         changes.deltas,
-        {"skill": hold["skill"], "roll": roll.kept, "target": roll.target, "slip": slip},
+        {
+            "skill": hold["skill"],
+            "roll": roll.kept,
+            "target": roll.target,
+            "slip": slip,
+            **({"harm": harm} if harm else {}),
+        },
     )
 
 

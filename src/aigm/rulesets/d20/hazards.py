@@ -462,6 +462,8 @@ def cannot_act(char: JSON) -> str | None:
         return f"{who} is asleep"
     if (char.get("poisoned") or {}).get("stuck"):
         return f"{who} is frozen by poison this round"
+    if (char.get("frozen") or {}).get("stuck"):
+        return f"{who} is too frozen to act this round"  # a monster's chill (D-111)
     return None
 
 

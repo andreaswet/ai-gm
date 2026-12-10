@@ -342,7 +342,10 @@ Trade (D-092, #326): an item can give `price` (in the smallest coin) and
 `supply` (`common`, `uncommon`, `rare` or `unique`). `[services."<name>"]` have
 a `price`, and optionally `effect = "healer"` (that healer's next care succeeds)
 or `effect = "drink"` with a `limit` a shift, or `effect = "groom"` (a bath or
-haircut: heals one condition, at most once in `limit` days, issue #407). `[trade]` gives the haggling
+haircut: heals one condition, at most once in `limit` days, issue #407), or
+`effect = "bodyguard"` with a foe `sheet` for the guard's stats and `limit` days a payment
+(the guard travels as a companion until the hire ends). An item's `daily = { item, count }`
+gives that item each new day, such as a goat's milk. `[trade]` gives the haggling
 `skill`, `haggle` (percent a won roll moves the next price), `sell` (percent of
 the price a seller gets) and `drunk` (the condition past the drink limit).
 

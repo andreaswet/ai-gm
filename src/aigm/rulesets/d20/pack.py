@@ -413,6 +413,8 @@ class ItemRule:
     burns a dose of each time it is lit."""
     fire: bool = False
     """It lights a light, such as flint and tinder (issue #411)."""
+    daily: tuple[str, int] | None = None
+    """An animal that gives this many of an item each day, such as milk (ch6-63)."""
     saddle_bag: int = 0
     """Rows it adds on an animal; at most two bags an animal count (issue #413)."""
     cuts: bool = False
@@ -440,6 +442,9 @@ class Service:
     limit: int = 0
     snore: int = 0
     """For ``lodging`` in a shared room: the die rolled each shift; on a 1 nobody sleeps."""
+    sheet: str | None = None
+    """For a ``bodyguard`` (issue #413 leftovers, ch6-59): the foe sheet of the hired guard's
+    stats; ``limit`` is the days one payment buys."""
 
 
 @dataclass(frozen=True)
@@ -1115,12 +1120,26 @@ def _item(name: str, row: object) -> ItemRule:
         light=_light(name, row.get("light")),
         fire=row.get("fire") is True,
         cuts=row.get("cuts") is True,
+        daily=_daily(name, row.get("daily")),
         saddle_bag=_whole_at_least(row.get("saddle_bag", 0), 0, f"items.{name}.saddle_bag"),
         halves=_text(row["halves"], f"items.{name}.halves") if "halves" in row else None,
         mends=_mends(name, row.get("mends")),
         **skills,
         **numbers,
     )
+
+
+def _daily(name: str, row: object) -> tuple[str, int] | None:
+    if row is None:
+        return None
+    if not (
+        isinstance(row, dict)
+        and isinstance(row.get("item"), str)
+        and type(row.get("count")) is int
+        and row["count"] > 0
+    ):
+        raise ValueError(f"items.{name}.daily needs an item and a count")
+    return row["item"], row["count"]
 
 
 def _whole_at_least(value: object, low: int, where: str) -> int:
@@ -1158,14 +1177,17 @@ def _service(name: str, row: object) -> Service:
     if not isinstance(row, dict) or type(row.get("price")) is not int or row["price"] < 0:
         raise ValueError(f"services.{name} needs a whole-number price")
     effect, limit, snore = row.get("effect"), row.get("limit", 0), row.get("snore", 0)
-    if effect not in (None, "healer", "drink", "meal", "lodging", "groom") or any(
+    if effect not in (None, "healer", "drink", "meal", "lodging", "groom", "bodyguard") or any(
         type(n) is not int or n < 0 for n in (limit, snore)
     ):
         raise ValueError(
             f"services.{name}: effect is healer, drink, meal, lodging or groom; limit and "
             "snore numbers"
         )
-    return Service(row["price"], effect, limit, snore)
+    sheet = row.get("sheet")
+    if effect == "bodyguard" and not isinstance(sheet, str):
+        raise ValueError(f"services.{name}: a bodyguard names the foe sheet of its stats")
+    return Service(row["price"], effect, limit, snore, sheet)
 
 
 def _trade(table: object, skills: dict[str, str], conditions: dict[str, str]) -> Trade:

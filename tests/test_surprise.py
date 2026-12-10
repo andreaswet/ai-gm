@@ -166,3 +166,17 @@ def test_surprising_foes_leave_a_card_for_every_player_character() -> None:
     pcs = [f"p{n}" for n in range(6)]
     cards = fights.draw_cards([*pcs, *(f.id for f in foes)], pcs, Dice(3), chosen=taken)
     assert all(p in cards for p in pcs) and len({cards[p] for p in pcs}) == 6
+
+
+def test_an_ambush_by_foes_lets_each_player_character_roll_to_notice(tmp_path: Path) -> None:
+    """Foes springing an ambush (book p. 43, D-118): each party member rolls awareness;
+    whoever fails draws one of the bottom cards left."""
+    session = _session(tmp_path, fight=False)
+    view = session.start_turn(_intent(["orc", "orc2"], ("orc", "orc2")))
+    while isinstance(view, WaitingView):
+        view = session.choose(None)
+    notices = [r for r in view.rolls if r.label.endswith("to notice an ambush")]
+    assert len(notices) == len(PCS)
+    fight = session._state.fight  # noqa: SLF001
+    assert {fight["cards"]["orc"], fight["cards"]["orc2"]} == {1, 2}
+    assert len(set(fight["cards"].values())) == len(fight["cards"])

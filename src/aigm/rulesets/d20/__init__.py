@@ -279,6 +279,7 @@ CODE_ONLY = (
     trade.PAID_CARE,
     trade.DRINKS,
     trade.GROOMED,
+    trade.HIRED,
     equipment.MARBLED,
     *hazards.FIELDS,
     "spells",
@@ -1266,6 +1267,10 @@ class D20:
                 "description": "True when it is ordered specially and the wait is accepted.",
             },
             "patient": {"type": "string", "description": "For a healer: who is tended."},
+            "guard": {
+                "type": "string",
+                "description": "For a bodyguard: the exact ID of who is hired, if not the trader.",
+            },
         }
         return [
             _action_spec(
@@ -2817,6 +2822,7 @@ class D20:
         done: list[str] = []
         surprise: list[str] = []  # who attacked by surprise as the fight began (D-047)
         groping: list[str] = []  # foes who found no one in the dark (issue #411)
+        ambush: list[JSON] = []  # the party's rolls to notice an ambush (D-118)
         mounts: list[str] = []  # blows on the riders' mounts (issue #413)
         turn: JSON | None = None  # what the character has used of a turn that goes on (D-056)
         extra_turn = False  # a lone hero spent one of two cards (D-108)
@@ -2839,6 +2845,8 @@ class D20:
                 )
                 if pending is not None:
                     return Resolution(True, ""), {**pending, "name": changes.name(pending["pc"])}
+                if not tried and before and taken:  # foes spring an ambush (D-118)
+                    ambush = self._ambush(changes, [e for e in ids if e in party], taken, dice)
                 surprise = [changes.name(e) for e in (party_surprise if tried else action.surprise)]
             ferocity = {
                 f.id: changes[f.id]["ferocity"]
@@ -3556,6 +3564,8 @@ class D20:
                 details["sneaking"] = sneaks
             if groping:
                 details["groping"] = groping
+            if ambush:
+                details["ambush"] = ambush
             if mounts:
                 details["mounts"] = mounts
             details["order"] = [changes.name(e) for e in fights.acting_order(fight)]
@@ -3843,6 +3853,33 @@ class D20:
                 {"name": name, "roll": roll.kept, "chance": chance, "success": roll.success}
             )
         return kept, rolls
+
+    def _ambush(
+        self, changes: _Changes, party: list[str], taken: dict[str, int], dice: Dice
+    ) -> list[JSON]:
+        """Each player character caught in an ambush rolls the pack's awareness skill (book
+        p. 43, D-118); who fails gets one of the bottom cards left, drawn at random, written
+        into ``taken``. Returns each roll for the narrator."""
+        look = self.pack.awareness_skill
+        if look is None:
+            return []
+        rolls, caught = [], []
+        for pc in party:
+            char, name = changes[pc], changes.name(pc)
+            attribute, chance = self._target(char, look, name)
+            banes = self._condition_banes(char, attribute, look)
+            roll = roll_under(chance, [], banes, dice, f"{name} {look} to notice an ambush")
+            rolls.append(
+                {"name": name, "roll": roll.kept, "chance": chance, "success": roll.success}
+            )
+            if not roll.success:
+                caught.append(pc)
+        free = [n for n in range(1, fights.CARDS + 1) if n not in taken.values()]
+        bottom = free[len(free) - len(caught) :] if caught else []
+        for pc in caught:
+            (pick,) = dice.roll(1, len(bottom), label=f"{changes.name(pc)} bottom card")
+            taken[pc] = bottom.pop(pick - 1)
+        return rolls
 
     @staticmethod
     def _surprise_cards(
@@ -7102,6 +7139,8 @@ class D20:
         hazard_lines += perils.elapse(self, state, changes, rounds, dice)
         hazard_lines += monsters.elapse(self, state, changes, rounds, dice)
         hazard_lines += lights.elapse(self, state, changes, rounds, dice)
+        hazard_lines += food.daily(self, state, changes, rounds)  # milk (ch6-63)
+        hazard_lines += trade.expire(state, changes, end)  # bodyguards (ch6-59)
         hazard_lines += casting.mornings(self, changes, changes.clock, end, dice)
         party = list(state.get("party") or [])
         hazard_lines += lasting.expire(self, changes, end, rounds, dice, party)
@@ -7822,6 +7861,9 @@ class D20:
         if details.get("groping"):
             who = ", ".join(details["groping"])
             lines.append(f"In the dark, {who} can't find anyone to strike this round.")
+        for row in details.get("ambush", []):
+            how = "notices the ambush in time" if row["success"] else "is caught off guard"
+            lines.append(f"{row['name']} {how} ({row['roll']} against {row['chance']}).")
         for sneak in details.get("sneaking", []):
             how = "sneaks up unnoticed" if sneak["success"] else "is noticed while sneaking up"
             lines.append(f"{sneak['name']} {how} ({sneak['roll']} against {sneak['chance']}).")

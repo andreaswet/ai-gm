@@ -43,7 +43,7 @@ RENDER_CASES = {
 SNAPSHOT_CASES = [
     (
         "intent",
-        11,
+        12,
         {
             **RENDER_CASES["intent"],
             "entities": INTENT_ENTITIES,
@@ -120,7 +120,7 @@ def test_only_the_loaded_prompt_versions_are_kept() -> None:
     kept = {path.name for path in Path(__file__).parents[1].joinpath("prompts").glob("*.v*.md")}
     loaded = TurnPrompts.load()
     assert kept == {
-        "intent.v11.md",
+        "intent.v12.md",
         "narrator.v8.md",
         "narrator.v12.md",  # a candidate until it beats v8 in play-tests (D-071)
         "extractor.v18.md",
@@ -169,7 +169,7 @@ def test_default_extractor_prompt_offers_three_entity_kinds() -> None:
 
 def test_default_intent_prompt_lists_foes_with_danger_words() -> None:
     intent = TurnPrompts.load().intent
-    assert intent == load_prompt("intent", 11)
+    assert intent == load_prompt("intent", 12)
     assert "## Last turn\n$recent" in intent.user
     for instruction in (
         "risky or uncertain attempt whose outcome matters",
@@ -191,7 +191,7 @@ def test_render_prompt_requires_all_slots() -> None:
     with pytest.raises(KeyError, match="brief"):
         load_prompt("narrator", 8).render(player_input=PLAYER_INPUT, scene=SCENE, memory=MEMORY)
     with pytest.raises(KeyError, match="recent"):
-        load_prompt("intent", 11).render(**RENDER_CASES["intent"], entities=INTENT_ENTITIES)
+        load_prompt("intent", 12).render(**RENDER_CASES["intent"], entities=INTENT_ENTITIES)
 
 
 def test_load_prompt_rejects_path_names() -> None:

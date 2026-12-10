@@ -351,3 +351,29 @@ def cook_now(rules: D20, changes: _Changes, eid: str) -> str:
     items[key] = items.get(key, 0) + count
     changes.set(eid, "items", {k: n for k, n in items.items() if n > 0})
     return f"{name} cooks {count} {rule.raw_meat} into {rule.ration} at once"
+
+
+def daily(rules: D20, state: JSON, changes: _Changes, rounds: int) -> list[str]:
+    """Each new day, animals that give something daily, such as milk, give it (ch6-63)."""
+    from aigm.rulesets.d20 import DAY
+
+    days = (changes.clock + rounds) // DAY - changes.clock // DAY
+    lines: list[str] = []
+    if days <= 0:
+        return lines
+    for eid, before in state["entities"].items():
+        held = before.get("items")
+        if not isinstance(held, dict):
+            continue
+        gains = {
+            rule.daily[0]: rule.daily[1] * n * days
+            for k, n in held.items()
+            if type(n) is int and n > 0 and (rule := rules.pack.items.get(k)) and rule.daily
+        }
+        if gains:
+            items = dict(changes[eid].get("items") or {})
+            for item, more in gains.items():
+                items[item] = items.get(item, 0) + more
+            changes.set(eid, "items", items)
+            lines += [f"{changes.name(eid)} gets {n} {item}" for item, n in gains.items()]
+    return lines

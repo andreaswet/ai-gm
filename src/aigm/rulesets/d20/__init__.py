@@ -134,6 +134,7 @@ from aigm.ruleset import (
 )
 from aigm.rulesets.d20 import (
     abilities,
+    camp,
     carry,
     creation,
     equipment,
@@ -254,6 +255,7 @@ CODE_ONLY = (
     "leader",
     "aim",
     prisoners.PRISONER_OF,
+    camp.LODGING,
     journey.JOURNEY,
     journey.TRAVELLED,
     "coins",
@@ -1190,6 +1192,17 @@ class D20:
                     {
                         "unit": {"enum": ["round", "stretch", "shift"]},
                         "safe": {"type": "boolean"},
+                        **(
+                            {
+                                "where": {
+                                    "enum": list(camp.WHERE),
+                                    "description": "For a shift rest: out in the wild "
+                                    "(making camp takes a roll) or under a roof.",
+                                }
+                            }
+                            if self.pack.camp
+                            else {}
+                        ),
                         "safety_reason": {"type": "string"},
                         "interrupted": {"type": "boolean"},
                         "reason": {"type": "string"},
@@ -6200,6 +6213,22 @@ class D20:
                 return Resolution(False, f"{name}'s {unit} rest is interrupted. {reason}")
         details: JSON = {"slip": []}
         summary_note = ""
+        shared = dict(interval or {"start": start, "end": start, "participants": []})
+        if unit == "shift" and (
+            why := camp.sleep(
+                self,
+                actor,
+                start_state or state,
+                params.get("where"),
+                shared,
+                dice,
+                details["slip"],
+            )
+        ):  # no sleep: no shift rest, but the camp and the room are shared (issue #374)
+            if actor in participants:
+                raise IntentError("a character can only rest once in the interval")
+            details["rest_interval"] = {**shared, "participants": [*participants, actor]}
+            return Resolution(False, f"{name} gets no shift rest: {why}", [], details)
         conditions = char.get("conditions", [])
         condition = params.get("condition")
         if unit == "stretch":
@@ -6282,6 +6311,7 @@ class D20:
                     self._elapse(state, changes, end - changes.clock, dice, action.actor)
                 )
             details["rest_interval"] = {
+                **shared,
                 "start": start,
                 "end": end,
                 "participants": [*participants, actor, *details.get("acting", [])],

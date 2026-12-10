@@ -278,6 +278,7 @@ CODE_ONLY = (
     casting.AGAIN,
     casting.CASTING,
     *perils.FIELDS,
+    *monsters.FIELDS,
     *needs.FIELDS,
     *experience.FIELDS,
     casting.CURSES,
@@ -311,7 +312,7 @@ ACTIONS = (
 )
 """What takes a character's action on their turn in a fight (D-056). A cast that is a
 reaction or a second spell doesn't (D-101)."""
-GM_CALLS = ("poison", "disease", "fall", "water", "cold", "npc_cast")
+GM_CALLS = ("poison", "disease", "fall", "water", "cold", "npc_cast", "sunlight")
 """Hazards the GM calls (issues #363, #364): like fear, they don't use anyone's action."""
 FREE_ACTIONS = {"crouch": "drops prone", "stand": "gets back on their feet"}
 """Free actions a player character may take once each on their own turn (D-056)."""
@@ -412,6 +413,8 @@ def _push_label(pushed: JSON) -> str:
 def _gm_call(kind: str):  # noqa: ANN202 - the module that runs a GM call
     if kind == "npc_cast":
         return casting
+    if kind == "sunlight":
+        return monsters
     return perils if kind in ("fall", "water") else needs if kind == "cold" else hazards
 
 
@@ -1296,6 +1299,7 @@ class D20:
             *fear.action_specs(self),
             *hazards.action_specs(self),
             *perils.action_specs(self),
+            *monsters.action_specs(self),
             *journey.action_specs(self),
             *needs.action_specs(self),
             *food.action_specs(self),
@@ -1362,6 +1366,7 @@ class D20:
                 for name, slot, armor in self._worn_armor(char)
                 if skill in armor.bane
             ]
+            + monsters.sun_banes(char)
         )
 
     def _present(self, state: JSON, eid: object, role: str, taken: tuple[str, ...]) -> str:
@@ -1486,6 +1491,8 @@ class D20:
             taken += (self._present(state, opponent.get("id"), "opponent", taken),)
             if (refused := self._unswayed(char, skill, entities[opponent["id"]])) is not None:
                 return refused
+            if hard := monsters.persuasion_bane(self, skill, entities[opponent["id"]]):
+                banes.append(hard)  # D-109
         passive = params.get("passive") is True
         group = self._group(params.get("group"), state, taken, opponent, passive)
         taken += tuple(group)
@@ -1796,12 +1803,14 @@ class D20:
         """A failed roll without dice when the skill is the pack's persuasion and the other
         side is a monster whose sheet doesn't say it can be persuaded (issue #201)."""
         rules = self.pack.npc
-        if rules is None or skill != rules.persuasion or other.get("creature") != "monster":
+        if rules is None or skill != rules.persuasion:
             return None
-        if other.get("persuadable") is True:
+        sway = other.get("persuadable")
+        if sway is not False and (other.get("creature") != "monster" or sway in (True, "bane")):
             return None
         name, oname = entity_title(char) or "The character", entity_title(other) or "the monster"
-        why = f"{oname} is a monster and can't be persuaded"
+        what = "a monster" if other.get("creature") == "monster" else "beyond words"
+        why = f"{oname} is {what} and can't be persuaded"
         return Resolution(
             False,
             f"{name} can't sway {oname} with {skill}: {why}, so there is no roll",
@@ -2331,7 +2340,14 @@ class D20:
             "never_breaks": sheet.never_breaks or None,
             "leader": sheet.leader or None,
             "aim": sheet.aim,
+            "fearless": sheet.fearless or None,
+            "cowardly": sheet.cowardly or None,
+            "sunlight": sheet.sunlight,
+            "harmed_by": list(sheet.harmed_by) or None,
         }
+        if sheet.flock:  # a swarm: each member's HP, Ferocity as many as are up (D-109)
+            values.update(hp=sheet.hp * sheet.flock, max_hp=sheet.hp * sheet.flock)
+            optional.update(flock_hp=sheet.hp, ferocity=sheet.flock)
         values.update({k: v for k, v in optional.items() if v is not None})
         for path, value in values.items():
             changes.set(eid, path, value)
@@ -2793,6 +2809,16 @@ class D20:
                 use_card(foe.id)
                 if not up:
                     continue  # down, fled, surrendered or bound: no attack
+                if healed := monsters.regenerate(self, changes, foe.id, dice):
+                    log.append(healed)  # D-109
+                if fight is not None and monsters.cowardly(char):
+                    flee = {"target": "flee", "reason": "cowardly, it runs once half is lost"}
+                    fight = self._give_up(
+                        changes, state, fight, foe.id, flee, dice, harm, defence_slip
+                    )
+                    gave_up.append({"name": name, "how": "flee", "reason": flee["reason"]})
+                    log.append(f"{name} flees")
+                    continue
                 if (why := self._morale(fight, changes, foe.id)) is not None:
                     # Morale may break: the AI as GM picks fight on, flee or surrender (D-035).
                     if not chosen and ask:
@@ -3316,6 +3342,8 @@ class D20:
                     if changes.clock // SHIFT == (changes.clock + ROUND) // SHIFT:
                         elapsed.pop("time_of_day")
                     details.update(elapsed)
+                if round_over and not result:  # a flock deals cards for those left (D-109)
+                    fight = monsters.flock_cards(fight, changes)
                 if round_over and not result:  # a lone hero's extra card (D-108)
                     lone = self._lone_cards(pcs, changes, state)
                     kept = {e: n for e, n in fight.get("ferocity", {}).items() if e not in pcs}
@@ -4072,6 +4100,8 @@ class D20:
         hp = _hp(char, name)
         if not damage or char.get("dead"):
             return
+        if char.get("flock_hp"):  # a blow fells one of a flock at most (D-109)
+            damage = min(damage, hp - (monsters.members(char) - 1) * char["flock_hp"])
         if char.get("asleep") and not char["asleep"].get("deep"):
             changes.set(eid, "asleep", None)  # a blow wakes a sleeper (issue #363)
         lasting.end_concentration(changes, eid)  # pain breaks concentration (D-101)
@@ -4324,7 +4354,13 @@ class D20:
         """Death rolls: each player character at 0 HP rolls once a turn, from the turn after
         they fell (D-035). A poison works on the same beat (issue #363)."""
         rules = self.pack.death
-        extra = (self.pack.poison, self.pack.water, self.pack.hunger, self.pack.experience)
+        extra = (
+            self.pack.poison,
+            self.pack.water,
+            self.pack.hunger,
+            self.pack.experience,
+            self.pack.sunlight,
+        )
         if rules is None and not any(extra):
             return None
         fight = state.get("fight")
@@ -4334,6 +4370,7 @@ class D20:
         experience.track(self, state, changes)
         poisoned = hazards.upkeep(self, state, changes, dice, harm)
         poisoned += perils.upkeep(self, state, changes, dice, harm)
+        poisoned += monsters.upkeep(self, state, changes, dice, harm)
         poisoned += needs.upkeep(self, state, changes)
         for eid in self._downed(state) if rules else []:
             char, name = state["entities"][eid], changes.name(eid)
@@ -4446,13 +4483,9 @@ class D20:
         )
 
     @staticmethod
-    def _resisted(char: JSON, kind: str | None, damage: int) -> int:
+    def _resisted(char: JSON, kind: str | None, damage: int, magic: bool = False) -> int:
         """Damage after the target's resistance (half, rounded up) or immunity (none)."""
-        if kind is not None and kind in char.get("immune", []):
-            return 0
-        if kind is not None and kind in char.get("resist", []):
-            return (damage + 1) // 2
-        return damage
+        return monsters.resisted(char, kind, damage, magic)
 
     def _monster_row(
         self, changes: _Changes, eid: str, dice: Dice, name: str
@@ -6423,6 +6456,7 @@ class D20:
         hazard_lines = needs.elapse(self, state, changes, end, dice, actor)
         hazard_lines += hazards.elapse(self, state, changes, end, dice)
         hazard_lines += perils.elapse(self, state, changes, rounds, dice)
+        hazard_lines += monsters.elapse(self, state, changes, rounds, dice)
         hazard_lines += casting.mornings(self, changes, changes.clock, end, dice)
         party = list(state.get("party") or [])
         hazard_lines += lasting.expire(self, changes, end, rounds, dice, party)
@@ -6869,11 +6903,14 @@ class D20:
             "dead",
             "rallied",
             "bandages",
-            "persuadable",
             "surrendered",
             "never_breaks",
         ):
             return isinstance(value, bool)
+        if path == "persuadable":
+            return value in (True, False, "bane")
+        if path in monsters.FIELDS:
+            return monsters.valid(path, value)
         if path == "death":
             return value is None or (
                 isinstance(value, dict)

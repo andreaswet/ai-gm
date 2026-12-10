@@ -45,7 +45,6 @@ def blow(
     dice: Dice,
     name: str,
     prone: bool,
-    armor: bool = True,
 ) -> tuple[int, int]:
     """A row's damage, less armor unless it ignores armor, and the meters a ``thrown`` row
     hurls the victim (the damage is the same number). ``prone`` counts the row's own
@@ -69,7 +68,7 @@ def blow(
     if row.weapon and kind is None and has_weapon(rules, attacker):
         types = rules.pack.weapons[attacker["weapon"]].types
         kind = types[0] if types else None
-    cut = 0 if row.ignore_armor or not armor else rules._armor(target, kind)
+    cut = 0 if row.ignore_armor else rules._armor(target, kind)
     return max(0, rolled - cut), meters
 
 

@@ -63,8 +63,10 @@ def capacity(pack: RulesPack, char: JSON) -> int | None:
     if rules is None or type(value) is not int:
         return None
     from aigm.rulesets.d20.journey import mount_carry
+    from aigm.rulesets.d20.riding import bag_rows
 
-    return ceil(value / rules.divide) + _bag(pack, char)[1] + mount_carry(pack.mounts, char)
+    animals = mount_carry(pack.mounts, char) + bag_rows(pack, char)  # saddle bags (#413)
+    return ceil(value / rules.divide) + _bag(pack, char)[1] + animals
 
 
 def over(pack: RulesPack, char: JSON) -> bool:

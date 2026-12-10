@@ -85,6 +85,12 @@ class Mount:
     carry: int = 0
     pullers: int = 0
     """Animals it needs pulling it (a cart or wagon); 0 for an animal or a boat."""
+    trained: bool = False
+    """Trained for combat: it can be ridden in a fight (issue #413)."""
+    movement: int = 0
+    """Its movement in meters, used by its rider in a fight; 0 for the rider's own."""
+    hp: int = 0
+    """Its HP when foes strike it; 0 for a mount foes can't strike."""
 
 
 def read(raw: object, skills: dict[str, str], conditions: dict[str, str]) -> Journey | None:
@@ -189,9 +195,12 @@ def read_mounts(raw: object) -> dict[str, Mount]:
     """The optional ``[mounts]`` table: items that carry riders and load."""
     out = {}
     for name, row in (raw or {}).items():
-        if not isinstance(row, dict) or set(row) - {"riders", "carry", "pullers"}:
-            raise ValueError(f"mounts.{name} takes riders, carry and pullers")
-        if any(type(v) is not int or v < 0 for v in row.values()):
+        keys = {"riders", "carry", "pullers", "trained", "movement", "hp"}
+        if not isinstance(row, dict) or set(row) - keys:
+            raise ValueError(f"mounts.{name} takes {', '.join(sorted(keys))}")
+        if not isinstance(row.get("trained", False), bool) or any(
+            type(v) is not int or v < 0 for k, v in row.items() if k != "trained"
+        ):
             raise ValueError(f"mounts.{name}: numbers must be whole and not negative")
         out[name] = Mount(**row)
     return out

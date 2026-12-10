@@ -102,6 +102,10 @@ to `$AIGM_DATA_DIR/rules/sample`.
   Tools (issue #412): `cuts = true` (a saw: cuts through a wooden object in a stretch),
   `halves = "digging"` (halves that activity's time), `mends = { Torn = "Whole" }` (a
   needle: mends a torn item back with `[combat] crafting_skill`, over a stretch).
+  Riding (issue #413, D-117): `[riding] skill` and `saddle` (an item; riding without it
+  has a bane); a `[mounts]` row may add `trained = true` (ridden in a fight), `movement`
+  and `hp`; a weapon's `mounted = true` is a lance; an item's `saddle_bag` is rows it adds
+  on an animal, two bags an animal.
   Curses and more (D-113): a `curse` row lists `curses` in the magic mishap format
   (`curse`, `blind`, `animal`, `older`; `every = "shift"`, `lasting` so Dispel can't lift
   it); a sheet with `returns = true` is banished for a shift at 0 HP and the GM's

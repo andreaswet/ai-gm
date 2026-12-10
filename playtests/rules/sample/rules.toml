@@ -1517,3 +1517,52 @@ text = "Alone, push a roll without taking a condition."
 effect = "free_push"
 when = "alone"
 wp = 3
+
+# Objects and crafting (issue #416, D-110). Made up. [objects] kinds: armor and the damage
+# that breaks them. A tool's object_damage hits a door or wall without a roll.
+[objects.plank-door]
+armor = 2
+hp = 10
+
+[objects.iron-box]
+armor = 5
+hp = 20
+
+[items.Pry-bar]
+price = 30
+object_damage = [2, 6]
+
+[items."Smithing kit"]
+price = 200
+
+[items."Pig iron"]
+price = 10
+
+[items."Hide coat"]
+price = 50
+
+[items."Thick hide coat"]
+price = 120
+
+# craft: tools needed; material used up to make an item; items (or metal = true for any
+# metal weapon or armor) made for WP = price in `coin`, rounded up; sharpen = armor taken
+# off the target of a sharpened weapon of these damage types; smash = dice per WP against
+# an object, armor ignored; tanned = armor rating to the pack armor tanning makes.
+[abilities."Forge-hand"]
+text = "Sharpen a blade, or forge metal gear for WP equal to its price in crowns."
+effect = "craft"
+wp = 3
+craft = { tools = "Smithing kit", material = "Pig iron", metal = true, items = ["Sword"], coin = "crown", sharpen = 1, types = ["slash"] }
+
+[abilities."Wood-breaker"]
+text = "Smash an object: a D12 per WP, ignoring its armor."
+effect = "smash_object"
+dice = [1, 12]
+
+[abilities."Hide-worker"]
+text = "Tan a beast's hide into armor."
+effect = "craft"
+craft = { tanned = { 1 = "Leather", 2 = "Leather", 3 = "Plate" } }
+
+[items.Plate]
+price = 250

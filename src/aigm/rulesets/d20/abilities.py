@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from aigm.ruleset import JSON, IntentError, StateDelta
+from aigm.rulesets.d20.crafts import Craft, read_craft
 from aigm.rulesets.d20.fight import CARDS
 
 PASSIVE = ("max_hp", "max_wp", "school")
@@ -74,10 +75,7 @@ EFFECTS = (
     *FIGHT_ACTION,
     *ELSEWHERE,
 )
-NEEDS = {
-    "craft": "crafting with prices",
-    "smash_object": "objects with armor",
-}
+NEEDS: dict[str, str] = {}
 """Effects that wait on a rule the game doesn't have yet: what each needs."""
 
 
@@ -117,6 +115,8 @@ class Ability:
     """A ``camp`` ability that helps the user only: a tent they carry shelters nobody else."""
     reach: int = 0
     """Meters an ``inspire`` reaches foes; 0 for every foe in the fight."""
+    craft: Craft | None = None
+    """What a ``craft`` ability makes, sharpens, smashes or tans (D-110)."""
 
 
 def parse(table: object, skills: dict[str, str], conditions: dict[str, str]) -> dict[str, Ability]:
@@ -163,6 +163,9 @@ def parse(table: object, skills: dict[str, str], conditions: dict[str, str]) -> 
             raise ValueError(f"{where}: when must be one of {', '.join(WHEN)}")
         if effect in ("extra_damage", "unarmed_dice") and dice is None:
             raise ValueError(f"{where}: {effect} needs dice")
+        craft = read_craft(row.get("craft"), where)
+        if effect == "craft" and craft is None:
+            raise ValueError(f"{where}: craft needs a craft table")
         if effect == "rest_heal" and dice is None and wp_dice is None and not numbers["amount"]:
             raise ValueError(f"{where}: rest_heal needs dice, wp_dice or amount")
         if effect in ("extra_damage", "attack_boon", "defence_boon") and when is None:
@@ -190,6 +193,7 @@ def parse(table: object, skills: dict[str, str], conditions: dict[str, str]) -> 
             wp_dice,
             _flag(row, "own_only", where),
             numbers["reach"],
+            craft,
         )
     return out
 

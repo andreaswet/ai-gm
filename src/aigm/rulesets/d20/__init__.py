@@ -140,6 +140,7 @@ from aigm.rulesets.d20 import (
     camp,
     carry,
     casting,
+    crafts,
     creation,
     equipment,
     experience,
@@ -285,6 +286,10 @@ CODE_ONLY = (
     lasting.LASTING,
     study.UNRECORDED,
     study.TALENT_SCHOOLS,
+    crafts.WORK,
+    crafts.SHARP,
+    crafts.OBJECTS,
+    "tanned",
     *arcana.FIELDS,
 )
 """Sheet entries the rules write; the extractor may not create them (D-036). The pack's
@@ -309,6 +314,7 @@ ACTIONS = (
     "put_on",
     "cast",
     "break_free",
+    "strike_object",
 )
 """What takes a character's action on their turn in a fight (D-056). A cast that is a
 reaction or a second spell doesn't (D-101)."""
@@ -1303,6 +1309,7 @@ class D20:
             *journey.action_specs(self),
             *needs.action_specs(self),
             *food.action_specs(self),
+            *crafts.action_specs(self),
         ]
 
     def _target(self, char: JSON, skill: str, name: str, npc: bool = False) -> tuple[str, int]:
@@ -1415,6 +1422,10 @@ class D20:
             return self._care_injury(action, state, dice)
         if action.kind == "forage":
             return food.resolve(self, action, state, dice)
+        if action.kind == "strike_object":
+            return crafts.strike(self, action, state, dice)
+        if action.kind == "craft":
+            return crafts.craft(self, action, state, dice)
         if action.kind == "travel":
             return journey.travel(self, action, state, dice)
         if action.kind == "tend_sick":
@@ -3115,6 +3126,10 @@ class D20:
                         defence = "take"
                 if defence == "take":
                     used = []
+                sharp = changes[target].get(crafts.SHARP)
+                if defence == "parry" and isinstance(sharp, dict) and not sharp.get("used"):
+                    if parry_item == sharp.get("weapon"):  # it wears off after this fight
+                        changes.set(target, crafts.SHARP, {**sharp, "used": True})
                 if defence in ("parry", "dodge") and not free:
                     spent.add(target)  # a parry or dodge uses up the character's turn
                     if target in fight["pcs"] and (later := fights.use_card(fight, target)):
@@ -3351,6 +3366,10 @@ class D20:
                 after = (
                     None if result else (fights.next_round(fight, dice) if round_over else fight)
                 )
+                for pc in pcs if after is None else ():  # a fight's sharpening wears off
+                    sharp = changes[pc].get(crafts.SHARP)
+                    if isinstance(sharp, dict) and sharp.get("used"):
+                        changes.set(pc, crafts.SHARP, None)
                 for pc in pcs:  # a frenzy ends with the fight or at 0 HP (D-093)
                     mad = changes[pc].get("frenzy")
                     if mad and (after is None or changes[pc].get("hp") == 0):
@@ -5147,7 +5166,12 @@ class D20:
                 for more in use.extra:
                     assert more.dice is not None
                     extra += sum(dice.roll(*more.dice, label=f"{name} {more.name}"))
-                armor = 0 if weak else self._armor(foe, kind) * times
+                held = char.get("weapon") if weapon is self._weapon(char) else None
+                cut = crafts.sharp_cut(char, held)  # a sharpened weapon (D-110)
+                armor = 0 if weak else max(0, self._armor(foe, kind) - cut) * times
+                if cut and not char[crafts.SHARP]["used"]:
+                    used = {**char[crafts.SHARP], "used": True}
+                    deltas.append(StateDelta("set", action.actor, crafts.SHARP, used))
                 damage = self._resisted(foe, kind, max(0, weapon_dice + doubled + extra - armor))
                 if (
                     damage
@@ -5166,6 +5190,7 @@ class D20:
                     crit=bool(doubled),
                     weak_spot=weak,
                     armor_times=times,
+                    armor_cut=cut,
                 )
                 details.update(crit_dice=doubled, armor=armor)
                 details["harm"] = self._killed(deltas, foe_name)
@@ -5530,7 +5555,8 @@ class D20:
         foe = state["entities"][target]
         kind = details.get("damage_type", next(iter(weapon.types), None))
         times = details.get("armor_times", 1)
-        armor = 0 if details.get("weak_spot") else self._armor(foe, kind) * times
+        cut = details.get("armor_cut", 0)
+        armor = 0 if details.get("weak_spot") else max(0, self._armor(foe, kind) - cut) * times
         damage = self._resisted(
             foe, kind, max(0, details["weapon_dice"] + details["extra"] - armor)
         )
@@ -6247,6 +6273,13 @@ class D20:
                 )
             elif ability.effect == "cook":
                 note = "Name it when you cook."
+            elif ability.effect in ("craft", "smash_object"):
+                note = (
+                    "Say what you make, sharpen or tan with it."
+                    if ability.effect == "craft"
+                    else ""
+                ) + (" Name it when you break an object." if crafts.smash_dice(ability) else "")
+                note = note.strip()
             elif (
                 ability.effect in (*abilities.ON_ATTACK, *abilities.VARIANTS)
                 and ability.effect not in abilities.OWN_ACTION

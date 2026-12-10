@@ -1,4 +1,4 @@
-"""Marks, sessions and advancement (issue #366, D-097)."""
+"""Marks, sessions and advancement (issue #366, D-099)."""
 
 from __future__ import annotations
 

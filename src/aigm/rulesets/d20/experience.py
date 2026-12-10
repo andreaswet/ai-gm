@@ -1,4 +1,4 @@
-"""Experience: marks, the end of a session and advancement rolls (issue #366, D-097).
+"""Experience: marks, the end of a session and advancement rolls (issue #366, D-099).
 
 A dragon or demon on a skill roll marks that skill. At the end of a session (the player
 presses End session after the pack's least number of turns), code answers the questions it

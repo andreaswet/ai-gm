@@ -152,7 +152,7 @@ def test_a_natural_20_draws_a_mishap_from_the_pack() -> None:
     assert not result.success and result.details["mishap"] == "the weapon is damaged"
     assert [(d.target, d.path, d.value) for d in result.deltas] == [
         ("pc", "weapon_damaged", True),
-        ("pc", "marks", ["Blades"]),  # a demon marks the skill (D-097)
+        ("pc", "marks", ["Blades"]),  # a demon marks the skill (D-099)
     ]
     assert "a mishap" in RS.narration_brief(result)
     dropped = _attack(state, Scripted(20, 3))  # the third: the weapon flies from their hand

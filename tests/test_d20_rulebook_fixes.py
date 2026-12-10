@@ -139,7 +139,7 @@ def test_an_unarmed_mishap_never_damages_or_drops_a_weapon() -> None:
     result = RS.resolve(RS.press("pc", "attack", "orc", state), state, dice)
     assert result.details["mishap"] == RS.pack.mishaps[0].text
     assert dice.log[-1].sides == 1  # drawn from the one mishap that harms no weapon
-    assert [d.path for d in result.deltas] == ["marks"]  # only the demon's mark (D-097)
+    assert [d.path for d in result.deltas] == ["marks"]  # only the demon's mark (D-099)
 
 
 # --- 2. NPC attributes ---

@@ -1307,7 +1307,7 @@ class D20:
         return eid
 
     def resolve(self, action: Action, state: JSON, dice: Dice) -> Resolution:
-        """Resolve an action; a dragon or demon marks the skill rolled (D-097)."""
+        """Resolve an action; a dragon or demon marks the skill rolled (D-099)."""
         return experience.on_roll(self, action, state, self._resolve(action, state, dice))
 
     def _resolve(self, action: Action, state: JSON, dice: Dice) -> Resolution:
@@ -6254,7 +6254,7 @@ class D20:
             cleared = list(condition) if isinstance(condition, list) else [condition]
             left = [c for c in conditions if c not in cleared]
             if params.get("memento") is True and left and experience.memento(self, char):
-                cleared.append(left.pop(0))  # once a session, a memento heals one more (D-097)
+                cleared.append(left.pop(0))  # once a session, a memento heals one more (D-099)
                 changes.set(actor, "memento_used", experience.memento_used(char))
             changes.set(actor, "conditions", left)
             gains.append(f"recovery from {', '.join(cleared)}")

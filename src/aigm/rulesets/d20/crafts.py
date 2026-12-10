@@ -192,8 +192,11 @@ def strike(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
         tool = params.get("tool")
         rule = rules.pack.items.get(tool) if isinstance(tool, str) else None
         if tool is not None:
-            if rule is None or rule.object_damage is None or not _has(char, tool):
+            if rule is None or not (rule.object_damage or rule.cuts) or not _has(char, tool):
                 raise IntentError(f"{name} has no {tool} to break things with")
+            if rule.cuts:  # a saw cuts through in a stretch, no roll (issue #412)
+                return _saw(rules, action, state, changes, label, thing, dice, details)
+            assert rule.object_damage is not None
             rolled = sum(dice.roll(*rule.object_damage, label=f"{name} {tool}"))
             slip.append(["Tool", f"{tool}: {rolled}"])
         else:
@@ -210,6 +213,27 @@ def strike(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
         f": {label} breaks" if broken else f" ({left} more to break it)"
     )
     return Resolution(broken, summary, changes.deltas, details)
+
+
+def _saw(
+    rules: D20,
+    action: Action,
+    state: JSON,
+    changes: _Changes,
+    label: str,
+    thing: Thing,
+    dice: Dice,
+    details: JSON,
+) -> Resolution:
+    """Saw through a wooden object: a stretch outside a fight, and it is cut."""
+    from aigm.rulesets.d20 import STRETCH
+
+    rules._outside_fight(action, state)
+    details.update(rules._elapse(state, changes, STRETCH, dice, action.actor))
+    hit(state, changes, label, thing, thing.hp)
+    details.update(object=label, damage=thing.hp, broken=True)
+    name = changes.name(action.actor)
+    return Resolution(True, f"{name} saws through {label} in a stretch", changes.deltas, details)
 
 
 def target(rules: D20, params: JSON) -> tuple[str, Thing]:
@@ -413,7 +437,11 @@ def action_specs(rules: D20) -> list[JSON]:
                 "armor": {"type": "integer"},
                 "hp": {"type": "integer"},
                 "reason": {"type": "string"},
-                "tool": {"type": "string", "description": "A tool item used, if any."},
+                "tool": {
+                    "type": "string",
+                    "description": "A tool item used, if any. A saw cuts through a wooden "
+                    "object in a stretch, outside a fight.",
+                },
                 **(
                     {
                         "abilities": {"type": "array", "items": {"enum": smashers}},

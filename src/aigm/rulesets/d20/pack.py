@@ -410,6 +410,12 @@ class ItemRule:
     burns a dose of each time it is lit."""
     fire: bool = False
     """It lights a light, such as flint and tinder (issue #411)."""
+    cuts: bool = False
+    """A saw: it cuts through a wooden object in a stretch, outside a fight (issue #412)."""
+    halves: str | None = None
+    """A task it halves the time of, such as digging for a shovel (issue #412)."""
+    mends: dict[str, str] = field(default_factory=dict)
+    """A needle: torn items it mends back, each into the item it was (issue #412)."""
     """Shots using it as ammo count the target's armor this many times (issue #372)."""
 
 
@@ -1099,9 +1105,22 @@ def _item(name: str, row: object) -> ItemRule:
         object_damage=smash,
         light=_light(name, row.get("light")),
         fire=row.get("fire") is True,
+        cuts=row.get("cuts") is True,
+        halves=_text(row["halves"], f"items.{name}.halves") if "halves" in row else None,
+        mends=_mends(name, row.get("mends")),
         **skills,
         **numbers,
     )
+
+
+def _mends(name: str, row: object) -> dict[str, str]:
+    if row is None:
+        return {}
+    if not isinstance(row, dict) or not all(
+        isinstance(k, str) and isinstance(v, str) and v for k, v in row.items()
+    ):
+        raise ValueError(f"items.{name}.mends maps a torn item to the item it was")
+    return dict(row)
 
 
 def _light(name: str, row: object) -> dict[str, object] | None:

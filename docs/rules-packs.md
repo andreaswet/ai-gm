@@ -99,6 +99,9 @@ to `$AIGM_DATA_DIR/rules/sample`.
   die rolled each stretch (out on a 1), `shaken` (`hit` for a torch, `fight` for a
   candle) and `fuel` (an item, one dose used each time it is lit). `fire = true` marks a
   fire-starter; `[lights] kindle_skill` is the roll to make fire by hand over a stretch.
+  Tools (issue #412): `cuts = true` (a saw: cuts through a wooden object in a stretch),
+  `halves = "digging"` (halves that activity's time), `mends = { Torn = "Whole" }` (a
+  needle: mends a torn item back with `[combat] crafting_skill`, over a stretch).
   Curses and more (D-113): a `curse` row lists `curses` in the magic mishap format
   (`curse`, `blind`, `animal`, `older`; `every = "shift"`, `lasting` so Dispel can't lift
   it); a sheet with `returns = true` is banished for a shift at 0 HP and the GM's

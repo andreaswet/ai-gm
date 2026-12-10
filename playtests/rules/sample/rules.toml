@@ -796,6 +796,18 @@ price = 5
 [items."Bone saw"]
 boon = ["Mending"]
 
+# Tools (issue #412): a saw cuts through wood in a stretch; a spade halves digging time; a
+# needle mends a torn item back with the crafting roll.
+[items."Wood saw"]
+cuts = true
+
+[items.Spade]
+halves = "digging"
+
+[items.Needle]
+tiny = true
+mends = { Tatters = "Fine coat" }
+
 [items."Wool blanket"]
 needed = ["GRT"]
 

@@ -6,7 +6,7 @@ import sqlite3
 from collections.abc import Iterable, Iterator
 from pathlib import Path
 from types import TracebackType
-from typing import Self
+from typing import Any, Self
 
 from aigm.core import Entity, Event, GameState, NarratorInput, Scene
 from aigm.memory.records import EntityRecord, EventRecord, RetrievedMemory, UsageTotals
@@ -96,6 +96,29 @@ class MemoryStore:
             )
             for entity in state.entities.values():
                 self._write_entity(entity, state.turn)
+
+    def successor_draft(self) -> dict[str, Any] | None:
+        """The new player character being made after the party fell (issue #406), if any.
+        Not game state: it joins the story as one recorded turn when finished."""
+        self._successor_table()
+        row = self._connection.execute("SELECT record FROM successor WHERE id = 1").fetchone()
+        return None if row is None else json.loads(row["record"])
+
+    def set_successor_draft(self, record: dict[str, Any] | None) -> None:
+        with self._connection:
+            self._successor_table()
+            self._connection.execute("DELETE FROM successor")
+            if record is not None:
+                self._connection.execute(
+                    "INSERT INTO successor (id, record) VALUES (1, ?)", (json.dumps(record),)
+                )
+
+    def _successor_table(self) -> None:
+        # Made on first use, so files from before issue #406 still open (D-034).
+        self._connection.execute(
+            "CREATE TABLE IF NOT EXISTS successor "
+            "(id INTEGER PRIMARY KEY CHECK (id = 1), record TEXT NOT NULL)"
+        )
 
     def load_campaign(self) -> tuple[str, int, str, GameState]:
         row = self._connection.execute("SELECT * FROM campaign WHERE id = 1").fetchone()

@@ -90,8 +90,8 @@ natural 20 the other way. More damage at 0 HP is a failed roll, and a blow that 
 minus the full HP kills anyone outright. A rally (the pack's skill, or the attribute with a
 bane for oneself) lets them act again but they keep rolling; saving a life takes the healing
 skill, with a bane without bandages. A character alone may rally and save themselves. Other
-foes make no death rolls: the AI as GM decides, with a reason. The campaign ends when no
-player character is left.
+foes make no death rolls: the AI as GM decides, with a reason. When no player character is
+left, the player plays on as a companion or a new character (D-055, issue #406).
 
 Game clock (D-057): fights advance a round at a time. Outside fights the rules
 advance time for activities, rests and injury care.
@@ -710,6 +710,9 @@ class D20:
         sheet = creation.finish(self.pack, draft)
         # Passive abilities, such as more max HP, apply as they're added (D-093).
         return abilities.grant(self.pack.abilities, {**sheet, "abilities": []}, sheet["abilities"])
+
+    def join_late(self, sheet: JSON, state: JSON, dice: Dice) -> tuple[JSON, list[str]]:
+        return experience.join_late(self, sheet, state, dice)
 
     def new_character(self, spec: JSON) -> JSON:
         """The pack's starting character with the given name (D-024)."""

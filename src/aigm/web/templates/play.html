@@ -248,7 +248,23 @@
         </form>
       </section>
       {% elif ended %}
-      <p class="notice" role="status">The campaign has ended: no player character is left. The story stays readable above.</p>
+      <section class="play-on" aria-labelledby="play-on-heading">
+        <h2 id="play-on-heading">Your characters have fallen</h2>
+        {% if error %}<p class="notice" role="alert">{{ error }}</p>{% endif %}
+        <p>The story stays readable above. To play on, take over a companion or make a new character who joins the story.</p>
+        <form method="post" action="{{ url_for('play_on', name=name).path }}" class="play-on-form">
+          <input type="hidden" name="csrf" value="{{ session.csrf }}">
+          {% for eid, who in successors %}
+          <button class="button" name="companion" value="{{ eid }}">Play on as {{ who }}</button>
+          {% endfor %}
+        </form>
+        <form method="post" action="{{ url_for('play_on', name=name).path }}" class="play-on-form">
+          <input type="hidden" name="csrf" value="{{ session.csrf }}">
+          <label for="new-character">New character's name</label>
+          <input id="new-character" name="character" maxlength="100" required>
+          <button class="button secondary">Make a new character</button>
+        </form>
+      </section>
       {% else %}
       {% if panel %}
       {% set locked = panel.buttons|rejectattr("enabled")|list %}

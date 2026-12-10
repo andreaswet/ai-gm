@@ -15,3 +15,5 @@
 **Why:** Andreas, 2026-12-08, from the full rulebook review. One step per screen keeps each choice small for a new player; drafts and "roll the rest" let them stop or hurry. Keeping items in code stops the narrator from inventing or losing gear. Letting play continue after a death matches how the game is meant to be played at a table. Leaving magic out keeps the first playable version small (golden rule 8).
 
 **Status:** accepted (2026-12-09, issue #223). The steps and their lists come from the rules pack's `[creation]` table; the screen follows in the web page.
+
+**Built (issue #406):** when every PC is dead, the play page offers "Play on as" each living companion in the scene, and "Make a new character" on the creator page. Either is one recorded turn that sets the party to the new PC (the `@party` delta, written only by the session) and ends a fight the fallen lost; undo takes it back. A new PC gets one advancement roll per session already played, on the profession's skills in turn, and heroic abilities picked by seeded dice up to the most an earlier PC had. The creation draft is kept beside the story, not in the game state.

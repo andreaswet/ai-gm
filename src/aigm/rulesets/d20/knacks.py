@@ -1,4 +1,4 @@
-"""Animal companions and disguises kept by code (issue #417, D-111).
+"""Animal companions and disguises kept by code (issue #417, D-112).
 
 An ``animal_companion`` ability spends a stretch making an animal (never a monster) in the
 scene the user's companion, one at a time: it travels with the party (D-067) and scouts as

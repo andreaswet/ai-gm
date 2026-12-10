@@ -310,6 +310,17 @@ def test_a_mage_is_made_with_a_school_spells_tricks_and_a_grimoire() -> None:
     )
 
 
+def test_a_mage_with_one_spell_to_pick_changes_it_by_picking_another() -> None:
+    from dataclasses import replace
+
+    from aigm.rulesets.d20 import creation
+
+    pack = replace(RS.pack, magic=replace(RS.pack.magic, start_spells=1))
+    draft = creation.apply(pack, {"profession": "tide-witch"}, "spells", "Still water", Dice(1))
+    draft = creation.apply(pack, draft, "spells", "Salt circle", Dice(1))
+    assert draft["spells"] == ["Salt circle"]
+
+
 def test_the_drawer_lists_spells_with_cast_buttons() -> None:
     state = _state()
     rows = {r.name: r for r in RS.ability_rows("pc", state)}

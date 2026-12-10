@@ -1814,7 +1814,15 @@ def test_characters_are_made_step_by_step_before_the_first_turn(
     ) as again:
         token = login(again)
         page = again.get(f"{url}?step=motto").text
-        assert "<dt>Colour</dt><dd>red</dd>" in page and "1 choice left" in page
+        # Picked options go by their name, never their id (#449).
+        assert "<dt>Colour</dt><dd>Red</dd>" in page and "1 choice left" in page
+        # An option with details opens on the facing page, where it is chosen (#470).
+        colour = again.get(f"{url}?step=colour&pick=blue").text
+        assert 'pick=red#detail"' in colour and '<p class="chosen">' not in colour
+        assert '<button class="option" name="choice" value="blue"' in colour
+        colour = again.get(f"{url}?step=colour").text  # the picked one shows by itself
+        assert '<p class="lede">Warm.</p>' in colour and '<p class="chosen">Chosen</p>' in colour
+        assert "Picked so far" in again.get(f"{url}?step=colour&pick=").text
         again.post(
             url, data={"csrf": token, "action": "choose", "step": "motto", "choice": "Hold fast"}
         )

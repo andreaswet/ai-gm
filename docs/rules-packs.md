@@ -375,3 +375,17 @@ shift. An item's `slaughter` dice make it a food animal, and `raw = "meat"` or
 list, a day's meal takes cooked food first, then two raw plant rations, then
 one raw meat ration, which risks `[food] raw_disease` (a name from
 `[diseases]`).
+
+Finer weapon rules (issue #408) come from an optional `[gear]` table:
+`two_hands` (strength a one-handed weapon needs less when held in both hands with
+the other hand free), `disarm_away` (sides of the die of meters a disarmed weapon
+lands off), `many_legs` (a foe `nature` word that gives toppling it a bane),
+`marbles` and `marbles_range` (an item thrown at a humanoid foe in range; its next
+move takes an evade roll or it falls) and `mastercrafted = { price, requires,
+durability }` (code adds a "Mastercrafted <weapon>" for every weapon, with its
+price times `price`, its strength need less `requires` and its durability more).
+Without the table these rules are off. Code also applies, with no numbers: a
+shield parries with the best strength-based melee skill and can strike; piercing
+blows never break a parry; a melee blow armor stops whole can break the weapon;
+a failed grapple knocks the grappler down; and the holder's unarmed blow has a
+boon and can't be parried or dodged.

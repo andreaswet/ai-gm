@@ -695,6 +695,9 @@ price = 5
 # Items that change rolls (#327): boon/bane = skills it helps or hinders when it matters
 # and is carried, needed = skills with a bane without it, required = skills that can't be
 # tried without it, reach = an attribute: works up to that many meters, a bane to twice.
+[items.Marbles]
+price = 1
+
 [items.Lockpicks]
 boon = ["Sneaking"]
 price = 40
@@ -1605,3 +1608,15 @@ text = "Take the looks of someone of your kin; those who know them may see throu
 effect = "disguise"
 wp = 2
 roll = "Noticing"
+
+# Optional (#408): finer weapon rules. two_hands = strength a one-handed weapon needs less
+# in both hands; disarm_away = die of meters a disarmed weapon lands off; many_legs = a foe
+# nature that gives toppling a bane; marbles = the item that trips a humanoid's next move,
+# within marbles_range m; mastercrafted = price times, strength less, durability more.
+[gear]
+two_hands = 2
+disarm_away = 4
+many_legs = "many-legged"
+marbles = "Marbles"
+marbles_range = 8
+mastercrafted = { price = 8, requires = 2, durability = 2 }

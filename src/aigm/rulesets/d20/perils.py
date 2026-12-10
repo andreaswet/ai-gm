@@ -180,8 +180,8 @@ def _ability(rules: D20, char: JSON, effect: str):  # noqa: ANN202 - an Ability 
 
 
 def _wet(char: JSON) -> bool:
-    """In the water and not kept safe from it by an ability this round."""
-    return bool(char.get("in_water")) and not char.get(SAFE)
+    """In the water and not kept safe from it by an ability this round, nor a swimmer."""
+    return bool(char.get("in_water")) and not char.get(SAFE) and not char.get("swim")
 
 
 def movement(rules: D20, char: JSON, meters: int) -> int:

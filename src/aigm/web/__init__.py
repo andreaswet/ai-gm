@@ -545,8 +545,18 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
         if step_id not in ids:  # the first step with choices left, else the first
             step_id = next((s.id for s in view.steps if s.open), ids[0])
         step = view.steps[ids.index(step_id)]
+        # The facing page shows the option asked for, else the one picked, else the hero so far.
+        detailed = {o.id: o for o in step.options if o.description or o.facts}
         pick = request.query_params.get("pick")
-        shown = next((o for o in step.options if o.id == pick), None)
+        shown = detailed.get(pick if pick is not None else (step.picked or ("",))[0])
+        picked_names = {
+            s.id: [{o.id: o.name for o in s.options}.get(p, p) for p in s.picked]
+            for s in view.steps
+        }
+        # The hero's numbers: the first step that only shows facts.
+        stats = next(
+            (s.facts for s in view.steps if s.facts and not s.options and not s.picked), ()
+        )
         return render(
             request,
             "creator.html",
@@ -554,6 +564,8 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
             view=view,
             step=step,
             shown=shown,
+            picked_names=picked_names,
+            stats=stats,
             error=error,
             status_code=400 if error else 200,
         )

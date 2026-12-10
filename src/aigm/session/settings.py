@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from threading import Lock
 
+from aigm.core.board import Board, BoardError, parse_board
 from aigm.core.delta import DeltaError, validate_place
 from aigm.core.state import PLACE_SCALES, Entity, GameState
 from aigm.pipeline.people import PERSONALITIES, Personality
@@ -84,6 +85,8 @@ class SettingPack:
     """The setting's own kinds of job, shown beside the engine's neutral list (D-064)."""
     show_dots: bool = True
     """False hides the place dots on a map that already prints its names (D-103)."""
+    boards: tuple[Board, ...] = ()
+    """Square-grid fight boards, for a place or generic by environment (D-040, D-120)."""
 
     def find_start(self, start_id: str) -> Start:
         """The start with this ID; ``KeyError`` when the pack has none."""
@@ -246,6 +249,7 @@ def load_setting_pack(folder: Path) -> SettingPack:
     show_dots = data.get("dots", True)
     if not isinstance(show_dots, bool):
         errors.append("dots must be true or false")
+    boards = _boards(folder, data.get("boards", []), state, errors)
     if errors:
         raise SettingPackError(f"Setting {folder.name!r}", tuple(errors))
     assert name is not None
@@ -261,7 +265,54 @@ def load_setting_pack(folder: Path) -> SettingPack:
         starts,
         tuple(" ".join(e.split()) for e in examples),
         show_dots,
+        boards,
     )
+
+
+def _boards(folder: Path, rows: object, state: GameState, errors: list[str]) -> tuple[Board, ...]:
+    """Optional ``[[boards]]``: id, name, place or environment, grid, tags and picture."""
+    if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+        errors.append("boards must be a list of board tables")
+        return ()
+    boards: list[Board] = []
+    for index, row in enumerate(rows, 1):
+        label = str(row.get("id") or f"board {index}")
+        unknown = row.keys() - {"id", "name", "place", "environment", "grid", "tags", "picture"}
+        if unknown:
+            errors.append(f"{label}: unknown fields {', '.join(sorted(unknown))}")
+        board_id = _text(row.get("id"), f"{label} id", errors)
+        name = _text(row.get("name"), f"{label} name", errors)
+        place = row.get("place")
+        if place is not None and getattr(state.entities.get(str(place)), "kind", None) != "place":
+            errors.append(f"{label}: place must name a place in the pack")
+        if board_id is not None and board_id in {b.id for b in boards}:
+            errors.append(f"{label}: two boards share this id")
+        grid, tags, environment = row.get("grid"), row.get("tags", {}), row.get("environment")
+        if not isinstance(grid, str) or not isinstance(tags, dict):
+            errors.append(f"{label}: grid must be text and tags a table")
+            continue
+        try:
+            picture = _picture(folder, row.get("picture"))
+        except (OSError, ValueError) as exc:
+            errors.append(f"{label}: {exc}")
+            continue
+        if board_id is None or name is None:
+            continue
+        try:
+            boards.append(
+                parse_board(
+                    board_id,
+                    name,
+                    grid,
+                    tags,
+                    str(place) if place is not None else None,
+                    environment if isinstance(environment, str) or environment is None else "",
+                    picture.name if picture is not None else None,
+                )
+            )
+        except BoardError as exc:
+            errors.append(str(exc))
+    return tuple(boards)
 
 
 def _starts(rows: object, state: GameState, errors: list[str]) -> tuple[Start, ...]:

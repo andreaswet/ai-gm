@@ -142,6 +142,7 @@ from aigm.rulesets.d20 import (
     hazards,
     journey,
     maneuvers,
+    needs,
     npc_combat,
     perils,
     person_stats,
@@ -262,6 +263,7 @@ CODE_ONLY = (
     trade.DRINKS,
     *hazards.FIELDS,
     *perils.FIELDS,
+    *needs.FIELDS,
 )
 """Sheet entries the rules write; the extractor may not create them (D-036). The pack's
 attributes are code-only too (issue #315)."""
@@ -284,7 +286,7 @@ ACTIONS = (
 )
 """What takes a character's action on their turn in a fight (D-056); later, spells and
 abilities join them."""
-GM_CALLS = ("poison", "disease", "fall", "water")
+GM_CALLS = ("poison", "disease", "fall", "water", "cold")
 """Hazards the GM calls (issues #363, #364): like fear, they don't use anyone's action."""
 FREE_ACTIONS = {"crouch": "drops prone", "stand": "gets back on their feet"}
 """Free actions a player character may take once each on their own turn (D-056)."""
@@ -378,6 +380,10 @@ def _push_label(pushed: JSON) -> str:
     if "condition" in pushed:
         return f"{pushed['condition'].capitalize()}: {pushed['reason']}"
     return f"{pushed['cost']} {pushed['resource'].upper()}{_push_reason(pushed)}"
+
+
+def _gm_call(kind: str):  # noqa: ANN202 - the module that runs a GM call
+    return perils if kind in ("fall", "water") else needs if kind == "cold" else hazards
 
 
 def _action_spec(kind: str, description: str, fields: JSON, *required: str) -> JSON:
@@ -1219,6 +1225,7 @@ class D20:
             *hazards.action_specs(self),
             *perils.action_specs(self),
             *journey.action_specs(self),
+            *needs.action_specs(self),
         ]
 
     def _target(self, char: JSON, skill: str, name: str, npc: bool = False) -> tuple[str, int]:
@@ -1301,9 +1308,7 @@ class D20:
         if action.kind == "hazard":
             return self._hazard(action, state, dice)
         if action.kind in GM_CALLS:
-            return (perils if action.kind in ("fall", "water") else hazards).resolve(
-                self, action, state, dice
-            )
+            return _gm_call(action.kind).resolve(self, action, state, dice)
         if (reason := self.cannot_act(action, state)) is not None:
             raise IntentError(reason)
         if action.kind == "pass_time":
@@ -1311,7 +1316,7 @@ class D20:
             unit, reason = self._activity_time(action, state, action.params)
             if action.params.get("travel") and (stuck := self._laden(action.actor, state, dice)):
                 return stuck
-            details = self._elapse(state, changes, ACTIVITY_TIME[unit], dice)
+            details = self._elapse(state, changes, ACTIVITY_TIME[unit], dice, action.actor)
             return Resolution(True, f"A {unit} passes because {reason}", changes.deltas, details)
         if action.kind == "rest":
             return self._rest(action, state, dice)
@@ -1490,7 +1495,7 @@ class D20:
         if time:
             unit, reason = time
             changes = _Changes(state)
-            details.update(self._elapse(state, changes, ACTIVITY_TIME[unit], dice))
+            details.update(self._elapse(state, changes, ACTIVITY_TIME[unit], dice, action.actor))
             helped += changes.deltas
             summary += f". A {unit} passes because {reason}"
         return Resolution(success=success, summary=summary, deltas=helped, details=details)
@@ -1520,7 +1525,7 @@ class D20:
         if time:
             unit, reason = time
             changes = _Changes(state)
-            details.update(self._elapse(state, changes, ACTIVITY_TIME[unit], dice))
+            details.update(self._elapse(state, changes, ACTIVITY_TIME[unit], dice, action.actor))
             deltas = [*deltas, *changes.deltas]
             summary += f". A {unit} passes because {reason}"
         return Resolution(True, summary, deltas, details)
@@ -3005,7 +3010,7 @@ class D20:
                 if result is not None:
                     details["outcome"] = result
                 if round_over or result is not None:  # the fight's last round counts
-                    elapsed = self._elapse(state, changes, ROUND, dice)
+                    elapsed = self._elapse(state, changes, ROUND, dice, action.actor)
                     if changes.clock // SHIFT == (changes.clock + ROUND) // SHIFT:
                         elapsed.pop("time_of_day")
                     details.update(elapsed)
@@ -3996,7 +4001,7 @@ class D20:
         """Death rolls: each player character at 0 HP rolls once a turn, from the turn after
         they fell (D-035). A poison works on the same beat (issue #363)."""
         rules = self.pack.death
-        if rules is None and self.pack.poison is None and self.pack.water is None:
+        if rules is None and not (self.pack.poison or self.pack.water or self.pack.hunger):
             return None
         fight = state.get("fight")
         if fight and fight.get("upkept") == fight["round"]:
@@ -4004,6 +4009,7 @@ class D20:
         changes, rows, harm = _Changes(state), [], []
         poisoned = hazards.upkeep(self, state, changes, dice, harm)
         poisoned += perils.upkeep(self, state, changes, dice, harm)
+        poisoned += needs.upkeep(self, state, changes)
         for eid in self._downed(state) if rules else []:
             char, name = state["entities"][eid], changes.name(eid)
             death = char["death"]
@@ -5984,7 +5990,7 @@ class D20:
             raise IntentError("choose a stretch or a shift of activity")
         return params["unit"], _reason(params, "reason")
 
-    def _elapse(self, state: JSON, changes: _Changes, rounds: int, dice: Dice) -> JSON:
+    def _elapse(self, state: JSON, changes: _Changes, rounds: int, dice: Dice, actor: str) -> JSON:
         """Advance the clock and expire injuries at their deadlines, even away from the party;
         diseases and timed effects run on the same clock (issue #363)."""
         end = changes.clock + rounds
@@ -6007,7 +6013,8 @@ class D20:
             if injuries != char["injuries"]:
                 changes.set(eid, "injuries", injuries)
         day, shift = end // DAY + 1, (end // SHIFT) % len(SHIFT_NAMES)
-        hazard_lines = hazards.elapse(self, state, changes, end, dice)
+        hazard_lines = needs.elapse(self, state, changes, end, dice, actor)
+        hazard_lines += hazards.elapse(self, state, changes, end, dice)
         hazard_lines += perils.elapse(self, state, changes, rounds, dice)
         return {
             "time_of_day": f"Day {day}, {SHIFT_NAMES[shift]}",
@@ -6043,9 +6050,7 @@ class D20:
         if action.kind == "fear":
             return fear.resolve_action(self, action, state, dice, offer_push=False)
         if action.kind in GM_CALLS:
-            return (perils if action.kind in ("fall", "water") else hazards).resolve(
-                self, action, state, dice
-            )
+            return _gm_call(action.kind).resolve(self, action, state, dice)
         if (reaction := self.resolve_compelled(action, state, dice)) is not None:
             return reaction
         if action.kind == "rest" and action.params.get("unit") in ("stretch", "shift"):
@@ -6157,6 +6162,7 @@ class D20:
             if params["interrupted"]:
                 return Resolution(False, f"{name}'s {unit} rest is interrupted. {reason}")
         details: JSON = {"slip": []}
+        summary_note = ""
         conditions = char.get("conditions", [])
         condition = params.get("condition")
         if unit == "stretch":
@@ -6195,7 +6201,7 @@ class D20:
             outcome = "succeeds" if roll.success else "fails"
             reason += f". {changes.name(carer)} tends {name} and {outcome}"
         gains = []
-        blocked = hazards.no_healing(char)
+        blocked = (*hazards.no_healing(char), *needs.no_healing(char))
         recovery = tuple(r for r in recovery if r[0] not in blocked)
         if "conditions" in blocked:
             conditions, condition = [], None
@@ -6223,10 +6229,17 @@ class D20:
             changes.set(actor, "conditions", [c for c in conditions if c not in cleared])
             gains.append(f"recovery from {', '.join(cleared)}")
         changes.set(actor, "rested", {**char.get("rested", {}), unit: start // SHIFT})
+        if unit == "shift" and self.pack.sleep is not None:
+            if char.get("armor"):  # issue #365: no sleep in armor
+                summary_note = f". {name} can't sleep in armor, so this rest is not sleep"
+            else:
+                needs.slept(changes, actor, start + SHIFT)
         if unit != "round":
             end = max(changes.clock, start + ACTIVITY_TIME[unit])
             if end > changes.clock:
-                details.update(self._elapse(state, changes, end - changes.clock, dice))
+                details.update(
+                    self._elapse(state, changes, end - changes.clock, dice, action.actor)
+                )
             details["rest_interval"] = {
                 "start": start,
                 "end": end,
@@ -6235,6 +6248,7 @@ class D20:
         summary = f"{name} completes a {unit} rest"
         if reason:
             summary += f". {reason}"
+        summary += summary_note
         if gains:
             summary += f". {name} gains {', '.join(gains)}"
         return Resolution(True, summary, changes.deltas, details)
@@ -6316,7 +6330,7 @@ class D20:
         if roll.success:
             shortened = {**injury, "until": end + (until - end + 1) // 2, "cared": True}
             changes.set(target, "injuries", [*injuries[:index], shortened, *injuries[index + 1 :]])
-        details = self._elapse(state, changes, DAY, dice)
+        details = self._elapse(state, changes, DAY, dice, action.actor)
         details.update(slip=slip, acting=[target])
         word = (
             "and shortens its recovery time"

@@ -319,7 +319,7 @@ def tend(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
     if not sick:
         raise IntentError(f"{changes.name(target)} is not sick")
     changes.set(target, "sick", {**sick, "carer": action.actor})
-    details = rules._elapse(state, changes, DAY, dice)
+    details = rules._elapse(state, changes, DAY, dice, action.actor)
     who = changes.name(action.actor)
     return Resolution(
         True, f"{who} spends a day tending {changes.name(target)}", changes.deltas, details

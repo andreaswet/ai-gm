@@ -125,7 +125,7 @@ def test_at_0_hp_while_drowning_only_failed_death_rolls_count() -> None:
 def test_a_swim_roll_each_stretch_afloat() -> None:
     state, _ = _call(_state(), "water", where="in")
     changes = _Changes(state)
-    details = RULES._elapse(state, changes, 2 * STRETCH, Scripted(3, 19))
+    details = RULES._elapse(state, changes, 2 * STRETCH, Scripted(3, 19), "pc")
     assert details["hazard_lines"] == ["Wren tires and goes under"]
     assert changes["pc"]["in_water"]["under"] is True
 

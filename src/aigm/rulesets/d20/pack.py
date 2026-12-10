@@ -29,6 +29,8 @@ from aigm.rulesets.d20.abilities import Ability
 from aigm.rulesets.d20.abilities import parse as parse_abilities
 from aigm.rulesets.d20.camp import Camp
 from aigm.rulesets.d20.camp import read as read_camp
+from aigm.rulesets.d20.crafts import Thing, read_objects
+from aigm.rulesets.d20.crafts import check as check_crafts
 from aigm.rulesets.d20.creation import Creation, parse_creation
 from aigm.rulesets.d20.experience import Experience
 from aigm.rulesets.d20.experience import read as read_experience
@@ -344,6 +346,8 @@ class ItemRule:
     """An instrument: an ``inspire`` ability played with it costs at most this much WP."""
     inspire_reach: int = 0
     """An instrument: an ``inspire`` ability played with it reaches this many meters."""
+    object_damage: tuple[int, int] | None = None
+    """A tool: dice of damage to a door or wall, hitting without a roll, never damaged."""
     """Shots using it as ammo count the target's armor this many times (issue #372)."""
 
 
@@ -464,6 +468,8 @@ class RulesPack:
     """What a natural 20 on a ranged attack draws (optional rule, issue #338)."""
     abilities: dict[str, Ability] = field(default_factory=dict)
     """Heroic and kin abilities by name (D-093)."""
+    objects: dict[str, Thing] = field(default_factory=dict)
+    """Object kinds that can be struck: armor and HP (D-110)."""
     money: dict[str, int] = field(default_factory=dict)
     """Each coin's worth in the smallest coin (issue #323)."""
     carry: Carry | None = None
@@ -669,7 +675,7 @@ def _pack(data: dict[str, Any]) -> RulesPack:
     for row in magic.mishaps if magic else ():
         if any(k not in foes for k in row.kinds):
             raise ValueError("magic.mishaps: an animal row's kinds must be foe sheets")
-    return RulesPack(
+    pack = RulesPack(
         name,
         attributes,
         hp,
@@ -726,7 +732,10 @@ def _pack(data: dict[str, Any]) -> RulesPack:
         camp=read_camp(data.get("camp"), skills),
         experience=read_experience(data.get("experience")),
         food=read_food(data.get("food"), skills),
+        objects=read_objects(data.get("objects")),
     )
+    check_crafts(pack)
+    return pack
 
 
 def _money(table: object) -> dict[str, int]:
@@ -973,6 +982,8 @@ def _item(name: str, row: object) -> ItemRule:
         raise ValueError(f"items.{name}.raw must be meat or plant")
     slaughter = row.get("slaughter")
     slaughter = None if slaughter is None else _dice_pair(slaughter, f"items.{name}.slaughter")
+    smash = row.get("object_damage")
+    smash = None if smash is None else _dice_pair(smash, f"items.{name}.object_damage")
     return ItemRule(
         heal_dice,
         say,
@@ -982,6 +993,7 @@ def _item(name: str, row: object) -> ItemRule:
         poison=poison,
         raw=raw,
         slaughter=slaughter,
+        object_damage=smash,
         **skills,
         **numbers,
     )

@@ -548,6 +548,16 @@ def test_map_marks_current_place_and_nearest_plotted_ancestor(
     assert "#map-place-mill" not in page
 
 
+def test_map_hides_dots_when_the_pack_says_so(client: TestClient, mapped_campaign: Path) -> None:
+    assert "data-hidden-dots" not in client.get("/campaigns/mapped/map").text
+    manifest = mapped_campaign.parent / "settings" / SETTING_SAMPLE.name / "setting.toml"
+    manifest.write_text("dots = false\n" + manifest.read_text())
+    page = client.get("/campaigns/mapped/map").text
+    assert '<div class="map-picture" data-hidden-dots>' in page
+    assert 'class="map-dot" href="#map-place-alderbank"' in page  # still tappable
+    assert "You are here · Alderbank" in page
+
+
 def test_map_with_no_plotted_ancestor_has_no_marker(
     client: TestClient, mapped_campaign: Path
 ) -> None:

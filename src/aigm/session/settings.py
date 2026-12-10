@@ -82,6 +82,8 @@ class SettingPack:
     """Ready-made starting situations with a pace (issue #233)."""
     job_examples: tuple[str, ...] = ()
     """The setting's own kinds of job, shown beside the engine's neutral list (D-064)."""
+    show_dots: bool = True
+    """False hides the place dots on a map that already prints its names (D-103)."""
 
     def find_start(self, start_id: str) -> Start:
         """The start with this ID; ``KeyError`` when the pack has none."""
@@ -241,6 +243,9 @@ def load_setting_pack(folder: Path) -> SettingPack:
     ):
         errors.append("job_examples must be a list of short texts")
         examples = []
+    show_dots = data.get("dots", True)
+    if not isinstance(show_dots, bool):
+        errors.append("dots must be true or false")
     if errors:
         raise SettingPackError(f"Setting {folder.name!r}", tuple(errors))
     assert name is not None
@@ -255,6 +260,7 @@ def load_setting_pack(folder: Path) -> SettingPack:
         names,
         starts,
         tuple(" ".join(e.split()) for e in examples),
+        show_dots,
     )
 
 

@@ -43,6 +43,10 @@ position = { x = 30, y = 45 }
 - **Picture** is optional. Give the filename of a PNG, JPEG, GIF, or WebP map
   picture in the pack folder. With a picture, the game allows new locations
   and areas during play and rejects new regions.
+- **Dots** is optional. `dots = false` hides the place dots on the Map tab,
+  for a map picture that already prints its place names. The dots can still
+  be tapped, and the "you are here" pin still shows (D-103). Put it near the
+  top, before the first `[[places]]` block.
 - **Places** go in one `[[places]]` block per place. Each needs a unique ID,
   a name, a scale, and a description of at most 60 words. Use lowercase letters,
   digits, or underscores for IDs, starting with a letter or digit. The ID

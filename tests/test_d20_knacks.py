@@ -1,4 +1,4 @@
-"""Animal companions and disguises kept by code (issue #417, D-111). Made-up sample data."""
+"""Animal companions and disguises kept by code (issue #417, D-112). Made-up sample data."""
 
 from __future__ import annotations
 

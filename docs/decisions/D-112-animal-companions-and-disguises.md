@@ -1,4 +1,4 @@
-# D-111 · Animal companions and disguises
+# D-112 · Animal companions and disguises
 
 **Date:** 2026-12-10
 

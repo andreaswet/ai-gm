@@ -46,6 +46,10 @@ def _service(rules: D20, name: str):  # noqa: ANN202 - the pack's Service
     return next(((k, s) for k, s in rules.pack.services.items() if k.lower() == name.lower()), None)
 
 
+GROOMED = "groomed"
+"""The day each bath-like service last healed the character (issue #407), kept by code."""
+
+
 def _shift(state: JSON) -> int:
     from aigm.rulesets.d20 import ACTIVITY_TIME  # the clock's rounds per shift
 
@@ -133,17 +137,37 @@ def resolve(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
     if haggle in (GOOD, GREAT):
         summary += " after haggling"
     if service is not None:
-        extra, note = _effect(rules, state, actor, other, service[1], count, params)
+        extra, note = _effect(rules, state, actor, other, service[1], count, params, service[0])
         deltas += extra
         summary += note
     return Resolution(True, summary, deltas, details)
 
 
 def _effect(
-    rules: D20, state: JSON, actor: str, seller: str, service, count: int, params: JSON
-) -> tuple[list[StateDelta], str]:  # noqa: ANN001 - the pack's Service
-    """A paid healer's care that will succeed, or drinks past the limit giving a condition."""
+    rules: D20,
+    state: JSON,
+    actor: str,
+    seller: str,
+    service,  # noqa: ANN001 - the pack's Service
+    count: int,
+    params: JSON,
+    name: str = "",
+) -> tuple[list[StateDelta], str]:
+    """A paid healer's care that will succeed, drinks past the limit giving a condition, or
+    a bath or haircut that heals a condition."""
     chars = state["entities"]
+    if service.effect == "groom":  # once in `limit` days it heals a condition (issue #407)
+        char, day = chars[actor], _shift(state) // 4
+        last = (char.get(GROOMED) or {}).get(name)
+        if isinstance(last, int) and day - last < max(service.limit, 1):
+            raise IntentError(f"{name} helps only once in {max(service.limit, 1)} days")
+        conditions = list(char.get("conditions") or [])
+        healed = conditions.pop(0) if conditions else None
+        deltas = [StateDelta("set", actor, GROOMED, {**(char.get(GROOMED) or {}), name: day})]
+        if healed is None:
+            return deltas, ""
+        deltas.append(StateDelta("set", actor, "conditions", conditions))
+        return deltas, f"; it heals {healed}"
     if service.effect == "healer":
         patient = params.get("patient") or actor
         if patient not in chars:

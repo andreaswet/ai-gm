@@ -196,6 +196,11 @@ def action_spec(rules: D20) -> list[JSON]:
                     "description": "Rarely: who did something truly heroic this session "
                     "and earns a new heroic ability.",
                 },
+                "memento_lost": {
+                    **ids,
+                    "description": "Player characters whose memento was lost or destroyed in "
+                    "the story; they get a new one.",
+                },
                 "reason": {"type": "string", "description": "A short reason for each yes."},
                 "companion_skills": {
                     "type": "array",
@@ -228,7 +233,7 @@ def end_session(rules: D20, action: Action, state: JSON, dice: Dice) -> Resoluti
         raise IntentError(why.reason if why else "the session can't end now")
     params, chars = action.params, state["entities"]
     lists = {}
-    for key in ("obstacle", "gave_in", "overcame", "grand_deed"):
+    for key in ("obstacle", "gave_in", "overcame", "grand_deed", "memento_lost"):
         value = params.get(key, [])
         if not isinstance(value, list):
             raise IntentError(f"{key} must list character IDs")
@@ -253,6 +258,10 @@ def end_session(rules: D20, action: Action, state: JSON, dice: Dice) -> Resoluti
             pc and _bond_changed(state, eid, session["since"]),
         ]
         count = sum(answers)
+        mementos = rules.pack.creation.mementos if rules.pack.creation else ()
+        if pc and eid in lists["memento_lost"] and mementos:  # a new keepsake (issue #407)
+            (draw,) = dice.roll(1, len(mementos), label=f"{name} new memento")
+            deltas.append(StateDelta("set", eid, "memento", mementos[draw - 1]))
         if weakness and eid in lists["overcame"]:
             count += 2
             deltas += [

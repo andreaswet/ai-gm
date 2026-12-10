@@ -18,7 +18,7 @@ from aigm.ruleset import JSON, Action, IntentError, Resolution, StateDelta
 
 if TYPE_CHECKING:
     from aigm.dice import Dice
-    from aigm.rulesets.d20 import D20
+    from aigm.rulesets.d20 import D20, _Changes
     from aigm.rulesets.d20.pack import ItemRule
 
 BARGAIN = "bargain"
@@ -46,6 +46,8 @@ def _service(rules: D20, name: str):  # noqa: ANN202 - the pack's Service
     return next(((k, s) for k, s in rules.pack.services.items() if k.lower() == name.lower()), None)
 
 
+HIRED = "hired"
+"""Kept on a hired bodyguard: who hired them and the clock when the hire ends (ch6-59)."""
 GROOMED = "groomed"
 """The day each bath-like service last healed the character (issue #407), kept by code."""
 
@@ -143,6 +145,50 @@ def resolve(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
     return Resolution(True, summary, deltas, details)
 
 
+def _hire(
+    rules: D20,
+    state: JSON,
+    actor: str,
+    seller: str,
+    service,  # noqa: ANN001 - the pack's Service
+    count: int,
+    params: JSON,
+) -> tuple[list[StateDelta], str]:
+    """A hired bodyguard: the seller, or someone present they send, travels with the party
+    as a companion with the service's foe sheet stats, for ``limit`` days a payment."""
+    from aigm.rulesets.d20 import DAY, _Changes
+
+    chars = state["entities"]
+    guard = params.get("guard") or seller
+    here = (state.get("scene") or {}).get("present", [])
+    party = state.get("party") or [actor]
+    if guard not in chars or guard not in here or guard in party:
+        raise IntentError("name the bodyguard: someone present, not in the party")
+    sheet = rules.pack.foes.get(service.sheet or "")
+    if sheet is None:
+        raise IntentError("this rules pack has no stats for a bodyguard")
+    changes = _Changes(state)
+    if "attack" not in chars[guard] and "foe_kind" not in chars[guard]:
+        rules._copy_sheet(changes, guard, service.sheet, sheet)
+    days = count * max(service.limit, 1)
+    until = state.get("clock", 0) + days * DAY
+    changes.set(guard, "companion", True)
+    changes.set(guard, HIRED, {"by": actor, "until": until})
+    return changes.deltas, f"; {changes.name(guard)} guards the party for {days} days"
+
+
+def expire(state: JSON, changes: _Changes, end: int) -> list[str]:
+    """Hired bodyguards whose hire has run out leave the party."""
+    lines = []
+    for eid, char in state["entities"].items():
+        hire = char.get(HIRED)
+        if isinstance(hire, dict) and hire.get("until", 0) <= end:
+            changes.set(eid, "companion", False)
+            changes.set(eid, HIRED, None)
+            lines.append(f"{changes.name(eid)}'s hire as a bodyguard ends")
+    return lines
+
+
 def _effect(
     rules: D20,
     state: JSON,
@@ -168,6 +214,8 @@ def _effect(
             return deltas, ""
         deltas.append(StateDelta("set", actor, "conditions", conditions))
         return deltas, f"; it heals {healed}"
+    if service.effect == "bodyguard":
+        return _hire(rules, state, actor, seller, service, count, params)
     if service.effect == "healer":
         patient = params.get("patient") or actor
         if patient not in chars:

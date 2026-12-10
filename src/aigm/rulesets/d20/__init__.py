@@ -279,6 +279,7 @@ CODE_ONLY = (
     trade.PAID_CARE,
     trade.DRINKS,
     trade.GROOMED,
+    trade.HIRED,
     equipment.MARBLED,
     *hazards.FIELDS,
     "spells",
@@ -1266,6 +1267,10 @@ class D20:
                 "description": "True when it is ordered specially and the wait is accepted.",
             },
             "patient": {"type": "string", "description": "For a healer: who is tended."},
+            "guard": {
+                "type": "string",
+                "description": "For a bodyguard: the exact ID of who is hired, if not the trader.",
+            },
         }
         return [
             _action_spec(
@@ -7102,6 +7107,8 @@ class D20:
         hazard_lines += perils.elapse(self, state, changes, rounds, dice)
         hazard_lines += monsters.elapse(self, state, changes, rounds, dice)
         hazard_lines += lights.elapse(self, state, changes, rounds, dice)
+        hazard_lines += food.daily(self, state, changes, rounds)  # milk (ch6-63)
+        hazard_lines += trade.expire(state, changes, end)  # bodyguards (ch6-59)
         hazard_lines += casting.mornings(self, changes, changes.clock, end, dice)
         party = list(state.get("party") or [])
         hazard_lines += lasting.expire(self, changes, end, rounds, dice, party)

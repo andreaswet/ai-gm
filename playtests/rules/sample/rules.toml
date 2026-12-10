@@ -785,6 +785,13 @@ price = 3
 effect = "groom"
 limit = 1
 
+# A hired guard (ch6-59): the stats come from a foe sheet; limit = days one payment buys.
+[services."Hired guard"]
+price = 20
+effect = "bodyguard"
+sheet = "reeve"
+limit = 1
+
 [services."Road toll"]
 price = 5
 
@@ -1232,6 +1239,11 @@ per_row = 4
 [items.Goat]
 tiny = true
 slaughter = [2, 3]
+# A food animal that gives an item each day (ch6-63).
+daily = { item = "Goat milk", count = 1 }
+
+[items."Goat milk"]
+per_row = 4
 # Optional: magic (D-101). All made up. Schools are skills with no base chance; they use
 # `attribute`, whose base chance also caps the prepared spells. level_wp = WP per power
 # level, trick_wp = a trick's cost; a new mage picks start_spells rank 1 spells and

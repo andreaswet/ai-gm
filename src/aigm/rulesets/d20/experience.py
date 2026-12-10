@@ -1,4 +1,5 @@
-"""Experience: marks, the end of a session and advancement rolls (issue #366, D-099).
+"""Experience: marks, the end of a session and advancement rolls (issue #366, D-099),
+teachers and new heroic abilities (issue #367, D-100).
 
 A dragon or demon on a skill roll marks that skill. At the end of a session (the player
 presses End session after the pack's least number of turns), code answers the questions it
@@ -20,7 +21,9 @@ from aigm.ruleset import JSON, Action, Button, Choice, IntentError, Pick, Resolu
 if TYPE_CHECKING:
     from aigm.rulesets.d20 import D20, _Changes
 
-FIELDS = ("marks", "session", "visited", "memento_used", "weakness_gone")
+FIELDS = ("marks", "session", "visited", "memento_used", "weakness_gone", "taught", "deed")
+DEED_GAP = 3
+"""Sessions between grand deeds while the game has no adventures (rules notes p. 29)."""
 QUESTIONS = (
     "took part in the session",
     "explored a new place",
@@ -34,15 +37,21 @@ QUESTIONS = (
 class Experience:
     turns: int
     """Turns a session lasts at least before End session is offered."""
+    teacher: int = 0
+    """The least skill a teacher needs (and above the student's), or 0 for no teachers."""
+    lesson: int = 0
+    """What a shift of lessons costs, in the smallest coin."""
 
 
 def read(raw: Any) -> Experience | None:
     if raw is None:
         return None
-    turns = raw.get("turns") if isinstance(raw, dict) else None
-    if type(turns) is not int or turns < 1:
-        raise ValueError("experience.turns must be a whole number")
-    return Experience(turns)
+    if not isinstance(raw, dict):
+        raise ValueError("experience must be a table")
+    numbers = [raw.get("turns"), raw.get("teacher", 0), raw.get("lesson", 0)]
+    if any(type(n) is not int or n < 0 for n in numbers) or numbers[0] < 1:
+        raise ValueError("experience.turns, teacher and lesson must be whole numbers")
+    return Experience(*numbers)
 
 
 def _people(state: JSON, actor: str) -> list[str]:
@@ -161,6 +170,11 @@ def action_spec(rules: D20) -> list[JSON]:
                 "obstacle": ids,
                 "gave_in": ids,
                 "overcame": ids,
+                "grand_deed": {
+                    **ids,
+                    "description": "Rarely: who did something truly heroic this session "
+                    "and earns a new heroic ability.",
+                },
                 "reason": {"type": "string", "description": "A short reason for each yes."},
                 "companion_skills": {
                     "type": "array",
@@ -193,7 +207,7 @@ def end_session(rules: D20, action: Action, state: JSON, dice: Dice) -> Resoluti
         raise IntentError(why.reason if why else "the session can't end now")
     params, chars = action.params, state["entities"]
     lists = {}
-    for key in ("obstacle", "gave_in", "overcame"):
+    for key in ("obstacle", "gave_in", "overcame", "grand_deed"):
         value = params.get(key, [])
         if not isinstance(value, list):
             raise IntentError(f"{key} must list character IDs")
@@ -230,8 +244,16 @@ def end_session(rules: D20, action: Action, state: JSON, dice: Dice) -> Resoluti
         else:
             deltas += _companion_marks(rules, eid, char, count, wanted.get(eid, []), dice)
     due = [e for e, _ in picks if new_weakness_due(chars[e])]
+    deeds = [
+        e
+        for e in _people(state, action.actor)
+        if e in lists["grand_deed"]
+        and _session(chars[e])["n"] - chars[e].get("deed", -DEED_GAP) >= DEED_GAP
+    ]
+    deltas += [StateDelta("set", e, "deed", _session(chars[e])["n"]) for e in deeds]
     details: JSON = {
-        "session_end": {"picks": picks, "rows": rows, "reason": reason, "weakness": due}
+        "session_end": {"picks": picks, "rows": rows, "reason": reason, "weakness": due},
+        "abilities_due": deeds,
     }
     if not any(n for _, n in picks):
         return _advance(rules, action, state, deltas, details, dice)
@@ -268,7 +290,7 @@ def choices(rules: D20, resolution: Resolution, state: JSON) -> list[Choice]:
     if pending is None:
         due = (resolution.details.get("session_end") or {}).get("weakness") or []
         if not due:
-            return []
+            return _ability_choice(rules, resolution, state)
         name = entity_title(state["entities"][due[0]]) or due[0]
         ask = "A new weakness, in a few words, ideally from what happened in play."
         return [Choice("weakness", f"Pick a new weakness for {name}", ask=ask)]
@@ -286,6 +308,8 @@ def choose(
 ) -> Resolution:
     offered = choices(rules, resolution, state)
     end = resolution.details.get("session_end") or {}
+    if offered and offered[0].id == "ability" and pick.choice == "ability":
+        return _grant(rules, resolution, pick, state, offered[0])
     if offered and offered[0].id == "weakness" and pick.choice == "weakness":
         text = " ".join(pick.text.split()[:12])
         if not text:
@@ -331,6 +355,11 @@ def _advance(
             up = roll > level and level < cap
             if up:
                 skills[skill] = level + 1
+                if (char.get("taught") or {}).get(skill):  # a teacher may help again
+                    taught = {k: v for k, v in char["taught"].items() if k != skill}
+                    deltas.append(StateDelta("set", eid, "taught", taught))
+                if level + 1 == cap and eid not in details.get("abilities_due", []):
+                    details = {**details, "abilities_due": [*details.get("abilities_due", []), eid]}
             rolls.append({"name": name, "skill": skill, "roll": roll, "up": up})
             lines.append(f"{name}'s {skill} {'improves' if up else 'stays'}")
         if skills != char["skills"]:
@@ -371,3 +400,133 @@ def new_weakness_due(char: JSON) -> bool:
     """A full session without a weakness after overcoming one: time to pick a new one."""
     gone = char.get("weakness_gone")
     return gone is not None and not char.get("weakness") and _session(char)["n"] > gone
+
+
+def eligible(rules: D20, char: JSON, skills: dict[str, int] | None = None) -> list[str]:
+    """Heroic abilities a character may take: not a kin's, requirements met, not held."""
+    skills = skills if skills is not None else char.get("skills") or {}
+    have = set(char.get("abilities") or [])
+    return [
+        name
+        for name, a in rules.pack.abilities.items()
+        if not a.kin
+        and (name not in have or a.effect in ("max_hp", "max_wp"))
+        and (not a.requires or any(skills.get(r, 0) >= a.level for r in a.requires))
+    ]
+
+
+def _ability_choice(rules: D20, resolution: Resolution, state: JSON) -> list[Choice]:
+    """A new heroic ability for the first character who earned one."""
+    for eid in resolution.details.get("abilities_due") or []:
+        char = _sheet_after(state["entities"][eid], resolution.deltas, eid)
+        options = tuple((n, n) for n in eligible(rules, char))
+        if options:
+            name = entity_title(char) or eid
+            return [Choice("ability", f"Pick a new heroic ability for {name}", options=options)]
+    return []
+
+
+def _sheet_after(char: JSON, deltas: list[StateDelta], eid: str) -> JSON:
+    out = dict(char)
+    for d in deltas:
+        if d.target == eid and d.op == "set" and "." not in d.path:
+            out[d.path] = d.value
+    return out
+
+
+def _grant(
+    rules: D20, resolution: Resolution, pick: Pick, state: JSON, offered: Choice
+) -> Resolution:
+    from aigm.rulesets.d20 import abilities
+
+    if pick.option not in dict(offered.options):
+        raise IntentError("pick one of the abilities offered")
+    due = list(resolution.details["abilities_due"])
+    eid = next(
+        e for e in due if eligible(rules, _sheet_after(state["entities"][e], resolution.deltas, e))
+    )
+    char = _sheet_after(state["entities"][eid], resolution.deltas, eid)
+    after = abilities.grant(rules.pack.abilities, char, [pick.option])
+    deltas = [
+        *resolution.deltas,
+        *(StateDelta("set", eid, k, v) for k, v in after.items() if char.get(k) != v),
+    ]
+    due.remove(eid)
+    name = entity_title(char) or eid
+    summary = f"{resolution.summary}. {name} gains {pick.option}"
+    return replace(
+        resolution,
+        summary=summary,
+        deltas=deltas,
+        details={**resolution.details, "abilities_due": due},
+    )
+
+
+def train_spec(rules: D20) -> list[JSON]:
+    from aigm.rulesets.d20 import _action_spec
+
+    rule = rules.pack.experience
+    if rule is None or not rule.teacher:
+        return []
+    return [
+        _action_spec(
+            "train",
+            "Outside a fight, the actor spends a shift being taught a skill by someone present "
+            "who has agreed to teach them. Set free when the teacher asks nothing for it.",
+            {
+                "teacher": {"type": "string"},
+                "skill": {"enum": list(rules.pack.skills)},
+                "free": {"type": "boolean"},
+            },
+            "teacher",
+            "skill",
+        )
+    ]
+
+
+def train(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
+    """A shift with a teacher: an extra advancement roll at once, once per teacher until the
+    skill improves by experience."""
+    from aigm import coins
+    from aigm.rulesets.d20 import SHIFT, _Changes
+
+    rule = rules.pack.experience
+    if rule is None or not rule.teacher:
+        raise IntentError("this rules pack has no teachers")
+    rules._outside_fight(action, state)
+    params, changes = action.params, _Changes(state)
+    who = rules._present(state, params.get("teacher"), "teacher", (action.actor,))
+    skill = params.get("skill")
+    if skill not in rules.pack.skills:
+        raise IntentError("name the skill to learn")
+    char, name, teacher = changes[action.actor], changes.name(action.actor), changes.name(who)
+    level = char["skills"].get(skill, 0)
+    _, theirs = rules._target(changes[who], skill, teacher, npc=True)
+    if theirs < rule.teacher or theirs <= level:
+        return Resolution(False, f"{teacher} doesn't know {skill} well enough to teach {name}")
+    if who in (char.get("taught") or {}).get(skill, []):
+        why = f"{name} has learned all {teacher} can teach of {skill} until they improve by use"
+        return Resolution(False, why)
+    if rule.lesson and not params.get("free") and rules.pack.money:
+        mine = coins.purse(char, rules.pack.money)
+        if not coins.pay_worth(mine, rule.lesson, rules.pack.money):
+            return Resolution(False, f"{name} can't pay {teacher} for the lessons")
+        changes.set(action.actor, coins.COINS, mine)
+    (roll,) = dice.roll(1, 20, label=f"{name} {skill} lesson")
+    details: JSON = {"slip": [[name, f"{skill} lesson: {roll} against {level}"]]}
+    up = roll > level and level < rules.pack.max_attribute
+    if up:
+        changes.set(action.actor, "skills", {**char["skills"], skill: level + 1})
+        taught = dict(char.get("taught") or {})
+        taught[skill] = [*taught.get(skill, []), who]
+        changes.set(action.actor, "taught", taught)
+        if level + 1 == rules.pack.max_attribute:
+            details["abilities_due"] = [action.actor]
+    details.update(rules._elapse(state, changes, SHIFT, dice, action.actor))
+    word = "improves" if up else "doesn't improve this time"
+    return Resolution(
+        True,
+        f"{name} spends a shift learning {skill} from {teacher} and {word}",
+        changes.deltas,
+        details,
+    )

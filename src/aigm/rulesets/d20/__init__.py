@@ -1229,6 +1229,7 @@ class D20:
         return [
             *actions,
             *experience.action_spec(self),
+            *experience.train_spec(self),
             *fear.action_specs(self),
             *hazards.action_specs(self),
             *perils.action_specs(self),
@@ -1317,6 +1318,8 @@ class D20:
     def _resolve(self, action: Action, state: JSON, dice: Dice) -> Resolution:
         if action.kind == "end_session":
             return experience.end_session(self, action, state, dice)
+        if action.kind == "train":
+            return experience.train(self, action, state, dice)
         if action.kind == "fear":
             return fear.resolve_action(self, action, state, dice)
         if action.kind == "hazard":
@@ -1741,7 +1744,7 @@ class D20:
 
     def choices(self, action: Action, resolution: Resolution, state: JSON) -> list[Choice]:
         """Push, under the player's own failed roll that isn't a natural 20."""
-        if action.kind == "end_session":
+        if action.kind in ("end_session", "train"):
             return experience.choices(self, resolution, state)
         if action.kind == "fear":
             return fear.choices(self, resolution, state)
@@ -1896,7 +1899,7 @@ class D20:
     def choose(
         self, action: Action, resolution: Resolution, pick: Pick, state: JSON, dice: Dice
     ) -> Resolution:
-        if action.kind == "end_session":
+        if action.kind in ("end_session", "train"):
             return experience.choose(self, action, resolution, pick, state, dice)
         chosen = self._choose(action, resolution, pick, state, dice)
         return experience.on_roll(self, action, state, chosen)

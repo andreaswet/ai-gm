@@ -100,6 +100,18 @@ def _end(state: JSON, dice: Dice, **params: object) -> Resolution:
     return RULES.resolve(Action("end_session", "pc", params), state, dice)
 
 
+def _marks_placed(
+    state: JSON, result: Resolution, dice: Dice, skill: str = "Stories"
+) -> Resolution:
+    """Place every mark the player must pick on ``skill`` (or the first unmarked)."""
+    action = Action("end_session", "pc")
+    while (offered := RULES.choices(action, result, state)) and offered[0].id == "mark":
+        options = dict(offered[0].options)
+        pick = skill if skill in options else next(iter(options))
+        result = RULES.choose(action, result, Pick("mark", pick), state, dice)
+    return result
+
+
 def test_session_end_marks_picked_skills_then_rolls_each_and_starts_a_new_session() -> None:
     state = _state(marks=["Climbing"], session={"n": 1, "since": 0, "new_place": True})
     dice = Scripted(17, 5, 20, 1)
@@ -163,3 +175,64 @@ def test_each_turn_notes_new_places_even_without_a_roll() -> None:
     assert after["entities"]["pc"]["visited"] == ["inn", "mill"]
     assert after["entities"]["pc"]["session"]["new_place"] is True
     assert after["entities"]["ash"]["visited"] == ["mill"]  # a companion's first place
+
+
+def _train(state: JSON, *dice: int, **params: object) -> Resolution:
+    params = {"teacher": "sage", "skill": "Swimming", **params}
+    return RULES.resolve(Action("train", "pc", params), state, Scripted(*dice))
+
+
+def _with_sage(level: int, **pc: object) -> JSON:
+    state = _state(**pc)
+    state["entities"]["sage"] = {"kind": "character", "name": "Sage", "skills": {"Swimming": level}}
+    state["scene"]["present"].append("sage")
+    return state
+
+
+def test_a_teacher_gives_a_paid_extra_roll_once_until_the_skill_improves_by_use() -> None:
+    state = _with_sage(15, coins={"crown": 1})
+    result = _train(state, 12)
+    after = _apply(state, result)
+    wren = after["entities"]["pc"]
+    assert wren["skills"]["Swimming"] == 9 and wren["taught"] == {"Swimming": ["sage"]}
+    assert wren["coins"] == {"mark": 5} and after["clock"] == SHIFT
+    again = _train(after, 12)
+    assert not again.success and "all Sage can teach" in again.summary
+    poor = _train(_with_sage(15), 12)
+    assert not poor.success and "can't pay" in poor.summary
+    assert _train(_with_sage(15), 12, free=True).success
+    weak = _train(_with_sage(12, coins={"crown": 1}), 12)
+    assert not weak.success and "well enough" in weak.summary
+    # improving by use frees the teacher again
+    after["entities"]["pc"]["marks"] = ["Swimming"]
+    dice = Scripted(15)
+    ended = _marks_placed(after, _end(after, dice), dice)
+    assert _apply(after, ended)["entities"]["pc"]["taught"] == {}
+
+
+def test_reaching_the_cap_offers_a_heroic_ability_whose_needs_are_met() -> None:
+    cap = RULES.pack.max_attribute
+    skills = {**RULES.new_character({"name": "Wren"})["skills"], "Climbing": cap - 1}
+    state = _state(skills=skills, marks=["Climbing"])
+    action = Action("end_session", "pc")
+    dice = Scripted(20, 1)
+    result = _marks_placed(state, _end(state, dice), dice)
+    (offer,) = RULES.choices(action, result, state)
+    assert offer.id == "ability" and "Stout" in dict(offer.options)
+    assert "Reed swimmer" not in dict(offer.options)  # a kin's ability
+    result = RULES.choose(action, result, Pick("ability", "Stout"), state, Dice(1))
+    wren = _apply(state, result)["entities"]["pc"]
+    assert "Stout" in wren["abilities"] and wren["max_hp"] == state["entities"]["pc"]["max_hp"] + 2
+    assert RULES.choices(action, result, state) == []
+
+
+def test_a_grand_deed_earns_an_ability_at_most_once_every_three_sessions() -> None:
+    action = Action("end_session", "pc")
+    result = _end(_state(), Dice(1), grand_deed=["pc"])
+    assert result.details["abilities_due"] == ["pc"]
+    result = _marks_placed(_state(), result, Dice(1))
+    assert RULES.choices(action, result, _state())[0].id == "ability"
+    soon = _state(session={"n": 3, "since": 0}, deed=1)
+    assert _end(soon, Dice(1), grand_deed=["pc"]).details["abilities_due"] == []
+    later = _state(session={"n": 4, "since": 0}, deed=1)
+    assert _end(later, Dice(1), grand_deed=["pc"]).details["abilities_due"] == ["pc"]

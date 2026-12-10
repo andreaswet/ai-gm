@@ -434,12 +434,12 @@ class RulesPack:
     experience: Experience | None = None
     """Sessions and advancement (issue #366), or ``None``."""
     magic: Magic | None = None
-    """Schools and casting rules (D-100), or ``None`` for a pack without magic."""
+    """Schools and casting rules (D-101), or ``None`` for a pack without magic."""
     spells: dict[str, Spell] = field(default_factory=dict)
 
     @property
     def schools(self) -> tuple[str, ...]:
-        """Magic schools: skills with no base chance, held only when trained (D-100)."""
+        """Magic schools: skills with no base chance, held only when trained (D-101)."""
         return self.magic.schools if self.magic else ()
 
     def common_skills(self) -> dict[str, str]:

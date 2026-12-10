@@ -115,6 +115,6 @@ def stats(pack: RulesPack, picks: object) -> tuple[JSON, str | None]:
         ):
             return {}, "magic needs a school from the rules pack and short spell names"
         out["magic"] = {"school": magic["school"], "spells": [" ".join(s.split()) for s in spells]}
-        if magic["school"] in pack.schools:  # the school is a skill they cast with (D-100)
+        if magic["school"] in pack.schools:  # the school is a skill they cast with (D-101)
             out["skills"][magic["school"]] = level
     return out, None

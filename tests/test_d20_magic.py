@@ -1,4 +1,4 @@
-"""Magic: schools, preparing and casting (D-100, issue #383)."""
+"""Magic: schools, preparing and casting (D-101, issue #383)."""
 
 from __future__ import annotations
 

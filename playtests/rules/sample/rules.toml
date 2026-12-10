@@ -942,7 +942,7 @@ turns = 3
 teacher = 13
 lesson = 50
 
-# Optional: magic (D-100). All made up. Schools are skills with no base chance; they use
+# Optional: magic (D-101). All made up. Schools are skills with no base chance; they use
 # `attribute`, whose base chance also caps the prepared spells. level_wp = WP per power
 # level, trick_wp = a trick's cost; a new mage picks start_spells rank 1 spells and
 # start_tricks tricks. Metal armor or a metal weapon at hand blocks magic.

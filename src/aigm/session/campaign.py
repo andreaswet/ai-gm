@@ -748,7 +748,7 @@ class CampaignSession:
         )
         if button.startswith("ability:"):  # a Use button in the Abilities drawer (D-093)
             label = f"I use {button.removeprefix('ability:')}"
-        elif button.startswith("cast:"):  # a Cast button in the same drawer (D-100)
+        elif button.startswith("cast:"):  # a Cast button in the same drawer (D-101)
             label = f"I cast {button.removeprefix('cast:')}"
         return self._play(label, wait=True, actor=actor, pressed=(button, option))
 

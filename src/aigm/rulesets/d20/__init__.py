@@ -295,7 +295,7 @@ ACTIONS = (
     "cast",
 )
 """What takes a character's action on their turn in a fight (D-056). A cast that is a
-reaction or a second spell doesn't (D-100)."""
+reaction or a second spell doesn't (D-101)."""
 GM_CALLS = ("poison", "disease", "fall", "water", "cold")
 """Hazards the GM calls (issues #363, #364): like fear, they don't use anyone's action."""
 FREE_ACTIONS = {"crouch": "drops prone", "stand": "gets back on their feet"}
@@ -1275,7 +1275,7 @@ class D20:
             value = char.get("skills", {}).get(skill)
             if _whole(value, 1):
                 return attribute, value
-            if skill in pack.schools:  # no base chance in a school (D-100)
+            if skill in pack.schools:  # no base chance in a school (D-101)
                 raise IntentError(f"{name} has no skill in {skill}")
         else:
             raise IntentError(f"unknown skill {skill!r}")
@@ -6330,7 +6330,7 @@ class D20:
             changes.set(actor, "conditions", left)
             gains.append(f"recovery from {', '.join(cleared)}")
         changes.set(actor, "rested", {**char.get("rested", {}), unit: start // SHIFT})
-        if unit == "shift" and params.get("prepare") is not None:  # study as you rest (D-100)
+        if unit == "shift" and params.get("prepare") is not None:  # study as you rest (D-101)
             prepared = casting.check_prepare(self, char, params["prepare"])
             changes.set(actor, "prepared", prepared)
             gains.append(f"{', '.join(prepared) or 'no spells'} prepared")

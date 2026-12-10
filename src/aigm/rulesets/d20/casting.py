@@ -1,4 +1,4 @@
-"""Casting and preparing spells (D-100). The spell data is in :mod:`.magic`."""
+"""Casting and preparing spells (D-101). The spell data is in :mod:`.magic`."""
 
 from __future__ import annotations
 
@@ -144,7 +144,7 @@ def cast(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
             [], {"refused": True},
         )  # fmt: skip
     items = dict(char.get("items") or {})
-    if fight and grimoire:  # twice as long: this turn reads, the next one casts (D-100)
+    if fight and grimoire:  # twice as long: this turn reads, the next one casts (D-101)
         started = char.get(CASTING)
         if not (
             isinstance(started, dict)
@@ -294,7 +294,7 @@ def _party(state: JSON) -> list[str]:
 
 
 def _effect(rules: D20, action: Action, resolution: Resolution) -> Resolution:
-    """What a spell that worked does. Effects the GM tells are only told (D-100)."""
+    """What a spell that worked does. Effects the GM tells are only told (D-101)."""
     details = {**resolution.details, "spell_works": True}
     return Resolution(resolution.success, resolution.summary, resolution.deltas, details)
 
@@ -371,7 +371,7 @@ def choose(
 
 def free_cast(rules: D20, actor: str, params: JSON, state: JSON) -> bool:
     """Whether this cast doesn't use the caster's action: a reaction spell, a natural 1's
-    second spell, or a second spell with a ``two_spells`` ability (D-100)."""
+    second spell, or a second spell with a ``two_spells`` ability (D-101)."""
     spell = (
         rules.pack.spells.get(params.get("spell")) if isinstance(params.get("spell"), str) else None
     )
@@ -492,7 +492,7 @@ def brief_lines(details: JSON) -> list[str]:
 
 
 def schema(rules: D20) -> list[JSON]:
-    """The ``cast`` and ``prepare`` actions, when the pack has spells (D-100)."""
+    """The ``cast`` and ``prepare`` actions, when the pack has spells (D-101)."""
     pack = rules.pack
     if pack.magic is None or not pack.spells:
         return []

@@ -168,7 +168,7 @@ are listed in `src/aigm/rulesets/d20/abilities.py` and show as not built yet.
 `[character] abilities` lists the starting character's abilities. Creation adds the
 kin's and the profession's ability.
 
-`[magic]` is optional (D-100): `attribute` (every school uses it; its base chance caps
+`[magic]` is optional (D-101): `attribute` (every school uses it; its base chance caps
 the prepared spells), `schools` (new skill names with no base chance: only a character
 trained in one has it), `grimoire` (the item that holds a character's spells),
 `level_wp` (WP per power level, default 2), `trick_wp` (default 1), `levels` (highest

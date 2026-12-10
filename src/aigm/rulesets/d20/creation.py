@@ -69,7 +69,7 @@ class Profession:
     weight: int = 1
     nicknames: tuple[str, ...] = ()
     schools: tuple[str, ...] = ()
-    """A mage's schools to pick from (D-100): a mage gets magic instead of an ability."""
+    """A mage's schools to pick from (D-101): a mage gets magic instead of an ability."""
 
 
 @dataclass(frozen=True)
@@ -273,7 +273,7 @@ def _kit(creation: Creation, draft: JSON) -> Kit | None:
 
 
 def _own(creation: Creation, draft: JSON) -> int:
-    """Trained skills picked from the profession's list; a mage's school is one (D-100)."""
+    """Trained skills picked from the profession's list; a mage's school is one (D-101)."""
     profession = creation.professions.get(draft.get("profession") or "")
     return max(0, creation.skill_count - (1 if profession and profession.schools else 0))
 
@@ -463,7 +463,7 @@ def steps(pack: RulesPack, draft: JSON) -> list[CreationStep]:
 
 
 def _magic_steps(pack: RulesPack, profession: Profession, draft: JSON) -> list[CreationStep]:
-    """A mage's school, rank 1 spells and tricks from it or general magic (D-100)."""
+    """A mage's school, rank 1 spells and tricks from it or general magic (D-101)."""
     rules = pack.magic
     if rules is None:
         return []

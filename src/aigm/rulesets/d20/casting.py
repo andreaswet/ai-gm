@@ -20,9 +20,14 @@ DRAGON_PICKS = (
     ("again", "Cast again", "Cast another spell at once, with a bane, without using an action."),
 )
 AGAIN = "cast_again"
-"""Sheet entry: the caster may cast another spell now, with a bane (a natural 1's pick)."""
+"""Sheet entry: the fight round in which the caster may cast another spell at once, with a
+bane (a natural 1's pick)."""
 CASTING = "casting"
 """Sheet entry: a spell being read from the grimoire in a fight, cast on the next turn."""
+
+
+def _again(char: JSON, fight: JSON | None) -> bool:
+    return bool(fight) and char.get(AGAIN) == (fight or {}).get("round")
 
 
 def has_grimoire(rules: D20, char: JSON) -> bool:
@@ -163,7 +168,7 @@ def cast(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
     free = ""
     if fight and spell.time == "reaction":
         free = "reaction"
-    elif fight and char.get(AGAIN):
+    elif _again(char, fight):
         free = "again"
     elif fight and (second := two_spells(rules, actor, params, state)) is not None:
         free = "second"
@@ -304,7 +309,12 @@ def choices(rules: D20, action: Action, resolution: Resolution, state: JSON) -> 
     if resolution.success:
         if details.get("natural") != NATURAL_SUCCESS:
             return []
-        return [Choice(f"dragon_{key}", label, hint) for key, label, hint in DRAGON_PICKS]
+        fighting = bool(state.get("fight"))
+        return [
+            Choice(f"dragon_{key}", label, hint)
+            for key, label, hint in DRAGON_PICKS
+            if key != "again" or fighting
+        ]
     if "pushed" in details or details.get("natural") == NATURAL_FAILURE:
         return []
     return rules._push_choice(action, details, state)
@@ -330,7 +340,8 @@ def choose(
             deltas = [d for d in deltas if d not in refund]
             summary += ". The spell costs no WP"
         elif key == "again":
-            deltas.append(StateDelta("set", action.actor, AGAIN, True))
+            round_now = (state.get("fight") or {}).get("round")
+            deltas.append(StateDelta("set", action.actor, AGAIN, round_now))
             summary += ". The caster may cast another spell at once, with a bane"
         else:
             summary += f". {spell['name']} goes off with double force"
@@ -367,7 +378,7 @@ def free_cast(rules: D20, actor: str, params: JSON, state: JSON) -> bool:
     if spell is None:
         return False
     char = state["entities"][actor]
-    if spell.time == "reaction" or char.get(AGAIN):
+    if spell.time == "reaction" or _again(char, state.get("fight")):
         return True
     return bool(two_spells(rules, actor, params, state))
 

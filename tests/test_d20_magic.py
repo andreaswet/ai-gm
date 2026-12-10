@@ -190,7 +190,7 @@ def test_a_failed_cast_can_be_pushed_but_not_a_natural_20() -> None:
 
 
 def test_a_natural_1_offers_a_pick() -> None:
-    state = _state()
+    state = _state(fight=True)
     action = Action("cast", "pc", {"spell": "Read the tide", "power": 2})
     dragon = RS.resolve(action, state, Scripted(1))
     ids = [c.id for c in RS.choices(action, dragon, state)]
@@ -199,11 +199,15 @@ def test_a_natural_1_offers_a_pick() -> None:
     assert ("pc", "wp") not in _sets(free)
     assert RS.choices(action, free, state) == []
     again = RS.choose(action, dragon, Pick("dragon_again"), state, Dice(1))
-    assert _sets(again)[("pc", "cast_again")] is True
+    assert _sets(again)[("pc", "cast_again")] == state["fight"]["round"]
+    calm = _state()
+    outside = RS.resolve(action, calm, Scripted(1))
+    assert "dragon_again" not in [c.id for c in RS.choices(action, outside, calm)]
 
 
 def test_casting_again_after_a_dragon_has_a_bane_and_no_action() -> None:
-    state = _state(fight=True, cast_again=True)
+    state = _state(fight=True)
+    state["entities"]["pc"]["cast_again"] = state["fight"]["round"]
     state["fight"]["turn"] = {"pc": "pc", "moved": 0, "action": True, "dash": False, "free": []}
     action = Action("cast", "pc", {"spell": "Salt circle"})
     assert RS.cannot_act(action, state) is None

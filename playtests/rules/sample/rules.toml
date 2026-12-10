@@ -994,6 +994,25 @@ trick_wp = 1
 levels = 3
 start_spells = 2
 start_tricks = 2
+# A natural 20 on a casting roll rolls one row (D-081). Effects code knows: none,
+# condition, damage and wp_loss (dice per power level), disease (virulence dice), other_spell,
+# curse and animal (ends = the morning die; animal kinds are foe sheets), friend, backfire,
+# younger, older, demon. Made up.
+mishaps = [
+  { text = "The spell leaves you shaking.", effect = "condition", condition = "fearful" },
+  { text = "The magic bites back.", effect = "damage", dice = [1, 6] },
+  { text = "Your will drains away.", effect = "wp_loss", dice = [1, 6] },
+  { text = "A grey rot creeps from your fingers.", effect = "disease", dice = [3, 6] },
+  { text = "The wrong spell answers.", effect = "other_spell" },
+  { text = "Your shadow lags a step behind you.", effect = "curse", ends = 4 },
+  { text = "You shrink into fur and whiskers.", effect = "animal", kinds = ["marsh-hound"], ends = 4 },
+  { text = "Years fall away from you.", effect = "younger" },
+  { text = "Years settle on you.", effect = "older" },
+  { text = "Something on the far side notices.", effect = "demon" },
+  { text = "The spell splashes onto a friend.", effect = "friend" },
+  { text = "The spell turns on you.", effect = "backfire" },
+  { text = "Sparks fly, and nothing more." },
+]
 
 [items.Spellbook]
 say = "I leaf through my spellbook"

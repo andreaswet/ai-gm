@@ -343,3 +343,77 @@ def test_the_pack_checks_magic(tmp_path: Path) -> None:
         (folder / "rules.toml").write_text(text.replace(bad, match, 1))
         with pytest.raises(RulesPackError):
             load_rules_pack(folder)
+
+
+def _adds(result: Resolution) -> list:
+    return [(d.target, d.path, d.value) for d in result.deltas if d.op == "add"]
+
+
+def _mishap(row: int, *more: int, **extra: object) -> Resolution:
+    """A cast that rolls a natural 20, then mishap row ``row`` (1-based)."""
+    return _cast(_state(**extra), Scripted(20, row, *more), "Read the tide", power=2)
+
+
+def test_a_natural_20_rolls_on_the_mishap_table() -> None:
+    result = _mishap(1)
+    assert not result.success and _adds(result) == [("pc", "conditions", "fearful")]
+    assert "magical mishap: The spell leaves you shaking" in RS.narration_brief(result)
+    hurt = _mishap(2, 3, 4)  # D6 per power level, power 2
+    assert _sets(hurt)[("pc", "hp")] == RS.new_character({})["hp"] - 7
+    drained = _mishap(3, 2, 2)
+    assert _sets(drained)[("pc", "wp")] == 10 - 4 - 4
+
+
+def test_mishap_disease_curse_animal_and_stray_spell() -> None:
+    sick = _mishap(4, 4, 4, 4, 1, 20)  # virulence 12; Wren rolls 1, the sickness 20
+    assert "virulence 12" in RS.narration_brief(sick)
+    stray = _mishap(5, 1)
+    assert stray.details["magic_mishap"]["stray"] == "Still water"
+    cursed = _mishap(6)
+    assert _sets(cursed)[("pc", "curses")] == [
+        {"text": "Your shadow lags a step behind you.", "ends": 4}
+    ]
+    beast = _mishap(7, 1)
+    assert _sets(beast)[("pc", "curses")][0]["kind"] == "marsh-hound"
+
+
+def test_a_curse_ends_on_a_morning_roll_of_1() -> None:
+    class Morning(Dice):
+        def __init__(self, value: int) -> None:
+            super().__init__(0)
+            self.value = value
+
+        def roll(self, count: int, sides: int, label: str = "") -> tuple[int, ...]:
+            if "morning roll" in label:
+                self.log.append(Roll(label, sides, (self.value,)))
+                return (self.value,)
+            return super().roll(count, sides, label)
+
+    curse = {"text": "Shadow", "ends": 4}
+    state = {**_state(curses=[curse]), "clock": 90 * 24 * 3}
+    walk = Action("pass_time", "pc", {"unit": "shift", "reason": "walking"})
+    stays = RS.resolve(walk, state, Morning(2))
+    assert ("pc", "curses") not in _sets(stays)
+    ends = RS.resolve(walk, state, Morning(1))
+    assert _sets(ends)[("pc", "curses")] == []
+    assert "free of a curse" in RS.narration_brief(ends)
+
+
+def test_mishap_ages_follow_the_creation_table() -> None:
+    older = _mishap(9, age="adult", MIG=11, WIT=10)
+    sets = _sets(older)
+    assert sets[("pc", "age")] == "old" and sets[("pc", "MIG")] == 9 and sets[("pc", "WIT")] == 11
+    young = _mishap(8, age="young", MIG=11, GRT=13)
+    sets = _sets(young)
+    assert sets[("pc", "MIG")] == 9 and sets[("pc", "GRT")] == 11
+    assert sets[("pc", "max_hp")] == RS.new_character({})["max_hp"] - 2
+
+
+def test_a_pushed_roll_that_comes_up_20_also_misfires() -> None:
+    state = _state()
+    action = Action("cast", "pc", {"spell": "Read the tide"})
+    failed = RS.resolve(action, state, Scripted(15))
+    pushed = RS.choose(action, failed, Pick("push", "worn", "I strain"), state, Scripted(20, 1))
+    assert pushed.details["magic_mishap"]["effect"] == "condition"
+    assert ("pc", "conditions", "fearful") in _adds(pushed)
+    assert ("pc", "conditions", "worn") in _adds(pushed)

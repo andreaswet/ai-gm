@@ -74,6 +74,37 @@ class Spell:
     """Spells or schools, any one of which must be known to learn it."""
 
 
+MISHAP_EFFECTS = (
+    "none",
+    "condition",
+    "damage",
+    "wp_loss",
+    "disease",
+    "other_spell",
+    "curse",
+    "friend",
+    "backfire",
+    "animal",
+    "younger",
+    "older",
+    "demon",
+)
+"""What a magical mishap row does (D-081); ``none`` is only told."""
+
+
+@dataclass(frozen=True)
+class MagicMishap:
+    text: str
+    effect: str = "none"
+    condition: str | None = None
+    dice: tuple[int, int] | None = None
+    """Per power level for ``damage`` and ``wp_loss``; the virulence dice for ``disease``."""
+    kinds: tuple[str, ...] = ()
+    """Foe sheets an ``animal`` row turns the caster into, one rolled."""
+    ends: int = 0
+    """For a curse or an animal: the die rolled each morning; a 1 ends it."""
+
+
 @dataclass(frozen=True)
 class Magic:
     """The pack's ``[magic]`` table."""
@@ -90,10 +121,16 @@ class Magic:
     start_tricks: int = 3
     metal: bool = True
     """Metal armor or a metal weapon at hand blocks magic."""
+    mishaps: tuple[MagicMishap, ...] = ()
+    """The magical mishap table a natural 20 on a casting roll rolls on (D-081)."""
 
 
 def parse(
-    table: object, spells: object, attributes: tuple[str, ...], skills: dict[str, str]
+    table: object,
+    spells: object,
+    attributes: tuple[str, ...],
+    skills: dict[str, str],
+    conditions: dict[str, str],
 ) -> tuple[Magic | None, dict[str, Spell]]:
     """The optional ``[magic]`` and ``[spells]`` tables. The schools join ``skills``."""
     if table is None:
@@ -131,7 +168,11 @@ def parse(
     metal = table.get("metal", True)
     if not isinstance(metal, bool):
         raise ValueError("magic.metal must be true or false")
-    magic = Magic(str(attribute), tuple(schools), grimoire, **numbers, metal=metal)
+    mishaps = tuple(
+        _mishap(row, f"magic.mishaps[{i}]", conditions)
+        for i, row in enumerate(table.get("mishaps", []))
+    )
+    magic = Magic(str(attribute), tuple(schools), grimoire, **numbers, metal=metal, mishaps=mishaps)
     skills.update(dict.fromkeys(schools, magic.attribute))
     return magic, _spells(spells, magic)
 
@@ -201,6 +242,40 @@ def _spells(table: object, magic: Magic) -> dict[str, Spell]:
         if unknown:
             raise ValueError(f"spells.{spell.name}: unknown prerequisite {unknown[0]!r}")
     return out
+
+
+def _mishap(row: object, where: str, conditions: dict[str, str]) -> MagicMishap:
+    if not isinstance(row, dict) or not isinstance(row.get("text"), str):
+        raise ValueError(f"{where} needs a text")
+    effect = row.get("effect", "none")
+    if effect not in MISHAP_EFFECTS:
+        raise ValueError(f"{where}: effect must be one of {', '.join(MISHAP_EFFECTS)}")
+    condition = row.get("condition")
+    if (effect == "condition") != (condition is not None) or (
+        condition is not None and condition not in conditions
+    ):
+        raise ValueError(f"{where}: a condition row names one of the pack's conditions")
+    dice = row.get("dice")
+    if dice is not None and not (
+        isinstance(dice, list) and len(dice) == 2 and all(type(d) is int and d > 0 for d in dice)
+    ):
+        raise ValueError(f"{where}: dice must be [count, sides]")
+    if effect in ("damage", "wp_loss", "disease") and dice is None:
+        raise ValueError(f"{where}: {effect} needs dice")
+    kinds = row.get("kinds", [])
+    if not isinstance(kinds, list) or (effect == "animal") != bool(kinds):
+        raise ValueError(f"{where}: an animal row lists foe kinds")
+    ends = row.get("ends", 0)
+    if type(ends) is not int or ends < 0 or (effect in ("curse", "animal")) != (ends > 1):
+        raise ValueError(f"{where}: a curse or animal row has ends, the morning die")
+    return MagicMishap(
+        row["text"],
+        effect,
+        condition,
+        (dice[0], dice[1]) if dice else None,
+        tuple(str(k) for k in kinds),
+        ends,
+    )
 
 
 def _flag(row: dict[str, Any], key: str, where: str, default: bool) -> bool:

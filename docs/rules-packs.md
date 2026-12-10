@@ -184,6 +184,14 @@ ingredient is used up), and `prerequisite` (spells or schools). Effects not buil
 show on the spell as "needs rules the game doesn't have yet". A creation profession
 with `schools` (and no `abilities`) makes a mage: a school, `start_spells` rank 1
 spells and `start_tricks` tricks from it or general magic, and the grimoire.
+`[magic] mishaps` is the magical mishap table (D-081): a natural 20 on a casting roll,
+first try or pushed, rolls one row. Each row has `text` and an `effect`: `none` (only
+told), `condition`, `damage` or `wp_loss` (`dice` per power level), `disease` (`dice`
+for the virulence; uses `[disease]`), `other_spell` (another spell the caster knows goes
+off instead), `curse` or `animal` (kept on the sheet until a morning roll of 1 on the
+`ends` die; `kinds` lists the foe sheets an animal row picks from), `friend`, `backfire`,
+`younger` or `older` (one age group in `[creation.ages]`, attributes follow the table),
+or `demon` (the GM brings one within a shift).
 
 A foe sheet can say `never_breaks = true` for a foe that never flees or
 surrenders (issue #317). Any other foe may give up once it is badly hurt (half

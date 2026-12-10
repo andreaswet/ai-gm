@@ -12,7 +12,7 @@ from aigm.rulesets.d20.magic import Spell
 
 if TYPE_CHECKING:
     from aigm.dice import Dice
-    from aigm.rulesets.d20 import D20
+    from aigm.rulesets.d20 import D20, _Changes
 
 DRAGON_PICKS = (
     ("double", "Double the effect", "Double the spell's damage or range."),
@@ -128,7 +128,7 @@ def check(rules: D20, actor: str, spell_name: object, state: JSON, *, grimoire: 
 
 
 def cast(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
-    from aigm.rulesets.d20 import ACTIVITY_TIME, _Changes, roll_under
+    from aigm.rulesets.d20 import ACTIVITY_TIME, SIDES, _Changes, roll_under
 
     pack, params, actor = rules.pack, action.params, action.actor
     grimoire = params.get("grimoire") is True
@@ -251,6 +251,11 @@ def cast(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
             dice=list(roll.dice),
             natural=roll.natural,
         )
+        if roll.natural == SIDES:
+            details["magic_mishap"] = mishap(
+                rules, changes, actor, spell.name, power, dice, actor in _party(state)
+            )
+            slip += details["magic_mishap"].get("slip", [])
     if body:
         harm: list[JSON] = []
         rules._hurt(changes, actor, body, actor in _party(state), False, harm)
@@ -323,7 +328,7 @@ def choices(rules: D20, action: Action, resolution: Resolution, state: JSON) -> 
 def choose(
     rules: D20, action: Action, resolution: Resolution, pick: Pick, state: JSON, dice: Dice
 ) -> Resolution:
-    from aigm.rulesets.d20 import _push_label, roll_under
+    from aigm.rulesets.d20 import SIDES, _applied, _Changes, _push_label, roll_under
 
     offered = {c.id: c for c in choices(rules, action, resolution, state)}
     if pick.choice not in offered:
@@ -365,7 +370,17 @@ def choose(
         f"{resolution.summary}. {details['caster']} pushes the roll, {cost}, and re-rolls: "
         f"{'succeeds' if roll.success else 'fails'} (rolled {roll.kept} against {target})"
     )
-    out = Resolution(roll.success, summary, [*deltas, *paid], details)
+    deltas = [*deltas, *paid]
+    if roll.natural == SIDES:  # a pushed roll can still go terribly wrong (D-081)
+        changes = _Changes(_applied(state, deltas))
+        spell = details["spell"]
+        details["magic_mishap"] = found = mishap(
+            rules, changes, action.actor, spell["name"], spell["power"], dice,
+            action.actor in _party(state),
+        )  # fmt: skip
+        details["slip"] = [*details["slip"], *found.get("slip", [])]
+        deltas += changes.deltas
+    out = Resolution(roll.success, summary, deltas, details)
     return _effect(rules, action, out) if roll.success else out
 
 
@@ -488,6 +503,9 @@ def brief_lines(details: JSON) -> list[str]:
         )
     if details.get("body"):
         lines.append(f"{who} draws power from their own body and is hurt by it.")
+    if found := details.get("magic_mishap"):
+        lines.append(f"A natural 20 on the spell, a magical mishap: {found['text'].rstrip('.')}.")
+        lines += [f"{line}." for line in found.get("lines", [])]
     return lines
 
 
@@ -568,3 +586,144 @@ def schema(rules: D20) -> list[JSON]:
             },
         },
     ]
+
+
+CURSES = "curses"
+"""Sheet entry: lasting mishaps that end on a morning roll (D-081)."""
+
+
+def mishap(
+    rules: D20, changes: _Changes, actor: str, spell: str, power: int, dice: Dice, pc: bool
+) -> JSON:
+    """Roll on the pack's magical mishap table and apply the row (D-081). Returns what the
+    narrator and the slip are told: ``text``, ``lines`` and ``slip``."""
+    from aigm.rulesets.d20 import hazards
+
+    table = rules.pack.magic.mishaps if rules.pack.magic else ()
+    if not table:
+        return {}
+    who = changes.name(actor)
+    (n,) = dice.roll(1, len(table), label=f"{who} magical mishap")
+    row = table[n - 1]
+    char = changes[actor]
+    lines: list[str] = []
+    out: JSON = {"text": row.text, "effect": row.effect, "row": n}
+    if row.effect == "condition" and row.condition:
+        if row.condition in char.get("conditions", []):
+            lines.append(f"{who} is already {row.condition}")
+        else:
+            changes.deltas.append(StateDelta("add", actor, "conditions", row.condition))
+            lines.append(f"{who} becomes {row.condition}")
+    elif row.effect in ("damage", "wp_loss") and row.dice:
+        count, sides = row.dice
+        rolled = sum(dice.roll(count * power, sides, label=f"{who} mishap {row.effect}"))
+        if row.effect == "damage":
+            harm: list[JSON] = []
+            rules._hurt(changes, actor, rolled, pc, False, harm)
+            out["harm"] = harm
+            lines.append(f"{who} takes {rolled} damage")
+        else:
+            changes.set(actor, "wp", max(0, char.get("wp", 0) - rolled))
+            lines.append(f"{who} loses {rolled} WP")
+    elif row.effect == "disease" and row.dice:
+        virulence = sum(dice.roll(*row.dice, label=f"{who} mishap virulence"))
+        if rules.pack.disease is not None:
+            caught = hazards.expose(rules, changes, actor, "magical sickness", dice, virulence)
+            lines.append(caught["line"])
+        lines.append(
+            f"A magical sickness (virulence {virulence}) clings to {who}: as game master, "
+            "anyone they touch in the next shift may catch it"
+        )
+    elif row.effect == "other_spell":
+        others = [s for s in magic.known(char) if s != spell]
+        if others:
+            (k,) = dice.roll(1, len(others), label=f"{who} stray spell")
+            out["stray"] = others[k - 1]
+            lines.append(f"{others[k - 1]} goes off instead, at the same target and power")
+    elif row.effect in ("curse", "animal"):
+        curse: JSON = {"text": row.text, "ends": row.ends}
+        if row.kinds:
+            (k,) = dice.roll(1, len(row.kinds), label=f"{who} turns into")
+            curse["kind"] = row.kinds[k - 1]
+            lines.append(f"{who} becomes a {row.kinds[k - 1]} and can't speak")
+        changes.set(actor, CURSES, [*char.get(CURSES, []), curse])
+        lines.append(f"Each morning a D{row.ends} roll of 1 ends it")
+    elif row.effect in ("younger", "older"):
+        lines += _age(rules, changes, actor, 1 if row.effect == "older" else -1)
+    elif row.effect == "demon":
+        lines.append("As game master, bring a demon into the story within a shift")
+    elif row.effect in ("friend", "backfire"):
+        lines.append(
+            "The spell also strikes a friend or other unintended victim"
+            if row.effect == "friend"
+            else "The spell turns back on the caster"
+        )
+    out["lines"] = lines
+    out["slip"] = [["Magical mishap", f"{n}: {row.text}"], *(["Mishap", x] for x in lines)]
+    return out
+
+
+def _age(rules: D20, changes: _Changes, eid: str, step: int) -> list[str]:
+    """One age group older or younger for good; attributes follow the creation table."""
+    pack = rules.pack
+    char, who = changes[eid], changes.name(eid)
+    ages = pack.creation.ages if pack.creation else {}
+    names = list(ages)
+    now = char.get("age")
+    if now not in ages:
+        return [f"{who} grows {'older' if step > 0 else 'younger'}, as the story tells"]
+    at = names.index(now) + step
+    top = pack.max_attribute
+    beyond = not 0 <= at < len(names)
+    if not beyond:
+        new = names[at]
+        diff = {
+            a: ages[new].changes.get(a, 0) - ages[now].changes.get(a, 0) for a in pack.attributes
+        }
+        changes.set(eid, "age", new)
+        line = f"{who} is {new} now"
+    else:
+        diff = {a: -2 for a in {pack.strength or pack.hp_attribute, pack.hp_attribute}}
+        line = f"{who} becomes {'a child' if step < 0 else 'very frail'}"
+    for attribute, change in diff.items():
+        value = char.get(attribute)
+        if not change or not isinstance(value, int):
+            continue
+        new_value = max(3 if beyond else 1, min(top, value + change))
+        changes.set(eid, attribute, new_value)
+        for pool, source in (("hp", pack.hp_attribute), ("wp", pack.wp_attribute)):
+            if attribute == source and isinstance(char.get(f"max_{pool}"), int):
+                most = max(1, char[f"max_{pool}"] + new_value - value)
+                changes.set(eid, f"max_{pool}", most)
+                changes.set(eid, pool, min(most, max(0, char.get(pool, 0) + new_value - value)))
+    return [line]
+
+
+def mornings(rules: D20, changes: _Changes, start: int, end: int, dice: Dice) -> list[str]:
+    """Each morning between ``start`` and ``end``, a cursed character rolls each curse's die;
+    a 1 ends it (D-081)."""
+    from aigm.rulesets.d20 import DAY
+
+    days = end // DAY - start // DAY
+    lines: list[str] = []
+    if days <= 0:
+        return lines
+    for eid in list(changes._entities):
+        curses = changes[eid].get(CURSES)
+        if not curses or changes[eid].get("dead"):
+            continue
+        kept = []
+        for curse in curses:
+            ended = False
+            for _ in range(days):
+                (n,) = dice.roll(1, curse["ends"], label=f"{changes.name(eid)} morning roll")
+                if n == 1:
+                    ended = True
+                    break
+            if ended:
+                lines.append(f"{changes.name(eid)} is free of a curse: {curse['text']}")
+            else:
+                kept.append(curse)
+        if kept != curses:
+            changes.set(eid, CURSES, kept)
+    return lines

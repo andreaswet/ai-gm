@@ -274,6 +274,7 @@ CODE_ONLY = (
     *perils.FIELDS,
     *needs.FIELDS,
     *experience.FIELDS,
+    casting.CURSES,
 )
 """Sheet entries the rules write; the extractor may not create them (D-036). The pack's
 attributes are code-only too (issue #315)."""
@@ -6101,6 +6102,7 @@ class D20:
         hazard_lines = needs.elapse(self, state, changes, end, dice, actor)
         hazard_lines += hazards.elapse(self, state, changes, end, dice)
         hazard_lines += perils.elapse(self, state, changes, rounds, dice)
+        hazard_lines += casting.mornings(self, changes, changes.clock, end, dice)
         return {
             "time_of_day": f"Day {day}, {SHIFT_NAMES[shift]}",
             **({"injuries_healed": healed} if healed else {}),

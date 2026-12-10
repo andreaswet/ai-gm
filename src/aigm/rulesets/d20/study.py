@@ -7,14 +7,17 @@ from typing import TYPE_CHECKING
 
 from aigm.core.names import entity_title
 from aigm.ruleset import JSON, Action, IntentError, Resolution
-from aigm.rulesets.d20 import abilities, magic
+from aigm.rulesets.d20 import magic
 
 if TYPE_CHECKING:
     from aigm.dice import Dice
     from aigm.rulesets.d20 import D20
+    from aigm.rulesets.d20.pack import RulesPack
 
 UNRECORDED = "unrecorded"
 """Sheet entry: spells known but not yet written into the caster's own grimoire."""
+TALENT_SCHOOLS = "talent_schools"
+"""Sheet entry: schools learned with a ``school`` ability; each copy of it allows one."""
 WEEK_DAYS = 7
 
 
@@ -117,6 +120,11 @@ def record_spell(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolut
     )
 
 
+def _is_school(pack: RulesPack, name: object) -> bool:
+    ability = pack.abilities.get(name) if isinstance(name, str) else None
+    return ability is not None and ability.effect == "school"
+
+
 def learn_school(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
     """A new school, for one with the ability for it: a week with a teacher of the school,
     then a roll of the magic attribute. Learned, it starts at its base chance."""
@@ -132,8 +140,13 @@ def learn_school(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolut
     skills = char.get("skills") or {}
     if isinstance(skills.get(school), int):
         raise IntentError(f"{who} already knows {school}")
-    if not any(a.effect == "school" for a in abilities.held(pack.abilities, char)):
-        raise IntentError(f"{who} needs the ability to learn a new school")
+    talents = [n for n in char.get("abilities") or [] if _is_school(pack, n)]
+    learned = char.get(TALENT_SCHOOLS) or []
+    if len(learned) >= len(talents):
+        raise IntentError(
+            f"{who} needs the ability to learn a new school"
+            + (", once for each school" if talents else "")
+        )
     teacher = _present(state, action.params.get("teacher"), actor)
     if not isinstance((teacher.get("skills") or {}).get(school), int):
         raise IntentError(f"{entity_title(teacher) or 'The teacher'} doesn't know {school}")
@@ -145,6 +158,7 @@ def learn_school(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolut
     roll = roll_under(chance, [], banes, dice, f"{who} {attribute} roll")
     if roll.success:
         changes.set(actor, "skills", {**skills, school: pack.base(char[attribute])})
+        changes.set(actor, TALENT_SCHOOLS, [*learned, school])
     summary = f"{who} studies {school} for a week: " + (
         "they can now cast its magic" if roll.success else "it doesn't come to them this time"
     )

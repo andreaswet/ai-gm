@@ -360,8 +360,24 @@ attacks = [
   { text = "It rams its whole bulk forward.", damage = [1, 8], type = "blunt", effect = "push", push = 4 },
   # magic: a ward or a counter-spell takes damage dice off the row (issue #418).
   { text = "It sprays a stinging bile all around.", damage = [1, 4], effect = "condition", condition = "clumsy", ignore_armor = true, area = true, magic = true },
-  { text = "It rises and lets out a drowning wail.", effect = "fear" },
+  { text = "It rises and lets out a drowning wail.", effect = "fear", fear_bane = true },
   { text = "It coils around its prey.", effect = "held", parry = true },
+]
+
+# A made-up armed monster showing the other row fields (D-107).
+[foes.thorn-ogre]
+creature = "monster"
+hp = 24
+movement = 8
+weapon = "Greataxe"
+size = "large"
+attacks = [
+  { text = "It flings its foe away.", thrown = [1, 6], type = "blunt", condition = "any" },
+  { text = "It brings its axe down twice over.", weapon = true, weapon_times = 2, damage = [1, 4], parry = true },
+  { text = "It goes for the strongest and bowls them over.", target = "MIG", damage = [1, 6], prone_damage = [1, 4], effect = "knock_down" },
+  { text = "It rakes two foes at once and licks its claws.", targets = 2, damage = [1, 6], type = "slash", drain = true },
+  { text = "It flails at whoever clanks the most.", target = "metal", strikes = [1, 3], damage = [1, 4], parry = "shield" },
+  { text = "It bites with rotten teeth.", damage = [1, 6], effect = "disease", disease = "Marsh ague", dodge = false },
 ]
 
 # What a new person is rolled on (D-068). Made up for tests.
@@ -1374,3 +1390,48 @@ level = 12
 [abilities."Spark of the gift"]
 text = "Open to learning one more school of magic."
 effect = "school"
+
+# Abilities for camp, cooking, water and far shots (issue #414, D-093). Made up.
+# camp: make camp in the wild without the roll (own_only: a carried tent shelters nobody
+# else); cook: cooking needs no roll; water_safe: safe from the water's harm this round;
+# far_shot: no bane past the weapon's range, or told by the GM on its own.
+[abilities."Lone sleeper"]
+text = "Sleep out in the wild without the roll to make camp; it helps only you."
+effect = "camp"
+own_only = true
+
+[abilities."Camp-wise"]
+text = "Make camp in the wild without a roll."
+effect = "camp"
+wp = 1
+
+[abilities."Pot-master"]
+text = "Cook without a roll."
+effect = "cook"
+wp = 1
+
+[abilities."Water-legs"]
+text = "Not an action: the water can't harm or slow you this round."
+effect = "water_safe"
+wp = 1
+
+[abilities."Far sight"]
+text = "See far for a while, or shoot past your weapon's range without the bane."
+effect = "far_shot"
+wp = 2
+
+[abilities."Rally song"]
+text = "Allies get a boon, or foes within 10 m a bane, until your next turn."
+effect = "inspire"
+wp = 3
+reach = 10
+
+# Instruments (issue #414): inspire_wp caps the WP an inspire ability costs, inspire_reach
+# widens its reach in meters. Made up.
+[items."Reed pipe"]
+price = 20
+inspire_wp = 1
+
+[items."War drum"]
+price = 40
+inspire_reach = 30

@@ -11,7 +11,7 @@ from aigm import registry
 from aigm.core.delta import FIGHT_TARGET
 from aigm.dice import Dice, Roll
 from aigm.ruleset import Action, Foe, Pick, Resolution
-from aigm.rulesets.d20 import D20, _Changes, answers, lasting, npc_combat
+from aigm.rulesets.d20 import D20, _Changes, answers, lasting, monsters, npc_combat
 from aigm.rulesets.d20 import fight as fights
 
 SAMPLE = Path(__file__).resolve().parents[1] / "playtests" / "rules" / "sample"
@@ -183,7 +183,7 @@ def test_a_ward_or_a_counter_takes_dice_off_a_magical_monster_attack() -> None:
     warded = {lasting.LASTING: [{"spell": "Still mind", "effect": "ward", "power": 1}]}
     assert RS._monster_damage(bile, warded, Scripted(4), "Wyrm") == 0  # its one die is gone
     assert RS._monster_damage(tail, warded, Scripted(4, 3), "Wyrm") == 7  # not magical
-    assert RS._monster_damage(bile, {}, Scripted(4), "Wyrm", fewer=1) == 0
+    assert monsters.blow(RS, bile, {}, {}, Scripted(4), "Wyrm", False, fewer=1) == (0, 0)
 
 
 def test_the_defence_pause_offers_a_counter_against_magic_only() -> None:

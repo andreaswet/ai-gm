@@ -134,6 +134,7 @@ from aigm.ruleset import (
 )
 from aigm.rulesets.d20 import (
     abilities,
+    camp,
     carry,
     casting,
     creation,
@@ -255,6 +256,7 @@ CODE_ONLY = (
     "leader",
     "aim",
     prisoners.PRISONER_OF,
+    camp.LODGING,
     journey.JOURNEY,
     journey.TRAVELLED,
     "coins",
@@ -1200,6 +1202,17 @@ class D20:
                     {
                         "unit": {"enum": ["round", "stretch", "shift"]},
                         "safe": {"type": "boolean"},
+                        **(
+                            {
+                                "where": {
+                                    "enum": list(camp.WHERE),
+                                    "description": "For a shift rest: out in the wild "
+                                    "(making camp takes a roll) or under a roof.",
+                                }
+                            }
+                            if self.pack.camp
+                            else {}
+                        ),
                         "safety_reason": {"type": "string"},
                         "interrupted": {"type": "boolean"},
                         "reason": {"type": "string"},
@@ -1239,6 +1252,7 @@ class D20:
         return [
             *actions,
             *experience.action_spec(self),
+            *experience.train_spec(self),
             *fear.action_specs(self),
             *hazards.action_specs(self),
             *perils.action_specs(self),
@@ -1329,6 +1343,8 @@ class D20:
     def _resolve(self, action: Action, state: JSON, dice: Dice) -> Resolution:
         if action.kind == "end_session":
             return experience.end_session(self, action, state, dice)
+        if action.kind == "train":
+            return experience.train(self, action, state, dice)
         if action.kind == "fear":
             return fear.resolve_action(self, action, state, dice)
         if action.kind == "hazard":
@@ -1757,7 +1773,7 @@ class D20:
 
     def choices(self, action: Action, resolution: Resolution, state: JSON) -> list[Choice]:
         """Push, under the player's own failed roll that isn't a natural 20."""
-        if action.kind == "end_session":
+        if action.kind in ("end_session", "train"):
             return experience.choices(self, resolution, state)
         if action.kind == "fear":
             return fear.choices(self, resolution, state)
@@ -1914,7 +1930,7 @@ class D20:
     def choose(
         self, action: Action, resolution: Resolution, pick: Pick, state: JSON, dice: Dice
     ) -> Resolution:
-        if action.kind == "end_session":
+        if action.kind in ("end_session", "train"):
             return experience.choose(self, action, resolution, pick, state, dice)
         chosen = self._choose(action, resolution, pick, state, dice)
         return experience.on_roll(self, action, state, chosen)
@@ -6228,6 +6244,22 @@ class D20:
                 return Resolution(False, f"{name}'s {unit} rest is interrupted. {reason}")
         details: JSON = {"slip": []}
         summary_note = ""
+        shared = dict(interval or {"start": start, "end": start, "participants": []})
+        if unit == "shift" and (
+            why := camp.sleep(
+                self,
+                actor,
+                start_state or state,
+                params.get("where"),
+                shared,
+                dice,
+                details["slip"],
+            )
+        ):  # no sleep: no shift rest, but the camp and the room are shared (issue #374)
+            if actor in participants:
+                raise IntentError("a character can only rest once in the interval")
+            details["rest_interval"] = {**shared, "participants": [*participants, actor]}
+            return Resolution(False, f"{name} gets no shift rest: {why}", [], details)
         conditions = char.get("conditions", [])
         condition = params.get("condition")
         if unit == "stretch":
@@ -6314,6 +6346,7 @@ class D20:
                     self._elapse(state, changes, end - changes.clock, dice, action.actor)
                 )
             details["rest_interval"] = {
+                **shared,
                 "start": start,
                 "end": end,
                 "participants": [*participants, actor, *details.get("acting", [])],

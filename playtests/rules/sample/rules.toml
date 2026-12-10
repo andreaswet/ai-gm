@@ -911,9 +911,36 @@ price = 70
 [services."Hot stew"]
 price = 3
 effect = "meal"
+
+# Optional: making camp in the wild (issue #374). Made up. skill = the camp roll, bedding =
+# the item that saves a bane on it, tents = items and how many sleep in each.
+[camp]
+skill = "Tracking"
+bedding = "Bedroll"
+tents = { "Lean-to" = 2 }
+
+[items."Lean-to"]
+weight = 1
+
+[items.Bedroll]
+weight = 1
+
+# Inn beds: lodging needs no camp roll; a shared room rolls the snore die each shift and on
+# a 1 nobody in it sleeps.
+[services."Bunk room"]
+price = 3
+effect = "lodging"
+snore = 4
+
+[services."Private room"]
+price = 10
+effect = "lodging"
 # Optional (#366): sessions and advancement. End session is offered after this many turns.
 [experience]
 turns = 3
+# A teacher needs this skill and more than the student; a shift of lessons costs this much.
+teacher = 13
+lesson = 50
 
 # Optional: magic (D-100). All made up. Schools are skills with no base chance; they use
 # `attribute`, whose base chance also caps the prepared spells. level_wp = WP per power

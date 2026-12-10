@@ -84,6 +84,8 @@ to `$AIGM_DATA_DIR/rules/sample`.
   healing, and the `wp` dice lost each further shift.
 - `[experience]` (issue #366) gives the `turns` a session lasts at least before
   End session is offered.
+  Optional `teacher` (issue #367) is the least skill a teacher needs, and
+  `lesson` what a shift of lessons costs in the smallest coin.
 - A severe injury in `[death]` can give `days = [dice, sides]` for its duration,
   `bane` for the affected attributes, and `play` for a narrator-facing effect.
   A lasting injury can also give `loss` as a table of positive reductions to
@@ -267,3 +269,15 @@ An optional `[mounts.<item>]` table gives an animal or vehicle `riders`,
 `carry` (extra inventory rows for its owner) and `pullers` (animals a vehicle
 needs before it carries anything). A party rides only when its animals seat
 everyone. Mark the item itself `tiny = true` in `[items]` so it takes no row.
+
+## Making camp and inn beds (issue #374)
+
+A shift rest says `where`: `wild` or `roof`. With an optional `[camp]` table
+(`skill`, `bedding` item, `tents` = item and how many sleep in it), each sleeper
+in the wild rolls `skill`, with a bane without the bedding; a failure means no
+sleep and no shift rest. The first sleeper carrying a tent rolls with a boon,
+and their success gives that many sleepers a place without a roll; if they
+fail, the others roll for themselves. A service with `effect = "lodging"`
+records a bed for that night; with `snore` (die sides) the room rolls that die
+once a shift and on a 1 nobody in it sleeps. Unsafe places still refuse the
+rest, as before.

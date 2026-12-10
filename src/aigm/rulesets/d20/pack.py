@@ -32,6 +32,7 @@ from aigm.rulesets.d20.camp import read as read_camp
 from aigm.rulesets.d20.crafts import Thing, read_objects
 from aigm.rulesets.d20.crafts import check as check_crafts
 from aigm.rulesets.d20.creation import Creation, parse_creation
+from aigm.rulesets.d20.equipment import MASTERCRAFTED, GearRules, mastercrafted, read_gear
 from aigm.rulesets.d20.experience import Experience
 from aigm.rulesets.d20.experience import read as read_experience
 from aigm.rulesets.d20.fear import FearRow, read_table
@@ -504,6 +505,8 @@ class RulesPack:
     npc: NpcRules | None = None
     """Numbers for non-player characters, or ``None`` to use ``npc_skill`` for everything."""
     fear: tuple[FearRow, ...] = ()
+    gear: GearRules = field(default_factory=GearRules)
+    """Finer weapon rules (issue #408)."""
     helmets: dict[str, Armor] = field(default_factory=dict)
     rest: Rest | None = None
     hazards: dict[str, tuple[int, int]] = field(default_factory=dict)
@@ -678,6 +681,8 @@ def _pack(data: dict[str, Any]) -> RulesPack:
     strength, bonus_attributes, bonus, prone, weapons, armor, mishaps, ranged = _combat(
         combat, data, attributes, skills
     )
+    gear = read_gear(data.get("gear"))
+    weapons = {**weapons, **mastercrafted(gear, weapons)}
     death = _death(data.get("death"), attributes, skills)
     unarmed = combat.get("unarmed")
     if unarmed is not None and unarmed not in weapons:
@@ -715,6 +720,10 @@ def _pack(data: dict[str, Any]) -> RulesPack:
         if (held := character.get("weapon")) and weapons[held].grip == 2:
             raise ValueError("character cannot start with a shield and a two-handed weapon")
     items = {k: _item(k, row) for k, row in data.get("items", {}).items()}
+    for made in mastercrafted(gear, weapons):  # ten times the price, or the pack's (#408)
+        base = items.get(made.removeprefix(MASTERCRAFTED))
+        if gear.mastercrafted and base and base.price is not None and made not in items:
+            items[made] = replace(base, price=base.price * gear.mastercrafted[0])
     for item, rule in items.items():  # item skills and reach must be the pack's own (#327)
         named = (*rule.boon, *rule.bane, *rule.needed, *rule.required)
         if any(s not in skills and s not in attributes for s in named):
@@ -796,6 +805,7 @@ def _pack(data: dict[str, Any]) -> RulesPack:
         experience=read_experience(data.get("experience")),
         food=read_food(data.get("food"), skills),
         objects=read_objects(data.get("objects")),
+        gear=gear,
     )
     check_crafts(pack)
     return pack

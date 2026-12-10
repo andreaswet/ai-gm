@@ -17,7 +17,7 @@ from aigm.ruleset import JSON, Action, IntentError, Resolution
 
 if TYPE_CHECKING:
     from aigm.dice import Dice
-    from aigm.rulesets.d20 import D20
+    from aigm.rulesets.d20 import D20, _Changes
 
 KINDS = ("hunt", "fish", "gather", "cook", "slaughter")
 
@@ -333,3 +333,21 @@ def _hunt(rules, rule, char, name, items, roll, got, dice):  # noqa: ANN001, ANN
     count = got(rule.raw_meat, animal.rations, f"{animal.name} rations")
     lines.append(f"{name} takes it with the {tool}: {count} {rule.raw_meat}")
     return lines, True
+
+
+def cook_now(rules: D20, changes: _Changes, eid: str) -> str:
+    """Cooking by magic (issue #439): no roll and no shift, as much raw food as a cook
+    handles outside a kitchen."""
+    rule, name = rules.pack.food, changes.name(eid)
+    if rule is None:
+        raise IntentError("this rules pack has no food rules")
+    items = _items(changes[eid])
+    raw = _key(items, rule.raw_meat)
+    if raw is None:
+        raise IntentError(f"{name} has nothing raw to cook")
+    count = min(items[raw], rule.cook_most)
+    items[raw] -= count
+    key = _key(items, rule.ration) or rule.ration
+    items[key] = items.get(key, 0) + count
+    changes.set(eid, "items", {k: n for k, n in items.items() if n > 0})
+    return f"{name} cooks {count} {rule.raw_meat} into {rule.ration} at once"

@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 from aigm.dice import Dice
 from aigm.ruleset import JSON, Action, IntentError, Resolution
+from aigm.rulesets.d20 import lasting
 
 if TYPE_CHECKING:
     from aigm.rulesets.d20 import D20, _Changes
@@ -110,7 +111,9 @@ def resolve(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
     lines = [_reason(params, "reason")]
     for eid in dict.fromkeys(rules._present(state, t, "target", ()) for t in targets):
         name = changes.name(eid)
-        if params["exposed"]:
+        if params["exposed"] and (spell := lasting.spared(changes[eid], "cold")):
+            lines.append(f"{name} is kept warm by {spell}")  # issue #439
+        elif params["exposed"]:
             every = STRETCH if params.get("extreme") is True else SHIFT
             changes.set(eid, "cold", {"every": every, "next": changes.clock + every})
             lines.append(f"{name} must withstand the cold")
@@ -286,7 +289,12 @@ def _cold(rules: D20, changes: _Changes, eid: str, end: int, dice: Dice) -> list
     from aigm.rulesets.d20 import roll_under
 
     cold, lines = rules.pack.cold, []
-    while cold and (chill := changes[eid].get("cold")) and chill["next"] <= end:
+    while (
+        cold
+        and (chill := changes[eid].get("cold"))
+        and chill.get("next") is not None  # chilled by a spell, not exposed (#419)
+        and chill["next"] <= end
+    ):
         char, name = changes[eid], changes.name(eid)
         if char.get("dead"):
             break
@@ -294,6 +302,10 @@ def _cold(rules: D20, changes: _Changes, eid: str, end: int, dice: Dice) -> list
             changes.set(eid, "dead", True)
             lines.append(f"{name} freezes to death")
             break
+        nxt = {**chill, "next": chill["next"] + chill["every"]}
+        if lasting.spared(char, "cold"):  # kept warm by a spell for now (issue #439)
+            changes.set(eid, "cold", nxt)
+            continue
         attribute, chance = rules._target(char, cold.skill, name, npc=True)
         banes = rules._condition_banes(char, attribute, cold.skill)
         boons = []
@@ -302,7 +314,6 @@ def _cold(rules: D20, changes: _Changes, eid: str, end: int, dice: Dice) -> list
         if cold.fur and _carried(changes, eid, (cold.fur,)):
             boons.append(cold.fur)
         roll = roll_under(chance, boons, banes, dice, f"{name} {cold.skill} against the cold")
-        nxt = {**chill, "next": chill["next"] + chill["every"]}
         if roll.success:
             changes.set(eid, "cold", nxt)
             continue

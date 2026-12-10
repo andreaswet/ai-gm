@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 from aigm.core.delta import FIGHT_TARGET
 from aigm.ruleset import JSON, Action, IntentError, Resolution, StateDelta
-from aigm.rulesets.d20 import arcana, lasting
+from aigm.rulesets.d20 import arcana, hazards, lasting
 from aigm.rulesets.d20 import fight as fights
 from aigm.rulesets.d20.magic import Spell
 
@@ -22,7 +22,7 @@ EFFECTS = (
 """Spell effects this module carries out."""
 HOSTILE = ("damage", "push", "test_harm", "hold", "resist")
 """Effects a ward weakens."""
-SELF = ("heal", "boost", "ward", "dispel", "summon", "bind", "charge")
+SELF = ("heal", "boost", "ward", "dispel", "summon", "bind", "charge", "permanence")
 """Effects cast on the caster when no one else is named."""
 CHAIN_METERS = 2
 """How far a chain jumps from one target to the next."""
@@ -69,6 +69,8 @@ def _no_effect(spell: Spell, char: JSON) -> str:
     """Why the spell does nothing to this target, or ``""``."""
     if spell.only and not set(spell.only) & set(char.get("nature") or []):
         return f"works only on {' or '.join(spell.only)}"
+    if spell.creatures and char.get("creature", "humanoid") not in spell.creatures:
+        return f"works only on {' or '.join(spell.creatures)} creatures"
     if spell.not_monsters and char.get("creature") == "monster":
         return "has no effect on monsters"
     if spell.not_sizes and char.get("size") in spell.not_sizes:
@@ -94,7 +96,8 @@ def apply(
     rows: list[JSON] = []
     harm: list[JSON] = []
     count, sides = spell.dice or (0, 0)
-    count += power - 1 - (len(aimed) - 1 if spell.extra_targets and aimed else 0)
+    if not spell.fixed_dice:
+        count += power - 1 - (len(aimed) - 1 if spell.extra_targets and aimed else 0)
     stop_chain = False
     for i, eid in enumerate(aimed):
         char, name = changes[eid], changes.name(eid)
@@ -158,6 +161,8 @@ def apply(
                 fight = fights.with_prone(fight, eid, True)
                 row["prone"] = True
         _damage(rules, spell, changes, eid, raw, row, harm, eid in party)
+        if spell.effect == "damage":
+            _after_hit(rules, spell, changes, action.actor, eid, power, dice, row)
     if spell.chain and spell.effect == "damage" and aimed and not stop_chain and fight:
         rows += _chain(rules, spell, changes, fight, aimed, power, harm, party, dice)
     for row in rows:
@@ -200,8 +205,10 @@ def _defend(
     """A dodge or shield parry against a spell, using the defender's card. Against a natural
     1 only a natural 1 stops it."""
     char, name = changes[eid], changes.name(eid)
-    if eid not in fight.get("cards", {}) or any(
-        eid in fight.get(key, []) for key in ("acted", "reacted")
+    if (
+        hazards.cannot_act(char)
+        or eid not in fight.get("cards", {})
+        or any(eid in fight.get(key, []) for key in ("acted", "reacted"))
     ):
         return fight, None
     how, _, item = pick.partition(":")
@@ -230,17 +237,52 @@ def _damage(
     char = changes[eid]
     armor = 0
     if not spell.ignore_armor:
-        armor = rules._armor(char, spell.damage_type)
-        if spell.ignore_metal:
-            armor -= sum(
-                a.value + a.bonus.get(spell.damage_type or "", 0)
-                for _, _, a in rules._worn_armor(char)
-                if a.metal
-            )
+        worn = char
+        if spell.ignore_metal:  # as if the metal pieces weren't worn
+            worn = {**char, **{slot: None for _, slot, a in rules._worn_armor(char) if a.metal}}
+        armor = rules._armor(worn, spell.damage_type)
     damage = rules._resisted(char, spell.damage_type, max(0, raw - armor), magic=True)
     row.update(raw=raw, armor=armor, damage=damage, hp_before=char.get("hp"))
     if damage and isinstance(char.get("hp"), int):
         rules._hurt(changes, eid, damage, pc, True, harm)
+
+
+def _after_hit(
+    rules: D20,
+    spell: Spell,
+    changes: _Changes,
+    caster: str,
+    eid: str,
+    power: int,
+    dice: Dice,
+    row: JSON,
+) -> None:
+    """What a damage spell does besides HP (issue #419): WP lost, left cold until warm, and
+    humanoids frozen in place."""
+    char, name = changes[eid], changes.name(eid)
+    if char.get("dead"):
+        return
+    if spell.wp_dice:
+        lost = sum(dice.roll(*spell.wp_dice, label=f"{spell.name} WP on {name}"))
+        changes.set(eid, "wp", max(0, char.get("wp", 0) - lost))
+        row["wp_lost"] = lost
+    if spell.chill:  # cold: no healing until warm again, which the GM's cold call ends
+        changes.set(eid, "cold", {"next": None, **(char.get("cold") or {}), "failed": True})
+        row["chilled"] = True
+    if spell.freeze and char.get("creature", "humanoid") == "humanoid":
+        frozen = {
+            "spell": spell.name,
+            "effect": "hold",
+            "power": power,
+            "caster": caster,
+            "until": None if spell.duration == "instant" else lasting.until(spell, changes.clock),
+            "skill": spell.skill,
+            "escape": "turn",  # a free roll each turn: frozen, they can't act at all
+            "frozen": True,
+        }
+        kept = [e for e in lasting.entries(char) if e["spell"] != spell.name]
+        changes.set(eid, lasting.LASTING, [*kept, frozen])
+        row["frozen"] = True
 
 
 def _heal(
@@ -390,4 +432,10 @@ def brief_lines(details: JSON) -> list[str]:
             pushed = f", thrown {row['meters']} m" if "meters" in row else ""
             prone = " and left prone" if row.get("prone") else ""
             lines.append(f"{who} is hit{jump}{pushed}{prone}: {row['size']}.")
+            if row.get("wp_lost"):
+                lines.append(f"{who} feels their will drain away.")
+            if row.get("chilled"):
+                lines.append(f"{who} is chilled to the bone and can't heal until warm again.")
+            if row.get("frozen"):
+                lines.append(f"{who} is frozen in place and can't act until breaking free.")
     return lines

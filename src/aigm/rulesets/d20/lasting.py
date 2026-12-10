@@ -48,7 +48,52 @@ def level_reasons(power: int, name: str) -> tuple[list[str], list[str]]:
 
 
 def boost_total(char: JSON, kind: str) -> int:
-    return sum(e["amount"] * e["power"] for e in entries(char) if e.get("boost") == kind)
+    """What running boosts of ``kind`` add, leaving out armor that doesn't stack."""
+    return sum(
+        e.get("base", 0) + e["amount"] * e["power"]
+        for e in entries(char)
+        if e.get("boost") == kind and not e.get("instead")
+    )
+
+
+def armor(char: JSON, worn: int) -> int:
+    """Armor with running spells: stacking boosts add to ``worn``; a boost that doesn't
+    stack counts only when it is higher (issue #419)."""
+    alone = [
+        e.get("base", 0) + e["amount"] * e["power"]
+        for e in entries(char)
+        if e.get("boost") == "armor" and e.get("instead")
+    ]
+    return max([worn, *alone]) + boost_total(char, "armor")
+
+
+def movement(char: JSON, own: int) -> int:
+    """Movement with running spells: added meters, then doubled by a ``double`` boost."""
+    meters = own + boost_total(char, "movement")
+    doubled = any(e.get("boost") == "movement" and e.get("double") for e in entries(char))
+    return meters * 2 if doubled else meters
+
+
+def spared(char: JSON, what: str) -> str | None:
+    """The running spell that keeps the character safe from ``what`` (a fall or the cold),
+    or ``None`` (issue #439)."""
+    return next(
+        (e["spell"] for e in entries(char) if e.get("boost") == "spare" and what in e["spares"]),
+        None,
+    )
+
+
+def dragon(char: JSON, weapon: str | None) -> int:
+    """The highest roll that counts as a dragon with ``weapon``: 1, or more while a
+    ``dragon`` boost runs on it (issue #419)."""
+    return max(
+        (
+            1 + e["power"]
+            for e in entries(char)
+            if e.get("boost") == "dragon" and weapon and e.get("weapon") == weapon
+        ),
+        default=1,
+    )
 
 
 def boons(char: JSON, skill: str) -> list[str]:
@@ -107,6 +152,17 @@ def land(
         entry.update(boost=spell.boost, amount=spell.amount, boosts=list(spell.boosts))
         if spell.dice:
             entry["dice"] = list(spell.dice)
+        entry.update({k: True for k in ("instead", "double") if getattr(spell, k)})
+        if spell.base:
+            entry["base"] = spell.base
+        if spell.spares:
+            entry["spares"] = list(spell.spares)
+        if spell.boost == "dragon":
+            weapon = char.get("weapon")
+            if not isinstance(weapon, str) or weapon == rules.pack.unarmed:
+                row["note"] = f"{changes.name(eid)} holds no weapon for {spell.name}"
+                return fight
+            entry["weapon"] = weapon
     if spell.effect == "hold":
         entry.update(skill=spell.skill, escape=spell.escape)
         row["held"] = True

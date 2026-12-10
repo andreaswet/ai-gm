@@ -11,6 +11,8 @@ from aigm.rulesets.d20 import (
     abilities,
     answers,
     arcana,
+    crafts,
+    food,
     gear,
     lasting,
     magic,
@@ -150,7 +152,7 @@ def cast(rules: D20, action: Action, state: JSON, dice: Dice, hold: bool = False
     item_spell = arcana.bound(
         state["entities"][actor], params.get("from_item"), str(params.get("spell"))
     )
-    if item_spell is not None:  # a spell bound into an item: no WP, no roll (D-101)
+    if item_spell is not None:  # a spell bound into an item: no roll (D-101)
         spell = pack.spells[item_spell["spell"]]
     else:
         spell = check(rules, actor, params.get("spell"), state, grimoire=grimoire)
@@ -193,13 +195,15 @@ def cast(rules: D20, action: Action, state: JSON, dice: Dice, hold: bool = False
         wp_cost *= 2
     wp = char.get("wp", 0) if isinstance(char.get("wp"), int) else 0
     slip: list[list[str]] = []
-    if item_spell is not None:
-        power, wp_cost = item_spell["power"], 0
+    if item_spell is not None:  # the user pays its WP (issue #419)
+        power = item_spell["power"]
+        wp_cost = magic.cost(pack.magic, spell, power)
         item = str(params["from_item"])
-        rest = {k: v for k, v in (char.get(arcana.BOUND) or {}).items() if k != item}
-        changes.set(actor, arcana.BOUND, rest)
+        if not item_spell.get("permanent"):  # used up, unless made permanent
+            rest = {k: v for k, v in (char.get(arcana.BOUND) or {}).items() if k != item}
+            changes.set(actor, arcana.BOUND, rest)
         slip.append(["Item", f"{spell.name} released from the {item}"])
-    elif (store := arcana.stored(char, params.get("wp_from"))) > 0:
+    if (store := arcana.stored(char, params.get("wp_from"))) > 0:
         drawn = min(store, wp_cost)
         item = str(params["wp_from"])
         changes.set(actor, arcana.STORES, {**(char.get(arcana.STORES) or {}), item: store - drawn})
@@ -220,7 +224,7 @@ def cast(rules: D20, action: Action, state: JSON, dice: Dice, hold: bool = False
     body = 0
     if wp >= wp_cost:
         changes.set(actor, "wp", wp - wp_cost)
-    elif wp == 0 and params.get("body_die") is not None:
+    elif wp == 0 and params.get("body_die") is not None and item_spell is None:
         sides = params["body_die"]
         if sides not in magic.BODY_DICE:
             raise IntentError(
@@ -278,6 +282,8 @@ def cast(rules: D20, action: Action, state: JSON, dice: Dice, hold: bool = False
             banes.append("a second spell at once")
         if spell.effect == "transfer" and params.get("unwilling") is True:
             banes.append("an unwilling target")
+        if spell.area and params.get("sparing") is True:  # issue #419
+            banes.append("sparing someone in the area")
         roll = roll_under(target, [], banes, dice, f"{school} roll")
         success = roll.success
         slip += [["Bane", b] for b in banes]
@@ -341,7 +347,7 @@ def resolve(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
             raise IntentError(f"{who} can't act now")
         if caster in (*fight.get("acted", []), *fight.get("reacted", [])):
             raise IntentError(f"{who} has had their turn this round")
-    keep = ("spell", "power", "target", "also", "targets", "dodging", "indoors")
+    keep = ("spell", "power", "target", "also", "targets", "dodging", "sparing", "indoors")
     cast_action = Action("cast", caster, {k: params[k] for k in keep if k in params})
     held = lasting.concentrating(state, caster)
     result = cast(rules, cast_action, state, dice, hold=True)
@@ -396,12 +402,42 @@ def _effect(
     the GM (D-101)."""
     details = {**resolution.details, "spell_works": True}
     out = Resolution(resolution.success, resolution.summary, resolution.deltas, details)
+    spell = rules.pack.spells[details["spell"]["name"]]
+    if spell.effect in ("shatter", "cook"):
+        return _on_things(rules, action, state, out, spell, dice)
     pick = getattr(action, "defence", "")
     if isinstance(pick, str) and pick.startswith(answers.COUNTER):  # a foe's counter-spell
         out = _foe_counter(rules, action, state, out, pick.removeprefix(answers.COUNTER), dice)
         if out.details["spell"]["power"] <= 0:
             return out
     return spell_effects.apply(rules, action, state, out, dice)
+
+
+def _on_things(
+    rules: D20, action: Action, state: JSON, resolution: Resolution, spell: Spell, dice: Dice
+) -> Resolution:
+    """A spell on an object or on food (issue #439): ``shatter`` breaks the object the GM
+    names, armor ignored, its damage kept on the place like a blow's; ``cook`` cooks the
+    caster's raw food at once with no roll."""
+    from aigm.rulesets.d20 import _applied, _Changes
+
+    changes = _Changes(_applied(state, resolution.deltas))
+    details = dict(resolution.details)
+    if spell.effect == "cook":
+        details["things"] = food.cook_now(rules, changes, action.actor)
+    else:
+        label, thing = crafts.target(rules, action.params)
+        count, sides = spell.dice or (0, 0)
+        power = details["spell"]["power"]
+        damage = sum(dice.roll(count + power - 1, sides, label=f"{spell.name} on {label}"))
+        broken, left = crafts.hit(state, changes, label, thing, damage)
+        details.update(object=label, damage=damage, broken=broken)
+        details["things"] = f"{label} " + (
+            "breaks apart" if broken else f"cracks ({left} more to break it)"
+        )
+        details["slip"] = [*details.get("slip", []), ["Object", f"{label}: {damage} damage"]]
+    deltas = [*resolution.deltas, *changes.deltas]
+    return Resolution(resolution.success, resolution.summary, deltas, details)
 
 
 def _foe_counter(
@@ -683,6 +719,8 @@ def brief_lines(details: JSON) -> list[str]:
             "Describe how freely, without any lasting effect."
         )
     lines += spell_effects.brief_lines(details)
+    if details.get("things"):
+        lines.append(f"{details['things']}.")
     if details.get("body"):
         lines.append(f"{who} draws power from their own body and is hurt by it.")
     if found := details.get("magic_mishap"):
@@ -728,6 +766,25 @@ def schema(rules: D20) -> list[JSON]:
             "description": "As game master, for an area spell in a fight: the IDs of foes "
             "caught who try to dodge it (it uses their turn).",
         },
+        **(
+            {
+                "object": {
+                    "type": "string",
+                    "description": "For a spell on an object: what it is, in a few words.",
+                },
+                **({"kind": {"enum": list(pack.objects)}} if pack.objects else {}),
+                "armor": {"type": "integer", "description": "An object not in the list."},
+                "hp": {"type": "integer", "description": "An object not in the list."},
+                "reason": {"type": "string", "description": "Why the object has that hp."},
+            }
+            if any(s.effect == "shatter" for s in pack.spells.values())
+            else {}
+        ),
+        "sparing": {
+            "type": "boolean",
+            "description": "For an area spell: the caster leaves someone in the area out "
+            "(they are not in targets). It gives a bane on the casting roll.",
+        },
         "indoors": {
             "type": "boolean",
             "description": "True when the spell is cast indoors or underground.",
@@ -770,7 +827,9 @@ def schema(rules: D20) -> list[JSON]:
             else {}
         ),
     }
-    aim = {k: cast[k] for k in ("power", "target", "also", "targets", "dodging", "indoors")}
+    aim = {
+        k: cast[k] for k in ("power", "target", "also", "targets", "dodging", "sparing", "indoors")
+    }
     return [
         {
             "description": "As GM, call this when a non-player character who knows magic "

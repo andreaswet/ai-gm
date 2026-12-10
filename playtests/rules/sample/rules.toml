@@ -756,6 +756,9 @@ price = 5
 # Items that change rolls (#327): boon/bane = skills it helps or hinders when it matters
 # and is carried, needed = skills with a bane without it, required = skills that can't be
 # tried without it, reach = an attribute: works up to that many meters, a bane to twice.
+[items.Marbles]
+price = 1
+
 [items.Lockpicks]
 boon = ["Sneaking"]
 price = 40
@@ -1465,11 +1468,107 @@ time = "reaction"
 range = 10
 requires = ["gesture"]
 
+# Finer rules (issue #419): an armor boost with a base that doesn't stack with worn armor
+# (instead), movement that doubles, a weapon whose dragon widens a level at a time, and a
+# damage spell that also takes WP (wp_dice), leaves targets cold (chill) and freezes
+# humanoids in place (freeze, broken with skill each turn); fixed_dice: levels add no dice.
+[spells."Stone hide"]
+school = "Emberlore"
+rank = 2
+text = "Skin turns grey and hard as slate."
+effect = "boost"
+boost = "armor"
+base = 2
+amount = 2
+instead = true
+duration = "stretch"
+range = "touch"
+requires = ["word", "gesture"]
+
+[spells."Long stride"]
+school = "Emberlore"
+rank = 2
+text = "Someone's legs carry them twice as far."
+effect = "boost"
+boost = "movement"
+double = true
+duration = "stretch"
+range = "touch"
+requires = ["word", "gesture"]
+
+[spells."Keen edge"]
+school = "Emberlore"
+rank = 2
+text = "A weapon finds the gaps as if guided."
+effect = "boost"
+boost = "dragon"
+duration = "stretch"
+range = "touch"
+requires = ["word", "gesture"]
+
+[spells."Hoarfrost"]
+school = "Tidecraft"
+rank = 2
+text = "Bitter frost bursts out around you."
+effect = "damage"
+dice = [1, 6]
+wp_dice = [1, 6]
+fixed_dice = true
+chill = true
+freeze = true
+skill = "MIG"
+area = "sphere"
+range = 4
+requires = ["word", "gesture"]
+
+# Spells on things (issue #439): shatter breaks an object (armor ignored, damage kept on the
+# place like a blow's); cook cooks raw food at once; a spare boost keeps someone safe from
+# a fall or the cold while it lasts.
+[spells."Crack"]
+school = "Emberlore"
+rank = 2
+text = "A thing splits along a hidden seam."
+effect = "shatter"
+dice = [2, 8]
+range = "touch"
+requires = ["word"]
+
+[spells.Sizzle]
+school = "Emberlore"
+trick = true
+text = "Raw food cooks in your hands."
+effect = "cook"
+range = "touch"
+requires = ["gesture"]
+
+[spells.Featherfall]
+school = "Emberlore"
+trick = true
+text = "You drift down like a leaf."
+effect = "boost"
+boost = "spare"
+spares = ["fall"]
+duration = "round"
+range = "personal"
+requires = ["word"]
+
+[spells."Hearth glow"]
+school = "Emberlore"
+rank = 2
+text = "Warmth wraps someone like a blanket."
+effect = "boost"
+boost = "spare"
+spares = ["cold"]
+duration = "shift"
+range = "touch"
+requires = ["word"]
+
 [spells."Share strength"]
 school = "general"
 rank = 1
 text = "Pass your will to someone you touch, or draw on theirs."
 effect = "transfer"
+creatures = ["humanoid"]
 dice = [1, 6]
 range = "touch"
 requires = ["word", "gesture"]
@@ -1666,3 +1765,15 @@ text = "Take the looks of someone of your kin; those who know them may see throu
 effect = "disguise"
 wp = 2
 roll = "Noticing"
+
+# Optional (#408): finer weapon rules. two_hands = strength a one-handed weapon needs less
+# in both hands; disarm_away = die of meters a disarmed weapon lands off; many_legs = a foe
+# nature that gives toppling a bane; marbles = the item that trips a humanoid's next move,
+# within marbles_range m; mastercrafted = price times, strength less, durability more.
+[gear]
+two_hands = 2
+disarm_away = 4
+many_legs = "many-legged"
+marbles = "Marbles"
+marbles_range = 8
+mastercrafted = { price = 8, requires = 2, durability = 2 }

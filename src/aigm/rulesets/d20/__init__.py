@@ -275,6 +275,7 @@ CODE_ONLY = (
     trade.PAID_CARE,
     trade.DRINKS,
     trade.GROOMED,
+    equipment.MARBLED,
     *hazards.FIELDS,
     "spells",
     "prepared",
@@ -309,6 +310,7 @@ ACTIONS = (
     "rally",
     "save_life",
     "pick_up",
+    "marbles",
     "rest",
     "escape",
     "use_item",
@@ -351,19 +353,31 @@ class D20Roll:
     kept: int
     success: bool
     banes: tuple[str, ...] = ()
+    dragon: int = NATURAL_SUCCESS
+    """The highest roll that counts as a dragon (an enchanted weapon widens it, #419)."""
 
     @property
     def natural(self) -> int | None:
-        return self.kept if self.kept in (NATURAL_SUCCESS, NATURAL_FAILURE) else None
+        if self.kept <= self.dragon:
+            return NATURAL_SUCCESS
+        return self.kept if self.kept == NATURAL_FAILURE else None
 
 
-def roll_under(target: int, boons: list[str], banes: list[str], dice: Dice, label: str) -> D20Roll:
-    """Roll a d20 against ``target``, one extra die per boon or bane left after netting."""
+def roll_under(
+    target: int,
+    boons: list[str],
+    banes: list[str],
+    dice: Dice,
+    label: str,
+    dragon: int = NATURAL_SUCCESS,
+) -> D20Roll:
+    """Roll a d20 against ``target``, one extra die per boon or bane left after netting.
+    Rolls up to ``dragon`` count as a dragon."""
     net = len(boons) - len(banes)
     results = dice.roll(1 + abs(net), SIDES, label=label)
     kept = min(results) if net >= 0 else max(results)
-    success = kept == NATURAL_SUCCESS or (kept != NATURAL_FAILURE and kept <= target)
-    return D20Roll(target, results, kept, success, tuple(banes))
+    success = kept <= dragon or (kept != NATURAL_FAILURE and kept <= target)
+    return D20Roll(target, results, kept, success, tuple(banes), dragon)
 
 
 def _is_step(pick: JSON) -> bool:
@@ -924,6 +938,11 @@ class D20:
                                     "or dark when the scene is so; leave out in good light.",
                                 },
                                 "light_reason": {"type": "string"},
+                                "shield": {
+                                    "type": "boolean",
+                                    "description": "True when the player strikes with their "
+                                    "shield instead of the weapon in hand.",
+                                },
                                 "armed": {
                                     "type": "boolean",
                                     "description": "True only when the player's words send "
@@ -942,7 +961,14 @@ class D20:
                         "kind": {"const": "rally"},
                         "params": {
                             "properties": {
-                                "target": {"type": "string", "description": "Their exact ID."}
+                                "target": {"type": "string", "description": "Their exact ID."},
+                                "too_far": {
+                                    "type": "boolean",
+                                    "description": "As game master: true when the actor is "
+                                    "out of earshot (beyond a shout across a room), with "
+                                    "too_far_reason.",
+                                },
+                                "too_far_reason": {"type": "string"},
                             }
                         },
                     },
@@ -954,7 +980,13 @@ class D20:
                         "params": {
                             "required": ["target"],
                             "properties": {
-                                "target": {"type": "string", "description": "Their exact ID."}
+                                "target": {"type": "string", "description": "Their exact ID."},
+                                "too_far": {
+                                    "type": "boolean",
+                                    "description": "As game master: true when the actor is "
+                                    "not right beside them, with too_far_reason.",
+                                },
+                                "too_far_reason": {"type": "string"},
                             },
                         },
                     },
@@ -1001,6 +1033,7 @@ class D20:
                     {"item": {"type": "string", "description": "Its name."}},
                 ),
                 *gear.schema(self),
+                *equipment.marbles_spec(self),
                 _action_spec(
                     "carry",
                     "Lift a person to carry them, such as a fallen friend. A carrier can't "
@@ -1520,6 +1553,8 @@ class D20:
             return self._pick_up(action, state, dice)
         if action.kind in (*gear.FREE, "pick_up", "take_off", "put_on"):
             return gear.resolve(self, action, state)
+        if action.kind == "marbles":
+            return equipment.marbles(self, action, state)
         if action.kind in ("buy", "sell"):
             self._outside_fight(action, state)
             return trade.resolve(self, action, state, dice)
@@ -2887,11 +2922,17 @@ class D20:
                 planned: JSON | None = None
                 if waits:
                     if not chosen and ask:
+                        held = self._weapon(char)
+                        moves = (
+                            self._foe_specials(changes, state, fight, foe.id, options, done)
+                            if len(options) > 1 and (held is None or held.range is None)
+                            else ()
+                        )
                         return Resolution(True, ""), {
                             "kind": "target",
                             "foe": foe.id,
                             "name": name,
-                            "options": tuple((t, changes.name(t)) for t in options),
+                            "options": (*((t, changes.name(t)) for t in options), *moves),
                             "log": (*(fight or {}).get("log", []), *log),
                             "waits": tuple((w, changes.name(w)) for w in waits),
                         }
@@ -2983,6 +3024,11 @@ class D20:
                 elif apart > reach and stride is not None:
                     # A foe out of reach closes in on each of its turns; it attacks only if it
                     # gets there.
+                    if stride and changes[foe.id].get(equipment.MARBLED):
+                        changes.set(foe.id, equipment.MARBLED, None)
+                        if not self._keeps_feet(changes[foe.id], name, dice, log):
+                            fight = fights.with_prone(fight, foe.id, True)
+                            continue
                     if stride:  # a long-reach row attacks from its reach (D-114)
                         far = monsters.row_reach(self, char)
                         apart = max(far if far > self.pack.reach else 0, apart - stride)
@@ -2996,6 +3042,13 @@ class D20:
                 # A monster's row first: a row that names its target needs no GM (D-107).
                 monster = self._monster_row(changes, foe.id, dice, name, apart)
                 aimed = monsters.aim(self, monster, options, changes) if monster else None
+                # Moves besides a plain strike: special attacks and helping (issue #409).
+                # They ride on the GM's pick of a target, so a lone target costs no extra call.
+                specials = (
+                    self._foe_specials(changes, state, fight, foe.id, options, done)
+                    if monster is None and shot is None and len(options) > 1
+                    else ()
+                )
                 # The target: the only one there is, else the AI as GM's pick (D-045).
                 if planned is None and len(options) > 1 and aimed is None:
                     if not chosen and ask:
@@ -3003,16 +3056,35 @@ class D20:
                             "kind": "target",
                             "foe": foe.id,
                             "name": name,
-                            "options": tuple((t, changes.name(t)) for t in options),
+                            "options": (
+                                *((t, changes.name(t)) for t in options),
+                                *specials,
+                            ),
                             "log": (*(fight or {}).get("log", []), *log),
                             "waits": (),
                         }
                     planned = chosen.pop(0) if chosen else None
                 pick = planned.get("target") if planned else None
+                move = None
+                if isinstance(pick, str) and pick in dict(specials):
+                    move, pick = pick.split(":", 1)
+                if move == "help":
+                    fight = {**fight, "helped": [*fight.get("helped", []), pick]}
+                    log.append(f"{name} helps {changes.name(pick)}")
+                    continue
                 target = aimed or (pick if pick in options else options[0])
+                if move is not None:
+                    fight = self._foe_maneuver(changes, state, fight, foe.id, target, move, dice)
+                    log.append(fight.pop("said"))
+                    continue
                 target_name = changes.name(target)
                 low = fights.is_prone(fight, target) and shot is None  # easier to hit in melee
                 boons = [f"{target_name} is prone"] if low else []
+                if foe.id in fight.get("helped", []):  # an ally gave up its turn (issue #409)
+                    helped = list(fight["helped"])
+                    helped.remove(foe.id)
+                    fight = {**fight, "helped": helped}
+                    boons.append("an ally's help")
                 if monster is None and abilities.held(self.pack.abilities, char):
                     moved = any(m["name"] == name for m in moves)
                     npc_extra, npc_used = self._npc_attack_abilities(
@@ -3267,7 +3339,14 @@ class D20:
                             harm,
                             brawl_blow and parrying.brawl,
                         )
-                    if defended and parrying and parrying.durability is not None:
+                    foe_weapon = (
+                        None
+                        if monster is not None
+                        or ("damage" in char and not char.get("dropped_weapon"))
+                        else self._wielded(char)
+                    )
+                    piercing = foe_weapon is not None and foe_weapon.piercing
+                    if defended and parrying and parrying.durability is not None and not piercing:
                         if monster is not None:
                             force = self._monster_damage(
                                 replace(monster, ignore_armor=True),
@@ -4053,9 +4132,7 @@ class D20:
         if self.pack.movement is None:
             return None
         own = char.get("fly") or char.get("movement")  # a flier flies (D-114)
-        own = (own if _whole(own, 0) else self.pack.movement) + lasting.boost_total(
-            char, "movement"
-        )
+        own = lasting.movement(char, own if _whole(own, 0) else self.pack.movement)
         for injury in char.get("injuries") or []:  # a broken leg or a lost toe (issue #407)
             if injury.get("movement") == "half":
                 own //= 2
@@ -4345,6 +4422,12 @@ class D20:
             raise IntentError(f"{name} can't act now")
         if target == actor_id and not rally and not alone:
             raise IntentError(f"{name} can't save their own life with others around")
+        if target != actor_id and action.params.get("too_far") is True:
+            # A rally needs earshot and saving a life needs to be beside them: the GM judges
+            # it, there being no positions between friends (issue #409).
+            why = _reason(action.params, "too_far_reason")
+            verb = "rally" if rally else "save"
+            return Resolution(False, f"{name} is too far away to {verb} {theirs}: {why}")
         boons: list[str] = []
         used: list[StateDelta] = []
         if not rally and rules.bandage:  # a counted item, one used each try (issue #327)
@@ -4622,14 +4705,10 @@ class D20:
         """What the character's armor takes off a hit of this kind of damage, natural armor
         included (D-054)."""
         natural = char.get("natural_armor", 0)
-        return (
-            (natural if _whole(natural, 0) else 0)
-            + lasting.boost_total(char, "armor")
-            + sum(
-                armor.value + armor.bonus.get(kind or "", 0)
-                for _, _, armor in self._worn_armor(char)
-            )
+        worn = (natural if _whole(natural, 0) else 0) + sum(
+            armor.value + armor.bonus.get(kind or "", 0) for _, _, armor in self._worn_armor(char)
         )
+        return lasting.armor(char, worn)
 
     @staticmethod
     def _resisted(char: JSON, kind: str | None, damage: int, magic: bool = False) -> int:
@@ -4828,13 +4907,128 @@ class D20:
                 return None
             return roll_under(fixed, [], list(banes or []), dice, f"{name} {how}")
         skill = weapon.skill if how == "parry" and weapon else self.pack.evade_skill
+        if how == "parry" and weapon and weapon is self.pack.weapons.get(char.get("shield") or ""):
+            skill = self._shield_skill(char, name, npc) or skill
         if skill is None:
             return None
         attribute, chance = self._target(char, skill, name, npc=npc)
         banes = self._condition_banes(char, attribute, skill) + list(banes or [])
+        dragon = NATURAL_SUCCESS
         if how == "parry" and weapon:
             banes += self._weapon_banes(char, weapon)
-        return roll_under(chance, list(boons or []), banes, dice, f"{name} {how}")
+            held = next((k for k, w in self.pack.weapons.items() if w is weapon), None)
+            dragon = lasting.dragon(char, held)
+        return roll_under(chance, list(boons or []), banes, dice, f"{name} {how}", dragon)
+
+    def _foe_specials(
+        self,
+        changes: _Changes,
+        state: JSON,
+        fight: JSON,
+        eid: str,
+        options: list[str],
+        done: list[str],
+    ) -> tuple[tuple[str, str], ...]:
+        """What a humanoid foe may do on its turn besides a plain strike (issue #409):
+        topple, disarm or grapple a character in reach, or help another foe who is yet to
+        act. Monsters fight by their attack table instead."""
+        char = changes[eid]
+        if char.get("creature") != "humanoid" or self._party(fight, eid, char):
+            return ()
+        out: list[tuple[str, str]] = []
+        busy = {p for pair in fight.get("grapples", {}).items() for p in pair}
+        for t in options:
+            who = changes.name(t)
+            if self.pack.evade_skill:
+                out.append((f"topple:{t}", f"Topple {who}"))
+            if self._weapon(changes[t]) is not None:
+                out.append((f"disarm:{t}", f"Disarm {who}"))
+            if eid not in busy and t not in busy and self._weapon(char) is None:
+                out.append((f"grapple:{t}", f"Grapple {who}"))
+        for ally in fight.get("fighters", []):
+            other = changes[ally] if ally in state["entities"] else None
+            if (
+                ally != eid
+                and other is not None
+                and ally not in done
+                and not self._party(fight, ally, other)
+                and other.get("creature") != "monster"
+                and fights.can_fight(fight, ally, other)
+            ):
+                out.append((f"help:{ally}", f"Help {changes.name(ally)}"))
+        return tuple(out)
+
+    def _foe_maneuver(
+        self,
+        changes: _Changes,
+        state: JSON,
+        fight: JSON,
+        eid: str,
+        target: str,
+        move: str,
+        dice: Dice,
+    ) -> JSON:
+        """A foe topples, disarms or grapples a character (issue #409): the same opposed
+        rolls as the player's. The fight comes back with the line said under ``said``."""
+        pack, char = self.pack, changes[eid]
+        weapon = self._wielded(char) or pack.weapons.get(pack.unarmed or "")
+        name, target_name = changes.name(eid), changes.name(target)
+        if move == "grapple":
+            weapon = pack.weapons.get(pack.unarmed or "")
+        view = {
+            **state,
+            "fight": fight,
+            "entities": {**state["entities"], eid: changes[eid], target: changes[target]},
+        }
+        params: JSON = {"target": target, **({"topple": True} if move == "topple" else {})}
+        if move != "topple":
+            params["maneuver"] = move
+        if weapon is None:
+            return {**fight, "said": f"{name} can't {move} {target_name}"}
+        try:
+            result = self._maneuver(
+                move, Action("attack", eid, params), view, dice, weapon, name, target_name, []
+            )
+        except IntentError as why:
+            return {**fight, "said": f"{name} can't {move} {target_name}: {why}"}
+        for delta in result.deltas:
+            if delta.target == FIGHT_TARGET:
+                fight = delta.value
+            else:
+                changes.set(delta.target, delta.path, delta.value)
+        return {**fight, "said": result.summary}
+
+    def _friends(self, changes: _Changes, state: JSON, eid: str) -> list[str]:
+        """Who fights on ``eid``'s side and could be struck by a stray shot."""
+        fight = state.get("fight")
+        side = self._party(fight, eid, changes[eid])
+        return list(
+            dict.fromkeys(
+                f
+                for f in (*(fight or {}).get("pcs", []), *(fight or {}).get("fighters", []))
+                if f != eid
+                and f in state["entities"]
+                and self._party(fight, f, changes[f]) == side
+                and fights.can_fight(fight, f, changes[f])
+            )
+        )
+
+    def _keeps_feet(self, char: JSON, name: str, dice: Dice, log: list[str]) -> bool:
+        """An evade roll to move over marbles (issue #408); a failure is a fall."""
+        skill = self.pack.evade_skill
+        if skill is None:
+            return True
+        attribute, chance = self._target(char, skill, name, npc=True)
+        roll = roll_under(chance, [], self._condition_banes(char, attribute, skill), dice, name)
+        log.append(f"{name} {'keeps their feet' if roll.success else 'slips and falls'}")
+        return roll.success
+
+    def _shield_skill(self, char: JSON, name: str, npc: bool) -> str | None:
+        """A shield parries with the best strength-based melee skill (issue #408)."""
+        pack = self.pack
+        melee = {w.skill for w in pack.weapons.values() if w.range is None and not w.improvised}
+        fits = sorted(s for s in melee if pack.skills.get(s) == pack.strength)
+        return max(fits, key=lambda s: self._target(char, s, name, npc=npc)[1], default=None)
 
     def _counter(self, char: JSON, foe: JSON, dice: Dice, name: str, weapon: Weapon) -> int:
         """A parry's dragon counterattack: the weapon's dice and bonus against the attacker,
@@ -4855,13 +5049,14 @@ class D20:
         strength = char.get(self.pack.strength or "")
         if strength is None and "foe_kind" in char:
             return False
-        return 2 * (strength or 0) < weapon.requires
+        return 2 * (strength or 0) < equipment.requires(self, char, weapon)
 
     def _weapon_banes(self, char: JSON, weapon: Weapon) -> list[str]:
         """Banes a weapon puts on attacks and parries with it: too heavy, or damaged."""
         banes = []
         strength = char.get(self.pack.strength or "")
-        if (strength is not None or "foe_kind" not in char) and weapon.requires > (strength or 0):
+        need = equipment.requires(self, char, weapon)
+        if (strength is not None or "foe_kind" not in char) and need > (strength or 0):
             banes.append("a weapon too heavy for them")
         if char.get("weapon_damaged") and weapon is self._weapon(char):
             banes.append("a damaged weapon")
@@ -4999,6 +5194,14 @@ class D20:
         #177). Writes the text, and any free attack or self-inflicted harm, to ``details``."""
         name, char = changes.name(eid), changes[eid]
         fight = state.get("fight")
+        friends = self._friends(changes, state, eid)
+        sensible = tuple(  # a row that can't happen here is set aside, as a GM would (#409)
+            m
+            for m in mishaps
+            if (m.effect != "friend" or friends)
+            and (m.effect != "free_attack" or fights.can_fight(fight, foe, changes[foe]))
+        )
+        mishaps = sensible or mishaps
         (draw,) = dice.roll(1, len(mishaps), label=f"{name} mishap")
         mishap = mishaps[draw - 1]
         details["mishap"] = mishap.text
@@ -5022,16 +5225,6 @@ class D20:
                 eid, "items", {k: n for k, n in held.items() if k.lower() != shot.ammo.lower()}
             )
         elif mishap.effect == "friend" and (shot := self._wielded(char)) is not None:
-            side = self._party(fight, eid, char)
-            friends = [
-                f
-                for f in (*(fight or {}).get("pcs", []), *(fight or {}).get("fighters", []))
-                if f != eid
-                and f in state["entities"]
-                and self._party(fight, f, changes[f]) == side
-                and fights.can_fight(fight, f, changes[f])
-            ]
-            friends = list(dict.fromkeys(friends))
             if friends:
                 (pick,) = dice.roll(1, len(friends), label=f"{name} stray shot")
                 friend = friends[pick - 1]
@@ -5105,10 +5298,15 @@ class D20:
         move = action.params.get("maneuver") or ("topple" if action.params.get("topple") else None)
         if move is not None and move not in (*maneuvers.MANEUVERS, "weak_spot"):
             raise IntentError("choose a supported special attack")
-        held, _ = maneuvers.partner(state, action.actor)
+        held, holds_me = maneuvers.partner(state, action.actor)
+        holding = held is not None and not holds_me  # the holder's blow (issue #408)
         if held and (held != target or move or action.params.get("weak_spot")):
             raise IntentError("while grappling, attack only the held foe with an unarmed strike")
         weapon = self._wielded(char)
+        if action.params.get("shield"):  # a shield is a weapon too (issue #408)
+            if char.get("shield") not in pack.weapons:
+                raise IntentError(f"{name} has no shield to strike with")
+            weapon = pack.weapons[char["shield"]]
         if move == "grapple":
             if (weapon and weapon.grip == 2) or (self._weapon(char) and char.get("shield")):
                 raise IntentError("grappling needs a free hand")
@@ -5252,10 +5450,15 @@ class D20:
             banes = [*banes, "Weak spot"]
         prone = fights.is_prone(fight, target) and not ranged  # a boon in melee only
         boons = [*([f"{foe_name} is prone"] if prone else []), *help_boon, *use.boons]
+        if holding:
+            boons.append(f"holding {foe_name}")
         boons += self._song(state, action.actor, False) + lasting.boons(char, weapon.skill)
         if char.get("frenzy") and not ranged:
             boons.append(str(char["frenzy"]))
-        roll = roll_as or roll_under(chance, boons, banes, dice, f"{weapon.skill} attack")
+        held_name = next((k for k, w in pack.weapons.items() if w is weapon), None)
+        roll = roll_as or roll_under(
+            chance, boons, banes, dice, f"{weapon.skill} attack", lasting.dragon(char, held_name)
+        )
         slip = [["Boon", r] for r in boons] + [["Bane", r] for r in banes]
         if len(weapon.types) > 1:
             slip.append(["Damage type", kind])
@@ -5280,7 +5483,7 @@ class D20:
         details["foe_max"] = _top(foe)
         reaction = (
             npc_combat.defend(self, action, state, target, dice)
-            if roll.success and use.sneak is None  # a sneak attack can't be parried or dodged
+            if roll.success and use.sneak is None and not holding  # no defence against these
             else None
         )
         stopped, parrying, item = False, None, ""
@@ -5322,13 +5525,13 @@ class D20:
             weapon_dice, doubled, extra = self._weapon_damage(
                 char, dealt, dice, name, prone, roll.natural == NATURAL_SUCCESS
             )
-            if stopped:
+            if stopped and not weapon.piercing:  # piercing never harms a parry (#408)
                 if broken := equipment.break_parry(
                     target, foe, item, parrying, weapon_dice + doubled + extra
                 ):
                     deltas.append(broken)
                     summary += f"; the {item} breaks"
-            else:
+            elif not stopped:
                 if use.sneak is not None:  # one more weapon die on a sneak attack
                     extra += sum(dice.roll(1, weapon.damage[1], label=f"{name} sneak attack"))
                 for more in use.extra:
@@ -5355,6 +5558,20 @@ class D20:
                         )
                     )
                 deltas += self._hit_deltas(target, foe, damage, brawl)
+                raw = weapon_dice + doubled + extra
+                held_name = char.get("weapon")
+                if (
+                    not damage
+                    and armor
+                    and not ranged
+                    and weapon is self._weapon(char)
+                    and isinstance(held_name, str)
+                    and (
+                        broken := equipment.break_parry(action.actor, char, held_name, weapon, raw)
+                    )
+                ):  # armor that stops a blow whole harms the weapon (issue #408)
+                    deltas.append(broken)
+                    details["weapon_broken"] = held_name
                 details.update(
                     weapon_dice=weapon_dice,
                     extra=extra,
@@ -5398,6 +5615,8 @@ class D20:
         )
         word = f"hits {foe_name} for {damage} damage" if hit else f"misses {foe_name}"
         summary = summary or f"{name} {word} (rolled {roll.kept} against {chance})"
+        if details.get("weapon_broken"):
+            summary += f"; the armor stops the blow and the {details['weapon_broken']} breaks"
         return self._closed(Resolution(hit, summary, deltas, details), steps, helper)
 
     def _attack_variant(self, action: Action, state: JSON, dice: Dice) -> Resolution | None:
@@ -5640,6 +5859,11 @@ class D20:
         )
 
         boons = [*(["Toppling weapon"] if move == "topple" and weapon.toppling else []), *help_boon]
+        legs = self.pack.gear.many_legs
+        if move == "topple" and legs and legs in (foe.get("nature") or []):
+            banes.append(f"{foe_name} stands on many legs")  # issue #408
+        if move == "disarm" and opposing_weapon is not None and opposing_weapon.grip == 2:
+            banes.append(f"{foe_name} holds it in both hands")
 
         def mine() -> D20Roll:
             return roll_under(chance, boons, banes, dice, f"{name} {move}")
@@ -5659,10 +5883,18 @@ class D20:
             [foe_name, f"{opposed} {theirs.kept} against {theirs.target}"],
         ]
         word = maneuvers.VERBS[move][not won]
+        deltas = maneuvers.effect(move, state["fight"], action.actor, target, foe) if won else []
+        away = self.pack.gear.disarm_away
+        if won and move == "disarm" and away:  # the weapon lands some meters off (issue #408)
+            (meters,) = dice.roll(1, away, label=f"{foe_name}'s weapon lands")
+            deltas.append(StateDelta("set", target, "weapon_away", meters))
+        if not won and move == "grapple":  # a failed grapple leaves the grappler down
+            prone = fights.with_prone(state["fight"], action.actor, True)
+            deltas.append(StateDelta("set", FIGHT_TARGET, "", prone))
         return Resolution(
             won,
             f"{name} {word} {foe_name}",
-            maneuvers.effect(move, state["fight"], action.actor, target, foe) if won else [],
+            deltas,
             {
                 "slip": slip,
                 move: won,

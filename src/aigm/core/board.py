@@ -11,7 +11,7 @@ from __future__ import annotations
 import re
 import textwrap
 from collections import deque
-from collections.abc import Collection, Iterable, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 
 from aigm.dice import Dice
@@ -251,3 +251,32 @@ def generic_board(boards: Iterable[Board], environment: str | None, dice: Dice) 
     if not fitting:
         return None
     return fitting[dice.roll(1, len(fitting), "board")[0] - 1]
+
+
+def describe(
+    board: Board, positions: Mapping[str, Square], names: Mapping[str, str], size: int
+) -> str:
+    """The board as text for the AI: its grid with each creature as a number, and a key."""
+    rows = [list(row) for row in board.rows]
+    key: list[str] = []
+    for n, (eid, (x, y)) in enumerate(sorted(positions.items(), key=lambda p: p[1][::-1]), 1):
+        mark = str(n) if n < 10 else chr(ord("a") + n - 10)
+        if board.inside((x, y)):
+            rows[y][x] = mark
+        tag = board.tag((x, y))
+        key.append(
+            f"{mark} {names.get(eid, eid)} at {square_name((x, y))}" + (f" ({tag})" if tag else "")
+        )
+    legend = ", ".join(f"{char} {tag}" for char, tag in sorted(board.tags.items()))
+    last = chr(ord("A") + board.width - 1)
+    return "\n".join(
+        [
+            f"{board.name}: {board.width} by {board.height} squares of {size} m, columns "
+            f"A-{last} left to right, rows 1-{board.height} top to bottom.",
+            "Grid: . open, # wall, + door, ^ ascent, P and F start squares"
+            + (f", {legend}" if legend else "")
+            + "; numbers are creatures.",
+            *("".join(row) for row in rows),
+            "; ".join(key) + ".",
+        ]
+    )

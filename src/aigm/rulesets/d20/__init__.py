@@ -107,7 +107,7 @@ from itertools import accumulate
 from pathlib import Path
 from typing import Any
 
-from aigm.core.board import Board
+from aigm.core.board import Board, parse_square
 from aigm.core.delta import CLOCK_TARGET, FIGHT_TARGET, SCENE_TARGET
 from aigm.core.names import entity_label, entity_name, entity_title
 from aigm.dice import BACKGROUND, Dice
@@ -1075,6 +1075,12 @@ class D20:
                                 "toward": {
                                     "type": "string",
                                     "description": "The exact ID of the foe to close in on.",
+                                },
+                                "to": {
+                                    "type": "string",
+                                    "description": "Only on a fight board: the square to "
+                                    "move to, like D8, from the board in the scene. Code "
+                                    "finds the way and checks the movement left.",
                                 },
                                 "dash": {
                                     "type": "boolean",
@@ -4341,8 +4347,18 @@ class D20:
                     f"{name} is already next to {entity_title(chars[toward]) or toward}"
                 )
         walked: JSON | None = None
-        if fights.at(fight, action.actor) is not None:  # on a board the character walks (D-120)
+        to = action.params.get("to")
+        if fights.at(fight, action.actor) is not None and isinstance(to, str):  # D-120
+            square = parse_square(to)
+            if square is None:
+                raise IntentError(f"{to!r} is not a square name like D8")
+            try:
+                walked = fights.walk_to(fight, action.actor, square, meters)
+            except ValueError as exc:
+                raise IntentError(f"{name} can't move to {to.upper()}: {exc}") from None
+        elif fights.at(fight, action.actor) is not None:  # on a board the character walks
             walked = self._walk(fight, action.actor, toward, meters)
+        if walked is not None:
             if walked == fight:
                 raise IntentError(f"{name} has no free square to move to")
             close = [
@@ -4406,6 +4422,8 @@ class D20:
                 fight = fights.with_distance(fight, foe, fights.distance(fight, foe) + meters)
         word = "closes in on" if toward else "moves away from"
         target = (entity_title(chars[toward]) or toward) if toward else "the foes"
+        if walked is not None and isinstance(to, str):
+            word, target = "moves to", to.strip().upper()
         failed = " after failing to evade" if free else ""
         return Resolution(
             not free,
@@ -7804,6 +7822,14 @@ class D20:
 
     def roll_cards(self, resolution: Resolution) -> list[RollCard]:
         return roll_cards(resolution)
+
+    def fight_board(self, state: JSON) -> tuple[JSON, dict[str, tuple[int, int]]] | None:
+        """The board of the fight in progress and where everyone in it stands (D-120)."""
+        fight = state.get("fight")
+        if fights.board_of(fight) is None:
+            return None
+        board = {k: v for k, v in fight["board"].items() if k != "at"}
+        return board, fights.standing(fight)
 
     def narration_brief(self, resolution: Resolution) -> str:
         details = resolution.details

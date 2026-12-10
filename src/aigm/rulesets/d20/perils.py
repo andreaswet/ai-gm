@@ -15,7 +15,9 @@ from aigm.ruleset import JSON, Action, IntentError, Resolution
 if TYPE_CHECKING:
     from aigm.rulesets.d20 import D20, _Changes
 
-FIELDS = ("in_water",)
+SAFE = "water_safe"
+"""Sheet entry: an ability keeps this character safe from the water until the next upkeep."""
+FIELDS = ("in_water", SAFE)
 WATER = ("out", "in", "under")
 
 
@@ -177,17 +179,22 @@ def _ability(rules: D20, char: JSON, effect: str):  # noqa: ANN202 - an Ability 
     return next((a for a in abilities.held(rules.pack.abilities, char) if a.effect == effect), None)
 
 
+def _wet(char: JSON) -> bool:
+    """In the water and not kept safe from it by an ability this round."""
+    return bool(char.get("in_water")) and not char.get(SAFE)
+
+
 def movement(rules: D20, char: JSON, meters: int) -> int:
     """Half movement in water, unless an ability keeps it full."""
-    return meters // 2 if char.get("in_water") and not _ability(rules, char, "water") else meters
+    return meters // 2 if _wet(char) and not _ability(rules, char, "water") else meters
 
 
 def melee_banes(char: JSON) -> list[str]:
-    return ["fighting in water"] if char.get("in_water") else []
+    return ["fighting in water"] if _wet(char) else []
 
 
 def no_shooting(char: JSON) -> bool:
-    return bool(char.get("in_water"))
+    return _wet(char)
 
 
 def _heavy(rules: D20, char: JSON) -> bool:
@@ -221,6 +228,9 @@ def upkeep(rules: D20, state: JSON, changes: _Changes, dice: Dice, harm: list[JS
         return lines
     for eid in state["entities"]:
         wet = changes[eid].get("in_water")
+        if changes[eid].get(SAFE):  # an ability kept them safe for this turn or round
+            changes.set(eid, SAFE, False)
+            continue
         if not wet or changes[eid].get("dead"):
             continue
         char, name = changes[eid], changes.name(eid)

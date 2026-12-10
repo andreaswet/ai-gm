@@ -280,6 +280,7 @@ CODE_ONLY = (
     casting.CURSES,
     lasting.LASTING,
     study.UNRECORDED,
+    study.TALENT_SCHOOLS,
     *arcana.FIELDS,
 )
 """Sheet entries the rules write; the extractor may not create them (D-036). The pack's
@@ -1105,6 +1106,10 @@ class D20:
                         "type": "string",
                         "description": "What the player asks or wants to learn, if anything.",
                     },
+                    "item": {
+                        "type": "string",
+                        "description": "An instrument the player says they play with it, if any.",
+                    },
                 },
                 "name",
             )
@@ -1627,13 +1632,18 @@ class D20:
         (ability,) = abilities.pick(self.pack.abilities, char, [action.params.get("name")], name)
         if reason := self._ability_reason(action.actor, ability, state):
             raise IntentError(reason)
-        deltas = abilities.pay(action.actor, char, ability.wp)
+        cost, reach, instrument = self._song_gear(char, ability, action.params.get("item"))
+        if short := abilities.wp_short(char, cost, ability.name):
+            raise IntentError(short)
+        deltas = abilities.pay(action.actor, char, cost)
         details: JSON = {
             "abilities": abilities.record([ability]),
             "ability_user": name,
             "own_ability": True,
         }
-        slip = [["Ability", f"{ability.name} ({ability.wp} WP)" if ability.wp else ability.name]]
+        slip = [["Ability", f"{ability.name} ({cost} WP)" if cost else ability.name]]
+        if instrument:
+            slip.append(["Instrument", instrument])
         summary = f"{name} uses {ability.name}"
         success = True
         fight = state.get("fight")
@@ -1651,6 +1661,8 @@ class D20:
             if on not in ("allies", "foes"):
                 raise IntentError(f"{ability.name} is for allies or foes")
             song = {"by": action.actor, "on": on, "round": fight["round"], "name": ability.name}
+            if reach:
+                song["reach"] = reach
             deltas.append(StateDelta("set", FIGHT_TARGET, "", {**fight, "song": song}))
             summary += " and " + (
                 "lifts every ally until their next turn"
@@ -1667,6 +1679,12 @@ class D20:
             deltas = [StateDelta("set", action.actor, "ready", readied)]
             details["free_ability"] = True
             summary += " when the next round begins"
+        elif ability.effect == "water_safe":
+            if not char.get("in_water"):
+                raise IntentError(f"{ability.name} is used in the water")
+            deltas.append(StateDelta("set", action.actor, perils.SAFE, True))
+            details["free_ability"] = True
+            summary += " and is safe from the water this round"
         elif ability.effect == "mark_prey":
             prey = action.params.get("target")
             present = (state.get("scene") or {}).get("present", [])
@@ -1698,7 +1716,7 @@ class D20:
         if question := action.params.get("question"):
             details["question"] = str(question)
         details["slip"] = slip
-        details["gm_tells"] = ability.effect == "gm" and success
+        details["gm_tells"] = ability.effect in ("gm", "far_shot") and success
         return Resolution(success, summary, deltas, details)
 
     def _ability_reason(self, actor: str, ability: abilities.Ability, state: JSON) -> str:
@@ -1708,7 +1726,37 @@ class D20:
             return reason
         if ability.effect not in abilities.OWN_ACTION:
             return f"{ability.name} is used on a roll, not on its own."
-        return abilities.wp_short(char, ability.wp, ability.name)
+        if ability.effect == "water_safe" and not char.get("in_water"):
+            return f"{ability.name} is used in the water."
+        return abilities.wp_short(char, self._song_gear(char, ability)[0], ability.name)
+
+    def _song_gear(
+        self, char: JSON, ability: abilities.Ability, item: object = None
+    ) -> tuple[int, int, str | None]:
+        """An ``inspire`` ability's WP cost and reach with a carried instrument (an item with
+        ``inspire_wp`` or ``inspire_reach``): the one named, else the cheapest, then the
+        farthest. Other abilities cost their WP."""
+        if ability.effect != "inspire":
+            return ability.wp, ability.reach, None
+        held = char.get("items") if isinstance(char.get("items"), dict) else {}
+        gear = [
+            (k, r)
+            for k, n in held.items()
+            if type(n) is int
+            and n > 0
+            and (r := self.pack.items.get(k)) is not None
+            and (r.inspire_wp is not None or r.inspire_reach)
+        ]
+        if item is not None:
+            gear = [(k, r) for k, r in gear if k.lower() == str(item).lower()]
+            if not gear:
+                raise IntentError(f"{entity_title(char) or 'The singer'} carries no {item}")
+        options = [(ability.wp, ability.reach, None)] if item is None else []
+        for name, rule in gear:
+            cost = ability.wp if rule.inspire_wp is None else min(ability.wp, rule.inspire_wp)
+            reach = max(ability.reach, rule.inspire_reach) if ability.reach else 0
+            options.append((cost, reach, name))
+        return min(options, key=lambda o: (o[0], -(o[1] or 10**9)))
 
     def _unswayed(self, char: JSON, skill: str, other: JSON) -> Resolution | None:
         """A failed roll without dice when the skill is the pack's persuasion and the other
@@ -4103,7 +4151,10 @@ class D20:
         ):
             return f"{who} is in a frenzy and can only attack"
         if action.kind == "ability" and abilities.is_free(self.pack.abilities, action.params):
-            return None if state.get("fight") else "that ability is used only in a fight"
+            anywhere = self.pack.abilities[action.params["name"]].effect in abilities.FREE
+            return (
+                None if state.get("fight") or anywhere else "that ability is used only in a fight"
+            )
         if action.kind not in ("freeform", "hold") and action.actor in (
             state.get("fight") or {}
         ).get("reacted", []):
@@ -4529,11 +4580,18 @@ class D20:
         return weapon.thrown * self._target(char, self.pack.strength, name, npc=True)[1]
 
     def _shot_banes(
-        self, params: JSON, char: JSON, weapon: Weapon | None, apart: int, name: str
+        self,
+        params: JSON,
+        char: JSON,
+        weapon: Weapon | None,
+        apart: int,
+        name: str,
+        far: bool = False,
     ) -> list[str]:
         """The banes on a shot from ``apart`` meters, or why it can't be made: range bands,
         the AI as GM's call on cover and light, a helmet, and a player character's ammo
-        (issue #338). Foes carry no items, so their ammo isn't counted."""
+        (issue #338). Foes carry no items, so their ammo isn't counted. ``far``: an ability
+        takes away the bane for shooting past the weapon's range (D-093)."""
         reach = None if weapon is None else self._range(char, weapon, name)
         if weapon is None or reach is None:
             raise IntentError(f"{name} can't shoot or throw the {char.get('weapon')}")
@@ -4549,7 +4607,7 @@ class D20:
         banes = []
         if apart <= CLOSE_SHOT:
             banes.append(f"within {CLOSE_SHOT} m of the target")
-        elif apart > reach:
+        elif apart > reach and not far:
             banes.append(f"beyond {reach} m")
         if cover == "partly":
             banes.append(_reason(params, "obscured_reason") or "the target is partly covered")
@@ -4775,6 +4833,8 @@ class D20:
             name,
             move in maneuvers.MANEUVERS,
         )
+        if use.far is not None:
+            shot_banes = self._shot_banes(action.params, char, weapon, apart, name, far=True)
         if move in maneuvers.MANEUVERS:
             toppled = self._maneuver(
                 move, action, state, dice, weapon, name, foe_name, help_boon + use.boons
@@ -5056,6 +5116,8 @@ class D20:
         rounds = fight.get("round", 0) - song.get("round", 0)
         if rounds > 1 or (rounds == 1 and song.get("by") in fight.get("acted", [])):
             return []
+        if foe and song.get("reach") and fights.distance(fight, eid) > song["reach"]:
+            return []
         return [song["name"]] if (song.get("on") == "foes") == foe else []
 
     def _one_handed_melee(self, name: str) -> bool:
@@ -5081,6 +5143,8 @@ class D20:
             p != actor and p in chars and fights.can_fight(fight, p, chars[p])
             for p in fight.get("pcs", [])
         )
+        reach = self._range(chars[actor], weapon, actor) if ranged else None
+        beyond = reach is not None and fights.distance(fight, target) > reach
         return abilities.Strike(
             target,
             chars[target],
@@ -5093,6 +5157,7 @@ class D20:
             near and ally,
             state.get("clock", 0),
             DAY,
+            beyond,
         )
 
     def _weapon_damage(
@@ -5971,7 +6036,18 @@ class D20:
                 note = reason
             elif ability.effect in abilities.ON_TEST:
                 note = "Say it when you try something it fits; it is added to the roll."
-            elif ability.effect in (*abilities.ON_ATTACK, *abilities.VARIANTS):
+            elif ability.effect == "camp":
+                note = (
+                    "Name it on a shift rest in the wild."
+                    if ability.wp
+                    else "Works on every shift rest in the wild."
+                )
+            elif ability.effect == "cook":
+                note = "Name it when you cook."
+            elif (
+                ability.effect in (*abilities.ON_ATTACK, *abilities.VARIANTS)
+                and ability.effect not in abilities.OWN_ACTION
+            ):
                 note = f"In a fight, pick Attack with {ability.name}, or say it as you attack."
             elif ability.effect in abilities.AT_DEFENCE:
                 note = "Offered when a blow is about to land."
@@ -6228,14 +6304,17 @@ class D20:
         return self.resolve(action, state, dice)
 
     def _rest_ability_field(self) -> JSON:
-        names = [n for n, a in self.pack.abilities.items() if a.effect == "rest_heal" and a.wp]
+        names = [
+            n for n, a in self.pack.abilities.items() if a.effect in ("rest_heal", "camp") and a.wp
+        ]
         if not names:
             return {}
         return {
             "abilities": {
                 "type": "array",
                 "items": {"enum": names},
-                "description": "Abilities the player says they use on a stretch rest, if any.",
+                "description": "Abilities the player says they use on the rest, if any: "
+                "healing ones on a stretch rest, camp ones on a shift rest in the wild.",
             }
         }
 
@@ -6322,6 +6401,7 @@ class D20:
         details: JSON = {"slip": []}
         summary_note = ""
         shared = dict(interval or {"start": start, "end": start, "participants": []})
+        camper = self._camp_ability(actor, params, state) if unit == "shift" else None
         if unit == "shift" and (
             why := camp.sleep(
                 self,
@@ -6331,12 +6411,16 @@ class D20:
                 shared,
                 dice,
                 details["slip"],
+                camper,
             )
         ):  # no sleep: no shift rest, but the camp and the room are shared (issue #374)
             if actor in participants:
                 raise IntentError("a character can only rest once in the interval")
             details["rest_interval"] = {**shared, "participants": [*participants, actor]}
             return Resolution(False, f"{name} gets no shift rest: {why}", [], details)
+        if camper is not None and shared.pop("camp_ability", {}).get(actor) and camper.wp:
+            changes.set(actor, "wp", char["wp"] - camper.wp)
+            details.update(abilities=abilities.record([camper]), ability_user=name)
         conditions = char.get("conditions", [])
         condition = params.get("condition")
         if unit == "stretch":
@@ -6435,6 +6519,22 @@ class D20:
         if gains:
             summary += f". {name} gains {', '.join(gains)}"
         return Resolution(True, summary, changes.deltas, details)
+
+    def _camp_ability(self, actor: str, params: JSON, state: JSON) -> abilities.Ability | None:
+        """The ``camp`` ability a shift rest uses (D-093): free ones always, paid ones named."""
+        named = params.get("abilities") or []
+        if not isinstance(named, list) or any(not isinstance(n, str) for n in named):
+            raise IntentError("abilities must list ability names")
+        char = state["entities"][actor]
+        mine = {a.name for a in abilities.held(self.pack.abilities, char)}
+        table = self.pack.abilities
+        for n in named:
+            if n not in mine and n in table and table[n].effect == "camp":
+                raise IntentError(f"{entity_title(char) or actor} doesn't have {n}")
+        if params.get("where") != "wild" or self.pack.camp is None:
+            return None
+        npc = actor not in (state.get("party") or [actor]) or char.get("companion") is True
+        return abilities.camp_use(self.pack.abilities, char, named, npc)
 
     def _rest_abilities(
         self,

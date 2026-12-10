@@ -295,6 +295,10 @@ class ItemRule:
     """A food animal: dice of raw meat rations when slaughtered (issue #375)."""
     raw: str | None = None
     """``meat`` or ``plant`` for food eaten raw; the hunger rules read it (issue #375)."""
+    inspire_wp: int | None = None
+    """An instrument: an ``inspire`` ability played with it costs at most this much WP."""
+    inspire_reach: int = 0
+    """An instrument: an ``inspire`` ability played with it reaches this many meters."""
     """Shots using it as ammo count the target's armor this many times (issue #372)."""
 
 
@@ -893,7 +897,11 @@ def _item(name: str, row: object) -> ItemRule:
     numbers = {"weight": 0 if row.get("tiny") else row.get("weight", 1)}
     if "price" in row:
         numbers["price"] = row["price"]
-    numbers |= {k: row[k] for k in ("per_row", "capacity", "armor_times") if k in row}
+    numbers |= {
+        k: row[k]
+        for k in ("per_row", "capacity", "armor_times", "inspire_wp", "inspire_reach")
+        if k in row
+    }
     for key, value in numbers.items():
         if type(value) is not int or value < (1 if key in ("per_row", "armor_times") else 0):
             raise ValueError(f"items.{name}.{key} must be a whole number")

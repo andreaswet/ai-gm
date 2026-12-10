@@ -1457,7 +1457,7 @@ class D20:
         if action.kind in FREE_ACTIONS:
             return self._free(action, state)
         if action.kind == "attack":
-            sent = knacks.pay_command(self, action, state)  # an animal companion (D-111)
+            sent = knacks.pay_command(self, action, state)  # an animal companion (D-112)
             done = self._attack_variant(action, state, dice) or self._attack(action, state, dice)
             return replace(done, deltas=[*sent, *done.deltas]) if sent else done
         if action.kind == "pick_up" and not action.params.get("item"):

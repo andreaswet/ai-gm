@@ -219,6 +219,12 @@ damage = 4
 type = "blunt"
 
 # A small blade for sneak attacks.
+# A burning torch swung as a small club (issue #411).
+[weapons.Torch]
+skill = "Blades"
+damage = 4
+type = "blunt"
+
 [weapons.Dirk]
 skill = "Blades"
 damage = 4
@@ -728,6 +734,25 @@ drunk = "muddled"
 
 [items.Lantern]
 price = 30
+# A light (issue #411): meters lit, the die rolled each stretch (out on a 1), and what it
+# burns; "shaken" rolls it also when a torch hits (hit) or its bearer fights (fight).
+light = { radius = 9, die = 8, fuel = "Lamp oil" }
+
+[items."Lamp oil"]
+per_row = 10
+price = 2
+
+[items.Torch]
+price = 1
+light = { radius = 9, die = 6, shaken = "hit" }
+
+[items.Candle]
+tiny = true
+light = { radius = 3, die = 4, shaken = "fight" }
+
+# Making fire by hand takes a stretch and this roll (issue #411).
+[lights]
+kindle_skill = "Tracking"
 
 [items."Moon pearl"]
 price = 5000
@@ -779,6 +804,7 @@ boon = ["Pleading"]
 
 [items."Tinderbox"]
 required = ["Tracking"]
+fire = true
 
 # Cheap ammo (issue #372): counts as a Quiver, and shots with it count armor twice.
 [items."Reed quiver"]

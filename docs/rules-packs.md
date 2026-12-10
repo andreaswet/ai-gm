@@ -95,6 +95,10 @@ to `$AIGM_DATA_DIR/rules/sample`.
   `[combat] footing_skill` is what a character rolls on rough ground or a long leap; the
   evade skill when left out. A foe sheet's `dark_blind = true` marks a monster that can't
   see in the dark (issue #411, D-116).
+  Lights (D-116): an item's `light = { radius, die, shaken, fuel }` gives meters lit, the
+  die rolled each stretch (out on a 1), `shaken` (`hit` for a torch, `fight` for a
+  candle) and `fuel` (an item, one dose used each time it is lit). `fire = true` marks a
+  fire-starter; `[lights] kindle_skill` is the roll to make fire by hand over a stretch.
   Curses and more (D-113): a `curse` row lists `curses` in the magic mishap format
   (`curse`, `blind`, `animal`, `older`; `every = "shift"`, `lasting` so Dispel can't lift
   it); a sheet with `returns = true` is banished for a shift at 0 HP and the GM's

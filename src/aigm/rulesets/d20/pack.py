@@ -404,6 +404,12 @@ class ItemRule:
     """An instrument: an ``inspire`` ability played with it reaches this many meters."""
     object_damage: tuple[int, int] | None = None
     """A tool: dice of damage to a door or wall, hitting without a roll, never damaged."""
+    light: dict[str, object] | None = None
+    """A light (issue #411): ``radius`` meters, ``die`` sides rolled each stretch (out on
+    a 1), ``shaken`` (``hit`` or ``fight``) for when else it rolls, ``fuel`` an item it
+    burns a dose of each time it is lit."""
+    fire: bool = False
+    """It lights a light, such as flint and tinder (issue #411)."""
     """Shots using it as ammo count the target's armor this many times (issue #372)."""
 
 
@@ -524,6 +530,8 @@ class RulesPack:
     (issue #411)."""
     """What a player character rolls to attack by surprise (issue #410)."""
     crafting_skill: str | None = None
+    kindle_skill: str | None = None
+    """What a character rolls to make fire by hand over a stretch (issue #411)."""
     people: People | None = None
     """What a new person's sheet draws from (D-068), or ``None``."""
     items: dict[str, ItemRule] = field(default_factory=dict)
@@ -733,6 +741,12 @@ def _pack(data: dict[str, Any]) -> RulesPack:
         if (held := character.get("weapon")) and weapons[held].grip == 2:
             raise ValueError("character cannot start with a shield and a two-handed weapon")
     items = {k: _item(k, row) for k, row in data.get("items", {}).items()}
+    for k, rule in items.items():
+        if rule.light and rule.light.get("fuel") is not None and rule.light["fuel"] not in items:
+            raise ValueError(f"items.{k}.light.fuel must name an item in the pack")
+    kindle = (data.get("lights") or {}).get("kindle_skill")
+    if kindle is not None and kindle not in skills:
+        raise ValueError("lights.kindle_skill must come from the skill list")
     for made in mastercrafted(gear, weapons):  # ten times the price, or the pack's (#408)
         base = items.get(made.removeprefix(MASTERCRAFTED))
         if gear.mastercrafted and base and base.price is not None and made not in items:
@@ -795,6 +809,7 @@ def _pack(data: dict[str, Any]) -> RulesPack:
         sneak_skill=sneak,
         footing_skill=footing,
         crafting_skill=crafting,
+        kindle_skill=kindle,
         at_hand=at_hand,
         people=_people(data.get("people")),
         items=items,
@@ -1082,9 +1097,26 @@ def _item(name: str, row: object) -> ItemRule:
         raw=raw,
         slaughter=slaughter,
         object_damage=smash,
+        light=_light(name, row.get("light")),
+        fire=row.get("fire") is True,
         **skills,
         **numbers,
     )
+
+
+def _light(name: str, row: object) -> dict[str, object] | None:
+    if row is None:
+        return None
+    if not isinstance(row, dict) or set(row) - {"radius", "die", "shaken", "fuel"}:
+        raise ValueError(f"items.{name}.light takes radius, die, shaken and fuel")
+    radius, die, fuel = row.get("radius"), row.get("die"), row.get("fuel")
+    if type(radius) is not int or radius < 1 or type(die) is not int or die < 2:
+        raise ValueError(f"items.{name}.light needs a radius in meters and a die")
+    if row.get("shaken") not in (None, "hit", "fight"):
+        raise ValueError(f"items.{name}.light.shaken must be hit or fight")
+    if fuel is not None and not (isinstance(fuel, str) and fuel.strip()):
+        raise ValueError(f"items.{name}.light.fuel must name an item")
+    return dict(row)
 
 
 def _service(name: str, row: object) -> Service:

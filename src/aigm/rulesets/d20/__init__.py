@@ -151,6 +151,7 @@ from aigm.rulesets.d20 import (
     journey,
     knacks,
     lasting,
+    lights,
     maneuvers,
     monsters,
     needs,
@@ -296,6 +297,7 @@ CODE_ONLY = (
     "tanned",
     knacks.PET_OF,
     knacks.DISGUISE,
+    lights.LIT,
     *arcana.FIELDS,
 )
 """Sheet entries the rules write; the extractor may not create them (D-036). The pack's
@@ -323,6 +325,7 @@ ACTIONS = (
     "break_free",
     "strike_object",
     "climb_on",
+    "light",
 )
 """What takes a character's action on their turn in a fight (D-056). A cast that is a
 reaction or a second spell doesn't (D-101)."""
@@ -1084,6 +1087,7 @@ class D20:
                 *self._recovery_actions(),
                 *self._ability_action(),
                 *casting.schema(self),
+                *lights.schema(self),
                 *study.schema(self),
                 *self._trade_actions(),
                 _action_spec("escape", "Try to escape a grapple.", {}),
@@ -1564,6 +1568,8 @@ class D20:
             return gear.resolve(self, action, state)
         if action.kind == "marbles":
             return equipment.marbles(self, action, state)
+        if action.kind == "light":
+            return lights.resolve(self, action, state, dice)
         if action.kind in ("buy", "sell"):
             self._outside_fight(action, state)
             return trade.resolve(self, action, state, dice)
@@ -3092,6 +3098,8 @@ class D20:
                     log.append(f"{name} helps {changes.name(pick)}")
                     continue
                 target = aimed or (pick if pick in options else options[0])
+                if out := lights.shake(self, changes, target, dice, "fight"):  # a candle (#411)
+                    log.append(out)
                 if move is not None:
                     fight = self._foe_maneuver(changes, state, fight, foe.id, target, move, dice)
                     log.append(fight.pop("said"))
@@ -5135,7 +5143,8 @@ class D20:
     @staticmethod
     def _one_hand(char: JSON) -> str:
         """The injury that leaves only one hand free, if any (issue #407)."""
-        return next((i["text"] for i in char.get("injuries") or [] if i.get("one_hand")), "")
+        arm = next((i["text"] for i in char.get("injuries") or [] if i.get("one_hand")), "")
+        return arm or lights.in_hand(char)  # a lit light takes a hand (issue #411)
 
     def _too_weak(self, char: JSON, weapon: Weapon) -> bool:
         """Under half the weapon's requirement, a character can't use it at all. A foe
@@ -5716,6 +5725,12 @@ class D20:
             if apart:
                 deltas.append(StateDelta("set", action.actor, "weapon_away", apart))
         hit = roll.success and not stopped
+        shaken = _Changes(_applied(state, deltas))  # a torch that hits, a candle (#411)
+        swung = weapon is self._weapon(char) and char.get("weapon") == lights.held(char)
+        for when in ("fight", *(["hit"] if hit and swung else [])):
+            if out := lights.shake(self, shaken, action.actor, dice, when):
+                deltas += shaken.deltas
+                details["light_out"] = out
         if stealth:
             details["sneak"] = True
         if use.used:
@@ -5735,6 +5750,8 @@ class D20:
         summary = summary or f"{name} {word} (rolled {roll.kept} against {chance})"
         if details.get("weapon_broken"):
             summary += f"; the armor stops the blow and the {details['weapon_broken']} breaks"
+        if details.get("light_out"):
+            summary += f"; {details['light_out']}"
         return self._closed(Resolution(hit, summary, deltas, details), steps, helper)
 
     def _attack_variant(self, action: Action, state: JSON, dice: Dice) -> Resolution | None:
@@ -7028,6 +7045,7 @@ class D20:
         hazard_lines += hazards.elapse(self, state, changes, end, dice)
         hazard_lines += perils.elapse(self, state, changes, rounds, dice)
         hazard_lines += monsters.elapse(self, state, changes, rounds, dice)
+        hazard_lines += lights.elapse(self, state, changes, rounds, dice)
         hazard_lines += casting.mornings(self, changes, changes.clock, end, dice)
         party = list(state.get("party") or [])
         hazard_lines += lasting.expire(self, changes, end, rounds, dice, party)

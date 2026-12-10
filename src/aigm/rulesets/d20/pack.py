@@ -609,6 +609,9 @@ def _pack(data: dict[str, Any]) -> RulesPack:
     for job, profession in (creation.professions if creation else {}).items():
         if any(s not in (magic.schools if magic else ()) for s in profession.schools):
             raise ValueError(f"creation.professions.{job}.schools must name [magic] schools")
+    for spell in spells.values():
+        if spell.summons is not None and spell.summons not in foes:
+            raise ValueError(f"spells.{spell.name}.summons must be a foe sheet")
     for kind, sheet in foes.items():
         if any(s not in spells for s in sheet.spells):
             raise ValueError(f"foe {kind}: spells must be spells from the pack")

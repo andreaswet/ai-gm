@@ -228,6 +228,14 @@ before it can be prepared or read. A new school needs an ability with the `schoo
 effect, a teacher of it and a week, then a roll of the magic attribute; it starts at its
 base chance. `transfer` moves `dice` of WP to the target or, with `direction = "take"`,
 from it; an unwilling target gives a bane.
+`summon` calls the foe sheet named in `summons` to fight on the caster's side as a
+companion (`amount` HP a power level); it leaves when the duration ends or the caster's
+concentration breaks. `resurrect` brings back someone dead no longer than `within` allows
+for the power level (code records when a character dies); each body gets one try, the
+caster loses a point of the WP attribute and the raised lose `amount` levels in each
+skill. `bind` ties another spell the caster knows into a carried item, to be cast later
+with `from_item` and no WP or roll; `charge` stores WP in an item (`amount` a power level),
+spent with `wp_from`; `permanence` makes a running spell on the target last for good.
 
 A foe sheet can say `never_breaks = true` for a foe that never flees or
 surrenders (issue #317). Any other foe may give up once it is badly hurt (half

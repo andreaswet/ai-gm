@@ -199,7 +199,9 @@ def _dispel(changes: _Changes, eid: str, power: int, spell: Spell) -> JSON:
 
 def end_concentration(changes: _Changes, caster: str, keep: list[JSON] | None = None) -> list[str]:
     """The caster's concentration breaks: every spell they hold by it ends, except ``keep``."""
-    lines: list[str] = []
+    from aigm.rulesets.d20 import arcana
+
+    lines: list[str] = arcana.expire(changes, 0, caster)
     keep = keep or []
     for eid in list(changes._entities):
         char = changes._copies.get(eid) or changes._entities[eid]
@@ -251,9 +253,9 @@ def expire(
     rules: D20, changes: _Changes, end: int, rounds: int, dice: Dice, party: list[str]
 ) -> list[str]:
     """Spells whose time is up end; a hold that is fought off each turn gets its roll."""
-    from aigm.rulesets.d20 import ROUND
+    from aigm.rulesets.d20 import ROUND, arcana
 
-    lines: list[str] = []
+    lines: list[str] = arcana.expire(changes, end)
     for eid in list(changes._entities):
         running = entries(changes._copies.get(eid) or changes._entities[eid])
         if not running:

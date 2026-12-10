@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 from aigm.core.names import entity_title
 from aigm.ruleset import JSON, Action, Button, Choice, IntentError, Pick, Resolution, StateDelta
-from aigm.rulesets.d20 import abilities, gear, lasting, magic, spell_effects, study
+from aigm.rulesets.d20 import abilities, arcana, gear, lasting, magic, spell_effects, study
 from aigm.rulesets.d20 import fight as fights
 from aigm.rulesets.d20.magic import Spell
 
@@ -136,7 +136,13 @@ def cast(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
 
     pack, params, actor = rules.pack, action.params, action.actor
     grimoire = params.get("grimoire") is True
-    spell = check(rules, actor, params.get("spell"), state, grimoire=grimoire)
+    item_spell = arcana.bound(
+        state["entities"][actor], params.get("from_item"), str(params.get("spell"))
+    )
+    if item_spell is not None:  # a spell bound into an item: no WP, no roll (D-101)
+        spell = pack.spells[item_spell["spell"]]
+    else:
+        spell = check(rules, actor, params.get("spell"), state, grimoire=grimoire)
     assert pack.magic is not None
     changes = _Changes(state)
     char = changes[actor]
@@ -176,6 +182,18 @@ def cast(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
         wp_cost *= 2
     wp = char.get("wp", 0) if isinstance(char.get("wp"), int) else 0
     slip: list[list[str]] = []
+    if item_spell is not None:
+        power, wp_cost = item_spell["power"], 0
+        item = str(params["from_item"])
+        rest = {k: v for k, v in (char.get(arcana.BOUND) or {}).items() if k != item}
+        changes.set(actor, arcana.BOUND, rest)
+        slip.append(["Item", f"{spell.name} released from the {item}"])
+    elif (store := arcana.stored(char, params.get("wp_from"))) > 0:
+        drawn = min(store, wp_cost)
+        item = str(params["wp_from"])
+        changes.set(actor, arcana.STORES, {**(char.get(arcana.STORES) or {}), item: store - drawn})
+        wp_cost -= drawn
+        slip.append(["Item", f"{drawn} WP drawn from the {item}"])
     free = ""
     if fight and spell.time == "reaction":
         free = "reaction"
@@ -238,8 +256,8 @@ def cast(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
     if body and body < wp_cost:
         success = False
         summary += f", but the body gives only {body} WP of the {wp_cost} needed: it fails"
-    elif spell.trick:
-        summary += ": a trick, it simply works"
+    elif spell.trick or item_spell is not None:
+        summary += ": a trick, it simply works" if spell.trick else ": from the item, it works"
     else:
         school = magic.school_of(pack.magic, spell, char.get("skills") or {})
         assert school is not None
@@ -643,6 +661,7 @@ def schema(rules: D20) -> list[JSON]:
             "type": "boolean",
             "description": "True when the spell is cast indoors or underground.",
         },
+        **arcana.schema_fields(),
         "direction": {
             "enum": ["give", "take"],
             "description": "For a spell that moves WP: give the caster's WP or take the target's.",

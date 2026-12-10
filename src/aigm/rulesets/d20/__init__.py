@@ -953,8 +953,8 @@ class D20:
                                 "too_far": {
                                     "type": "boolean",
                                     "description": "As game master: true when the actor is "
-                                    "too far away to be heard by them (beyond a shout across a room), "
-                                    "with too_far_reason.",
+                                    "out of earshot (beyond a shout across a room), with "
+                                    "too_far_reason.",
                                 },
                                 "too_far_reason": {"type": "string"},
                             }

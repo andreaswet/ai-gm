@@ -254,7 +254,7 @@ class TurnPrompts:
         narrator: int = 8,
         extractor: int = 18,
         judge: int = 1,
-        foe: int = 2,
+        foe: int = 3,
         foe_choice: int = 3,
         sheet: int = 3,
         sheet_more: int = 2,

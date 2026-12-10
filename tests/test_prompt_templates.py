@@ -66,7 +66,7 @@ SNAPSHOT_CASES = [
     ),
     (
         "foe",
-        2,
+        3,
         {
             "scene": SCENE,
             "foe": "Orc",
@@ -125,7 +125,7 @@ def test_only_the_loaded_prompt_versions_are_kept() -> None:
         "narrator.v12.md",  # a candidate until it beats v8 in play-tests (D-071)
         "extractor.v18.md",
         "judge.v1.md",
-        "foe.v2.md",
+        "foe.v3.md",
         "foe_choice.v3.md",
         "sheet.v3.md",
         "sheet_more.v2.md",

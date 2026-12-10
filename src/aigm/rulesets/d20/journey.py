@@ -1,5 +1,5 @@
-"""Journeys by the shift (issue #373, D-097; encounters #460): distance, travel shifts a day, forced marches,
-pathfinding, mishaps, and mounts and vehicles.
+"""Journeys by the shift (issue #373, D-097; encounters #460): distance, travel shifts a
+day, forced marches, pathfinding, mishaps, and mounts and vehicles.
 
 The pack's ``[journey]`` table holds the numbers and ``[mounts]`` the animals and vehicles;
 code knows only the effects. The GM names a destination and its distance once (with a

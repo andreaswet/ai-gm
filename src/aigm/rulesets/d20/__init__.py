@@ -7296,6 +7296,12 @@ class D20:
         summary_note, slept = "", unit == "shift" and self.pack.sleep is None
         shared = dict(interval or {"start": start, "end": start, "participants": []})
         camper = self._camp_ability(actor, params, state) if unit == "shift" else None
+        if unit == "shift" and params.get("where") == "wild" and "encounter" not in shared:
+            # one encounter roll for the whole camp (D-119)
+            met = journey.encounter(self, dice, details["slip"], "at the camp")
+            shared["encounter"] = met is not None
+            details["encounter"] = met is not None
+            summary_note = f". {met}" if met else ""
         if unit == "shift" and (
             why := camp.sleep(
                 self,
@@ -7311,7 +7317,7 @@ class D20:
             if actor in participants:
                 raise IntentError("a character can only rest once in the interval")
             details["rest_interval"] = {**shared, "participants": [*participants, actor]}
-            return Resolution(False, f"{name} gets no shift rest: {why}", [], details)
+            return Resolution(False, f"{name} gets no shift rest: {why}{summary_note}", [], details)
         if camper is not None and shared.pop("camp_ability", {}).get(actor) and camper.wp:
             changes.set(actor, "wp", char["wp"] - camper.wp)
             details.update(abilities=abilities.record([camper]), ability_user=name)
@@ -7392,7 +7398,7 @@ class D20:
             gains.append(f"{', '.join(prepared) or 'no spells'} prepared")
         if unit == "shift" and self.pack.sleep is not None:
             if char.get("armor"):  # issue #365: no sleep in armor
-                summary_note = f". {name} can't sleep in armor, so this rest is not sleep"
+                summary_note += f". {name} can't sleep in armor, so this rest is not sleep"
             else:
                 needs.slept(changes, actor, start + SHIFT)
                 slept = True

@@ -237,13 +237,10 @@ def _damage(
     char = changes[eid]
     armor = 0
     if not spell.ignore_armor:
-        armor = rules._armor(char, spell.damage_type)
-        if spell.ignore_metal:
-            armor -= sum(
-                a.value + a.bonus.get(spell.damage_type or "", 0)
-                for _, _, a in rules._worn_armor(char)
-                if a.metal
-            )
+        worn = char
+        if spell.ignore_metal:  # as if the metal pieces weren't worn
+            worn = {**char, **{slot: None for _, slot, a in rules._worn_armor(char) if a.metal}}
+        armor = rules._armor(worn, spell.damage_type)
     damage = rules._resisted(char, spell.damage_type, max(0, raw - armor), magic=True)
     row.update(raw=raw, armor=armor, damage=damage, hp_before=char.get("hp"))
     if damage and isinstance(char.get("hp"), int):

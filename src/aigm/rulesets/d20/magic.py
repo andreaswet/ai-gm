@@ -37,10 +37,13 @@ EFFECTS = (
     "bind",
     "charge",
     "permanence",
+    "shatter",
+    "cook",
 )
 BUILT = (
     "gm", "damage", "heal", "push", "test_harm", "hold", "resist", "boost", "ward", "protect",
     "counter", "dispel", "transfer", "summon", "resurrect", "bind", "charge", "permanence",
+    "shatter", "cook",
 )  # fmt: skip
 """Effects code runs today; the others wait on later magic issues (D-101)."""
 TIMES = ("action", "reaction", "stretch", "shift")
@@ -50,7 +53,9 @@ REACTIONS = ("protect", "counter")
 dice, ``counter`` cuts an enemy spell's power, or a magical monster attack's dice, by its own
 power level."""
 DEFENCES = ("none", "dodge", "ranged")
-BOOSTS = ("armor", "movement", "boon", "unarmed", "dragon")
+BOOSTS = ("armor", "movement", "boon", "unarmed", "dragon", "spare")
+SPARES = ("fall", "cold")
+"""What a ``spare`` boost keeps its target safe from (issue #439)."""
 RESISTS = ("sleep", "control")
 ESCAPES = ("action", "turn")
 DURATIONS = ("instant", "round", "stretch", "shift", "concentration", "permanent")
@@ -149,6 +154,8 @@ class Spell:
     ``escape``."""
     fixed_dice: bool = False
     """Power levels beyond the first don't add dice (they widen the area instead)."""
+    spares: tuple[str, ...] = ()
+    """For a ``spare`` boost: what it keeps the target safe from, from :data:`SPARES`."""
 
 
 MISHAP_EFFECTS = (
@@ -282,7 +289,7 @@ def _numbers(
     out: JSON = {}
     if "dice" in row:
         out["dice"] = _dice(row["dice"], f"{where}.dice")
-    elif effect in ("damage", "heal", "push", "test_harm", "transfer"):
+    elif effect in ("damage", "heal", "push", "test_harm", "transfer", "shatter"):
         raise ValueError(f"{where}: {effect} needs dice")
     chain = row.get("chain", [])
     if not isinstance(chain, list):
@@ -358,6 +365,12 @@ def _numbers(
     out["creatures"] = tuple(creatures)
     if "wp_dice" in row:
         out["wp_dice"] = _dice(row["wp_dice"], f"{where}.wp_dice")
+    spares = row.get("spares", [])
+    if not isinstance(spares, list) or any(x not in SPARES for x in spares):
+        raise ValueError(f"{where}.spares must list {', '.join(SPARES)}")
+    if (out.get("boost") == "spare") != bool(spares):
+        raise ValueError(f"{where}: a spare boost names what it spares (spares)")
+    out["spares"] = tuple(spares)
     if out["freeze"] and out.get("skill") not in skills:
         raise ValueError(f"{where}: freeze needs a skill from the pack to break free")
     if effect == "counter" and row.get("time") != "reaction":

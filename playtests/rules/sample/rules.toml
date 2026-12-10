@@ -1495,6 +1495,48 @@ area = "sphere"
 range = 4
 requires = ["word", "gesture"]
 
+# Spells on things (issue #439): shatter breaks an object (armor ignored, damage kept on the
+# place like a blow's); cook cooks raw food at once; a spare boost keeps someone safe from
+# a fall or the cold while it lasts.
+[spells."Crack"]
+school = "Emberlore"
+rank = 2
+text = "A thing splits along a hidden seam."
+effect = "shatter"
+dice = [2, 8]
+range = "touch"
+requires = ["word"]
+
+[spells.Sizzle]
+school = "Emberlore"
+trick = true
+text = "Raw food cooks in your hands."
+effect = "cook"
+range = "touch"
+requires = ["gesture"]
+
+[spells.Featherfall]
+school = "Emberlore"
+trick = true
+text = "You drift down like a leaf."
+effect = "boost"
+boost = "spare"
+spares = ["fall"]
+duration = "round"
+range = "personal"
+requires = ["word"]
+
+[spells."Hearth glow"]
+school = "Emberlore"
+rank = 2
+text = "Warmth wraps someone like a blanket."
+effect = "boost"
+boost = "spare"
+spares = ["cold"]
+duration = "shift"
+range = "touch"
+requires = ["word"]
+
 [spells."Share strength"]
 school = "general"
 rank = 1

@@ -29,6 +29,8 @@ from aigm.rulesets.d20.abilities import Ability
 from aigm.rulesets.d20.abilities import parse as parse_abilities
 from aigm.rulesets.d20.camp import Camp
 from aigm.rulesets.d20.camp import read as read_camp
+from aigm.rulesets.d20.crafts import Thing, read_objects
+from aigm.rulesets.d20.crafts import check as check_crafts
 from aigm.rulesets.d20.creation import Creation, parse_creation
 from aigm.rulesets.d20.experience import Experience
 from aigm.rulesets.d20.experience import read as read_experience
@@ -186,10 +188,24 @@ class NpcRules:
 
 
 FOE_CREATURES = ("humanoid", "animal", "monster")
+SUNLIGHT = ("bane", "stone")
+"""What direct sunlight does to a foe sheet that names it (D-109)."""
 """Creature words a foe sheet may set; a monster's sheet has an attack table (D-054)."""
-MONSTER_EFFECTS = ("none", "knock_down", "push", "condition", "fear", "poison", "disease", "held")
-"""What a row of a monster's attack table does besides its damage. Held is narrated until
-its rule exists."""
+MONSTER_EFFECTS = (
+    "none",
+    "knock_down",
+    "push",
+    "condition",
+    "fear",
+    "poison",
+    "disease",
+    "held",
+    "carry",
+    "possess",
+    "frozen",
+    "blind",
+)
+"""What a row of a monster's attack table does besides its damage (D-107, D-111)."""
 ANY_CONDITION = "any"
 """A row's ``condition`` that lets the victim take one they don't have yet (D-107)."""
 MONSTER_ROWS = 6
@@ -241,6 +257,20 @@ class MonsterAttack:
     """The fear roll of a fear row has a bane."""
     magic: bool = False
     """A magical attack: a ward or a counter-spell takes damage dice off it (issue #418)."""
+    escape: str | None = None
+    """The attribute or skill a ``held`` victim rolls, as an action, to break free (D-111)."""
+    escape_bane: bool = False
+    avoid: str | None = None
+    """A roll (not an action) that keeps a ``held`` row's victim from being caught at all."""
+    hold_damage: tuple[int, int] | None = None
+    """Damage dice when a held victim fails to break free."""
+    lift: tuple[int, int] | None = None
+    """Dice for the meters a ``carry`` row lifts its victim, plus ``lift_extra``."""
+    lift_extra: int = 0
+    drop_now: bool = False
+    """A ``carry`` row that drops its victim at once instead of on its next turn."""
+    chill: bool = False
+    """The victim heals no HP or WP until the GM says they are warm again."""
 
 
 @dataclass(frozen=True)
@@ -260,7 +290,22 @@ class FoeSheet:
     damage_bonus: int = 0
     """Sides of the damage bonus die, or 0 for none."""
     movement: int | None = None
-    persuadable: bool | None = None
+    persuadable: bool | str | None = None
+    """``True`` or ``"bane"`` (with a bane) lets a monster be persuaded; ``False`` stops
+    anyone being persuaded (D-109)."""
+    fearless: bool = False
+    """Never scared, though not a monster, such as the undead (D-109)."""
+    regenerate: tuple[int, int] | None = None
+    """Dice of HP it heals on each of its turns in a fight (D-109)."""
+    flock: int | None = None
+    """A swarm of this many, each with ``hp``; its Ferocity is the members still up (D-109)."""
+    cowardly: bool = False
+    """It flees once it is down to half its HP, half its flock (D-109)."""
+    sunlight: str | None = None
+    """``bane`` or ``stone``: what direct sunlight does to it (D-109)."""
+    harmed_by: tuple[str, ...] = ()
+    """Damage types, or ``magic``, that get past ``immune = ["all"]`` and ``resist =
+    ["weapons"]`` (D-109)."""
     nature: tuple[str, ...] = ()
     """Kinds that rules or abilities refer to, such as undead."""
     abilities: tuple[str, ...] = ()
@@ -327,6 +372,8 @@ class ItemRule:
     """An instrument: an ``inspire`` ability played with it costs at most this much WP."""
     inspire_reach: int = 0
     """An instrument: an ``inspire`` ability played with it reaches this many meters."""
+    object_damage: tuple[int, int] | None = None
+    """A tool: dice of damage to a door or wall, hitting without a roll, never damaged."""
     """Shots using it as ammo count the target's armor this many times (issue #372)."""
 
 
@@ -434,6 +481,10 @@ class RulesPack:
     hazards: dict[str, tuple[int, int]] = field(default_factory=dict)
     foes: dict[str, FoeSheet] = field(default_factory=dict)
     """Foe sheets by kind (D-054)."""
+    sunlight: tuple[int, int] | None = None
+    """Damage dice direct sunlight deals to a foe whose sheet names ``sunlight`` (D-109)."""
+    awareness_skill: str | None = None
+    """What a blinded character rolls before each melee attack (D-111)."""
     crafting_skill: str | None = None
     people: People | None = None
     """What a new person's sheet draws from (D-068), or ``None``."""
@@ -445,6 +496,8 @@ class RulesPack:
     """What a natural 20 on a ranged attack draws (optional rule, issue #338)."""
     abilities: dict[str, Ability] = field(default_factory=dict)
     """Heroic and kin abilities by name (D-093)."""
+    objects: dict[str, Thing] = field(default_factory=dict)
+    """Object kinds that can be struck: armor and HP (D-110)."""
     money: dict[str, int] = field(default_factory=dict)
     """Each coin's worth in the smallest coin (issue #323)."""
     carry: Carry | None = None
@@ -582,6 +635,9 @@ def _pack(data: dict[str, Any]) -> RulesPack:
     evade = combat.get("evade_skill")
     if evade is not None and evade not in skills:
         raise ValueError("combat.evade_skill must come from the skill list")
+    awareness = combat.get("awareness_skill")
+    if awareness is not None and awareness not in skills:
+        raise ValueError("combat.awareness_skill must come from the skill list")
     crafting = combat.get("crafting_skill")
     if crafting is not None and crafting not in skills:
         raise ValueError("combat.crafting_skill must come from the skill list")
@@ -650,7 +706,7 @@ def _pack(data: dict[str, Any]) -> RulesPack:
     for row in magic.mishaps if magic else ():
         if any(k not in foes for k in row.kinds):
             raise ValueError("magic.mishaps: an animal row's kinds must be foe sheets")
-    return RulesPack(
+    pack = RulesPack(
         name,
         attributes,
         hp,
@@ -681,6 +737,8 @@ def _pack(data: dict[str, Any]) -> RulesPack:
             for name, dice in data.get("hazards", {}).items()
         },
         foes=foes,
+        sunlight=_sunlight(data.get("sunlight"), foes),
+        awareness_skill=awareness,
         crafting_skill=crafting,
         at_hand=at_hand,
         people=_people(data.get("people")),
@@ -706,7 +764,10 @@ def _pack(data: dict[str, Any]) -> RulesPack:
         camp=read_camp(data.get("camp"), skills),
         experience=read_experience(data.get("experience")),
         food=read_food(data.get("food"), skills),
+        objects=read_objects(data.get("objects")),
     )
+    check_crafts(pack)
+    return pack
 
 
 def _money(table: object) -> dict[str, int]:
@@ -953,6 +1014,8 @@ def _item(name: str, row: object) -> ItemRule:
         raise ValueError(f"items.{name}.raw must be meat or plant")
     slaughter = row.get("slaughter")
     slaughter = None if slaughter is None else _dice_pair(slaughter, f"items.{name}.slaughter")
+    smash = row.get("object_damage")
+    smash = None if smash is None else _dice_pair(smash, f"items.{name}.object_damage")
     return ItemRule(
         heal_dice,
         say,
@@ -962,6 +1025,7 @@ def _item(name: str, row: object) -> ItemRule:
         poison=poison,
         raw=raw,
         slaughter=slaughter,
+        object_damage=smash,
         **skills,
         **numbers,
     )
@@ -1117,8 +1181,13 @@ def _foe(
             raise ValueError(f"{where}: {key} {name!r} is not in the pack's list")
         gear[key] = name
     persuadable = row.get("persuadable")
-    if persuadable is not None and type(persuadable) is not bool:
-        raise ValueError(f"{where}: persuadable must be a boolean")
+    if persuadable is not None and persuadable not in (True, False, "bane"):
+        raise ValueError(f"{where}: persuadable must be true, false or bane")
+    sunlight = row.get("sunlight")
+    if sunlight not in (None, *SUNLIGHT):
+        raise ValueError(f"{where}: sunlight must be one of {', '.join(SUNLIGHT)}")
+    flock = whole("flock", 2)
+    regenerate = row.get("regenerate")
     peacekeeper = row.get("peacekeeper", False)
     never_breaks = row.get("never_breaks", False)
     leader = row.get("leader", False)
@@ -1144,14 +1213,14 @@ def _foe(
         if not isinstance(rows, list) or len(rows) != MONSTER_ROWS:
             raise ValueError(f"{where}: attacks needs {MONSTER_ROWS} rows, in D6 order")
         attacks = tuple(
-            _monster_attack(f"{where} attack {n}", r, conditions, attributes)
+            _monster_attack(f"{where} attack {n}", r, conditions, attributes, skills)
             for n, r in enumerate(rows, 1)
         )
         if any(a.weapon for a in attacks) and gear["weapon"] is None:
             raise ValueError(f"{where}: a weapon row needs the sheet's weapon")
         if all(a.weapon for a in attacks):
             raise ValueError(f"{where}: some rows must work without the weapon")
-    for key in ("resist", "immune"):
+    for key in ("resist", "immune", "harmed_by"):
         items = row.get(key, [])
         if not isinstance(items, list):
             raise ValueError(f"{where}: {key} must be a list of damage types")
@@ -1170,6 +1239,11 @@ def _foe(
         damage_bonus=whole("damage_bonus", 0) or 0,
         movement=whole("movement", 0),
         persuadable=persuadable,
+        fearless=_flag(row, "fearless", where),
+        regenerate=None if regenerate is None else _dice_pair(regenerate, f"{where} regenerate"),
+        flock=flock,
+        cowardly=_flag(row, "cowardly", where),
+        sunlight=sunlight,
         peacekeeper=peacekeeper,
         never_breaks=never_breaks,
         leader=leader,
@@ -1202,11 +1276,23 @@ ROW_FIELDS = {
     "drain",
     "fear_bane",
     "magic",
+    "escape",
+    "escape_bane",
+    "avoid",
+    "hold_damage",
+    "lift",
+    "lift_extra",
+    "drop_now",
+    "chill",
 }
 
 
 def _monster_attack(
-    where: str, row: object, conditions: dict[str, str], attributes: tuple[str, ...]
+    where: str,
+    row: object,
+    conditions: dict[str, str],
+    attributes: tuple[str, ...],
+    skills: dict[str, str],
 ) -> MonsterAttack:
     if not isinstance(row, dict) or set(row) - ROW_FIELDS:
         raise ValueError(f"{where}: unknown fields")
@@ -1247,6 +1333,18 @@ def _monster_attack(
     if thrown is not None and (damage is not None or row.get("weapon")):
         raise ValueError(f"{where}: a thrown row's damage is the meters it throws")
 
+    rolls = (*attributes, *skills)
+    for key in ("escape", "avoid"):
+        if row.get(key) is not None and (effect != "held" or row[key] not in rolls):
+            raise ValueError(f"{where}: {key} names an attribute or skill on a held row")
+    if effect == "held" and row.get("escape") is None:
+        raise ValueError(f"{where}: a held row names the escape roll")
+    if (effect == "carry") != (row.get("lift") is not None):
+        raise ValueError(f"{where}: a carry row, and only a carry row, gives lift dice")
+    extra = row.get("lift_extra", 0)
+    if type(extra) is not int or extra < 0:
+        raise ValueError(f"{where}: lift_extra must be a whole number")
+
     def dice(key: str) -> tuple[int, int] | None:
         value = row.get(key)
         return None if value is None else _dice_pair(value, f"{where} {key}")
@@ -1275,7 +1373,26 @@ def _monster_attack(
         drain=_flag(row, "drain", where),
         fear_bane=_flag(row, "fear_bane", where),
         magic=_flag(row, "magic", where),
+        escape=row.get("escape"),
+        escape_bane=_flag(row, "escape_bane", where),
+        avoid=row.get("avoid"),
+        hold_damage=dice("hold_damage"),
+        lift=dice("lift"),
+        lift_extra=extra,
+        drop_now=_flag(row, "drop_now", where),
+        chill=_flag(row, "chill", where),
     )
+
+
+def _sunlight(raw: Any, foes: dict[str, FoeSheet]) -> tuple[int, int] | None:
+    """``[sunlight] damage``, needed once a foe sheet names ``sunlight`` (D-109)."""
+    if raw is None:
+        if any(f.sunlight for f in foes.values()):
+            raise ValueError("a foe sheet with sunlight needs [sunlight] damage")
+        return None
+    if not isinstance(raw, dict):
+        raise ValueError("sunlight must be a table")
+    return _dice_pair(raw.get("damage"), "sunlight.damage")
 
 
 def _checked_disease(rules: DiseaseRules | None, foes: dict[str, FoeSheet]) -> DiseaseRules | None:

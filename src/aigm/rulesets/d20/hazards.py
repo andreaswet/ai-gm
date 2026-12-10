@@ -465,6 +465,8 @@ def cannot_act(char: JSON) -> str | None:
     running = char.get("lasting") if isinstance(char.get("lasting"), list) else []
     if any(isinstance(e, dict) and e.get("frozen") for e in running):
         return f"{who} is frozen in place by a spell"
+    if (char.get("frozen") or {}).get("stuck"):
+        return f"{who} is too frozen to act this round"  # a monster's chill (D-111)
     return None
 
 

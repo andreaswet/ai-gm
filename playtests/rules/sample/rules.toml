@@ -82,6 +82,8 @@ evade_skill = "Evading"
 at_hand = 3
 # Meters within which a melee attack reaches.
 reach = 2
+# What a blinded character rolls before each melee attack (D-111).
+awareness_skill = "Noticing"
 
 # Weapon requirements are measured against this attribute.
 strength = "MIG"
@@ -361,7 +363,7 @@ attacks = [
   # magic: a ward or a counter-spell takes damage dice off the row (issue #418).
   { text = "It sprays a stinging bile all around.", damage = [1, 4], effect = "condition", condition = "clumsy", ignore_armor = true, area = true, magic = true },
   { text = "It rises and lets out a drowning wail.", effect = "fear", fear_bane = true },
-  { text = "It coils around its prey.", effect = "held", parry = true },
+  { text = "It coils around its prey.", effect = "held", escape = "MIG", hold_damage = [1, 4], parry = true },
 ]
 
 # A made-up armed monster showing the other row fields (D-107).
@@ -379,6 +381,84 @@ attacks = [
   { text = "It flails at whoever clanks the most.", target = "metal", strikes = [1, 3], damage = [1, 4], parry = "shield" },
   { text = "It bites with rotten teeth.", damage = [1, 6], effect = "disease", disease = "Marsh ague", dodge = false },
 ]
+
+# Made-up foes for the sheet rules beyond the attack table (D-109).
+# Bones that can't be scared or talked round, and shun the sun.
+[foes.barrow-bones]
+creature = "humanoid"
+hp = 6
+skills = { Blades = 11, Evading = 8 }
+weapon = "Club"
+nature = ["undead"]
+fearless = true
+persuadable = false
+resist = ["pierce"]
+sunlight = "bane"
+
+# A flock: hp is each member's; its Ferocity is how many are still up; it flees at half.
+[foes.rook-swarm]
+creature = "monster"
+hp = 5
+flock = 4
+cowardly = true
+size = "swarm"
+attacks = [
+  { text = "The rooks peck.", damage = [1, 4], type = "pierce" },
+  { text = "The rooks mob one foe.", damage = [1, 6], type = "pierce" },
+  { text = "The rooks shriek.", effect = "fear" },
+  { text = "The rooks dive.", damage = [1, 4], type = "pierce", area = true },
+  { text = "The rooks claw at eyes.", damage = [1, 3], condition = "clumsy" },
+  { text = "The rooks scatter and return.", damage = [1, 2], type = "pierce" },
+]
+
+# It heals each turn, can be talked round with a bane, and turns to stone in the sun.
+[foes.moss-troll]
+creature = "monster"
+hp = 20
+regenerate = [1, 4]
+persuadable = "bane"
+sunlight = "stone"
+attacks = [
+  { text = "It swipes.", damage = [1, 8], type = "slash" },
+  { text = "It bites.", damage = [1, 6], type = "pierce" },
+  { text = "It stamps.", damage = [1, 6], type = "blunt", effect = "knock_down" },
+  { text = "It roars.", effect = "fear" },
+  { text = "It flings a stone.", damage = [1, 4], type = "blunt" },
+  { text = "It grabs and squeezes.", damage = [1, 6], type = "blunt" },
+]
+
+# Only fire and magic touch it.
+[foes.mist-shade]
+creature = "monster"
+hp = 12
+immune = ["all"]
+harmed_by = ["fire", "magic"]
+attacks = [
+  { text = "A cold touch.", damage = [1, 6], ignore_armor = true },
+  { text = "A wail.", effect = "fear" },
+  { text = "A shove of chill air.", effect = "push", push = 2 },
+  { text = "A grip on the heart.", damage = [1, 4], condition = "fearful", effect = "condition" },
+  { text = "A flicker.", damage = [1, 2] },
+  { text = "A rush.", damage = [1, 4], effect = "knock_down" },
+]
+
+# Made-up monster for attacks that hold, carry, possess, freeze, blind or chill (D-111).
+[foes.gloom-kite]
+creature = "monster"
+hp = 16
+attacks = [
+  { text = "It spits a sticky thread.", effect = "held", avoid = "Evading", escape = "MIG", escape_bane = true },
+  { text = "It snatches its prey and climbs.", effect = "carry", lift = [1, 6], lift_extra = 2 },
+  { text = "It grabs, lifts and lets go.", effect = "carry", lift = [1, 3], lift_extra = 3, drop_now = true },
+  { text = "It stares into a mind.", effect = "possess" },
+  { text = "Its breath freezes the blood.", damage = [1, 4], ignore_armor = true, effect = "frozen", chill = true },
+  { text = "It rakes at the eyes.", damage = [1, 4], effect = "blind" },
+]
+
+# Damage that direct sunlight deals to a foe sheet with sunlight (D-109): per stretch for
+# "bane", per round in a fight for "stone".
+[sunlight]
+damage = [1, 6]
 
 # What a new person is rolled on (D-068). Made up for tests.
 [people]
@@ -1506,3 +1586,67 @@ text = "Alone, push a roll without taking a condition."
 effect = "free_push"
 when = "alone"
 wp = 3
+
+# Objects and crafting (issue #416, D-110). Made up. [objects] kinds: armor and the damage
+# that breaks them. A tool's object_damage hits a door or wall without a roll.
+[objects.plank-door]
+armor = 2
+hp = 10
+
+[objects.iron-box]
+armor = 5
+hp = 20
+
+[items.Pry-bar]
+price = 30
+object_damage = [2, 6]
+
+[items."Smithing kit"]
+price = 200
+
+[items."Pig iron"]
+price = 10
+
+[items."Hide coat"]
+price = 50
+
+[items."Thick hide coat"]
+price = 120
+
+# craft: tools needed; material used up to make an item; items (or metal = true for any
+# metal weapon or armor) made for WP = price in `coin`, rounded up; sharpen = armor taken
+# off the target of a sharpened weapon of these damage types; smash = dice per WP against
+# an object, armor ignored; tanned = armor rating to the pack armor tanning makes.
+[abilities."Forge-hand"]
+text = "Sharpen a blade, or forge metal gear for WP equal to its price in crowns."
+effect = "craft"
+wp = 3
+craft = { tools = "Smithing kit", material = "Pig iron", metal = true, items = ["Sword"], coin = "crown", sharpen = 1, types = ["slash"] }
+
+[abilities."Wood-breaker"]
+text = "Smash an object: a D12 per WP, ignoring its armor."
+effect = "smash_object"
+dice = [1, 12]
+
+[abilities."Hide-worker"]
+text = "Tan a beast's hide into armor."
+effect = "craft"
+craft = { tanned = { 1 = "Leather", 2 = "Leather", 3 = "Plate" } }
+
+[items.Plate]
+price = 250
+
+# Animal companions and disguises (issue #417, D-111). Made up. animal_companion: amount =
+# the WP to send the animal into an attack. disguise: roll = the skill an onlooker who knows
+# the copied person rolls to see through it.
+[abilities.Beast-friend]
+text = "Make an animal here your companion; sending it to attack costs 3 WP more."
+effect = "animal_companion"
+wp = 3
+amount = 3
+
+[abilities."Borrowed face"]
+text = "Take the looks of someone of your kin; those who know them may see through it."
+effect = "disguise"
+wp = 2
+roll = "Noticing"

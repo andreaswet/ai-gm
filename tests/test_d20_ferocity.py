@@ -169,7 +169,7 @@ def test_an_area_row_hits_everyone_the_gm_names() -> None:
 
 def test_a_pack_of_only_monsters_is_refused(tmp_path: Path) -> None:
     text = (SAMPLE / "rules.toml").read_text()
-    for kind in ("cutpurse", "poacher", "reeve", "marsh-witch", "marsh-hound"):
+    for kind in ("cutpurse", "poacher", "reeve", "marsh-witch", "marsh-hound", "barrow-bones"):
         text = text.replace(f"[foes.{kind}]", f"[unused.{kind}]")
     (tmp_path / "rules.toml").write_text(text)
     with pytest.raises(RulesPackError, match="isn't a monster"):

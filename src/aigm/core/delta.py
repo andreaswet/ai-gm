@@ -45,6 +45,10 @@ The fight has the reserved ID :data:`FIGHT_TARGET` (``"@fight"``). Its only delt
 The game clock has the reserved ID :data:`CLOCK_TARGET` (``"@clock"``). Its only
 delta is ``add`` with path ``""`` and a positive whole ``value``, counted in the
 ruleset's smallest clock unit. Only a ruleset moves the clock (D-039).
+
+The party has the reserved ID :data:`PARTY_TARGET` (``"@party"``). Its only delta is ``set``
+with path ``""`` and a non-empty list of existing character IDs. Only the session writes it,
+when the player plays on after their characters die (D-055, issue #406).
 """
 
 from __future__ import annotations
@@ -63,6 +67,8 @@ CLOCK_TARGET = "@clock"
 """Reserved delta target for the game clock (D-039)."""
 FIGHT_TARGET = "@fight"
 """Reserved delta target for the fight in progress (D-035). Only a ruleset writes it."""
+PARTY_TARGET = "@party"
+"""Reserved delta target for the player characters (issue #406). Only the session writes it."""
 RESERVED_PREFIX = "@"
 MAX_VALUE_DEPTH = 20
 """How deeply a delta's value may nest lists and dicts. Deeper values crash copying."""
@@ -108,7 +114,7 @@ def _check_text(delta: StateDelta) -> None:
 
 def apply_delta(state: GameState, delta: StateDelta) -> GameState:
     check_value_depth(delta.value)
-    if delta.target in (SCENE_TARGET, CLOCK_TARGET, FIGHT_TARGET):
+    if delta.target in (SCENE_TARGET, CLOCK_TARGET, FIGHT_TARGET, PARTY_TARGET):
         return apply_recorded_delta(state, delta)
     _check_text(delta)
     if (delta.op, delta.path) == ("create", "") and delta.target not in state.entities:
@@ -173,6 +179,22 @@ def apply_recorded_delta(state: GameState, delta: StateDelta) -> GameState:
         if (delta.op, delta.path) != ("add", "") or type(delta.value) is not int or delta.value < 1:
             raise DeltaError("the clock only moves forward by a whole number")
         new.clock += delta.value
+    elif delta.target == PARTY_TARGET:
+        party = delta.value
+        if (
+            (delta.op, delta.path) != ("set", "")
+            or not isinstance(party, list)
+            or not party
+            or len(set(party)) != len(party)
+            or any(
+                not isinstance(p, str)
+                or p not in new.entities
+                or new.entities[p].kind != "character"
+                for p in party
+            )
+        ):
+            raise DeltaError("the party is set whole, to a list of different characters")
+        new.party = list(party)
     elif delta.path == "":
         _apply_whole(new, delta)
     else:

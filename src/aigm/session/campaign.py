@@ -26,6 +26,9 @@ from pathlib import Path
 
 from aigm import registry
 from aigm.core import (
+    FIGHT_TARGET,
+    PARTY_TARGET,
+    SCENE_TARGET,
     Entity,
     Event,
     GameState,
@@ -51,6 +54,7 @@ from aigm.pipeline import (
     turn_seed,
 )
 from aigm.pipeline.bonds import LINE_WORDS, bonds_of, set_bond
+from aigm.pipeline.companions import BOND, COMPANION
 from aigm.pipeline.extraction import LAST_PLACE
 from aigm.pipeline.items import carried
 from aigm.pipeline.jobs import STATUSES, jobs
@@ -69,8 +73,10 @@ from aigm.ruleset import (
     ItemHints,
     Panel,
     Pick,
+    Resolution,
     RollCard,
     Ruleset,
+    StateDelta,
 )
 from aigm.session.settings import SettingPack, load_setting, place_position, rules_pack_folder
 
@@ -628,26 +634,115 @@ class CampaignSession:
         )
 
     def creating(self) -> str | None:
-        """The first player character still being made step by step, if any (#223)."""
+        """The first player character still being made step by step, if any (#223), or the
+        new character being made after the party fell (issue #406)."""
         pcs = self._state.party or [self._player_id]
-        return next((pc for pc in pcs if CREATION in self._state.entities[pc].attrs), None)
+        first = next((pc for pc in pcs if CREATION in self._state.entities[pc].attrs), None)
+        if first is None:
+            with self._open() as store:
+                record = store.successor_draft() if self._ended() else None
+            first = None if record is None else record["pc"]
+        return first
 
     def creation(self, pc: str) -> CreationView:
         """What the creator page shows for ``pc``."""
-        with self._lock:
-            record = self._record(pc)
+        with self._open() as store:
+            successor = self._successor_record(store, pc)
+            record = successor or self._record(pc)
             assert isinstance(self.ruleset, CharacterCreation)
             steps = tuple(self.ruleset.creation_steps(record["draft"]))
-            pcs = self._state.party or [self._player_id]
+            pcs = [pc] if successor else self._state.party or [self._player_id]
             return CreationView(
                 pc, record["draft"].get("name") or pc, steps, pcs.index(pc) + 1, len(pcs)
             )
+
+    def _successor_record(self, store: MemoryStore, pc: str) -> JSON | None:
+        record = store.successor_draft() if self._ended() else None
+        return record if record is not None and record["pc"] == pc else None
+
+    def successors(self) -> tuple[tuple[str, str], ...]:
+        """Whom the player may play on as once every player character is dead (D-055, issue
+        #406): each living companion in the scene, as ``(id, name)``."""
+        with self._open():
+            return self._successors(self._state)
+
+    def _successors(self, state: GameState) -> tuple[tuple[str, str], ...]:
+        if not self._ended():
+            return ()
+        out = []
+        for eid in state.scene.present:
+            entity = state.entities.get(eid)
+            attrs = entity.attrs if entity is not None else {}
+            if attrs.get(COMPANION) is True and not attrs.get("dead"):
+                out.append((eid, entity_title(attrs) or eid))
+        return tuple(out)
+
+    def take_over(self, eid: str) -> None:
+        """Play on as a living companion once every player character is dead (D-055): they
+        stop being a companion and become the party. Raises ``LookupError`` for anyone else."""
+        with self._open() as store:
+            if self._waiting_turn() is not None:
+                raise TurnWaitingError
+            name = dict(self._successors(self._state)).get(eid)
+            if name is None:
+                raise LookupError(f"{eid} can't take up the tale")
+            attrs = self._state.entities[eid].attrs
+            deltas = [StateDelta("remove", eid, key) for key in (COMPANION, BOND) if key in attrs]
+            self._join(store, eid, f"I play on as {name}.", f"{name} takes up the tale.", deltas)
+
+    def start_new_character(self, name: str) -> str:
+        """Begin making a new player character once every player character is dead (D-055,
+        issue #406). The draft is kept beside the story; finishing it records one turn."""
+        name = " ".join(name.split())
+        with self._open() as store:
+            if not self._ended():
+                raise CreationError("Your characters are still alive.")
+            if not name or len(name) > 100:
+                raise CreationError("Enter a name of 1 to 100 characters.")
+            ruleset = self.ruleset
+            if not isinstance(ruleset, CharacterCreation) or not ruleset.creation_steps({}):
+                raise CreationError("This game has no character creation.")
+            pc = next(f"pc{n}" for n in range(2, 1000) if f"pc{n}" not in self._state.entities)
+            store.set_successor_draft({"pc": pc, "draft": {"name": name}, "n": 0, "rolls": []})
+            return pc
+
+    def _join(
+        self,
+        store: MemoryStore,
+        pc: str,
+        text: str,
+        line: str,
+        deltas: list[StateDelta],
+        dice: Dice | None = None,
+    ) -> None:
+        """Record one turn in which ``pc`` becomes the party, ending any fight their fallen
+        friends lost."""
+        state = self._state
+        deltas = [*deltas, StateDelta("set", PARTY_TARGET, "", [pc])]
+        if state.fight is not None:
+            deltas.append(StateDelta("set", FIGHT_TARGET, "", None))
+        if pc not in state.scene.present:
+            deltas.append(StateDelta("add", SCENE_TARGET, "present", pc))
+        turn = state.turn + 1
+        event = Event(
+            turn,
+            turn_seed(self._campaign_seed, turn),
+            text,
+            resolution=Resolution(True, line, deltas, {}),
+            narration=line,
+            rolls=list(dice.log) if dice else [],
+        )
+        after = _replayed(state, event)
+        store.save_turn(event, [after.entities[pc]])
+        self._catch_up(store)
 
     def create_step(self, pc: str, action: str, step: str = "", choice: str = "") -> None:
         """Make a creation choice for ``pc``: ``choose``, ``roll_rest``, ``start_over`` or
         ``finish``. Dice are seeded from the campaign and logged with the draft. Raises
         :class:`CreationError` when the rules refuse it."""
         with self._open() as store:
+            if (successor := self._successor_record(store, pc)) is not None:
+                return self._successor_step(store, successor, action, step, choice)
             if self._state.turn:
                 raise CreationError("The campaign has already started.")
             record = copy.deepcopy(self._record(pc))
@@ -676,6 +771,38 @@ class CampaignSession:
             record["rolls"] += [[r.label, r.sides, list(r.results)] for r in dice.log]
             entity.attrs[CREATION] = record
             store.replace_initial_state(self._state)
+
+    def _successor_step(
+        self, store: MemoryStore, record: JSON, action: str, step: str, choice: str
+    ) -> None:
+        """A creation step for the character made after the party fell (issue #406)."""
+        assert isinstance(self.ruleset, CharacterCreation)
+        record = copy.deepcopy(record)
+        pc, turn = record["pc"], self._state.turn
+        dice = Dice(turn_seed(self._campaign_seed, turn + 1) + 7919 * (record["n"] + 1))
+        if action == "choose":
+            record["draft"] = self.ruleset.apply_creation_choice(
+                record["draft"], step, choice, dice
+            )
+        elif action == "roll_rest":
+            record["draft"] = self.ruleset.roll_rest(record["draft"], dice)
+        elif action == "start_over":
+            record["draft"] = {"name": record["draft"].get("name") or pc}
+        elif action == "finish":
+            sheet = self.ruleset.finish(record["draft"])
+            dice = Dice(turn_seed(self._campaign_seed, turn + 1))
+            sheet, lines = self.ruleset.join_late(sheet, self._state.to_json(), dice)
+            name = entity_title(sheet) or pc
+            line = " ".join([f"{name} joins the story.", *(f"{x}." for x in lines)])
+            create = StateDelta("create", pc, "", {"kind": "character", **sheet})
+            self._join(store, pc, f"I play on as a new character, {name}.", line, [create], dice)
+            store.set_successor_draft(None)
+            return
+        else:
+            raise CreationError(f"unknown action {action!r}")
+        record["n"] += 1
+        record["rolls"] += [[r.label, r.sides, list(r.results)] for r in dice.log]
+        store.set_successor_draft(record)
 
     def set_bond(self, pc: str, other: str, level: str, line: str) -> None:
         """The player sets ``pc``'s bond with ``other`` on the sheet: a level and a starting
@@ -980,7 +1107,7 @@ class CampaignSession:
                 for entity in state.entities.values()
                 if entity.kind == "place" and "inside" in entity.attrs
             },
-            player=view(self._player_id),
+            player=view(state.pcs(self._player_id)[0]),
             clock=clock_label(state.clock, self.ruleset.clock_units()),
         )
 
@@ -1028,7 +1155,8 @@ class CampaignSession:
     def summary(self) -> SessionSummary:
         with self._open():
             state = self._state
-        player = state.entities.get(self._player_id)
+        lead = state.pcs(self._player_id)[0]  # a successor leads once the first fell (#406)
+        player = state.entities.get(lead)
         sheet = _for_player(player.attrs) if player else {}
         hints: dict[str, str] = {}
         if isinstance(self.ruleset, ItemHints):
@@ -1042,10 +1170,10 @@ class CampaignSession:
             ruleset_name=self.ruleset.name,
             turn=state.turn,
             scene=state.scene.summary,
-            player_name=entity_title(sheet) or self._player_id,
+            player_name=entity_title(sheet) or lead,
             sheet=sheet,
             party=tuple(self._party(state)) if state.party else (),
-            player_id=self._player_id,
+            player_id=lead,
             jobs=_job_views(state),
             abilities=self._abilities(state),
             bonds=_bond_views(state),

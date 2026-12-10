@@ -6,9 +6,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from aigm.core.names import entity_title
 from aigm.dice import Dice
-from aigm.ruleset import JSON
-from aigm.rulesets.d20.pack import ANY_CONDITION, MonsterAttack
+from aigm.ruleset import JSON, Action, IntentError, Resolution
+from aigm.rulesets.d20.pack import ANY_CONDITION, FoeSheet, MonsterAttack
 
 if TYPE_CHECKING:
     from aigm.rulesets.d20 import D20, _Changes
@@ -121,3 +122,397 @@ def drain(changes: _Changes, eid: str, damage: int) -> str | None:
         return None
     changes.set(eid, "hp", hp + healed)
     return f"{changes.name(eid)} heals {healed} HP"
+
+
+# Foe sheet rules beyond the attack table (D-109).
+
+SUN = "in_sun"
+"""Kept on a character the GM put in direct sunlight."""
+FIELDS = (
+    "fearless",
+    "cowardly",
+    "sunlight",
+    "harmed_by",
+    "flock_hp",
+    "stone",
+    SUN,
+    "carried",
+    "frozen",
+    "blind_until",
+    "chilled",
+)
+"""Sheet entries code writes from a foe sheet or the GM's sunlight call."""
+
+
+def valid(path: str, value: object) -> bool:
+    if path == "sunlight":
+        return value in ("bane", "stone")
+    if path == "harmed_by":
+        return isinstance(value, list) and all(isinstance(v, str) and v for v in value)
+    if path in ("flock_hp", "blind_until"):
+        return value is None or (type(value) is int and value >= 0)
+    if path in ("carried", "frozen"):
+        return value is None or isinstance(value, dict)
+    return value is None or isinstance(value, bool)
+
+
+def sheet(rules: D20, char: JSON) -> FoeSheet | None:
+    return rules.pack.foes.get(char.get("foe_kind") or "")
+
+
+def persuasion_bane(rules: D20, skill: str, other: JSON) -> str | None:
+    """A bane for persuading a monster whose sheet says it can be, with one."""
+    npc = rules.pack.npc
+    if npc is None or skill != npc.persuasion or other.get("persuadable") != "bane":
+        return None
+    return f"{entity_title(other) or 'it'} is hard to persuade"
+
+
+def resisted(char: JSON, kind: str | None, damage: int, magic: bool) -> int:
+    """Damage after immunity (none) or resistance (half, rounded up). ``all`` and
+    ``weapons`` stand for every type and every non-magic weapon; ``harmed_by`` names the
+    types, or ``magic``, that get past them (D-109)."""
+    past = kind in char.get("harmed_by", []) or (magic and "magic" in char.get("harmed_by", []))
+    immune, resist = char.get("immune", []), char.get("resist", [])
+    if (kind is not None and kind in immune) or ("all" in immune and not past):
+        return 0
+    if (kind is not None and kind in resist) or ("weapons" in resist and not magic and not past):
+        return (damage + 1) // 2
+    return damage
+
+
+def regenerate(rules: D20, changes: _Changes, eid: str, dice: Dice) -> str | None:
+    """A foe that regenerates heals on each of its turns, up to its max HP."""
+    found = sheet(rules, changes[eid])
+    char = changes[eid]
+    if found is None or found.regenerate is None or not char.get("hp"):
+        return None
+    name = changes.name(eid)
+    healed = sum(dice.roll(*found.regenerate, label=f"{name} regenerates"))
+    healed = min(healed, max(0, char.get("max_hp", 0) - char["hp"]))
+    if not healed:
+        return None
+    changes.set(eid, "hp", char["hp"] + healed)
+    return f"{name} regenerates {healed} HP"
+
+
+def members(char: JSON) -> int:
+    """How many of a flock are still up: its HP over each member's, rounded up."""
+    per = char.get("flock_hp") or 1
+    return -(-max(0, char.get("hp", 0)) // per)
+
+
+def flock_cards(fight: JSON, changes: _Changes) -> JSON:
+    """Before the cards are dealt again, a flock's Ferocity follows its members still up."""
+    ferocity = dict(fight.get("ferocity", {}))
+    for eid in fight["fighters"]:
+        if changes[eid].get("flock_hp"):
+            left = members(changes[eid])
+            changes.set(eid, "ferocity", max(1, left))
+            if left > 1:
+                ferocity[eid] = left
+            else:
+                ferocity.pop(eid, None)
+    return {**fight, "ferocity": ferocity} if ferocity or "ferocity" in fight else fight
+
+
+def cowardly(char: JSON) -> bool:
+    """A cowardly foe flees once it is down to half its HP (half its flock)."""
+    top = char.get("max_hp", 0)
+    return bool(char.get("cowardly")) and 0 < char.get("hp", 0) * 2 <= top
+
+
+def sun_banes(char: JSON) -> list[str]:
+    """A bane on every roll for a foe that shuns the sun, while in it."""
+    return ["direct sunlight"] if char.get(SUN) and char.get("sunlight") == "bane" else []
+
+
+def action_specs(rules: D20) -> list[JSON]:
+    from aigm.rulesets.d20 import _action_spec
+
+    if rules.pack.sunlight is None:
+        return []
+    targets = {"type": "array", "items": {"type": "string"}, "description": "Exact IDs."}
+    return [
+        _action_spec(
+            "sunlight",
+            "As GM, call this when characters step into direct sunlight (in) or leave it, "
+            "under thick cloud, indoors or fully covered (out).",
+            {"targets": targets, "where": {"enum": ["in", "out"]}, "reason": {"type": "string"}},
+            "targets",
+            "where",
+            "reason",
+        )
+    ]
+
+
+def resolve(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
+    from aigm.rulesets.d20 import _Changes, _reason
+
+    targets = action.params.get("targets")
+    where = action.params.get("where")
+    if not isinstance(targets, list) or not targets or where not in ("in", "out"):
+        raise IntentError("name the characters and whether they are in or out of the sun")
+    reason = _reason(action.params, "reason")
+    changes = _Changes(state)
+    lines = [reason]
+    for eid in dict.fromkeys(rules._present(state, t, "target", ()) for t in targets):
+        changes.set(eid, SUN, True if where == "in" else None)
+        lines.append(f"{changes.name(eid)} is {'in' if where == 'in' else 'out of'} the sun")
+    return Resolution(True, ". ".join(lines), changes.deltas)
+
+
+def _burn(rules: D20, changes: _Changes, eid: str, dice: Dice, harm: list[JSON]) -> str:
+    assert rules.pack.sunlight is not None
+    char, name = changes[eid], changes.name(eid)
+    damage = sum(dice.roll(*rules.pack.sunlight, label=f"{name} sunlight"))
+    rules._hurt(changes, eid, damage, False, True, harm)
+    if char.get("sunlight") == "stone" and changes[eid].get("hp") == 0:
+        changes.set(eid, "dead", True)
+        changes.set(eid, "stone", True)
+        return f"{name} takes {damage} damage from the sun and turns to stone"
+    return f"{name} takes {damage} damage from the sun"
+
+
+def _burning(changes: _Changes, state: JSON, kind: str) -> list[str]:
+    return [
+        eid
+        for eid in state["entities"]
+        if changes[eid].get(SUN)
+        and changes[eid].get("sunlight") == kind
+        and not changes[eid].get("dead")
+        and changes[eid].get("hp")
+    ]
+
+
+def upkeep(rules: D20, state: JSON, changes: _Changes, dice: Dice, harm: list[JSON]) -> list[str]:
+    """Each turn (each round in a fight): a downed monster lets go, the frozen roll to act,
+    and a foe that turns to stone burns in the sun."""
+    lines = let_go(rules, state, changes, dice, harm) + thaw(rules, state, changes, dice)
+    if rules.pack.sunlight is None or not state.get("fight"):
+        return lines
+    return lines + [_burn(rules, changes, e, dice, harm) for e in _burning(changes, state, "stone")]
+
+
+def elapse(rules: D20, state: JSON, changes: _Changes, rounds: int, dice: Dice) -> list[str]:
+    """Each stretch: a foe that shuns the sun burns in it; outside a fight, a foe that turns
+    to stone burns too, once a stretch."""
+    from aigm.rulesets.d20 import STRETCH
+
+    if rules.pack.sunlight is None:
+        return []
+    start = changes.clock
+    stretches = (start + rounds) // STRETCH - start // STRETCH
+    harm: list[JSON] = []
+    lines = []
+    kinds = ("bane",) if state.get("fight") else ("bane", "stone")
+    for _ in range(min(stretches, 4)):
+        for kind in kinds:
+            lines += [_burn(rules, changes, e, dice, harm) for e in _burning(changes, state, kind)]
+    return lines
+
+
+# Attacks that hold, carry, possess, freeze, blind or chill their victim (D-111).
+
+CARRIED = "carried"
+"""Kept on a victim a monster has lifted: who carries them and how high."""
+FROZEN = "frozen"
+"""Kept on a victim who must roll the pack's evade skill each turn to act at all."""
+BLIND = "blind_until"
+"""The game clock when a monster's blinding wears off."""
+CHILLED = "chilled"
+"""Kept on a victim who heals no HP or WP until the GM says they are warm."""
+
+
+def blind(char: JSON, clock: int) -> bool:
+    until = char.get(BLIND)
+    return isinstance(until, int) and clock < until
+
+
+def frozen_stuck(char: JSON) -> bool:
+    return bool((char.get(FROZEN) or {}).get("stuck"))
+
+
+def grip(
+    rules: D20,
+    row: MonsterAttack,
+    state: JSON,
+    fight: JSON | None,
+    changes: _Changes,
+    eid: str,
+    target: str,
+    dice: Dice,
+    actor: str,
+    out: JSON,
+    harm: list[JSON],
+) -> JSON | None:
+    """Apply a ``held``, ``carry``, ``possess``, ``frozen`` or ``blind`` row to ``target``.
+    Returns the fight, which losing a turn changes."""
+    from aigm.rulesets.d20 import STRETCH, lasting, roll_under
+
+    char, name, foe = changes[target], changes.name(target), changes.name(eid)
+    pc = rules._party(fight, target, char)
+    log = out.setdefault("log", [])
+    if row.effect == "held":
+        if row.avoid is not None:
+            attribute, chance = rules._target(char, row.avoid, name, npc=not pc)
+            banes = rules._condition_banes(char, attribute, row.avoid)
+            roll = roll_under(chance, [], banes, dice, f"{name} {row.avoid} to avoid it")
+            out.setdefault("slip", []).append([name, f"{row.avoid} {roll.kept} against {chance}"])
+            if roll.success:
+                log.append(f"{name} slips aside and isn't caught")
+                return fight
+        entry: JSON = {
+            "spell": f"{foe}'s hold",
+            "effect": "hold",
+            "power": 3 if row.escape_bane else 2,
+            "caster": eid,
+            "until": None,
+            "skill": row.escape,
+            "escape": "action",
+            "monster": True,
+        }
+        if row.hold_damage is not None:
+            entry["damage"] = list(row.hold_damage)
+        changes.set(target, lasting.LASTING, [*lasting.entries(char), entry])
+        log.append(f"{name} is held fast and must roll {row.escape} to break free")
+    elif row.effect == "carry" and row.lift is not None:
+        meters = sum(dice.roll(*row.lift, label=f"{foe} lifts")) + row.lift_extra
+        if row.drop_now:
+            log.append(f"{name} is lifted {meters} m and dropped")
+            log += _fall(rules, state, changes, target, meters, dice, actor, out, harm)
+        else:
+            changes.set(target, CARRIED, {"by": eid, "meters": meters})
+            log.append(f"{name} is carried {meters} m into the air")
+    elif row.effect == "possess":
+        wp = rules.pack.wp_attribute
+        attribute, chance = rules._target(char, wp, name, npc=not pc)
+        banes = [*rules._condition_banes(char, attribute), "possession"]
+        roll = roll_under(chance, [], banes, dice, f"{name} resists possession")
+        out.setdefault("slip", []).append([name, f"{wp} {roll.kept} against {chance}"])
+        if roll.success:
+            log.append(f"{name} fights off {foe}'s will")
+            return fight
+        log.append(
+            f"{name} is possessed: as GM, have them make one move and one action of {foe}'s "
+            "choosing, spending no WP; they lose their next turn"
+        )
+        if fight is not None:
+            stunned = lasting.STUNNED
+            if target in fight.get("acted", []) or target in fight.get("reacted", []):
+                fight = {**fight, stunned: [*fight.get(stunned, []), target]}
+            else:
+                fight = {**fight, "reacted": [*fight.get("reacted", []), target]}
+    elif row.effect == "frozen":
+        changes.set(target, FROZEN, {"stuck": False})
+        log.append(f"{name} is frozen stiff and must roll {rules.pack.evade_skill} to act")
+    elif row.effect == "blind":
+        changes.set(target, BLIND, changes.clock + STRETCH)
+        log.append(f"{name} is blinded for a stretch")
+    return fight
+
+
+def chill(changes: _Changes, target: str, out: JSON) -> None:
+    changes.set(target, CHILLED, True)
+    out.setdefault("log", []).append(f"{changes.name(target)} can't heal until warm again")
+
+
+def _fall(
+    rules: D20,
+    state: JSON,
+    changes: _Changes,
+    eid: str,
+    meters: int,
+    dice: Dice,
+    actor: str,
+    out: JSON,
+    harm: list[JSON],
+) -> list[str]:
+    from aigm.rulesets.d20 import perils
+
+    if rules.pack.falling is None:
+        return [f"As GM, narrate {changes.name(eid)}'s fall of {meters} m"]
+    scratch = {**state, "entities": {e: changes[e] for e in state["entities"]}}
+    row = perils.fall(rules, scratch, changes, eid, meters, dice, actor)
+    out.setdefault("slip", []).extend(row["slip"])
+    harm.extend(row["harm"])
+    return [row["line"]]
+
+
+def drop(
+    rules: D20,
+    state: JSON,
+    changes: _Changes,
+    eid: str,
+    dice: Dice,
+    actor: str,
+    harm: list[JSON],
+    out: JSON,
+) -> list[str] | None:
+    """On its next turn a monster drops whoever it carries, instead of attacking.
+    ``None`` when it carries no one."""
+    lines = []
+    for victim in state["entities"]:
+        carried = changes[victim].get(CARRIED)
+        if not carried or carried.get("by") != eid:
+            continue
+        changes.set(victim, CARRIED, None)
+        lines.append(f"{changes.name(eid)} drops {changes.name(victim)}")
+        lines += _fall(rules, state, changes, victim, carried["meters"], dice, actor, out, harm)
+    return lines or None
+
+
+def let_go(rules: D20, state: JSON, changes: _Changes, dice: Dice, harm: list[JSON]) -> list[str]:
+    """A monster that is down lets go: its holds end and whoever it carries falls."""
+    from aigm.rulesets.d20 import lasting
+
+    lines: list[str] = []
+
+    def down(eid: str) -> bool:
+        holder = state["entities"].get(eid)
+        return (
+            holder is None
+            or changes[eid].get("dead")
+            or not changes[eid].get("hp")
+            or eid not in (state.get("scene") or {}).get("present", [eid])
+        )
+
+    for eid in state["entities"]:
+        char = changes[eid]
+        running = lasting.entries(char)
+        kept = [e for e in running if not (e.get("monster") and down(e["caster"]))]
+        if kept != running:
+            changes.set(eid, lasting.LASTING, kept)
+            lines.append(f"{changes.name(eid)} is free")
+        carried = char.get(CARRIED)
+        if carried and down(carried["by"]):
+            changes.set(eid, CARRIED, None)
+            lines.append(f"{changes.name(eid)} falls as {changes.name(carried['by'])} goes down")
+            lines += _fall(rules, state, changes, eid, carried["meters"], dice, eid, {}, harm)
+    return lines
+
+
+def thaw(rules: D20, state: JSON, changes: _Changes, dice: Dice) -> list[str]:
+    """Each turn in a fight a frozen character rolls the evade skill: free on a success,
+    unable to act this round on a failure."""
+    from aigm.rulesets.d20 import roll_under
+
+    lines: list[str] = []
+    skill = rules.pack.evade_skill
+    for eid in state["entities"]:
+        char = changes[eid]
+        if not char.get(FROZEN) or char.get("dead"):
+            continue
+        if not state.get("fight") or skill is None:  # it wears off once the fight is over
+            changes.set(eid, FROZEN, None)
+            continue
+        name = changes.name(eid)
+        attribute, chance = rules._target(char, skill, name, npc=True)
+        banes = rules._condition_banes(char, attribute, skill)
+        if roll_under(chance, [], banes, dice, f"{name} {skill} to move").success:
+            changes.set(eid, FROZEN, None)
+            lines.append(f"{name} shakes off the chill")
+        else:
+            changes.set(eid, FROZEN, {"stuck": True})
+            lines.append(f"{name} is too frozen to act this round")
+    return lines

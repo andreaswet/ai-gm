@@ -3,6 +3,7 @@
 from aigm.core.delta import (
     CLOCK_TARGET,
     FIGHT_TARGET,
+    PARTY_TARGET,
     SCENE_TARGET,
     DeltaError,
     apply_delta,
@@ -22,6 +23,7 @@ from aigm.core.state import Entity, GameState, Scene
 __all__ = [
     "CLOCK_TARGET",
     "FIGHT_TARGET",
+    "PARTY_TARGET",
     "SCENE_TARGET",
     "DeltaError",
     "Entity",

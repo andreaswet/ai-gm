@@ -114,8 +114,9 @@ def resolve(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
             every = STRETCH if params.get("extreme") is True else SHIFT
             changes.set(eid, "cold", {"every": every, "next": changes.clock + every})
             lines.append(f"{name} must withstand the cold")
-        elif changes[eid].get("cold"):
+        elif changes[eid].get("cold") or changes[eid].get("chilled"):
             changes.set(eid, "cold", None)
+            changes.set(eid, "chilled", None)
             lines.append(f"{name} is warm again")
     return Resolution(True, ". ".join(lines), changes.deltas)
 
@@ -149,6 +150,8 @@ def no_healing(char: JSON) -> tuple[str, ...]:
     """What hunger, cold and lack of sleep keep from healing in a rest."""
     if char.get("famished") or (char.get("cold") or {}).get("failed"):
         return ("hp", "wp", "conditions")
+    if char.get("chilled"):  # a monster's deathly cold (D-111)
+        return ("hp", "wp")
     if (char.get("slept") or {}).get("tired"):
         return ("wp", "conditions")
     return ()

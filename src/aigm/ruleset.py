@@ -485,6 +485,11 @@ class CharacterCreation(Protocol):
         """The finished character sheet; raises :class:`CreationError` while choices are open."""
         ...
 
+    def join_late(self, sheet: JSON, state: JSON, dice: Dice) -> tuple[JSON, list[str]]:
+        """A finished sheet for a character who joins a running campaign after the party fell
+        (D-055, issue #406), caught up with the others, and lines saying what changed."""
+        ...
+
 
 @runtime_checkable
 class Ruleset(Protocol):

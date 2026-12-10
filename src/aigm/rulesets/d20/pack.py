@@ -30,6 +30,7 @@ from aigm.rulesets.d20.abilities import parse as parse_abilities
 from aigm.rulesets.d20.creation import Creation, parse_creation
 from aigm.rulesets.d20.fear import FearRow, read_table
 from aigm.rulesets.d20.hazards import DiseaseRules, PoisonRules, read_disease, read_poison
+from aigm.rulesets.d20.perils import Falling, Water, read_falling, read_water
 
 ATTRIBUTE_COUNT = 6
 SIDES = 20
@@ -403,6 +404,10 @@ class RulesPack:
     """Poisons and their effects (issue #363), or ``None``."""
     disease: DiseaseRules | None = None
     """Diseases and the sickness rules (issue #363), or ``None``."""
+    falling: Falling | None = None
+    """Fall damage (issue #364), or ``None``."""
+    water: Water | None = None
+    """Swimming and drowning (issue #364), or ``None``."""
 
     @property
     def max_attribute(self) -> int:
@@ -594,6 +599,8 @@ def _pack(data: dict[str, Any]) -> RulesPack:
         carry=_carry(data.get("carry"), attributes),
         poison=read_poison(data.get("poison"), conditions, data.get("poisons"), items, foes),
         disease=read_disease(data.get("disease"), conditions, data.get("diseases"), items),
+        falling=read_falling(data.get("falling"), skills),
+        water=read_water(data.get("water"), skills, armor),
     )
 
 

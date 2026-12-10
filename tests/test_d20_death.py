@@ -102,7 +102,13 @@ def test_a_failed_check_on_coming_back_draws_an_injury_that_gives_a_bane() -> No
     # healing time D6 = 4.
     state, result = _death_rolls(state, 4, 2, 17, 6, 4)
     (injury,) = state["entities"]["pc"]["injuries"]
-    assert injury == {"text": "cracked ribs", "days": 4, "until": 4 * DAY, "bane": ["MIG", "FIN"]}
+    assert injury == {
+        "text": "cracked ribs",
+        "days": 4,
+        "until": 4 * DAY,
+        "bane": ["MIG", "FIN"],
+        "hurt": [1, 4],  # the sample's ribs hurt on every MIG or FIN roll (issue #407)
+    }
     assert result.details["deaths"][0]["injury"] == "cracked ribs"
     attribute, _ = RS._target(state["entities"]["pc"], "Blades", "Wren")  # noqa: SLF001
     assert RS._condition_banes(state["entities"]["pc"], attribute) == [  # noqa: SLF001

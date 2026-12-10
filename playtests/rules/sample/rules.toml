@@ -286,13 +286,16 @@ heal_skill = "Mending"
 bandage = "Bandages"
 # A survivor who fails an HP-attribute roll draws a d20 injury: the first row that fits.
 # days = [dice, sides] of healing time; no days = lasting. bane = attributes hit by a bane.
+# Optional effects (#407): hurt = [dice, sides] of damage on every roll of a bane attribute;
+# movement = "half" or meters lost; one_hand (no two-handed or second weapon); nightmares
+# (a fear roll each shift slept); weakness (lasting: a new weakness).
 injuries = [
   { up_to = 4, text = "ringing head and blurred sight", days = [1, 6], bane = ["WIT"] },
-  { up_to = 8, text = "cracked ribs", days = [1, 6], bane = ["MIG", "FIN"] },
-  { up_to = 12, text = "a deep gash across the arm", days = [2, 6], bane = ["MIG"] },
-  { up_to = 16, text = "a twisted knee", days = [3, 6], bane = ["FIN"] },
-  { up_to = 19, text = "a lasting scar", loss = { max_wp = 1 } },
-  { up_to = 20, text = "a gap in their memory, to be played out", days = [1, 6], play = "They have trouble recognizing familiar faces." },
+  { up_to = 8, text = "cracked ribs", days = [1, 6], bane = ["MIG", "FIN"], hurt = [1, 4] },
+  { up_to = 12, text = "a deep gash across the arm", days = [2, 6], bane = ["MIG"], one_hand = true },
+  { up_to = 16, text = "a twisted knee", days = [3, 6], bane = ["FIN"], movement = "half" },
+  { up_to = 19, text = "a lasting scar", loss = { max_wp = 1 }, weakness = true },
+  { up_to = 20, text = "a gap in their memory, to be played out", days = [1, 6], play = "They have trouble recognizing familiar faces.", nightmares = true },
 ]
 
 # Optional: foe sheets by kind (D-054). The intent AI names a kind for a new foe and code
@@ -679,6 +682,12 @@ effect = "healer"
 price = 2
 effect = "drink"
 limit = 2
+
+# effect = "groom" (#407): heals one condition, at most once in `limit` days.
+[services."Hot bath"]
+price = 3
+effect = "groom"
+limit = 1
 
 [services."Road toll"]
 price = 5

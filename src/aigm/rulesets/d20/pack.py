@@ -146,6 +146,16 @@ class Injury:
     """Permanent reductions to attributes or maximum resources."""
     play: str | None = None
     """An effect the narrator needs to carry into later scenes."""
+    hurt: tuple[int, int] | None = None
+    """Dice of damage every roll of a ``bane`` attribute (or its skills) also deals (#407)."""
+    movement: str | int | None = None
+    """``"half"`` or meters lost from movement while the injury lasts (issue #407)."""
+    one_hand: bool = False
+    """No two-handed weapon and no second weapon while it lasts (issue #407)."""
+    nightmares: bool = False
+    """A fear roll each shift the character sleeps (issue #407)."""
+    weakness: bool = False
+    """A lasting change: a player character gets a new weakness (issue #407)."""
 
 
 @dataclass(frozen=True)
@@ -387,8 +397,9 @@ class Service:
 
     price: int
     effect: str | None = None
-    """``healer`` (their care succeeds), ``drink`` (counts toward ``limit`` a shift) or
-    ``meal`` (food for the day, issue #365)."""
+    """``healer`` (their care succeeds), ``drink`` (counts toward ``limit`` a shift),
+    ``meal`` (food for the day, issue #365) or ``groom`` (heals one condition, at most once
+    in ``limit`` days, issue #407)."""
     limit: int = 0
     snore: int = 0
     """For ``lodging`` in a shared room: the die rolled each shift; on a 1 nobody sleeps."""
@@ -1035,11 +1046,12 @@ def _service(name: str, row: object) -> Service:
     if not isinstance(row, dict) or type(row.get("price")) is not int or row["price"] < 0:
         raise ValueError(f"services.{name} needs a whole-number price")
     effect, limit, snore = row.get("effect"), row.get("limit", 0), row.get("snore", 0)
-    if effect not in (None, "healer", "drink", "meal", "lodging") or any(
+    if effect not in (None, "healer", "drink", "meal", "lodging", "groom") or any(
         type(n) is not int or n < 0 for n in (limit, snore)
     ):
         raise ValueError(
-            f"services.{name}: effect is healer, drink, meal or lodging; limit and snore numbers"
+            f"services.{name}: effect is healer, drink, meal, lodging or groom; limit and "
+            "snore numbers"
         )
     return Service(row["price"], effect, limit, snore)
 
@@ -1100,6 +1112,20 @@ def _death(
             )
         ):
             raise ValueError("injury loss must reduce attributes or maxima on a lasting injury")
+        hurt, movement = row.get("hurt"), row.get("movement")
+        if hurt is not None and not bane:
+            raise ValueError("an injury that hurts needs the bane attributes it hurts on")
+        if (
+            movement is not None
+            and movement != "half"
+            and not (type(movement) is int and movement >= 1)
+        ):
+            raise ValueError('injury movement is "half" or whole meters lost')
+        flags = {k: row.get(k, False) for k in ("one_hand", "nightmares", "weakness")}
+        if any(type(v) is not bool for v in flags.values()):
+            raise ValueError("injury one_hand, nightmares and weakness are true or false")
+        if flags["weakness"] and days is not None:
+            raise ValueError("an injury that gives a weakness is lasting")
         injuries.append(
             Injury(
                 up_to,
@@ -1108,6 +1134,9 @@ def _death(
                 bane,
                 loss,
                 None if play is None else _text(play, "injury play"),
+                None if hurt is None else _dice_pair(hurt, "injury hurt"),
+                movement,
+                **flags,
             )
         )
     if not injuries or injuries[-1].up_to < SIDES:

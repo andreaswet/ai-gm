@@ -1091,6 +1091,78 @@ text = "Light or snuff a candle nearby."
 effect = "gm"
 range = 10
 
+# Effects in code (issue #385): damage, heal and push roll `dice` ([count, sides]; each power
+# level beyond 1 adds a die), test_harm makes the target roll `skill` and hurts on a failure.
+# Options: defence (none, dodge, ranged: dodge or shield parry), area (sphere, cone; the GM
+# names who is caught), chain (dice for each jump to a near foe), extra_targets, only
+# (natures), not_monsters, not_sizes, ignore_armor, ignore_metal, damage_type,
+# indoors_double, injuries (healing or any), others_only, prone.
+[spells."Brine dart"]
+school = "Tidecraft"
+rank = 1
+text = "A needle of salt water flies at a foe."
+effect = "damage"
+dice = [2, 6]
+range = 20
+defence = "ranged"
+requires = ["word", "gesture"]
+
+[spells."Mend tide"]
+school = "Tidecraft"
+rank = 1
+text = "Cool water closes a wound."
+effect = "heal"
+dice = [1, 6]
+range = "touch"
+injuries = "healing"
+requires = ["word", "gesture"]
+
+[spells."Breaker"]
+school = "Tidecraft"
+rank = 2
+text = "A wave bursts out and throws everyone in front of you back."
+effect = "push"
+dice = [1, 6]
+area = "cone"
+range = 6
+prone = true
+not_sizes = ["huge"]
+indoors_double = true
+requires = ["word", "gesture"]
+
+[spells."Undertow"]
+school = "Tidecraft"
+rank = 1
+text = "The ground turns to wet sand under a foe."
+effect = "test_harm"
+skill = "Swimming"
+dice = [1, 6]
+range = 10
+requires = ["gesture"]
+
+[spells."Crackle"]
+school = "Emberlore"
+rank = 2
+text = "A spark leaps from foe to foe."
+effect = "damage"
+dice = [2, 6]
+chain = [[1, 6], [1, 6]]
+range = 10
+defence = "dodge"
+ignore_metal = true
+requires = ["word", "gesture"]
+
+[spells."Grave hush"]
+school = "general"
+rank = 1
+text = "A word that unknits the dead who walk."
+effect = "damage"
+dice = [1, 8]
+range = 10
+only = ["undead"]
+ignore_armor = true
+requires = ["word"]
+
 [creation.professions.tide-witch]
 description = "Reads the water and bends it a little."
 key = "WIT"

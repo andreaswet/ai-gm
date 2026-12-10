@@ -157,6 +157,13 @@ def _effect(
         changes = _Changes(state)
         needs.fed(changes, actor)
         return changes.deltas, ""
+    if service.effect == "lodging":  # a night at an inn (issue #374)
+        from aigm.rulesets.d20.camp import LODGING
+
+        day = _shift(state) // 4
+        return [StateDelta("set", actor, LODGING, {"day": day, "snore": service.snore})], (
+            "; a bed for the night"
+        )
     if service.effect != "drink" or not service.limit:
         return [], ""
     char, shift = chars[actor], _shift(state)

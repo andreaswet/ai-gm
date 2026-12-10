@@ -27,6 +27,8 @@ from typing import Any
 from aigm.ruleset import RulesPackError
 from aigm.rulesets.d20.abilities import Ability
 from aigm.rulesets.d20.abilities import parse as parse_abilities
+from aigm.rulesets.d20.camp import Camp
+from aigm.rulesets.d20.camp import read as read_camp
 from aigm.rulesets.d20.creation import Creation, parse_creation
 from aigm.rulesets.d20.fear import FearRow, read_table
 from aigm.rulesets.d20.hazards import DiseaseRules, PoisonRules, read_disease, read_poison
@@ -297,6 +299,8 @@ class Service:
     """``healer`` (their care succeeds), ``drink`` (counts toward ``limit`` a shift) or
     ``meal`` (food for the day, issue #365)."""
     limit: int = 0
+    snore: int = 0
+    """For ``lodging`` in a shared room: the die rolled each shift; on a 1 nobody sleeps."""
 
 
 @dataclass(frozen=True)
@@ -421,6 +425,8 @@ class RulesPack:
     cold: Cold | None = None
     sleep: Sleep | None = None
     """Food, cold and sleep on the clock (issue #365), each ``None`` when left out."""
+    camp: Camp | None = None
+    """Making camp in the wild (issue #374)."""
 
     @property
     def max_attribute(self) -> int:
@@ -617,6 +623,7 @@ def _pack(data: dict[str, Any]) -> RulesPack:
         falling=read_falling(data.get("falling"), skills),
         water=read_water(data.get("water"), skills, armor),
         **dict(zip(("hunger", "cold", "sleep"), read_needs(data, skills, items), strict=True)),
+        camp=read_camp(data.get("camp"), skills),
     )
 
 
@@ -863,10 +870,14 @@ def _item(name: str, row: object) -> ItemRule:
 def _service(name: str, row: object) -> Service:
     if not isinstance(row, dict) or type(row.get("price")) is not int or row["price"] < 0:
         raise ValueError(f"services.{name} needs a whole-number price")
-    effect, limit = row.get("effect"), row.get("limit", 0)
-    if effect not in (None, "healer", "drink", "meal") or type(limit) is not int or limit < 0:
-        raise ValueError(f"services.{name}: effect is healer, drink or meal; limit a number")
-    return Service(row["price"], effect, limit)
+    effect, limit, snore = row.get("effect"), row.get("limit", 0), row.get("snore", 0)
+    if effect not in (None, "healer", "drink", "meal", "lodging") or any(
+        type(n) is not int or n < 0 for n in (limit, snore)
+    ):
+        raise ValueError(
+            f"services.{name}: effect is healer, drink, meal or lodging; limit and snore numbers"
+        )
+    return Service(row["price"], effect, limit, snore)
 
 
 def _trade(table: object, skills: dict[str, str], conditions: dict[str, str]) -> Trade:

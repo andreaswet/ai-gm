@@ -58,8 +58,10 @@ characters, or foes). Read the clues in the scene and the last turn, such as a
 character who sneaked up on an enemy who hasn't noticed them (for example after
 a successful sneaking roll). Several characters who strike together by surprise
 are all listed. An enemy who is already on guard, who saw the attacker coming,
-or a fight already under way is no surprise. Lying in wait or in hiding and
-attacking someone as they pass by is an ambush, not a surprise: leave it out.
+or a fight already under way is no surprise. Foes lying in wait or in hiding who
+attack the party as it passes by (an ambush) are listed too: code then lets each
+player character roll to notice them. Player characters lying in wait are listed
+only when they sneak up to strike.
 Use an empty list when there is no surprise.
 
 `minds` gives each person listed under People here a state of mind as this turn

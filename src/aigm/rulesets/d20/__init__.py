@@ -152,6 +152,7 @@ from aigm.rulesets.d20 import (
     perils,
     person_stats,
     prisoners,
+    study,
     trade,
 )
 from aigm.rulesets.d20 import fight as fights
@@ -277,6 +278,7 @@ CODE_ONLY = (
     *experience.FIELDS,
     casting.CURSES,
     lasting.LASTING,
+    study.UNRECORDED,
 )
 """Sheet entries the rules write; the extractor may not create them (D-036). The pack's
 attributes are code-only too (issue #315)."""
@@ -997,6 +999,7 @@ class D20:
                 *self._recovery_actions(),
                 *self._ability_action(),
                 *casting.schema(self),
+                *study.schema(self),
                 *self._trade_actions(),
                 _action_spec("escape", "Try to escape a grapple.", {}),
                 *(
@@ -1432,6 +1435,12 @@ class D20:
             return casting.prepare(self, action, state, dice)
         if action.kind == "break_free":
             return lasting.break_free(self, action, state, dice)
+        if action.kind == "learn_spell":
+            return study.learn_spell(self, action, state, dice)
+        if action.kind == "record_spell":
+            return study.record_spell(self, action, state, dice)
+        if action.kind == "learn_school":
+            return study.learn_school(self, action, state, dice)
         if action.kind != "test":
             raise ValueError(f"unknown action kind {action.kind!r}")
         entities = state["entities"]

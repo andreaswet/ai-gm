@@ -287,6 +287,7 @@ def test_a_mage_is_made_with_a_school_spells_tricks_and_a_grimoire() -> None:
         "Still mind",
         "Unweave",
         "Spray shield",
+        "Share strength",
     }
     assert {o.id for o in steps["tricks"].options} == {"Drip", "Glimmer"}
     draft = RS.apply_creation_choice(draft, "spells", "Still water", Dice(1))
@@ -334,10 +335,10 @@ def test_the_schema_offers_cast_and_prepare() -> None:
     assert {"cast", "prepare"} <= kinds
 
 
-def test_magic_talent_still_waits_and_two_spells_is_listed() -> None:
+def test_magic_talent_works_and_two_spells_is_listed() -> None:
     state = _state(abilities=["Twin weaving", "Spark of the gift"])
     rows = {r.name: r for r in RS.ability_rows("pc", state)}
-    assert "learning magic" in rows["Spark of the gift"].note
+    assert "doesn't have yet" not in rows["Spark of the gift"].note
     assert "second, different spell" in rows["Twin weaving"].note
 
 

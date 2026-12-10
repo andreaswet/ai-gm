@@ -1002,6 +1002,8 @@ level_wp = 2
 trick_wp = 1
 levels = 3
 start_spells = 2
+# The skill rolled to learn a spell from a found grimoire (default: the attribute).
+study_skill = "Stories"
 start_tricks = 2
 # A natural 20 on a casting roll rolls one row (D-081). Effects code knows: none,
 # condition, damage and wp_loss (dice per power level), disease (virulence dice), other_spell,
@@ -1281,6 +1283,15 @@ dice = [1, 6]
 power = false
 range = "personal"
 requires = ["gesture"]
+
+[spells."Share strength"]
+school = "general"
+rank = 1
+text = "Pass your will to someone you touch, or draw on theirs."
+effect = "transfer"
+dice = [1, 6]
+range = "touch"
+requires = ["word", "gesture"]
 
 [creation.professions.tide-witch]
 description = "Reads the water and bends it a little."

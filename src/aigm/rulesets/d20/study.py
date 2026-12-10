@@ -1,0 +1,194 @@
+"""Learning magic (D-101, issue #387): a spell from a teacher or a found grimoire, a trick,
+writing a spell into the caster's own grimoire, and a new school."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from aigm.core.names import entity_title
+from aigm.ruleset import JSON, Action, IntentError, Resolution
+from aigm.rulesets.d20 import abilities, magic
+
+if TYPE_CHECKING:
+    from aigm.dice import Dice
+    from aigm.rulesets.d20 import D20
+
+UNRECORDED = "unrecorded"
+"""Sheet entry: spells known but not yet written into the caster's own grimoire."""
+WEEK_DAYS = 7
+
+
+def unrecorded(char: JSON) -> list[str]:
+    value = char.get(UNRECORDED)
+    return [s for s in value if isinstance(s, str)] if isinstance(value, list) else []
+
+
+def _present(state: JSON, eid: object, actor: str) -> JSON:
+    if not isinstance(eid, str) or eid == actor or eid not in state["entities"]:
+        raise IntentError("name a teacher who is here")
+    if eid not in (state.get("scene") or {}).get("present", []):
+        raise IntentError(f"{entity_title(state['entities'][eid]) or eid} isn't here")
+    return state["entities"][eid]
+
+
+def learn_spell(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
+    """Learn a spell: a trick takes a stretch and no roll; a spell takes a shift, an
+    advancement mark on its school, and a roll of the magic attribute (a boon with a
+    teacher) or of the pack's study skill from a found grimoire."""
+    from aigm.rulesets.d20 import ACTIVITY_TIME, _Changes, roll_under
+
+    rules._outside_fight(action, state)
+    pack, params, actor = rules.pack, action.params, action.actor
+    char = state["entities"][actor]
+    who = entity_title(char) or actor
+    name = params.get("spell")
+    if pack.magic is None or not isinstance(name, str) or name not in pack.spells:
+        raise IntentError(f"there is no spell {name!r}")
+    spell = pack.spells[name]
+    if name in magic.known(char):
+        raise IntentError(f"{who} already knows {name}")
+    skills = char.get("skills") or {}
+    school = magic.school_of(pack.magic, spell, skills)
+    if school is None:
+        raise IntentError(f"{who} has no school that casts {name}")
+    have = {*magic.known(char), *(s for s in pack.magic.schools if isinstance(skills.get(s), int))}
+    if spell.prerequisite and not have & set(spell.prerequisite):
+        raise IntentError(f"{name} needs one of {', '.join(spell.prerequisite)} first")
+    source = params.get("source")
+    if source not in ("teacher", "grimoire"):
+        raise IntentError("learn from a teacher or a grimoire")
+    boons: list[str] = []
+    if source == "teacher":
+        teacher = _present(state, params.get("teacher"), actor)
+        if name not in magic.known(teacher):
+            raise IntentError(f"{entity_title(teacher) or 'The teacher'} doesn't know {name}")
+        boons.append("a teacher")
+    changes = _Changes(state)
+    marks = list(char.get("marks") or [])
+    if not spell.trick:
+        if school not in marks:
+            raise IntentError(f"learning a spell takes an advancement mark on {school}")
+        changes.set(actor, "marks", [m for m in marks if m != school])
+    unit = "stretch" if spell.trick else "shift"
+    details = rules._elapse(state, changes, ACTIVITY_TIME[unit], dice, actor)
+    slip = [["Time", f"a {unit}"]]
+    if spell.trick:
+        success = True
+    else:
+        skill = pack.magic.attribute if source == "teacher" else pack.magic.study_skill
+        _, chance = rules._target(char, skill, who)
+        banes = rules._condition_banes(char, pack.skills.get(skill, skill), skill)
+        roll = roll_under(chance, boons, banes, dice, f"{who} {skill} roll")
+        success = roll.success
+        slip += [["Mark used", school], *(["Boon", b] for b in boons)]
+        slip += [["Bane", b] for b in banes]
+        slip.append(["Roll", f"{skill} {roll.kept} against {chance}"])
+        details.update(skill=skill, target=chance, roll=roll.kept, natural=roll.natural)
+    if success:
+        changes.set(actor, "spells", [*magic.known(char), name])
+        if not spell.trick:
+            changes.set(actor, UNRECORDED, [*unrecorded(char), name])
+    where = "from a teacher" if source == "teacher" else "from a grimoire"
+    summary = f"{who} studies {name} {where} for a {unit}: " + (
+        "learned" if success else "not learned this time"
+    )
+    if success and not spell.trick:
+        summary += "; it still has to be written into their own grimoire"
+    return Resolution(success, summary, changes.deltas, {**details, "slip": slip})
+
+
+def record_spell(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
+    """Write a learned spell into the caster's own grimoire: a shift."""
+    from aigm.rulesets.d20 import SHIFT, _Changes, casting
+
+    rules._outside_fight(action, state)
+    char = state["entities"][action.actor]
+    who = entity_title(char) or action.actor
+    name = action.params.get("spell")
+    if name not in unrecorded(char):
+        raise IntentError(f"{who} has no unwritten spell {name!r}")
+    if not casting.has_grimoire(rules, char):
+        raise IntentError(f"{who} has no grimoire to write in")
+    changes = _Changes(state)
+    changes.set(action.actor, UNRECORDED, [s for s in unrecorded(char) if s != name])
+    details = rules._elapse(state, changes, SHIFT, dice, action.actor)
+    return Resolution(
+        True, f"{who} spends a shift writing {name} into their grimoire", changes.deltas, details
+    )
+
+
+def learn_school(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
+    """A new school, for one with the ability for it: a week with a teacher of the school,
+    then a roll of the magic attribute. Learned, it starts at its base chance."""
+    from aigm.rulesets.d20 import DAY, _Changes, roll_under
+
+    rules._outside_fight(action, state)
+    pack, actor = rules.pack, action.actor
+    char = state["entities"][actor]
+    who = entity_title(char) or actor
+    school = action.params.get("school")
+    if pack.magic is None or school not in pack.magic.schools:
+        raise IntentError(f"there is no school {school!r}")
+    skills = char.get("skills") or {}
+    if isinstance(skills.get(school), int):
+        raise IntentError(f"{who} already knows {school}")
+    if not any(a.effect == "school" for a in abilities.held(pack.abilities, char)):
+        raise IntentError(f"{who} needs the ability to learn a new school")
+    teacher = _present(state, action.params.get("teacher"), actor)
+    if not isinstance((teacher.get("skills") or {}).get(school), int):
+        raise IntentError(f"{entity_title(teacher) or 'The teacher'} doesn't know {school}")
+    changes = _Changes(state)
+    details = rules._elapse(state, changes, WEEK_DAYS * DAY, dice, actor)
+    attribute = pack.magic.attribute
+    _, chance = rules._target(char, attribute, who)
+    banes = rules._condition_banes(char, attribute, attribute)
+    roll = roll_under(chance, [], banes, dice, f"{who} {attribute} roll")
+    if roll.success:
+        changes.set(actor, "skills", {**skills, school: pack.base(char[attribute])})
+    summary = f"{who} studies {school} for a week: " + (
+        "they can now cast its magic" if roll.success else "it doesn't come to them this time"
+    )
+    slip = [["Time", "a week"], *(["Bane", b] for b in banes)]
+    slip.append(["Roll", f"{attribute} {roll.kept} against {chance}"])
+    details.update(roll=roll.kept, target=chance, natural=roll.natural, slip=slip)
+    return Resolution(roll.success, summary, changes.deltas, details)
+
+
+def schema(rules: D20) -> list[JSON]:
+    """The study actions, when the pack has spells."""
+    from aigm.rulesets.d20 import _action_spec
+
+    pack = rules.pack
+    if pack.magic is None or not pack.spells:
+        return []
+    spell = {"enum": list(pack.spells)}
+    return [
+        _action_spec(
+            "learn_spell",
+            "Outside a fight: learn a new spell or trick from a teacher who is here or from "
+            "a grimoire the actor has found.",
+            {
+                "spell": spell,
+                "source": {"enum": ["teacher", "grimoire"]},
+                "teacher": {"type": "string", "description": "The teacher's exact ID."},
+            },
+            "spell",
+            "source",
+        ),
+        _action_spec(
+            "record_spell",
+            "Outside a fight: write a learned spell into the actor's own grimoire (a shift).",
+            {"spell": spell},
+            "spell",
+        ),
+        _action_spec(
+            "learn_school",
+            "Outside a fight: study a new school of magic with a teacher for a week.",
+            {
+                "school": {"enum": list(pack.magic.schools)},
+                "teacher": {"type": "string", "description": "The teacher's exact ID."},
+            },
+            "school",
+            "teacher",
+        ),
+    ]

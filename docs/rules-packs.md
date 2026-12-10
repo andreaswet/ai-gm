@@ -220,6 +220,14 @@ person's `magic` record picks the pack's spells of their school or general magic
 calls `npc_cast` when such a character casts (issue #331): code checks the spell, spends
 the WP, rolls and applies the effect exactly as for a player character; in a fight it is
 the caster's turn that round.
+Learning (issue #387): a trick takes a stretch and no roll; a spell takes a shift and an
+advancement mark on its school, then a roll of the magic attribute with a boon from a
+teacher who knows it, or of `[magic] study_skill` (default the attribute) from a found
+grimoire. A learned spell must be written into the caster's own grimoire (a shift)
+before it can be prepared or read. A new school needs an ability with the `school`
+effect, a teacher of it and a week, then a roll of the magic attribute; it starts at its
+base chance. `transfer` moves `dice` of WP to the target or, with `direction = "take"`,
+from it; an unwilling target gives a bane.
 
 A foe sheet can say `never_breaks = true` for a foe that never flees or
 surrenders (issue #317). Any other foe may give up once it is badly hurt (half

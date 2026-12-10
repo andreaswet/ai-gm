@@ -20,6 +20,7 @@ from aigm.ruleset import JSON
 if TYPE_CHECKING:
     from aigm.dice import Dice
     from aigm.rulesets.d20 import D20
+    from aigm.rulesets.d20.abilities import Ability
 
 LODGING = "lodging"
 """``{"day": day number, "snore": die sides or 0}``: inn lodging bought for that night."""
@@ -64,9 +65,12 @@ def sleep(
     interval: JSON,
     dice: Dice,
     slip: list[list[str]],
+    ability: Ability | None = None,
 ) -> str | None:
     """Why ``actor`` gets no sleep this shift, or ``None``. ``interval`` is the shared shift
-    rest the party takes together; the tent and the dormitory die are kept on it."""
+    rest the party takes together; the tent and the dormitory die are kept on it. A ``camp``
+    ``ability`` makes camp without the roll; one the sleeper used is listed in ``interval``'s
+    ``camp_ability`` for them to pay."""
     from aigm.rulesets.d20 import SHIFT, roll_under
 
     char = state["entities"][actor]
@@ -81,6 +85,12 @@ def sleep(
             slip.append([name, f"sleeps in {tent['by']}'s {tent['item']}"])
             return None
         pitched = next((t for t in rule.tents if _has(char, t)), None) if not tent else None
+        if ability is not None:
+            interval.setdefault("camp_ability", {})[actor] = ability.name
+            slip.append([name, f"{ability.name}: makes camp without a roll"])
+            if pitched and not ability.own_only:
+                interval["tent"] = {"by": name, "item": pitched, "room": rule.tents[pitched] - 1}
+            return None
         boons = [pitched] if pitched else []
         banes = [] if rule.bedding is None or _has(char, rule.bedding) else [f"no {rule.bedding}"]
         attribute, chance = rules._target(char, rule.skill, name)

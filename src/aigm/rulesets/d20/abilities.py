@@ -15,11 +15,24 @@ from aigm.rulesets.d20.fight import CARDS
 
 PASSIVE = ("max_hp", "max_wp", "school")
 """Applied once, when the ability is added to a sheet."""
+REPEATABLE = ("max_hp", "max_wp", "school")
+"""Abilities a sheet may hold more than once: each ``school`` copy is one more school."""
 ON_TEST = ("boon", "no_roll", "swap_skill", "boon_condition")
 """Named on a test the ability changes."""
-OWN_ACTION = ("gm", "mark_prey", "keep_card", "two_cards", "rally_cry", "inspire", "frenzy")
-"""Used on their own, with the ``ability`` action or the Use button."""
-ON_ATTACK = ("extra_damage", "unarmed_dice", "attack_boon", "sneak")
+OWN_ACTION = (
+    "gm",
+    "mark_prey",
+    "keep_card",
+    "two_cards",
+    "rally_cry",
+    "inspire",
+    "frenzy",
+    "water_safe",
+    "far_shot",
+)
+"""Used on their own, with the ``ability`` action or the Use button. ``far_shot`` used on its
+own is told by the GM (seeing far); named on a shot it removes the range bane."""
+ON_ATTACK = ("extra_damage", "unarmed_dice", "attack_boon", "sneak", "far_shot")
 WHEN = ("monster", "sneak", "still_two_handed", "grudge", "prey", "dodge", "shield")
 """When an attack ability fits: against a monster, on a sneak attack, with a two-handed
 weapon when the user hasn't moved this round, against someone who has hurt the user, or
@@ -31,7 +44,21 @@ AT_ROUND = ("keep_card", "two_cards")
 VARIANTS = ("cleave", "twin_shot", "dual_wield", "throw_melee")
 """Attacks an ability changes: one roll on two foes, two arrows, a second weapon, a throw."""
 FIGHT_ACTION = ("rally_cry", "inspire", "frenzy", *VARIANTS)
-ELSEWHERE = ("rest_heal", "fear_immune", "fall", "water", "craft", "smash_object", "two_spells")
+ELSEWHERE = (
+    "rest_heal",
+    "fear_immune",
+    "fall",
+    "water",
+    "craft",
+    "smash_object",
+    "two_spells",
+    "camp",
+    "cook",
+)
+"""``camp``: making camp in the wild needs no roll (named on a shift rest when it costs WP);
+``cook``: cooking needs no roll (named on the cooking)."""
+FREE = ("water_safe",)
+"""Own-action effects that never take the action in a fight."""
 EFFECTS = (
     *PASSIVE,
     *ON_TEST,
@@ -81,6 +108,10 @@ class Ability:
     wp_dice: tuple[int, int] | None = None
     """Extra WP a ``rest_heal`` gives on a stretch rest; ``dice`` is its extra HP and
     ``amount`` the extra conditions it clears."""
+    own_only: bool = False
+    """A ``camp`` ability that helps the user only: a tent they carry shelters nobody else."""
+    reach: int = 0
+    """Meters an ``inspire`` reaches foes; 0 for every foe in the fight."""
 
 
 def parse(table: object, skills: dict[str, str], conditions: dict[str, str]) -> dict[str, Ability]:
@@ -99,7 +130,7 @@ def parse(table: object, skills: dict[str, str], conditions: dict[str, str]) -> 
         if effect not in EFFECTS:
             raise ValueError(f"{where}: effect must be one of {', '.join(EFFECTS)}")
         numbers: dict[str, int] = {}
-        for key in ("wp", "level", "amount"):
+        for key in ("wp", "level", "amount", "reach"):
             value = row.get(key, 0)
             if type(value) is not int or value < 0:
                 raise ValueError(f"{where}: {key} must be a whole number, 0 or more")
@@ -152,6 +183,8 @@ def parse(table: object, skills: dict[str, str], conditions: dict[str, str]) -> 
             when,
             after,
             wp_dice,
+            _flag(row, "own_only", where),
+            numbers["reach"],
         )
     return out
 
@@ -189,7 +222,7 @@ def grant(table: dict[str, Ability], sheet: JSON, names: list[str]) -> JSON:
     have = list(out.get("abilities") or [])
     for name in names:
         ability = table.get(name)
-        repeatable = ability is not None and ability.effect in ("max_hp", "max_wp")
+        repeatable = ability is not None and ability.effect in REPEATABLE
         if name in have and not repeatable:
             continue
         have.append(name)
@@ -226,6 +259,21 @@ def rest_uses(table: dict[str, Ability], char: JSON, named: list[str], npc: bool
         wp -= ability.wp
         uses.append(ability)
     return uses
+
+
+def camp_use(table: dict[str, Ability], char: JSON, named: list[str], npc: bool) -> Ability | None:
+    """The ``camp`` ability a shift rest in the wild uses: a free one always, a paid one when
+    named (an NPC uses it on its own while its WP lasts). Refuses one it can't pay for."""
+    have = [a for a in held(table, char) if a.effect == "camp"]
+    for ability in sorted(have, key=lambda a: a.wp):
+        if ability.wp and ability.name not in named and not npc:
+            continue
+        if short := wp_short(char, ability.wp, ability.name):
+            if ability.name in named:
+                raise IntentError(short)
+            continue
+        return ability
+    return None
 
 
 def wp_short(char: JSON, cost: int, name: str) -> str:
@@ -334,6 +382,8 @@ class Strike:
     ally_near: bool
     clock: int
     day: int
+    beyond: bool = False
+    """A shot at a target past the weapon's range, which has a bane."""
 
 
 def attack_reason(ability: Ability, char: JSON, strike: Strike, sneaking: bool = False) -> str:
@@ -345,6 +395,8 @@ def attack_reason(ability: Ability, char: JSON, strike: Strike, sneaking: bool =
         return ""
     if effect not in ON_ATTACK:
         return f"{name} doesn't go with an attack."
+    if effect == "far_shot" and not (strike.ranged and strike.beyond):
+        return f"{name} is for a shot at a target beyond the weapon's range."
     if effect == "unarmed_dice" and not strike.unarmed:
         return f"{name} works only on an unarmed attack."
     if effect == "sneak":
@@ -386,6 +438,8 @@ class AttackUse:
     """Extra damage, paid only on a hit."""
     unarmed: Ability | None = None
     sneak: Ability | None = None
+    far: Ability | None = None
+    """Shoots past the weapon's range without the bane."""
     now: int = 0
     on_hit: int = 0
 
@@ -411,6 +465,9 @@ def on_attack(
                 out.extra.append(ability)
             continue
         out.now += ability.wp
+        if ability.effect == "far_shot":
+            out.far = ability
+            continue
         out.boons.append("sneak attack" if ability.effect == "sneak" else ability.name)
         if ability.effect == "sneak":
             out.sneak = ability
@@ -496,4 +553,4 @@ def is_free(table: dict[str, Ability], params: JSON) -> bool:
     """Whether an ``ability`` action is free in a fight: readied for the next round, or
     marked free in the pack."""
     ability = table.get(params.get("name")) if isinstance(params.get("name"), str) else None
-    return ability is not None and (ability.free or ability.effect in AT_ROUND)
+    return ability is not None and (ability.free or ability.effect in (*AT_ROUND, *FREE))

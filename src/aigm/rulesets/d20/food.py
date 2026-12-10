@@ -140,12 +140,40 @@ def action_specs(rules: D20) -> list[JSON]:
                             "description": "For cooking: in a proper kitchen.",
                         },
                         "animal": {"type": "string", "description": "For slaughter: the item."},
+                        **_cook_field(rules),
                     },
                     "required": ["how"],
                 },
             },
         }
     ]
+
+
+def _cook_field(rules: D20) -> JSON:
+    names = [n for n, a in rules.pack.abilities.items() if a.effect == "cook"]
+    if not names:
+        return {}
+    return {
+        "abilities": {
+            "type": "array",
+            "items": {"enum": names},
+            "description": "For cooking: an ability the player says they use, if any.",
+        }
+    }
+
+
+def _cook_ability(rules: D20, char: JSON, params: JSON, name: str):  # noqa: ANN202
+    """The ``cook`` ability the cooking names (D-093), checked against the sheet and WP."""
+    from aigm.rulesets.d20 import abilities
+
+    used = abilities.pick(rules.pack.abilities, char, params.get("abilities"), name)
+    if not used:
+        return None
+    if len(used) > 1 or used[0].effect != "cook":
+        raise IntentError(f"{used[0].name} doesn't change cooking")
+    if short := abilities.wp_short(char, used[0].wp, used[0].name):
+        raise IntentError(short)
+    return used[0]
 
 
 def _items(char: JSON) -> dict[str, int]:
@@ -162,7 +190,7 @@ def _key(items: dict[str, int], name: str) -> str | None:
 
 
 def resolve(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
-    from aigm.rulesets.d20 import SHIFT, STRETCH, _Changes, roll_under
+    from aigm.rulesets.d20 import SHIFT, STRETCH, _Changes, abilities, roll_under
 
     rule = rules.pack.food
     if rule is None:
@@ -193,7 +221,10 @@ def resolve(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
         return count
 
     lines: list[str] = []
+    details_extra: JSON = {}
     success = True
+    if how != "cook" and action.params.get("abilities"):
+        raise IntentError("abilities go with cooking only")
     if how == "slaughter":
         animal = _key(items, str(action.params.get("animal") or ""))
         food = rules.pack.items.get(animal) if animal else None
@@ -234,8 +265,15 @@ def resolve(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
         kitchen = action.params.get("kitchen") is True
         boons = ["a kitchen"] if kitchen else [k for k in rule.kitchen if _key(items, k)][:1]
         count = items[raw] if kitchen else min(items[raw], rule.cook_most)
-        result = roll(rule.skill, boons, [], "to cook")
-        success = result.success
+        chef = _cook_ability(rules, char, action.params, name)
+        if chef is not None:
+            success = True
+            slip.append([name, f"{chef.name}: cooks without a roll"])
+            if chef.wp:
+                changes.set(actor, "wp", char["wp"] - chef.wp)
+            details_extra.update(abilities=abilities.record([chef]), ability_user=name)
+        else:
+            success = roll(rule.skill, boons, [], "to cook").success
         if success:
             items[raw] -= count
             gained[rule.ration] = count
@@ -251,7 +289,7 @@ def resolve(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
         items[key] = items.get(key, 0) + count
     if items != _items(char):
         changes.set(actor, "items", {k: n for k, n in items.items() if n > 0})
-    details: JSON = {"slip": slip}
+    details: JSON = {"slip": slip, **details_extra}
     details.update(rules._elapse(state, changes, time, dice, actor))
     return Resolution(success, ". ".join(lines), changes.deltas, details)
 

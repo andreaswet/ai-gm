@@ -425,14 +425,17 @@ def new_weakness_due(char: JSON) -> bool:
 
 
 def eligible(rules: D20, char: JSON, skills: dict[str, int] | None = None) -> list[str]:
-    """Heroic abilities a character may take: not a kin's, requirements met, not held."""
+    """Heroic abilities a character may take: not a kin's, requirements met, not held
+    (unless it may be held more than once)."""
+    from aigm.rulesets.d20 import abilities
+
     skills = skills if skills is not None else char.get("skills") or {}
     have = set(char.get("abilities") or [])
     return [
         name
         for name, a in rules.pack.abilities.items()
         if not a.kin
-        and (name not in have or a.effect in ("max_hp", "max_wp"))
+        and (name not in have or a.effect in abilities.REPEATABLE)
         and (not a.requires or any(skills.get(r, 0) >= a.level for r in a.requires))
     ]
 

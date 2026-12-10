@@ -1040,6 +1040,9 @@ most = 3
 forced = "worn"
 map = "Chart"
 spyglass = "Far-glass"
+# Die sides for random encounters: rolled each shift of travel and each night camped in the
+# wild; on a 1 the GM makes up an encounter that fits the place (no table).
+encounter = 6
 terrain = { road = { path = true }, open = {}, reeds = { percent = 50 }, bog = { percent = 50, bane = true } }
 # A failed pathfinding roll rolls one row. Effects: progress (half, none), lost, who (all,
 # random, pathfinder), roll (a skill; only failures suffer), help, repeat, damage, reduce

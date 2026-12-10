@@ -67,3 +67,19 @@ def test_a_failed_camp_gives_no_shift_rest_and_replays() -> None:
     slept = _replayed(_state(hp=2), 2, action=_rest("shift", where="wild", **SAFE))
     sheet = slept.state.entities["pc"].attrs
     assert sheet["hp"] == sheet["max_hp"]
+
+
+def test_a_wild_camp_rolls_once_for_an_encounter_for_everyone() -> None:
+    rest = _rest("shift", where="wild", **SAFE)
+    met = RULES.resolve(rest, _state(hp=2).to_json(), Scripted(1, 2, 2))
+    assert met.details["encounter"] is True and "A random encounter at the camp" in met.summary
+    assert met.details["rest_interval"]["encounter"] is True
+    shared = {**met.details["rest_interval"]}
+    ash = Action("rest", "ash", {**rest.params})
+    again = RULES._rest(ash, _state().to_json(), Scripted(2, 2), interval=shared)
+    assert (
+        "encounter" not in again.summary
+        and ["Encounter die", "2 on d6"] not in again.details["slip"]
+    )
+    roof = RULES.resolve(_rest("shift", where="roof", **SAFE), _state().to_json(), Scripted(1))
+    assert "encounter" not in roof.details

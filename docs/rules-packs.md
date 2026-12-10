@@ -215,6 +215,11 @@ attribute the same way: `sleep` (woken by a blow; one who resists still gets
 hostile spells cast at the target by its own; `dispel` ends the strongest running spell
 no stronger than itself. `protect` is a reaction spell offered at the defence pause: it
 takes `dice` off the blow.
+A foe sheet may list `spells` (from `[spells]`) with its school among its `skills`, and a
+person's `magic` record picks the pack's spells of their school or general magic. The GM
+calls `npc_cast` when such a character casts (issue #331): code checks the spell, spends
+the WP, rolls and applies the effect exactly as for a player character; in a fight it is
+the caster's turn that round.
 
 A foe sheet can say `never_breaks = true` for a foe that never flees or
 surrenders (issue #317). Any other foe may give up once it is badly hurt (half

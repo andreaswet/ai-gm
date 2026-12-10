@@ -327,6 +327,15 @@ peacekeeper = true
 # Its side may lose heart when it is down (issue #370).
 leader = true
 
+# A foe that knows magic: a school among its skills and spells from [spells] (issue #331).
+[foes.marsh-witch]
+creature = "humanoid"
+hp = 9
+wp = 6
+skills = { Tidecraft = 13, Evading = 11 }
+weapon = "Club"
+spells = ["Brine dart", "Lull"]
+
 [foes.marsh-hound]
 creature = "animal"
 hp = 9

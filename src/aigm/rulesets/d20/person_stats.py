@@ -64,7 +64,16 @@ def schema(pack: RulesPack) -> JSON | None:
             "they know.",
             "properties": {
                 "school": {"enum": list(people.schools)},
-                "spells": {"type": "array", "items": {"type": "string"}, "maxItems": SPELLS},
+                "spells": {
+                    "type": "array",
+                    "items": {"enum": list(pack.spells)} if pack.spells else {"type": "string"},
+                    "maxItems": SPELLS,
+                    **(
+                        {"description": "Spells of their school or general magic."}
+                        if pack.spells
+                        else {}
+                    ),
+                },
             },
         }
     return {
@@ -114,7 +123,13 @@ def stats(pack: RulesPack, picks: object) -> tuple[JSON, str | None]:
             or not all(isinstance(s, str) and 0 < len(s.split()) <= WORDS for s in spells)
         ):
             return {}, "magic needs a school from the rules pack and short spell names"
-        out["magic"] = {"school": magic["school"], "spells": [" ".join(s.split()) for s in spells]}
+        names = [" ".join(s.split()) for s in spells]
+        fits = (magic["school"], "general")
+        if pack.spells and any(
+            n not in pack.spells or pack.spells[n].school not in fits for n in names
+        ):
+            return {}, "magic spells must be the pack's spells of their school or general magic"
+        out["magic"] = {"school": magic["school"], "spells": names}
         if magic["school"] in pack.schools:  # the school is a skill they cast with (D-101)
             out["skills"][magic["school"]] = level
     return out, None

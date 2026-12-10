@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 from aigm.core.names import entity_title
 from aigm.ruleset import JSON, Action, Button, Choice, IntentError, Pick, Resolution, StateDelta
-from aigm.rulesets.d20 import abilities, gear, magic, spell_effects
+from aigm.rulesets.d20 import abilities, gear, lasting, magic, spell_effects
 from aigm.rulesets.d20 import fight as fights
 from aigm.rulesets.d20.magic import Spell
 
@@ -279,6 +279,44 @@ def cast(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
     details["slip"] = slip
     resolution = Resolution(success, summary, changes.deltas, details)
     return _effect(rules, action, state, resolution, dice) if success else resolution
+
+
+def resolve(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
+    """A non-player character casts one of its spells, on the GM's call (issue #331). In a
+    fight it takes that character's turn this round."""
+    from aigm.rulesets.d20 import FIGHT_TARGET, _applied, hazards
+
+    params = action.params
+    caster = params.get("caster")
+    chars = state["entities"]
+    present = (state.get("scene") or {}).get("present", [])
+    if not isinstance(caster, str) or caster not in chars or caster not in present:
+        raise IntentError(f"there is no caster {caster!r} here")
+    if caster in (state.get("party") or []):
+        raise IntentError("a player character casts with the cast action")
+    char = chars[caster]
+    who = entity_title(char) or caster
+    if char.get("dead"):
+        raise IntentError(f"{who} is dead")
+    if why := hazards.cannot_act(char):
+        raise IntentError(why)
+    fight = state.get("fight")
+    if fight and caster in fight.get("fighters", []):
+        if not fights.can_fight(fight, caster, char):
+            raise IntentError(f"{who} can't act now")
+        if caster in (*fight.get("acted", []), *fight.get("reacted", [])):
+            raise IntentError(f"{who} has had their turn this round")
+    keep = ("spell", "power", "target", "also", "targets", "dodging", "indoors")
+    cast_action = Action("cast", caster, {k: params[k] for k in keep if k in params})
+    held = lasting.concentrating(state, caster)
+    result = cast(rules, cast_action, state, dice)
+    result = lasting.after_action(rules, cast_action, state, held, result)
+    deltas = list(result.deltas)
+    if fight and caster in fight.get("fighters", []):
+        now = _applied(state, deltas).get("fight") or fight
+        spent = {**now, "reacted": [*now.get("reacted", []), caster]}
+        deltas.append(StateDelta("set", FIGHT_TARGET, "", spent))
+    return Resolution(result.success, result.summary, deltas, result.details)
 
 
 def _in_range(rules: D20, spell: Spell, target: object, state: JSON, actor: str) -> str | None:
@@ -628,7 +666,25 @@ def schema(rules: D20) -> list[JSON]:
             else {}
         ),
     }
+    aim = {k: cast[k] for k in ("power", "target", "also", "targets", "dodging", "indoors")}
     return [
+        {
+            "description": "As GM, call this when a non-player character who knows magic "
+            "casts one of its spells (see its sheet or record). In a fight it is that "
+            "character's turn this round. Code checks it, spends the WP and rolls.",
+            "properties": {
+                "kind": {"const": "npc_cast"},
+                "params": {
+                    "required": ["caster", "spell", "reason"],
+                    "properties": {
+                        "caster": {"type": "string", "description": "The caster's exact ID."},
+                        **aim,
+                        "spell": cast["spell"],
+                        "reason": {"type": "string", "description": "Why they cast it now."},
+                    },
+                },
+            },
+        },
         {
             "description": "Cast one of the actor's own spells or magic tricks (see their "
             "sheet). Code checks it, spends the WP and rolls.",

@@ -301,7 +301,7 @@ ACTIONS = (
 )
 """What takes a character's action on their turn in a fight (D-056). A cast that is a
 reaction or a second spell doesn't (D-101)."""
-GM_CALLS = ("poison", "disease", "fall", "water", "cold")
+GM_CALLS = ("poison", "disease", "fall", "water", "cold", "npc_cast")
 """Hazards the GM calls (issues #363, #364): like fear, they don't use anyone's action."""
 FREE_ACTIONS = {"crouch": "drops prone", "stand": "gets back on their feet"}
 """Free actions a player character may take once each on their own turn (D-056)."""
@@ -398,6 +398,8 @@ def _push_label(pushed: JSON) -> str:
 
 
 def _gm_call(kind: str):  # noqa: ANN202 - the module that runs a GM call
+    if kind == "npc_cast":
+        return casting
     return perils if kind in ("fall", "water") else needs if kind == "cold" else hazards
 
 
@@ -2190,6 +2192,7 @@ class D20:
             "persuadable": sheet.persuadable,
             "nature": list(sheet.nature) or None,
             "abilities": list(sheet.abilities) or None,
+            "spells": list(sheet.spells) or None,
             "natural_armor": sheet.natural_armor or None,
             "resist": list(sheet.resist) or None,
             "immune": list(sheet.immune) or None,

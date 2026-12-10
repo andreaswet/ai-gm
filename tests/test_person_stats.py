@@ -18,12 +18,14 @@ STATS = {"profession": "innkeeper", "skills": ["Noticing", "Pleading"]}
 
 
 def test_picks_from_the_lists_get_the_packs_level() -> None:
-    stats, why = RS.person_stats({**STATS, "magic": {"school": "Tidecraft", "spells": ["Calm"]}})
+    stats, why = RS.person_stats(
+        {**STATS, "magic": {"school": "Tidecraft", "spells": ["Brine dart"]}}
+    )
     assert why is None
     assert stats == {
         "profession": "innkeeper",
         "skills": {"Noticing": 12, "Pleading": 12, "Tidecraft": 12},
-        "magic": {"school": "Tidecraft", "spells": ["Calm"]},
+        "magic": {"school": "Tidecraft", "spells": ["Brine dart"]},
     }
     mastered, _ = RS.person_stats({"profession": "drifter", "skills": ["Blades", "Sneaking"],
                                    "abilities": ["Quick exit"]})  # fmt: skip

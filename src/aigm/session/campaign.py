@@ -39,6 +39,7 @@ from aigm.core import (
 from aigm.core.clock import clock_label
 from aigm.core.delta import apply_recorded_delta
 from aigm.dice import BACKGROUND, Dice
+from aigm.llm import load_prompt
 from aigm.memory import MemoryStore
 from aigm.pipeline import (
     DroppedDelta,
@@ -49,6 +50,7 @@ from aigm.pipeline import (
     Waiting,
     turn_seed,
 )
+from aigm.pipeline.bonds import LINE_WORDS, bonds_of, set_bond
 from aigm.pipeline.extraction import LAST_PLACE
 from aigm.pipeline.items import carried
 from aigm.pipeline.jobs import STATUSES, jobs
@@ -362,6 +364,8 @@ class SessionSummary:
     """The party's jobs, open ones first (D-064)."""
     abilities: tuple[tuple[str, str, int | None, tuple[AbilityRow, ...]], ...] = ()
     """``(id, name, WP, rows)`` for each party member with abilities (D-093)."""
+    bonds: tuple[tuple[str, str, str, str, str], ...] = ()
+    """``(PC, other PC, other's name, level, line)`` for each pair in the party (D-102)."""
 
 
 @dataclass(frozen=True)
@@ -667,6 +671,41 @@ class CampaignSession:
             record["rolls"] += [[r.label, r.sides, list(r.results)] for r in dice.log]
             entity.attrs[CREATION] = record
             store.replace_initial_state(self._state)
+
+    def set_bond(self, pc: str, other: str, level: str, line: str) -> None:
+        """The player sets ``pc``'s bond with ``other`` on the sheet: a level and a starting
+        line (D-102, D-104). Before the first turn it changes the start; after that it is
+        saved as a turn of its own with no model call, so undo and replay keep it. Raises
+        ``ValueError`` for a bad level or line."""
+        with self._open() as store:
+            if self._waiting_turn() is not None:
+                raise TurnWaitingError
+            delta = set_bond(self._state, pc, other, level, line)
+            if not self._state.turn:
+                self._state = apply_recorded_delta(self._state, delta)
+                store.replace_initial_state(self._state)
+                return
+            turn = self._state.turn + 1
+            after = apply_recorded_delta(self._state.copy(), delta)
+            names = [entity_title(self._state.entities[e].attrs) or e for e in (pc, other)]
+            said = f"(Sheet) {names[0]}'s bond with {names[1]}: {level}."
+            event = Event(turn, turn_seed(self._campaign_seed, turn), said, extracted=[delta])
+            store.save_turn(event, [after.entities[pc]])
+            self._catch_up(store)
+
+    def suggest_bond(self, pc: str, other: str) -> str:
+        """An AI suggestion for ``pc``'s starting line about ``other``; nothing is saved."""
+        with self._lock:
+            state = self._state
+            if pc == other or pc not in state.party or other not in state.party:
+                raise ValueError("a bond is between two of the party's player characters")
+            sides = [_bond_side(state.entities[e].attrs) for e in (pc, other)]
+        messages = load_prompt("bond_line", 1).render(pc=sides[0], other=sides[1])
+        try:
+            text = self._providers_factory("").intent.complete(messages).text
+        except Exception as exc:  # any provider failure: the player can write the line
+            raise ValueError("The AI could not suggest a line. Try again or write one.") from exc
+        return " ".join(text.strip().strip('"').split()[:LINE_WORDS])
 
     def _pcs(self) -> list[str]:
         return self._state.party or [self._player_id]
@@ -1004,6 +1043,7 @@ class CampaignSession:
             player_id=self._player_id,
             jobs=_job_views(state),
             abilities=self._abilities(state),
+            bonds=_bond_views(state),
         )
 
     def _abilities(
@@ -1225,6 +1265,25 @@ def _narrator_view(turn: int, recorded: NarratorInput) -> NarratorView:
         present=tuple(label(eid) for eid in recorded.present),
         memories=tuple(memories),
     )
+
+
+def _bond_views(state: GameState) -> tuple[tuple[str, str, str, str, str], ...]:
+    rows = []
+    for pc in state.party:
+        bonds = bonds_of(state, pc)
+        for other in state.party:
+            if other != pc:
+                bond = bonds.get(other) if isinstance(bonds.get(other), dict) else {}
+                name = entity_title(state.entities[other].attrs) or other
+                rows.append((pc, other, name, step(bond.get("score", 0)), bond.get("line", "")))
+    return tuple(rows)
+
+
+def _bond_side(attrs: JSON) -> str:
+    """Who a player character is, for a bond suggestion: their name and public text."""
+    keys = ("kin", "profession", "age", "looks", "weakness", "memento", "description")
+    parts = [f"{k}: {attrs[k]}" for k in keys if isinstance(attrs.get(k), str)]
+    return "; ".join([entity_title(attrs) or "unnamed", *parts])
 
 
 def _for_player(attrs: JSON) -> JSON:

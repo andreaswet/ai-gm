@@ -98,7 +98,7 @@ def test_a_heavy_or_damaged_weapon_gives_a_bane_and_under_half_it_cannot_be_used
         "Bane",
         "a weapon too heavy for them",
     ]
-    state["entities"]["pc"]["MIG"] = 6  # under half of 14
+    state["entities"]["pc"]["MIG"] = 5  # under half of 14 less 2 for holding it in both hands
     with pytest.raises(IntentError, match="not strong enough"):
         RS.resolve(Action("attack", "pc", {"target": "orc"}), state, Scripted(5))
     buttons = {b.id: b for b in RS.panel("pc", state).buttons}

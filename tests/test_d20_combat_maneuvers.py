@@ -52,7 +52,7 @@ def test_maneuvers_are_opposed_and_monsters_are_ineligible(move: str) -> None:
     result = RULES.resolve(order, game, dice)
     assert RULES.resolve(order, game, Dice(1)) == result
     assert result.success and result.details[move]
-    assert [r.results for r in dice.log] == [(5,), (19,)]
+    assert [r.results for r in dice.log][:2] == [(5,), (19,)]  # then where a weapon lands
     assert ("raider", "dropped_weapon", "Club") in [
         (d.target, d.path, d.value) for d in result.deltas
     ]
@@ -179,6 +179,6 @@ def test_a_grappler_strikes_with_fists_through_crits_and_mishaps() -> None:
     game = grappling()
     unarmed = RULES.pack.weapons[RULES.pack.unarmed]
     assert all(m.effect == "none" for m in RULES._mishaps(game["entities"]["p"], unarmed))
-    fumble = RULES.resolve(strike, game, Dice(5))
+    fumble = RULES.resolve(strike, game, Dice(421))  # two 20s: the holder rolls with a boon
     assert fumble.details["natural"] == 20
     assert all(d.path not in ("weapon", "weapon_damaged", "dropped_weapon") for d in fumble.deltas)

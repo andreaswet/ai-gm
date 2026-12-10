@@ -1581,3 +1581,18 @@ craft = { tanned = { 1 = "Leather", 2 = "Leather", 3 = "Plate" } }
 
 [items.Plate]
 price = 250
+
+# Animal companions and disguises (issue #417, D-111). Made up. animal_companion: amount =
+# the WP to send the animal into an attack. disguise: roll = the skill an onlooker who knows
+# the copied person rolls to see through it.
+[abilities.Beast-friend]
+text = "Make an animal here your companion; sending it to attack costs 3 WP more."
+effect = "animal_companion"
+wp = 3
+amount = 3
+
+[abilities."Borrowed face"]
+text = "Take the looks of someone of your kin; those who know them may see through it."
+effect = "disguise"
+wp = 2
+roll = "Noticing"

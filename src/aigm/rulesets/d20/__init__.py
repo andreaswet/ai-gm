@@ -161,6 +161,7 @@ from aigm.rulesets.d20 import (
     prisoners,
     study,
     surroundings,
+    tools,
     trade,
 )
 from aigm.rulesets.d20 import fight as fights
@@ -1074,6 +1075,7 @@ class D20:
                                     "description": "True to dash: twice as far, using "
                                     "the character's action.",
                                 },
+                                **tools.DOOR_FIELDS,
                                 "leap": {
                                     "type": "integer",
                                     "description": "Meters of a leap on the way, over a "
@@ -1088,6 +1090,7 @@ class D20:
                 *self._ability_action(),
                 *casting.schema(self),
                 *lights.schema(self),
+                *tools.mend_schema(self),
                 *study.schema(self),
                 *self._trade_actions(),
                 _action_spec("escape", "Try to escape a grapple.", {}),
@@ -1284,6 +1287,7 @@ class D20:
                 "An activity outside fights takes time without a skill roll.",
                 {
                     **TIME_FIELDS,
+                    **tools.time_fields(self),
                     "travel": {
                         "type": "boolean",
                         "description": "True when the time is spent walking on.",
@@ -1518,8 +1522,12 @@ class D20:
             unit, reason = self._activity_time(action, state, action.params)
             if action.params.get("travel") and (stuck := self._laden(action.actor, state, dice)):
                 return stuck
-            details = self._elapse(state, changes, ACTIVITY_TIME[unit], dice, action.actor)
-            return Resolution(True, f"A {unit} passes because {reason}", changes.deltas, details)
+            name = entity_title(state["entities"][action.actor]) or action.actor
+            quick = tools.halved(self, state["entities"][action.actor], action.params, name)
+            rounds = ACTIVITY_TIME[unit] // (2 if quick else 1)  # issue #412
+            details = self._elapse(state, changes, rounds, dice, action.actor)
+            told = f"Half a {unit}, as {quick}," if quick else f"A {unit}"
+            return Resolution(True, f"{told} passes because {reason}", changes.deltas, details)
         if action.kind == "rest":
             return self._rest(action, state, dice)
         if action.kind == "care_injury":
@@ -1570,6 +1578,8 @@ class D20:
             return equipment.marbles(self, action, state)
         if action.kind == "light":
             return lights.resolve(self, action, state, dice)
+        if action.kind == "mend":
+            return tools.mend(self, action, state, dice)
         if action.kind in ("buy", "sell"):
             self._outside_fight(action, state)
             return trade.resolve(self, action, state, dice)
@@ -4236,6 +4246,10 @@ class D20:
         meters = self._left({**fight, "turn": used}, action.actor, char)
         if meters <= 0:
             raise IntentError(f"{name} has no movement left this turn")
+        if door := tools.door_cost(action.params, self._movement(char) or 0, name):
+            if door >= meters:  # opening it takes half the movement (issue #412)
+                raise IntentError(f"{name} has too little movement left to open the door")
+            meters -= door
         if not used["moved"] and (stuck := self._laden(action.actor, state, dice)):
             # Too laden to move this round: the rest of the movement is gone.
             return replace(stuck, details={**stuck.details, "stuck": meters})
@@ -4300,7 +4314,7 @@ class D20:
             not free,
             f"{name} {word} {target}{failed}",
             [*deltas, StateDelta("set", FIGHT_TARGET, "", fight)],
-            {**details, "moved": meters, "dash": dash},
+            {**details, "moved": meters + door, "dash": dash},
         )
 
     @staticmethod

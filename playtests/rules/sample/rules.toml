@@ -834,3 +834,30 @@ skill = "Evading"
 skill = "Swimming"
 heavy = ["Plate"]
 drowning = [1, 4]
+
+# Optional (#365): food, cold and sleep on the game clock. Made up.
+# hunger: each new day a character eats one of these items; without, damage a day.
+[hunger]
+food = ["Trail ration"]
+damage = 2
+
+# cold: the GM calls it; a roll each shift (each stretch when extreme), a bane without the
+# blanket, a boon with the fur; a failure costs these HP and WP dice.
+[cold]
+skill = "Tracking"
+blanket = "Wool blanket"
+fur = "Fur cloak"
+hp = [1, 4]
+wp = [1, 4]
+
+# sleep: after this many shifts awake, no WP or condition healing and WP dice lost a shift.
+[sleep]
+awake = 3
+wp = [1, 4]
+
+[items."Fur cloak"]
+price = 70
+
+[services."Hot stew"]
+price = 3
+effect = "meal"

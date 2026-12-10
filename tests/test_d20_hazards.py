@@ -35,8 +35,19 @@ class Scripted(Dice):
 def _state(**pc: object) -> JSON:
     """Wren (GRT 13, 13 HP), Ash, a guard NPC with no attributes and a monster."""
     entities = {
-        "pc": {"kind": "character", **RULES.new_character({"name": "Wren"}), **pc},
-        "ash": {"kind": "character", **RULES.new_character({"name": "Ash"})},
+        "pc": {
+            "kind": "character",
+            **RULES.new_character({"name": "Wren"}),
+            "items": {"Trail ration": 9},  # food and sleep are tested on their own (#365)
+            "slept": {"at": 99 * DAY},
+            **pc,
+        },
+        "ash": {
+            "kind": "character",
+            **RULES.new_character({"name": "Ash"}),
+            "items": {"Trail ration": 9},
+            "slept": {"at": 99 * DAY},
+        },
         "guard": {
             "kind": "character",
             "name": "Guard",
@@ -71,7 +82,7 @@ def _upkeep(state: JSON, *dice: int) -> tuple[JSON, Resolution | None]:
 
 def _elapse(state: JSON, rounds: int, *dice: int) -> tuple[JSON, JSON]:
     changes = _Changes(state)
-    details = RULES._elapse(state, changes, rounds, Scripted(*dice))
+    details = RULES._elapse(state, changes, rounds, Scripted(*dice), "pc")
     return _apply(state, Resolution(True, "", changes.deltas)), details
 
 

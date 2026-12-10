@@ -3582,7 +3582,7 @@ class D20:
         if self.pack.movement is None:
             return None
         own = char.get("movement")
-        return perils.movement(char, own if _whole(own, 0) else self.pack.movement)
+        return perils.movement(self, char, own if _whole(own, 0) else self.pack.movement)
 
     def _left(self, fight: JSON | None, eid: str, char: JSON) -> int:
         """The meters of movement left in the character's turn (D-056)."""
@@ -5823,6 +5823,10 @@ class D20:
                 )
             elif ability.effect == "fear_immune":
                 note = "Offered when fear strikes."
+            elif ability.effect == "fall":
+                note = "Used when you fall: each WP takes off a die."
+            elif ability.effect == "water":
+                note = "Always on in water."
             else:
                 reason = self._ability_reason(actor, ability, state)
                 fight = state.get("fight")

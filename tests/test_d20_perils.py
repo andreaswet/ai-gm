@@ -141,3 +141,20 @@ def test_no_fall_or_water_action_without_the_tables() -> None:
     bare = D20(replace(PACK, falling=None, water=None))
     kinds = {s["properties"]["kind"]["const"] for s in bare.action_schema()["oneOf"]}
     assert not {"fall", "water"} & kinds
+
+
+def test_a_fall_ability_spends_wp_to_take_dice_off() -> None:
+    state = _state(abilities=["Soft landing"])
+    state, result = _call(state, "fall", 20, 4, meters=7)  # 2 dice, 2 WP
+    pc = state["entities"]["pc"]
+    assert (pc["hp"], pc["wp"]) == (13, 7)
+    assert ["Wren", "Soft landing: 2 WP, 2 fewer dice"] in result.details["slip"]
+
+
+def test_a_water_ability_keeps_full_speed_and_a_boon_afloat() -> None:
+    state, _ = _call(_state(abilities=["Reed swimmer"], armor="Plate"), "water", where="in")
+    assert RULES._movement(state["entities"]["pc"]) == PACK.movement
+    state = _apply(state, RULES.upkeep(state, Scripted()))
+    dice = Scripted(3, 12)
+    RULES.upkeep(state, dice)
+    assert len(dice.log[0].results) == 1  # the boon cancels the plate's bane

@@ -159,6 +159,10 @@ def fall(
     out["slip"].append([name, f"{falling.skill} {roll.kept} against {chance}"])
     if roll.success:
         count = (count + 1) // 2
+    if (ability := _ability(rules, char, "fall")) and (spent := min(count, char.get("wp", 0))):
+        count -= spent  # each WP takes off a die (D-093)
+        changes.set(eid, "wp", char["wp"] - spent)
+        out["slip"].append([name, f"{ability.name}: {spent} WP, {spent} fewer dice"])
     damage = sum(dice.roll(count, falling.sides, label=f"{name} fall damage"))
     out["slip"].append([name, f"{damage} fall damage"])
     pc = eid in state.get("party", []) or eid == actor or char.get("companion") is True
@@ -167,9 +171,15 @@ def fall(
     return {**out, "line": f"{name} {landed}takes {damage} damage"}
 
 
-def movement(char: JSON, meters: int) -> int:
-    """Half movement in water."""
-    return meters // 2 if char.get("in_water") else meters
+def _ability(rules: D20, char: JSON, effect: str):  # noqa: ANN202 - an Ability or None
+    from aigm.rulesets.d20 import abilities
+
+    return next((a for a in abilities.held(rules.pack.abilities, char) if a.effect == effect), None)
+
+
+def movement(rules: D20, char: JSON, meters: int) -> int:
+    """Half movement in water, unless an ability keeps it full."""
+    return meters // 2 if char.get("in_water") and not _ability(rules, char, "water") else meters
 
 
 def melee_banes(char: JSON) -> list[str]:
@@ -196,7 +206,8 @@ def _swim(rules: D20, changes: _Changes, eid: str, dice: Dice) -> bool:
     banes = rules._condition_banes(char, attribute, water.skill)
     if _heavy(rules, char):
         banes.append("heavy armor")
-    return roll_under(chance, [], banes, dice, f"{name} {water.skill} to stay afloat").success
+    boons = [ability.name] if (ability := _ability(rules, char, "water")) else []
+    return roll_under(chance, boons, banes, dice, f"{name} {water.skill} to stay afloat").success
 
 
 def upkeep(rules: D20, state: JSON, changes: _Changes, dice: Dice, harm: list[JSON]) -> list[str]:

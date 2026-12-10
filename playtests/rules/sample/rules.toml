@@ -809,6 +809,18 @@ text = "On a stretch rest, heals extra HP and WP and clears one more condition. 
 effect = "fear_immune"
 wp = 3
 text = "Resists fear without rolling."
+# Abilities for falls and water (#364, D-093). Made up.
+[abilities."Soft landing"]
+text = "Each WP spent takes one die off a fall."
+effect = "fall"
+requires = ["Evading"]
+level = 12
+
+[abilities."Reed swimmer"]
+text = "A boon to stay afloat, and full speed in water."
+effect = "water"
+kin = true
+
 # Optional (#364): falls. One die of these sides per full `meters` of height; a success on
 # the skill halves the dice (rounded up); armor doesn't help. Made up.
 [falling]

@@ -158,3 +158,9 @@ def test_pack_board_picture(forest: Path) -> None:
     )
     inn = next(b for b in load_setting_pack(forest).boards if b.id == "roadside_inn")
     assert inn.picture == "inn.png"
+
+
+def test_line_misses_no_square_it_crosses() -> None:
+    crossed = line((0, 0), (16, 17))
+    assert (0, 1) in crossed and (16, 16) in crossed  # near the ends, through the interiors
+    assert all(steps(p, q) == 1 for p, q in zip([(0, 0), *crossed], crossed, strict=False))

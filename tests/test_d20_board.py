@@ -173,3 +173,12 @@ def test_the_ruleset_shows_the_board_and_who_stands_where() -> None:
     assert data["id"] == "hall" and data["size"] == 2 and "at" not in data
     assert positions == {"pc": (1, 1), "orc": (8, 3)}
     assert RS.fight_board({**state, "fight": None}) is None
+
+
+def test_walking_past_a_foe_takes_the_evade_roll() -> None:
+    # D2 to I2 runs past the orc at F3: in its reach on the way, out of it at both ends.
+    state = _state(pc=(3, 1), orc=(5, 2))
+    dice = Dice(3)
+    result = RS.resolve(Action("move", "pc", {"to": "I2"}), state, dice)
+    assert fights.at(_fight(result), "pc") == (8, 1)
+    assert [roll.label for roll in dice.log] == [f"{RS.pack.evade_skill} roll"]

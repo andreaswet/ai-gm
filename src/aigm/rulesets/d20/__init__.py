@@ -4361,10 +4361,11 @@ class D20:
         if walked is not None:
             if walked == fight:
                 raise IntentError(f"{name} has no free square to move to")
+            way = fights.route(fight, walked, action.actor)[:-1]  # moving past counts too
             close = [
                 f
                 for f in up
-                if fights.distance(fight, f, action.actor) <= self._foe_reach(chars[f])
+                if any(fights.meters_from(fight, sq, f) <= self._foe_reach(chars[f]) for sq in way)
             ]
             leaving = [
                 f

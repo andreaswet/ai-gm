@@ -213,21 +213,26 @@ def path(
 
 def line(a: Square, b: Square) -> list[Square]:
     """The squares the straight line between the centres of ``a`` and ``b`` passes through,
-    without the two ends. A line that only touches a square's corner doesn't count it."""
-    n = steps(a, b)
-    if n <= 1:
-        return []
+    in order, without the two ends. A line that only touches a square's corner doesn't count
+    it. Exact: it steps from one grid line crossing to the next (no sampling)."""
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    sx, sy = (dx > 0) - (dx < 0), (dy > 0) - (dy < 0)
+    nx, ny = abs(dx), abs(dy)
+    x, y = a
     found: list[Square] = []
-    samples = 32 * n
-    for i in range(1, samples):
-        t = i / samples
-        fx = a[0] + 0.5 + (b[0] - a[0]) * t
-        fy = a[1] + 0.5 + (b[1] - a[1]) * t
-        if fx % 1 == 0 or fy % 1 == 0:
-            continue  # on a grid line: the squares either side are sampled around it
-        square = (int(fx), int(fy))
-        if square not in (a, b) and square not in found:
-            found.append(square)
+    ix = iy = 0  # vertical and horizontal grid lines crossed so far
+    while ix < nx or iy < ny:
+        # The next crossings are at t = (2 * ix + 1) / (2 * nx) and (2 * iy + 1) / (2 * ny);
+        # compare them without fractions.
+        across = (2 * ix + 1) * ny - (2 * iy + 1) * nx
+        if ix < nx and (iy >= ny or across < 0):
+            x, ix = x + sx, ix + 1
+        elif iy < ny and (ix >= nx or across > 0):
+            y, iy = y + sy, iy + 1
+        else:  # through a corner exactly: straight to the diagonal square
+            x, y, ix, iy = x + sx, y + sy, ix + 1, iy + 1
+        if (x, y) != b:
+            found.append((x, y))
     return found
 
 

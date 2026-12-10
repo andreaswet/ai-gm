@@ -37,7 +37,7 @@ rising order. Acting or defending uses the card in ``cards`` (``use_card``); a m
 
 from __future__ import annotations
 
-from aigm.core.board import Board, Square, line, reach, square_name, steps
+from aigm.core.board import Board, Square, line, path, reach, square_name, steps
 from aigm.dice import Dice
 from aigm.ruleset import JSON
 
@@ -204,6 +204,22 @@ def _walk(fight: JSON, eid: str, spot: Square, refs: list[Square], meters: int) 
         key=lambda sq: (abs(near(sq) - want), found[sq], sq[1], sq[0]),
     )
     return _with_at(fight, eid, best)
+
+
+def route(before: JSON, after: JSON, eid: str) -> list[Square]:
+    """The squares ``eid`` stood on while walking between two versions of the fight: the
+    start, the way and the end (the shortest way, as the walk took it)."""
+    board, start, end = board_of(before), at(before, eid), at(after, eid)
+    if board is None or start is None or end is None:
+        return []
+    blocked, _ = taken(before, eid)
+    return [start, *(path(board, start, {end}, blocked) or [])]
+
+
+def meters_from(fight: JSON, square: Square, other: str) -> int:
+    """Meters between a square and where ``other`` stands; 0 is melee."""
+    spot = at(fight, other)
+    return _meters(fight, square, [spot]) if spot is not None else 0
 
 
 def walk_to(fight: JSON, eid: str, square: Square, meters: int) -> JSON:

@@ -264,3 +264,19 @@ fail, the others roll for themselves. A service with `effect = "lodging"`
 records a bed for that night; with `snore` (die sides) the room rolls that die
 once a shift and on a 1 nobody in it sleeps. Unsafe places still refuse the
 rest, as before.
+
+## Food in the wild (issue #375)
+
+An optional `[food]` table runs the `forage` action: `skill` (tracking,
+gathering and cooking), the `ration`, `raw_meat` and `plants` items, `gather`
+dice, `cook_most` (raw rations cooked in a shift without a proper kitchen),
+`kitchen` items (a boon on cooking), `seasons` with `bane_season` and
+`boon_season` for gathering, `traps` (item = whether one is used up),
+`fishing` (item = dice of rations) and `animals`, the hunting table (`name`,
+`rations` dice, `trap = false` when no trap takes it, `attacks = true` when it
+turns on a failed hunter). Hunting, fishing, gathering and cooking take a
+shift. An item's `slaughter` dice make it a food animal, and `raw = "meat"` or
+`"plant"` marks food eaten raw: when such items are on the `[hunger] food`
+list, a day's meal takes cooked food first, then two raw plant rations, then
+one raw meat ration, which risks `[food] raw_disease` (a name from
+`[diseases]`).

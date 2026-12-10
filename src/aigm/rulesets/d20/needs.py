@@ -198,7 +198,7 @@ def elapse(
                 lines += _awake(rules, changes, eid, shift * SHIFT, dice)
         if pack.hunger is not None:
             for day in range(start // DAY + 1, end // DAY + 1):
-                lines += _meal(rules, changes, eid, day * DAY, name)
+                lines += _meal(rules, changes, eid, day * DAY, name, dice)
         lines += _cold(rules, changes, eid, end, dice)
     return lines
 
@@ -224,17 +224,48 @@ def _awake(rules: D20, changes: _Changes, eid: str, at: int, dice: Dice) -> list
     return [f"{name} collapses and sleeps where they fall"]
 
 
-def _meal(rules: D20, changes: _Changes, eid: str, day: int, name: str) -> list[str]:
+def _eat(
+    rules: D20, changes: _Changes, eid: str, food: tuple[str, ...], name: str, dice: Dice
+) -> list[str]:
+    """Eat a day's food, cooked first (issue #375): two raw plant rations make a day's food,
+    and raw meat risks the pack's raw-food disease. Empty when there is not enough."""
+    from aigm.rulesets.d20 import _items
+
+    def raw(item: str) -> str | None:
+        rule = next((r for k, r in rules.pack.items.items() if k.lower() == item.lower()), None)
+        return rule.raw if rule else None
+
+    held = _items(changes[eid])
+    wanted = {f.lower() for f in food}
+    kinds = [k for k in held if k.lower() in wanted]
+    pick = next((k for k in kinds if raw(k) is None), None)
+    pick = pick or next((k for k in kinds if raw(k) == "plant" and held[k] >= 2), None)
+    pick = pick or next((k for k in kinds if raw(k) == "meat"), None)
+    if pick is None:
+        return []
+    _use(changes, eid, pick)
+    if raw(pick) == "plant":
+        _use(changes, eid, pick)
+        return ["ate", f"{name} eats two {pick} raw"]
+    sickness = rules.pack.food.raw_disease if rules.pack.food else None
+    if raw(pick) == "meat" and sickness and rules.pack.disease:
+        from aigm.rulesets.d20.hazards import expose
+
+        result = expose(rules, changes, eid, sickness, dice)
+        return ["ate", f"{name} eats {pick} raw", result.get("line", "")]
+    return ["ate"]
+
+
+def _meal(rules: D20, changes: _Changes, eid: str, day: int, name: str, dice: Dice) -> list[str]:
     from aigm.rulesets.d20 import DAY
 
     hunger, char = rules.pack.hunger, changes[eid]
     assert hunger is not None
     if char.get("fed") is not None and char["fed"] // DAY == day // DAY - 1:
         return []  # a meal bought or eaten during the day just ended
-    if food := _carried(changes, eid, hunger.food):
-        _use(changes, eid, food)
+    if eaten := _eat(rules, changes, eid, hunger.food, name, dice):
         changes.set(eid, "fed", day - 1)
-        return []
+        return eaten[1:]
     famished = char.get("famished")
     if famished and famished.get("dies") is not None and famished["dies"] <= day:
         changes.set(eid, "dead", True)

@@ -888,7 +888,7 @@ drowning = [1, 4]
 # Optional (#365): food, cold and sleep on the game clock. Made up.
 # hunger: each new day a character eats one of these items; without, damage a day.
 [hunger]
-food = ["Trail ration"]
+food = ["Trail ration", "Marsh greens", "Raw meat"]
 damage = 2
 
 # cold: the GM calls it; a roll each shift (each stretch when extreme), a bane without the
@@ -941,3 +941,43 @@ turns = 3
 # A teacher needs this skill and more than the student; a shift of lessons costs this much.
 teacher = 13
 lesson = 50
+
+# Optional: food in the wild (issue #375). Made up. skill = tracking, gathering and cooking.
+# Raw meat is cooked into the ration item; raw = meat or plant marks food eaten raw for the
+# hunger rules. Animals: rations dice, trap = false when no trap takes it, attacks = true
+# when it turns on a failed hunter.
+[food]
+skill = "Tracking"
+ration = "Trail ration"
+raw_meat = "Raw meat"
+plants = "Marsh greens"
+gather = [1, 2]
+cook_most = 6
+kitchen = ["Camp stove"]
+seasons = ["thaw", "high sun", "leaf-fall", "frost"]
+bane_season = "frost"
+boon_season = "leaf-fall"
+# Eating raw meat risks this disease; raw plants take two to make a day's food.
+raw_disease = "Marsh ague"
+traps = { Snare = true, "Iron trap" = false }
+fishing = { "Hook and line" = [1, 3], Net = [1, 5] }
+animals = [
+  { name = "marsh hen", rations = [1, 1] },
+  { name = "heron", rations = [1, 2], trap = false },
+  { name = "hare", rations = [1, 3] },
+  { name = "otter", rations = [1, 4] },
+  { name = "tusker", rations = [2, 5], trap = false, attacks = true },
+  { name = "stag", rations = [2, 7], trap = false },
+]
+
+[items."Raw meat"]
+raw = "meat"
+per_row = 4
+
+[items."Marsh greens"]
+raw = "plant"
+per_row = 4
+
+[items.Goat]
+tiny = true
+slaughter = [2, 3]

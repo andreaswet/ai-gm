@@ -44,8 +44,6 @@ EFFECTS = (
 )
 NEEDS = {
     "school": "learning magic",
-    "fall": "rules for falling",
-    "water": "rules for water",
     "craft": "crafting with prices",
     "smash_object": "objects with armor",
 }

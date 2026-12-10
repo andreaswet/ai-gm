@@ -72,7 +72,7 @@ def prepare(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
     rules._outside_fight(action, state)
     changes = _Changes(state)
     changes.set(action.actor, "prepared", names)
-    details = rules._elapse(state, changes, SHIFT, dice)
+    details = rules._elapse(state, changes, SHIFT, dice, action.actor)
     summary = f"{who} studies the grimoire for a shift and prepares {', '.join(names) or 'nothing'}"
     return Resolution(True, summary, changes.deltas, details)
 
@@ -254,7 +254,9 @@ def cast(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
             details["harm"] = harm
     if spell.time in magic.RITUALS:
         times = 2 if grimoire else 1
-        details.update(rules._elapse(state, changes, ACTIVITY_TIME[spell.time] * times, dice))
+        details.update(
+            rules._elapse(state, changes, ACTIVITY_TIME[spell.time] * times, dice, actor)
+        )
         summary += f". It takes {'twice ' if grimoire else ''}a {spell.time}"
     details["slip"] = slip
     resolution = Resolution(success, summary, changes.deltas, details)

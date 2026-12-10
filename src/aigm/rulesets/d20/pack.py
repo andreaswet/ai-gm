@@ -32,6 +32,8 @@ from aigm.rulesets.d20.experience import Experience
 from aigm.rulesets.d20.experience import read as read_experience
 from aigm.rulesets.d20.fear import FearRow, read_table
 from aigm.rulesets.d20.hazards import DiseaseRules, PoisonRules, read_disease, read_poison
+from aigm.rulesets.d20.journey import Journey, Mount, read_mounts
+from aigm.rulesets.d20.journey import read as read_journey
 from aigm.rulesets.d20.needs import Cold, Hunger, Sleep
 from aigm.rulesets.d20.needs import read as read_needs
 from aigm.rulesets.d20.perils import Falling, Water, read_falling, read_water
@@ -405,6 +407,10 @@ class RulesPack:
     services: dict[str, Service] = field(default_factory=dict)
     trade: Trade = field(default_factory=Trade)
     """Most weapons a character keeps at hand, the one in hand and a shield included."""
+    journey: Journey | None = None
+    """Journeys by the shift (issue #373)."""
+    mounts: dict[str, Mount] = field(default_factory=dict)
+    """Animals and vehicles that carry riders and load (issue #373)."""
     poison: PoisonRules | None = None
     """Poisons and their effects (issue #363), or ``None``."""
     disease: DiseaseRules | None = None
@@ -608,6 +614,8 @@ def _pack(data: dict[str, Any]) -> RulesPack:
         services={k: _service(k, v) for k, v in data.get("services", {}).items()},
         trade=_trade(data.get("trade"), skills, conditions),
         carry=_carry(data.get("carry"), attributes),
+        journey=read_journey(data.get("journey"), skills, conditions),
+        mounts=read_mounts(data.get("mounts")),
         poison=read_poison(data.get("poison"), conditions, data.get("poisons"), items, foes),
         disease=read_disease(data.get("disease"), conditions, data.get("diseases"), items),
         falling=read_falling(data.get("falling"), skills),

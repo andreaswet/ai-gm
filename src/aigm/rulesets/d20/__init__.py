@@ -141,6 +141,7 @@ from aigm.rulesets.d20 import (
     fear,
     gear,
     hazards,
+    journey,
     maneuvers,
     needs,
     npc_combat,
@@ -253,6 +254,8 @@ CODE_ONLY = (
     "leader",
     "aim",
     prisoners.PRISONER_OF,
+    journey.JOURNEY,
+    journey.TRAVELLED,
     "coins",
     carry.CARRYING,
     gear.AT_HAND,
@@ -1229,6 +1232,7 @@ class D20:
             *fear.action_specs(self),
             *hazards.action_specs(self),
             *perils.action_specs(self),
+            *journey.action_specs(self),
             *needs.action_specs(self),
         ]
 
@@ -1332,6 +1336,8 @@ class D20:
             return self._rest(action, state, dice)
         if action.kind == "care_injury":
             return self._care_injury(action, state, dice)
+        if action.kind == "travel":
+            return journey.travel(self, action, state, dice)
         if action.kind == "tend_sick":
             return hazards.tend(self, action, state, dice)
         if action.kind == "take_prisoner":

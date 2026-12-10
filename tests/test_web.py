@@ -1803,6 +1803,7 @@ def test_characters_are_made_step_by_step_before_the_first_turn(
     page = client.get("/campaigns/made/create/player").text
     assert "Colour" in page and "character 1 of 2" in page and "2 choices left" in page
     assert 'aria-label="1 choices left">1</span>' in page
+    assert "card-picture" not in page  # no rules pack, no pictures (D-121)
     url = "/campaigns/made/create/player"
     refused = client.post(
         url, data={"csrf": token, "action": "choose", "step": "colour", "choice": "green"}
@@ -1854,6 +1855,42 @@ def test_a_d20_character_from_the_sample_pack(client: TestClient, tmp_path: Path
     sheet = client.get("/campaigns/made").text
     assert "Wren" in sheet
     assert client.get(url).status_code == 404
+
+
+def test_the_creator_shows_pictures_from_the_rules_pack(client: TestClient, tmp_path: Path) -> None:
+    """D-121: a rules pack's ``pictures`` folder, matched to options by name."""
+    from aigm.session import picture_slug
+
+    assert picture_slug("Hunting & Fishing") == "hunting-fishing"
+    pack = tmp_path / "campaigns" / "rules" / "sample"
+    shutil.copytree(Path(__file__).parents[1] / "playtests" / "rules" / "sample", pack)
+    (pack / "pictures").mkdir()
+    png = b"\x89PNG\r\n\x1a\n" + b"\0" * 16
+    (pack / "pictures" / "marsh-folk.png").write_bytes(png)
+    (pack / "pictures" / "Not Listed.png").write_bytes(png)  # not a pack picture name
+    (pack / "pictures" / "broken.png").write_text("not a picture")
+    token = login(client)
+    form = {"csrf": token, "name": "made", "ruleset": "d20", "character": "Wren", "rules": "sample"}
+    client.post("/campaigns", data={**form, "build": "on"})
+    url = "/campaigns/made/create/player"
+    picture = "/campaigns/made/rules/pictures/marsh-folk.png"
+    page = client.get(f"{url}?step=kin&pick=marsh-folk").text
+    # With no card picture, the card shows the top of the large one.
+    assert f'<span class="card-picture crop"><img src="{picture}"' in page
+    assert f'<img class="option-portrait" src="{picture}"' in page
+    assert page.count("card-picture") == 1  # the other kin keep their initial
+    shown = client.get(picture)
+    assert shown.status_code == 200 and shown.headers["content-type"] == "image/png"
+    for missing in ("broken.png", "nope.png", "Not%20Listed.png", "rules.toml"):
+        assert client.get(f"/campaigns/made/rules/pictures/{missing}").status_code == 404
+    (pack / "pictures" / "marsh-folk-card.png").write_bytes(png)
+    page = client.get(f"{url}?step=kin").text
+    assert (
+        '<span class="card-picture"><img src="/campaigns/made/rules/pictures/marsh-folk-card.png"'
+        in page
+    )
+    client.post("/logout", data={"csrf": token})
+    assert client.get(picture, follow_redirects=False).status_code != 200
 
 
 class _LuckBar:

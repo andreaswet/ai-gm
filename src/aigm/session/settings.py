@@ -141,6 +141,39 @@ def rules_pack_folder(pack_id: str, data_dir: Path | None = None) -> Path:
     return (data_dir or data_directory()) / "rules" / pack_id
 
 
+_PICTURE_FILE = re.compile(r"[a-z0-9][a-z0-9-]*\.[a-z]+")
+
+
+def picture_slug(name: str) -> str:
+    """The file stem of a pack's picture for a thing called ``name`` (D-121): its letters and
+    digits in lower case, joined by hyphens."""
+    return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+
+
+def rules_pictures(pack_id: str | None, data_dir: Path | None = None) -> dict[str, str]:
+    """The pictures in a rules pack's ``pictures`` folder (D-121), as file stem to file name."""
+    if pack_id is None:
+        return {}
+    try:
+        files = sorted((rules_pack_folder(pack_id, data_dir) / "pictures").iterdir())
+    except OSError:
+        return {}
+    return {
+        file.stem: file.name
+        for file in files
+        if _PICTURE_FILE.fullmatch(file.name) and file.suffix in _PICTURE_TYPES
+    }
+
+
+def read_rules_picture(
+    pack_id: str | None, name: str, data_dir: Path | None = None
+) -> tuple[bytes, str] | None:
+    """One picture of a rules pack (D-121): its bytes and media type, or None."""
+    if pack_id is None or _PICTURE_FILE.fullmatch(name) is None:
+        return None
+    return _read_picture(rules_pack_folder(pack_id, data_dir) / "pictures" / name)
+
+
 def list_rules_packs(data_dir: Path) -> list[str]:
     """IDs of the rules pack folders in the data directory that have a ``rules.toml``."""
     try:

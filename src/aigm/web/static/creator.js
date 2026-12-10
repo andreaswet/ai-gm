@@ -20,6 +20,12 @@
       apply();
     });
   }
+  // A picture that fails to load gives way to the option's initial.
+  for (const img of document.querySelectorAll("[data-picture]")) {
+    const drop = () => (img.closest(".card-picture") || img).remove();
+    if (img.complete && img.naturalWidth === 0) drop();
+    else img.addEventListener("error", drop);
+  }
   // Looking at an option reloads the page: keep the list where the player left it.
   const list = document.querySelector("[data-keep-scroll]");
   const key = `creator-scroll:${location.pathname}:${list?.dataset.keepScroll}`;

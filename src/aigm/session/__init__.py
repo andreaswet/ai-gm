@@ -35,6 +35,7 @@ from aigm.session.campaign import (
     UsageView,
     WaitingView,
     campaign_access,
+    campaign_rules_pack,
     create_campaign,
     delete_campaign,
     load_ruleset,
@@ -63,6 +64,9 @@ from aigm.session.settings import (
     list_settings,
     load_setting,
     load_setting_pack,
+    picture_slug,
+    read_rules_picture,
+    rules_pictures,
 )
 
 __all__ = [
@@ -105,6 +109,7 @@ __all__ = [
     "WAITING_MESSAGE",
     "WaitingView",
     "campaign_access",
+    "campaign_rules_pack",
     "config_path",
     "create_campaign",
     "data_directory",
@@ -118,8 +123,11 @@ __all__ = [
     "load_ruleset",
     "load_setting",
     "load_setting_pack",
+    "picture_slug",
     "portrait_ids",
     "read_portrait",
+    "read_rules_picture",
     "remove_portrait",
+    "rules_pictures",
     "save_portrait",
 ]

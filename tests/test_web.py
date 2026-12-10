@@ -1592,10 +1592,22 @@ def test_an_ended_campaign_shows_the_story_and_refuses_turns(
         db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
     token = login(client)
     page = client.get("/campaigns/over")
-    assert page.status_code == 200 and "The campaign has ended" in page.text
+    assert page.status_code == 200 and "Your characters have fallen" in page.text
     assert 'id="action"' not in page.text
     refused = client.post("/campaigns/over/turn", data={"action": "I wake", "csrf": token})
     assert refused.status_code == 409 and "The campaign has ended" in refused.text
+    # Play on with a new character made on the creator page (D-055, issue #406).
+    started = client.post(
+        "/campaigns/over/play-on",
+        data={"character": "Moss", "csrf": token},
+        follow_redirects=False,
+    )
+    assert started.headers["location"] == "/campaigns/over/create/pc2"
+    assert client.get("/campaigns/over", follow_redirects=False).status_code == 303
+    client.post("/campaigns/over/create/pc2", data={"action": "roll_rest", "csrf": token})
+    done = client.post("/campaigns/over/create/pc2", data={"action": "finish", "csrf": token})
+    assert done.status_code == 200 and 'id="action"' in done.text and "Moss" in done.text
+    assert "Moss joins the story" in done.text
 
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"portrait"
@@ -1770,6 +1782,9 @@ class _TwoSteps:
     def finish(self, draft: dict) -> dict:
         sheet = self._inner.new_character({"name": draft["name"]})
         return {**sheet, "colour": draft["colour"]}
+
+    def join_late(self, sheet: dict, state: dict, dice: object) -> tuple[dict, list]:
+        return sheet, []
 
 
 def test_characters_are_made_step_by_step_before_the_first_turn(

@@ -479,6 +479,7 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
             history=history,
             waiting=session.waiting(),
             ended=session.ended,
+            successors=session.successors(),
             panel=session.panel(panel_actor),
             panel_actor=panel_actor,
             turn_of=session.turn_of(),
@@ -792,6 +793,32 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
                 return play_page(
                     request, name, session, status_code=409, error="That turn is already undone."
                 )
+        return RedirectResponse(request.url_for("play", name=name).path, status_code=303)
+
+    @app.post("/campaigns/{name}/play-on")
+    def play_on(
+        request: Request,
+        name: str,
+        companion: Field = "",
+        character: Field = "",
+        csrf: Field = "",
+    ) -> Response:
+        """After every player character died: take over a companion, or start making a new
+        character who joins (D-055, issue #406)."""
+        verify_form(request, csrf)
+        with open_campaign(existing_campaign_path(name)) as session:
+            try:
+                if companion:
+                    session.take_over(companion)
+                else:
+                    pc = session.start_new_character(character)
+                    return RedirectResponse(
+                        request.url_for("creator", name=name, pc=pc).path, status_code=303
+                    )
+            except TurnWaitingError:
+                return play_page(request, name, session, status_code=409, error=WAITING_MESSAGE)
+            except (LookupError, CreationError) as exc:
+                return play_page(request, name, session, status_code=400, error=str(exc))
         return RedirectResponse(request.url_for("play", name=name).path, status_code=303)
 
     @app.post("/campaigns/{name}/press")

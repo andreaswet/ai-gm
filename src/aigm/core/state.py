@@ -95,7 +95,7 @@ class GameState:
     """The fight in progress, or ``None``. Its shape belongs to the ruleset (D-035)."""
     party: list[str] = field(default_factory=list)
     """Ids of the player characters the player plays, in order; empty for a lone character
-    (D-035). Fixed at the start; splitting and joining come later."""
+    (D-035). Set at the start; a new or taken-over character replaces the dead (issue #406)."""
 
     def __post_init__(self) -> None:
         for key, ent in self.entities.items():

@@ -530,3 +530,43 @@ def train(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
         changes.deltas,
         details,
     )
+
+
+def join_late(rules: D20, sheet: JSON, state: JSON, dice: Dice) -> tuple[JSON, list[str]]:
+    """A new player character joining after the party fell (D-055, issue #406): one extra
+    advancement roll per session the campaign has played, on the profession's skills in
+    turn, and heroic abilities up to the most any earlier player character had."""
+    chars = state["entities"]
+    earlier = [chars[e] for e in state.get("party") or [] if e in chars]
+    played = max((_session(c)["n"] for c in earlier), default=1) - 1
+    name, cap = entity_title(sheet) or "The new character", rules.pack.max_attribute
+    skills, lines = dict(sheet["skills"]), []
+    creation = rules.pack.creation
+    profession = creation.professions.get(sheet.get("profession", "")) if creation else None
+    order = [s for s in (profession.skills if profession else ()) if s in skills] or sorted(skills)
+    for n in range(played):
+        skill = order[n % len(order)]
+        level = skills[skill]
+        (roll,) = dice.roll(1, 20, label=f"{name} {skill} advancement")
+        up = roll > level and level < cap
+        if up:
+            skills[skill] = level + 1
+        lines.append(f"{name}'s {skill} {'improves' if up else 'stays'}")
+    abilities = list(sheet.get("abilities") or [])
+
+    def heroic(held: object) -> int:
+        table = rules.pack.abilities
+        names = held if isinstance(held, list) else []
+        return sum(1 for a in names if a in table and not table[a].kin)
+
+    want = max((heroic(c.get("abilities")) for c in earlier), default=0)
+    while heroic(abilities) < want:
+        options = eligible(rules, {**sheet, "abilities": abilities}, skills)
+        if not options:
+            break
+        (pick,) = dice.roll(1, len(options), label=f"{name} heroic ability")
+        abilities.append(options[pick - 1])
+        lines.append(f"{name} gains {options[pick - 1]}")
+    out = {**sheet, "skills": skills, "abilities": abilities}
+    out["session"] = {"n": played + 1, "since": state.get("turn", 0)}
+    return out, lines

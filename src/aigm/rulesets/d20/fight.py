@@ -287,7 +287,8 @@ def next_round(fight: JSON, dice: Dice) -> JSON:
         "fighters": fighters,
         "joining": [],
         "acted": [],
-        "reacted": [],
+        "reacted": list(fight.get("stunned", [])),  # a control spell's victims (D-101)
+        "stunned": [],
         "waited": [],
         "struck": [],
         "log": [],

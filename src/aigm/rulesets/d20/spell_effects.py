@@ -8,14 +8,19 @@ from typing import TYPE_CHECKING
 from aigm.core.delta import FIGHT_TARGET
 from aigm.ruleset import JSON, Action, IntentError, Resolution, StateDelta
 from aigm.rulesets.d20 import fight as fights
+from aigm.rulesets.d20 import lasting
 from aigm.rulesets.d20.magic import Spell
 
 if TYPE_CHECKING:
     from aigm.dice import Dice
     from aigm.rulesets.d20 import D20, _Changes
 
-EFFECTS = ("damage", "heal", "push", "test_harm")
+EFFECTS = ("damage", "heal", "push", "test_harm", "hold", "resist", "boost", "ward", "dispel")
 """Spell effects this module carries out."""
+HOSTILE = ("damage", "push", "test_harm", "hold", "resist")
+"""Effects a ward weakens."""
+SELF = ("heal", "boost", "ward", "dispel")
+"""Effects cast on the caster when no one else is named."""
 CHAIN_METERS = 2
 """How far a chain jumps from one target to the next."""
 
@@ -43,7 +48,7 @@ def targets(rules: D20, spell: Spell, action: Action, state: JSON) -> list[str]:
     for eid in out:
         if eid not in state["entities"] or eid not in present:
             raise IntentError(f"{eid!r} isn't here")
-    if spell.effect == "heal" and not out and not spell.others_only:
+    if spell.effect in SELF and not out and not spell.others_only:
         out = [actor]
     if spell.others_only and actor in out:
         raise IntentError(f"{spell.name} can't be cast on the caster")
@@ -96,7 +101,12 @@ def apply(
             row["note"] = f"{spell.name} {why}"
             stop_chain = stop_chain or i == 0
             continue
-        if spell.effect != "heal" and fight is not None:
+        lower = lasting.ward(char) if spell.effect in HOSTILE and eid != action.actor else 0
+        if lower >= power:
+            row["note"] = f"a ward on {name} stops {spell.name}"
+            stop_chain = stop_chain or i == 0
+            continue
+        if spell.effect in HOSTILE and fight is not None:
             how = _defence(action, spell, eid, i, details)
             if how is not None:
                 fight, rolled = _defend(rules, fight, changes, eid, how, dragon, dice)
@@ -109,6 +119,14 @@ def apply(
         if spell.effect == "heal":
             row.update(_heal(rules, spell, changes, eid, count, sides, dice))
             continue
+        if spell.effect in ("hold", "resist", "boost", "ward", "dispel"):
+            if lower:
+                row["warded"] = lower
+            fight = lasting.land(
+                rules, spell, changes, action.actor, eid, power - lower, fight, dice, row,
+                eid in party,
+            )  # fmt: skip
+            continue
         if spell.effect == "test_harm":
             skill = spell.skill or ""
             _, chance = rules._target(char, skill, name, npc=eid not in party)
@@ -119,7 +137,8 @@ def apply(
             row["test"] = {"skill": skill, "roll": test.kept, "target": chance}
             if test.success:
                 continue
-        raw = sum(dice.roll(count, sides, label=f"{spell.name} on {name}")) if count else 0
+        mine = count - lower
+        raw = sum(dice.roll(mine, sides, label=f"{spell.name} on {name}")) if mine > 0 else 0
         if spell.effect == "push":
             row["meters"] = raw
             if fight is not None and eid in fight.get("cards", {}) and eid not in party:
@@ -321,6 +340,8 @@ def brief_lines(details: JSON) -> list[str]:
             if row.get("injury"):
                 line += f" and recovers from {row['injury']}"
             lines.append(line + ".")
+        elif said := lasting.brief_lines(row):
+            lines += said
         elif row.get("test") and "damage" not in row:
             lines.append(f"{who} keeps their footing ({row['test']['skill']}).")
         elif "damage" in row:

@@ -203,6 +203,18 @@ instead of adding a die), `only` (natures it works on), `not_monsters`, `not_siz
 `injuries` (`healing` or `any`: a healing spell also heals one severe injury),
 `others_only` and `prone` (a push leaves its targets prone). A natural 1's "double" pick
 counts the damage or healing twice.
+Lasting spells (issue #386) are kept on the target's sheet with an end on the game
+clock from `duration`; `concentration` ends when the caster takes another action, is
+hurt or gives in to fear. `boost` raises `armor` or `movement` (`amount` a power level),
+gives a `boon` on rolls of `boosts`, or adds `dice` to unarmed hits. `hold` stops the
+target moving until it breaks free with a roll of `skill` (a boon against power level 1,
+a bane against level 3), as its action (`escape = "action"`, a helper gives a boon) or a
+free roll each round (`escape = "turn"`). `resist` makes the target roll the WP
+attribute the same way: `sleep` (woken by a blow; one who resists still gets
+`condition`) or `control` (the victim loses its next turn). `ward` lowers the power of
+hostile spells cast at the target by its own; `dispel` ends the strongest running spell
+no stronger than itself. `protect` is a reaction spell offered at the defence pause: it
+takes `dice` off the blow.
 
 A foe sheet can say `never_breaks = true` for a foe that never flees or
 surrenders (issue #317). Any other foe may give up once it is badly hurt (half

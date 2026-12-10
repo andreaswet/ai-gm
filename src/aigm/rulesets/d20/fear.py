@@ -10,7 +10,7 @@ from aigm.core.names import entity_title
 from aigm.core.state import GameState
 from aigm.dice import Dice
 from aigm.ruleset import JSON, Action, Choice, IntentError, Pick, Resolution, StateDelta
-from aigm.rulesets.d20 import abilities
+from aigm.rulesets.d20 import abilities, lasting
 from aigm.rulesets.d20 import fight as fights
 
 if TYPE_CHECKING:
@@ -385,6 +385,11 @@ def _settle(
         effect = rules.pack.fear[draw - 1]
         row = {**row, "draw": draw, "effect": effect.effect, "text": effect.text}
         deltas, spread, facts = _effect(rules, state, dice, progress, row["id"], effect)
+        from aigm.rulesets.d20 import _applied, _Changes
+
+        shaken = _Changes(_applied(state, [*result.deltas, *deltas]))
+        if lasting.end_concentration(shaken, row["id"]):  # fear breaks concentration (D-101)
+            deltas = [*deltas, *shaken.deltas]
         summary += f". {name}: {effect.text}"
         if facts:
             summary += f" ({', '.join(facts)})"

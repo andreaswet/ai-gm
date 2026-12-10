@@ -280,6 +280,13 @@ def test_a_mage_is_made_with_a_school_spells_tricks_and_a_grimoire() -> None:
         "Mend tide",
         "Undertow",
         "Grave hush",
+        "Tide shell",
+        "Quick current",
+        "Sure stroke",
+        "Kelp snare",
+        "Still mind",
+        "Unweave",
+        "Spray shield",
     }
     assert {o.id for o in steps["tricks"].options} == {"Drip", "Glimmer"}
     draft = RS.apply_creation_choice(draft, "spells", "Still water", Dice(1))

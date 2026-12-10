@@ -145,6 +145,7 @@ from aigm.rulesets.d20 import (
     gear,
     hazards,
     journey,
+    lasting,
     maneuvers,
     needs,
     npc_combat,
@@ -275,6 +276,7 @@ CODE_ONLY = (
     *needs.FIELDS,
     *experience.FIELDS,
     casting.CURSES,
+    lasting.LASTING,
 )
 """Sheet entries the rules write; the extractor may not create them (D-036). The pack's
 attributes are code-only too (issue #315)."""
@@ -295,6 +297,7 @@ ACTIONS = (
     "take_off",
     "put_on",
     "cast",
+    "break_free",
 )
 """What takes a character's action on their turn in a fight (D-056). A cast that is a
 reaction or a second spell doesn't (D-101)."""
@@ -994,6 +997,17 @@ class D20:
                 *casting.schema(self),
                 *self._trade_actions(),
                 _action_spec("escape", "Try to escape a grapple.", {}),
+                *(
+                    [
+                        _action_spec(
+                            "break_free",
+                            "Try to break free of a spell that holds the actor.",
+                            {"helper": {"type": "string"}},
+                        )
+                    ]
+                    if self.pack.spells
+                    else []
+                ),
                 _action_spec("release", "Release the foe the actor is grappling.", {}),
                 _action_spec(
                     "repair",
@@ -1341,7 +1355,10 @@ class D20:
 
     def resolve(self, action: Action, state: JSON, dice: Dice) -> Resolution:
         """Resolve an action; a dragon or demon marks the skill rolled (D-099)."""
-        return experience.on_roll(self, action, state, self._resolve(action, state, dice))
+        held = lasting.concentrating(state, action.actor) if action.kind in ACTIONS else []
+        result = self._resolve(action, state, dice)
+        result = lasting.after_action(self, action, state, held, result)
+        return experience.on_roll(self, action, state, result)
 
     def _resolve(self, action: Action, state: JSON, dice: Dice) -> Resolution:
         if action.kind == "end_session":
@@ -1411,6 +1428,8 @@ class D20:
             return casting.cast(self, action, state, dice)
         if action.kind == "prepare":
             return casting.prepare(self, action, state, dice)
+        if action.kind == "break_free":
+            return lasting.break_free(self, action, state, dice)
         if action.kind != "test":
             raise ValueError(f"unknown action kind {action.kind!r}")
         entities = state["entities"]
@@ -1455,6 +1474,7 @@ class D20:
         banes += self._condition_banes(char, attribute, skill)
         if state.get("fight") and action.actor in state["fight"].get("pcs", []):
             boons += self._song(state, action.actor, False)
+        boons += lasting.boons(char, skill)
         use = abilities.on_test(
             self.pack.abilities, char, params, skill, attribute, name, opposed=opponent is not None
         )
@@ -2256,6 +2276,10 @@ class D20:
                 reason=spent or "This rules pack has no dodge rule.",
             ),
             *self._ability_defences(pending, state, whom),
+            *(
+                Choice(c["id"], c["label"], c["hint"], enabled=not c["reason"], reason=c["reason"])
+                for c in lasting.protect_choices(self, char, pending["target"], state, whom)
+            ),
             Choice("take", "Take it", f"{whom}Let {attacker}'s blow land."),
         ]
 
@@ -2759,6 +2783,7 @@ class D20:
                     log.append(turned[-1])
             brawl_blow = capture or (bool(fight and fight.get("brawl")) and fights.brawler(char))
             damage, defence, defended, counter_damage, moved_by = 0, None, False, None, 0
+            ward_cut = 0
             critical = "double"
             effects: list[str] = []
             broken = None
@@ -2851,6 +2876,15 @@ class D20:
                             ].get("rallied")
                             continue
                     break
+                if defence and defence.startswith("spell:"):  # a reaction spell (D-101)
+                    spell_name = defence.removeprefix("spell:")
+                    if spell_name in casting.magic.known(changes[target]):
+                        warded = lasting.protect(
+                            self, changes, target, spell_name, dice, target in pcs
+                        )
+                        defence_slip.extend(warded["slip"])
+                        ward_cut = warded["cut"]
+                    defence = "take"
                 how, names = abilities.split_defence(defence or "take")
                 used = self._defence_abilities(changes[target], how, names, shot, area)
                 defence = how if how in DEFENCES else "take"
@@ -3017,6 +3051,9 @@ class D20:
             log.append(_attack_line(attacks[-1], target_name))
             log.extend(effects)
             log.extend(_mishap_lines(foe_mishap, name))
+            if ward_cut and damage:
+                damage = max(0, damage - ward_cut)
+                attacks[-1].update(damage=damage, softened=ward_cut)
             # A fall before this turn's upkeep waits a turn for its first death roll.
             self._hurt(changes, target, damage, True, before, harm, brawl_blow)
             attacks[-1]["hp_after"] = changes[target].get("hp")
@@ -3665,12 +3702,15 @@ class D20:
         if self.pack.movement is None:
             return None
         own = char.get("movement")
-        return perils.movement(self, char, own if _whole(own, 0) else self.pack.movement)
+        own = (own if _whole(own, 0) else self.pack.movement) + lasting.boost_total(
+            char, "movement"
+        )
+        return perils.movement(self, char, own)
 
     def _left(self, fight: JSON | None, eid: str, char: JSON) -> int:
         """The meters of movement left in the character's turn (D-056)."""
         used = fights.turn_used(fight, eid)
-        if used.get("stuck"):  # failed the carry roll: no movement this round (#323)
+        if used.get("stuck") or lasting.held(char):  # stuck (#323) or held by a spell
             return 0
         full = (self._movement(char) or 0) * (2 if used["dash"] else 1)
         return max(0, full - used["moved"])
@@ -3830,6 +3870,7 @@ class D20:
             return
         if char.get("asleep") and not char["asleep"].get("deep"):
             changes.set(eid, "asleep", None)  # a blow wakes a sleeper (issue #363)
+        lasting.end_concentration(changes, eid)  # pain breaks concentration (D-101)
         if brawl:
             if hp > 0:
                 changes.set(eid, "hp", max(0, hp - damage))
@@ -4030,6 +4071,8 @@ class D20:
         if (bound := prisoners.bound(state, action.actor, action.kind)) is not None:
             return bound
         partner, held = maneuvers.partner(state, action.actor)
+        if action.kind == "move" and lasting.held(actor):
+            return f"{who} is held fast by a spell"
         if (held and action.kind not in ("escape", "freeform", "hold")) or (
             partner and action.kind in ("stand", "move", "wait")
         ):
@@ -4186,8 +4229,13 @@ class D20:
         """What the character's armor takes off a hit of this kind of damage, natural armor
         included (D-054)."""
         natural = char.get("natural_armor", 0)
-        return (natural if _whole(natural, 0) else 0) + sum(
-            armor.value + armor.bonus.get(kind or "", 0) for _, _, armor in self._worn_armor(char)
+        return (
+            (natural if _whole(natural, 0) else 0)
+            + lasting.boost_total(char, "armor")
+            + sum(
+                armor.value + armor.bonus.get(kind or "", 0)
+                for _, _, armor in self._worn_armor(char)
+            )
         )
 
     @staticmethod
@@ -4735,7 +4783,7 @@ class D20:
             banes = [*banes, "Weak spot"]
         prone = fights.is_prone(fight, target) and not ranged  # a boon in melee only
         boons = [*([f"{foe_name} is prone"] if prone else []), *help_boon, *use.boons]
-        boons += self._song(state, action.actor, False)
+        boons += self._song(state, action.actor, False) + lasting.boons(char, weapon.skill)
         if char.get("frenzy") and not ranged:
             boons.append(str(char["frenzy"]))
         roll = roll_as or roll_under(chance, boons, banes, dice, f"{weapon.skill} attack")
@@ -5034,6 +5082,8 @@ class D20:
         base = sum(dice.roll(*weapon.damage, label=f"{name} damage"))
         crit = sum(dice.roll(*weapon.damage, label=f"{name} critical")) if double else 0
         extra = self._bonus(char, weapon, dice, name)
+        if weapon is self.pack.weapons.get(self.pack.unarmed or ""):
+            extra += lasting.unarmed(char, dice, name)
         if prone and self.pack.prone_damage:
             extra += sum(dice.roll(1, self.pack.prone_damage, label=f"{name} prone damage"))
         return base, crit, extra
@@ -6103,6 +6153,8 @@ class D20:
         hazard_lines += hazards.elapse(self, state, changes, end, dice)
         hazard_lines += perils.elapse(self, state, changes, rounds, dice)
         hazard_lines += casting.mornings(self, changes, changes.clock, end, dice)
+        party = list(state.get("party") or [])
+        hazard_lines += lasting.expire(self, changes, end, rounds, dice, party)
         return {
             "time_of_day": f"Day {day}, {SHIFT_NAMES[shift]}",
             **({"injuries_healed": healed} if healed else {}),
@@ -6650,6 +6702,9 @@ class D20:
                 summary = f"{strike['name']} hits {strike['target']} but the armor stops the blow"
         lines = [summary + "."] if summary else []
         lines += casting.brief_lines(details)
+        lines += [
+            f"{line}: concentration broken." for line in details.get("concentration_lost", [])
+        ]
         if details.get("abilities"):
             who = details.get("ability_user") or "The character"
             if details.get("gm_tells"):

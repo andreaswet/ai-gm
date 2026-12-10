@@ -449,7 +449,7 @@ def split_defence(choice: str) -> tuple[str, list[str]]:
 
 
 def is_defence(choice: object) -> bool:
-    return isinstance(choice, str) and (choice.startswith(("parry+", "dodge+", "swap:")))
+    return isinstance(choice, str) and (choice.startswith(("parry+", "dodge+", "swap:", "spell:")))
 
 
 def round_start(

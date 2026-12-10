@@ -81,6 +81,12 @@ to `$AIGM_DATA_DIR/rules/sample`.
   `thrown` (dice for meters hurled, the same damage, landing prone), `weapon` with
   `weapon_times` (the sheet's weapon dice, rolled again without a weapon),
   `prone_damage`, `drain` (the monster heals the damage) and `fear_bane`.
+  Any foe sheet may also have (D-109) `fearless`, `persuadable` (`true`, `false` or
+  `"bane"`), `regenerate` (dice healed each turn), `flock` (members, each with `hp`),
+  `cowardly` (flees at half), `sunlight` (`"bane"` or `"stone"`), and `harmed_by` (types,
+  or `magic`, that get past `immune = ["all"]` and `resist = ["weapons"]`).
+- `[sunlight]` (D-109) gives `damage = [dice, sides]` for foes whose sheet names
+  `sunlight`, once the GM says they stand in direct sunlight.
 - `[falling]` (issue #364) gives `meters` of height per damage die, the die
   `sides`, and the `skill` whose success halves the dice.
 - `[water]` (issue #364) gives the swim `skill`, the `heavy` armor that gives a

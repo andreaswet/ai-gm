@@ -225,7 +225,7 @@ def _damage(
                 for _, _, a in rules._worn_armor(char)
                 if a.metal
             )
-    damage = rules._resisted(char, spell.damage_type, max(0, raw - armor))
+    damage = rules._resisted(char, spell.damage_type, max(0, raw - armor), magic=True)
     row.update(raw=raw, armor=armor, damage=damage, hp_before=char.get("hp"))
     if damage and isinstance(char.get("hp"), int):
         rules._hurt(changes, eid, damage, pc, True, harm)
@@ -333,7 +333,7 @@ def double(rules: D20, state: JSON, resolution: Resolution) -> Resolution:
     for row in rows:
         row = dict(row)
         if row.get("raw") and "damage" in row:
-            extra = rules._resisted(changes[row["id"]], spell.damage_type, row["raw"])
+            extra = rules._resisted(changes[row["id"]], spell.damage_type, row["raw"], magic=True)
             rules._hurt(changes, row["id"], extra, row["id"] in party, True, harm)
             row["damage"] += extra
         elif row.get("raw") and "healed" in row:

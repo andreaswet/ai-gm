@@ -379,6 +379,71 @@ attacks = [
   { text = "It bites with rotten teeth.", damage = [1, 6], effect = "disease", disease = "Marsh ague", dodge = false },
 ]
 
+# Made-up foes for the sheet rules beyond the attack table (D-109).
+# Bones that can't be scared or talked round, and shun the sun.
+[foes.barrow-bones]
+creature = "humanoid"
+hp = 6
+skills = { Blades = 11, Evading = 8 }
+weapon = "Club"
+nature = ["undead"]
+fearless = true
+persuadable = false
+resist = ["pierce"]
+sunlight = "bane"
+
+# A flock: hp is each member's; its Ferocity is how many are still up; it flees at half.
+[foes.rook-swarm]
+creature = "monster"
+hp = 5
+flock = 4
+cowardly = true
+size = "swarm"
+attacks = [
+  { text = "The rooks peck.", damage = [1, 4], type = "pierce" },
+  { text = "The rooks mob one foe.", damage = [1, 6], type = "pierce" },
+  { text = "The rooks shriek.", effect = "fear" },
+  { text = "The rooks dive.", damage = [1, 4], type = "pierce", area = true },
+  { text = "The rooks claw at eyes.", damage = [1, 3], condition = "clumsy" },
+  { text = "The rooks scatter and return.", damage = [1, 2], type = "pierce" },
+]
+
+# It heals each turn, can be talked round with a bane, and turns to stone in the sun.
+[foes.moss-troll]
+creature = "monster"
+hp = 20
+regenerate = [1, 4]
+persuadable = "bane"
+sunlight = "stone"
+attacks = [
+  { text = "It swipes.", damage = [1, 8], type = "slash" },
+  { text = "It bites.", damage = [1, 6], type = "pierce" },
+  { text = "It stamps.", damage = [1, 6], type = "blunt", effect = "knock_down" },
+  { text = "It roars.", effect = "fear" },
+  { text = "It flings a stone.", damage = [1, 4], type = "blunt" },
+  { text = "It grabs and squeezes.", damage = [1, 6], type = "blunt" },
+]
+
+# Only fire and magic touch it.
+[foes.mist-shade]
+creature = "monster"
+hp = 12
+immune = ["all"]
+harmed_by = ["fire", "magic"]
+attacks = [
+  { text = "A cold touch.", damage = [1, 6], ignore_armor = true },
+  { text = "A wail.", effect = "fear" },
+  { text = "A shove of chill air.", effect = "push", push = 2 },
+  { text = "A grip on the heart.", damage = [1, 4], condition = "fearful", effect = "condition" },
+  { text = "A flicker.", damage = [1, 2] },
+  { text = "A rush.", damage = [1, 4], effect = "knock_down" },
+]
+
+# Damage that direct sunlight deals to a foe sheet with sunlight (D-109): per stretch for
+# "bane", per round in a fight for "stone".
+[sunlight]
+damage = [1, 6]
+
 # What a new person is rolled on (D-068). Made up for tests.
 [people]
 kin = { marsh-folk = 6, hill-folk = 3, river-folk = 1 }

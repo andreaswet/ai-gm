@@ -163,6 +163,7 @@ def _susceptible(char: JSON) -> bool:
     return (
         char.get("kind") == "character"
         and char.get("creature") != "monster"
+        and not char.get("fearless")  # D-109
         and not char.get("dead")
     )
 

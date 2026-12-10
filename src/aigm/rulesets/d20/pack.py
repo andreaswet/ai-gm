@@ -186,6 +186,8 @@ class NpcRules:
 
 
 FOE_CREATURES = ("humanoid", "animal", "monster")
+SUNLIGHT = ("bane", "stone")
+"""What direct sunlight does to a foe sheet that names it (D-109)."""
 """Creature words a foe sheet may set; a monster's sheet has an attack table (D-054)."""
 MONSTER_EFFECTS = ("none", "knock_down", "push", "condition", "fear", "poison", "disease", "held")
 """What a row of a monster's attack table does besides its damage. Held is narrated until
@@ -258,7 +260,22 @@ class FoeSheet:
     damage_bonus: int = 0
     """Sides of the damage bonus die, or 0 for none."""
     movement: int | None = None
-    persuadable: bool | None = None
+    persuadable: bool | str | None = None
+    """``True`` or ``"bane"`` (with a bane) lets a monster be persuaded; ``False`` stops
+    anyone being persuaded (D-109)."""
+    fearless: bool = False
+    """Never scared, though not a monster, such as the undead (D-109)."""
+    regenerate: tuple[int, int] | None = None
+    """Dice of HP it heals on each of its turns in a fight (D-109)."""
+    flock: int | None = None
+    """A swarm of this many, each with ``hp``; its Ferocity is the members still up (D-109)."""
+    cowardly: bool = False
+    """It flees once it is down to half its HP, half its flock (D-109)."""
+    sunlight: str | None = None
+    """``bane`` or ``stone``: what direct sunlight does to it (D-109)."""
+    harmed_by: tuple[str, ...] = ()
+    """Damage types, or ``magic``, that get past ``immune = ["all"]`` and ``resist =
+    ["weapons"]`` (D-109)."""
     nature: tuple[str, ...] = ()
     """Kinds that rules or abilities refer to, such as undead."""
     abilities: tuple[str, ...] = ()
@@ -432,6 +449,8 @@ class RulesPack:
     hazards: dict[str, tuple[int, int]] = field(default_factory=dict)
     foes: dict[str, FoeSheet] = field(default_factory=dict)
     """Foe sheets by kind (D-054)."""
+    sunlight: tuple[int, int] | None = None
+    """Damage dice direct sunlight deals to a foe whose sheet names ``sunlight`` (D-109)."""
     crafting_skill: str | None = None
     people: People | None = None
     """What a new person's sheet draws from (D-068), or ``None``."""
@@ -679,6 +698,7 @@ def _pack(data: dict[str, Any]) -> RulesPack:
             for name, dice in data.get("hazards", {}).items()
         },
         foes=foes,
+        sunlight=_sunlight(data.get("sunlight"), foes),
         crafting_skill=crafting,
         at_hand=at_hand,
         people=_people(data.get("people")),
@@ -1115,8 +1135,13 @@ def _foe(
             raise ValueError(f"{where}: {key} {name!r} is not in the pack's list")
         gear[key] = name
     persuadable = row.get("persuadable")
-    if persuadable is not None and type(persuadable) is not bool:
-        raise ValueError(f"{where}: persuadable must be a boolean")
+    if persuadable is not None and persuadable not in (True, False, "bane"):
+        raise ValueError(f"{where}: persuadable must be true, false or bane")
+    sunlight = row.get("sunlight")
+    if sunlight not in (None, *SUNLIGHT):
+        raise ValueError(f"{where}: sunlight must be one of {', '.join(SUNLIGHT)}")
+    flock = whole("flock", 2)
+    regenerate = row.get("regenerate")
     peacekeeper = row.get("peacekeeper", False)
     never_breaks = row.get("never_breaks", False)
     leader = row.get("leader", False)
@@ -1149,7 +1174,7 @@ def _foe(
             raise ValueError(f"{where}: a weapon row needs the sheet's weapon")
         if all(a.weapon for a in attacks):
             raise ValueError(f"{where}: some rows must work without the weapon")
-    for key in ("resist", "immune"):
+    for key in ("resist", "immune", "harmed_by"):
         items = row.get(key, [])
         if not isinstance(items, list):
             raise ValueError(f"{where}: {key} must be a list of damage types")
@@ -1168,6 +1193,11 @@ def _foe(
         damage_bonus=whole("damage_bonus", 0) or 0,
         movement=whole("movement", 0),
         persuadable=persuadable,
+        fearless=_flag(row, "fearless", where),
+        regenerate=None if regenerate is None else _dice_pair(regenerate, f"{where} regenerate"),
+        flock=flock,
+        cowardly=_flag(row, "cowardly", where),
+        sunlight=sunlight,
         peacekeeper=peacekeeper,
         never_breaks=never_breaks,
         leader=leader,
@@ -1272,6 +1302,17 @@ def _monster_attack(
         drain=_flag(row, "drain", where),
         fear_bane=_flag(row, "fear_bane", where),
     )
+
+
+def _sunlight(raw: Any, foes: dict[str, FoeSheet]) -> tuple[int, int] | None:
+    """``[sunlight] damage``, needed once a foe sheet names ``sunlight`` (D-109)."""
+    if raw is None:
+        if any(f.sunlight for f in foes.values()):
+            raise ValueError("a foe sheet with sunlight needs [sunlight] damage")
+        return None
+    if not isinstance(raw, dict):
+        raise ValueError("sunlight must be a table")
+    return _dice_pair(raw.get("damage"), "sunlight.damage")
 
 
 def _checked_disease(rules: DiseaseRules | None, foes: dict[str, FoeSheet]) -> DiseaseRules | None:

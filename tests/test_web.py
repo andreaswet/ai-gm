@@ -794,6 +794,95 @@ def test_upload_replaces_pack_for_new_campaigns_only(client: TestClient, tmp_pat
     assert "<h1>New Alderbank · Mereward</h1>" in client.get(after.headers["location"]).text
 
 
+RULES_SAMPLE = Path(__file__).parents[1] / "playtests" / "rules" / "sample" / "rules.toml"
+PNG = b"\x89PNG\r\n\x1a\n" + b"\0" * 16
+
+
+def _upload_rules(
+    client: TestClient,
+    token: str,
+    *extra: tuple[str, bytes],
+    manifest: str | None = None,
+    name: str = "sample/rules.toml",
+) -> Response:
+    payload = BytesIO()
+    with zipfile.ZipFile(payload, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr(name, RULES_SAMPLE.read_text() if manifest is None else manifest)
+        for path, content in extra:
+            archive.writestr(path, content)
+    return client.post(
+        "/rules/upload",
+        data={"csrf": token},
+        files={"pack": ("pack.zip", payload.getvalue(), "application/zip")},
+        follow_redirects=False,
+    )
+
+
+def test_upload_rules_pack_with_pictures(client: TestClient, tmp_path: Path) -> None:
+    """Issue #477: a rules pack and its pictures (D-121) are installed from the app."""
+    logged_out = _upload_rules(client, "")
+    assert logged_out.status_code == 303 and logged_out.headers["location"] == "/login"
+    token = login(client)
+    assert _upload_rules(client, "incorrect").status_code == 403
+    root = tmp_path / "campaigns" / "rules"
+    assert not root.exists() and 'action="/rules/upload"' in client.get("/").text
+
+    uploaded = _upload_rules(
+        client,
+        token,
+        ("sample/pictures/marsh-folk.png", PNG),
+        ("sample/pictures/.DS_Store", b"Finder view settings"),
+        ("__MACOSX/sample/pictures/._marsh-folk.png", b"macOS metadata"),
+    )
+    assert uploaded.status_code == 303 and uploaded.headers["location"] == "/#rules-heading"
+    page = client.get("/").text
+    assert '<option value="sample">sample</option>' in page and "<li>sample</li>" in page
+    assert {p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file()} == {
+        "sample/rules.toml",
+        "sample/pictures/marsh-folk.png",
+    }
+    form = {"csrf": token, "name": "made", "ruleset": "d20", "character": "Wren", "rules": "sample"}
+    client.post("/campaigns", data={**form, "build": "on"})
+    picture = "/campaigns/made/rules/pictures/marsh-folk.png"
+    assert picture in client.get("/campaigns/made/create/player?step=kin").text
+    assert client.get(picture).status_code == 200
+
+    # The same folder name replaces the whole pack, pictures included.
+    assert _upload_rules(client, token).status_code == 303
+    assert [p.name for p in (root / "sample").iterdir()] == ["rules.toml"]
+    assert client.get(picture).status_code == 404
+
+
+def test_a_refused_rules_upload_keeps_the_installed_pack(
+    client: TestClient, tmp_path: Path
+) -> None:
+    token = login(client)
+    assert _upload_rules(client, token, ("sample/pictures/marsh-folk.png", PNG)).status_code == 303
+    pack = tmp_path / "campaigns" / "rules" / "sample"
+    refused: tuple[tuple[dict, str], ...] = (
+        ({"manifest": 'name = "Half a pack"\n'}, "d20: "),
+        ({"manifest": "name = "}, "d20: "),
+        ({"name": "sample/setting.toml"}, "Unsupported file type in ZIP"),
+        ({"name": "sample/pictures/reed.png"}, "one pack folder with a rules.toml file"),
+        ({"extra": ("sample/notes.txt", b"text")}, "Unsupported file type in ZIP"),
+        ({"extra": ("sample/map.png", PNG)}, "Unsupported file type in ZIP"),
+        ({"extra": ("sample/pictures/Marsh Folk.png", PNG)}, "lower-case letters"),
+        ({"extra": ("sample/pictures/notes.txt", b"text")}, "lower-case letters"),
+        ({"extra": ("sample/pictures/reed.png", b"text")}, "does not match its file type"),
+        ({"extra": ("sample/pictures/more/reed.png", PNG)}, "pictures in its pictures folder"),
+        ({"extra": ("other/pictures/reed.png", PNG)}, "one pack folder"),
+    )
+    for how, message in refused:
+        extra = (how.pop("extra"),) if "extra" in how else ()
+        response = _upload_rules(client, token, *extra, **how)
+        assert response.status_code == 400, message
+        assert "Rules pack could not be uploaded." in response.text
+        assert "Setting pack could not be uploaded." not in response.text
+        assert message in response.text
+        assert (pack / "rules.toml").read_text() == RULES_SAMPLE.read_text()
+        assert [p.name for p in (pack / "pictures").iterdir()] == ["marsh-folk.png"]
+
+
 def test_failed_replacement_preserves_pack(
     client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

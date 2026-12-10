@@ -54,6 +54,7 @@ from aigm.session.setting_upload import (
     SETTING_UPLOAD_LIMIT,
     SettingUploadNoSpace,
     SettingUploadTooLarge,
+    install_rules_archive,
     install_setting_archive,
 )
 from aigm.session.settings import (
@@ -116,6 +117,7 @@ __all__ = [
     "delete_campaign",
     "delete_portraits",
     "fake_providers",
+    "install_rules_archive",
     "install_setting_archive",
     "list_rules_packs",
     "list_settings",

@@ -5,7 +5,13 @@ list, which attribute each skill uses, the base-chance table, the conditions, th
 NPC default chance and the starting character (D-024). Packs from published
 games stay off GitHub.
 
-To install a pack, put its folder inside the `rules` folder in `AIGM_DATA_DIR`
+To install a pack from the app, compress its folder as a ZIP and upload it under
+**Rules packs** on the campaigns page (issue #477). The ZIP holds one folder with
+`rules.toml` and, if you like, a `pictures` folder. A pack with the same folder
+name is replaced whole, pictures included, so always upload the complete pack.
+The app checks the pack first and keeps the installed one if anything is wrong.
+
+To install a pack by hand, put its folder inside the `rules` folder in `AIGM_DATA_DIR`
 (`data` in the current directory when it is unset). The folder name is the pack
 ID and must start with a letter or digit, then letters, digits, hyphens or
 underscores. The folder holds `rules.toml` and, if you like, a `pictures` folder (see below).

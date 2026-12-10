@@ -34,7 +34,7 @@ from aigm.core import (
     NarratorInput,
     Scene,
 )
-from aigm.core.board import Board, board_for_place, generic_board
+from aigm.core.board import Board, board_for_place, describe, generic_board
 from aigm.core.names import entity_title
 from aigm.dice import Dice
 from aigm.llm import (
@@ -164,6 +164,7 @@ from aigm.ruleset import (
     Coins,
     CompelledTurns,
     DeclinedChoices,
+    FightBoards,
     Foe,
     FoeTurn,
     GMActionChoices,
@@ -447,7 +448,7 @@ class TurnPipeline:
         turn = state.turn + 1
         dice = Dice(seed)
         calls: list[LLMCall] = []
-        scene_text = _render_scene(state)
+        scene_text = _render_scene(state, self._board_text(state))
         recent = self.memory.recent_events(RECENT_TURNS)[::-1]
 
         data: Any = None
@@ -469,7 +470,7 @@ class TurnPipeline:
                     or "(none)",
                 ),
                 calls,
-                json_schema=_intent_schema(),
+                json_schema=_intent_schema(self._environments(state)),
             )
             data = _intent_data(intent.text)
             # Who acts: the player's choice, else the model's pick if it is a PC, else the first PC.
@@ -487,7 +488,7 @@ class TurnPipeline:
         else:
             # A button press: the ruleset already made the action, so there is no intent step.
             acting, action, foes, surprise = pressed.actor, pressed, pressed.foes, ()
-        board = self._fight_board(state, foes, dice)
+        board = self._fight_board(state, foes, dice, data, turn)
         if action is not None and board is not None:
             action = replace(action, board=board)
 
@@ -1165,13 +1166,48 @@ class TurnPipeline:
                 return reason.strip()
         return None
 
-    def _fight_board(self, state: GameState, foes: Sequence[Foe], dice: Dice) -> JSON | None:
-        """The board a fight that begins now is fought on: the place's, else a generic one
-        (D-040, D-120); ``None`` when a fight is already on, nobody fights or there is none."""
+    def _board_text(self, state: GameState) -> str | None:
+        """The fight board as text for the AI, when the fight in progress is on one (D-120)."""
+        if not isinstance(self.ruleset, FightBoards) or state.fight is None:
+            return None
+        view = self.ruleset.fight_board(state.to_json())
+        if view is None:
+            return None
+        data, positions = view
+        names = {
+            eid: entity_title(state.entities[eid].attrs) or eid
+            for eid in positions
+            if eid in state.entities
+        }
+        return describe(Board.from_json(data), positions, names, int(data.get("size", 2)))
+
+    def _environments(self, state: GameState) -> list[str]:
+        """The generic boards' environments the AI as GM may name, when a fight here would
+        need one: no fight yet, and no board for this place (D-120)."""
+        if state.fight is not None or self._place_board(state) is not None:
+            return []
+        return sorted({b.environment for b in self.boards if b.environment is not None})
+
+    def _place_board(self, state: GameState) -> Board | None:
+        chain = [place.id for place in state.place_chain(state.scene.location)]
+        return board_for_place(self.boards, chain)
+
+    def _fight_board(
+        self, state: GameState, foes: Sequence[Foe], dice: Dice, data: Any, turn: int
+    ) -> JSON | None:
+        """The board a fight that begins now is fought on: the place's, else one of the
+        environment the AI as GM named (D-040, D-120); ``None`` when a fight is already on,
+        nobody fights or the setting has no board."""
         if not foes or state.fight is not None or not self.boards:
             return None
-        chain = [place.id for place in state.place_chain(state.scene.location)]
-        board = board_for_place(self.boards, chain) or generic_board(self.boards, None, dice)
+        board = self._place_board(state)
+        if board is None:
+            named = data.get("board") if isinstance(data, dict) else None
+            environment = named.get("environment") if isinstance(named, dict) else None
+            if environment is not None and environment not in self._environments(state):
+                log.warning("turn %d: refused board environment %r", turn, environment)
+                environment = None
+            board = generic_board(self.boards, environment, dice)
         return board.to_json() if board is not None else None
 
     def _finish(
@@ -1283,7 +1319,7 @@ class TurnPipeline:
         pcs_now = new_state.pcs(self.player_id)
         narrator_slots = {
             "player_input": player_input,
-            "scene": _render_scene(new_state),
+            "scene": _render_scene(new_state, self._board_text(new_state)),
             "brief": brief,
             "people": people_brief(new_state, pcs_now, minds, sheets=not apart) or "(none)",
             "memory": _render_memory(memory, recent, story),

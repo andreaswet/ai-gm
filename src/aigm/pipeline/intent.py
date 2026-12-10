@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Sequence
 from typing import Any
 
 from aigm.core import GameState
@@ -18,14 +19,29 @@ FREEFORM = "freeform"
 _NOT_JSON = object()
 
 
-def _intent_schema() -> JSON:
+def _intent_schema(environments: Sequence[str] = ()) -> JSON:
     """The shape every intent answer must have, whatever the ruleset.
 
     The ruleset's own ``action_schema()`` goes into the prompt text, not
     here: provider tool schemas (Anthropic, OpenAI) reject ``oneOf``,
     ``anyOf`` and ``allOf`` at the top level, and rulesets commonly use them.
     Whether an action is legal is still decided by ``ruleset.resolve``.
+
+    ``environments`` are the kinds of fight board the setting offers when a fight here
+    would need one (D-120); the ``board`` field is offered only then.
     """
+    board: JSON = {
+        "board": {
+            "type": "object",
+            "description": "Only when a fight begins this turn: as game master, the kind "
+            "of ground it is fought on, for the fight board.",
+            "required": ["environment", "reason"],
+            "properties": {
+                "environment": {"enum": list(environments)},
+                "reason": {"type": "string"},
+            },
+        }
+    }
     return {
         "type": "object",
         "required": ["kind", "foes"],
@@ -70,6 +86,7 @@ def _intent_schema() -> JSON:
                 "who attack by surprise, all on one side.",
                 "items": {"type": "string"},
             },
+            **(board if environments else {}),
         },
     }
 

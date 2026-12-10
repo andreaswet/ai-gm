@@ -152,3 +152,24 @@ def test_moving_away_from_a_corner_with_nowhere_farther_is_refused() -> None:
     state = _state(pc=(1, 1), orc=(8, 3))
     with pytest.raises(IntentError, match="no free square"):
         RS.resolve(RS.press("pc", "move_away", None, state), state, Dice(1))
+
+
+def test_moving_to_a_named_square_walks_there_or_says_why_not() -> None:
+    state = _state(pc=(1, 1), orc=(8, 3))
+    result = RS.resolve(Action("move", "pc", {"to": "d2"}), state, Dice(1))
+    assert fights.at(_fight(result), "pc") == (3, 1) and "moves to D2" in result.summary
+    for square, why in (("E3", "not open ground"), ("I4", "someone stands"), ("H2", "too far")):
+        with pytest.raises(IntentError, match=why):
+            RS.resolve(Action("move", "pc", {"to": square}), state, Dice(1))
+    with pytest.raises(IntentError, match="not a square name"):
+        RS.resolve(Action("move", "pc", {"to": "the door"}), state, Dice(1))
+
+
+def test_the_ruleset_shows_the_board_and_who_stands_where() -> None:
+    state = _state(pc=(1, 1), orc=(8, 3))
+    view = RS.fight_board(state)
+    assert view is not None
+    data, positions = view
+    assert data["id"] == "hall" and data["size"] == 2 and "at" not in data
+    assert positions == {"pc": (1, 1), "orc": (8, 3)}
+    assert RS.fight_board({**state, "fight": None}) is None

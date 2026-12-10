@@ -399,6 +399,15 @@ class AbilityLists(Protocol):
 
 
 @runtime_checkable
+class FightBoards(Protocol):
+    """Optional: the square-grid board of the fight in progress, for the AI and the play
+    page (D-120): the board's JSON with ``size`` (meters a square), and where each fighter
+    stands as ``(column, row)``; ``None`` when there is no fight on a board."""
+
+    def fight_board(self, state: JSON) -> tuple[JSON, dict[str, tuple[int, int]]] | None: ...
+
+
+@runtime_checkable
 class ItemHints(Protocol):
     """Optional: an example of how a player would use an item, for the inventory (#229)."""
 

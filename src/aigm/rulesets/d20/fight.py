@@ -37,7 +37,7 @@ rising order. Acting or defending uses the card in ``cards`` (``use_card``); a m
 
 from __future__ import annotations
 
-from aigm.core.board import Board, Square, line, reach, steps
+from aigm.core.board import Board, Square, line, reach, square_name, steps
 from aigm.dice import Dice
 from aigm.ruleset import JSON
 
@@ -204,6 +204,23 @@ def _walk(fight: JSON, eid: str, spot: Square, refs: list[Square], meters: int) 
         key=lambda sq: (abs(near(sq) - want), found[sq], sq[1], sq[0]),
     )
     return _with_at(fight, eid, best)
+
+
+def walk_to(fight: JSON, eid: str, square: Square, meters: int) -> JSON:
+    """The fight with ``eid`` walked to ``square`` with at most ``meters`` of movement;
+    ``ValueError`` with the reason when it can't get there."""
+    board, spot = board_of(fight), at(fight, eid)
+    if board is None or spot is None:
+        raise ValueError("there is no board")
+    if not board.is_open(square):
+        raise ValueError(f"{square_name(square)} is not open ground")
+    blocked, occupied = taken(fight, eid)
+    if square in occupied:
+        raise ValueError(f"someone stands on {square_name(square)}")
+    found = reach(board, spot, meters // square_meters(fight), blocked)
+    if square not in found:
+        raise ValueError("it is too far, or the way is blocked")
+    return _with_at(fight, eid, square)
 
 
 def walked(before: JSON, after: JSON, eid: str) -> int:

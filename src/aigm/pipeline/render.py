@@ -62,7 +62,8 @@ def _scene_places(state: GameState) -> tuple[tuple[Entity, ...], tuple[Entity, .
     return chain, state.places_inside(location.id) if location else ()
 
 
-def _render_scene(state: GameState) -> str:
+def _render_scene(state: GameState, board: str | None = None) -> str:
+    """The scene as JSON for a prompt; ``board`` is the fight board as text (D-120)."""
     scene = state.scene
     chain, nearby = _scene_places(state)
 
@@ -84,6 +85,7 @@ def _render_scene(state: GameState) -> str:
             "present": scene.present,
             "summary": scene.summary,
             "turn": state.turn,
+            **({"fight_board": board} if board else {}),
         },
         sort_keys=True,
     )

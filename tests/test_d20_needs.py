@@ -171,6 +171,21 @@ def test_a_shift_rest_is_sleep_only_without_armor() -> None:
 
 def test_bad_needs_data_is_rejected(tmp_path: Path) -> None:
     text = (SAMPLE / "rules.toml").read_text()
-    (tmp_path / "rules.toml").write_text(text.replace('food = ["Trail ration"]', 'food = ["Pie"]'))
+    (tmp_path / "rules.toml").write_text(
+        text.replace('food = ["Trail ration", "Marsh', 'food = ["Pie", "Marsh')
+    )
     with pytest.raises(RulesPackError, match="hunger.food"):
         load_rules_pack(tmp_path)
+
+
+def test_cooked_food_first_then_two_raw_plants_then_raw_meat_with_a_disease_roll() -> None:
+    cooked, _ = _pass(_state(items={"Raw meat": 1, "Trail ration": 1}), DAY)
+    assert cooked["entities"]["pc"]["items"] == {"Raw meat": 1}
+    greens, lines = _pass(_state(items={"Marsh greens": 3, "Raw meat": 1}), DAY)
+    assert greens["entities"]["pc"]["items"] == {"Marsh greens": 1, "Raw meat": 1}
+    assert "Wren eats two Marsh greens raw" in lines
+    one, lines = _pass(_state(items={"Marsh greens": 1}), DAY)
+    assert "goes hungry" in " ".join(lines)
+    meat, lines = _pass(_state(items={"Raw meat": 1}), DAY, 20, 1)  # loses the open roll
+    assert meat["entities"]["pc"]["fed"] == DAY - 1
+    assert any("caught it" in line for line in lines)

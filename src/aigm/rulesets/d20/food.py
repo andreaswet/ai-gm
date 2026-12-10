@@ -1,0 +1,297 @@
+"""Food in the wild: hunting, fishing, gathering, cooking and slaughtering (issue #375).
+
+The pack's ``[food]`` table names the items and numbers; code runs the rolls. Hunting,
+fishing, gathering and cooking each take a shift with no travel. Hunting needs a ranged
+weapon or a trap item: a tracking roll finds an animal on the pack's table, and a second
+roll (the weapon's skill, or the tracking skill with a trap) kills it. Raw meat comes as the
+``raw_meat`` item; the hunger rules decide what eating it raw does.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
+
+from aigm.core.names import entity_title
+from aigm.ruleset import JSON, Action, IntentError, Resolution
+
+if TYPE_CHECKING:
+    from aigm.dice import Dice
+    from aigm.rulesets.d20 import D20
+
+KINDS = ("hunt", "fish", "gather", "cook", "slaughter")
+
+
+@dataclass(frozen=True)
+class Animal:
+    name: str
+    rations: tuple[int, int]
+    """Dice of raw meat rations, such as [1, 1] for one."""
+    trap: bool = True
+    """Whether a trap can catch it."""
+    attacks: bool = False
+    """It turns on the hunter when the hunt fails."""
+
+
+@dataclass(frozen=True)
+class Food:
+    skill: str
+    """Tracking, gathering and cooking."""
+    ration: str
+    """The cooked or ordinary ration item."""
+    raw_meat: str
+    plants: str
+    """The item gathered plants come as."""
+    gather: tuple[int, int]
+    animals: tuple[Animal, ...]
+    traps: dict[str, bool] = field(default_factory=dict)
+    """Trap items, and whether one is used up."""
+    fishing: dict[str, tuple[int, int]] = field(default_factory=dict)
+    """Fishing items and the dice of rations they catch."""
+    cook_most: int = 10
+    kitchen: tuple[str, ...] = ()
+    """Items that give a boon when cooking."""
+    bane_season: str | None = None
+    boon_season: str | None = None
+    seasons: tuple[str, ...] = ()
+    raw_disease: str | None = None
+    """The disease eating raw meat or fish risks (from ``[diseases]``)."""
+
+
+def _dice(value: object, where: str) -> tuple[int, int]:
+    if not (
+        isinstance(value, list) and len(value) == 2 and all(type(n) is int and n > 0 for n in value)
+    ):
+        raise ValueError(f"{where} needs [dice, sides]")
+    return value[0], value[1]
+
+
+def read(raw: object, skills: dict[str, str]) -> Food | None:
+    if raw is None:
+        return None
+    if not isinstance(raw, dict) or raw.get("skill") not in skills:
+        raise ValueError("food.skill must come from the skill list")
+    for key in ("ration", "raw_meat", "plants"):
+        if not isinstance(raw.get(key), str):
+            raise ValueError(f"food.{key} must name an item")
+    rows = raw.get("animals")
+    if not isinstance(rows, list) or not rows:
+        raise ValueError("food.animals needs a list of rows")
+    animals = []
+    for n, row in enumerate(rows, 1):
+        if not isinstance(row, dict) or not isinstance(row.get("name"), str):
+            raise ValueError(f"food.animals {n} needs a name")
+        animals.append(
+            Animal(
+                row["name"],
+                _dice(row.get("rations"), f"food.animals {n} rations"),
+                row.get("trap", True) is True,
+                row.get("attacks") is True,
+            )
+        )
+    traps = raw.get("traps") or {}
+    if not isinstance(traps, dict):
+        raise ValueError("food.traps maps trap items to whether one is used up")
+    seasons = tuple(raw.get("seasons") or ())
+    for key in ("bane_season", "boon_season"):
+        if raw.get(key) is not None and raw[key] not in seasons:
+            raise ValueError(f"food.{key} must be one of food.seasons")
+    most = raw.get("cook_most", 10)
+    if type(most) is not int or most < 1:
+        raise ValueError("food.cook_most must be a positive whole number")
+    return Food(
+        skill=raw["skill"],
+        ration=raw["ration"],
+        raw_meat=raw["raw_meat"],
+        plants=raw["plants"],
+        gather=_dice(raw.get("gather"), "food.gather"),
+        animals=tuple(animals),
+        traps={k: v is True for k, v in traps.items()},
+        fishing={k: _dice(v, f"food.fishing.{k}") for k, v in (raw.get("fishing") or {}).items()},
+        cook_most=most,
+        kitchen=tuple(raw.get("kitchen") or ()),
+        bane_season=raw.get("bane_season"),
+        boon_season=raw.get("boon_season"),
+        seasons=seasons,
+        raw_disease=raw.get("raw_disease"),
+    )
+
+
+def action_specs(rules: D20) -> list[JSON]:
+    rule = rules.pack.food
+    if rule is None:
+        return []
+    return [
+        {
+            "description": "Outside a fight: spend a shift hunting, fishing, gathering wild "
+            "plants or cooking (no travel that shift), or slaughter a food animal the actor "
+            "has. Code checks the gear and rolls.",
+            "properties": {
+                "kind": {"const": "forage"},
+                "params": {
+                    "properties": {
+                        "how": {"enum": list(KINDS)},
+                        "season": {
+                            "enum": list(rule.seasons),
+                            "description": "For gathering: the season now.",
+                        },
+                        "kitchen": {
+                            "type": "boolean",
+                            "description": "For cooking: in a proper kitchen.",
+                        },
+                        "animal": {"type": "string", "description": "For slaughter: the item."},
+                    },
+                    "required": ["how"],
+                },
+            },
+        }
+    ]
+
+
+def _items(char: JSON) -> dict[str, int]:
+    held = char.get("items")
+    return (
+        {k: n for k, n in held.items() if type(n) is int and n > 0}
+        if isinstance(held, dict)
+        else {}
+    )
+
+
+def _key(items: dict[str, int], name: str) -> str | None:
+    return next((k for k in items if k.lower() == name.lower()), None)
+
+
+def resolve(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
+    from aigm.rulesets.d20 import SHIFT, STRETCH, _Changes, roll_under
+
+    rule = rules.pack.food
+    if rule is None:
+        raise IntentError("this rules pack has no food rules")
+    rules._outside_fight(action, state)
+    how = action.params.get("how")
+    if how not in KINDS:
+        raise IntentError(f"say how: {', '.join(KINDS)}")
+    changes = _Changes(state)
+    actor = action.actor
+    char = changes[actor]
+    name = entity_title(char) or actor
+    items = _items(char)
+    slip: list[list[str]] = []
+    gained: dict[str, int] = {}
+
+    def roll(skill: str, boons: list[str], banes: list[str], what: str):  # noqa: ANN202
+        attribute, chance = rules._target(char, skill, name)
+        banes = [*banes, *rules._condition_banes(char, attribute, skill)]
+        result = roll_under(chance, boons, banes, dice, f"{name} {skill} {what}")
+        slip.extend([["Boon", b] for b in boons] + [["Bane", b] for b in banes])
+        slip.append([name, f"{skill} {result.kept} against {chance} {what}"])
+        return result
+
+    def got(item: str, sides: tuple[int, int], label: str) -> int:
+        count = sum(dice.roll(*sides, label=label))
+        gained[item] = gained.get(item, 0) + count
+        return count
+
+    lines: list[str] = []
+    success = True
+    if how == "slaughter":
+        animal = _key(items, str(action.params.get("animal") or ""))
+        food = rules.pack.items.get(animal) if animal else None
+        if animal is None or food is None or food.slaughter is None:
+            raise IntentError(f"{name} has no food animal by that name")
+        items[animal] -= 1
+        count = got(rule.raw_meat, food.slaughter, f"{animal} rations")
+        lines.append(f"{name} slaughters the {animal}: {count} {rule.raw_meat}")
+        time = STRETCH
+    elif how == "fish":
+        gear = next((g for g in rule.fishing if _key(items, g)), None)
+        if gear is None:
+            raise IntentError(f"{name} has nothing to fish with")
+        result = roll(rule.skill, [], [], "to fish")
+        success = result.success
+        if success:
+            count = got(rule.raw_meat, rule.fishing[gear], "fish caught")
+            lines.append(f"{name} catches {count} {rule.raw_meat} with the {gear}")
+        else:
+            lines.append(f"{name} catches nothing")
+        time = SHIFT
+    elif how == "gather":
+        season = action.params.get("season")
+        boons = [f"{season}"] if season and season == rule.boon_season else []
+        banes = [f"{season}"] if season and season == rule.bane_season else []
+        result = roll(rule.skill, boons, banes, "to gather food")
+        success = result.success
+        if success:
+            count = got(rule.plants, rule.gather, "plants gathered")
+            lines.append(f"{name} gathers {count} {rule.plants}")
+        else:
+            lines.append(f"{name} finds nothing to eat")
+        time = SHIFT
+    elif how == "cook":
+        raw = _key(items, rule.raw_meat)
+        if raw is None:
+            raise IntentError(f"{name} has nothing raw to cook")
+        kitchen = action.params.get("kitchen") is True
+        boons = ["a kitchen"] if kitchen else [k for k in rule.kitchen if _key(items, k)][:1]
+        count = items[raw] if kitchen else min(items[raw], rule.cook_most)
+        result = roll(rule.skill, boons, [], "to cook")
+        success = result.success
+        if success:
+            items[raw] -= count
+            gained[rule.ration] = count
+            lines.append(f"{name} cooks {count} {rule.raw_meat} into {rule.ration}")
+        else:
+            lines.append(f"{name}'s cooking fails: the food is still raw")
+        time = SHIFT
+    else:
+        lines, success = _hunt(rules, rule, char, name, items, roll, got, dice)
+        time = SHIFT
+    for item, count in gained.items():
+        key = _key(items, item) or item
+        items[key] = items.get(key, 0) + count
+    if items != _items(char):
+        changes.set(actor, "items", {k: n for k, n in items.items() if n > 0})
+    details: JSON = {"slip": slip}
+    details.update(rules._elapse(state, changes, time, dice, actor))
+    return Resolution(success, ". ".join(lines), changes.deltas, details)
+
+
+def _hunt(rules, rule, char, name, items, roll, got, dice):  # noqa: ANN001, ANN202
+    weapons = [char.get("weapon"), *(char.get("at_hand") or []), *items]
+    bow = next(
+        (
+            w
+            for w in weapons
+            if w in rules.pack.weapons
+            and (rules.pack.weapons[w].range or rules.pack.weapons[w].thrown)
+        ),
+        None,
+    )
+    trap = next((t for t in rule.traps if _key(items, t)), None)
+    if bow is None and trap is None:
+        raise IntentError(f"{name} needs a ranged weapon or a trap to hunt")
+    track = roll(rule.skill, [], [], "to track game")
+    if not track.success:
+        return [f"{name} finds no game"], False
+    (n,) = dice.roll(1, len(rule.animals), label="game animal")
+    animal = rule.animals[n - 1]
+    if bow is not None:  # a weapon if there is one, else the trap
+        skill, tool = rules.pack.weapons[bow].skill, bow
+    elif animal.trap:
+        skill, tool = rule.skill, trap
+    else:
+        return [f"{name} finds a {animal.name}, but no trap can take it"], False
+    kill = roll(skill, [], [], f"to take the {animal.name}")
+    lines = [f"{name} tracks a {animal.name}"]
+    if tool == trap and rule.traps.get(trap):
+        key = _key(items, trap)
+        items[key] -= 1
+        lines.append(f"the {trap} is used up")
+    if not kill.success:
+        lines.append(f"the {animal.name} gets away")
+        if animal.attacks:
+            lines.append(f"the {animal.name} turns and attacks {name}: the GM starts the fight")
+        return lines, False
+    count = got(rule.raw_meat, animal.rations, f"{animal.name} rations")
+    lines.append(f"{name} takes it with the {tool}: {count} {rule.raw_meat}")
+    return lines, True

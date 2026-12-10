@@ -38,6 +38,8 @@ from aigm.rulesets.d20.food import read as read_food
 from aigm.rulesets.d20.hazards import DiseaseRules, PoisonRules, read_disease, read_poison
 from aigm.rulesets.d20.journey import Journey, Mount, read_mounts
 from aigm.rulesets.d20.journey import read as read_journey
+from aigm.rulesets.d20.magic import Magic, Spell
+from aigm.rulesets.d20.magic import parse as parse_magic
 from aigm.rulesets.d20.needs import Cold, Hunger, Sleep
 from aigm.rulesets.d20.needs import read as read_needs
 from aigm.rulesets.d20.perils import Falling, Water, read_falling, read_water
@@ -439,6 +441,18 @@ class RulesPack:
     """Sessions and advancement (issue #366), or ``None``."""
     food: Food | None = None
     """Hunting, fishing, gathering and cooking (issue #375)."""
+    magic: Magic | None = None
+    """Schools and casting rules (D-101), or ``None`` for a pack without magic."""
+    spells: dict[str, Spell] = field(default_factory=dict)
+
+    @property
+    def schools(self) -> tuple[str, ...]:
+        """Magic schools: skills with no base chance, held only when trained (D-101)."""
+        return self.magic.schools if self.magic else ()
+
+    def common_skills(self) -> dict[str, str]:
+        """Every skill that has a base chance: all but the magic schools."""
+        return {s: a for s, a in self.skills.items() if s not in self.schools}
 
     @property
     def max_attribute(self) -> int:
@@ -482,6 +496,7 @@ def _pack(data: dict[str, Any]) -> RulesPack:
     skills = {_text(k, "skills"): attribute(v, f"skill {k}") for k, v in data["skills"].items()}
     if not skills or set(skills) & set(attributes):
         raise ValueError("skills must be a non-empty table, with names unlike attribute IDs")
+    magic, spells = parse_magic(data.get("magic"), data.get("spells"), attributes, skills)
     conditions = {
         _text(k, "conditions"): attribute(v, f"condition {k}")
         for k, v in data["conditions"].items()
@@ -586,6 +601,10 @@ def _pack(data: dict[str, Any]) -> RulesPack:
             raise ValueError(f"items.{item} names a skill the pack lacks")
         if rule.reach is not None and rule.reach not in attributes:
             raise ValueError(f"items.{item}.reach must be an attribute")
+    creation = parse_creation(data.get("creation"), attributes, skills, weapons, armor, helmets)
+    for job, profession in (creation.professions if creation else {}).items():
+        if any(s not in (magic.schools if magic else ()) for s in profession.schools):
+            raise ValueError(f"creation.professions.{job}.schools must name [magic] schools")
     return RulesPack(
         name,
         attributes,
@@ -621,7 +640,7 @@ def _pack(data: dict[str, Any]) -> RulesPack:
         at_hand=at_hand,
         people=_people(data.get("people")),
         items=items,
-        creation=parse_creation(data.get("creation"), attributes, skills, weapons, armor, helmets),
+        creation=creation,
         ranged_mishaps=ranged,
         abilities=abilities,
         money=_money(data.get("money")),
@@ -632,6 +651,8 @@ def _pack(data: dict[str, Any]) -> RulesPack:
         mounts=read_mounts(data.get("mounts")),
         poison=read_poison(data.get("poison"), conditions, data.get("poisons"), items, foes),
         disease=read_disease(data.get("disease"), conditions, data.get("diseases"), items),
+        magic=magic,
+        spells=spells,
         falling=read_falling(data.get("falling"), skills),
         water=read_water(data.get("water"), skills, armor),
         **dict(zip(("hunger", "cold", "sleep"), read_needs(data, skills, items), strict=True)),

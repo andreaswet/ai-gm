@@ -41,7 +41,7 @@ def schema(pack: RulesPack) -> JSON | None:
         "profession": {"enum": list(professions)},
         "skills": {
             "type": "array",
-            "items": {"enum": list(pack.skills)},
+            "items": {"enum": list(pack.common_skills())},
             "minItems": low,
             "maxItems": high,
             "uniqueItems": True,
@@ -91,7 +91,7 @@ def stats(pack: RulesPack, picks: object) -> tuple[JSON, str | None]:
         not isinstance(skills, list)
         or not low <= len(skills) <= high
         or len(set(skills)) != len(skills)
-        or any(s not in pack.skills for s in skills)
+        or any(s not in pack.common_skills() for s in skills)
     ):
         return {}, f"skills must be {low} to {high} different skills from the rules pack"
     level = min(pack.people.skill_level, pack.max_attribute)
@@ -115,4 +115,6 @@ def stats(pack: RulesPack, picks: object) -> tuple[JSON, str | None]:
         ):
             return {}, "magic needs a school from the rules pack and short spell names"
         out["magic"] = {"school": magic["school"], "spells": [" ".join(s.split()) for s in spells]}
+        if magic["school"] in pack.schools:  # the school is a skill they cast with (D-101)
+            out["skills"][magic["school"]] = level
     return out, None

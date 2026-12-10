@@ -162,11 +162,28 @@ two foes in reach, slashing weapon), `twin_shot` (two shots in one roll with a b
 extra conditions cleared. With `wp = 0` it works on every stretch rest; a paid one needs
 the "Stretch rest with" button or `abilities` on the rest. `fear_immune` resists a fear
 test without the roll for its WP, offered after a failed roll; NPCs and companions use it
-on their own. Effects that wait on missing rules (`school`, `two_spells`, `fall`, `water`,
-`craft`, `smash_object`) are listed in `src/aigm/rulesets/d20/abilities.py` and show as
-not built yet.
+on their own. `two_spells` lets a caster cast a second, different spell in the same action.
+Effects that wait on missing rules (`school`, `fall`, `water`, `craft`, `smash_object`)
+are listed in `src/aigm/rulesets/d20/abilities.py` and show as not built yet.
 `[character] abilities` lists the starting character's abilities. Creation adds the
 kin's and the profession's ability.
+
+`[magic]` is optional (D-101): `attribute` (every school uses it; its base chance caps
+the prepared spells), `schools` (new skill names with no base chance: only a character
+trained in one has it), `grimoire` (the item that holds a character's spells),
+`level_wp` (WP per power level, default 2), `trick_wp` (default 1), `levels` (highest
+power level, default 3), `start_spells` and `start_tricks` (what a new mage picks,
+default 3 each) and `metal` (default true: metal armor or a metal weapon at hand blocks
+magic). Each `[spells.<name>]` has a `school` (or `general`), `rank`, `trick = true` for
+a trick, a one-line `text`, an `effect` code knows, `time` (`action`, `reaction`,
+`stretch`, `shift`), `range` (meters, `touch` or `personal`), optional `area` (`sphere`,
+`cone`), `duration` (`instant`, `round`, `stretch`, `shift`, `concentration`,
+`permanent`), `power = false` for a spell without power levels, `requires` (`word`,
+`gesture`, `focus`, `ingredient`), optional `focus` and `ingredient` item names (an
+ingredient is used up), and `prerequisite` (spells or schools). Effects not built yet
+show on the spell as "needs rules the game doesn't have yet". A creation profession
+with `schools` (and no `abilities`) makes a mage: a school, `start_spells` rank 1
+spells and `start_tricks` tricks from it or general magic, and the grimoire.
 
 A foe sheet can say `never_breaks = true` for a foe that never flees or
 surrenders (issue #317). Any other foe may give up once it is badly hurt (half

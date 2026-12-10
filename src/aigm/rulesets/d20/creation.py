@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from aigm.ruleset import JSON, CreationError, CreationOption, CreationStep
+from aigm.rulesets.d20.magic import GENERAL
 
 if TYPE_CHECKING:
     from aigm.dice import Dice
@@ -67,6 +68,8 @@ class Profession:
     kits: tuple[Kit, ...]
     weight: int = 1
     nicknames: tuple[str, ...] = ()
+    schools: tuple[str, ...] = ()
+    """A mage's schools to pick from (D-101): a mage gets magic instead of an ability."""
 
 
 @dataclass(frozen=True)
@@ -190,7 +193,10 @@ def parse_creation(
             )
         if not kits:
             raise ValueError(f"{where} needs at least one kit")
-        abilities = _texts(row.get("abilities"), f"{where}.abilities")
+        abilities = _texts(row.get("abilities", []), f"{where}.abilities")
+        schools = _texts(row.get("schools", []), f"{where}.schools")
+        if any(s not in skills for s in schools) or (not abilities and not schools):
+            raise ValueError(f"{where} needs abilities, or schools from [magic]")
         professions[name] = Profession(
             str(row.get("description", "")),
             key,
@@ -199,6 +205,7 @@ def parse_creation(
             tuple(kits),
             _weight(row, where),
             _texts(row.get("nicknames", []), f"{where}.nicknames"),
+            schools,
         )
     ages = {}
     for name, row in _table(data.get("ages"), "creation.ages").items():
@@ -265,9 +272,15 @@ def _kit(creation: Creation, draft: JSON) -> Kit | None:
     return profession.kits[int(draft["kit"].removeprefix("kit")) - 1]
 
 
+def _own(creation: Creation, draft: JSON) -> int:
+    """Trained skills picked from the profession's list; a mage's school is one (D-101)."""
+    profession = creation.professions.get(draft.get("profession") or "")
+    return max(0, creation.skill_count - (1 if profession and profession.schools else 0))
+
+
 def _needed(creation: Creation, draft: JSON) -> int:
     age = creation.ages.get(draft.get("age") or "")
-    return creation.skill_count + (age.extra_skills if age else 0)
+    return _own(creation, draft) + (age.extra_skills if age else 0)
 
 
 def steps(pack: RulesPack, draft: JSON) -> list[CreationStep]:
@@ -353,7 +366,7 @@ def steps(pack: RulesPack, draft: JSON) -> list[CreationStep]:
             family="profession" if profession and s in profession.skills else "other",
             tags=(a,),
         )
-        for s, a in pack.skills.items()
+        for s, a in pack.common_skills().items()
     )
     names = kin.names if kin and kin.names else creation.names
     nicknames = profession.nicknames if profession else ()
@@ -389,11 +402,17 @@ def steps(pack: RulesPack, draft: JSON) -> list[CreationStep]:
             (_needed(creation, draft) - len(chosen)) if profession and draft.get("age") else 1,
             chosen,
         ),
-        CreationStep(
-            "ability",
-            "Heroic ability",
-            listed(profession.abilities) if profession else (),
-            *one("ability"),
+        *(
+            _magic_steps(pack, profession, draft)
+            if profession and profession.schools
+            else [
+                CreationStep(
+                    "ability",
+                    "Heroic ability",
+                    listed(profession.abilities) if profession else (),
+                    *one("ability"),
+                )
+            ]
         ),
         CreationStep(
             "weakness",
@@ -441,6 +460,42 @@ def steps(pack: RulesPack, draft: JSON) -> list[CreationStep]:
             free_text=True,
         ),
     ]
+
+
+def _magic_steps(pack: RulesPack, profession: Profession, draft: JSON) -> list[CreationStep]:
+    """A mage's school, rank 1 spells and tricks from it or general magic (D-101)."""
+    rules = pack.magic
+    if rules is None:
+        return []
+    school = draft.get("school")
+    if school is None and len(profession.schools) == 1:
+        school = profession.schools[0]
+    out = [
+        CreationStep(
+            "school",
+            "School of magic",
+            tuple(CreationOption(s, s) for s in profession.schools),
+            0 if school else 1,
+            (school,) if school else (),
+        )
+    ]
+    for key, title, trick, count in (
+        ("spells", "Spells", False, rules.start_spells),
+        ("tricks", "Tricks", True, rules.start_tricks),
+    ):
+        options = tuple(
+            CreationOption(n, n, description=sp.text, family=sp.school)
+            for n, sp in pack.spells.items()
+            if school
+            and sp.trick == trick
+            and sp.school in (school, GENERAL)
+            and (trick or sp.rank == 1)
+        )
+        chosen = tuple(draft.get(key, []))
+        out.append(
+            CreationStep(key, title, options, min(count, len(options)) - len(chosen), chosen)
+        )
+    return out
 
 
 def apply(pack: RulesPack, draft: JSON, step: str, choice: str, dice: Dice) -> JSON:
@@ -495,13 +550,24 @@ def apply(pack: RulesPack, draft: JSON, step: str, choice: str, dice: Dice) -> J
         else:
             profession = creation.professions[draft["profession"]]
             others = [s for s in chosen if s not in profession.skills]
-            extra = _needed(creation, draft) - creation.skill_count
+            extra = _needed(creation, draft) - _own(creation, draft)
             if len(chosen) >= _needed(creation, draft):
                 raise CreationError(f"only {_needed(creation, draft)} skills can be trained")
             if choice not in profession.skills and len(others) >= extra:
                 raise CreationError(f"only {extra} skills may come from outside the profession")
             chosen.append(choice)
         return {**new, "skills": chosen}
+    if step in ("spells", "tricks"):
+        if choice not in ids:
+            raise CreationError("pick a school first, then a spell from the list")
+        chosen = list(draft.get(step, []))
+        if choice in chosen:
+            chosen.remove(choice)
+        elif found.open <= 0:
+            raise CreationError(f"{found.title}: that's all you can pick")
+        else:
+            chosen.append(choice)
+        return {**new, step: chosen}
     if step == "derived":
         raise CreationError("derived ratings follow from the attributes")
     if found.free_text:
@@ -517,8 +583,14 @@ def apply(pack: RulesPack, draft: JSON, step: str, choice: str, dice: Dice) -> J
         for later in ("picks", "food", "coins"):
             new.pop(later, None)
         new = _kit_dice(creation, new, dice)
+    if step == "school" and choice != draft.get("school"):
+        new.pop("spells", None)
+        new.pop("tricks", None)
     if step == "profession" and choice != draft.get("profession"):
-        for later in ("skills", "ability", "kit", "picks", "food", "coins", "nickname"):
+        for later in (
+            "skills", "ability", "kit", "picks", "food", "coins", "nickname", "school", "spells",
+            "tricks",
+        ):  # fmt: skip
             new.pop(later, None)
     if step == "age" and choice != draft.get("age"):
         new.pop("skills", None)
@@ -557,9 +629,12 @@ def roll_rest(pack: RulesPack, draft: JSON, dice: Dice) -> JSON:
             own = creation.professions[draft["profession"]].skills
             left = [o for o in step.options if o.id not in step.picked]
             others = sum(s not in own for s in step.picked)
-            if others >= _needed(creation, draft) - creation.skill_count:
+            if others >= _needed(creation, draft) - _own(creation, draft):
                 left = [o for o in left if o.id in own]
             choice = pick(tuple(left), "skill pick")
+        elif step.id in ("spells", "tricks"):
+            left = [o for o in step.options if o.id not in step.picked]
+            choice = pick(tuple(left), f"{step.id} pick")
         elif step.id == "picks":
             done = {p.split(":", 1)[0] for p in step.picked}
             line = next(o.family for o in step.options if o.id.split(":", 1)[0] not in done)
@@ -584,10 +659,13 @@ def finish(pack: RulesPack, draft: JSON) -> JSON:
     creation = pack.creation
     kit = _kit(creation, draft)
     assert kit is not None
-    trained = set(draft["skills"])
+    profession = creation.professions[draft["profession"]]
+    school = draft.get("school") or (profession.schools[:1] or [None])[0]
+    trained = {*draft["skills"], *([school] if school else [])}
     skills = {
         s: min(pack.max_attribute, pack.base(values[a]) * (2 if s in trained else 1))
         for s, a in pack.skills.items()
+        if s not in pack.schools or s == school
     }
     hp, wp = values[pack.hp_attribute], values[pack.wp_attribute]
     kin = creation.kins[draft["kin"]]
@@ -603,7 +681,7 @@ def finish(pack: RulesPack, draft: JSON) -> JSON:
         "kin": draft["kin"],
         "profession": draft["profession"],
         "age": draft["age"],
-        "abilities": [x for x in (kin.ability, draft["ability"]) if x],
+        "abilities": [x for x in (kin.ability, draft.get("ability")) if x],
         "memento": draft["memento"],
         "looks": draft["look"],
     }
@@ -628,6 +706,13 @@ def finish(pack: RulesPack, draft: JSON) -> JSON:
         items[item] = items.get(item, 0) + 1
     if draft.get("food") and creation.food_item:
         items[creation.food_item] = items.get(creation.food_item, 0) + draft["food"]
+    if school and pack.magic:  # a mage's spells, all prepared that fit, and a grimoire
+        spells = [*draft.get("spells", []), *draft.get("tricks", [])]
+        sheet["spells"] = spells
+        limit = pack.base(values[pack.magic.attribute])
+        sheet["prepared"] = list(draft.get("spells", []))[:limit]
+        if pack.magic.grimoire:
+            items[pack.magic.grimoire] = 1
     if items:
         sheet["items"] = items
     if draft.get("coins") and creation.coin:

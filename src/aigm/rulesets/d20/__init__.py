@@ -136,6 +136,7 @@ from aigm.rulesets.d20 import (
     abilities,
     camp,
     carry,
+    casting,
     creation,
     equipment,
     experience,
@@ -266,6 +267,10 @@ CODE_ONLY = (
     trade.PAID_CARE,
     trade.DRINKS,
     *hazards.FIELDS,
+    "spells",
+    "prepared",
+    casting.AGAIN,
+    casting.CASTING,
     *perils.FIELDS,
     *needs.FIELDS,
     *experience.FIELDS,
@@ -288,9 +293,10 @@ ACTIONS = (
     "carry",
     "take_off",
     "put_on",
+    "cast",
 )
-"""What takes a character's action on their turn in a fight (D-056); later, spells and
-abilities join them."""
+"""What takes a character's action on their turn in a fight (D-056). A cast that is a
+reaction or a second spell doesn't (D-101)."""
 GM_CALLS = ("poison", "disease", "fall", "water", "cold")
 """Hazards the GM calls (issues #363, #364): like fear, they don't use anyone's action."""
 FREE_ACTIONS = {"crouch": "drops prone", "stand": "gets back on their feet"}
@@ -651,6 +657,8 @@ class D20:
                     "additionalProperties": False,
                 },
                 carry.CARRYING: {"type": ["string", "null"]},
+                "spells": {"type": "array", "items": {"enum": list(self.pack.spells)}},
+                "prepared": {"type": "array", "items": {"enum": list(self.pack.spells)}},
             },
         }
 
@@ -687,6 +695,7 @@ class D20:
                 pack.max_attribute, pack.base(values[attribute]) * (2 if skill in trained else 1)
             )
             for skill, attribute in pack.skills.items()
+            if skill not in pack.schools or skill in trained  # schools only when trained
         }
         hp, wp = values[pack.hp_attribute], values[pack.wp_attribute]
         gear = {
@@ -981,6 +990,7 @@ class D20:
                 },
                 *self._recovery_actions(),
                 *self._ability_action(),
+                *casting.schema(self),
                 *self._trade_actions(),
                 _action_spec("escape", "Try to escape a grapple.", {}),
                 _action_spec("release", "Release the foe the actor is grappling.", {}),
@@ -1267,6 +1277,8 @@ class D20:
             value = char.get("skills", {}).get(skill)
             if _whole(value, 1):
                 return attribute, value
+            if skill in pack.schools:  # no base chance in a school (D-101)
+                raise IntentError(f"{name} has no skill in {skill}")
         else:
             raise IntentError(f"unknown skill {skill!r}")
         value = char.get(attribute)
@@ -1394,6 +1406,10 @@ class D20:
             return self._wait(action, state)
         if action.kind == "ability":
             return self._ability(action, state, dice)
+        if action.kind == "cast":
+            return casting.cast(self, action, state, dice)
+        if action.kind == "prepare":
+            return casting.prepare(self, action, state, dice)
         if action.kind != "test":
             raise ValueError(f"unknown action kind {action.kind!r}")
         entities = state["entities"]
@@ -1768,6 +1784,8 @@ class D20:
         details = resolution.details
         if action.kind in ("attack", "escape"):
             return self._attack_choices(action, details, state)
+        if action.kind == "cast":
+            return casting.choices(self, action, resolution, state)
         if action.kind != "test" or "pushed" in details or "roll" not in details:
             return []
         if details.get("passive"):
@@ -1926,6 +1944,8 @@ class D20:
     ) -> Resolution:
         if action.kind == "fear":
             return fear.continue_fear(self, resolution, state, dice, pick)
+        if action.kind == "cast":
+            return casting.choose(self, action, resolution, pick, state, dice)
         offered = self.choices(action, resolution, state)
         if (
             action.kind in ("attack", "escape")
@@ -3519,7 +3539,12 @@ class D20:
             used["moved"] += details.get("moved", 0)
             if details.get("dash"):
                 used.update(dash=True, action=True)
+        elif kind == "cast" and details.get("free_cast"):
+            if details["free_cast"] == "second":
+                used["second"] = True
         elif kind in ACTIONS:
+            if kind == "cast" and details.get("spell"):
+                used["cast"] = details["spell"]["name"]
             used["action"] = True
             used["moved"] += details.get("closed", 0)
         elif kind in FREE_ACTIONS:
@@ -4023,7 +4048,8 @@ class D20:
         if action.kind == "attack" and actor.get(carry.CARRYING):
             return f"{who} is carrying someone and can't fight"
         used = fights.turn_used(state.get("fight"), action.actor)
-        if action.kind in ACTIONS and used["action"]:
+        free = action.kind == "cast" and casting.free_cast(self, action.actor, action.params, state)
+        if action.kind in ACTIONS and used["action"] and not free:
             return f"{who} has already used their action this turn"
         if action.kind in FREE_ACTIONS and action.kind in used["free"]:
             return f"{who} can do that only once a turn"
@@ -5885,6 +5911,8 @@ class D20:
                 )
             elif ability.effect == "fear_immune":
                 note = "Offered when fear strikes."
+            elif ability.effect == "two_spells":
+                note = "In a fight, name it as you cast a second, different spell this turn."
             elif ability.effect == "fall":
                 note = "Used when you fall: each WP takes off a die."
             elif ability.effect == "water":
@@ -5919,9 +5947,12 @@ class D20:
                     options=options,
                 )
             rows.append(AbilityRow(ability.name, ability.text, cost, use, note))
+        rows += [AbilityRow(*row) for row in casting.rows(self, actor, state)]
         return tuple(rows)
 
     def press(self, actor: str, button: str, option: str | None, state: JSON) -> Action:
+        if button.startswith("cast:"):
+            return casting.press(self, actor, button, option, state)
         if button.startswith("ability:"):
             row = next(
                 (r for r in self.ability_rows(actor, state) if r.use and r.use.id == button),
@@ -6303,6 +6334,10 @@ class D20:
             changes.set(actor, "conditions", left)
             gains.append(f"recovery from {', '.join(cleared)}")
         changes.set(actor, "rested", {**char.get("rested", {}), unit: start // SHIFT})
+        if unit == "shift" and params.get("prepare") is not None:  # study as you rest (D-101)
+            prepared = casting.check_prepare(self, char, params["prepare"])
+            changes.set(actor, "prepared", prepared)
+            gains.append(f"{', '.join(prepared) or 'no spells'} prepared")
         if unit == "shift" and self.pack.sleep is not None:
             if char.get("armor"):  # issue #365: no sleep in armor
                 summary_note = f". {name} can't sleep in armor, so this rest is not sleep"
@@ -6612,6 +6647,7 @@ class D20:
             if strike["hit"] and not strike["damage"]:
                 summary = f"{strike['name']} hits {strike['target']} but the armor stops the blow"
         lines = [summary + "."] if summary else []
+        lines += casting.brief_lines(details)
         if details.get("abilities"):
             who = details.get("ability_user") or "The character"
             if details.get("gm_tells"):

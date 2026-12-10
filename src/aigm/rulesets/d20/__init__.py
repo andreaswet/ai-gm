@@ -319,10 +319,21 @@ ACTIONS = (
     "cast",
     "break_free",
     "strike_object",
+    "climb_on",
 )
 """What takes a character's action on their turn in a fight (D-056). A cast that is a
 reaction or a second spell doesn't (D-101)."""
-GM_CALLS = ("poison", "disease", "fall", "water", "cold", "npc_cast", "see_through", "sunlight")
+GM_CALLS = (
+    "poison",
+    "disease",
+    "fall",
+    "water",
+    "cold",
+    "npc_cast",
+    "see_through",
+    "sunlight",
+    "lay_to_rest",
+)
 """Hazards the GM calls (issues #363, #364): like fear, they don't use anyone's action."""
 FREE_ACTIONS = {"crouch": "drops prone", "stand": "gets back on their feet"}
 """Free actions a player character may take once each on their own turn (D-056)."""
@@ -423,7 +434,7 @@ def _push_label(pushed: JSON) -> str:
 def _gm_call(kind: str):  # noqa: ANN202 - the module that runs a GM call
     if kind == "npc_cast":
         return casting
-    if kind == "sunlight":
+    if kind in ("sunlight", "lay_to_rest"):
         return monsters
     if kind == "see_through":
         return knacks
@@ -893,6 +904,12 @@ class D20:
                                     "description": "True to shoot or throw the weapon in "
                                     "hand instead of striking in melee.",
                                 },
+                                "from_above": {
+                                    "type": "boolean",
+                                    "description": "For a shot only, as game master: true "
+                                    "when the shooter is up high and aims at a huge foe's "
+                                    "weak spot on top (a bane, double damage).",
+                                },
                                 "obscured": {
                                     "enum": ["partly", "hidden"],
                                     "description": "For a shot only, as game master: "
@@ -1039,11 +1056,12 @@ class D20:
                     [
                         _action_spec(
                             "break_free",
-                            "Try to break free of a spell that holds the actor.",
+                            "Try to break free of a spell or a monster that holds the actor.",
                             {"helper": {"type": "string"}},
                         )
                     ]
                     if self.pack.spells
+                    or any(a.effect == "held" for f in self.pack.foes.values() for a in f.attacks)
                     else []
                 ),
                 _action_spec("release", "Release the foe the actor is grappling.", {}),
@@ -1519,6 +1537,8 @@ class D20:
             return casting.prepare(self, action, state, dice)
         if action.kind == "break_free":
             return lasting.break_free(self, action, state, dice)
+        if action.kind == "climb_on":
+            return monsters.climb(self, action, state, dice)
         if action.kind == "learn_spell":
             return study.learn_spell(self, action, state, dice)
         if action.kind == "record_spell":
@@ -2418,6 +2438,8 @@ class D20:
             "cowardly": sheet.cowardly or None,
             "sunlight": sheet.sunlight,
             "harmed_by": list(sheet.harmed_by) or None,
+            "returns": sheet.returns or None,
+            "high_spot": list(sheet.high_spot) if sheet.high_spot else None,
         }
         if sheet.flock:  # a swarm: each member's HP, Ferocity as many as are up (D-109)
             values.update(hp=sheet.hp * sheet.flock, max_hp=sheet.hp * sheet.flock)
@@ -3599,6 +3621,7 @@ class D20:
                 or char.get("hp") != 0
                 or char.get("dead")
                 or char.get(fights.KNOCKED_OUT)
+                or char.get(monsters.BANISHED)  # it comes back on its own (D-113)
             ):
                 continue
             name = changes.name(eid)
@@ -4196,6 +4219,8 @@ class D20:
         hp = _hp(char, name)
         if not damage or char.get("dead"):
             return
+        if hp - damage <= 0 and monsters.banish(changes, eid, harm):
+            return  # it returns after a shift (D-113)
         if char.get("flock_hp"):  # a blow fells one of a flock at most (D-109)
             damage = min(damage, hp - (monsters.members(char) - 1) * char["flock_hp"])
         if char.get("asleep") and not char["asleep"].get("deep"):
@@ -4676,7 +4701,7 @@ class D20:
             hit = hazards.apply_poison(self, changes, target, row.poison, dice, pc)
             out["log"].append(hit["line"])
             out["slip"] = [[hit["name"], hit["roll"]]] if "roll" in hit else []
-        elif row.effect in ("held", "carry", "possess", "frozen", "blind"):
+        elif row.effect in ("held", "carry", "possess", "frozen", "blind", "curse"):
             fight = monsters.grip(
                 self, row, state, fight, changes, eid, target, dice, actor, out, harm
             )  # D-111
@@ -5178,6 +5203,8 @@ class D20:
         )
         if use.far is not None:
             shot_banes = self._shot_banes(action.params, char, weapon, apart, name, far=True)
+        if ranged and monsters.high_hit(char, target, foe, True, action.params):
+            shot_banes.append("aiming at a weak spot from above")  # D-113
         if move in maneuvers.MANEUVERS:
             toppled = self._maneuver(
                 move, action, state, dice, weapon, name, foe_name, help_boon + use.boons
@@ -5294,6 +5321,9 @@ class D20:
                     used = {**char[crafts.SHARP], "used": True}
                     deltas.append(StateDelta("set", action.actor, crafts.SHARP, used))
                 damage = self._resisted(foe, kind, max(0, weapon_dice + doubled + extra - armor))
+                if monsters.high_hit(char, target, foe, ranged, action.params):
+                    damage *= 2  # its weak spot high up (D-113)
+                    details["high_spot"] = True
                 if (
                     damage
                     and action.actor not in foe.get("hurt_by", [])

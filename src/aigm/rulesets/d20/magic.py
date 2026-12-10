@@ -147,6 +147,7 @@ MISHAP_EFFECTS = (
     "younger",
     "older",
     "demon",
+    "blind",
 )
 """What a magical mishap row does (D-081); ``none`` is only told."""
 
@@ -162,6 +163,10 @@ class MagicMishap:
     """Foe sheets an ``animal`` row turns the caster into, one rolled."""
     ends: int = 0
     """For a curse or an animal: the die rolled each morning; a 1 ends it."""
+    every: str = "morning"
+    """When the curse's die is rolled: each ``morning`` or each ``shift`` (D-113)."""
+    lasting: bool = False
+    """A monster's curse that Dispel can't lift (D-113)."""
 
 
 @dataclass(frozen=True)
@@ -230,7 +235,7 @@ def parse(
     if not isinstance(metal, bool):
         raise ValueError("magic.metal must be true or false")
     mishaps = tuple(
-        _mishap(row, f"magic.mishaps[{i}]", conditions)
+        parse_mishap(row, f"magic.mishaps[{i}]", conditions)
         for i, row in enumerate(table.get("mishaps", []))
     )
     study = table.get("study_skill", attribute)
@@ -398,7 +403,7 @@ def _spells(
     return out
 
 
-def _mishap(row: object, where: str, conditions: dict[str, str]) -> MagicMishap:
+def parse_mishap(row: object, where: str, conditions: dict[str, str]) -> MagicMishap:
     if not isinstance(row, dict) or not isinstance(row.get("text"), str):
         raise ValueError(f"{where} needs a text")
     effect = row.get("effect", "none")
@@ -420,8 +425,14 @@ def _mishap(row: object, where: str, conditions: dict[str, str]) -> MagicMishap:
     if not isinstance(kinds, list) or (effect == "animal") != bool(kinds):
         raise ValueError(f"{where}: an animal row lists foe kinds")
     ends = row.get("ends", 0)
-    if type(ends) is not int or ends < 0 or (effect in ("curse", "animal")) != (ends > 1):
+    if type(ends) is not int or ends < 0 or (effect in ("curse", "animal", "blind")) != (ends > 1):
         raise ValueError(f"{where}: a curse or animal row has ends, the morning die")
+    every = row.get("every", "morning")
+    if every not in ("morning", "shift"):
+        raise ValueError(f"{where}: every must be morning or shift")
+    lasting = row.get("lasting", False)
+    if type(lasting) is not bool:
+        raise ValueError(f"{where}: lasting must be a boolean")
     return MagicMishap(
         row["text"],
         effect,
@@ -429,6 +440,8 @@ def _mishap(row: object, where: str, conditions: dict[str, str]) -> MagicMishap:
         (dice[0], dice[1]) if dice else None,
         tuple(str(k) for k in kinds),
         ends,
+        every,
+        lasting,
     )
 
 

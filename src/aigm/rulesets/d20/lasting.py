@@ -187,10 +187,15 @@ def _dispel(changes: _Changes, eid: str, power: int, spell: Spell) -> JSON:
     sleep = char.get("asleep") or {}
     if sleep.get("spell") and sleep.get("power", 0) <= power:
         running.append({"spell": sleep["spell"], "power": sleep["power"], "effect": "sleep"})
+    curses = [c for c in char.get("curses", []) if isinstance(c, dict) and c.get("dispel")]
+    if curses:  # a monster's curse, as a level 1 spell (D-113)
+        running.append({"spell": curses[0]["text"], "power": 1, "effect": "curse"})
     if not running:
         return {"note": f"{spell.name} finds no spell it can end"}
     strongest = max(running, key=lambda e: e["power"])
-    if strongest["effect"] == "sleep":
+    if strongest["effect"] == "curse":
+        changes.set(eid, "curses", [c for c in char["curses"] if c is not curses[0]])
+    elif strongest["effect"] == "sleep":
         changes.set(eid, "asleep", None)
     else:
         changes.set(eid, LASTING, [e for e in entries(char) if e is not strongest])

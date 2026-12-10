@@ -40,8 +40,9 @@ from aigm.rulesets.d20.food import read as read_food
 from aigm.rulesets.d20.hazards import DiseaseRules, PoisonRules, read_disease, read_poison
 from aigm.rulesets.d20.journey import Journey, Mount, read_mounts
 from aigm.rulesets.d20.journey import read as read_journey
-from aigm.rulesets.d20.magic import Magic, Spell
+from aigm.rulesets.d20.magic import Magic, MagicMishap, Spell
 from aigm.rulesets.d20.magic import parse as parse_magic
+from aigm.rulesets.d20.magic import parse_mishap as parse_curse
 from aigm.rulesets.d20.needs import Cold, Hunger, Sleep
 from aigm.rulesets.d20.needs import read as read_needs
 from aigm.rulesets.d20.perils import Falling, Water, read_falling, read_water
@@ -214,8 +215,9 @@ MONSTER_EFFECTS = (
     "possess",
     "frozen",
     "blind",
+    "curse",
 )
-"""What a row of a monster's attack table does besides its damage (D-107, D-111)."""
+"""What a row of a monster's attack table does besides its damage (D-107, D-111, D-113)."""
 ANY_CONDITION = "any"
 """A row's ``condition`` that lets the victim take one they don't have yet (D-107)."""
 MONSTER_ROWS = 6
@@ -281,6 +283,8 @@ class MonsterAttack:
     """A ``carry`` row that drops its victim at once instead of on its next turn."""
     chill: bool = False
     """The victim heals no HP or WP until the GM says they are warm again."""
+    curses: tuple[MagicMishap, ...] = ()
+    """A ``curse`` row's own table, in the magic mishap format; one is rolled (D-113)."""
 
 
 @dataclass(frozen=True)
@@ -313,6 +317,10 @@ class FoeSheet:
     """It flees once it is down to half its HP, half its flock (D-109)."""
     sunlight: str | None = None
     """``bane`` or ``stone``: what direct sunlight does to it (D-109)."""
+    returns: bool = False
+    """Beaten to 0 HP, it is banished for a shift and then returns (D-113)."""
+    high_spot: tuple[int, int] | None = None
+    """It has a weak spot high up, reached by climbing on; the dice are the fall (D-113)."""
     harmed_by: tuple[str, ...] = ()
     """Damage types, or ``magic``, that get past ``immune = ["all"]`` and ``resist =
     ["weapons"]`` (D-109)."""
@@ -717,6 +725,9 @@ def _pack(data: dict[str, Any]) -> RulesPack:
     for row in magic.mishaps if magic else ():
         if any(k not in foes for k in row.kinds):
             raise ValueError("magic.mishaps: an animal row's kinds must be foe sheets")
+    for kind, sheet in foes.items():
+        if any(k not in foes for a in sheet.attacks for c in a.curses for k in c.kinds):
+            raise ValueError(f"foe {kind}: an animal curse's kinds must be foe sheets")
     pack = RulesPack(
         name,
         attributes,
@@ -1272,6 +1283,10 @@ def _foe(
         regenerate=None if regenerate is None else _dice_pair(regenerate, f"{where} regenerate"),
         flock=flock,
         cowardly=_flag(row, "cowardly", where),
+        returns=_flag(row, "returns", where),
+        high_spot=None
+        if row.get("high_spot") is None
+        else _dice_pair(row["high_spot"], f"{where} high_spot"),
         sunlight=sunlight,
         peacekeeper=peacekeeper,
         never_breaks=never_breaks,
@@ -1313,6 +1328,7 @@ ROW_FIELDS = {
     "lift_extra",
     "drop_now",
     "chill",
+    "curses",
 }
 
 
@@ -1370,6 +1386,9 @@ def _monster_attack(
         raise ValueError(f"{where}: a held row names the escape roll")
     if (effect == "carry") != (row.get("lift") is not None):
         raise ValueError(f"{where}: a carry row, and only a carry row, gives lift dice")
+    curses = row.get("curses", [])
+    if not isinstance(curses, list) or (effect == "curse") != bool(curses):
+        raise ValueError(f"{where}: a curse row, and only a curse row, lists its curses")
     extra = row.get("lift_extra", 0)
     if type(extra) is not int or extra < 0:
         raise ValueError(f"{where}: lift_extra must be a whole number")
@@ -1410,6 +1429,9 @@ def _monster_attack(
         lift_extra=extra,
         drop_now=_flag(row, "drop_now", where),
         chill=_flag(row, "chill", where),
+        curses=tuple(
+            parse_curse(c, f"{where} curse {i}", conditions) for i, c in enumerate(curses, 1)
+        ),
     )
 
 

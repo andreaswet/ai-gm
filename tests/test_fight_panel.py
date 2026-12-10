@@ -52,7 +52,7 @@ def test_d20_offers_rests_outside_a_fight_and_simple_d6_has_no_panel() -> None:
     state = _fight_state()
     del state["fight"]
     panel = RS.panel("player", state)
-    assert [b.id for b in panel.buttons] == ["rest_stretch", "rest_shift"]
+    assert [b.id for b in panel.buttons] == ["rest_stretch", "rest_shift", "end_session"]
     assert registry.load("simple_d6").panel("player", state) is None
 
 

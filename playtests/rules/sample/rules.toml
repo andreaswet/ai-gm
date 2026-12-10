@@ -935,3 +935,6 @@ snore = 4
 [services."Private room"]
 price = 10
 effect = "lodging"
+# Optional (#366): sessions and advancement. End session is offered after this many turns.
+[experience]
+turns = 3

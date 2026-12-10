@@ -82,6 +82,8 @@ to `$AIGM_DATA_DIR/rules/sample`.
   dice lost on a failure.
 - `[sleep]` (issue #365) gives the shifts `awake` before WP and conditions stop
   healing, and the `wp` dice lost each further shift.
+- `[experience]` (issue #366) gives the `turns` a session lasts at least before
+  End session is offered.
 - A severe injury in `[death]` can give `days = [dice, sides]` for its duration,
   `bane` for the affected attributes, and `play` for a narrator-facing effect.
   A lasting injury can also give `loss` as a table of positive reductions to

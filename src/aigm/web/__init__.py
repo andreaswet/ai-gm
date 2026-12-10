@@ -30,6 +30,7 @@ from starlette.types import Message
 
 from aigm.registry import available
 from aigm.session import (
+    BOND_LEVELS,
     INTENT_ERROR_MESSAGE,
     MAX_PARTY,
     PORTRAIT_LIMIT,
@@ -494,6 +495,7 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
             action=action,
             status_code=status_code,
             intent_error=notice,
+            bond_levels=list(BOND_LEVELS),
         )
 
     @app.post("/testing-mode")
@@ -818,6 +820,30 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
             except TurnWaitingError:
                 return play_page(request, name, session, status_code=409, error=WAITING_MESSAGE)
             except (LookupError, CreationError) as exc:
+                return play_page(request, name, session, status_code=400, error=str(exc))
+        return RedirectResponse(request.url_for("play", name=name).path, status_code=303)
+
+    @app.post("/campaigns/{name}/bond")
+    def change_bond(
+        request: Request,
+        name: str,
+        pc: Field = "",
+        other: Field = "",
+        level: Field = "",
+        line: Field = "",
+        action: Field = "",
+        csrf: Field = "",
+    ) -> Response:
+        """The player sets a bond on the sheet, or asks the AI for a line (D-102)."""
+        verify_form(request, csrf)
+        with open_campaign(existing_campaign_path(name)) as session:
+            try:
+                if action == "suggest":
+                    line = session.suggest_bond(pc, other)
+                session.set_bond(pc, other, level, line)
+            except TurnWaitingError:
+                return play_page(request, name, session, status_code=409, error=WAITING_MESSAGE)
+            except ValueError as exc:
                 return play_page(request, name, session, status_code=400, error=str(exc))
         return RedirectResponse(request.url_for("play", name=name).path, status_code=303)
 

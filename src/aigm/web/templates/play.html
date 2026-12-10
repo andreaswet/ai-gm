@@ -40,6 +40,27 @@
     {{ health_bar(entity) }}
   </li>
 {% endmacro %}
+{% macro bonds(pc_id) %}
+  {% set rows = summary.bonds|selectattr(0, "equalto", pc_id)|list %}
+  {% if rows %}
+  <section class="bonds" aria-label="Bonds">
+    <h3 class="kicker">Bonds</h3>
+    {% for _, other, other_name, level, line in rows %}
+    <form method="post" action="{{ url_for('change_bond', name=name).path }}">
+      <input type="hidden" name="csrf" value="{{ session.csrf }}">
+      <input type="hidden" name="pc" value="{{ pc_id }}">
+      <input type="hidden" name="other" value="{{ other }}">
+      <label>Toward {{ other_name }}
+        <select name="level">{% for option in bond_levels %}<option{% if option == level %} selected{% endif %}>{{ option }}</option>{% endfor %}</select>
+      </label>
+      <label>How they know each other <input name="line" value="{{ line }}" maxlength="250"></label>
+      <button class="button secondary" name="action" value="save">Save</button>
+      <button class="button secondary" name="action" value="suggest">Suggest a line</button>
+    </form>
+    {% endfor %}
+  </section>
+  {% endif %}
+{% endmacro %}
 {% macro portrait_controls(pc_id, pc_name) %}
   <div class="portrait-controls">
     {% if pc_id in portraits %}
@@ -365,20 +386,22 @@
           {% if health is not none %}
             <div><dt>HP</dt><dd>{{ health[0] }} / {{ health[1] }}</dd></div>
           {% endif %}
-          {% for key, value in summary.sheet.items() if key not in ("name", "label", "role", "items", "coins") and (health is none or key not in ("hp", "max_hp")) %}
+          {% for key, value in summary.sheet.items() if key not in ("name", "label", "role", "items", "coins", "bonds", "bond_scene") and (health is none or key not in ("hp", "max_hp")) %}
             <div><dt>{{ "HP" if key == "hp" else key|capitalize }}</dt><dd>{% if value is mapping %}{% for name, item in value.items() %}{{ name }} {{ item }}{{ ", " if not loop.last }}{% endfor %}{% elif value is iterable and value is not string %}{{ value|join(", ") or "None" }}{% else %}{{ value }}{% endif %}</dd></div>
           {% endfor %}
         </dl>
         {{ inventory(summary.sheet) }}
+        {{ bonds(summary.player_id) }}
         {% for pc_id, pc_name, pc_sheet in summary.party[1:] %}
         <h3>{{ pc_name }}</h3>
         {{ portrait_controls(pc_id, pc_name) }}
         <dl class="attributes">
-          {% for key, value in pc_sheet.items() if key not in ("name", "label", "role", "items", "coins") %}
+          {% for key, value in pc_sheet.items() if key not in ("name", "label", "role", "items", "coins", "bonds", "bond_scene") %}
             <div><dt>{{ "HP" if key == "hp" else key|capitalize }}</dt><dd>{% if value is mapping %}{% for name, item in value.items() %}{{ name }} {{ item }}{{ ", " if not loop.last }}{% endfor %}{% elif value is iterable and value is not string %}{{ value|join(", ") or "None" }}{% else %}{{ value }}{% endif %}</dd></div>
           {% endfor %}
         </dl>
         {{ inventory(pc_sheet) }}
+        {{ bonds(pc_id) }}
         {% endfor %}
       </dialog>
       {% if summary.abilities %}

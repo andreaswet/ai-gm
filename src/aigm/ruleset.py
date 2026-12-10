@@ -423,6 +423,14 @@ class Coins(Protocol):
     def coin_units(self) -> dict[str, int]: ...
 
 
+@runtime_checkable
+class Sessions(Protocol):
+    """Optional: the play session a player character is in, counted from 1, or ``None``
+    when the rules keep no sessions (D-099). Bond scenes come at most once a session."""
+
+    def session_of(self, actor: str, state: JSON) -> int | None: ...
+
+
 class CreationError(ValueError):
     """A character creation choice the rules refuse, with a message for the player."""
 

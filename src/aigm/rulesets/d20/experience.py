@@ -30,7 +30,10 @@ QUESTIONS = (
     "defeated a dangerous foe",
     "overcame an obstacle without force",
     "gave in to their weakness",
+    "a bond with another player character changed",
 )
+"""The book's five questions and a sixth, a house rule: a bond between two player
+characters moved to another level this session (D-102)."""
 
 
 @dataclass(frozen=True)
@@ -66,6 +69,24 @@ def _people(state: JSON, actor: str) -> list[str]:
 
 def _session(char: JSON) -> JSON:
     return char.get("session") or {"n": 1, "since": 0}
+
+
+def session_of(rules: D20, actor: str, state: JSON) -> int | None:
+    char = state["entities"].get(actor)
+    if rules.pack.experience is None or char is None:
+        return None
+    return int(_session(char)["n"])
+
+
+def _bond_changed(state: JSON, eid: str, since: int) -> bool:
+    """Whether a bond from or toward this player character moved to another level after
+    turn ``since``, by code from the story (``changed``; the player's edits don't count)."""
+    for other, char in state["entities"].items():
+        for target, bond in (char.get("bonds") or {}).items():
+            if eid in (other, target) and isinstance(bond, dict):
+                if (bond.get("changed") or 0) > since:
+                    return True
+    return False
 
 
 def _marked(char: JSON, deltas: list[StateDelta], eid: str) -> list[str]:
@@ -196,7 +217,7 @@ def action_spec(rules: D20) -> list[JSON]:
 
 
 def end_session(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
-    """Answer the five questions for everyone; companions' marks are placed now, the
+    """Answer the six questions for everyone; companions' marks are placed now, the
     player characters' wait for the player's picks."""
     from aigm.rulesets.d20 import _reason
 
@@ -229,6 +250,7 @@ def end_session(rules: D20, action: Action, state: JSON, dice: Dice) -> Resoluti
             bool(session.get("foe")),
             eid in lists["obstacle"],
             weakness and eid in lists["gave_in"] and eid not in lists["overcame"],
+            pc and _bond_changed(state, eid, session["since"]),
         ]
         count = sum(answers)
         if weakness and eid in lists["overcame"]:
@@ -403,14 +425,17 @@ def new_weakness_due(char: JSON) -> bool:
 
 
 def eligible(rules: D20, char: JSON, skills: dict[str, int] | None = None) -> list[str]:
-    """Heroic abilities a character may take: not a kin's, requirements met, not held."""
+    """Heroic abilities a character may take: not a kin's, requirements met, not held
+    (unless it may be held more than once)."""
+    from aigm.rulesets.d20 import abilities
+
     skills = skills if skills is not None else char.get("skills") or {}
     have = set(char.get("abilities") or [])
     return [
         name
         for name, a in rules.pack.abilities.items()
         if not a.kin
-        and (name not in have or a.effect in ("max_hp", "max_wp"))
+        and (name not in have or a.effect in abilities.REPEATABLE)
         and (not a.requires or any(skills.get(r, 0) >= a.level for r in a.requires))
     ]
 

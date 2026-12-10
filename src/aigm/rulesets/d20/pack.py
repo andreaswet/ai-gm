@@ -187,9 +187,11 @@ class NpcRules:
 
 FOE_CREATURES = ("humanoid", "animal", "monster")
 """Creature words a foe sheet may set; a monster's sheet has an attack table (D-054)."""
-MONSTER_EFFECTS = ("none", "knock_down", "push", "condition", "fear", "poison", "held")
-"""What a row of a monster's attack table does besides its damage. Poison and held are
-narrated until their rules exist."""
+MONSTER_EFFECTS = ("none", "knock_down", "push", "condition", "fear", "poison", "disease", "held")
+"""What a row of a monster's attack table does besides its damage. Held is narrated until
+its rule exists."""
+ANY_CONDITION = "any"
+"""A row's ``condition`` that lets the victim take one they don't have yet (D-107)."""
 MONSTER_ROWS = 6
 
 
@@ -213,6 +215,30 @@ class MonsterAttack:
     """Whether the row can catch several characters; the AI as GM names who (D-062)."""
     poison: str | None = None
     """The pack poison an ``effect = "poison"`` row gives (issue #363)."""
+    disease: str | None = None
+    """The pack disease an ``effect = "disease"`` row gives (D-107)."""
+    target: str | None = None
+    """Who code aims the row at, instead of the GM: an attribute (the highest wins) or
+    ``metal`` (who wears the most metal) (D-107)."""
+    targets: int = 1
+    """How many characters the row can hit; the GM names those after the first (D-107)."""
+    strikes: tuple[int, int] | None = None
+    """Dice for how many times the row strikes; each strike is defended on its own."""
+    shield_only: bool = False
+    """The row can be parried, but only with a shield."""
+    dodge: bool = True
+    thrown: tuple[int, int] | None = None
+    """Dice for meters the victim is hurled, taking as much damage and landing prone."""
+    weapon: bool = False
+    """The row strikes with the monster's own weapon; it is rolled again if it has none."""
+    weapon_times: int = 1
+    """How many times the weapon's dice are rolled."""
+    prone_damage: tuple[int, int] | None = None
+    """Extra damage dice when the victim is prone."""
+    drain: bool = False
+    """The monster heals as much as the row's damage."""
+    fear_bane: bool = False
+    """The fear roll of a fear row has a bane."""
 
 
 @dataclass(frozen=True)
@@ -295,6 +321,10 @@ class ItemRule:
     """A food animal: dice of raw meat rations when slaughtered (issue #375)."""
     raw: str | None = None
     """``meat`` or ``plant`` for food eaten raw; the hunger rules read it (issue #375)."""
+    inspire_wp: int | None = None
+    """An instrument: an ``inspire`` ability played with it costs at most this much WP."""
+    inspire_reach: int = 0
+    """An instrument: an ``inspire`` ability played with it reaches this many meters."""
     """Shots using it as ammo count the target's armor this many times (issue #372)."""
 
 
@@ -663,7 +693,9 @@ def _pack(data: dict[str, Any]) -> RulesPack:
         journey=read_journey(data.get("journey"), skills, conditions),
         mounts=read_mounts(data.get("mounts")),
         poison=read_poison(data.get("poison"), conditions, data.get("poisons"), items, foes),
-        disease=read_disease(data.get("disease"), conditions, data.get("diseases"), items),
+        disease=_checked_disease(
+            read_disease(data.get("disease"), conditions, data.get("diseases"), items), foes
+        ),
         magic=magic,
         spells=spells,
         falling=read_falling(data.get("falling"), skills),
@@ -893,7 +925,11 @@ def _item(name: str, row: object) -> ItemRule:
     numbers = {"weight": 0 if row.get("tiny") else row.get("weight", 1)}
     if "price" in row:
         numbers["price"] = row["price"]
-    numbers |= {k: row[k] for k in ("per_row", "capacity", "armor_times") if k in row}
+    numbers |= {
+        k: row[k]
+        for k in ("per_row", "capacity", "armor_times", "inspire_wp", "inspire_reach")
+        if k in row
+    }
     for key, value in numbers.items():
         if type(value) is not int or value < (1 if key in ("per_row", "armor_times") else 0):
             raise ValueError(f"items.{name}.{key} must be a whole number")
@@ -1106,8 +1142,13 @@ def _foe(
         if not isinstance(rows, list) or len(rows) != MONSTER_ROWS:
             raise ValueError(f"{where}: attacks needs {MONSTER_ROWS} rows, in D6 order")
         attacks = tuple(
-            _monster_attack(f"{where} attack {n}", r, conditions) for n, r in enumerate(rows, 1)
+            _monster_attack(f"{where} attack {n}", r, conditions, attributes)
+            for n, r in enumerate(rows, 1)
         )
+        if any(a.weapon for a in attacks) and gear["weapon"] is None:
+            raise ValueError(f"{where}: a weapon row needs the sheet's weapon")
+        if all(a.weapon for a in attacks):
+            raise ValueError(f"{where}: some rows must work without the weapon")
     for key in ("resist", "immune"):
         items = row.get(key, [])
         if not isinstance(items, list):
@@ -1136,48 +1177,109 @@ def _foe(
     )
 
 
-def _monster_attack(where: str, row: object, conditions: dict[str, str]) -> MonsterAttack:
-    if not isinstance(row, dict) or set(row) - {
-        "text",
-        "damage",
-        "type",
-        "effect",
-        "condition",
-        "push",
-        "parry",
-        "ignore_armor",
-        "area",
-        "poison",
-    }:
+ROW_FIELDS = {
+    "text",
+    "damage",
+    "type",
+    "effect",
+    "condition",
+    "push",
+    "parry",
+    "dodge",
+    "ignore_armor",
+    "area",
+    "poison",
+    "disease",
+    "target",
+    "targets",
+    "strikes",
+    "thrown",
+    "weapon",
+    "weapon_times",
+    "prone_damage",
+    "drain",
+    "fear_bane",
+}
+
+
+def _monster_attack(
+    where: str, row: object, conditions: dict[str, str], attributes: tuple[str, ...]
+) -> MonsterAttack:
+    if not isinstance(row, dict) or set(row) - ROW_FIELDS:
         raise ValueError(f"{where}: unknown fields")
-    poison = row.get("poison")
-    if poison is not None and (row.get("effect") != "poison" or not isinstance(poison, str)):
-        raise ValueError(f"{where}: only a poison row names a poison")
     effect = row.get("effect", "none")
     if effect not in MONSTER_EFFECTS:
         raise ValueError(f"{where}: effect must be one of {', '.join(MONSTER_EFFECTS)}")
+    for key in ("poison", "disease"):
+        value = row.get(key)
+        if value is not None and (effect != key or not isinstance(value, str)):
+            raise ValueError(f"{where}: only a {key} row names a {key}")
+        if effect == key and value is None:
+            raise ValueError(f"{where}: a {key} row names a {key}")
     condition = row.get("condition")
-    if (effect == "condition") != (condition is not None) or (
-        condition is not None and condition not in conditions
-    ):
-        raise ValueError(f"{where}: a condition row names one of the pack's conditions")
+    if effect == "condition" and condition is None:
+        raise ValueError(f"{where}: a condition row names a condition")
+    if condition is not None and condition not in (*conditions, ANY_CONDITION):
+        raise ValueError(f"{where}: a condition row names one of the pack's conditions, or any")
     push = row.get("push", 0)
     if type(push) is not int or push < 0 or (effect == "push") != (push > 0):
         raise ValueError(f"{where}: a push row gives the meters as push")
     damage = row.get("damage")
     kind = row.get("type")
+    parry = row.get("parry", False)
+    if parry not in (True, False, "shield"):
+        raise ValueError(f"{where}: parry must be true, false or shield")
+    target = row.get("target")
+    if target is not None and target not in (*attributes, "metal"):
+        raise ValueError(f"{where}: target must be an attribute or metal")
+    targets = row.get("targets", 1)
+    if type(targets) is not int or targets < 1:
+        raise ValueError(f"{where}: targets must be a whole number of at least 1")
+    if targets > 1 and (row.get("area") or target is not None):
+        raise ValueError(f"{where}: targets doesn't go with area or target")
+    times = row.get("weapon_times", 1)
+    if type(times) is not int or times < 1 or (times > 1 and not row.get("weapon")):
+        raise ValueError(f"{where}: weapon_times needs a weapon row")
+    thrown = row.get("thrown")
+    if thrown is not None and (damage is not None or row.get("weapon")):
+        raise ValueError(f"{where}: a thrown row's damage is the meters it throws")
+
+    def dice(key: str) -> tuple[int, int] | None:
+        value = row.get(key)
+        return None if value is None else _dice_pair(value, f"{where} {key}")
+
     return MonsterAttack(
         text=_text(row.get("text"), f"{where} text"),
-        damage=None if damage is None else _dice_pair(damage, f"{where} damage"),
+        damage=dice("damage"),
         type=None if kind is None else _text(kind, f"{where} type"),
         effect=effect,
         condition=condition,
         push=push,
-        parry=_flag(row, "parry", where),
+        parry=parry is not False,
+        shield_only=parry == "shield",
+        dodge=_flag({"dodge": row.get("dodge", True)}, "dodge", where),
         ignore_armor=_flag(row, "ignore_armor", where),
         area=_flag(row, "area", where),
-        poison=poison,
+        poison=row.get("poison"),
+        disease=row.get("disease"),
+        target=target,
+        targets=targets,
+        strikes=dice("strikes"),
+        thrown=dice("thrown"),
+        weapon=_flag(row, "weapon", where),
+        weapon_times=times,
+        prone_damage=dice("prone_damage"),
+        drain=_flag(row, "drain", where),
+        fear_bane=_flag(row, "fear_bane", where),
     )
+
+
+def _checked_disease(rules: DiseaseRules | None, foes: dict[str, FoeSheet]) -> DiseaseRules | None:
+    """A monster row's disease must be one of the pack's diseases (D-107)."""
+    named = {a.disease for f in foes.values() for a in f.attacks if a.disease}
+    if named and (rules is None or named - set(rules.diseases)):
+        raise ValueError("an attack's disease must be one of the pack's diseases")
+    return rules
 
 
 def _text(value: object, where: str) -> str:

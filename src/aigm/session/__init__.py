@@ -5,6 +5,7 @@ Front ends handle input and output only. This package must never import
 """
 
 from aigm.memory import OldCampaignError
+from aigm.pipeline.bonds import LEVELS as BOND_LEVELS
 from aigm.ruleset import IntentError, RulesPackError
 from aigm.session.campaign import (
     INTENT_ERROR_MESSAGE,
@@ -94,6 +95,7 @@ __all__ = [
     "TurnView",
     "TurnWaitingError",
     "UsageView",
+    "BOND_LEVELS",
     "WAITING_MESSAGE",
     "WaitingView",
     "campaign_access",

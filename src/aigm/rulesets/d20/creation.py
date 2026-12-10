@@ -610,6 +610,8 @@ def apply(pack: RulesPack, draft: JSON, step: str, choice: str, dice: Dice) -> J
         chosen = list(draft.get(step, []))
         if choice in chosen:
             chosen.remove(choice)
+        elif found.open <= 0 and len(chosen) == 1:
+            chosen = [choice]  # with one pick, another choice replaces it, as in other steps
         elif found.open <= 0:
             raise CreationError(f"{found.title}: that's all you can pick")
         else:

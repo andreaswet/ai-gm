@@ -137,6 +137,7 @@ from aigm.rulesets.d20 import (
     carry,
     creation,
     equipment,
+    experience,
     fear,
     gear,
     hazards,
@@ -264,6 +265,7 @@ CODE_ONLY = (
     *hazards.FIELDS,
     *perils.FIELDS,
     *needs.FIELDS,
+    *experience.FIELDS,
 )
 """Sheet entries the rules write; the extractor may not create them (D-036). The pack's
 attributes are code-only too (issue #315)."""
@@ -1200,6 +1202,11 @@ class D20:
                             "description": "Exact ID of a separate character present who "
                             "tends the actor during a stretch rest, if any.",
                         },
+                        "memento": {
+                            "type": "boolean",
+                            "description": "True when the player draws comfort from their "
+                            "memento during a stretch rest.",
+                        },
                         **self._rest_ability_field(),
                     },
                     "unit",
@@ -1221,6 +1228,7 @@ class D20:
             )
         return [
             *actions,
+            *experience.action_spec(self),
             *fear.action_specs(self),
             *hazards.action_specs(self),
             *perils.action_specs(self),
@@ -1303,6 +1311,12 @@ class D20:
         return eid
 
     def resolve(self, action: Action, state: JSON, dice: Dice) -> Resolution:
+        """Resolve an action; a dragon or demon marks the skill rolled (D-099)."""
+        return experience.on_roll(self, action, state, self._resolve(action, state, dice))
+
+    def _resolve(self, action: Action, state: JSON, dice: Dice) -> Resolution:
+        if action.kind == "end_session":
+            return experience.end_session(self, action, state, dice)
         if action.kind == "fear":
             return fear.resolve_action(self, action, state, dice)
         if action.kind == "hazard":
@@ -1727,6 +1741,8 @@ class D20:
 
     def choices(self, action: Action, resolution: Resolution, state: JSON) -> list[Choice]:
         """Push, under the player's own failed roll that isn't a natural 20."""
+        if action.kind == "end_session":
+            return experience.choices(self, resolution, state)
         if action.kind == "fear":
             return fear.choices(self, resolution, state)
         details = resolution.details
@@ -1878,6 +1894,14 @@ class D20:
         return out
 
     def choose(
+        self, action: Action, resolution: Resolution, pick: Pick, state: JSON, dice: Dice
+    ) -> Resolution:
+        if action.kind == "end_session":
+            return experience.choose(self, action, resolution, pick, state, dice)
+        chosen = self._choose(action, resolution, pick, state, dice)
+        return experience.on_roll(self, action, state, chosen)
+
+    def _choose(
         self, action: Action, resolution: Resolution, pick: Pick, state: JSON, dice: Dice
     ) -> Resolution:
         if action.kind == "fear":
@@ -3009,6 +3033,8 @@ class D20:
                 result = fights.outcome(fight, chars, pcs)
                 if result is not None:
                     details["outcome"] = result
+                if result == "won":
+                    experience.won(self, changes, fight)
                 if round_over or result is not None:  # the fight's last round counts
                     elapsed = self._elapse(state, changes, ROUND, dice, action.actor)
                     if changes.clock // SHIFT == (changes.clock + ROUND) // SHIFT:
@@ -4001,12 +4027,14 @@ class D20:
         """Death rolls: each player character at 0 HP rolls once a turn, from the turn after
         they fell (D-035). A poison works on the same beat (issue #363)."""
         rules = self.pack.death
-        if rules is None and not (self.pack.poison or self.pack.water or self.pack.hunger):
+        extra = (self.pack.poison, self.pack.water, self.pack.hunger, self.pack.experience)
+        if rules is None and not any(extra):
             return None
         fight = state.get("fight")
         if fight and fight.get("upkept") == fight["round"]:
             return None  # a round split by a Wait runs its death rolls once (D-042)
         changes, rows, harm = _Changes(state), [], []
+        experience.track(self, state, changes)
         poisoned = hazards.upkeep(self, state, changes, dice, harm)
         poisoned += perils.upkeep(self, state, changes, dice, harm)
         poisoned += needs.upkeep(self, state, changes)
@@ -5473,6 +5501,7 @@ class D20:
             )
             if tend:
                 return Panel("Someone is down", rows, tend)
+            session = experience.button(self, actor, state)
             if self.pack.rest and _whole(chars[actor].get("hp"), 1):
                 return Panel(
                     "Rest",
@@ -5480,9 +5509,10 @@ class D20:
                     (
                         *(self._rest_button(actor, unit, state) for unit in ACTIVITY_TIME),
                         *self._rest_ability_buttons(actor, state),
+                        *((session,) if session else ()),
                     ),
                 )
-            return None
+            return Panel("Session", rows, (session,)) if session else None
         used = fights.turn_used(fight, actor)
         left = self._left(fight, actor, chars[actor]) if self.pack.movement else 0
         started = bool(used["action"] or used["moved"] or used["free"])
@@ -5907,6 +5937,10 @@ class D20:
         )
         if button in ("hold", "pick_up", "escape", "release"):
             return Action(button, actor, foes=foes)
+        if button == "end_session" and (end := experience.button(self, actor, state)):
+            if not end.enabled:
+                raise IntentError(end.reason)
+            return Action("end_session", actor, {})
         if button.startswith("rest_"):
             unit, _, ability = button.removeprefix("rest_").partition("+")
             params = {"unit": unit, "condition": option}
@@ -6225,8 +6259,12 @@ class D20:
             changes.set(actor, "conditions", [])
             gains.append("recovery from all conditions")
         elif unit == "stretch" and condition is not None:
-            cleared = condition if isinstance(condition, list) else [condition]
-            changes.set(actor, "conditions", [c for c in conditions if c not in cleared])
+            cleared = list(condition) if isinstance(condition, list) else [condition]
+            left = [c for c in conditions if c not in cleared]
+            if params.get("memento") is True and left and experience.memento(self, char):
+                cleared.append(left.pop(0))  # once a session, a memento heals one more (D-099)
+                changes.set(actor, "memento_used", experience.memento_used(char))
+            changes.set(actor, "conditions", left)
             gains.append(f"recovery from {', '.join(cleared)}")
         changes.set(actor, "rested", {**char.get("rested", {}), unit: start // SHIFT})
         if unit == "shift" and self.pack.sleep is not None:
@@ -6610,6 +6648,7 @@ class D20:
             lines.append(f"Game time is now {time}.")
         lines.extend(f"{healed}." for healed in details.get("injuries_healed", []))
         lines.extend(f"{line}." for line in details.get("hazard_lines", []))
+        lines.extend(f"{line}." for line in experience.brief(details))
         if "fight" not in details:
             return " ".join(lines)
         rows = details.get("attacks", [])

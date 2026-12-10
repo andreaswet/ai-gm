@@ -84,6 +84,8 @@ at_hand = 3
 reach = 2
 # What a blinded character rolls before each melee attack (D-111).
 awareness_skill = "Noticing"
+# What a player character rolls to attack by surprise; a failed roll draws a card (#410).
+sneak_skill = "Sneaking"
 
 # Weapon requirements are measured against this attribute.
 strength = "MIG"

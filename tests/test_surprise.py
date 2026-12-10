@@ -4,9 +4,11 @@ round 1 cards; everyone else draws from the cards left; round 2 draws as usual."
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
 
-from test_shared_rounds import PCS, _session
+from test_shared_rounds import PCS
+from test_shared_rounds import _session as _shared_session
 
 from aigm.core import Event, GameState
 from aigm.dice import Dice
@@ -17,6 +19,16 @@ from aigm.ruleset import Action, Foe
 from aigm.rulesets.d20 import D20
 from aigm.rulesets.d20 import fight as fights
 from aigm.session import CampaignSession, WaitingView
+
+
+def _session(tmp_path: Path, fight: bool = True) -> CampaignSession:
+    """The shared-rounds party, with no sneak roll first: these tests are about the cards
+    (D-047); the Sneaking roll is tested in ``test_d20_sneak_attacks.py``."""
+    session = _shared_session(tmp_path, fight)
+    ruleset = session.ruleset
+    assert isinstance(ruleset, D20)
+    ruleset.pack = replace(ruleset.pack, sneak_skill=None)
+    return session
 
 
 def _intent(surprise: list[str], foes: tuple[str, ...] = ("orc",)) -> str:

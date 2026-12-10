@@ -499,11 +499,12 @@ def thaw(rules: D20, state: JSON, changes: _Changes, dice: Dice) -> list[str]:
 
     lines: list[str] = []
     skill = rules.pack.evade_skill
-    if not state.get("fight") or skill is None:
-        return lines
     for eid in state["entities"]:
         char = changes[eid]
         if not char.get(FROZEN) or char.get("dead"):
+            continue
+        if not state.get("fight") or skill is None:  # it wears off once the fight is over
+            changes.set(eid, FROZEN, None)
             continue
         name = changes.name(eid)
         attribute, chance = rules._target(char, skill, name, npc=True)

@@ -657,6 +657,16 @@ def brief_lines(details: JSON) -> list[str]:
     if spell.get("reading"):
         return [f"{who} reads the spell from the grimoire; it isn't cast yet."]
     lines = []
+    countered = details.get("countered")
+    if countered:  # a counter-spell (issue #418)
+        cut = (
+            "unravels it before it lands: it has no effect"
+            if countered["left"] <= 0
+            else f"weakens it to power level {countered['left']}"
+        )
+        lines.append(f"{countered['by']}'s {countered['spell']} {cut}.")
+        if countered["left"] <= 0:
+            return lines
     if details.get("spell_works"):
         line = f"{who}'s spell {spell['name']} works"
         if spell.get("text"):

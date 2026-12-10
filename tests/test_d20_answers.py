@@ -121,6 +121,7 @@ def test_a_counter_spell_cuts_or_undoes_the_npc_spell() -> None:
     assert _sets(weaker)[("pc", "wp")] == 12 - 2
     gone = RS.choose(NPC_CAST, result, Pick(f"counter:pc:{COUNTER}", "2"), state, Scripted(3))
     assert "unravels it" in gone.summary and "spell_rows" not in gone.details
+    assert "unravels it before it lands" in RS.narration_brief(gone)
     assert not RS.choices(NPC_CAST, gone, state)
     failed = RS.choose(NPC_CAST, result, Pick(f"counter:pc:{COUNTER}", "2"), state, Scripted(19))
     assert failed.details["spell"]["power"] == 2  # the counter's roll failed
@@ -148,6 +149,7 @@ def test_a_foe_counters_a_players_spell_on_the_gms_pick() -> None:
     picked = npc_combat.with_action_choice(cast, f"counter:{COUNTER}")
     result = RS.resolve(picked, state, Scripted(5, 3))
     assert "unravels it" in result.summary and not result.details.get("spell_rows")
+    assert "works" not in RS.narration_brief(result)
     assert _sets(result)[("witch", "wp")] == witch["wp"] - 2
 
 

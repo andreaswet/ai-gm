@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 
 from aigm.core.names import entity_title
 from aigm.ruleset import JSON, Action, Choice, IntentError, Pick, Resolution
-from aigm.rulesets.d20 import equipment, lasting, magic, spell_effects
+from aigm.rulesets.d20 import equipment, hazards, lasting, magic, spell_effects
 from aigm.rulesets.d20 import fight as fights
 
 if TYPE_CHECKING:
@@ -70,6 +70,8 @@ def counters(rules: D20, state: JSON, details: JSON) -> list[tuple[str, str, lis
     for eid in state.get("party") or []:
         char = state["entities"].get(eid)
         if eid not in present or char is None or not fights.can_fight(fight, eid, char):
+            continue
+        if hazards.cannot_act(char):
             continue
         for name in magic.known(char):
             counter = rules.pack.spells.get(name)

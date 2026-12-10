@@ -496,13 +496,15 @@ def _pack(data: dict[str, Any]) -> RulesPack:
     skills = {_text(k, "skills"): attribute(v, f"skill {k}") for k, v in data["skills"].items()}
     if not skills or set(skills) & set(attributes):
         raise ValueError("skills must be a non-empty table, with names unlike attribute IDs")
-    magic, spells = parse_magic(data.get("magic"), data.get("spells"), attributes, skills)
     conditions = {
         _text(k, "conditions"): attribute(v, f"condition {k}")
         for k, v in data["conditions"].items()
     }
     if sorted(conditions.values()) != sorted(attributes):
         raise ValueError("conditions must name one condition for each attribute")
+    magic, spells = parse_magic(
+        data.get("magic"), data.get("spells"), attributes, skills, conditions
+    )
 
     rows: list[tuple[int, int]] = []
     for row in data["base_chance"]:
@@ -605,6 +607,9 @@ def _pack(data: dict[str, Any]) -> RulesPack:
     for job, profession in (creation.professions if creation else {}).items():
         if any(s not in (magic.schools if magic else ()) for s in profession.schools):
             raise ValueError(f"creation.professions.{job}.schools must name [magic] schools")
+    for row in magic.mishaps if magic else ():
+        if any(k not in foes for k in row.kinds):
+            raise ValueError("magic.mishaps: an animal row's kinds must be foe sheets")
     return RulesPack(
         name,
         attributes,

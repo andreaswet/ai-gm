@@ -284,8 +284,11 @@ def apply_poison(
     return {**row, "resisted": resisted, "line": f"{name} {word}: {name} {what}"}
 
 
-def expose(rules: D20, changes: _Changes, eid: str, disease: str, dice: Dice) -> JSON:
-    """One character's open opposed roll against a disease: a loss makes them ill a day later."""
+def expose(
+    rules: D20, changes: _Changes, eid: str, disease: str, dice: Dice, virulence: int | None = None
+) -> JSON:
+    """One character's open opposed roll against a disease: a loss makes them ill a day later.
+    A disease not in the pack's list (a magical mishap's) carries its own ``virulence``."""
     from aigm.rulesets.d20 import DAY
 
     pack = rules.pack.disease
@@ -294,7 +297,8 @@ def expose(rules: D20, changes: _Changes, eid: str, disease: str, dice: Dice) ->
     row: JSON = {"id": eid, "name": name}
     if char.get("dead") or char.get("sick"):
         return {**row, "line": f"{name} is {'dead' if char.get('dead') else 'already sick'}"}
-    virulence = pack.diseases[disease]
+    own = virulence is not None
+    virulence = virulence if virulence is not None else pack.diseases[disease]
     attribute, chance = rules._target(char, rules.pack.hp_attribute, name, npc=True)
     banes = rules._condition_banes(char, attribute)
     mine, theirs = _open(
@@ -304,6 +308,8 @@ def expose(rules: D20, changes: _Changes, eid: str, disease: str, dice: Dice) ->
     if mine.success and (not theirs.success or mine.kept <= theirs.kept):
         return {**row, "line": f"{name} resists the disease"}
     sick = {"disease": disease, "next": changes.clock + DAY, "ill": False}
+    if own:
+        sick["virulence"] = virulence
     changes.set(eid, "sick", sick)
     return {**row, "line": f"{name} has caught it and will fall ill within a day"}
 
@@ -390,7 +396,7 @@ def _daily_roll(rules: D20, changes: _Changes, eid: str, sick: JSON, dice: Dice)
 
     pack = rules.pack.disease
     assert pack is not None
-    virulence = pack.diseases[sick["disease"]]
+    virulence = sick.get("virulence") or pack.diseases[sick["disease"]]
     who = sick.get("carer")
     boons: list[str] = []
     if who and who in changes._entities and not changes[who].get("dead"):

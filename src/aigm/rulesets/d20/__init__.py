@@ -2736,7 +2736,10 @@ class D20:
         picks = [p for p in details_in.get("picks", []) if p.get("phase", "after") == phase]
         # A surprise by the party as a fight begins: the first picks before anyone acts are
         # the surprising characters' cards (D-047), the rest are defences.
-        party_surprise = self._party_surprise(action, state)
+        party_surprise = tried = self._party_surprise(action, state)
+        sneaks: list[JSON] = []
+        if phase == "before" and party_surprise and self.pack.sneak_skill:
+            party_surprise, sneaks = self._sneaking(party_surprise, state, dice)
         card_picks = picks[: len(party_surprise)] if phase == "before" else []
         picks = picks[len(card_picks) :]
         # A defence skipped without a pick takes the blow.
@@ -2799,7 +2802,7 @@ class D20:
                 )
                 if pending is not None:
                     return Resolution(True, ""), {**pending, "name": changes.name(pending["pc"])}
-                surprise = [changes.name(e) for e in action.surprise]
+                surprise = [changes.name(e) for e in (party_surprise if tried else action.surprise)]
             ferocity = {
                 f.id: changes[f.id]["ferocity"]
                 for f in foes
@@ -2808,6 +2811,8 @@ class D20:
             }
             ferocity |= self._lone_cards(pcs, changes, state)
             fight = fights.join(existing, ids, pcs, dice, groups, taken, ferocity)
+            if existing is None and sneaks and party_surprise:  # their first blow (issue #410)
+                fight = {**fight, "sneak": list(party_surprise)}
             if existing is None and self._starts_brawl(action, changes, foes):
                 fight = {**fight, "brawl": True}  # issue #226
             if not before and not waited and fights.next_pc(fight, chars_of(fight)) == actor:
@@ -3482,6 +3487,8 @@ class D20:
             details["round"] = fight["round"]
             if surprise:
                 details["surprise"] = surprise
+            if sneaks:
+                details["sneaking"] = sneaks
             details["order"] = [changes.name(e) for e in fights.acting_order(fight)]
             details["moves"] = [*base.details.get("moves", []), *moves]
             details["stood"] = [*base.details.get("stood", []), *stood]
@@ -3746,6 +3753,27 @@ class D20:
             and "hp" in ents[e]
             and not ents[e].get("dead")
         ]
+
+    def _sneaking(self, party: list[str], state: JSON, dice: Dice) -> tuple[list[str], list[JSON]]:
+        """Each player character attacking by surprise first rolls the pack's sneak skill
+        (book p. 43, issue #410): who succeeds keeps the surprise, who fails draws a card as
+        usual. Returns those who succeeded, and each roll for the narrator."""
+        skill = self.pack.sneak_skill
+        assert skill is not None
+        kept: list[str] = []
+        rolls: list[JSON] = []
+        for pc in party:
+            char = state["entities"][pc]
+            name = entity_title(char) or pc
+            attribute, chance = self._target(char, skill, name)
+            banes = self._condition_banes(char, attribute, skill)
+            roll = roll_under(chance, [], banes, dice, f"{name} {skill} to sneak up")
+            if roll.success:
+                kept.append(pc)
+            rolls.append(
+                {"name": name, "roll": roll.kept, "chance": chance, "success": roll.success}
+            )
+        return kept, rolls
 
     @staticmethod
     def _surprise_cards(
@@ -5399,6 +5427,22 @@ class D20:
             name,
             move in maneuvers.MANEUVERS,
         )
+        stealth = (  # the first blow after sneaking up (book p. 43, issue #410)
+            not again
+            and move not in maneuvers.MANEUVERS
+            and action.actor in fight.get("sneak", [])
+            and target not in fight.get("sneaked", [])
+        )
+        if action.actor in fight.get("sneak", []) and not again:
+            fight = {
+                **fight,
+                "sneak": [e for e in fight["sneak"] if e != action.actor],
+                "sneaked": [*fight.get("sneaked", []), *([target] if stealth else [])],
+            }
+            state = {**state, "fight": fight}
+            closed.append(StateDelta("set", FIGHT_TARGET, "", fight))
+        if stealth and use.sneak is None:
+            use.boons.append("sneak attack")
         if use.far is not None:
             shot_banes = self._shot_banes(action.params, char, weapon, apart, name, far=True)
         if ranged and monsters.high_hit(char, target, foe, True, action.params):
@@ -5463,7 +5507,7 @@ class D20:
         details["foe_max"] = _top(foe)
         reaction = (
             npc_combat.defend(self, action, state, target, dice)
-            if roll.success and use.sneak is None and not holding  # no defence against these
+            if roll.success and use.sneak is None and not stealth and not holding  # no defence
             else None
         )
         stopped, parrying, item = False, None, ""
@@ -5512,7 +5556,7 @@ class D20:
                     deltas.append(broken)
                     summary += f"; the {item} breaks"
             elif not stopped:
-                if use.sneak is not None:  # one more weapon die on a sneak attack
+                if use.sneak is not None or (stealth and weapon.subtle):  # one more weapon die
                     extra += sum(dice.roll(1, weapon.damage[1], label=f"{name} sneak attack"))
                 for more in use.extra:
                     assert more.dice is not None
@@ -5580,6 +5624,8 @@ class D20:
             if apart:
                 deltas.append(StateDelta("set", action.actor, "weapon_away", apart))
         hit = roll.success and not stopped
+        if stealth:
+            details["sneak"] = True
         if use.used:
             spent = [a for a in use.used if hit or a.effect not in ("extra_damage", "unarmed_dice")]
             deltas += abilities.pay(action.actor, char, use.now + (use.on_hit if hit else 0))
@@ -7604,6 +7650,9 @@ class D20:
         if details.get("distances"):
             apart = ", ".join(f"{d['name']} {d['meters']} m" for d in details["distances"])
             lines.append(f"Distance from the party: {apart}.")
+        for sneak in details.get("sneaking", []):
+            how = "sneaks up unnoticed" if sneak["success"] else "is noticed while sneaking up"
+            lines.append(f"{sneak['name']} {how} ({sneak['roll']} against {sneak['chance']}).")
         if details.get("surprise"):
             who = ", ".join(details["surprise"])
             lines.append(

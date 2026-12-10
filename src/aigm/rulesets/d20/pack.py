@@ -507,6 +507,8 @@ class RulesPack:
     """Damage dice direct sunlight deals to a foe whose sheet names ``sunlight`` (D-109)."""
     awareness_skill: str | None = None
     """What a blinded character rolls before each melee attack (D-111)."""
+    sneak_skill: str | None = None
+    """What a player character rolls to attack by surprise (issue #410)."""
     crafting_skill: str | None = None
     people: People | None = None
     """What a new person's sheet draws from (D-068), or ``None``."""
@@ -660,6 +662,9 @@ def _pack(data: dict[str, Any]) -> RulesPack:
     awareness = combat.get("awareness_skill")
     if awareness is not None and awareness not in skills:
         raise ValueError("combat.awareness_skill must come from the skill list")
+    sneak = combat.get("sneak_skill")
+    if sneak is not None and sneak not in skills:
+        raise ValueError("combat.sneak_skill must come from the skill list")
     crafting = combat.get("crafting_skill")
     if crafting is not None and crafting not in skills:
         raise ValueError("combat.crafting_skill must come from the skill list")
@@ -770,6 +775,7 @@ def _pack(data: dict[str, Any]) -> RulesPack:
         foes=foes,
         sunlight=_sunlight(data.get("sunlight"), foes),
         awareness_skill=awareness,
+        sneak_skill=sneak,
         crafting_skill=crafting,
         at_hand=at_hand,
         people=_people(data.get("people")),

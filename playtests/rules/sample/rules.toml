@@ -401,6 +401,9 @@ names = ["Tamsin", "Orrin", "Hedda"]
 attribute_floor = 3
 food_item = "Trail ration"
 coin = "mark"
+# Issue #415 (D-108): any heroic ability may start, and a lone starting hero gets one more.
+any_ability = true
+solo_ability = true
 movement.attribute = "FIN"
 movement.rows = [{ up_to = 6, change = -2 }, { up_to = 12, change = 0 }, { up_to = 20, change = 2 }]
 
@@ -1423,3 +1426,17 @@ inspire_wp = 1
 [items."War drum"]
 price = 40
 inspire_reach = 30
+
+# The solo rules (issue #415, D-108). Made up. when = "alone": only while no other player
+# character or companion is with the user. extra_card: two cards and turns a round;
+# free_push: push without a condition, paying the WP.
+[abilities."Host of one"]
+text = "Fighting alone, you draw two cards and take two turns each round."
+effect = "extra_card"
+when = "alone"
+
+[abilities."Grit alone"]
+text = "Alone, push a roll without taking a condition."
+effect = "free_push"
+when = "alone"
+wp = 3

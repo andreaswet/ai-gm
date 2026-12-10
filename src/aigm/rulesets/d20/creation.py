@@ -99,6 +99,12 @@ class Creation:
     coin: str | None = None
     ready: dict[str, Any] = field(default_factory=dict)
     """Ready-made characters: name to a finished draft (issue #325)."""
+    any_ability: bool = False
+    """The optional rule: the starting heroic ability may be any one, not only the
+    profession's (D-108)."""
+    solo_ability: bool = False
+    """A campaign that starts with one player character gives them one more heroic ability
+    (the solo rules, D-108). The draft's ``party_size`` says how many start."""
 
 
 def _texts(value: object, where: str) -> tuple[str, ...]:
@@ -242,7 +248,16 @@ def parse_creation(
         food_item=data.get("food_item"),
         coin=data.get("coin"),
         ready=ready,
+        any_ability=_flag(data, "any_ability"),
+        solo_ability=_flag(data, "solo_ability"),
     )
+
+
+def _flag(data: dict[str, Any], key: str) -> bool:
+    value = data.get(key, False)
+    if not isinstance(value, bool):
+        raise ValueError(f"creation.{key} must be true or false")
+    return value
 
 
 def _attributes(pack: RulesPack, draft: JSON) -> dict[str, int] | None:
@@ -409,10 +424,22 @@ def steps(pack: RulesPack, draft: JSON) -> list[CreationStep]:
                 CreationStep(
                     "ability",
                     "Heroic ability",
-                    listed(profession.abilities) if profession else (),
+                    _ability_options(pack, profession) if profession else (),
                     *one("ability"),
                 )
             ]
+        ),
+        *(
+            [
+                CreationStep(
+                    "solo_ability",
+                    "Starting alone: one more heroic ability",
+                    _ability_options(pack, None, draft.get("ability")),
+                    *one("solo_ability"),
+                )
+            ]
+            if creation.solo_ability and draft.get("party_size") == 1
+            else []
         ),
         CreationStep(
             "weakness",
@@ -460,6 +487,25 @@ def steps(pack: RulesPack, draft: JSON) -> list[CreationStep]:
             free_text=True,
         ),
     ]
+
+
+def _ability_options(
+    pack: RulesPack, profession: Profession | None, taken: object = None
+) -> tuple[CreationOption, ...]:
+    """A starting heroic ability: the profession's, then, with the optional rule or for a
+    second ability, any other one that isn't a kin's. Requirements are waived at the start."""
+    from aigm.rulesets.d20.abilities import REPEATABLE
+
+    own = profession.abilities if profession else ()
+    family = "profession" if (pack.creation and pack.creation.any_ability) or not own else ""
+    out = [CreationOption(n, n, family=family) for n in own]
+    if profession is None or (pack.creation and pack.creation.any_ability):
+        out += [
+            CreationOption(n, n, family="other", description=a.text)
+            for n, a in pack.abilities.items()
+            if not a.kin and n not in own and (n != taken or a.effect in REPEATABLE)
+        ]
+    return tuple(out)
 
 
 def _magic_steps(pack: RulesPack, profession: Profession, draft: JSON) -> list[CreationStep]:
@@ -521,7 +567,8 @@ def apply(pack: RulesPack, draft: JSON, step: str, choice: str, dice: Dice) -> J
     if step == "ready":
         if choice not in creation.ready:
             raise CreationError(f"{choice!r} is not a ready-made character")
-        return _kit_dice(creation, {**creation.ready[choice], "ready": choice}, dice)
+        kept = {"party_size": draft["party_size"]} if "party_size" in draft else {}
+        return _kit_dice(creation, {**creation.ready[choice], "ready": choice, **kept}, dice)
     if step == "picks":
         if choice not in ids:
             raise CreationError("pick an item from one of the kit's lines")
@@ -639,6 +686,8 @@ def roll_rest(pack: RulesPack, draft: JSON, dice: Dice) -> JSON:
             done = {p.split(":", 1)[0] for p in step.picked}
             line = next(o.family for o in step.options if o.id.split(":", 1)[0] not in done)
             choice = pick(tuple(o for o in step.options if o.family == line), "gear pick")
+        elif step.id == "ability" and any(o.family == "profession" for o in step.options):
+            choice = pick(tuple(o for o in step.options if o.family == "profession"), "ability")
         elif any(o.id == ROLL for o in step.options):
             choice = ROLL
         elif not step.options:
@@ -681,7 +730,9 @@ def finish(pack: RulesPack, draft: JSON) -> JSON:
         "kin": draft["kin"],
         "profession": draft["profession"],
         "age": draft["age"],
-        "abilities": [x for x in (kin.ability, draft.get("ability")) if x],
+        "abilities": [
+            x for x in (kin.ability, draft.get("ability"), draft.get("solo_ability")) if x
+        ],
         "memento": draft["memento"],
         "looks": draft["look"],
     }

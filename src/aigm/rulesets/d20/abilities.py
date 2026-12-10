@@ -33,10 +33,12 @@ OWN_ACTION = (
 """Used on their own, with the ``ability`` action or the Use button. ``far_shot`` used on its
 own is told by the GM (seeing far); named on a shot it removes the range bane."""
 ON_ATTACK = ("extra_damage", "unarmed_dice", "attack_boon", "sneak", "far_shot")
-WHEN = ("monster", "sneak", "still_two_handed", "grudge", "prey", "dodge", "shield")
+WHEN = ("monster", "sneak", "still_two_handed", "grudge", "prey", "dodge", "shield", "alone")
 """When an attack ability fits: against a monster, on a sneak attack, with a two-handed
 weapon when the user hasn't moved this round, against someone who has hurt the user, or
-against the user's marked prey. For ``defence_boon``: on a dodge, or on a parry with a
+against the user's marked prey. ``alone``: an ``extra_card`` or ``free_push`` that works
+only while no other player character or companion is with the user (the solo rules).
+For ``defence_boon``: on a dodge, or on a parry with a
 shield (which may then parry a monster's attack, but not an area attack)."""
 PREY_DAYS = 1
 AT_DEFENCE = ("free_parry", "free_dodge", "defence_boon", "parry_ranged", "redirect", "guard")
@@ -54,9 +56,12 @@ ELSEWHERE = (
     "two_spells",
     "camp",
     "cook",
+    "extra_card",
+    "free_push",
 )
 """``camp``: making camp in the wild needs no roll (named on a shift rest when it costs WP);
-``cook``: cooking needs no roll (named on the cooking)."""
+``cook``: cooking needs no roll (named on the cooking). ``extra_card``: a second initiative
+card, and turn, each round. ``free_push``: a push without a condition, paying the WP."""
 FREE = ("water_safe",)
 """Own-action effects that never take the action in a fight."""
 EFFECTS = (

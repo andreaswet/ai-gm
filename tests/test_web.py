@@ -1822,7 +1822,8 @@ def test_a_d20_character_from_the_sample_pack(client: TestClient, tmp_path: Path
     client.post("/campaigns", data={**form, "build": "on"})
     url = "/campaigns/made/create/player"
     page = client.get(url).text
-    assert "marsh-folk" in page and "10 choices left" in page  # the name is typed
+    assert "marsh-folk" in page and "11 choices left" in page  # the name is typed
+    assert "Starting alone" in page  # a party of one (D-108)
     client.post(url, data={"csrf": token, "action": "roll_rest"})
     assert "Ready" in client.get(url).text
     client.post(url, data={"csrf": token, "action": "finish"})

@@ -121,8 +121,11 @@ def test_row_effects_knock_down_push_and_give_a_condition() -> None:
     assert fights.distance(fight, "wyrm") == 4
     RS._monster_effect(WYRM.attacks[3], state, fight, changes, "wyrm", "pc", Dice(1), "pc")
     assert changes["pc"]["conditions"] == ["clumsy"]
-    held = RS._monster_effect(WYRM.attacks[5], state, fight, changes, "wyrm", "pc", Dice(1), "pc")
-    assert held == (fight, {})  # held is narrated until its rule exists
+    _, held = RS._monster_effect(
+        WYRM.attacks[5], state, fight, changes, "wyrm", "pc", Dice(1), "pc"
+    )
+    assert "held fast" in held["log"][0]  # D-111: a real hold now
+    assert changes["pc"]["lasting"][-1]["caster"] == "wyrm"
 
 
 def test_a_fear_row_makes_a_fear_attack_that_cannot_be_dodged() -> None:
@@ -169,7 +172,8 @@ def test_a_monster_free_attack_brings_its_rows_effect() -> None:
     [
         ('creature = "monster"\nhp = 30', 'creature = "animal"\nhp = 30', "only a monster"),
         (
-            '  { text = "It coils around its prey.", effect = "held", parry = true },\n',
+            '  { text = "It coils around its prey.", effect = "held", escape = "MIG", '
+            "hold_damage = [1, 4], parry = true },\n",
             "",
             "6 rows",
         ),

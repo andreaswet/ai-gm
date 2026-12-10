@@ -2825,6 +2825,13 @@ class D20:
                     continue  # down, fled, surrendered or bound: no attack
                 if healed := monsters.regenerate(self, changes, foe.id, dice):
                     log.append(healed)  # D-109
+                dropping: JSON = {}
+                if dropped := monsters.drop(
+                    self, state, changes, foe.id, dice, actor, harm, dropping
+                ):
+                    log.extend(dropped)  # instead of an attack (D-111)
+                    defence_slip.extend(dropping.get("slip", []))
+                    continue
                 if fight is not None and monsters.cowardly(char):
                     flee = {"target": "flee", "reason": "cowardly, it runs once half is lost"}
                     fight = self._give_up(
@@ -3962,8 +3969,8 @@ class D20:
     def _left(self, fight: JSON | None, eid: str, char: JSON) -> int:
         """The meters of movement left in the character's turn (D-056)."""
         used = fights.turn_used(fight, eid)
-        if used.get("stuck") or lasting.held(char):  # stuck (#323) or held by a spell
-            return 0
+        if used.get("stuck") or lasting.held(char) or char.get(monsters.CARRIED):
+            return 0  # stuck (#323), held by a spell or a monster, or carried aloft (D-111)
         full = (self._movement(char) or 0) * (2 if used["dash"] else 1)
         return max(0, full - used["moved"])
 
@@ -3984,6 +3991,8 @@ class D20:
         used = fights.turn_used(fight, action.actor)
         if dash and used["action"]:
             raise IntentError(f"{name} has already used their action this turn and can't dash")
+        if dash and monsters.blind(char, state.get("clock", 0)):
+            raise IntentError(f"{name} is blinded and can't dash")  # D-111
         if dash:
             used = {**used, "dash": True}
         meters = self._left({**fight, "turn": used}, action.actor, char)
@@ -4328,7 +4337,9 @@ class D20:
             return bound
         partner, held = maneuvers.partner(state, action.actor)
         if action.kind == "move" and lasting.held(actor):
-            return f"{who} is held fast by a spell"
+            return f"{who} is held fast"
+        if action.kind in ("move", "attack") and actor.get(monsters.CARRIED):
+            return f"{who} is carried aloft"
         if (held and action.kind not in ("escape", "freeform", "hold")) or (
             partner and action.kind in ("stand", "move", "wait")
         ):
@@ -4586,6 +4597,10 @@ class D20:
             hit = hazards.apply_poison(self, changes, target, row.poison, dice, pc)
             out["log"].append(hit["line"])
             out["slip"] = [[hit["name"], hit["roll"]]] if "roll" in hit else []
+        elif row.effect in ("held", "carry", "possess", "frozen", "blind"):
+            fight = monsters.grip(
+                self, row, state, fight, changes, eid, target, dice, actor, out, harm
+            )  # D-111
         elif row.effect == "fear":
             scratch = {
                 **state,
@@ -4616,6 +4631,8 @@ class D20:
             if scared is not None:
                 out["log"].append(scared.summary)
                 out["slip"] = scared.details.get("slip", [])
+        if row.chill:
+            monsters.chill(changes, target, out)
         if not out["log"]:
             del out["log"]
         return fight, out
@@ -4991,6 +5008,21 @@ class D20:
             shot_banes = self._shot_banes(action.params, char, weapon, apart, name)
         elif weapon.range is not None:
             raise IntentError(f"{name} can't strike in melee with the {char.get('weapon')}")
+        if monsters.blind(char, state.get("clock", 0)):  # as in darkness (D-111)
+            if ranged:
+                raise IntentError(f"{name} is blinded and can't hit anything with a shot")
+            if (look := pack.awareness_skill) is not None and not again and roll_as is None:
+                attribute, chance = self._target(char, look, name)
+                banes = self._condition_banes(char, attribute, look)
+                seen = roll_under(chance, [], banes, dice, f"{name} {look} while blinded")
+                if not seen.success:
+                    line = f"{look} {seen.kept} against {chance}"
+                    return Resolution(
+                        False,
+                        f"{name} is blinded and swings at nothing ({line})",
+                        [],
+                        {"blind": True, "slip": [["Roll", line]]},
+                    )
         ammo = self._ammo(char, weapon) if ranged else None
         times = ammo[1] if ammo else 1  # cheap ammo counts armor more (issue #372)
         closed: list[StateDelta] = []

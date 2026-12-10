@@ -85,6 +85,11 @@ to `$AIGM_DATA_DIR/rules/sample`.
   `"bane"`), `regenerate` (dice healed each turn), `flock` (members, each with `hp`),
   `cowardly` (flees at half), `sunlight` (`"bane"` or `"stone"`), and `harmed_by` (types,
   or `magic`, that get past `immune = ["all"]` and `resist = ["weapons"]`).
+  Grips (D-111): a `held` row names its `escape` roll (with `escape_bane`, `avoid` and
+  `hold_damage`); a `carry` row gives `lift` dice and `lift_extra` meters, and may
+  `drop_now`; `possess`, `frozen` and `blind` rows need no more; `chill = true` on any
+  row stops HP and WP healing until the GM's cold call says the victim is warm.
+  `[combat] awareness_skill` is what a blinded character rolls before a melee attack.
 - `[sunlight]` (D-109) gives `damage = [dice, sides]` for foes whose sheet names
   `sunlight`, once the GM says they stand in direct sunlight.
 - `[falling]` (issue #364) gives `meters` of height per damage die, the die

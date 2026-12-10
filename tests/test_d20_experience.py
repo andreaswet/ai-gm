@@ -154,3 +154,12 @@ def test_a_memento_heals_one_more_condition_once_a_session() -> None:
     after["clock"] = SHIFT * 2  # a later shift, same session
     again = _apply(after, RULES.resolve(Action("rest", "pc", rest), after, Dice(2)))
     assert again["entities"]["pc"]["conditions"] == ["glum"]
+
+
+def test_each_turn_notes_new_places_even_without_a_roll() -> None:
+    state = _state(visited=["inn"])
+    state["scene"]["location"] = "mill"
+    after = _apply(state, RULES.upkeep(state, Dice(1)))
+    assert after["entities"]["pc"]["visited"] == ["inn", "mill"]
+    assert after["entities"]["pc"]["session"]["new_place"] is True
+    assert after["entities"]["ash"]["visited"] == ["mill"]  # a companion's first place

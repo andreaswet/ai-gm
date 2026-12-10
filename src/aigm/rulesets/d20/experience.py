@@ -97,6 +97,25 @@ def on_roll(rules: D20, action: Action, state: JSON, result: Resolution) -> Reso
     return result if deltas == result.deltas else replace(result, deltas=deltas)
 
 
+def track(rules: D20, state: JSON, changes: _Changes) -> list[str]:
+    """Each turn: the player's characters present note the place, if they've never been there
+    (a freeform turn resolves nothing, so this can't wait for a roll)."""
+    place = state.get("scene", {}).get("location")
+    if rules.pack.experience is None or not place:
+        return []
+    chars = state["entities"]
+    for eid in state.get("scene", {}).get("present", []):
+        char = chars.get(eid) or {}
+        ours = eid in state.get("party", []) or char.get("companion") is True
+        if "skills" in char and (ours or "visited" in char) and not char.get("dead"):
+            seen = char.get("visited")
+            if place not in (seen or []):
+                changes.set(eid, "visited", [*(seen or []), place])
+                if seen is not None:  # the first place seen isn't new
+                    changes.set(eid, "session", {**_session(char), "new_place": True})
+    return []
+
+
 def won(rules: D20, changes: _Changes, fight: JSON) -> None:
     """A won fight counts as a dangerous foe defeated, for everyone on the player's side."""
     if rules.pack.experience is None:

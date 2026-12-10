@@ -4021,12 +4021,14 @@ class D20:
         """Death rolls: each player character at 0 HP rolls once a turn, from the turn after
         they fell (D-035). A poison works on the same beat (issue #363)."""
         rules = self.pack.death
-        if rules is None and not (self.pack.poison or self.pack.water or self.pack.hunger):
+        extra = (self.pack.poison, self.pack.water, self.pack.hunger, self.pack.experience)
+        if rules is None and not any(extra):
             return None
         fight = state.get("fight")
         if fight and fight.get("upkept") == fight["round"]:
             return None  # a round split by a Wait runs its death rolls once (D-042)
         changes, rows, harm = _Changes(state), [], []
+        experience.track(self, state, changes)
         poisoned = hazards.upkeep(self, state, changes, dice, harm)
         poisoned += perils.upkeep(self, state, changes, dice, harm)
         poisoned += needs.upkeep(self, state, changes)

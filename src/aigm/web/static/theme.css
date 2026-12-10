@@ -1036,6 +1036,7 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 }
 .map-dot:is(:hover, :focus-visible) { z-index: 1; }
 .map-dot:is(:hover, :focus-visible, :active)::before { background: var(--red); }
+.map-picture[data-hidden-dots] .map-dot:not(:hover, :focus-visible, :active)::before { opacity: 0; }
 .map-marker { pointer-events: none; }
 .map-pin {
   display: inline-block;

@@ -105,6 +105,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from itertools import accumulate
 from pathlib import Path
+from typing import Any
 
 from aigm.core.delta import CLOCK_TARGET, FIGHT_TARGET, SCENE_TARGET
 from aigm.core.names import entity_label, entity_name, entity_title
@@ -288,6 +289,8 @@ CODE_ONLY = (
 """Sheet entries the rules write; the extractor may not create them (D-036). The pack's
 attributes are code-only too (issue #315)."""
 DEFENCES = ("parry", "dodge", "take")
+ABILITY = "ability:"
+"""A push option that uses a ``free_push`` ability instead of a condition (D-108)."""
 CLOSE_SHOT = 2
 """Meters within which a shot at the target has a bane (issue #338)."""
 ACTIONS = (
@@ -401,6 +404,8 @@ def _push_reason(pushed: JSON) -> str:
 def _push_label(pushed: JSON) -> str:
     if "condition" in pushed:
         return f"{pushed['condition'].capitalize()}: {pushed['reason']}"
+    if "ability" in pushed:
+        return f"{pushed['ability']}, {pushed['cost']} WP{_push_reason(pushed)}"
     return f"{pushed['cost']} {pushed['resource'].upper()}{_push_reason(pushed)}"
 
 
@@ -1738,6 +1743,33 @@ class D20:
             return f"{ability.name} is used in the water."
         return abilities.wp_short(char, self._song_gear(char, ability)[0], ability.name)
 
+    def _on_own(self, eid: str, chars: Any, state: JSON) -> bool:
+        """No other player character or companion, alive, is here with ``eid`` (the solo
+        rules, D-108). ``chars`` gives each entity's current sheet."""
+        party = state.get("party") or []
+        for other in (state.get("scene") or {}).get("present", []):
+            if other == eid or other not in state["entities"]:
+                continue
+            sheet = chars[other]
+            if (other in party or sheet.get("companion") is True) and not sheet.get("dead"):
+                return False
+        return True
+
+    def _fits_alone(self, ability: abilities.Ability, eid: str, chars: Any, state: JSON) -> bool:
+        return ability.when != "alone" or self._on_own(eid, chars, state)
+
+    def _lone_cards(self, pcs: list[str], chars: Any, state: JSON) -> dict[str, int]:
+        """Two cards a round for each player character an ``extra_card`` ability fits."""
+        return {
+            pc: 2
+            for pc in pcs
+            if pc in state["entities"]
+            and any(
+                a.effect == "extra_card" and self._fits_alone(a, pc, chars, state)
+                for a in abilities.held(self.pack.abilities, chars[pc])
+            )
+        }
+
     def _song_gear(
         self, char: JSON, ability: abilities.Ability, item: object = None
     ) -> tuple[int, int, str | None]:
@@ -1903,18 +1935,33 @@ class D20:
                 return []
             resource, cost = self._last_push_cost(char)
             return [Choice("push", "Push", f"Roll again once, spending {cost} {resource.upper()}.")]
+        spare = tuple(
+            (f"{ABILITY}{a.name}", f"{a.name}: no condition, {a.wp} WP")
+            for a in self._free_pushes(action.actor, char, state)
+        )
         return [
             Choice(
                 id="push",
                 label="Push",
                 hint=f"Roll {details['skill']} again once; the new result stands. "
-                "You take a condition of your choice.",
-                options=tuple((c, c.capitalize()) for c in free),
+                "You take a condition of your choice"
+                + (", or use an ability instead." if spare else "."),
+                options=(*((c, c.capitalize()) for c in free), *spare),
                 ask=f"Why does {name} push on, and how does it leave them?",
                 judge=f"{name} failed a {details['skill']} roll and pushes to roll again, "
                 "taking the condition the player picked. Is the player's explanation "
                 "reasonable for that condition in this scene?",
             )
+        ]
+
+    def _free_pushes(self, actor: str, char: JSON, state: JSON) -> list[abilities.Ability]:
+        """The ``free_push`` abilities that fit now and that the character can pay for."""
+        return [
+            a
+            for a in abilities.held(self.pack.abilities, char)
+            if a.effect == "free_push"
+            and self._fits_alone(a, actor, state["entities"], state)
+            and not abilities.wp_short(char, a.wp, a.name)
         ]
 
     def _last_push_cost(self, char: JSON) -> tuple[str, int]:
@@ -1931,6 +1978,16 @@ class D20:
         if offered.options:
             if pick.option not in dict(offered.options):
                 raise IntentError(f"{pick.option!r} isn't a condition you can take")
+            if pick.option.startswith(ABILITY):  # a push without a condition (D-108)
+                char = state["entities"][actor]
+                ability = self.pack.abilities[pick.option.removeprefix(ABILITY)]
+                pushed.update(resource="wp", cost=ability.wp, ability=ability.name)
+                return (
+                    abilities.pay(actor, char, ability.wp),
+                    pushed,
+                    f"using {ability.name} ({ability.wp} WP)",
+                    harm,
+                )
             return (
                 [StateDelta("add", actor, "conditions", pick.option)],
                 {**pushed, "condition": pick.option},
@@ -2575,6 +2632,7 @@ class D20:
         done: list[str] = []
         surprise: list[str] = []  # who attacked by surprise as the fight began (D-047)
         turn: JSON | None = None  # what the character has used of a turn that goes on (D-056)
+        extra_turn = False  # a lone hero spent one of two cards (D-108)
 
         def chars_of(fight: JSON) -> dict[str, JSON]:
             return {p: changes[p] for p in fight["pcs"] if p in fight["cards"]}
@@ -2601,6 +2659,7 @@ class D20:
                 if changes[f.id].get("creature") == "monster"
                 and (changes[f.id].get("ferocity") or 1) > 1
             }
+            ferocity |= self._lone_cards(pcs, changes, state)
             fight = fights.join(existing, ids, pcs, dice, groups, taken, ferocity)
             if existing is None and self._starts_brawl(action, changes, foes):
                 fight = {**fight, "brawl": True}  # issue #226
@@ -2609,11 +2668,23 @@ class D20:
             if turn is not None:  # the character's turn goes on: nobody else acts yet
                 foes, done = [], list(fight.get("acted", []))
             else:
-                foes, done, round_over = self._turns(fight, actor, foes, changes, before, waited)
+                again = (
+                    not before
+                    and not waited
+                    and actor in fight["pcs"]
+                    and fights.next_pc(fight, chars_of(fight)) == actor
+                    and (later := fights.use_card(fight, actor)) is not None
+                )
+                if again:  # a lone hero's first card is spent; their second waits (D-108)
+                    fight = later
+                    extra_turn = True
+                foes, done, round_over = self._turns(
+                    fight, actor, foes, changes, before, waited or again
+                )
         # Who can no longer parry or dodge this round: they have had their turn or spent it
         # (D-041, D-044). A character who waits has not had their turn yet.
         spent = {*(existing or {}).get("reacted", []), *(existing or {}).get("acted", [])}
-        if not before and not waited:
+        if not before and not waited and not extra_turn:
             spent.add(actor)
         reacted: list[str] = []  # who parried or dodged now, spending their turn
         hit: list[str] = []  # the characters the foes went for
@@ -3020,7 +3091,10 @@ class D20:
                     used = []
                 if defence in ("parry", "dodge") and not free:
                     spent.add(target)  # a parry or dodge uses up the character's turn
-                    reacted.append(target)
+                    if target in fight["pcs"] and (later := fights.use_card(fight, target)):
+                        fight = later  # a lone hero's second card is still to come (D-108)
+                    else:
+                        reacted.append(target)
                 if used:
                     wp_now = changes[target].get("wp", 0)
                     changes.set(target, "wp", wp_now - sum(a.wp for a in used))
@@ -3244,6 +3318,10 @@ class D20:
                     details.update(elapsed)
                 if round_over and not result:  # a flock deals cards for those left (D-109)
                     fight = monsters.flock_cards(fight, changes)
+                if round_over and not result:  # a lone hero's extra card (D-108)
+                    lone = self._lone_cards(pcs, changes, state)
+                    kept = {e: n for e, n in fight.get("ferocity", {}).items() if e not in pcs}
+                    fight = {**fight, "ferocity": kept | lone}
                 after = (
                     None if result else (fights.next_round(fight, dice) if round_over else fight)
                 )
@@ -6156,6 +6234,12 @@ class D20:
                 )
             elif ability.effect == "fear_immune":
                 note = "Offered when fear strikes."
+            elif ability.effect in ("extra_card", "free_push"):
+                note = (
+                    "Two cards, and two turns, each round of a fight"
+                    if ability.effect == "extra_card"
+                    else "Offered when you push a roll, instead of a condition"
+                ) + (" while no one of the party is with you." if ability.when else ".")
             elif ability.effect == "two_spells":
                 note = "In a fight, name it as you cast a second, different spell this turn."
             elif ability.effect == "fall":

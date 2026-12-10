@@ -29,7 +29,8 @@ from the next round. ``out`` and ``prisoners`` are written by code only (D-036):
 fighter who fled or surrendered, and one who is bound and no longer fights.
 
 A monster with Ferocity above 1 (``ferocity``) draws that many cards a round and takes a turn
-on each (D-062). ``cards`` holds its next card still to use and ``more`` its later ones, in
+on each (D-062); so does a lone player character with an ability for it (D-108).
+``cards`` holds its next card still to use and ``more`` its later ones, in
 rising order. Acting or defending uses the card in ``cards`` (``use_card``); a monster joins
 ``acted`` or ``reacted`` only once its last card is used.
 """
@@ -226,7 +227,7 @@ def _with_more(fight: JSON, dice: Dice) -> JSON:
     more: dict[str, list[int]] = {}
     for eid in fight["fighters"]:
         extra = ferocity.get(eid, 1) - 1
-        if eid not in cards or extra < 1 or eid in fight["pcs"]:
+        if eid not in cards or extra < 1:
             continue
         group = groups.get(eid)
         if group is not None and group in dealt:

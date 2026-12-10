@@ -237,6 +237,8 @@ class FoeSheet:
     """Kinds that rules or abilities refer to, such as undead."""
     abilities: tuple[str, ...] = ()
     """A named foe's abilities, kept on the sheet until abilities are built."""
+    spells: tuple[str, ...] = ()
+    """Spells a foe of this kind casts, with a school among its ``skills`` (D-101)."""
     attacks: tuple[MonsterAttack, ...] = ()
     """A monster's D6 attack table, in row order; empty for other foes."""
     natural_armor: int = 0
@@ -607,6 +609,9 @@ def _pack(data: dict[str, Any]) -> RulesPack:
     for job, profession in (creation.professions if creation else {}).items():
         if any(s not in (magic.schools if magic else ()) for s in profession.schools):
             raise ValueError(f"creation.professions.{job}.schools must name [magic] schools")
+    for kind, sheet in foes.items():
+        if any(s not in spells for s in sheet.spells):
+            raise ValueError(f"foe {kind}: spells must be spells from the pack")
     for row in magic.mishaps if magic else ():
         if any(k not in foes for k in row.kinds):
             raise ValueError("magic.mishaps: an animal row's kinds must be foe sheets")
@@ -1082,7 +1087,7 @@ def _foe(
     if aim is not None and aim not in ("rob", "capture", "kill", "leave"):
         raise ValueError(f"{where}: aim must be rob, capture, kill or leave")
     words = {}
-    for key in ("nature", "abilities"):
+    for key in ("nature", "abilities", "spells"):
         items = row.get(key, [])
         if not isinstance(items, list):
             raise ValueError(f"{where}: {key} must be a list")

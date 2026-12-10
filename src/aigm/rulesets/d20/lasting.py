@@ -74,6 +74,15 @@ def movement(char: JSON, own: int) -> int:
     return meters * 2 if doubled else meters
 
 
+def spared(char: JSON, what: str) -> str | None:
+    """The running spell that keeps the character safe from ``what`` (a fall or the cold),
+    or ``None`` (issue #439)."""
+    return next(
+        (e["spell"] for e in entries(char) if e.get("boost") == "spare" and what in e["spares"]),
+        None,
+    )
+
+
 def dragon(char: JSON, weapon: str | None) -> int:
     """The highest roll that counts as a dragon with ``weapon``: 1, or more while a
     ``dragon`` boost runs on it (issue #419)."""
@@ -146,6 +155,8 @@ def land(
         entry.update({k: True for k in ("instead", "double") if getattr(spell, k)})
         if spell.base:
             entry["base"] = spell.base
+        if spell.spares:
+            entry["spares"] = list(spell.spares)
         if spell.boost == "dragon":
             weapon = char.get("weapon")
             if not isinstance(weapon, str) or weapon == rules.pack.unarmed:

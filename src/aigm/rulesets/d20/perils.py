@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 from aigm.dice import Dice
 from aigm.ruleset import JSON, Action, IntentError, Resolution
+from aigm.rulesets.d20 import lasting
 
 if TYPE_CHECKING:
     from aigm.rulesets.d20 import D20, _Changes
@@ -155,6 +156,8 @@ def fall(
     count = fall_dice(rules, meters)
     if count == 0 or char.get("dead"):
         return {**out, "line": f"{name} lands unhurt"}
+    if spell := lasting.spared(char, "fall"):  # issue #439
+        return {**out, "line": f"{name} drifts down gently ({spell}) and lands unhurt"}
     attribute, chance = rules._target(char, falling.skill, name, npc=True)
     banes = rules._condition_banes(char, attribute, falling.skill)
     roll = roll_under(chance, [], banes, dice, f"{name} {falling.skill} to land well")

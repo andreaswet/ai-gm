@@ -11,6 +11,8 @@ from aigm.rulesets.d20 import (
     abilities,
     answers,
     arcana,
+    crafts,
+    food,
     gear,
     lasting,
     magic,
@@ -400,12 +402,42 @@ def _effect(
     the GM (D-101)."""
     details = {**resolution.details, "spell_works": True}
     out = Resolution(resolution.success, resolution.summary, resolution.deltas, details)
+    spell = rules.pack.spells[details["spell"]["name"]]
+    if spell.effect in ("shatter", "cook"):
+        return _on_things(rules, action, state, out, spell, dice)
     pick = getattr(action, "defence", "")
     if isinstance(pick, str) and pick.startswith(answers.COUNTER):  # a foe's counter-spell
         out = _foe_counter(rules, action, state, out, pick.removeprefix(answers.COUNTER), dice)
         if out.details["spell"]["power"] <= 0:
             return out
     return spell_effects.apply(rules, action, state, out, dice)
+
+
+def _on_things(
+    rules: D20, action: Action, state: JSON, resolution: Resolution, spell: Spell, dice: Dice
+) -> Resolution:
+    """A spell on an object or on food (issue #439): ``shatter`` breaks the object the GM
+    names, armor ignored, its damage kept on the place like a blow's; ``cook`` cooks the
+    caster's raw food at once with no roll."""
+    from aigm.rulesets.d20 import _applied, _Changes
+
+    changes = _Changes(_applied(state, resolution.deltas))
+    details = dict(resolution.details)
+    if spell.effect == "cook":
+        details["things"] = food.cook_now(rules, changes, action.actor)
+    else:
+        label, thing = crafts.target(rules, action.params)
+        count, sides = spell.dice or (0, 0)
+        power = details["spell"]["power"]
+        damage = sum(dice.roll(count + power - 1, sides, label=f"{spell.name} on {label}"))
+        broken, left = crafts.hit(state, changes, label, thing, damage)
+        details.update(object=label, damage=damage, broken=broken)
+        details["things"] = f"{label} " + (
+            "breaks apart" if broken else f"cracks ({left} more to break it)"
+        )
+        details["slip"] = [*details.get("slip", []), ["Object", f"{label}: {damage} damage"]]
+    deltas = [*resolution.deltas, *changes.deltas]
+    return Resolution(resolution.success, resolution.summary, deltas, details)
 
 
 def _foe_counter(
@@ -687,6 +719,8 @@ def brief_lines(details: JSON) -> list[str]:
             "Describe how freely, without any lasting effect."
         )
     lines += spell_effects.brief_lines(details)
+    if details.get("things"):
+        lines.append(f"{details['things']}.")
     if details.get("body"):
         lines.append(f"{who} draws power from their own body and is hurt by it.")
     if found := details.get("magic_mishap"):
@@ -732,6 +766,20 @@ def schema(rules: D20) -> list[JSON]:
             "description": "As game master, for an area spell in a fight: the IDs of foes "
             "caught who try to dodge it (it uses their turn).",
         },
+        **(
+            {
+                "object": {
+                    "type": "string",
+                    "description": "For a spell on an object: what it is, in a few words.",
+                },
+                **({"kind": {"enum": list(pack.objects)}} if pack.objects else {}),
+                "armor": {"type": "integer", "description": "An object not in the list."},
+                "hp": {"type": "integer", "description": "An object not in the list."},
+                "reason": {"type": "string", "description": "Why the object has that hp."},
+            }
+            if any(s.effect == "shatter" for s in pack.spells.values())
+            else {}
+        ),
         "sparing": {
             "type": "boolean",
             "description": "For an area spell: the caster leaves someone in the area out "

@@ -23,7 +23,7 @@ from aigm.ruleset import JSON, Action, IntentError, Resolution
 
 if TYPE_CHECKING:
     from aigm.dice import Dice
-    from aigm.rulesets.d20 import D20
+    from aigm.rulesets.d20 import D20, _Changes
     from aigm.rulesets.d20.abilities import Ability
     from aigm.rulesets.d20.pack import RulesPack
 
@@ -163,26 +163,12 @@ def _has(char: JSON, item: str | None) -> bool:
 
 def strike(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
     """Strike an object: no roll; tool, weapon or ability damage less its armor."""
-    from aigm.rulesets.d20 import _Changes, _reason, abilities
+    from aigm.rulesets.d20 import _Changes, abilities
 
     params, actor = action.params, action.actor
     changes = _Changes(state)
     char, name = changes[actor], changes.name(actor)
-    label = params.get("object")
-    if not isinstance(label, str) or not label.strip():
-        raise IntentError("name the object struck")
-    label = label.strip()
-    kind = params.get("kind")
-    if kind is not None:
-        if kind not in rules.pack.objects:
-            raise IntentError(f"there is no object kind {kind!r}")
-        thing = rules.pack.objects[kind]
-    else:
-        armor, hp = params.get("armor"), params.get("hp")
-        if type(armor) is not int or type(hp) is not int or armor < 0 or hp < 1:
-            raise IntentError("give the object's kind, or its armor and hp")
-        _reason(params, "reason")
-        thing = Thing(armor, hp)
+    label, thing = target(rules, params)
     slip: list[list[str]] = [["Object", f"{label}: armor {thing.armor}, {thing.hp} HP"]]
     used = abilities.pick(rules.pack.abilities, char, params.get("abilities"), name)
     smasher = next((a for a in used if smash_dice(a)), None)
@@ -218,17 +204,42 @@ def strike(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
             rolled = base + extra
             slip.append(["Blow", str(rolled)])
         damage = max(0, rolled - thing.armor)
+    broken, left = hit(state, changes, label, thing, damage)
+    details.update(object=label, damage=damage, broken=broken)
+    summary = f"{name} strikes {label} for {damage} damage" + (
+        f": {label} breaks" if broken else f" ({left} more to break it)"
+    )
+    return Resolution(broken, summary, changes.deltas, details)
+
+
+def target(rules: D20, params: JSON) -> tuple[str, Thing]:
+    """The object named in ``params``: its label, and its kind from the pack or the GM's
+    armor and HP with a reason."""
+    from aigm.rulesets.d20 import _reason
+
+    label = params.get("object")
+    if not isinstance(label, str) or not label.strip():
+        raise IntentError("name the object struck")
+    kind = params.get("kind")
+    if kind is not None:
+        if kind not in rules.pack.objects:
+            raise IntentError(f"there is no object kind {kind!r}")
+        return label.strip(), rules.pack.objects[kind]
+    armor, hp = params.get("armor"), params.get("hp")
+    if type(armor) is not int or type(hp) is not int or armor < 0 or hp < 1:
+        raise IntentError("give the object's kind, or its armor and hp")
+    _reason(params, "reason")
+    return label.strip(), Thing(armor, hp)
+
+
+def hit(state: JSON, changes: _Changes, label: str, thing: Thing, damage: int) -> tuple[bool, int]:
+    """Keep ``damage`` on the object at this place; whether it breaks, and what is left."""
     place = (state.get("scene") or {}).get("location")
     kept = state["entities"].get(place, {}).get(OBJECTS, {}) if place else {}
     total = kept.get(label, 0) + damage
-    broken = total >= thing.hp
     if place in state["entities"]:
         changes.set(place, OBJECTS, {**kept, label: total})
-    details.update(object=label, damage=damage, broken=broken)
-    summary = f"{name} strikes {label} for {damage} damage" + (
-        f": {label} breaks" if broken else f" ({thing.hp - total} more to break it)"
-    )
-    return Resolution(broken, summary, changes.deltas, details)
+    return total >= thing.hp, max(0, thing.hp - total)
 
 
 def _craft(rules: D20, char: JSON, params: JSON, name: str) -> tuple[Ability, Craft]:

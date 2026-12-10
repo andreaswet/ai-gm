@@ -22,7 +22,7 @@ def test_picks_from_the_lists_get_the_packs_level() -> None:
     assert why is None
     assert stats == {
         "profession": "innkeeper",
-        "skills": {"Noticing": 12, "Pleading": 12},
+        "skills": {"Noticing": 12, "Pleading": 12, "Tidecraft": 12},
         "magic": {"school": "Tidecraft", "spells": ["Calm"]},
     }
     mastered, _ = RS.person_stats({"profession": "drifter", "skills": ["Blades", "Sneaking"],

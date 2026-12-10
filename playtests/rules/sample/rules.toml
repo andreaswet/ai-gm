@@ -809,3 +809,112 @@ text = "On a stretch rest, heals extra HP and WP and clears one more condition. 
 effect = "fear_immune"
 wp = 3
 text = "Resists fear without rolling."
+
+# Optional: magic (D-099). All made up. Schools are skills with no base chance; they use
+# `attribute`, whose base chance also caps the prepared spells. level_wp = WP per power
+# level, trick_wp = a trick's cost; a new mage picks start_spells rank 1 spells and
+# start_tricks tricks. Metal armor or a metal weapon at hand blocks magic.
+[magic]
+attribute = "WIT"
+schools = ["Tidecraft", "Emberlore"]
+grimoire = "Spellbook"
+level_wp = 2
+trick_wp = 1
+levels = 3
+start_spells = 2
+start_tricks = 2
+
+[items.Spellbook]
+say = "I leaf through my spellbook"
+
+[items."Sea glass"]
+say = "I hold up the sea glass"
+
+[items."Pinch of salt"]
+per_row = 10
+
+# Each spell: school (or general), rank, trick, text, effect (code knows only these),
+# time (action, reaction, stretch, shift), range (meters, "touch" or "personal"), duration,
+# power (false: no power levels), requires (word, gesture, focus, ingredient; focus and
+# ingredient may name an item, an ingredient is used up), prerequisite.
+[spells."Read the tide"]
+school = "Tidecraft"
+rank = 1
+text = "Learn which way the water ran here in the last day."
+effect = "gm"
+range = 10
+requires = ["word"]
+
+[spells."Still water"]
+school = "Tidecraft"
+rank = 1
+text = "A pool shows a place you know, for as long as you watch."
+effect = "gm"
+duration = "concentration"
+requires = ["gesture", "focus"]
+focus = "Sea glass"
+
+[spells."Salt circle"]
+school = "general"
+rank = 1
+text = "Learn whether anything here was touched by magic."
+effect = "gm"
+power = false
+requires = ["gesture", "ingredient"]
+ingredient = "Pinch of salt"
+
+[spells."Long listening"]
+school = "Tidecraft"
+rank = 2
+text = "Hear what is said in a place you have been, for a shift."
+effect = "gm"
+time = "shift"
+duration = "shift"
+prerequisite = ["Still water"]
+requires = ["word"]
+
+[spells."Warm hands"]
+school = "Emberlore"
+rank = 1
+text = "Ask the coals what passed by them."
+effect = "gm"
+requires = ["word", "gesture"]
+
+[spells.Drip]
+school = "Tidecraft"
+trick = true
+text = "A cup fills with clean water."
+effect = "gm"
+range = 2
+
+[spells.Glimmer]
+school = "general"
+trick = true
+text = "A spark of light hangs where you point."
+effect = "gm"
+range = 10
+
+[spells.Spark]
+school = "Emberlore"
+trick = true
+text = "Light or snuff a candle nearby."
+effect = "gm"
+range = 10
+
+[creation.professions.tide-witch]
+description = "Reads the water and bends it a little."
+key = "WIT"
+skills = ["Swimming", "Noticing", "Stories", "Tracking", "Mending", "Pleading"]
+schools = ["Tidecraft"]
+kits = [{ weapon = "Club", items = ["Sea glass", "Pinch of salt"] }]
+
+[abilities."Twin weaving"]
+text = "In a fight, cast a second, different spell in the same action."
+effect = "two_spells"
+wp = 3
+requires = ["Tidecraft"]
+level = 12
+
+[abilities."Spark of the gift"]
+text = "Open to learning one more school of magic."
+effect = "school"

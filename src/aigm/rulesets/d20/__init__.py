@@ -143,6 +143,7 @@ from aigm.rulesets.d20 import (
     journey,
     maneuvers,
     npc_combat,
+    perils,
     person_stats,
     prisoners,
     trade,
@@ -260,6 +261,7 @@ CODE_ONLY = (
     trade.PAID_CARE,
     trade.DRINKS,
     *hazards.FIELDS,
+    *perils.FIELDS,
 )
 """Sheet entries the rules write; the extractor may not create them (D-036). The pack's
 attributes are code-only too (issue #315)."""
@@ -282,8 +284,8 @@ ACTIONS = (
 )
 """What takes a character's action on their turn in a fight (D-056); later, spells and
 abilities join them."""
-GM_CALLS = ("poison", "disease")
-"""Hazards the GM calls (issue #363): like fear, they don't use anyone's action."""
+GM_CALLS = ("poison", "disease", "fall", "water")
+"""Hazards the GM calls (issues #363, #364): like fear, they don't use anyone's action."""
 FREE_ACTIONS = {"crouch": "drops prone", "stand": "gets back on their feet"}
 """Free actions a player character may take once each on their own turn (D-056)."""
 SHOVES = {"farther": 2, "same": 0, "closer": -2}
@@ -1211,8 +1213,13 @@ class D20:
                     "target",
                 )
             )
-        wild = [*hazards.action_specs(self), *journey.action_specs(self)]
-        return [*actions, *fear.action_specs(self), *wild]
+        return [
+            *actions,
+            *fear.action_specs(self),
+            *hazards.action_specs(self),
+            *perils.action_specs(self),
+            *journey.action_specs(self),
+        ]
 
     def _target(self, char: JSON, skill: str, name: str, npc: bool = False) -> tuple[str, int]:
         """The attribute a roll uses and the chance to roll under.
@@ -1294,7 +1301,9 @@ class D20:
         if action.kind == "hazard":
             return self._hazard(action, state, dice)
         if action.kind in GM_CALLS:
-            return hazards.resolve(self, action, state, dice)
+            return (perils if action.kind in ("fall", "water") else hazards).resolve(
+                self, action, state, dice
+            )
         if (reason := self.cannot_act(action, state)) is not None:
             raise IntentError(reason)
         if action.kind == "pass_time":
@@ -3490,6 +3499,7 @@ class D20:
         attribute, chance = self._target(char, weapon.skill, name, npc=True)
         banes = self._condition_banes(char, attribute, weapon.skill)
         banes += self._weapon_banes(char, weapon) + (extra or [])
+        banes += perils.melee_banes(char)
         return roll_under(chance, boons, banes, dice, label)
 
     def _npc_attack_abilities(
@@ -3578,7 +3588,7 @@ class D20:
         if self.pack.movement is None:
             return None
         own = char.get("movement")
-        return own if _whole(own, 0) else self.pack.movement
+        return perils.movement(self, char, own if _whole(own, 0) else self.pack.movement)
 
     def _left(self, fight: JSON | None, eid: str, char: JSON) -> int:
         """The meters of movement left in the character's turn (D-056)."""
@@ -3986,13 +3996,14 @@ class D20:
         """Death rolls: each player character at 0 HP rolls once a turn, from the turn after
         they fell (D-035). A poison works on the same beat (issue #363)."""
         rules = self.pack.death
-        if rules is None and self.pack.poison is None:
+        if rules is None and self.pack.poison is None and self.pack.water is None:
             return None
         fight = state.get("fight")
         if fight and fight.get("upkept") == fight["round"]:
             return None  # a round split by a Wait runs its death rolls once (D-042)
         changes, rows, harm = _Changes(state), [], []
         poisoned = hazards.upkeep(self, state, changes, dice, harm)
+        poisoned += perils.upkeep(self, state, changes, dice, harm)
         for eid in self._downed(state) if rules else []:
             char, name = state["entities"][eid], changes.name(eid)
             death = char["death"]
@@ -4003,6 +4014,8 @@ class D20:
             banes = self._condition_banes(char, attribute)
             roll = roll_under(chance, [], banes, dice, f"{name} death roll")
             twice = roll.natural in (NATURAL_SUCCESS, NATURAL_FAILURE)
+            if roll.success and perils.drowning(changes[eid]):
+                continue  # drowning, only failures count (issue #364)
             key = "ok" if roll.success else "fail"
             new = {**death, key: death[key] + (2 if twice else 1)}
             row: JSON = {"name": name, "success": roll.success, "twice": twice, **new}
@@ -4331,6 +4344,7 @@ class D20:
             "foe_kind" not in char
             or weapon is None
             or equipment.unusable(char, weapon, char.get("weapon"))
+            or perils.no_shooting(char)
         ):
             return None
         if weapon.thrown is not None and apart <= self._reach(weapon):
@@ -4537,6 +4551,8 @@ class D20:
             raise IntentError(reason)
         ranged = self._is_ranged(char, action.params)
         shot_banes: list[str] = []
+        if ranged and perils.no_shooting(char):
+            raise IntentError(f"{name} can't shoot or throw while in the water")
         if ranged:
             if move or held or (weapon is not self._weapon(char) and weapon_as is None):
                 raise IntentError(f"{name} needs a ranged or throwing weapon in hand to shoot")
@@ -4630,6 +4646,7 @@ class D20:
             char, weapon
         )
         banes += shot_banes + list(extra_banes)
+        banes += [] if ranged else perils.melee_banes(char)
         weak = bool(action.params.get("weak_spot") or move == "weak_spot")
         if weak:  # a special attack, declared before the roll: a bane, then armor is ignored
             if not weapon.piercing:
@@ -5812,6 +5829,10 @@ class D20:
                 )
             elif ability.effect == "fear_immune":
                 note = "Offered when fear strikes."
+            elif ability.effect == "fall":
+                note = "Used when you fall: each WP takes off a die."
+            elif ability.effect == "water":
+                note = "Always on in water."
             else:
                 reason = self._ability_reason(actor, ability, state)
                 fight = state.get("fight")
@@ -5987,6 +6008,7 @@ class D20:
                 changes.set(eid, "injuries", injuries)
         day, shift = end // DAY + 1, (end // SHIFT) % len(SHIFT_NAMES)
         hazard_lines = hazards.elapse(self, state, changes, end, dice)
+        hazard_lines += perils.elapse(self, state, changes, rounds, dice)
         return {
             "time_of_day": f"Day {day}, {SHIFT_NAMES[shift]}",
             **({"injuries_healed": healed} if healed else {}),
@@ -6021,7 +6043,9 @@ class D20:
         if action.kind == "fear":
             return fear.resolve_action(self, action, state, dice, offer_push=False)
         if action.kind in GM_CALLS:
-            return hazards.resolve(self, action, state, dice)
+            return (perils if action.kind in ("fall", "water") else hazards).resolve(
+                self, action, state, dice
+            )
         if (reaction := self.resolve_compelled(action, state, dice)) is not None:
             return reaction
         if action.kind == "rest" and action.params.get("unit") in ("stretch", "shift"):

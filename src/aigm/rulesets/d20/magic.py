@@ -39,7 +39,7 @@ EFFECTS = (
 )
 BUILT = (
     "gm", "damage", "heal", "push", "test_harm", "hold", "resist", "boost", "ward", "protect",
-    "dispel", "transfer",
+    "dispel", "transfer", "summon", "resurrect", "bind", "charge", "permanence",
 )  # fmt: skip
 """Effects code runs today; the others wait on later magic issues (D-101)."""
 TIMES = ("action", "reaction", "stretch", "shift")
@@ -118,6 +118,11 @@ class Spell:
     """A resisted spell: ``sleep`` or ``control`` (D-101)."""
     condition: str | None = None
     """The condition a sleep spell's target gets even when it resists."""
+    summons: str | None = None
+    """The pack foe sheet a ``summon`` spell calls."""
+    within: tuple[str, ...] = ()
+    """For ``resurrect``: how long the dead may have been dead, by power level (round,
+    stretch or shift)."""
     escape: str = "action"
     """How a ``hold`` target breaks free: a roll as its ``action``, or a free roll each
     ``turn``."""
@@ -303,6 +308,14 @@ def _numbers(
         if condition not in conditions:
             raise ValueError(f"{where}.condition must be a condition from the pack")
         out["condition"] = condition
+    if effect == "summon":
+        if not isinstance(row.get("summons"), str):
+            raise ValueError(f"{where}: summon needs summons, a foe sheet")
+        out["summons"] = row["summons"]
+    within = row.get("within", [])
+    if not isinstance(within, list) or any(w not in ("round", "stretch", "shift") for w in within):
+        raise ValueError(f"{where}.within must list round, stretch or shift")
+    out["within"] = tuple(within)
     if effect == "protect" and "dice" not in out:
         raise ValueError(f"{where}: protect needs dice")
     return out

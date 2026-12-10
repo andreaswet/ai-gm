@@ -7,8 +7,8 @@ from typing import TYPE_CHECKING
 
 from aigm.core.delta import FIGHT_TARGET
 from aigm.ruleset import JSON, Action, IntentError, Resolution, StateDelta
+from aigm.rulesets.d20 import arcana, lasting
 from aigm.rulesets.d20 import fight as fights
-from aigm.rulesets.d20 import lasting
 from aigm.rulesets.d20.magic import Spell
 
 if TYPE_CHECKING:
@@ -17,12 +17,12 @@ if TYPE_CHECKING:
 
 EFFECTS = (
     "damage", "heal", "push", "test_harm", "hold", "resist", "boost", "ward", "dispel",
-    "transfer",
+    "transfer", "summon", "resurrect", "bind", "charge", "permanence",
 )  # fmt: skip
 """Spell effects this module carries out."""
 HOSTILE = ("damage", "push", "test_harm", "hold", "resist")
 """Effects a ward weakens."""
-SELF = ("heal", "boost", "ward", "dispel")
+SELF = ("heal", "boost", "ward", "dispel", "summon", "bind", "charge")
 """Effects cast on the caster when no one else is named."""
 CHAIN_METERS = 2
 """How far a chain jumps from one target to the next."""
@@ -121,6 +121,9 @@ def apply(
                         continue
         if spell.effect == "heal":
             row.update(_heal(rules, spell, changes, eid, count, sides, dice))
+            continue
+        if spell.effect in arcana.EFFECTS:
+            fight = arcana.land(rules, spell, changes, action, now, eid, power, fight, dice, row)
             continue
         if spell.effect == "transfer":
             row.update(_transfer(changes, action, eid, count, sides, dice))
@@ -363,6 +366,8 @@ def brief_lines(details: JSON) -> list[str]:
             if row.get("injury"):
                 line += f" and recovers from {row['injury']}"
             lines.append(line + ".")
+        elif said := arcana.brief_lines(row):
+            lines += said
         elif "moved" in row:
             lines.append(f"{row['moved']} WP pass from {row['from']} to {row['to']}.")
         elif said := lasting.brief_lines(row):

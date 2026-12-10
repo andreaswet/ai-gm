@@ -1293,6 +1293,58 @@ dice = [1, 6]
 range = "touch"
 requires = ["word", "gesture"]
 
+# Summons, bringing back the dead and magic items (issue #387): summon (`summons` a foe
+# sheet that fights on the caster's side, `amount` HP a power level), resurrect (`within`
+# lists how long the dead may have been dead by power level; one try; the caster loses a
+# point of the WP attribute and the raised lose `amount` levels in each skill), bind
+# (another spell into a carried item, cast later without WP or roll), charge (store WP in
+# an item, up to `amount` a power level) and permanence (a running spell lasts).
+[spells."Call the hound"]
+school = "Tidecraft"
+rank = 2
+text = "A hound of sea foam runs to your side."
+effect = "summon"
+summons = "marsh-hound"
+amount = 4
+duration = "concentration"
+range = 10
+requires = ["word", "gesture"]
+
+[spells."Turn back the tide"]
+school = "Tidecraft"
+rank = 3
+text = "Call someone back from the edge of death."
+effect = "resurrect"
+within = ["round", "stretch", "shift"]
+amount = 1
+range = "touch"
+requires = ["word", "gesture"]
+
+[spells."Knot the current"]
+school = "general"
+rank = 2
+text = "Tie a spell you know into a carried thing."
+effect = "bind"
+range = "personal"
+requires = ["word", "gesture"]
+
+[spells."Fill the shell"]
+school = "general"
+rank = 1
+text = "Pour your will into a carried thing to use later."
+effect = "charge"
+amount = 5
+range = "personal"
+requires = ["gesture"]
+
+[spells."Set in stone"]
+school = "general"
+rank = 3
+text = "A spell running on someone stays for good."
+effect = "permanence"
+range = "touch"
+requires = ["word", "gesture"]
+
 [creation.professions.tide-witch]
 description = "Reads the water and bends it a little."
 key = "WIT"

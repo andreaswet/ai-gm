@@ -134,6 +134,7 @@ from aigm.ruleset import (
 )
 from aigm.rulesets.d20 import (
     abilities,
+    arcana,
     camp,
     carry,
     casting,
@@ -279,6 +280,7 @@ CODE_ONLY = (
     casting.CURSES,
     lasting.LASTING,
     study.UNRECORDED,
+    *arcana.FIELDS,
 )
 """Sheet entries the rules write; the extractor may not create them (D-036). The pack's
 attributes are code-only too (issue #315)."""
@@ -586,6 +588,8 @@ class _Changes:
         return entity_title(self[entity_id]) or entity_id
 
     def set(self, entity_id: str, path: str, value: object) -> None:
+        if path == "dead" and value is True and not self[entity_id].get("dead"):
+            self.set(entity_id, "died_at", self.clock)  # for bringing back the dead (D-101)
         self[entity_id][path] = value
         self.deltas.append(StateDelta("set", entity_id, path, value))
 

@@ -965,6 +965,7 @@ class CampaignSession:
         if self.setting is not None:
             pipeline.names = self.setting.names
             pipeline.job_examples = self.setting.job_examples
+            pipeline.boards = self.setting.boards
         return pipeline
 
     def _waiting_turn(self) -> Waiting | None:

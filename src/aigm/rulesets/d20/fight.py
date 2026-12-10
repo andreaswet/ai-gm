@@ -37,6 +37,7 @@ rising order. Acting or defending uses the card in ``cards`` (``use_card``); a m
 
 from __future__ import annotations
 
+from aigm.core.board import Board, Square, line, reach, steps
 from aigm.dice import Dice
 from aigm.ruleset import JSON
 
@@ -84,14 +85,183 @@ def reconcile(fight: JSON, present: list[str]) -> JSON:
     }
 
 
-def distance(fight: JSON, eid: str) -> int:
-    """Meters between a foe and the party; 0 is melee."""
-    return fight.get("distance", {}).get(eid, 0)
+def distance(fight: JSON, eid: str, other: str | None = None) -> int:
+    """Meters between ``eid`` and ``other``; 0 is melee. Without ``other``: between a foe and
+    the party, or on a board between ``eid`` and the nearest creature of the other side."""
+    spot = at(fight, eid)
+    if spot is not None:
+        refs = [at(fight, other)] if other is not None else _opposite_squares(fight, eid)
+        refs = [r for r in refs if r is not None]
+        if refs:
+            return _meters(fight, spot, refs)
+    if other is None:
+        return fight.get("distance", {}).get(eid, 0)
+    pcs = fight.get("pcs", [])
+    if eid in pcs and other in pcs:
+        return 0
+    if eid in pcs or other in pcs:
+        return distance(fight, other if eid in pcs else eid)
+    return abs(distance(fight, eid) - distance(fight, other))
 
 
-def with_distance(fight: JSON, eid: str, meters: int) -> JSON:
-    """The fight with ``eid`` standing ``meters`` from the party."""
+def with_distance(
+    fight: JSON, eid: str, meters: int, other: str | None = None, walker: str | None = None
+) -> JSON:
+    """The fight with ``eid`` standing ``meters`` from the party (or from ``other``).
+
+    On a board (D-120) someone walks instead, as close to that distance as the squares
+    allow: ``walker`` (``eid`` by default) moves, measured from ``eid`` when the walker is
+    someone else, else from ``other`` or the nearest creature of the other side. Without a
+    board, only ``eid``'s distance to the party is kept."""
+    walker = walker or eid
+    spot = at(fight, walker)
+    if spot is not None:
+        ref = eid if walker != eid else other
+        refs = [at(fight, ref)] if ref is not None else _opposite_squares(fight, walker)
+        refs = [r for r in refs if r is not None]
+        if refs:
+            return _walk(fight, walker, spot, refs, max(0, meters))
     return {**fight, "distance": {**fight.get("distance", {}), eid: max(0, meters)}}
+
+
+# -- The board (D-040, D-120) --------------------------------------------------------------
+# A fight on a board keeps ``board``: the board's JSON plus ``size`` (meters a square) and
+# ``at`` ({id: [column, row]}). Distances then come from the squares.
+
+
+def board_of(fight: JSON | None) -> Board | None:
+    data = (fight or {}).get("board")
+    return Board.from_json(data) if isinstance(data, dict) else None
+
+
+def at(fight: JSON | None, eid: str) -> Square | None:
+    spot = ((fight or {}).get("board") or {}).get("at", {}).get(eid)
+    return (spot[0], spot[1]) if spot else None
+
+
+def square_meters(fight: JSON) -> int:
+    return fight["board"].get("size", 2)
+
+
+def foes_of(fight: JSON, eid: str) -> list[str]:
+    """The fighters on the other side from ``eid``, still in the fight."""
+    mine = eid in fight.get("pcs", [])
+    return [
+        f
+        for f in fight.get("fighters", [])
+        if (f in fight.get("pcs", [])) != mine and not is_out(fight, f)
+    ]
+
+
+def _opposite_squares(fight: JSON, eid: str) -> list[Square | None]:
+    return [at(fight, f) for f in foes_of(fight, eid)]
+
+
+def _meters(fight: JSON, spot: Square, refs: list[Square]) -> int:
+    near = min(steps(spot, r) for r in refs)
+    return 0 if near <= 1 else near * square_meters(fight)
+
+
+def _with_at(fight: JSON, eid: str, spot: Square) -> JSON:
+    board = fight["board"]
+    return {**fight, "board": {**board, "at": {**board.get("at", {}), eid: list(spot)}}}
+
+
+def standing(fight: JSON) -> dict[str, Square]:
+    """Where everyone still in the fight stands on the board."""
+    here = {*fight.get("fighters", []), *fight.get("joining", [])}
+    return {
+        f: (x, y)
+        for f, (x, y) in fight["board"].get("at", {}).items()
+        if f in here and not is_out(fight, f)
+    }
+
+
+def taken(fight: JSON, eid: str) -> tuple[set[Square], set[Square]]:
+    """The squares ``eid`` can't pass (its foes'), and the squares it can't stop on (anyone's)."""
+    places = standing(fight)
+    foes = set(foes_of(fight, eid))
+    return {sq for f, sq in places.items() if f in foes}, {
+        sq for f, sq in places.items() if f != eid
+    }
+
+
+def _walk(fight: JSON, eid: str, spot: Square, refs: list[Square], meters: int) -> JSON:
+    board = board_of(fight)
+    assert board is not None
+    want = max(1, -(-meters // square_meters(fight)))  # in reach of ``meters`` is next to
+
+    def near(sq: Square) -> int:
+        return min(steps(sq, r) for r in refs)
+
+    budget = abs(want - near(spot))
+    if budget == 0:
+        return fight
+    blocked, occupied = taken(fight, eid)
+    found = reach(board, spot, budget, blocked)
+    best = min(
+        (sq for sq in found if sq == spot or sq not in occupied),
+        key=lambda sq: (abs(near(sq) - want), found[sq], sq[1], sq[0]),
+    )
+    return _with_at(fight, eid, best)
+
+
+def walked(before: JSON, after: JSON, eid: str) -> int:
+    """Meters ``eid`` walked on the board between two versions of the fight."""
+    board, start, end = board_of(before), at(before, eid), at(after, eid)
+    if board is None or start is None or end is None:
+        return 0
+    blocked, _ = taken(before, eid)
+    return reach(board, start, board.width * board.height, blocked).get(end, 0) * square_meters(
+        before
+    )
+
+
+def place(fight: JSON, ids: list[str]) -> JSON:
+    """The fight with each of ``ids`` not yet on the board put on a free start square of its
+    side, or the nearest free square to one, in the order given."""
+    board = board_of(fight)
+    if board is None:
+        return fight
+    for eid in ids:
+        if at(fight, eid) is not None:
+            continue
+        starts = board.starts(foes=eid not in fight.get("pcs", []))
+        _, occupied = taken(fight, eid)
+        free = [sq for sq in starts if sq not in occupied]
+        if not free:
+            near = reach(board, starts[0], board.width + board.height)
+            free = sorted(
+                (sq for sq in near if sq not in occupied),
+                key=lambda sq: (min(steps(sq, s) for s in starts), sq[1], sq[0]),
+            )
+        if free:
+            fight = _with_at(fight, eid, free[0])
+    return fight
+
+
+def on_board(fight: JSON, board: Board, size: int, ids: list[str]) -> JSON:
+    """A fight just begun, set on ``board`` with everyone in ``ids`` placed."""
+    return place({**fight, "board": {**board.to_json(), "size": size, "at": {}}}, ids)
+
+
+def sight(fight: JSON, eid: str, target: str) -> str:
+    """``"clear"``, ``"partly"`` (someone stands in the way) or ``"blocked"`` (a wall)."""
+    board, a, b = board_of(fight), at(fight, eid), at(fight, target)
+    if board is None or a is None or b is None:
+        return "clear"
+    between = line(a, b)
+    if any(not board.is_open(sq) for sq in between):
+        return "blocked"
+    others = set(standing(fight).values())
+    return "partly" if any(sq in others for sq in between) else "clear"
+
+
+def tag_at(fight: JSON | None, eid: str | None) -> str | None:
+    """The terrain tag of the square ``eid`` stands on, if the fight has a board."""
+    board = board_of(fight)
+    spot = at(fight, eid) if eid is not None else None
+    return board.tag(spot) if board is not None and spot is not None else None
 
 
 def is_prone(fight: JSON | None, eid: str) -> bool:

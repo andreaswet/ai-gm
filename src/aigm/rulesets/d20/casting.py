@@ -384,7 +384,7 @@ def _in_range(rules: D20, spell: Spell, target: object, state: JSON, actor: str)
         raise IntentError(f"{entity_title(state['entities'][target]) or target} isn't here")
     fight = state.get("fight")
     if fight and target in fight.get("cards", {}) and target not in fight.get("pcs", []):
-        meters = fights.distance(fight, target)
+        meters = fights.distance(fight, target, actor)
         reach = rules.pack.reach if spell.range == magic.TOUCH else spell.range
         if isinstance(reach, int) and meters > reach:
             raise IntentError(f"{spell.name} reaches {reach} m; the target is {meters} m away")

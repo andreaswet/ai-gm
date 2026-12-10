@@ -66,6 +66,9 @@ class Action:
     """The characters who make a surprise attack as a new fight begins, as the AI as GM
     deemed it (D-047): all player characters or all foes, never both. Checked by the
     pipeline; empty when there is no surprise or a fight is already on."""
+    board: JSON | None = field(default=None, kw_only=True)
+    """The square-grid board a fight that begins this turn is fought on (D-120), as
+    ``aigm.core.board.Board.to_json`` gives it; set by the pipeline, ``None`` without one."""
 
 
 @dataclass(frozen=True)

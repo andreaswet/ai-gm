@@ -219,6 +219,14 @@ damage = 4
 type = "blunt"
 
 # A small blade for sneak attacks.
+# A lance: only from a combat-trained mount (issue #413).
+[weapons.Lance]
+skill = "Blades"
+damage = 10
+type = "pierce"
+piercing = true
+mounted = true
+
 # A burning torch swung as a small club (issue #411).
 [weapons.Torch]
 skill = "Blades"
@@ -1049,6 +1057,27 @@ carry = 4
 
 [mounts.Mule]
 carry = 4
+
+# Combat-trained (issue #413): ridden in a fight, with its own movement and HP.
+[mounts."War pony"]
+riders = 1
+carry = 4
+trained = true
+movement = 16
+hp = 12
+
+# Riding in a fight (issue #413): the rider's skill, and the item without which it has a bane.
+[riding]
+skill = "Riding"
+saddle = "Saddle"
+
+[items."War pony"]
+tiny = true
+
+[items.Saddle]
+
+[items."Saddle bags"]
+saddle_bag = 2
 
 [mounts.Barrow]
 riders = 1

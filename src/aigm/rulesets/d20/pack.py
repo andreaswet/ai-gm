@@ -47,6 +47,7 @@ from aigm.rulesets.d20.magic import parse_mishap as parse_curse
 from aigm.rulesets.d20.needs import Cold, Hunger, Sleep
 from aigm.rulesets.d20.needs import read as read_needs
 from aigm.rulesets.d20.perils import Falling, Water, read_falling, read_water
+from aigm.rulesets.d20.riding import Riding, read_riding
 
 ATTRIBUTE_COUNT = 6
 SIDES = 20
@@ -75,6 +76,8 @@ class Weapon:
     no_parry: bool = False
     no_damage_bonus: bool = False
     metal: bool = False
+    mounted: bool = False
+    """A lance: used only from a combat-trained mount (issue #413)."""
     brawl: bool = False
     """Bare hands or something to hand: a fight begun with it is a brawl (issue #226)."""
     range: int | None = None
@@ -410,6 +413,8 @@ class ItemRule:
     burns a dose of each time it is lit."""
     fire: bool = False
     """It lights a light, such as flint and tinder (issue #411)."""
+    saddle_bag: int = 0
+    """Rows it adds on an animal; at most two bags an animal count (issue #413)."""
     cuts: bool = False
     """A saw: it cuts through a wooden object in a stretch, outside a fight (issue #412)."""
     halves: str | None = None
@@ -536,6 +541,8 @@ class RulesPack:
     (issue #411)."""
     """What a player character rolls to attack by surprise (issue #410)."""
     crafting_skill: str | None = None
+    riding: Riding | None = None
+    """Mounted combat (issue #413), or ``None``."""
     kindle_skill: str | None = None
     """What a character rolls to make fire by hand over a stretch (issue #411)."""
     people: People | None = None
@@ -816,6 +823,7 @@ def _pack(data: dict[str, Any]) -> RulesPack:
         footing_skill=footing,
         crafting_skill=crafting,
         kindle_skill=kindle,
+        riding=read_riding(data.get("riding"), skills, items),
         at_hand=at_hand,
         people=_people(data.get("people")),
         items=items,
@@ -1001,6 +1009,7 @@ def _weapon(name: str, row: dict[str, Any], skills: dict[str, str], strength: st
                 "metal",
                 "brawl",
                 "improvised",
+                "mounted",
             )
         },
     )
@@ -1106,11 +1115,18 @@ def _item(name: str, row: object) -> ItemRule:
         light=_light(name, row.get("light")),
         fire=row.get("fire") is True,
         cuts=row.get("cuts") is True,
+        saddle_bag=_whole_at_least(row.get("saddle_bag", 0), 0, f"items.{name}.saddle_bag"),
         halves=_text(row["halves"], f"items.{name}.halves") if "halves" in row else None,
         mends=_mends(name, row.get("mends")),
         **skills,
         **numbers,
     )
+
+
+def _whole_at_least(value: object, low: int, where: str) -> int:
+    if type(value) is not int or value < low:
+        raise ValueError(f"{where} must be a whole number of at least {low}")
+    return value
 
 
 def _mends(name: str, row: object) -> dict[str, str]:

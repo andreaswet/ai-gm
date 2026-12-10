@@ -159,6 +159,7 @@ from aigm.rulesets.d20 import (
     perils,
     person_stats,
     prisoners,
+    riding,
     study,
     surroundings,
     tools,
@@ -299,6 +300,8 @@ CODE_ONLY = (
     knacks.PET_OF,
     knacks.DISGUISE,
     lights.LIT,
+    riding.RIDING,
+    riding.MOUNT_HP,
     *arcana.FIELDS,
 )
 """Sheet entries the rules write; the extractor may not create them (D-036). The pack's
@@ -327,6 +330,7 @@ ACTIONS = (
     "strike_object",
     "climb_on",
     "light",
+    "ride",
 )
 """What takes a character's action on their turn in a fight (D-056). A cast that is a
 reaction or a second spell doesn't (D-101)."""
@@ -1091,6 +1095,7 @@ class D20:
                 *casting.schema(self),
                 *lights.schema(self),
                 *tools.mend_schema(self),
+                *riding.schema(self),
                 *study.schema(self),
                 *self._trade_actions(),
                 _action_spec("escape", "Try to escape a grapple.", {}),
@@ -1580,6 +1585,8 @@ class D20:
             return lights.resolve(self, action, state, dice)
         if action.kind == "mend":
             return tools.mend(self, action, state, dice)
+        if action.kind == "ride":
+            return riding.resolve(self, action, state)
         if action.kind in ("buy", "sell"):
             self._outside_fight(action, state)
             return trade.resolve(self, action, state, dice)
@@ -2810,6 +2817,7 @@ class D20:
         done: list[str] = []
         surprise: list[str] = []  # who attacked by surprise as the fight began (D-047)
         groping: list[str] = []  # foes who found no one in the dark (issue #411)
+        mounts: list[str] = []  # blows on the riders' mounts (issue #413)
         turn: JSON | None = None  # what the character has used of a turn that goes on (D-056)
         extra_turn = False  # a lone hero spent one of two cards (D-108)
 
@@ -3079,13 +3087,14 @@ class D20:
                 aimed = monsters.aim(self, monster, options, changes) if monster else None
                 # Moves besides a plain strike: special attacks and helping (issue #409).
                 # They ride on the GM's pick of a target, so a lone target costs no extra call.
+                rider = any(riding.strikable(self, changes[t]) for t in options)
                 specials = (
                     self._foe_specials(changes, state, fight, foe.id, options, done)
-                    if monster is None and shot is None and len(options) > 1
+                    if monster is None and shot is None and (len(options) > 1 or rider)
                     else ()
                 )
                 # The target: the only one there is, else the AI as GM's pick (D-045).
-                if planned is None and len(options) > 1 and aimed is None:
+                if planned is None and (len(options) > 1 or specials) and aimed is None:
                     if not chosen and ask:
                         return Resolution(True, ""), {
                             "kind": "target",
@@ -3103,6 +3112,10 @@ class D20:
                 move = None
                 if isinstance(pick, str) and pick in dict(specials):
                     move, pick = pick.split(":", 1)
+                if move == "mount":
+                    fight = self._foe_on_mount(changes, fight, foe.id, pick, dice, log)
+                    mounts.append(log[-1])
+                    continue
                 if move == "help":
                     fight = {**fight, "helped": [*fight.get("helped", []), pick]}
                     log.append(f"{name} helps {changes.name(pick)}")
@@ -3140,7 +3153,8 @@ class D20:
                     )
                     roll = self._foe_roll(char, boons, dice, name, f"{name} shot", shot_banes)
                 elif monster is None:
-                    banes = self._song(state, foe.id, True) + surroundings.cramped(
+                    banes = riding.from_ground(self, changes[target], char)
+                    banes += self._song(state, foe.id, True) + surroundings.cramped(
                         fight, self._weapon(char)
                     )
                     roll = self._foe_roll(char, boons, dice, name, f"{name} attack", banes)
@@ -3542,6 +3556,8 @@ class D20:
                 details["sneaking"] = sneaks
             if groping:
                 details["groping"] = groping
+            if mounts:
+                details["mounts"] = mounts
             details["order"] = [changes.name(e) for e in fights.acting_order(fight)]
             details["moves"] = [*base.details.get("moves", []), *moves]
             details["stood"] = [*base.details.get("stood", []), *stood]
@@ -4203,7 +4219,7 @@ class D20:
         pack has no movement rules (D-056)."""
         if self.pack.movement is None:
             return None
-        own = char.get("fly") or char.get("movement")  # a flier flies (D-115)
+        own = riding.movement(self, char) or char.get("fly") or char.get("movement")  # D-115
         own = lasting.movement(char, own if _whole(own, 0) else self.pack.movement)
         for injury in char.get("injuries") or []:  # a broken leg or a lost toe (issue #407)
             if injury.get("movement") == "half":
@@ -4277,12 +4293,12 @@ class D20:
         free: list[JSON] = []
         harm: list[JSON] = []
         details: JSON = {"free": free, "harm": harm, "pc_max": _top(char)}
-        if leaving and pack.evade_skill:
-            attribute, chance = self._target(char, pack.evade_skill, name)
-            banes = self._condition_banes(char, attribute, pack.evade_skill)
+        if leaving and (evade := riding.skill(self, char) or pack.evade_skill):
+            attribute, chance = self._target(char, evade, name)
+            banes = self._condition_banes(char, attribute, evade) + riding.banes(self, char)
             if banes:
                 details["slip"] = [["Bane", r] for r in banes]
-            roll = roll_under(chance, [], banes, dice, f"{pack.evade_skill} roll")
+            roll = roll_under(chance, [], banes, dice, f"{evade} roll")
             if not roll.success:
                 # Each foe left behind gets a free attack that can't be parried or dodged.
                 changes = _Changes(state)
@@ -4986,13 +5002,15 @@ class D20:
             if fixed is None:
                 return None
             return roll_under(fixed, [], list(banes or []), dice, f"{name} {how}")
-        skill = weapon.skill if how == "parry" and weapon else self.pack.evade_skill
+        evade = riding.skill(self, char) or self.pack.evade_skill  # a rider (issue #413)
+        skill = weapon.skill if how == "parry" and weapon else evade
         if how == "parry" and weapon and weapon is self.pack.weapons.get(char.get("shield") or ""):
             skill = self._shield_skill(char, name, npc) or skill
         if skill is None:
             return None
         attribute, chance = self._target(char, skill, name, npc=npc)
         banes = self._condition_banes(char, attribute, skill) + list(banes or [])
+        banes += riding.banes(self, char) if skill == riding.skill(self, char) else []
         dragon = NATURAL_SUCCESS
         if how == "parry" and weapon:
             banes += self._weapon_banes(char, weapon)
@@ -5015,7 +5033,11 @@ class D20:
         char = changes[eid]
         if char.get("creature") != "humanoid" or self._party(fight, eid, char):
             return ()
-        out: list[tuple[str, str]] = []
+        out: list[tuple[str, str]] = [  # strike the mount instead (issue #413)
+            (f"mount:{t}", f"Strike {changes.name(t)}'s {changes[t][riding.RIDING].lower()}")
+            for t in options
+            if riding.strikable(self, changes[t])
+        ]
         busy = {p for pair in fight.get("grapples", {}).items() for p in pair}
         for t in options:
             who = changes.name(t)
@@ -5037,6 +5059,22 @@ class D20:
             ):
                 out.append((f"help:{ally}", f"Help {changes.name(ally)}"))
         return tuple(out)
+
+    def _foe_on_mount(
+        self, changes: _Changes, fight: JSON, eid: str, rider: str, dice: Dice, log: list[str]
+    ) -> JSON:
+        """A foe strikes a rider's mount (issue #413): its attack roll, then the weapon's
+        damage on the mount, which can't parry or dodge."""
+        char, name = changes[eid], changes.name(eid)
+        roll = self._foe_roll(char, [], dice, name, f"{name} attack on a mount")
+        weapon = self._wielded(char) or self.pack.weapons.get(self.pack.unarmed or "")
+        if not roll.success or weapon is None:
+            log.append(f"{name} misses {changes.name(rider)}'s mount")
+            return fight
+        base, _, extra = self._weapon_damage(char, weapon, dice, name, False, False)
+        fight, line = riding.hurt(self, changes, fight, rider, base + extra)
+        log.append(line)
+        return fight
 
     def _foe_maneuver(
         self,
@@ -5580,6 +5618,10 @@ class D20:
         banes = self._condition_banes(char, attribute, weapon.skill) + self._weapon_banes(
             char, weapon
         )
+        riding.lance(self, char, name, weapon.mounted)
+        if ride := riding.skill(self, char):  # the lower of riding and the weapon (#413)
+            chance = min(chance, self._target(char, ride, name)[1])
+            banes += riding.banes(self, char)
         banes += shot_banes + list(extra_banes)
         banes += [] if ranged else perils.melee_banes(char) + surroundings.cramped(fight, weapon)
         weak = bool(action.params.get("weak_spot") or move == "weak_spot")
@@ -7303,6 +7345,7 @@ class D20:
                 changes.set(actor, "memento_used", experience.memento_used(char))
             changes.set(actor, "conditions", left)
             gains.append(f"recovery from {', '.join(cleared)}")
+        gains += riding.rest(self, changes, actor, unit, rules.stretch_hp, dice)  # #413
         changes.set(actor, "rested", {**char.get("rested", {}), unit: start // SHIFT})
         if unit == "shift" and params.get("prepare") is not None:  # study as you rest (D-101)
             prepared = casting.check_prepare(self, char, params["prepare"])
@@ -7774,6 +7817,8 @@ class D20:
         if details.get("distances"):
             apart = ", ".join(f"{d['name']} {d['meters']} m" for d in details["distances"])
             lines.append(f"Distance from the party: {apart}.")
+        for line in details.get("mounts", []):
+            lines.append(f"{line[0].upper()}{line[1:]}.")
         if details.get("groping"):
             who = ", ".join(details["groping"])
             lines.append(f"In the dark, {who} can't find anyone to strike this round.")

@@ -140,6 +140,11 @@ FIELDS = (
     "frozen",
     "blind_until",
     "chilled",
+    "banished_until",
+    "climbed_on",
+    "laid_to_rest",
+    "returns",
+    "high_spot",
 )
 """Sheet entries code writes from a foe sheet or the GM's sunlight call."""
 
@@ -149,7 +154,11 @@ def valid(path: str, value: object) -> bool:
         return value in ("bane", "stone")
     if path == "harmed_by":
         return isinstance(value, list) and all(isinstance(v, str) and v for v in value)
-    if path in ("flock_hp", "blind_until"):
+    if path == "climbed_on":
+        return value is None or isinstance(value, str)
+    if path == "high_spot":
+        return isinstance(value, list) and len(value) == 2
+    if path in ("flock_hp", "blind_until", "banished_until"):
         return value is None or (type(value) is int and value >= 0)
     if path in ("carried", "frozen"):
         return value is None or isinstance(value, dict)
@@ -230,10 +239,32 @@ def sun_banes(char: JSON) -> list[str]:
 def action_specs(rules: D20) -> list[JSON]:
     from aigm.rulesets.d20 import _action_spec
 
-    if rules.pack.sunlight is None:
-        return []
     targets = {"type": "array", "items": {"type": "string"}, "description": "Exact IDs."}
-    return [
+    sheets = rules.pack.foes.values()
+    specs = []
+    if any(f.returns for f in sheets):
+        specs.append(
+            _action_spec(
+                "lay_to_rest",
+                "As GM, call this when a foe that returns (a ghost) is gone for good: Purge "
+                "was cast on it, or what bound it to the world is settled.",
+                {"targets": targets, "reason": {"type": "string"}},
+                "targets",
+                "reason",
+            )
+        )
+    if any(f.high_spot for f in sheets):
+        specs.append(
+            _action_spec(
+                "climb_on",
+                "Climb onto a huge foe to reach its weak spot high up (an action in a fight).",
+                {"target": {"type": "string"}},
+                "target",
+            )
+        )
+    if rules.pack.sunlight is None:
+        return specs
+    return specs + [
         _action_spec(
             "sunlight",
             "As GM, call this when characters step into direct sunlight (in) or leave it, "
@@ -248,6 +279,9 @@ def action_specs(rules: D20) -> list[JSON]:
 
 def resolve(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
     from aigm.rulesets.d20 import _Changes, _reason
+
+    if action.kind == "lay_to_rest":
+        return lay_to_rest(rules, action, state)
 
     targets = action.params.get("targets")
     where = action.params.get("where")
@@ -289,6 +323,7 @@ def upkeep(rules: D20, state: JSON, changes: _Changes, dice: Dice, harm: list[JS
     """Each turn (each round in a fight): a downed monster lets go, the frozen roll to act,
     and a foe that turns to stone burns in the sun."""
     lines = let_go(rules, state, changes, dice, harm) + thaw(rules, state, changes, dice)
+    lines += hang_on(rules, state, changes, dice, harm)
     if rules.pack.sunlight is None or not state.get("fight"):
         return lines
     return lines + [_burn(rules, changes, e, dice, harm) for e in _burning(changes, state, "stone")]
@@ -299,12 +334,12 @@ def elapse(rules: D20, state: JSON, changes: _Changes, rounds: int, dice: Dice) 
     to stone burns too, once a stretch."""
     from aigm.rulesets.d20 import STRETCH
 
+    lines = returning(state, changes, changes.clock + rounds)
     if rules.pack.sunlight is None:
-        return []
+        return lines
     start = changes.clock
     stretches = (start + rounds) // STRETCH - start // STRETCH
     harm: list[JSON] = []
-    lines = []
     kinds = ("bane",) if state.get("fight") else ("bane", "stone")
     for _ in range(min(stretches, 4)):
         for kind in kinds:
@@ -326,7 +361,7 @@ CHILLED = "chilled"
 
 def blind(char: JSON, clock: int) -> bool:
     until = char.get(BLIND)
-    return isinstance(until, int) and clock < until
+    return (isinstance(until, int) and clock < until) or cursed_blind(char)
 
 
 def frozen_stuck(char: JSON) -> bool:
@@ -409,6 +444,8 @@ def grip(
     elif row.effect == "blind":
         changes.set(target, BLIND, changes.clock + STRETCH)
         log.append(f"{name} is blinded for a stretch")
+    elif row.effect == "curse":
+        curse(rules, row, changes, eid, target, dice, out)
     return fight
 
 
@@ -516,3 +553,150 @@ def thaw(rules: D20, state: JSON, changes: _Changes, dice: Dice) -> list[str]:
             changes.set(eid, FROZEN, {"stuck": True})
             lines.append(f"{name} is too frozen to act this round")
     return lines
+
+
+# Curses, foes that return, and a weak spot high up (D-113).
+
+BANISHED = "banished_until"
+"""The game clock when a beaten foe that returns comes back."""
+CLIMBED = "climbed_on"
+"""The foe a character has climbed onto, to reach its weak spot."""
+LAID_TO_REST = "laid_to_rest"
+
+
+def curse(
+    rules: D20, row: MonsterAttack, changes: _Changes, eid: str, target: str, dice: Dice, out: JSON
+) -> None:
+    """A curse row rolls on its own curse list; Dispel lifts it unless it's lasting."""
+    from aigm.rulesets.d20 import casting
+
+    name = changes.name(eid)
+    (n,) = dice.roll(1, len(row.curses), label=f"{name} curse")
+    hit = casting.befall(rules, changes, target, row.curses[n - 1], name, 1, dice, True, True)
+    out.setdefault("log", []).extend([row.curses[n - 1].text, *hit["lines"]])
+    out.setdefault("slip", []).append(["Curse", f"{n}: {row.curses[n - 1].text}"])
+
+
+def cursed_blind(char: JSON) -> bool:
+    return any(c.get("blind") for c in char.get("curses", []) if isinstance(c, dict))
+
+
+def banish(changes: _Changes, eid: str, harm: list[JSON]) -> bool:
+    """A foe that returns, beaten to 0 HP, is banished for a shift instead of dying."""
+    from aigm.rulesets.d20 import SHIFT
+
+    char = changes[eid]
+    if not char.get("returns") or char.get(LAID_TO_REST):
+        return False
+    changes.set(eid, "hp", 0)
+    changes.set(eid, BANISHED, changes.clock + SHIFT)
+    harm.append({"name": changes.name(eid), "what": "is banished for a shift"})
+    return True
+
+
+def returning(state: JSON, changes: _Changes, end: int) -> list[str]:
+    """A banished foe whose shift is up comes back at full HP."""
+    lines = []
+    for eid in state["entities"]:
+        char = changes[eid]
+        until = char.get(BANISHED)
+        if not isinstance(until, int) or until > end or char.get("dead"):
+            continue
+        changes.set(eid, BANISHED, None)
+        changes.set(eid, "hp", char.get("max_hp", 1))
+        lines.append(
+            f"{changes.name(eid)} returns: as GM, bring it back to where it haunts, unless "
+            "it is laid to rest"
+        )
+    return lines
+
+
+def lay_to_rest(rules: D20, action: Action, state: JSON) -> Resolution:
+    """The GM's call: a foe that returns is gone for good (Purge, or its problem solved)."""
+    from aigm.rulesets.d20 import _Changes, _reason
+
+    targets = action.params.get("targets")
+    if not isinstance(targets, list) or not targets:
+        raise IntentError("name the foes laid to rest")
+    changes = _Changes(state)
+    lines = [_reason(action.params, "reason")]
+    for eid in dict.fromkeys(targets):
+        if eid not in state["entities"] or not changes[eid].get("returns"):
+            raise IntentError(f"{eid!r} isn't something that returns")
+        changes.set(eid, LAID_TO_REST, True)
+        changes.set(eid, BANISHED, None)
+        if not changes[eid].get("hp"):
+            changes.set(eid, "dead", True)
+        lines.append(f"{changes.name(eid)} is laid to rest")
+    return Resolution(True, ". ".join(lines), changes.deltas)
+
+
+def climb(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
+    """Climb onto a foe with a weak spot high up: the falling skill with a bane, as an
+    action. Once up, attacks on it deal double damage."""
+    from aigm.rulesets.d20 import _Changes, roll_under
+    from aigm.rulesets.d20 import fight as fights
+
+    fight = state.get("fight")
+    falling = rules.pack.falling
+    if not fight or falling is None:
+        raise IntentError("climbing onto a foe needs a fight and the pack's falling rules")
+    target = action.params.get("target")
+    foe = state["entities"].get(target) if isinstance(target, str) else None
+    if foe is None or not foe.get("high_spot") or target not in fight["fighters"]:
+        raise IntentError("name a foe in the fight whose weak spot is high up")
+    changes = _Changes(state)
+    char, name = changes[action.actor], changes.name(action.actor)
+    if fights.distance(fight, target) > rules._reach(rules._wielded(char)):
+        raise IntentError(f"{name} must be next to {changes.name(target)} to climb on")
+    skill = falling.skill
+    attribute, chance = rules._target(char, skill, name)
+    banes = [*rules._condition_banes(char, attribute, skill), "climbing a moving foe"]
+    roll = roll_under(chance, [], banes, dice, f"{name} {skill} to climb on")
+    if roll.success:
+        changes.set(action.actor, CLIMBED, target)
+    line = f"{skill} {roll.kept} against {chance}"
+    word = "climbs onto" if roll.success else "fails to climb onto"
+    return Resolution(
+        roll.success,
+        f"{name} {word} {changes.name(target)} ({line})",
+        changes.deltas,
+        {"slip": [["Roll", line], *(["Bane", b] for b in banes)]},
+    )
+
+
+def hang_on(rules: D20, state: JSON, changes: _Changes, dice: Dice, harm: list[JSON]) -> list[str]:
+    """Each turn in a fight, someone up on a foe rolls the falling skill (not an action) or
+    falls off and takes the foe's fall dice; armor doesn't help."""
+    from aigm.rulesets.d20 import roll_under
+
+    lines: list[str] = []
+    falling = rules.pack.falling
+    for eid in state["entities"]:
+        char = changes[eid]
+        on = char.get(CLIMBED)
+        if not on:
+            continue
+        foe = changes[on] if on in state["entities"] else {}
+        if not state.get("fight") or not foe.get("hp") or falling is None:
+            changes.set(eid, CLIMBED, None)
+            continue
+        name = changes.name(eid)
+        attribute, chance = rules._target(char, falling.skill, name)
+        banes = rules._condition_banes(char, attribute, falling.skill)
+        if roll_under(chance, [], banes, dice, f"{name} {falling.skill} to hang on").success:
+            continue
+        changes.set(eid, CLIMBED, None)
+        damage = sum(dice.roll(*foe["high_spot"], label=f"{name} falls off"))
+        rules._hurt(changes, eid, damage, True, True, harm)
+        lines.append(f"{name} falls off {changes.name(on)} and takes {damage} damage")
+    return lines
+
+
+def high_hit(char: JSON, target: str, foe: JSON, ranged: bool, params: JSON) -> bool:
+    """A blow on a foe's high weak spot: from on top of it, or a shot from above."""
+    if not foe.get("high_spot"):
+        return False
+    if ranged:
+        return params.get("from_above") is True
+    return char.get(CLIMBED) == target

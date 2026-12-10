@@ -90,6 +90,11 @@ to `$AIGM_DATA_DIR/rules/sample`.
   `drop_now`; `possess`, `frozen` and `blind` rows need no more; `chill = true` on any
   row stops HP and WP healing until the GM's cold call says the victim is warm.
   `[combat] awareness_skill` is what a blinded character rolls before a melee attack.
+  Curses and more (D-113): a `curse` row lists `curses` in the magic mishap format
+  (`curse`, `blind`, `animal`, `older`; `every = "shift"`, `lasting` so Dispel can't lift
+  it); a sheet with `returns = true` is banished for a shift at 0 HP and the GM's
+  `lay_to_rest` ends it; `high_spot = [dice, sides]` lets characters climb on (or shoot
+  `from_above`) for double damage, falling off for those dice.
 - `[sunlight]` (D-109) gives `damage = [dice, sides]` for foes whose sheet names
   `sunlight`, once the GM says they stand in direct sunlight.
 - `[falling]` (issue #364) gives `meters` of height per damage die, the die

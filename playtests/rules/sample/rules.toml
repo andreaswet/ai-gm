@@ -455,6 +455,41 @@ attacks = [
   { text = "It rakes at the eyes.", damage = [1, 4], effect = "blind" },
 ]
 
+# Made-up foes for curses, coming back, and a weak spot high up (D-113).
+[foes.hollow-wisp]
+creature = "monster"
+hp = 10
+returns = true
+nature = ["undead"]
+attacks = [
+  { text = "It whispers a curse.", effect = "curse", dodge = false, curses = [
+    { text = "Your words come out backwards.", effect = "curse", ends = 4 },
+    { text = "Your eyes cloud over.", effect = "blind", ends = 4, every = "shift" },
+    { text = "You shrink into fur and whiskers.", effect = "animal", kinds = ["marsh-hound"], ends = 4, every = "shift" },
+    { text = "Years settle on you.", effect = "older", lasting = true },
+  ] },
+  { text = "A cold touch.", damage = [1, 4], ignore_armor = true },
+  { text = "A wail.", effect = "fear" },
+  { text = "A shove of chill air.", effect = "push", push = 2 },
+  { text = "A flicker.", damage = [1, 2] },
+  { text = "A rush.", damage = [1, 4], effect = "knock_down" },
+]
+
+# Its weak spot is up top: climb on or shoot from above; falling off deals these dice.
+[foes.hill-hulk]
+creature = "monster"
+hp = 40
+size = "huge"
+high_spot = [2, 6]
+attacks = [
+  { text = "It stamps.", damage = [2, 6], type = "blunt", effect = "knock_down" },
+  { text = "It swings a fist.", damage = [2, 8], type = "blunt" },
+  { text = "It bellows.", effect = "fear" },
+  { text = "It kicks.", damage = [1, 8], type = "blunt", effect = "push", push = 4 },
+  { text = "It sweeps its arm.", damage = [1, 6], type = "blunt", area = true },
+  { text = "It shakes itself.", damage = [1, 4], type = "blunt" },
+]
+
 # Damage that direct sunlight deals to a foe sheet with sunlight (D-109): per stretch for
 # "bane", per round in a fight for "stone".
 [sunlight]

@@ -828,17 +828,35 @@ def mishap(
 ) -> JSON:
     """Roll on the pack's magical mishap table and apply the row (D-081). Returns what the
     narrator and the slip are told: ``text``, ``lines`` and ``slip``."""
-    from aigm.rulesets.d20 import hazards
-
     table = rules.pack.magic.mishaps if rules.pack.magic else ()
     if not table:
         return {}
+    (n,) = dice.roll(1, len(table), label=f"{changes.name(actor)} magical mishap")
+    out = befall(rules, changes, actor, table[n - 1], spell, power, dice, pc)
+    out["row"] = n
+    out["slip"] = [["Magical mishap", f"{n}: {table[n - 1].text}"], *out["slip"][1:]]
+    return out
+
+
+def befall(
+    rules: D20,
+    changes: _Changes,
+    actor: str,
+    row: magic.MagicMishap,
+    spell: str,
+    power: int,
+    dice: Dice,
+    pc: bool,
+    dispel: bool = False,
+) -> JSON:
+    """Apply one mishap row to ``actor``: a spell's mishap, or a monster's curse (D-113),
+    which Dispel can lift unless the row is ``lasting``."""
+    from aigm.rulesets.d20 import hazards
+
     who = changes.name(actor)
-    (n,) = dice.roll(1, len(table), label=f"{who} magical mishap")
-    row = table[n - 1]
     char = changes[actor]
     lines: list[str] = []
-    out: JSON = {"text": row.text, "effect": row.effect, "row": n}
+    out: JSON = {"text": row.text, "effect": row.effect}
     if row.effect == "condition" and row.condition:
         if row.condition in char.get("conditions", []):
             lines.append(f"{who} is already {row.condition}")
@@ -871,14 +889,21 @@ def mishap(
             (k,) = dice.roll(1, len(others), label=f"{who} stray spell")
             out["stray"] = others[k - 1]
             lines.append(f"{others[k - 1]} goes off instead, at the same target and power")
-    elif row.effect in ("curse", "animal"):
+    elif row.effect in ("curse", "animal", "blind"):
         curse: JSON = {"text": row.text, "ends": row.ends}
+        if row.every == "shift":
+            curse["every"] = "shift"
+        if row.effect == "blind":
+            curse["blind"] = True  # fights as in darkness while it lasts (D-113)
+        if dispel and not row.lasting:
+            curse["dispel"] = True
         if row.kinds:
             (k,) = dice.roll(1, len(row.kinds), label=f"{who} turns into")
             curse["kind"] = row.kinds[k - 1]
             lines.append(f"{who} becomes a {row.kinds[k - 1]} and can't speak")
         changes.set(actor, CURSES, [*char.get(CURSES, []), curse])
-        lines.append(f"Each morning a D{row.ends} roll of 1 ends it")
+        when = "shift" if row.every == "shift" else "morning"
+        lines.append(f"Each {when} a D{row.ends} roll of 1 ends it")
     elif row.effect in ("younger", "older"):
         lines += _age(rules, changes, actor, 1 if row.effect == "older" else -1)
     elif row.effect == "demon":
@@ -890,7 +915,7 @@ def mishap(
             else "The spell turns back on the caster"
         )
     out["lines"] = lines
-    out["slip"] = [["Magical mishap", f"{n}: {row.text}"], *(["Mishap", x] for x in lines)]
+    out["slip"] = [["Mishap", row.text], *(["Mishap", x] for x in lines)]
     return out
 
 
@@ -933,11 +958,12 @@ def _age(rules: D20, changes: _Changes, eid: str, step: int) -> list[str]:
 def mornings(rules: D20, changes: _Changes, start: int, end: int, dice: Dice) -> list[str]:
     """Each morning between ``start`` and ``end``, a cursed character rolls each curse's die;
     a 1 ends it (D-081)."""
-    from aigm.rulesets.d20 import DAY
+    from aigm.rulesets.d20 import DAY, SHIFT
 
     days = end // DAY - start // DAY
+    shifts = end // SHIFT - start // SHIFT
     lines: list[str] = []
-    if days <= 0:
+    if shifts <= 0:
         return lines
     for eid in list(changes._entities):
         curses = changes[eid].get(CURSES)
@@ -946,8 +972,9 @@ def mornings(rules: D20, changes: _Changes, start: int, end: int, dice: Dice) ->
         kept = []
         for curse in curses:
             ended = False
-            for _ in range(days):
-                (n,) = dice.roll(1, curse["ends"], label=f"{changes.name(eid)} morning roll")
+            each = "shift" if curse.get("every") == "shift" else "morning"
+            for _ in range(shifts if each == "shift" else days):
+                (n,) = dice.roll(1, curse["ends"], label=f"{changes.name(eid)} {each} roll")
                 if n == 1:
                     ended = True
                     break

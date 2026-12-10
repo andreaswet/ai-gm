@@ -353,19 +353,31 @@ class D20Roll:
     kept: int
     success: bool
     banes: tuple[str, ...] = ()
+    dragon: int = NATURAL_SUCCESS
+    """The highest roll that counts as a dragon (an enchanted weapon widens it, #419)."""
 
     @property
     def natural(self) -> int | None:
-        return self.kept if self.kept in (NATURAL_SUCCESS, NATURAL_FAILURE) else None
+        if self.kept <= self.dragon:
+            return NATURAL_SUCCESS
+        return self.kept if self.kept == NATURAL_FAILURE else None
 
 
-def roll_under(target: int, boons: list[str], banes: list[str], dice: Dice, label: str) -> D20Roll:
-    """Roll a d20 against ``target``, one extra die per boon or bane left after netting."""
+def roll_under(
+    target: int,
+    boons: list[str],
+    banes: list[str],
+    dice: Dice,
+    label: str,
+    dragon: int = NATURAL_SUCCESS,
+) -> D20Roll:
+    """Roll a d20 against ``target``, one extra die per boon or bane left after netting.
+    Rolls up to ``dragon`` count as a dragon."""
     net = len(boons) - len(banes)
     results = dice.roll(1 + abs(net), SIDES, label=label)
     kept = min(results) if net >= 0 else max(results)
-    success = kept == NATURAL_SUCCESS or (kept != NATURAL_FAILURE and kept <= target)
-    return D20Roll(target, results, kept, success, tuple(banes))
+    success = kept <= dragon or (kept != NATURAL_FAILURE and kept <= target)
+    return D20Roll(target, results, kept, success, tuple(banes), dragon)
 
 
 def _is_step(pick: JSON) -> bool:
@@ -4066,9 +4078,7 @@ class D20:
         if self.pack.movement is None:
             return None
         own = char.get("movement")
-        own = (own if _whole(own, 0) else self.pack.movement) + lasting.boost_total(
-            char, "movement"
-        )
+        own = lasting.movement(char, own if _whole(own, 0) else self.pack.movement)
         for injury in char.get("injuries") or []:  # a broken leg or a lost toe (issue #407)
             if injury.get("movement") == "half":
                 own //= 2
@@ -4632,14 +4642,10 @@ class D20:
         """What the character's armor takes off a hit of this kind of damage, natural armor
         included (D-054)."""
         natural = char.get("natural_armor", 0)
-        return (
-            (natural if _whole(natural, 0) else 0)
-            + lasting.boost_total(char, "armor")
-            + sum(
-                armor.value + armor.bonus.get(kind or "", 0)
-                for _, _, armor in self._worn_armor(char)
-            )
+        worn = (natural if _whole(natural, 0) else 0) + sum(
+            armor.value + armor.bonus.get(kind or "", 0) for _, _, armor in self._worn_armor(char)
         )
+        return lasting.armor(char, worn)
 
     @staticmethod
     def _resisted(char: JSON, kind: str | None, damage: int, magic: bool = False) -> int:
@@ -4838,9 +4844,12 @@ class D20:
             return None
         attribute, chance = self._target(char, skill, name, npc=npc)
         banes = self._condition_banes(char, attribute, skill) + list(banes or [])
+        dragon = NATURAL_SUCCESS
         if how == "parry" and weapon:
             banes += self._weapon_banes(char, weapon)
-        return roll_under(chance, list(boons or []), banes, dice, f"{name} {how}")
+            held = next((k for k, w in self.pack.weapons.items() if w is weapon), None)
+            dragon = lasting.dragon(char, held)
+        return roll_under(chance, list(boons or []), banes, dice, f"{name} {how}", dragon)
 
     def _keeps_feet(self, char: JSON, name: str, dice: Dice, log: list[str]) -> bool:
         """An evade roll to move over marbles (issue #408); a failure is a fall."""
@@ -5284,7 +5293,10 @@ class D20:
         boons += self._song(state, action.actor, False) + lasting.boons(char, weapon.skill)
         if char.get("frenzy") and not ranged:
             boons.append(str(char["frenzy"]))
-        roll = roll_as or roll_under(chance, boons, banes, dice, f"{weapon.skill} attack")
+        held_name = next((k for k, w in pack.weapons.items() if w is weapon), None)
+        roll = roll_as or roll_under(
+            chance, boons, banes, dice, f"{weapon.skill} attack", lasting.dragon(char, held_name)
+        )
         slip = [["Boon", r] for r in boons] + [["Bane", r] for r in banes]
         if len(weapon.types) > 1:
             slip.append(["Damage type", kind])

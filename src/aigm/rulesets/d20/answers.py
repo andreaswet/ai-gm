@@ -47,6 +47,8 @@ def asks(rules: D20, state: JSON, details: JSON) -> list[JSON]:
 def _can_defend(rules: D20, fight: JSON, eid: str, char: JSON, spell: magic.Spell) -> bool:
     if eid not in fight.get("cards", {}) or not fights.can_fight(fight, eid, char):
         return False
+    if hazards.cannot_act(char):
+        return False
     if any(eid in fight.get(key, []) for key in ("acted", "reacted")):
         return False
     return bool(rules.pack.evade_skill) or (spell.defence == "ranged" and _shields(rules, char))

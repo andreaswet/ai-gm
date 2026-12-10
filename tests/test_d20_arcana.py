@@ -121,16 +121,19 @@ def test_death_is_timed() -> None:
     assert changes["pc"]["died_at"] == 7
 
 
-def test_a_spell_bound_into_an_item_is_cast_without_wp_or_roll() -> None:
+def test_a_spell_bound_into_an_item_is_cast_with_the_users_wp_and_no_roll() -> None:
     state = _state()
     knot = _cast(state, Scripted(5), "Knot the current", item="Sea glass", bound_spell="Tide shell",
                  power=2)  # fmt: skip
     table = _sets(knot)[("pc", arcana.BOUND)]
     assert table == {"Sea glass": {"spell": "Tide shell", "power": 2}}
     state["entities"]["pc"] = {**state["entities"]["pc"], arcana.BOUND: table, "wp": 0}
+    with pytest.raises(IntentError, match="needs 4 WP"):  # the user pays (issue #419)
+        _cast(state, Dice(1), "Tide shell", from_item="Sea glass")
+    state["entities"]["pc"]["wp"] = 5
     used = _cast(state, Dice(1), "Tide shell", from_item="Sea glass")
     sets = _sets(used)
-    assert used.success and sets[("pc", arcana.BOUND)] == {}
+    assert used.success and sets[("pc", arcana.BOUND)] == {} and sets[("pc", "wp")] == 1
     assert sets[("pc", lasting.LASTING)][0]["power"] == 2
     with pytest.raises(IntentError):
         _cast(state, Dice(1), "Knot the current", item="Rope", bound_spell="Tide shell")

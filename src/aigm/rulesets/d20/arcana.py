@@ -22,7 +22,9 @@ if TYPE_CHECKING:
 SUMMONED = "summoned"
 BOUND = "bound_items"
 STORES = "wp_stores"
-FIELDS = (SUMMONED, BOUND, STORES, "died_at", "raised")
+FADES = "wp_stores_fade"
+"""Sheet entry: when each item's stored WP fades on the clock (``None``: kept for good)."""
+FIELDS = (SUMMONED, BOUND, STORES, FADES, "died_at", "raised")
 EFFECTS = ("summon", "resurrect", "bind", "charge", "permanence")
 
 
@@ -55,6 +57,8 @@ def land(
     row: JSON,
 ) -> JSON | None:
     """One of :data:`EFFECTS` on ``eid``; returns the fight, which a summon joins."""
+    from aigm.rulesets.d20 import SHIFT
+
     params, caster = action.params, action.actor
     if spell.effect == "summon":
         return _summon(rules, spell, changes, caster, state, power, fight, dice, row)
@@ -82,17 +86,58 @@ def land(
         changes.set(caster, "wp", have - amount)
         table = {**(changes[caster].get(STORES) or {}), str(item): now + amount}
         changes.set(caster, STORES, table)
+        fades = dict(changes[caster].get(FADES) or {})
+        if fades.get(str(item), 0) is not None:  # a permanent store stays so (#419)
+            fades[str(item)] = changes.clock + SHIFT
+            changes.set(caster, FADES, fades)
         row["charged"] = {"item": item, "wp": stored(changes[caster], item)}
     elif spell.effect == "permanence":
-        name = params.get("keep")
-        running = [e for e in lasting.entries(changes[eid]) if e["spell"] == name]
-        if not running or running[0]["power"] > power:
-            raise IntentError(f"no running spell {name!r} on the target this can keep")
-        kept = {k: v for k, v in running[0].items() if k != "concentration"}
-        rest = [e for e in lasting.entries(changes[eid]) if e is not running[0]]
-        changes.set(eid, lasting.LASTING, [*rest, {**kept, "until": None}])
-        row["permanent"] = name
+        if params.get("item") is not None:
+            row["permanent"] = _lasting_item(changes, caster, params["item"], power)
+        else:
+            name = params.get("keep")
+            running = [e for e in lasting.entries(changes[eid]) if e["spell"] == name]
+            if not running:
+                raise IntentError(f"no running spell {name!r} on the target to keep")
+            if running[0]["power"] != power:
+                raise IntentError(f"cast it at {name}'s power level, {running[0]['power']}")
+            kept = {k: v for k, v in running[0].items() if k != "concentration"}
+            rest = [e for e in lasting.entries(changes[eid]) if e is not running[0]]
+            changes.set(eid, lasting.LASTING, [*rest, {**kept, "until": None}])
+            row["permanent"] = name
+        row["will_lost"] = _lose_will(rules, changes, caster)
     return fight
+
+
+def _lasting_item(changes: _Changes, caster: str, item: object, power: int) -> str:
+    """Permanence on an item: its bound spell may be used any number of times, and its
+    stored WP never fade (issue #419)."""
+    _held(changes[caster], item)
+    char, item = changes[caster], str(item)
+    binding = (char.get(BOUND) or {}).get(item)
+    if binding is None and stored(char, item) == 0:
+        raise IntentError(f"the {item} holds no bound spell or stored WP to keep")
+    if binding is not None:
+        if binding["power"] != power:
+            raise IntentError(f"cast it at the bound spell's power level, {binding['power']}")
+        changes.set(caster, BOUND, {**char[BOUND], item: {**binding, "permanent": True}})
+    if stored(char, item):
+        changes.set(caster, FADES, {**(char.get(FADES) or {}), item: None})
+    return f"what the {item} holds"
+
+
+def _lose_will(rules: D20, changes: _Changes, caster: str) -> bool:
+    """The caster gives up a point of the WP attribute for good, and max WP with it."""
+    attribute, char = rules.pack.wp_attribute, changes[caster]
+    if not isinstance(char.get(attribute), int):
+        return False
+    changes.set(caster, attribute, max(1, char[attribute] - 1))
+    if isinstance(char.get("max_wp"), int):
+        top = max(0, char["max_wp"] - 1)
+        changes.set(caster, "max_wp", top)
+        if char.get("wp", 0) > top:
+            changes.set(caster, "wp", top)
+    return True
 
 
 def _held(char: JSON, item: object) -> None:
@@ -163,10 +208,7 @@ def _resurrect(
     limit = ACTIVITY_TIME.get(window, ROUND)
     if not isinstance(died, int) or changes.clock - died > limit:
         return {"note": f"{who} has been dead too long for this power"}
-    attribute = rules.pack.wp_attribute
-    giver = changes[caster]
-    if isinstance(giver.get(attribute), int):
-        changes.set(caster, attribute, max(1, giver[attribute] - 1))
+    _lose_will(rules, changes, caster)
     skills = {k: max(1, v - spell.amount) for k, v in (char.get("skills") or {}).items()}
     for key, value in (("dead", None), ("died_at", None), ("death", None), ("hp", 1)):
         changes.set(eid, key, value)
@@ -186,14 +228,26 @@ def brief_lines(row: JSON) -> list[str]:
     if charged := row.get("charged"):
         return [f"The {charged['item']} now holds {charged['wp']} WP."]
     if row.get("permanent"):
-        return [f"{row['permanent']} on {who} will now last."]
+        cost = " The caster gives up some of their will for good." if row.get("will_lost") else ""
+        if row["permanent"].startswith("what the "):
+            return [f"{row['permanent'].capitalize()} will now last.{cost}"]
+        return [f"{row['permanent']} on {who} will now last.{cost}"]
     return []
 
 
 def expire(changes: _Changes, end: int, caster: str | None = None) -> list[str]:
-    """Summoned helpers whose time is up, or whose caster's concentration broke, leave."""
+    """Summoned helpers whose time is up, or whose caster's concentration broke, leave;
+    WP stored in an item fades when its time is up."""
     lines: list[str] = []
     for eid in list(changes._entities):
+        fades = (changes._copies.get(eid) or changes._entities[eid]).get(FADES)
+        gone = [k for k, t in (fades or {}).items() if t is not None and t <= end]
+        if gone and caster is None:
+            keep = {k: v for k, v in fades.items() if k not in gone}
+            changes.set(eid, FADES, keep)
+            stores = {k: v for k, v in (changes[eid].get(STORES) or {}).items() if k not in gone}
+            changes.set(eid, STORES, stores)
+            lines += [f"The WP stored in the {k} fade" for k in gone]
         record = (changes._copies.get(eid) or changes._entities[eid]).get(SUMMONED)
         if not isinstance(record, dict):
             continue
@@ -215,7 +269,7 @@ def schema_fields() -> JSON:
         "keep": {"type": "string", "description": "The running spell to make last."},
         "from_item": {
             "type": "string",
-            "description": "Cast the spell bound into this carried item (no WP, no roll).",
+            "description": "Cast the spell bound into this carried item (its WP, no roll).",
         },
         "wp_from": {
             "type": "string",

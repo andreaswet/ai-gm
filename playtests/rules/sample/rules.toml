@@ -1442,11 +1442,65 @@ time = "reaction"
 range = 10
 requires = ["gesture"]
 
+# Finer rules (issue #419): an armor boost with a base that doesn't stack with worn armor
+# (instead), movement that doubles, a weapon whose dragon widens a level at a time, and a
+# damage spell that also takes WP (wp_dice), leaves targets cold (chill) and freezes
+# humanoids in place (freeze, broken with skill each turn); fixed_dice: levels add no dice.
+[spells."Stone hide"]
+school = "Emberlore"
+rank = 2
+text = "Skin turns grey and hard as slate."
+effect = "boost"
+boost = "armor"
+base = 2
+amount = 2
+instead = true
+duration = "stretch"
+range = "touch"
+requires = ["word", "gesture"]
+
+[spells."Long stride"]
+school = "Emberlore"
+rank = 2
+text = "Someone's legs carry them twice as far."
+effect = "boost"
+boost = "movement"
+double = true
+duration = "stretch"
+range = "touch"
+requires = ["word", "gesture"]
+
+[spells."Keen edge"]
+school = "Emberlore"
+rank = 2
+text = "A weapon finds the gaps as if guided."
+effect = "boost"
+boost = "dragon"
+duration = "stretch"
+range = "touch"
+requires = ["word", "gesture"]
+
+[spells."Hoarfrost"]
+school = "Tidecraft"
+rank = 2
+text = "Bitter frost bursts out around you."
+effect = "damage"
+dice = [1, 6]
+wp_dice = [1, 6]
+fixed_dice = true
+chill = true
+freeze = true
+skill = "MIG"
+area = "sphere"
+range = 4
+requires = ["word", "gesture"]
+
 [spells."Share strength"]
 school = "general"
 rank = 1
 text = "Pass your will to someone you touch, or draw on theirs."
 effect = "transfer"
+creatures = ["humanoid"]
 dice = [1, 6]
 range = "touch"
 requires = ["word", "gesture"]

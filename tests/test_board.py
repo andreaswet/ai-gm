@@ -21,7 +21,7 @@ from aigm.core.board import (
 from aigm.dice import Dice
 from aigm.session.settings import SettingPackError, load_setting_pack
 
-FOREST = Path(__file__).parents[1] / "playtests" / "settings" / "forest-road"
+FOREST = Path(__file__).parents[1] / "playtests" / "settings" / "board-road"
 
 ROOM = """
 #######
@@ -124,7 +124,7 @@ def test_picks_the_board_for_a_place_or_an_environment() -> None:
 
 @pytest.fixture
 def forest(tmp_path: Path) -> Path:
-    return shutil.copytree(FOREST, tmp_path / "settings" / "forest-road")
+    return shutil.copytree(FOREST, tmp_path / "settings" / "board-road")
 
 
 @pytest.mark.parametrize(

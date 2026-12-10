@@ -312,6 +312,7 @@ class MapView:
     name: str
     points: tuple[MapPoint, ...]
     marker: MapPoint | None
+    show_dots: bool = True
 
 
 @dataclass(frozen=True)
@@ -990,7 +991,7 @@ class CampaignSession:
                 (self._map_points[place.id] for place in chain if place.id in self._map_points),
                 None,
             )
-        return MapView(setting.name, tuple(self._map_points.values()), marker)
+        return MapView(setting.name, tuple(self._map_points.values()), marker, setting.show_dots)
 
     def people(self) -> list[PersonView]:
         """Everyone the player has met, newest first: anyone who has been in the scene with

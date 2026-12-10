@@ -15,7 +15,7 @@
     {% endif %}
   </header>
   <figure class="campaign-map">
-    <div class="map-picture">
+    <div class="map-picture"{% if not campaign_map.show_dots %} data-hidden-dots{% endif %}>
       <img src="{{ url_for('map_picture', name=name).path }}" alt="Map of {{ campaign_map.name }}">
       {% for point in campaign_map.points %}
         <a class="map-dot" href="#map-place-{{ point.id }}" aria-label="{{ point.name }}"

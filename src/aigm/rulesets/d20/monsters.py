@@ -1,5 +1,5 @@
 """The shared effects of a monster's attack table that go beyond damage and a knock-down
-(D-054, D-106): who a row aims at, weapon rows, throws, extra damage on the prone, draining,
+(D-054, D-107): who a row aims at, weapon rows, throws, extra damage on the prone, draining,
 and conditions a victim already has."""
 
 from __future__ import annotations
@@ -77,7 +77,7 @@ def suffer_condition(
     rules: D20, changes: _Changes, eid: str, condition: str, dice: Dice, harm: list[JSON]
 ) -> str:
     """A condition from a monster: one the victim has becomes the next they lack, in the
-    pack's order; with all six, WP is lost instead, or HP at 0 WP (p. 51, D-106)."""
+    pack's order; with all six, WP is lost instead, or HP at 0 WP (p. 51, D-107)."""
     char, name = changes[eid], changes.name(eid)
     have = list(char.get("conditions", []))
     order = list(rules.pack.conditions)

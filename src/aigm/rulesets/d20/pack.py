@@ -191,7 +191,7 @@ MONSTER_EFFECTS = ("none", "knock_down", "push", "condition", "fear", "poison", 
 """What a row of a monster's attack table does besides its damage. Held is narrated until
 its rule exists."""
 ANY_CONDITION = "any"
-"""A row's ``condition`` that lets the victim take one they don't have yet (D-106)."""
+"""A row's ``condition`` that lets the victim take one they don't have yet (D-107)."""
 MONSTER_ROWS = 6
 
 
@@ -216,12 +216,12 @@ class MonsterAttack:
     poison: str | None = None
     """The pack poison an ``effect = "poison"`` row gives (issue #363)."""
     disease: str | None = None
-    """The pack disease an ``effect = "disease"`` row gives (D-106)."""
+    """The pack disease an ``effect = "disease"`` row gives (D-107)."""
     target: str | None = None
     """Who code aims the row at, instead of the GM: an attribute (the highest wins) or
-    ``metal`` (who wears the most metal) (D-106)."""
+    ``metal`` (who wears the most metal) (D-107)."""
     targets: int = 1
-    """How many characters the row can hit; the GM names those after the first (D-106)."""
+    """How many characters the row can hit; the GM names those after the first (D-107)."""
     strikes: tuple[int, int] | None = None
     """Dice for how many times the row strikes; each strike is defended on its own."""
     shield_only: bool = False
@@ -1267,7 +1267,7 @@ def _monster_attack(
 
 
 def _checked_disease(rules: DiseaseRules | None, foes: dict[str, FoeSheet]) -> DiseaseRules | None:
-    """A monster row's disease must be one of the pack's diseases (D-106)."""
+    """A monster row's disease must be one of the pack's diseases (D-107)."""
     named = {a.disease for f in foes.values() for a in f.attacks if a.disease}
     if named and (rules is None or named - set(rules.diseases)):
         raise ValueError("an attack's disease must be one of the pack's diseases")

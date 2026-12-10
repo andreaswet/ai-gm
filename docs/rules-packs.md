@@ -75,7 +75,7 @@ to `$AIGM_DATA_DIR/rules/sample`.
   rolled by code. A row has `text` and may have `damage` and `type`, `effect`
   (`knock_down`, `push` with meters, `condition`, `fear`, `poison`, `disease`, `held`),
   `condition` (a pack condition or `any`, with any effect), `parry` (`true`, or
-  `"shield"` for a shield only), `dodge = false`, `ignore_armor`, `area`, and (D-106)
+  `"shield"` for a shield only), `dodge = false`, `ignore_armor`, `area`, and (D-107)
   `target` (an attribute, or `metal`: code aims at the highest), `targets` (how many it
   hits; the GM names the rest), `strikes` (dice for several strikes, each defended),
   `thrown` (dice for meters hurled, the same damage, landing prone), `weapon` with

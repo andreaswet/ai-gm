@@ -363,7 +363,7 @@ attacks = [
   { text = "It coils around its prey.", effect = "held", parry = true },
 ]
 
-# A made-up armed monster showing the other row fields (D-106).
+# A made-up armed monster showing the other row fields (D-107).
 [foes.thorn-ogre]
 creature = "monster"
 hp = 24

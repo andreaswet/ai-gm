@@ -2725,7 +2725,7 @@ class D20:
                         )
                     if apart > reach:
                         continue
-                # A monster's row first: a row that names its target needs no GM (D-106).
+                # A monster's row first: a row that names its target needs no GM (D-107).
                 monster = self._monster_row(changes, foe.id, dice, name)
                 aimed = monsters.aim(self, monster, options, changes) if monster else None
                 # The target: the only one there is, else the AI as GM's pick (D-045).
@@ -2761,7 +2761,7 @@ class D20:
                     roll = D20Roll(SIDES, (), 0, True)
                 if monster is not None and (monster.area or monster.targets > 1):
                     # The AI as GM names who else the area attack catches, or who else a row
-                    # that hits several is aimed at; code applies the row to each (D-062, D-106).
+                    # that hits several is aimed at; code applies the row to each (D-062, D-107).
                     caught = []
                     for other in options:
                         if other == target or len(caught) + 1 >= (
@@ -2783,7 +2783,7 @@ class D20:
                             caught.append(other)
                     queue[0:0] = [(foe, other, monster) for other in caught]
                 if monster is not None and monster.strikes is not None:
-                    # Several strikes, each defended on its own (D-106).
+                    # Several strikes, each defended on its own (D-107).
                     many = sum(dice.roll(*monster.strikes, label=f"{name} strikes"))
                     queue[0:0] = [(foe, target, monster)] * (many - 1)
                     log.append(f"{name} strikes {many} times")
@@ -3104,7 +3104,7 @@ class D20:
             # A fall before this turn's upkeep waits a turn for its first death roll.
             self._hurt(changes, target, damage, True, before, harm, brawl_blow)
             if monster is not None and monster.drain and damage:
-                if healed := monsters.drain(changes, foe.id, damage):  # D-106
+                if healed := monsters.drain(changes, foe.id, damage):  # D-107
                     log.append(healed)
             attacks[-1]["hp_after"] = changes[target].get("hp")
         shown = [
@@ -4309,7 +4309,7 @@ class D20:
         if sheet is None or not sheet.attacks:
             return None
         armed = monsters.has_weapon(self, char)
-        while True:  # a row that needs the weapon is rolled again without one (D-106)
+        while True:  # a row that needs the weapon is rolled again without one (D-107)
             (row,) = dice.roll(1, len(sheet.attacks), label=f"{name} monster attack")
             if row == char.get("last_attack"):
                 row = row % len(sheet.attacks) + 1
@@ -4345,7 +4345,7 @@ class D20:
         harm: list[JSON] | None = None,
     ) -> tuple[JSON | None, JSON]:
         """What a monster attack does besides damage: knock down, push, a throw, a condition,
-        a fear attack, a pack poison (issue #363) or disease (D-106). A poison or disease from
+        a fear attack, a pack poison (issue #363) or disease (D-107). A poison or disease from
         a row with damage dice takes hold only on at least 1 damage (``damage``). Held is
         narrated until its rule exists (D-054)."""
         out: JSON = {"log": []}

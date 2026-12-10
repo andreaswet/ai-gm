@@ -1,4 +1,4 @@
-# D-106 · The rest of a monster's attack table
+# D-107 · The rest of a monster's attack table
 
 **Date:** 2026-12-10
 

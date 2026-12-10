@@ -1,4 +1,4 @@
-"""The rest of a monster's attack table (D-106, issue #420): rows that aim, hit several,
+"""The rest of a monster's attack table (D-107, issue #420): rows that aim, hit several,
 strike many times, throw, use the monster's weapon, hit the prone harder, drain, can't be
 dodged, are parried only with a shield, give any condition or a disease. Uses the made-up
 sample thorn ogre only."""

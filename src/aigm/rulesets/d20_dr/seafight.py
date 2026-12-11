@@ -1,7 +1,9 @@
 """Sea fights on a hex board (D-123, D-124, issue #484).
 
 Each player message is the party ship's whole turn, one ``ship_turn`` action: the captain's
-``moves`` (``ahead``, ``port``, ``starboard``) and the crew's ``orders``. The first turn that
+``moves`` (``ahead``, ``port``, ``starboard``) and the crew's ``orders``. Ramming a ship
+alongside is the turn's only order; boarding one ends the sea fight, and the crews fight on
+as people. The first turn that
 names an enemy ship starts the fight; the enemy ships move and fire by code in the same
 resolution. The fight keeps the board and each ship's hex and facing; the ships' numbers
 stay in their ``ship`` blocks.
@@ -30,7 +32,17 @@ if TYPE_CHECKING:
 
 MOVES = ("ahead", "port", "starboard")
 FIRE = ("broadsides", "small_arms")
-ORDERS = (*FIRE, "full_sail", "come_about", "repair", "drop_anchor", "weigh_anchor")
+ORDERS = (
+    *FIRE,
+    "full_sail",
+    "come_about",
+    "repair",
+    "drop_anchor",
+    "weigh_anchor",
+    "ram",
+    "board",
+    "something_else",
+)
 ORDER_ABILITY = {
     "broadsides": ("skill", "presence"),
     "small_arms": ("skill", "presence"),
@@ -177,6 +189,26 @@ class Sail:
             damage = max(0, damage - soak)
         self.hurt(target, damage, f"{name}'s {order.replace('_', ' ')}")
 
+    def attacks(self, sid: str, order: str) -> int:
+        block = self.block(sid)
+        return self.types[block["type"]].attacks_now(order, block["hp"], block["max_hp"])
+
+    def ram(self, sid: str, target: str) -> None:
+        """Both ships roll their ram die, plus a point for each hex each moved last."""
+        for one, other in ((sid, target), (target, sid)):
+            block = self.block(one)
+            name = self.changes.name(one)
+            if "ram" not in block:
+                self.changes.notes.append(f"{name} has no ram and deals no ram damage.")
+                continue
+            moved = int(self.spot(one).get("moved", 0))
+            damage = sheet.roll(self.dice, roll_of(block["ram"], "ram"), f"{name} ram") + moved
+            sides = fight.ARMOR_DIE[self.block(other)["armor"]]
+            if sides:
+                (soak,) = self.dice.roll(1, sides, label=f"{self.changes.name(other)} hull")
+                damage = max(0, damage - soak)
+            self.hurt(other, damage, f"{name}'s ram")
+
     def hurt(self, sid: str, damage: int, source: str) -> None:
         if not self.afloat(sid):
             return  # what has sunk can't sink again
@@ -249,8 +281,17 @@ class Sail:
 
     # --- moving ---
 
-    def move(self, sid: str, moves: list[str], extra_hexes: int, extra_turns: int) -> int:
+    def move(
+        self, sid: str, moves: list[str], extra_hexes: int, extra_turns: int, ramming: bool = False
+    ) -> int:
         """Move a ship; returns the hexes it moved. Raises ``IntentError`` for a bad path."""
+        spot = self.spot(sid)
+        spot["moved"] = moved = self._move(sid, moves, extra_hexes, extra_turns, ramming)
+        return moved
+
+    def _move(
+        self, sid: str, moves: list[str], extra_hexes: int, extra_turns: int, ramming: bool
+    ) -> int:
         block, spot = self.block(sid), self.spot(sid)
         anchored = bool(spot.get("anchored"))
         if anchored or block["hp"] <= 0:
@@ -261,7 +302,7 @@ class Sail:
         speed = block["speed"] + extra_hexes
         turns_left = 2 + extra_turns
         aheads = moves.count("ahead")
-        if aheads < 1:
+        if aheads < 1 and not ramming:
             raise IntentError("a ship must move at least one hex")
         moves = _cut(moves, speed)
         board, taken = self.board(), self.taken(sid)
@@ -325,7 +366,9 @@ def _score(sail: Sail, sid: str, at: Hex, facing: int, foe: Hex) -> tuple[int, i
 
 def enemy_turn(sail: Sail, sid: str, party: str) -> None:
     """An enemy ship's turn by code: the move that best brings its guns to bear, then fire."""
-    if not sail.afloat(sid) or not sail.afloat(party) or sail.derelict(sid):
+    if sail.fight.get("boarded") or not sail.afloat(sid) or not sail.afloat(party):
+        return
+    if sail.derelict(sid):
         return
     spot, block = sail.spot(sid), sail.block(sid)
     foe = _hex(sail.spot(party))
@@ -341,6 +384,8 @@ def enemy_turn(sail: Sail, sid: str, party: str) -> None:
                 best = (score, plan)
     if best is not None:
         sail.move(sid, best[1], 0, 0)
+    else:
+        spot["moved"] = 0
     if not sail.afloat(sid):
         return
     at, facing = _hex(spot), int(spot.get("facing", 0))
@@ -352,7 +397,9 @@ def enemy_turn(sail: Sail, sid: str, party: str) -> None:
             continue
         if order == "broadsides" and not in_arc(at, facing, foe):
             continue
-        sail.fire(sid, order, party, None)
+        for _ in range(sail.attacks(sid, order)):
+            if sail.afloat(party) and order not in sail.block(sid)["misfired"]:
+                sail.fire(sid, order, party, None)
         block = sail.block(sid)
 
 
@@ -411,10 +458,12 @@ def check_turn(params: JSON, pcs: list[str]) -> tuple[list[str], list[JSON]]:
         if name not in ORDERS:
             raise IntentError(f"orders are {', '.join(ORDERS)}")
         names.append(name)
-    if len(set(names)) != len(names):
+    if any(names.count(n) > 1 for n in names if n not in FIRE):
         raise IntentError("each order once a turn")
+    if "ram" in names and len(set(names)) > 1:
+        raise IntentError("a ship that rams takes no other crew action")
     most = max(LEAST_ORDERS, len(pcs) - 1)
-    if len(names) > most:
+    if len(set(names)) > most:
         raise IntentError(f"at most {most} orders this turn")
     return moves, orders
 
@@ -452,15 +501,74 @@ def party_turn(sail: Sail, actor: str, params: JSON, pcs: list[str]) -> None:
                 extra_hexes += 1
             elif ok:
                 extra_turns += 1
-    sail.move(party, moves, extra_hexes, extra_turns)
+    sail.move(party, moves, extra_hexes, extra_turns, ramming=bool({"ram", "board"} & set(names)))
     if not sail.afloat(party):
         return  # sailed off the board: the rest of the orders go with her
+    fired: set[str] = set()
     for order in orders:
         name = order["order"]
-        if name in FIRE:
-            _party_fire(sail, party, name, order.get("target"), by(order))
+        if name in FIRE and name not in fired:
+            fired.add(name)
+            volley = [o for o in orders if o["order"] == name]
+            _party_volley(sail, party, name, volley, [by(o) for o in volley])
         elif name == "repair":
             _repair(sail, party, by(order))
+        elif name == "something_else":
+            _something_else(sail, order, by(order))
+        elif name == "ram":
+            by(order)
+            target = _alongside(sail, party, order.get("target"), "ram")
+            if target is not None:
+                sail.ram(party, target)
+        elif name == "board":
+            by(order)
+            target = _alongside(sail, party, order.get("target"), "board")
+            if target is not None:
+                sail.fight["boarded"] = target
+                sail.changes.notes.append(
+                    f"The crew boards {sail.changes.name(target)}: the fight goes on hand to "
+                    "hand, person against person."
+                )
+                return
+
+
+def _something_else(sail: Sail, order: JSON, by: str | None) -> None:
+    what = order.get("what")
+    if not isinstance(what, str) or not what.strip():
+        raise IntentError("say what the crew does for 'something_else'")
+    who = sail.changes.name(by) if by else "The crew"
+    sail.changes.notes.append(f"{who}: {what.strip()} (the GM decides how it goes).")
+
+
+def _alongside(sail: Sail, party: str, target: object, order: str) -> str | None:
+    """The enemy ship touching the party's ship that ``order`` is aimed at."""
+    foes = [f for f in sail.fight["foes"] if sail.afloat(f)]
+    at = _hex(sail.spot(party))
+    touching = [f for f in foes if hexes.distance(at, _hex(sail.spot(f))) <= 1]
+    if target is None and len(touching) == 1:
+        target = touching[0]
+    if target in sail.fight["foes"] and target not in foes:
+        sail.changes.notes.append(f"No {order}: the target is gone.")
+        return None
+    if target not in touching:
+        raise IntentError(f"to {order}, end the move touching an enemy ship and name it")
+    assert isinstance(target, str)
+    return target
+
+
+def _party_volley(
+    sail: Sail, party: str, order: str, entries: list[JSON], bys: list[str | None]
+) -> None:
+    """Every attack the guns make this turn: each PC firing adds to one roll (D-124)."""
+    count = sail.attacks(party, order)
+    if len(entries) > count:
+        raise IntentError(f"the {order.replace('_', ' ')} make {count} attack(s) this turn")
+    first = entries[0].get("target")
+    for i in range(count):
+        target = entries[i].get("target", first) if i < len(entries) else first
+        if order in sail.block(party)["misfired"] and i:
+            break  # a misfire silences the rest of the guns
+        _party_fire(sail, party, order, target, bys[i] if i < len(bys) else None)
 
 
 def _party_fire(sail: Sail, party: str, order: str, target: object, by: str | None) -> None:
@@ -547,7 +655,7 @@ def end_round(sail: Sail) -> bool:
             sail.sink(sid, 0)
     party = sail.fight["party_ship"]
     able = [f for f in sail.fight["foes"] if sail.afloat(f) and not sail.derelict(f)]
-    if not sail.afloat(party) or not able:
+    if sail.fight.get("boarded") or not sail.afloat(party) or not able:
         for sid, spot in sail.fight["ships"].items():
             if not spot.get("sunk") and spot.get("sinks_at") is not None:
                 sail.sink(sid, 0)  # the fight is over, but the water still comes in

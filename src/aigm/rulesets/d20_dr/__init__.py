@@ -274,7 +274,9 @@ class D20DR:
                 {
                     "description": "The party ship's whole turn in a sea fight, or the turn "
                     "that starts one against an enemy ship: the captain's moves and the "
-                    "crew's orders (D-124).",
+                    "crew's orders (D-124). Ram is the turn's only order. Board ends the sea "
+                    "fight and the crews fight on as people. For something_else, say `what`. "
+                    "Big ships' guns may be ordered once for each PC firing them.",
                     "properties": {
                         "kind": {"const": "ship_turn"},
                         "params": {
@@ -291,6 +293,7 @@ class D20DR:
                                             "order": {"enum": list(seafight.ORDERS)},
                                             "target": {"type": "string"},
                                             "by": {"type": "string"},
+                                            "what": {"type": "string"},
                                         },
                                     },
                                 },
@@ -681,7 +684,7 @@ class D20DR:
         going = seafight.end_round(sail)
         changes.tick(1)
         changes.deltas.append(StateDelta("set", "@fight", "", sail.fight if going else None))
-        if not going:
+        if not going and not sail.fight.get("boarded"):
             changes.notes.append("The sea fight is over.")
         else:
             changes.notes.append(seafight.snapshot(sail))

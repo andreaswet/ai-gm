@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from aigm.dice import Dice
 from aigm.dice import Roll as DiceRoll
 from aigm.ruleset import JSON
-from aigm.rulesets.d20_dr import effects, sheet
+from aigm.rulesets.d20_dr import effects, features, sheet
 from aigm.rulesets.d20_dr.effects import OnHit
 from aigm.rulesets.d20_dr.gear import Armor, FoeAttack, Hat, Weapon
 from aigm.rulesets.d20_dr.pack import RulesPack
@@ -100,9 +100,16 @@ def soak(changes: Changes, eid: str, dice: Dice) -> int:
 
 
 def dr_for(
-    pack: RulesPack, char: JSON, ability: str, dr: int, clock: int, rows: list[list[str]]
+    pack: RulesPack,
+    char: JSON,
+    ability: str,
+    dr: int,
+    clock: int,
+    rows: list[list[str]],
+    situation: str = "",
 ) -> int:
-    """The DR after bleeding, armor and carrying rules."""
+    """The DR after bleeding, armor, carrying and class features. ``situation`` is
+    ``melee`` or ``ranged`` for an attack."""
     bleeding = sheet.bleeding_dr(char, clock)
     if bleeding > dr:
         rows.append(["Bleeding", f"DR {bleeding}"])
@@ -125,6 +132,13 @@ def dr_for(
     if ability in ("strength", "agility", "defence") and over_carry(pack, char, clock):
         dr += pack.carry.over_dr
         rows.append(["Carrying too much", f"DR +{pack.carry.over_dr}"])
+    situations = (ability, situation) if situation else (ability,)
+    weapon = weapon_in_hand(pack, char)
+    for name, shift in features.dr_shifts(
+        pack.features, char, situations, weapon.name if weapon else None
+    ):
+        dr += shift
+        rows.append([name, f"DR {shift:+d}"])
     return dr
 
 
@@ -143,6 +157,7 @@ def test(
     dice: Dice,
     rows: list[list[str]],
     over: Overrides | None = None,
+    situation: str = "",
 ) -> Strike:
     """d20 plus the ability against the DR. ``defence`` tests Agility with armor's
     defence DR."""
@@ -150,7 +165,7 @@ def test(
     char = changes[eid]
     base = "agility" if ability == "defence" else ability
     modifier = sheet.ability(char, base, changes.clock)
-    dr = dr_for(pack, char, ability, dr, changes.clock, rows)
+    dr = dr_for(pack, char, ability, dr, changes.clock, rows, situation)
     if over.dr_shift:
         dr -= over.dr_shift
         rows.append(["Luck", f"DR -{over.dr_shift}"])
@@ -189,7 +204,8 @@ def player_attack(
     rows = [["Weapon", weapon.name if weapon else "bare hands"]]
     dr = changes[target].get("dr_to_hit")
     dr = dr if type(dr) is int else pack.normal_dr
-    strike = test(pack, changes, actor, ability, dr, dice, rows, over)
+    kind = "ranged" if ranged else "melee"
+    strike = test(pack, changes, actor, ability, dr, dice, rows, over, kind)
     if weapon is not None and weapon.gun:
         _fire(changes, actor, weapon, pack)
     if strike.fumble:
@@ -202,6 +218,7 @@ def player_attack(
         spec = weapon.close
     name = changes.name(actor)
     damage = damage_roll(dice, spec, f"{name} damage", over.max_damage)
+    damage += features.damage_bonus(pack.features, char, weapon.name if weapon else None)
     if strike.crit:
         damage *= 2
     strike.soak = 0 if weapon is not None and weapon.gun else soak(changes, target, dice)
@@ -292,6 +309,14 @@ def _fumble(pack: RulesPack, changes: Changes, eid: str, weapon: Weapon | None, 
             sheet.take_damage(changes, eid, hurt, dice, pack, pc=True)
         if row.broken:
             break_weapon(changes, eid, weapon.name)
+        return
+    if features.keeps_weapon(pack.features, changes[eid], weapon.name):
+        if changes[eid].get("weapon") == weapon.name:
+            changes.set(eid, "weapon", None)
+            items = dict(changes[eid].get("items") or {})
+            items[weapon.name] = items.get(weapon.name, 0) + 1
+            changes.set(eid, "items", items)
+        changes.notes.append(f"{name} drops the {weapon.name}; it can be picked up again.")
         return
     break_weapon(changes, eid, weapon.name)
     changes.notes.append(f"{name}'s {weapon.name} breaks or is lost.")

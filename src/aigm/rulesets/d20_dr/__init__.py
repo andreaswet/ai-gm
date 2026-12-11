@@ -19,10 +19,12 @@ from aigm.ruleset import (
     JSON,
     Action,
     AttackRecord,
+    Bar,
     CardPart,
     CardVersus,
     Choice,
     ClockUnit,
+    CreationStep,
     Foe,
     FoeTurn,
     IntentError,
@@ -33,7 +35,7 @@ from aigm.ruleset import (
     StateDelta,
     UnknownTargetError,
 )
-from aigm.rulesets.d20_dr import effects, fight, gear, sheet
+from aigm.rulesets.d20_dr import creation, effects, features, fight, gear, panel, sheet
 from aigm.rulesets.d20_dr.pack import ABILITIES, RulesPack, load_rules_pack
 from aigm.rulesets.d20_dr.sheet import Changes
 
@@ -72,6 +74,10 @@ CODE_ONLY = (
     "terrify",
     "effects",
     "conditions",
+    "class",
+    "features",
+    "feature_text",
+    "coins",
 )
 """Sheet entries a model may not create; the rules set them (issue #315)."""
 NOT_FIGHTERS = ("place", "item")
@@ -120,8 +126,37 @@ class D20DR:
                     "type": "object",
                     "additionalProperties": {"type": "integer", "minimum": 1},
                 },
+                "coins": {
+                    "type": "object",
+                    "properties": {"silver": {"type": "integer", "minimum": 0}},
+                    "additionalProperties": False,
+                },
+                "class": {"type": "string"},
             },
         }
+
+    # --- creation (issue #482) ---------------------------------------------------------
+
+    def creation_steps(self, draft: JSON) -> list[CreationStep]:
+        if not self.pack.creation.classes:
+            return []
+        return creation.steps(self.pack.creation, self.pack, draft)
+
+    def apply_creation_choice(self, draft: JSON, step: str, choice: str, dice: Dice) -> JSON:
+        return creation.apply(self.pack.creation, self.pack, draft, step, choice, dice)
+
+    def roll_rest(self, draft: JSON, dice: Dice) -> JSON:
+        return creation.roll_rest(self.pack.creation, self.pack, draft, dice)
+
+    def finish(self, draft: JSON) -> JSON:
+        return creation.finish(self.pack.creation, self.pack, draft)
+
+    def join_late(self, sheet: JSON, state: JSON, dice: Dice) -> tuple[JSON, list[str]]:
+        """Nothing to catch up on until getting better is built (issue #487)."""
+        return sheet, []
+
+    def coin_units(self) -> dict[str, int]:
+        return {"silver": 1}
 
     def new_character(self, spec: JSON) -> JSON:
         low, high = self.pack.ability_range
@@ -209,6 +244,17 @@ class D20DR:
                     "properties": {"kind": {"const": "reload"}, "params": {"properties": {}}},
                 },
                 {
+                    "description": "Take a carried weapon in hand (a dropped one picked "
+                    "up, or a swap). The one in hand goes back to the pack.",
+                    "properties": {
+                        "kind": {"const": "wield"},
+                        "params": {
+                            "required": ["weapon"],
+                            "properties": {"weapon": {"type": "string"}},
+                        },
+                    },
+                },
+                {
                     "description": "Try to break free of whatever holds the character "
                     "(entangled, grabbed and the like).",
                     "properties": {"kind": {"const": "escape"}, "params": {"properties": {}}},
@@ -269,6 +315,7 @@ class D20DR:
             "treat": self._treat,
             "reaction": self._reaction,
             "reload": self._reload,
+            "wield": self._wield,
             "escape": self._escape,
         }.get(action.kind)
         if handler is None:
@@ -477,7 +524,7 @@ class D20DR:
             return Resolution(False, f"{who}'s {weapon.name} is already loaded")
         if not sheet.carries(char, self.pack.gear.shot):
             return Resolution(False, f"{who} has no {self.pack.gear.shot} left")
-        needed = weapon.reload
+        needed = features.reload_actions(self.pack.features, char) or weapon.reload
         done = (char.get("reloading") or {}).get(weapon.name, 0) + 1
         if done >= needed:
             changes.set(action.actor, "reloading", {})
@@ -487,6 +534,24 @@ class D20DR:
             changes.set(action.actor, "reloading", {weapon.name: done})
             summary = f"{who} is reloading the {weapon.name} ({done} of {needed})"
         return Resolution(True, summary, deltas=changes.deltas)
+
+    def _wield(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
+        char = changes[action.actor]
+        who = changes.name(action.actor)
+        asked = str(action.params.get("weapon", ""))
+        key = sheet.carried_key(char, (asked,))
+        known = {name.lower(): w for name, w in self.pack.gear.weapons.items()}
+        weapon = known.get((key or "").lower())
+        if key is None or weapon is None:
+            return Resolution(False, f"{who} carries no weapon called {asked!r}")
+        sheet.use_item(changes, action.actor, key)
+        old = char.get("weapon")
+        if old:
+            items = dict(changes[action.actor].get("items") or {})
+            items[old] = items.get(old, 0) + 1
+            changes.set(action.actor, "items", items)
+        changes.set(action.actor, "weapon", weapon.name)
+        return Resolution(True, f"{who} takes the {weapon.name} in hand", deltas=changes.deltas)
 
     def _rest(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
         length = action.params.get("length")
@@ -657,7 +722,7 @@ class D20DR:
                 for flag in ("morale_tested", "fled", "surrendered"):
                     if changes[foe.id].get(flag) is True:
                         changes.set(foe.id, flag, False)
-            self._terrify(changes, foes, _party_here(state, action.actor), dice)
+            self._terrify(changes, foes, panel.party_here(state, action.actor), dice)
             changes.notes.append(
                 "The foes act first." if fight_now["first"] == "foes" else "The party acts first."
             )
@@ -671,7 +736,7 @@ class D20DR:
                 self._morale(changes, _roster(fight_now, foes, changes), dice)
             if foes_act:
                 picks = _defence_picks(base, phase)
-                here = _party_here(state, action.actor)
+                here = panel.party_here(state, action.actor)
                 # The foes acting now, and after the action the party too, have had their turn.
                 changes.acted = {f.id for f in foes} | (set(here) if phase == "after" else set())
                 attacks, pending = self._foes_attack(changes, action, foes, dice, picks, ask, here)
@@ -913,13 +978,16 @@ class D20DR:
         return None  # foes attack the acting character
 
     def panel(self, actor: str, state: JSON) -> Panel | None:
-        return None
+        return panel.panel(self, actor, state)
 
     def turn_of(self, state: JSON) -> str | None:
-        return None
+        return None  # the party acts in any order
 
     def press(self, actor: str, button: str, option: str | None, state: JSON) -> Action:
-        raise IntentError(f"no button {button!r}")
+        return panel.press(self, actor, button, option, state)
+
+    def bars(self, character: JSON) -> tuple[Bar, ...]:
+        return panel.luck_bar(character)
 
     def cannot_act(self, action: Action, state: JSON) -> str | None:
         return self._cannot_act(action.actor, Changes(state))
@@ -978,6 +1046,11 @@ class D20DR:
             return type(value) is int and 2 <= value <= 20
         if delta.path == "armor":
             return type(value) is int and value in fight.ARMOR_DIE
+        if delta.path == "coins":  # kept by code (issue #323)
+            units = self.coin_units()
+            return isinstance(value, dict) and all(
+                k in units and type(n) is int and n >= 0 for k, n in value.items()
+            )
         if delta.path in ("dead", "fled", "surrendered", "morale_tested", "leader"):
             return type(value) is bool
         return True
@@ -1118,14 +1191,6 @@ def _attack_json(attack: gear.FoeAttack) -> JSON:
     if attack.on_hit is not None:
         row["on_hit"] = effects.on_hit_json(attack.on_hit)
     return row
-
-
-def _party_here(state: JSON, actor: str) -> list[str]:
-    """The player characters in the scene: the party members present, or the actor."""
-    party = list(state.get("party") or [])
-    present = (state.get("scene") or {}).get("present") or []
-    here = [pc for pc in party if pc in present or pc == actor]
-    return here or [actor]
 
 
 def _acted_before(state: JSON, action: Action) -> set[str]:

@@ -277,8 +277,8 @@ rows = [
 [tables.pets]
 die = 2
 rows = [
-  { roll = 1, text = "a grumpy parrot" },
-  { roll = 2, text = "a three-legged cat" },
+  { roll = 1, text = "a grumpy parrot", items = { "grumpy parrot" = 1 } },
+  { roll = 2, text = "a three-legged cat", items = { "three-legged cat" = 1 } },
 ]
 
 [tables.weapons]

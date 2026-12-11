@@ -170,13 +170,13 @@ def test_bad_table_names_are_refused(tmp_path):
         with_rules_pack(folder)
 
 
-def test_a_row_that_only_describes_something_is_kept_as_an_item(rs):
+def test_a_pet_row_gives_the_pet_as_an_item(rs):
     found = False
     for seed in range(60):
         draft = rs.roll_rest({"class": "diver", "name": "Nell"}, Dice(seed))
         lines = " ".join(draft["kit"]["lines"])
         sheet = rs.finish(draft)
-        for pet in ("a grumpy parrot", "a three-legged cat"):
+        for pet in ("grumpy parrot", "three-legged cat"):
             if pet in lines:
                 assert sheet["items"][pet] >= 1
                 found = True
@@ -187,6 +187,7 @@ def test_empty_clothing_or_hat_rows_are_not_items(rs):
     for seed in range(30):
         sheet = rs.finish(rs.roll_rest({"class": "brawler", "name": "Bo"}, Dice(seed)))
         assert "no hat" not in sheet["items"]
+        assert "nothing but pockets" not in sheet["items"]
 
 
 def test_the_sheet_keeps_each_feature_s_words(rs):

@@ -361,16 +361,9 @@ def _count(dice: Dice, spec: Roll, label: str) -> int:
     return sum(dice.roll(spec.count, spec.sides, label=label)) + spec.bonus
 
 
-def _take(
-    c: Creation,
-    table: Table,
-    number: int,
-    dice: Dice,
-    kit: JSON,
-    depth: int = 0,
-    keep: bool = False,
-) -> None:
-    """Add a table row to the kit; `keep` carries rows from gear tables that only describe."""
+def _take(c: Creation, table: Table, number: int, dice: Dice, kit: JSON, depth: int = 0) -> None:
+    """Add a table row to the kit. Only what a row lists under `items` is carried, so a row
+    that names a possession (a pet, a trinket) lists it there too."""
     row = table.row(number)
     kit["lines"].append(f"{table.id.capitalize()}: {row.text}" if row.text else table.id)
     for item, spec in row.items.items():
@@ -384,14 +377,10 @@ def _take(
         kit["silver"] += _count(dice, row.silver, "silver") * row.silver_times
     if row.feature:
         kit["features"].append(row.feature)
-    plain = not (row.items or row.weapon or row.armor or row.hat or row.feature or row.table)
-    if keep and row.text and plain and row.silver is None:
-        # A row that only describes something (a pet, a trinket) is still carried.
-        kit["items"][row.text] = kit["items"].get(row.text, 0) + 1
     if row.table and depth < 3:
         sub = c.tables[row.table]
         (n,) = dice.roll(1, sub.die, label=sub.id)
-        _take(c, sub, n, dice, kit, depth + 1, keep)
+        _take(c, sub, n, dice, kit, depth + 1)
 
 
 def _kit(c: Creation, pack: Any, klass: Klass, abilities: dict[str, int], dice: Dice) -> JSON:
@@ -399,7 +388,7 @@ def _kit(c: Creation, pack: Any, klass: Klass, abilities: dict[str, int], dice: 
     for tid in c.gear:
         table = c.tables[tid]
         (n,) = dice.roll(1, table.die, label=tid)
-        _take(c, table, n, dice, kit, keep=True)
+        _take(c, table, n, dice, kit)
     for tid, die in (
         (c.weapons, klass.weapon_die),
         (c.clothing, klass.clothing_die),

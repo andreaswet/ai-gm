@@ -589,8 +589,11 @@ def check_turn(params: JSON, pcs: list[str], extra: int = 0) -> tuple[list[str],
 
 def party_turn(sail: Sail, actor: str, params: JSON, pcs: list[str]) -> None:
     party = sail.fight["party_ship"]
-    moves, orders = check_turn(params, pcs, extra_orders(sail.sea, sail.block(party)))
+    extra = extra_orders(sail.sea, sail.block(party))
+    moves, orders = check_turn(params, pcs, extra)
     names = [o["order"] for o in orders]
+    rest = [n for n in names if n not in FIRE]
+    spare = [extra - (len(rest) - len(set(rest)))]  # extra actions left to fire again
     if names and sail.derelict(party):
         raise IntentError("a derelict takes no crew actions")
     if sail.block(party).get("broken"):
@@ -635,7 +638,7 @@ def party_turn(sail: Sail, actor: str, params: JSON, pcs: list[str]) -> None:
         if name in FIRE and name not in fired:
             fired.add(name)
             volley = [o for o in orders if o["order"] == name]
-            _party_volley(sail, party, name, volley, [by(o) for o in volley])
+            _party_volley(sail, party, name, volley, [by(o) for o in volley], spare)
         elif name == "repair":
             _repair(sail, party, by(order))
         elif name == "something_else":
@@ -727,12 +730,23 @@ def _alongside(sail: Sail, party: str, target: object, order: str) -> str | None
 
 
 def _party_volley(
-    sail: Sail, party: str, order: str, entries: list[JSON], bys: list[str | None]
+    sail: Sail,
+    party: str,
+    order: str,
+    entries: list[JSON],
+    bys: list[str | None],
+    spare: list[int] | None = None,
 ) -> None:
-    """Every attack the guns make this turn: each PC firing adds to one roll (D-124)."""
-    count = sail.attacks(party, order)
-    if len(entries) > count:
-        raise IntentError(f"the {order.replace('_', ' ')} make {count} attack(s) this turn")
+    """Every attack the guns make this turn: each PC firing adds to one roll (D-124). An
+    extra crew action from a specialist (``spare``) fires the guns again."""
+    once = sail.attacks(party, order)
+    again = max(0, -(-len(entries) // once) - 1)
+    left = spare[0] if spare else 0
+    if again > left:
+        raise IntentError(f"the {order.replace('_', ' ')} make {once} attack(s) this turn")
+    if spare and again:
+        spare[0] -= again
+    count = once * (1 + again)
     first = entries[0].get("target")
     for i in range(count):
         target = entries[i].get("target", first) if i < len(entries) else first

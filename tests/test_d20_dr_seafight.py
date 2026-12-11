@@ -742,3 +742,13 @@ def test_a_weather_witch_turns_the_wind_once_a_fight(rs):
     assert sail.fight["wind"] == 3 and sail.fight["weather"]["speed"] == 1
     with pytest.raises(IntentError, match="no one aboard"):
         seafight._turn_wind(sail, "gull", {"order": "turn_wind", "side": "north"})
+
+
+def test_an_extra_order_can_fire_the_guns_again(rs):
+    state = _state(rs, mine={"specialists": ["old_captain"]})
+    sail = _sail(rs, state, _alongside(rs, state), Script(15, 5, 4, 1, 15, 5, 4, 1))
+    volley = [{"order": "broadsides"}, {"order": "broadsides"}]
+    seafight._party_volley(sail, "gull", "broadsides", volley, [None, None], [1])
+    assert sail.block("raven")["hp"] == 24
+    with pytest.raises(IntentError, match="1 attack"):
+        seafight._party_volley(sail, "gull", "broadsides", volley, [None, None], [0])

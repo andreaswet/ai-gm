@@ -677,6 +677,8 @@ class D20DR:
         changes.deltas.append(StateDelta("set", "@fight", "", sail.fight if going else None))
         if not going:
             changes.notes.append("The sea fight is over.")
+        else:
+            changes.notes.append(seafight.snapshot(sail))
         summary = f"{who} commands the ship's turn"
         return Resolution(True, summary, deltas=changes.deltas, details={"notes": changes.notes})
 

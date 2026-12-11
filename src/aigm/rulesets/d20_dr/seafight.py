@@ -505,6 +505,40 @@ def _repair(sail: Sail, party: str, by: str | None) -> None:
     sail.changes.notes.append(f"Repairs bring the hull to {hp_now} HP (at most {cap} at sea).")
 
 
+def _side(off: float) -> str:
+    """Where a bearing relative to the bow points: ahead, astern, or a side."""
+    if off <= BEAM[0] or off >= 360 - BEAM[0]:
+        return "ahead"
+    if BEAM[1] <= off <= 360 - BEAM[1]:
+        return "astern"
+    return "to starboard" if off < 180 else "to port"
+
+
+def snapshot(sail: Sail) -> str:
+    """Where every ship is, for the narrator and the next turn's moves."""
+    party = sail.fight["party_ship"]
+    home = _hex(sail.spot(party))
+    facing = int(sail.spot(party).get("facing", 0))
+    lines = []
+    for sid, spot in sail.fight["ships"].items():
+        if not sail.afloat(sid):
+            continue
+        block, at = sail.block(sid), _hex(spot)
+        state = " (anchored)" if spot.get("anchored") else ""
+        state += " (derelict)" if block["hp"] <= 0 else ""
+        line = (
+            f"{sail.changes.name(sid)}: {hexes.hex_name(at)} facing "
+            f"{hexes.FACINGS[int(spot.get('facing', 0)) % 6]}, {block['hp']}/{block['max_hp']} HP"
+            f"{state}"
+        )
+        if sid != party:
+            off = (hexes.bearing(home, at) - facing * 60) % 360
+            aimed = " (in the broadside arc)" if in_arc(home, facing, at) else ""
+            line += f", {hexes.distance(home, at)} hexes {_side(off)}{aimed}"
+        lines.append(line)
+    return "Ships: " + "; ".join(lines) + "."
+
+
 def end_round(sail: Sail) -> bool:
     """Sink what is due, then whether the fight goes on."""
     round_ = sail.fight["round"]

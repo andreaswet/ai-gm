@@ -384,3 +384,14 @@ def test_other_actions_wait_until_the_sea_fight_ends(rs):
     out = rs.resolve(Action("rest", "ann", {"length": "short"}), state, Dice(1))
     assert not out.success and out.deltas == []
     assert rs.panel("ann", state) is None
+
+
+def test_each_turn_tells_where_the_ships_are(rs):
+    state = _state(rs)
+    state["fight"] = _alongside(rs, state)
+    state["fight"]["ships"]["raven"]["anchored"] = True
+    orders = [{"order": "drop_anchor"}]
+    result = _turn(rs, state, Script(6, 1, 2, 2), moves=[], orders=orders)  # both miss
+    last = result.details["notes"][-1]
+    assert last.startswith("Ships: The Gull: E6 facing north, 40/40 HP (anchored)")
+    assert "The Raven: G7" in last and "2 hexes to starboard (in the broadside arc)" in last

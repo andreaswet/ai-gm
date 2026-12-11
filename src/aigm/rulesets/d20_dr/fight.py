@@ -231,8 +231,10 @@ def befall(
     name = changes.name(eid)
     if hit.ability:
         modifier = sheet.ability(char, hit.ability, changes.clock) if pc else 0
+        # A player character's own penalties (bleeding, conditions, armor) count here too.
+        dr = dr_for(pack, char, hit.ability, hit.dr, changes.clock, []) if pc else hit.dr
         (d20,) = dice.roll(1, 20, label=f"{name} {pack.abilities[hit.ability].name} test")
-        if d20 + modifier >= hit.dr:
+        if d20 + modifier >= dr:
             changes.notes.append(f"{name} shrugs it off.")
             return
     if hit.text:

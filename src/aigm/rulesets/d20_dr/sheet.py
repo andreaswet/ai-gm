@@ -126,6 +126,10 @@ def take_damage(
         return
     left = current - amount
     name = changes.name(eid)
+    if not pc and left <= 0 and current > 0:
+        changes.set(eid, "hp", 0)
+        if _rises(changes, eid, dice):  # rising foes roll whenever they are brought down
+            return
     if left < 0 or (left == 0 and current == 0):
         changes.set(eid, "hp", 0)
         changes.set(eid, "dead", True)
@@ -134,7 +138,7 @@ def take_damage(
     changes.set(eid, "hp", left)
     if left == 0 and pc:
         broken(changes, eid, dice, pack)
-    elif left == 0 and not _rises(changes, eid, dice):
+    elif left == 0:
         changes.notes.append(f"{name} is down.")
 
 

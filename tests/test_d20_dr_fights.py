@@ -281,6 +281,19 @@ def test_an_on_hit_test_uses_the_pcs_ability(rs):
     assert lowered.success  # 8 against DR 12 - 4
 
 
+def test_an_on_hit_save_counts_the_pcs_penalties(rs):
+    state = _state(rs, {"agility": 0, "hp": 9, "conditions": ["entangled"]})
+    state["entities"]["foe"].update(
+        hp=10,
+        max_hp=10,
+        morale=None,
+        attacks=[{"name": "Lash", "damage": "d4", "on_hit": {"ability": "agility", "dr": 12}}],
+    )
+    state["entities"]["foe"]["attacks"][0]["on_hit"]["condition"] = "poisoned"
+    result = _defend(rs, state, Script(2, 1, 12))  # hit, 1 damage, save 12 against DR 14
+    assert not any("shrugs it off" in n for n in result.details.get("notes", []))
+
+
 def test_terrifying_foes_make_the_party_test_as_the_fight_starts(rs):
     state = _state(rs)
     action = Action("freeform", "pc", foes=(Foe("foe", kind="weed-horror"),))
@@ -295,6 +308,9 @@ def test_undead_may_rise_again(rs):
     result = _attack(rs, state, Script(15, 2, 1))  # hit for 2, rise roll 1
     assert StateDelta("set", "foe", "hp", 2) in result.deltas
     assert any("rises again" in n for n in result.details["notes"])
+    state["entities"]["foe"]["hp"] = 2
+    overkill = _attack(rs, state, Script(15, 4, 1, 1))  # hit for 4 at 2 HP, rise roll 1
+    assert not any(d.path == "dead" for d in overkill.deltas)
 
 
 def test_an_area_attack_strikes_every_pc_present(rs):

@@ -627,7 +627,8 @@ class D20DR:
         pcs = [pc for pc in panel.party_here(state, action.actor) if pc in changes]
         if fight_now and not fight_now.get("sea"):
             return Resolution(False, f"{who} is in a fight on deck, not at the helm")
-        seafight.check_turn(params, pcs)
+        crew = [pc for pc in pcs if self._cannot_act(pc, changes) is None]
+        seafight.check_turn(params, crew)
         if not fight_now:
             target = params.get("target")
             enemy = ships.ship_place(state, target)
@@ -651,12 +652,12 @@ class D20DR:
         if not sail.afloat(here):
             pass
         elif party_first:
-            seafight.party_turn(sail, action.actor, params, pcs)
+            seafight.party_turn(sail, action.actor, params, crew)
         elif sail.derelict(here):
             changes.notes.append(f"{changes.name(here)} is a derelict: the turn is lost.")
         else:
             try:  # the enemy's shots stand even when they spoil the party's plan
-                seafight.party_turn(sail, action.actor, params, pcs)
+                seafight.party_turn(sail, action.actor, params, crew)
             except IntentError as exc:
                 changes.notes.append(f"The crew can't carry out the orders: {exc}.")
         if party_first:

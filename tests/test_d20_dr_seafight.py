@@ -315,3 +315,23 @@ def test_a_ship_due_to_sink_sinks_when_the_fight_ends(rs):
     sail = _sail(rs, state, fight_now, Dice(1))
     assert not seafight.end_round(sail)
     assert sail.spot("raven")["sunk"]
+
+
+def test_a_pc_who_cannot_act_gives_no_order(rs):
+    state = _state(rs)
+    state["entities"]["bo"]["dead"] = True
+    state["fight"] = _alongside(rs, state)
+    orders = [{"order": "drop_anchor"}, {"order": "repair", "by": "bo"}]
+    with pytest.raises(IntentError, match="bo"):
+        _turn(rs, state, Script(6, 1), moves=[], orders=orders)
+
+
+def test_an_enemy_stops_firing_once_the_party_ship_sinks(rs):
+    state = _state(rs, mine={"hp": 0})
+    fight_now = _alongside(rs, state)
+    fight_now["ships"]["raven"]["anchored"] = True
+    sail = _sail(rs, state, fight_now, Script(15, 3, 3, 1, 5))  # broadsides hit; sinks now
+    seafight.enemy_turn(sail, "raven", "gull")
+    assert sail.spot("gull")["sunk"]
+    assert not any(sail.changes[pc].get("dead") for pc in ("ann", "bo"))
+    assert not any("small arms" in n for n in sail.changes.notes)

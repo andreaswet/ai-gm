@@ -175,6 +175,8 @@ class Sail:
         self.hurt(target, damage, f"{name}'s {order.replace('_', ' ')}")
 
     def hurt(self, sid: str, damage: int, source: str) -> None:
+        if not self.afloat(sid):
+            return  # what has sunk can't sink again
         notes, name = self.changes.notes, self.changes.name(sid)
         block = self.block(sid)
         if damage <= 0:
@@ -341,6 +343,8 @@ def enemy_turn(sail: Sail, sid: str, party: str) -> None:
     at, facing = _hex(spot), int(spot.get("facing", 0))
     in_range = hexes.distance(at, foe) <= sail.sea.range
     for order in FIRE:
+        if not sail.afloat(party):
+            break
         if order not in block or order in block["misfired"] or not in_range:
             continue
         if order == "broadsides" and not in_arc(at, facing, foe):

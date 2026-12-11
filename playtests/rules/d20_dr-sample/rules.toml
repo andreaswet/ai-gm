@@ -395,3 +395,32 @@ weapon = "Throwing stars"
 clothing_die = 2
 items = { rope = 1 }
 features = ["knacks"]
+
+# Made-up ship types for tests (D-123).
+[ships.skiff]
+name = "Skiff"
+text = "A small open boat with one sail."
+hp = 12
+armor = 0
+agility = 2
+speed = 5
+skill = 0
+small_arms = "d4"
+crew_min = 1
+crew_max = 4
+cargo = 1
+
+[ships.cog]
+name = "Cog"
+text = "A round-bellied trader with a few guns."
+hp = 40
+armor = 1
+agility = 0
+speed = 3
+skill = 1
+broadsides = "2d6"
+small_arms = "d6"
+ram = "d8"
+crew_min = 6
+crew_max = 20
+cargo = 8

@@ -35,7 +35,7 @@ from aigm.ruleset import (
     StateDelta,
     UnknownTargetError,
 )
-from aigm.rulesets.d20_dr import creation, effects, features, fight, gear, panel, sheet
+from aigm.rulesets.d20_dr import creation, effects, features, fight, gear, panel, sheet, ships
 from aigm.rulesets.d20_dr.pack import ABILITIES, RulesPack, load_rules_pack
 from aigm.rulesets.d20_dr.sheet import Changes
 
@@ -78,6 +78,8 @@ CODE_ONLY = (
     "features",
     "feature_text",
     "coins",
+    "own_ship",
+    "captain",
 )
 """Sheet entries a model may not create; the rules set them (issue #315)."""
 NOT_FIGHTERS = ("place", "item")
@@ -255,6 +257,11 @@ class D20DR:
                     },
                 },
                 {
+                    "description": "Take command of the ship the party is aboard: it "
+                    "becomes the party's ship and this character its captain.",
+                    "properties": {"kind": {"const": "take_command"}, "params": {"properties": {}}},
+                },
+                {
                     "description": "Try to break free of whatever holds the character "
                     "(entangled, grabbed and the like).",
                     "properties": {"kind": {"const": "escape"}, "params": {"properties": {}}},
@@ -316,6 +323,7 @@ class D20DR:
             "reaction": self._reaction,
             "reload": self._reload,
             "wield": self._wield,
+            "take_command": self._take_command,
             "escape": self._escape,
         }.get(action.kind)
         if handler is None:
@@ -552,6 +560,22 @@ class D20DR:
             changes.set(action.actor, "items", items)
         changes.set(action.actor, "weapon", weapon.name)
         return Resolution(True, f"{who} takes the {weapon.name} in hand", deltas=changes.deltas)
+
+    def _take_command(
+        self, action: Action, state: JSON, changes: Changes, dice: Dice
+    ) -> Resolution:
+        who = changes.name(action.actor)
+        here = ships.ship_place(state, (state.get("scene") or {}).get("location"))
+        if here is None or ships.block(state["entities"][here], self.pack.ships) is None:
+            return Resolution(False, f"{who} is not aboard a ship")
+        if state.get("fight"):
+            return Resolution(False, f"{who} can't take command mid-fight")
+        for pc in self._pcs(state, action.actor):
+            if pc in changes:
+                changes.set(pc, "own_ship", here)
+                changes.set(pc, "captain", pc == action.actor)
+        name = changes.name(here)
+        return Resolution(True, f"{who} takes command of {name}", deltas=changes.deltas)
 
     def _rest(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
         length = action.params.get("length")
@@ -1034,7 +1058,14 @@ class D20DR:
         if delta.op == "create" and not delta.path and isinstance(delta.value, dict):
             if any(key in CODE_ONLY for key in delta.value):
                 return False  # a new entity can't bring its own fight numbers
+        ship = ships.valid(delta, state, self.pack.ships)
+        if ship is not None:
+            return ship
         value = delta.value
+        if delta.path == "own_ship":
+            return value is None or ships.ship_place(state, value) == value
+        if delta.path == "captain":
+            return type(value) is bool
         low, high = self.pack.ability_range
         if delta.path in ABILITIES:
             return type(value) is int and low <= value <= high

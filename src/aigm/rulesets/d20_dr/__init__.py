@@ -515,7 +515,7 @@ class D20DR:
         started = not fight and bool(foes)
         if started:
             (side,) = dice.roll(1, 6, label="initiative")
-            fight = {"first": "foes" if side <= 3 else "pcs", "round": 1}
+            fight = {"first": "foes" if side <= 3 else "pcs", "round": 1, "foes": []}
             changes.deltas.append(StateDelta("set", "@fight", "", fight))
             for foe in foes:  # morale is tested once a fight, so a new fight starts afresh
                 if changes[foe.id].get("morale_tested") is True:
@@ -531,7 +531,7 @@ class D20DR:
                 started and phase == "after"
             )
             if phase == "after":
-                self._morale(changes, foes, dice)
+                self._morale(changes, _roster(fight, foes, changes), dice)
             if foes_act:
                 attacks = self._foes_attack(changes, action, state, foes, dice)
         if phase == "after" and fight:
@@ -542,7 +542,10 @@ class D20DR:
             else:
                 changes.tick(1)
                 round_ = fight.get("round", 1) + 1
-                changes.deltas.append(StateDelta("set", "@fight", "", {**fight, "round": round_}))
+                roster = [f.id for f in _roster(fight, foes, changes)]
+                changes.deltas.append(
+                    StateDelta("set", "@fight", "", {**fight, "round": round_, "foes": roster})
+                )
         if attacks or foes:
             details["defender"] = changes.name(action.actor)
             details["attacks"] = [*details.get("attacks", []), *attacks]
@@ -561,7 +564,8 @@ class D20DR:
 
     def _morale(self, changes: Changes, foes: list[Foe], dice: Dice) -> None:
         """Foes test morale when half their group is down, their leader falls, or a lone foe
-        is down to a third of its HP. A foe tests once a fight."""
+        is down to a third of its HP. A foe tests once a fight. ``foes`` is everyone who has
+        fought the party in this fight, so earlier casualties still count."""
         down = [f for f in foes if not sheet.can_fight(changes[f.id], changes.clock)]
         standing = [f for f in foes if self._standing(changes, f.id)]
         leader_down = any(changes[f.id].get("leader") is True for f in down)
@@ -791,3 +795,9 @@ def _defence_card(attack: AttackRecord, defence: JSON) -> RollCard:
 def with_rules_pack(folder: Path) -> D20DR:
     """The ruleset with the rules pack in ``folder`` (see :mod:`aigm.registry`)."""
     return D20DR(load_rules_pack(folder))
+
+
+def _roster(fight: JSON, foes: list[Foe], changes: Changes) -> list[Foe]:
+    """Everyone who has fought the party this fight: the fight's list, then this turn's."""
+    seen = [eid for eid in fight.get("foes") or () if isinstance(eid, str) and eid in changes]
+    return [*(Foe(eid) for eid in seen), *(f for f in foes if f.id not in seen)]

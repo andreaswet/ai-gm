@@ -334,3 +334,39 @@ def test_morale_is_tested_afresh_in_a_new_fight(rs):
     action = Action("freeform", "pc", foes=(Foe("foe"),))
     result = rs.resolve_attacks(action, None, state, Dice(1), "before")
     assert StateDelta("set", "foe", "morale_tested", False) in result.deltas
+
+
+def test_a_fixed_damage_number_round_trips(rs):
+    assert roll_of("7", "x") == roll_of(7, "x")
+    state = _state(rs)
+    state["entities"]["foe"].update(hp=5, max_hp=5, damage="7", morale=None)
+    state["fight"] = {"first": "pcs", "round": 1}
+    seed = _seed_where(
+        lambda s: rs.resolve_attacks(
+            Action("freeform", "pc", foes=(Foe("foe"),)), None, state, Dice(s)
+        ).details["attacks"][0]["hit"]
+    )
+    result = rs.resolve_attacks(
+        Action("freeform", "pc", foes=(Foe("foe"),)), None, state, Dice(seed)
+    )
+    assert result.details["attacks"][0]["damage"] == 7
+
+
+def test_earlier_casualties_count_for_morale(rs):
+    state = _state(rs)
+    for eid in ("a", "b", "c", "d"):
+        state["entities"][eid] = {
+            "kind": "character",
+            "name": eid,
+            "hp": 5,
+            "max_hp": 5,
+            "morale": 2,
+        }
+    state["entities"]["a"]["hp"] = 0
+    state["entities"]["b"]["hp"] = 0
+    state["fight"] = {"first": "pcs", "round": 2, "foes": ["a", "b", "c", "d"]}
+    action = Action("freeform", "pc", foes=(Foe("c"), Foe("d")))
+    result = rs.resolve_attacks(action, None, state, Dice(1))
+    assert StateDelta("set", "c", "morale_tested", True) in result.deltas
+    fight = next(d.value for d in result.deltas if d.target == "@fight")
+    assert fight is None or fight["foes"] == ["a", "b", "c", "d"]

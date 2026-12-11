@@ -59,6 +59,8 @@ class Roll:
 def roll_of(value: object, where: str) -> Roll:
     if type(value) is int:
         return Roll(0, 1, value)
+    if isinstance(value, str) and re.fullmatch(r"-?\d+", value.strip()):
+        return Roll(0, 1, int(value))  # a fixed number, as str(Roll) writes it
     match = DICE.match(value) if isinstance(value, str) else None
     if match is None:
         raise ValueError(f"{where}: {value!r} is not dice like 'd6' or '2d4+1'")

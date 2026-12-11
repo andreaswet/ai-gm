@@ -20,13 +20,19 @@ from aigm.ruleset import (
 )
 
 IDS = registry.available()
-SAMPLE_RULES = Path(__file__).resolve().parents[1] / "playtests" / "rules" / "sample"
-"""The made-up rules pack in the repo, for rulesets that read one (D-024)."""
+RULES = Path(__file__).resolve().parents[1] / "playtests" / "rules"
+"""The made-up rules packs in the repo, for rulesets that read one (D-024): a ruleset's own
+``<id>-sample`` folder, else ``sample`` (D-122)."""
+
+
+def sample_rules(ruleset_id: str) -> Path:
+    own = RULES / f"{ruleset_id}-sample"
+    return own if own.is_dir() else RULES / "sample"
 
 
 @pytest.fixture(params=IDS)
 def rs(request) -> Ruleset:
-    pack = SAMPLE_RULES if registry.uses_rules_pack(request.param) else None
+    pack = sample_rules(request.param) if registry.uses_rules_pack(request.param) else None
     return registry.load(request.param, pack)
 
 

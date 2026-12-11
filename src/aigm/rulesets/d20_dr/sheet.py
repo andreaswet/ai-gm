@@ -1,0 +1,208 @@
+"""Character numbers for d20_dr (D-122): abilities, HP, the 0-HP roll, rests and treatment.
+
+Everything here works on a :class:`Changes`, the working copies of the characters a
+resolution changes and the deltas it makes, so each rule stays a small pure step.
+"""
+
+from __future__ import annotations
+
+from aigm.core.names import entity_title
+from aigm.dice import Dice
+from aigm.ruleset import JSON, StateDelta
+from aigm.rulesets.d20_dr.pack import ABILITIES, BrokenRow, Roll, RulesPack
+
+ROUND = 1
+MINUTE = 10
+HOUR = 600
+DAY = 14_400
+"""Clock units in rounds of six seconds."""
+
+
+class Changes:
+    """Working copies of the entities a resolution changes, and the deltas it makes."""
+
+    def __init__(self, state: JSON) -> None:
+        self._entities: dict[str, JSON] = state["entities"]
+        self.clock: int = int(state.get("clock", 0))
+        self._copies: dict[str, JSON] = {}
+        self.deltas: list[StateDelta] = []
+        self.notes: list[str] = []
+        """Facts for the narrator, in order, such as the 0-HP roll's result."""
+
+    def __contains__(self, entity_id: str) -> bool:
+        return entity_id in self._entities
+
+    def __getitem__(self, entity_id: str) -> JSON:
+        if entity_id not in self._copies:
+            self._copies[entity_id] = dict(self._entities[entity_id])
+        return self._copies[entity_id]
+
+    def name(self, entity_id: str) -> str:
+        return entity_title(self[entity_id]) or entity_id
+
+    def set(self, entity_id: str, path: str, value: object) -> None:
+        self[entity_id][path] = value
+        self.deltas.append(StateDelta("set", entity_id, path, value))
+
+    def tick(self, rounds: int) -> None:
+        if rounds > 0:
+            self.clock += rounds
+            self.deltas.append(StateDelta("add", "@clock", "", rounds))
+
+
+def roll(dice: Dice, spec: Roll, label: str) -> int:
+    if not spec.count:
+        return spec.bonus
+    return sum(dice.roll(spec.count, spec.sides, label=label)) + spec.bonus
+
+
+def ability(char: JSON, name: str, clock: int) -> int:
+    """The ability's modifier now: the sheet's number plus injuries still healing."""
+    base = char.get(name, 0)
+    base = base if type(base) is int else 0
+    for injury in char.get("injuries") or ():
+        if (
+            isinstance(injury, dict)
+            and injury.get("ability") == name
+            and type(injury.get("until")) is int
+            and clock < injury["until"]
+        ):
+            amount = injury.get("amount", 0)
+            base += amount if type(amount) is int else 0
+    return base
+
+
+def hp(char: JSON) -> int | None:
+    value = char.get("hp")
+    return value if type(value) is int else None
+
+
+def max_hp(char: JSON) -> int | None:
+    value = char.get("max_hp")
+    return value if type(value) is int else None
+
+
+def is_dead(char: JSON) -> bool:
+    return char.get("dead") is True
+
+
+def is_out(char: JSON, clock: int) -> bool:
+    until = char.get("out_until")
+    return type(until) is int and clock < until
+
+
+def can_fight(char: JSON, clock: int) -> bool:
+    current = hp(char)
+    return not is_dead(char) and not is_out(char, clock) and (current is None or current > 0)
+
+
+def bleeding_dr(char: JSON, clock: int) -> int:
+    """The DR every test has while bleeding out at 0 HP, or 0."""
+    bleeding = char.get("bleeding")
+    if not isinstance(bleeding, dict) or type(bleeding.get("dies_at")) is not int:
+        return 0
+    last_hour = bleeding["dies_at"] - clock <= HOUR
+    value = bleeding.get("last_dr" if last_hour else "dr", 0)
+    return value if type(value) is int else 0
+
+
+def take_damage(
+    changes: Changes, eid: str, amount: int, dice: Dice, pack: RulesPack, *, pc: bool
+) -> None:
+    """Lose HP. Exactly 0 rolls on the 0-HP table for a player character; below 0 is dead.
+    A foe at 0 is simply down."""
+    char = changes[eid]
+    current = hp(char)
+    if amount <= 0 or current is None or is_dead(char):
+        return
+    left = current - amount
+    name = changes.name(eid)
+    if left < 0 or (left == 0 and current == 0):
+        changes.set(eid, "hp", 0)
+        changes.set(eid, "dead", True)
+        changes.notes.append(f"{name} is dead.")
+        return
+    changes.set(eid, "hp", left)
+    if left == 0 and pc:
+        broken(changes, eid, dice, pack)
+    elif left == 0:
+        changes.notes.append(f"{name} is down.")
+
+
+def broken(changes: Changes, eid: str, dice: Dice, pack: RulesPack) -> None:
+    """Roll on the 0-HP table and apply the row."""
+    name = changes.name(eid)
+    (number,) = dice.roll(1, len(pack.broken), label=f"{name} at 0 HP")
+    row = pack.broken[number]
+    changes.notes.append(f"{name} is at 0 HP and rolls {number}: {row.text}")
+    _apply_broken(changes, eid, row, dice, pack)
+
+
+def _apply_broken(changes: Changes, eid: str, row: BrokenRow, dice: Dice, pack: RulesPack) -> None:
+    name = changes.name(eid)
+    clock = changes.clock
+    if row.effect == "dead":
+        changes.set(eid, "dead", True)
+        return
+    if row.effect == "bleeding":
+        assert row.hours is not None
+        hours = roll(dice, row.hours, f"{name} bleeding hours")
+        bleeding = {"dies_at": clock + hours * HOUR, "dr": row.dr, "last_dr": row.last_dr}
+        changes.set(eid, "bleeding", bleeding)
+        changes.notes.append(f"{name} dies in {hours} hours unless treated.")
+        return
+    if row.effect == "injury":
+        assert row.days is not None
+        days = roll(dice, row.days, f"{name} injury days")
+        injuries = list(changes[eid].get("injuries") or [])
+        injuries.append({"ability": row.ability, "amount": row.amount, "until": clock + days * DAY})
+        changes.set(eid, "injuries", injuries)
+        if row.out_hours:
+            changes.set(eid, "out_until", clock + row.out_hours * HOUR)
+        ability_name = pack.abilities[row.ability].name
+        changes.notes.append(f"{name}'s {ability_name} is {row.amount:+d} for {days} days.")
+        return
+    if row.effect == "limb":
+        weights = [w for w, _ in row.lasting]
+        (pick,) = dice.roll(1, sum(weights), label=f"{name} lasting harm")
+        text = next(t for w, t in _running(row.lasting) if pick <= w)
+        scars = [*(changes[eid].get("scars") or []), text]
+        changes.set(eid, "scars", scars)
+        changes.notes.append(f"{name} suffers {text}.")
+    assert row.out_rounds is not None and row.hp is not None
+    rounds = roll(dice, row.out_rounds, f"{name} rounds out")
+    changes.set(eid, "out_until", clock + rounds)
+    new_hp = max(1, roll(dice, row.hp, f"{name} HP on waking"))
+    changes.set(eid, "hp", min(new_hp, max_hp(changes[eid]) or new_hp))
+    if row.luck is not None:
+        changes.set(eid, "luck", max(0, roll(dice, row.luck, f"{name} luck on waking")))
+    changes.notes.append(f"{name} is out for {rounds} rounds, then wakes with {new_hp} HP.")
+
+
+def _running(rows: tuple[tuple[int, str], ...]) -> list[tuple[int, str]]:
+    total = 0
+    out = []
+    for weight, text in rows:
+        total += weight
+        out.append((total, text))
+    return out
+
+
+def heal(changes: Changes, eid: str, amount: int) -> int:
+    """Heal up to max HP; returns HP gained."""
+    char = changes[eid]
+    current, most = hp(char), max_hp(char)
+    if current is None or most is None or amount <= 0 or is_dead(char):
+        return 0
+    gained = min(amount, most - current)
+    if gained:
+        changes.set(eid, "hp", current + gained)
+    return gained
+
+
+def new_sheet(name: str, scores: dict[str, int], hp_value: int, luck_die: int) -> JSON:
+    sheet: JSON = {"name": name, **{a: scores.get(a, 0) for a in ABILITIES}}
+    sheet["hp"] = sheet["max_hp"] = max(1, hp_value)
+    sheet["luck_die"] = luck_die
+    sheet["luck"] = 0
+    return sheet

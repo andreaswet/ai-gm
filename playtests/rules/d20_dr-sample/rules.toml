@@ -140,3 +140,72 @@ damage = "d8"
 
 [texts]
 tests = "Roll a d20, add the ability, and meet the number."
+
+[weapons.Club]
+damage = "d4"
+price = 5
+[weapons.Spear]
+damage = "d8"
+reach = true
+two_handed = true
+price = 20
+[weapons."Hand cannon"]
+damage = "2d4"
+gun = true
+range = 30
+price = 40
+[weapons.Scattergun]
+damage = "d4"
+close = "d10"
+close_range = 10
+gun = true
+range = 30
+price = 60
+[weapons."Throwing stars"]
+damage = "d4"
+ranged = true
+range = 30
+price = 8
+
+[armor."Padded coat"]
+tier = 1
+price = 20
+[armor."Ring vest"]
+tier = 2
+agility_dr = 2
+defence_dr = 2
+price = 100
+
+[hats."Iron cap"]
+soak = 1
+price = 20
+[hats."Steel helm"]
+soak = 1
+breakable = true
+price = 90
+
+[guns]
+shot = "shot"
+misfire = [
+  { up_to = 2, text = "It kicks back.", backfire = "d2" },
+  { up_to = 4, text = "It jams for good.", broken = true },
+  { up_to = 6, text = "It kicks back and jams.", backfire = "d2", broken = true },
+]
+
+[foes.thug]
+text = "A hired fist."
+hp = "d6+2"
+morale = 6
+attacks = [{ name = "Cudgel", damage = "d4" }]
+[foes.marksman]
+hp = 5
+morale = 7
+dr_to_defend = 14
+attacks = [{ name = "Hand cannon", damage = "2d4", gun = true }]
+[foes.sea-beast]
+creature = "monster"
+hp = "4d10"
+armor = 1
+dr_to_hit = 10
+per_round = 2
+attacks = [{ name = "Bite", damage = "d8" }, { name = "Tail", damage = "d6" }]

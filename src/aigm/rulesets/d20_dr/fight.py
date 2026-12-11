@@ -1,0 +1,333 @@
+"""Attacks and defence for d20_dr (D-122, issue #482).
+
+Only player characters roll. An attack is Strength (close) or Presence (ranged) against
+the target's DR; a defence is Agility against the attacker's DR. A natural 20 attacking
+doubles the damage and drops the target's armor a tier; defending, it gives a free attack.
+A natural 1 attacking breaks or loses the weapon (a gun rolls the misfire table instead);
+defending, it doubles the damage and drops the defender's armor a tier. Armor rolls its die
+off each hit, except against guns; a hat takes its soak off after that.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from aigm.dice import Dice
+from aigm.ruleset import JSON
+from aigm.rulesets.d20_dr import sheet
+from aigm.rulesets.d20_dr.gear import Armor, FoeAttack, Hat, Weapon
+from aigm.rulesets.d20_dr.pack import RulesPack
+from aigm.rulesets.d20_dr.rolls import Roll, roll_of
+from aigm.rulesets.d20_dr.sheet import Changes
+
+ARMOR_DIE = {0: 0, 1: 2, 2: 4, 3: 6}
+"""The die an armor tier rolls off each hit."""
+LUCK_DR = 4
+"""How much a point of luck lowers a test's DR."""
+LUCK_CUT = 6
+"""The die a point of luck takes off the damage of a hit."""
+
+
+@dataclass
+class Overrides:
+    """What a spent point of luck changes when an action is resolved again."""
+
+    d20: int | None = None
+    """Keep this d20 instead of rolling."""
+    dr_shift: int = 0
+    max_damage: bool = False
+    no_fumble: bool = False
+
+
+@dataclass
+class Strike:
+    """One attack roll and what came of it."""
+
+    d20: int
+    modifier: int
+    dr: int
+    hit: bool
+    crit: bool = False
+    fumble: bool = False
+    damage: int = 0
+    soak: int = 0
+    rows: list[list[str]] = field(default_factory=list)
+
+
+def weapon_in_hand(pack: RulesPack, char: JSON) -> Weapon | None:
+    name = char.get("weapon")
+    return pack.gear.weapons.get(name) if isinstance(name, str) else None
+
+
+def worn_armor(pack: RulesPack, char: JSON) -> Armor | None:
+    name = char.get("armor_item")
+    return pack.gear.armor.get(name) if isinstance(name, str) else None
+
+
+def worn_hat(pack: RulesPack, char: JSON) -> Hat | None:
+    name = char.get("hat")
+    if not isinstance(name, str) or char.get("hat_broken") is True:
+        return None
+    return pack.gear.hats.get(name)
+
+
+def tier(char: JSON) -> int:
+    value = char.get("armor", 0)
+    return value if type(value) is int and value in ARMOR_DIE else 0
+
+
+def drop_tier(changes: Changes, eid: str) -> None:
+    """Armor drops a tier; below tier 1 it is ruined."""
+    now = tier(changes[eid])
+    if now <= 0:
+        return
+    changes.set(eid, "armor", now - 1)
+    if now == 1 and isinstance(changes[eid].get("armor_item"), str):
+        changes.set(eid, "armor_item", None)
+        changes.notes.append(f"{changes.name(eid)}'s armor is ruined.")
+    else:
+        changes.notes.append(f"{changes.name(eid)}'s armor drops a tier.")
+
+
+def soak(changes: Changes, eid: str, dice: Dice) -> int:
+    sides = ARMOR_DIE[tier(changes[eid])]
+    if not sides:
+        return 0
+    (rolled,) = dice.roll(1, sides, label=f"{changes.name(eid)} armor")
+    return rolled
+
+
+def dr_for(
+    pack: RulesPack, char: JSON, ability: str, dr: int, clock: int, rows: list[list[str]]
+) -> int:
+    """The DR after bleeding, armor and carrying rules."""
+    bleeding = sheet.bleeding_dr(char, clock)
+    if bleeding > dr:
+        rows.append(["Bleeding", f"DR {bleeding}"])
+        dr = bleeding
+    armor = worn_armor(pack, char)
+    if armor is not None and ability in ("agility", "defence"):
+        extra = (
+            armor.defence_dr
+            if ability == "defence" and armor.defence_dr is not None
+            else (armor.agility_dr)
+        )
+        if extra:
+            dr += extra
+            rows.append([armor.name, f"DR +{extra}"])
+    if ability in ("strength", "agility", "defence") and over_carry(pack, char, clock):
+        dr += pack.carry.over_dr
+        rows.append(["Carrying too much", f"DR +{pack.carry.over_dr}"])
+    return dr
+
+
+def over_carry(pack: RulesPack, char: JSON, clock: int) -> bool:
+    held = char.get("items")
+    count = sum(v for v in held.values() if type(v) is int) if isinstance(held, dict) else 0
+    return count > pack.carry.base + sheet.ability(char, "strength", clock)
+
+
+def test(
+    pack: RulesPack,
+    changes: Changes,
+    eid: str,
+    ability: str,
+    dr: int,
+    dice: Dice,
+    rows: list[list[str]],
+    over: Overrides | None = None,
+) -> Strike:
+    """d20 plus the ability against the DR. ``defence`` tests Agility with armor's
+    defence DR."""
+    over = over or Overrides()
+    char = changes[eid]
+    base = "agility" if ability == "defence" else ability
+    modifier = sheet.ability(char, base, changes.clock)
+    dr = dr_for(pack, char, ability, dr, changes.clock, rows)
+    if over.dr_shift:
+        dr -= over.dr_shift
+        rows.append(["Luck", f"DR -{over.dr_shift}"])
+    if over.d20 is None:
+        label = "defence" if ability == "defence" else pack.abilities[base].name
+        (d20,) = dice.roll(1, 20, label=f"{changes.name(eid)} {label}")
+    else:
+        d20 = over.d20
+    fumble = d20 == 1 and not over.no_fumble
+    crit = d20 == 20
+    hit = crit or (not fumble and d20 + modifier >= dr)
+    return Strike(d20, modifier, dr, hit, crit, fumble, rows=rows)
+
+
+def damage_roll(dice: Dice, spec: Roll, label: str, most: bool) -> int:
+    return spec.most if most else max(0, sheet.roll(dice, spec, label))
+
+
+def player_attack(
+    pack: RulesPack,
+    changes: Changes,
+    actor: str,
+    target: str,
+    dice: Dice,
+    *,
+    target_is_pc: bool,
+    close: bool = False,
+    over: Overrides | None = None,
+) -> Strike:
+    """A player character attacks with the weapon in hand, or bare-handed."""
+    over = over or Overrides()
+    char = changes[actor]
+    weapon = weapon_in_hand(pack, char)
+    ranged = weapon is not None and weapon.ranged
+    ability = "presence" if ranged else "strength"
+    rows = [["Weapon", weapon.name if weapon else "bare hands"]]
+    dr = changes[target].get("dr_to_hit")
+    dr = dr if type(dr) is int else pack.normal_dr
+    strike = test(pack, changes, actor, ability, dr, dice, rows, over)
+    if weapon is not None and weapon.gun:
+        _fire(changes, actor, weapon, pack)
+    if strike.fumble:
+        _fumble(pack, changes, actor, weapon, dice)
+        return strike
+    if not strike.hit:
+        return strike
+    spec = weapon.damage if weapon else pack.unarmed
+    if weapon is not None and weapon.close is not None and close:
+        spec = weapon.close
+    name = changes.name(actor)
+    damage = damage_roll(dice, spec, f"{name} damage", over.max_damage)
+    if strike.crit:
+        damage *= 2
+    strike.soak = 0 if weapon is not None and weapon.gun else soak(changes, target, dice)
+    strike.damage = max(0, damage - strike.soak)
+    if strike.crit:
+        drop_tier(changes, target)
+    sheet.take_damage(changes, target, strike.damage, dice, pack, pc=target_is_pc)
+    return strike
+
+
+def _fire(changes: Changes, eid: str, weapon: Weapon, pack: RulesPack) -> None:
+    loaded = [w for w in changes[eid].get("loaded") or () if w != weapon.name]
+    changes.set(eid, "loaded", loaded)
+    held = changes[eid].get("items") or {}
+    count = held.get(pack.gear.shot, 0) if isinstance(held, dict) else 0
+    if type(count) is int and count > 0:
+        sheet.use_item(changes, eid, pack.gear.shot)
+
+
+def _fumble(pack: RulesPack, changes: Changes, eid: str, weapon: Weapon | None, dice: Dice) -> None:
+    name = changes.name(eid)
+    if weapon is None:
+        changes.notes.append(f"{name} fumbles.")
+        return
+    if weapon.gun:
+        (rolled,) = dice.roll(1, 6, label=f"{name} misfire")
+        row = next((r for r in pack.gear.misfire if rolled <= r.up_to), pack.gear.misfire[-1])
+        changes.notes.append(f"{name}'s {weapon.name} misfires: {row.text}")
+        if row.backfire is not None:
+            hurt = max(0, sheet.roll(dice, row.backfire, f"{name} backfire"))
+            sheet.take_damage(changes, eid, hurt, dice, pack, pc=True)
+        if row.broken:
+            break_weapon(changes, eid, weapon.name)
+        return
+    break_weapon(changes, eid, weapon.name)
+    changes.notes.append(f"{name}'s {weapon.name} breaks or is lost.")
+
+
+def break_weapon(changes: Changes, eid: str, name: str) -> None:
+    broken = [*(changes[eid].get("broken_weapons") or []), name]
+    changes.set(eid, "broken_weapons", broken)
+    if changes[eid].get("weapon") == name:
+        changes.set(eid, "weapon", None)
+
+
+def foe_attacks(foe: JSON) -> list[FoeAttack]:
+    """The attacks a foe's sheet lists, or one with its plain damage dice."""
+    rows = foe.get("attacks")
+    out = []
+    for row in rows if isinstance(rows, list) else ():
+        try:
+            out.append(
+                FoeAttack(
+                    str(row.get("name", "attack")),
+                    roll_of(row.get("damage"), "attack"),
+                    row.get("gun") is True,
+                )
+            )
+        except (AttributeError, ValueError):
+            continue
+    if out:
+        return out
+    try:
+        damage = roll_of(foe.get("damage") or "d4", "damage")
+    except ValueError:
+        damage = Roll(1, 4)
+    return [FoeAttack("attack", damage)]
+
+
+def per_round(foe: JSON) -> int:
+    value = foe.get("per_round", 1)
+    return value if type(value) is int and value >= 1 else 1
+
+
+@dataclass
+class Defence:
+    """What the defender spends when a hit lands: luck to cut it, or the hat to stop it."""
+
+    luck: bool = False
+    hat: bool = False
+
+
+def defend(
+    pack: RulesPack,
+    changes: Changes,
+    defender: str,
+    foe: str,
+    attack: FoeAttack,
+    dice: Dice,
+    spend: Defence | None,
+) -> tuple[JSON, Strike]:
+    """The defender rolls Agility against the foe's DR. A failure lets the attack hit."""
+    rows: list[list[str]] = []
+    dr = changes[foe].get("dr_to_defend")
+    dr = dr if type(dr) is int else pack.normal_dr
+    strike = test(pack, changes, defender, "defence", dr, dice, rows)
+    row: JSON = {
+        "attacker": foe,
+        "name": changes.name(foe),
+        "with": attack.name,
+        "hit": not strike.hit,
+        "damage": 0,
+        "defence": {"d20": strike.d20, "modifier": strike.modifier, "dr": strike.dr},
+    }
+    if strike.hit:
+        return row, strike
+    name = changes.name(defender)
+    damage = max(0, sheet.roll(dice, attack.damage, f"{changes.name(foe)} damage"))
+    if strike.fumble:
+        damage *= 2
+        changes.notes.append(f"{name} fumbles the defence: double damage.")
+    taken_off = 0 if attack.gun else soak(changes, defender, dice)
+    damage = max(0, damage - taken_off)
+    hat = worn_hat(pack, changes[defender])
+    if hat is not None and hat.soak:
+        damage = max(0, damage - hat.soak)
+    if spend is not None and spend.hat and hat is not None and hat.breakable:
+        damage = 0
+        changes.set(defender, "hat_broken", True)
+        changes.notes.append(f"{name}'s {hat.name} takes the blow and breaks.")
+    if spend is not None and spend.luck and _luck(changes[defender]) > 0:
+        (cut,) = dice.roll(1, LUCK_CUT, label=f"{name} luck")
+        damage = max(0, damage - cut)
+        changes.set(defender, "luck", _luck(changes[defender]) - 1)
+        changes.notes.append(f"{name} spends luck to take {cut} off the hit.")
+    if strike.fumble:
+        drop_tier(changes, defender)
+    row["damage"] = damage
+    row["soak"] = taken_off
+    sheet.take_damage(changes, defender, damage, dice, pack, pc=True)
+    return row, strike
+
+
+def _luck(char: JSON) -> int:
+    value = char.get("luck", 0)
+    return value if type(value) is int else 0

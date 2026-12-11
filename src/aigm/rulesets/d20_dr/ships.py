@@ -10,6 +10,8 @@ the ship types under ``[ships.<id>]``:
 - ``broadsides_attacks``, ``small_arms_attacks``: for big ships, how many attacks the guns
   make as the hull wears down, e.g. ``[3, 2, 1]`` is 3 above two thirds of max HP, 2 above
   one third, then 1. Left out, the guns make one attack.
+- ``wind`` (with the wind rules): ``normal``, ``close`` (full speed close to the wind) or
+  ``none`` (not moved by the wind at all); ``oars``: hexes it can always move, wind or not.
 
 A model may give a ship place only its ``type`` (and so a ship's numbers always come from
 the pack); every other entry is set by the rules. The party's own ship and its captain are
@@ -46,6 +48,7 @@ KEYS = frozenset(
     )
 )
 MODIFIER_RANGE = (-6, 6)
+WIND_KINDS = ("normal", "close", "none")
 
 
 @dataclass(frozen=True)
@@ -65,6 +68,8 @@ class ShipType:
     ram: Roll | None = None
     text: str = ""
     attacks: Mapping[str, tuple[int, ...]] | None = None
+    wind: str = "normal"
+    oars: int = 0
 
     def attacks_now(self, weapon: str, hp: int, max_hp: int) -> int:
         """How many attacks ``weapon`` makes with the hull at ``hp`` of ``max_hp``."""
@@ -117,8 +122,12 @@ def read(data: Mapping[str, Any]) -> dict[str, ShipType]:
             _whole(row, "cargo", where, 0),
             text=str(row.get("text", "")),
             attacks=attacks,
+            wind=str(row.get("wind", "normal")),
+            oars=_whole(row, "oars", where, 0) if "oars" in row else 0,
             **guns,
         )
+        if ship.wind not in WIND_KINDS:
+            raise ValueError(f"{where}.wind must be one of {', '.join(WIND_KINDS)}")
         if ship.crew_min > ship.crew_max:
             raise ValueError(f"{where}: crew_min is more than crew_max")
         out[sid] = ship

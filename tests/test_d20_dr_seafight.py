@@ -512,3 +512,75 @@ def test_something_else_is_left_to_the_gm(rs):
     assert "Bo: hide in the fog bank (the GM decides how it goes)." in result.details["notes"]
     with pytest.raises(IntentError, match="what"):
         _turn(rs, state, Script(6, 1), moves=["ahead"], orders=[{"order": "something_else"}])
+
+
+@pytest.fixture
+def windy(tmp_path) -> D20DR:
+    shutil.copytree(SAMPLE, tmp_path / "p")
+    rules = tmp_path / "p" / "rules.toml"
+    rules.write_text(rules.read_text().replace("wind = false", "wind = true"))
+    return with_rules_pack(tmp_path / "p")
+
+
+def _windy_sail(rs, state, wind: int, weather: str = "fair", **more) -> seafight.Sail:
+    fight_now = _alongside(rs, state)
+    fight_now["wind"], fight_now["weather"] = wind, {"effect": weather, **more}
+    return _sail(rs, state, fight_now, Dice(1))
+
+
+def test_the_wind_needs_its_table(tmp_path):
+    shutil.copytree(SAMPLE, tmp_path / "p")
+    rules = tmp_path / "p" / "rules.toml"
+    text = rules.read_text().replace("wind = false", "wind = true")
+    rules.write_text(text.replace("[[sea.winds]]", "[[sea.other]]"))
+    with pytest.raises(RulesPackError, match="winds"):
+        with_rules_pack(tmp_path / "p")
+
+
+def test_point_of_sail_sets_the_speed(windy):
+    state = _state(windy)  # both cogs, speed 3; the Gull faces north
+    assert _windy_sail(windy, state, 3).speed_now("gull") == (3, 2)  # wind from astern
+    assert _windy_sail(windy, state, 1).speed_now("gull") == (1, 2)  # close: half, at least 1
+    assert _windy_sail(windy, state, 0).speed_now("gull") == (0, 1)  # in irons: one turn
+    assert _windy_sail(windy, state, 3, "speed", speed=1).speed_now("gull") == (4, 2)
+    assert _windy_sail(windy, state, 3, "becalmed").speed_now("gull") == (0, 1)
+    assert _windy_sail(windy, state, 3, "fog", range=6).range() == 6
+
+
+def test_some_ships_sail_close_to_the_wind_or_row(windy):
+    state = _state(windy, mine={"type": "skiff"})  # speed 5, close at full speed, oars 2
+    assert _windy_sail(windy, state, 1).speed_now("gull") == (5, 2)
+    assert _windy_sail(windy, state, 0).speed_now("gull") == (2, 2)
+    assert _windy_sail(windy, state, 3, "becalmed").speed_now("gull") == (2, 2)
+
+
+def test_in_irons_a_ship_may_only_turn(windy):
+    state = _state(windy)
+    state["fight"] = _alongside(windy, state)
+    state["fight"]["wind"], state["fight"]["weather"] = 0, {"effect": "fair"}
+    result = _turn(windy, state, Script(6, 1, 2, 2), moves=["port"], orders=[])
+    assert _fight(result)["ships"]["gull"]["at"] == state["fight"]["ships"]["gull"]["at"]
+    held = _turn(windy, state, Script(6, 1, 2, 2), moves=["ahead"], orders=[])
+    assert "The Gull makes only 0 hex(es)." in held.details["notes"]
+
+
+def test_a_new_fight_rolls_the_wind_and_the_turn_says_so(windy):
+    state = _state(windy)
+    result = _turn(windy, state, Dice(4), target="raven", moves=["ahead"])
+    fight_now = _fight(result)
+    assert fight_now["wind"] in range(6) and fight_now["weather"] == {"effect": "fair"}
+    assert result.details["notes"][-1].startswith("Wind from the ")
+
+
+def test_changing_winds_and_storms(windy):
+    state = _state(windy)
+    sail = _windy_sail(windy, state, 3)
+    sail.dice = Script(6, 6, 4)  # 12: storm, the wind now from the south
+    seafight.change_winds(sail)
+    assert sail.fight["weather"]["effect"] == "storm" and sail.fight["wind"] == 3
+    sail.dice = Script(4, 5, 6)  # the same side again: d6 to every ship, no hull
+    seafight.storm(sail)
+    assert sail.block("gull")["hp"] == 35 and sail.block("raven")["hp"] == 34
+    sail.dice = Script(5, 6, 2)  # 11: the wind swings round, the storm stays
+    seafight.change_winds(sail)
+    assert sail.fight["wind"] == 1 and sail.fight["weather"]["effect"] == "storm"

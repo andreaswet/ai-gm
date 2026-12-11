@@ -4,7 +4,11 @@ Each player message is the party ship's whole turn, one ``ship_turn`` action: th
 ``moves`` (``ahead``, ``port``, ``starboard``) and the crew's ``orders``. Ramming a ship
 alongside is the turn's only order; boarding one ends the sea fight and lashes the two
 ships together (``boarded`` in each ship block): the crews fight on as people, and the ship
-takes no turn until a ``cast_off`` turn, outside any fight, frees it. The first turn that
+takes no turn until a ``cast_off`` turn, outside any fight, frees it.
+
+With the pack's wind rules on, the fight keeps the wind's hex side (``wind``, the side it
+blows from) and the weather from the changing-winds table; each ship's point of sail, taken
+at the start of its turn, sets its speed. The first turn that
 names an enemy ship starts the fight; the enemy ships move and fire by code in the same
 resolution. The fight keeps the board and each ship's hex and facing; the ships' numbers
 stay in their ``ship`` blocks.
@@ -142,6 +146,35 @@ class Sail:
 
     def derelict(self, sid: str) -> bool:
         return self.block(sid)["hp"] <= 0
+
+    def range(self) -> int:
+        weather = self.fight.get("weather") or {}
+        return int(weather["range"]) if weather.get("effect") == "fog" else self.sea.range
+
+    def point(self, sid: str) -> str | None:
+        """The ship's point of sail, or ``None`` when the wind doesn't move it."""
+        if not self.sea.wind or "wind" not in self.fight:
+            return None
+        if self.types[self.block(sid)["type"]].wind == "none":
+            return None
+        off = (int(self.fight["wind"]) - int(self.spot(sid).get("facing", 0))) % 6
+        return "in irons" if off == 0 else "close to the wind" if off in (1, 5) else "with the wind"
+
+    def speed_now(self, sid: str) -> tuple[int, int]:
+        """The hexes and turns a ship has at the start of its turn, wind and weather counted."""
+        block = self.block(sid)
+        kind, speed, point = self.types[block["type"]], block["speed"], self.point(sid)
+        if point is None:
+            return speed, 2
+        weather = self.fight.get("weather") or {}
+        if weather.get("effect") == "becalmed" or point == "in irons":
+            speed = 0
+        else:
+            speed = max(0, speed + int(weather.get("speed") or 0))
+            if point == "close to the wind" and kind.wind != "close" and speed:
+                speed = max(1, speed // 2)
+        speed = max(speed, min(kind.oars, block["speed"]))
+        return speed, (2 if speed else 1)
 
     def board(self) -> HexBoard:
         return HexBoard.from_json(self.fight["board"])
@@ -301,11 +334,14 @@ class Sail:
                 why = "anchored" if anchored else "a derelict"
                 raise IntentError(f"{self.changes.name(sid)} is {why} and can't move")
             return 0
-        speed = block["speed"] + extra_hexes
-        turns_left = 2 + extra_turns
+        speed, turns_left = self.speed_now(sid)
+        speed = speed + extra_hexes if speed else 0
+        turns_left += extra_turns
         aheads = moves.count("ahead")
-        if aheads < 1 and not ramming:
+        if aheads < 1 and not ramming and speed:
             raise IntentError("a ship must move at least one hex")
+        if aheads > speed:
+            self.changes.notes.append(f"{self.changes.name(sid)} makes only {speed} hex(es).")
         moves = _cut(moves, speed)
         board, taken = self.board(), self.taken(sid)
         at, facing, turned_here, moved = _hex(spot), int(spot.get("facing", 0)), False, 0
@@ -342,10 +378,10 @@ def _cut(moves: list[str], speed: int) -> list[str]:
     return out
 
 
-def plans(speed: int) -> list[list[str]]:
-    """Every legal move for an enemy ship of this speed: up to two turns, one per hex."""
+def plans(speed: int, most_turns: int = 2) -> list[list[str]]:
+    """Every legal move for an enemy ship of this speed: up to ``most_turns`` turns, one per hex."""
     found: list[list[str]] = []
-    for aheads in range(1, speed + 1):
+    for aheads in range(1 if speed else 0, speed + 1):
         for turns in product((None, "port", "starboard"), repeat=aheads + 1):
             steps: list[str] = []
             for i, t in enumerate(turns):
@@ -353,7 +389,7 @@ def plans(speed: int) -> list[list[str]]:
                     steps.append(t)
                 if i < aheads:
                     steps.append("ahead")
-            if sum(1 for s in steps if s != "ahead") <= 2:
+            if sum(1 for s in steps if s != "ahead") <= most_turns:
                 found.append(steps)
     return found
 
@@ -362,7 +398,7 @@ def _score(sail: Sail, sid: str, at: Hex, facing: int, foe: Hex) -> tuple[int, i
     block = sail.block(sid)
     distance = hexes.distance(at, foe)
     guns = "broadsides" in block and "broadsides" not in block["misfired"]
-    aimed = guns and distance <= sail.sea.range and in_arc(at, facing, foe)
+    aimed = guns and distance <= sail.range() and in_arc(at, facing, foe)
     return (0 if aimed else 1, abs(distance - 2))
 
 
@@ -377,7 +413,7 @@ def enemy_turn(sail: Sail, sid: str, party: str) -> None:
     board, taken = sail.board(), sail.taken(sid)
     best: tuple[tuple[int, int], list[str]] | None = None
     if not spot.get("anchored"):
-        for plan in plans(block["speed"]):
+        for plan in plans(*sail.speed_now(sid)):
             end = _walk(board, taken, _hex(spot), int(spot.get("facing", 0)), plan)
             if end is None:
                 continue
@@ -391,7 +427,7 @@ def enemy_turn(sail: Sail, sid: str, party: str) -> None:
     if not sail.afloat(sid):
         return
     at, facing = _hex(spot), int(spot.get("facing", 0))
-    in_range = hexes.distance(at, foe) <= sail.sea.range
+    in_range = hexes.distance(at, foe) <= sail.range()
     for order in FIRE:
         if not sail.afloat(party):
             break
@@ -424,7 +460,7 @@ def _walk(
 def start(
     sea: Sea, party: str, foes: list[str], aboard: list[str], env: str | None, dice: Dice
 ) -> JSON:
-    return {
+    fight_now = {
         "sea": True,
         "round": 1,
         "board": make_board(sea, env, dice).to_json(),
@@ -433,6 +469,50 @@ def start(
         "foes": list(foes),
         "aboard": {party: list(aboard)},
     }
+    if sea.wind:
+        (side,) = dice.roll(1, 6, label="wind")
+        fight_now["wind"], fight_now["weather"] = side - 1, {"effect": "fair"}
+    return fight_now
+
+
+def _new_wind(sail: Sail) -> None:
+    (side,) = sail.dice.roll(1, 6, label="wind")
+    sail.fight["wind"] = side - 1
+    sail.changes.notes.append(f"The wind now blows from the {hexes.FACINGS[side - 1]}.")
+
+
+def change_winds(sail: Sail) -> None:
+    """Roll on the changing-winds table (when the story calls for it)."""
+    total = sum(sail.dice.roll(2, 6, label="changing winds"))
+    row = next((r for r in sail.sea.winds if total <= r.up_to), sail.sea.winds[-1])
+    sail.changes.notes.append(f"Changing winds ({total}): {row.text or row.effect}")
+    if row.effect == "shift":
+        _new_wind(sail)
+        return
+    damage = str(row.damage) if row.damage is not None else None
+    sail.fight["weather"] = {
+        "effect": row.effect,
+        "range": row.range,
+        "speed": row.speed,
+        "damage": damage,
+    }
+    if row.effect == "storm":
+        _new_wind(sail)
+
+
+def storm(sail: Sail) -> None:
+    """In a storm the wind turns each round; the same side again batters every ship."""
+    before = sail.fight.get("wind")
+    _new_wind(sail)
+    damage = (sail.fight.get("weather") or {}).get("damage")
+    if sail.fight["wind"] != before or not damage:
+        return
+    for sid in sail.fight["ships"]:
+        if sail.afloat(sid):
+            hurt = sheet.roll(
+                sail.dice, roll_of(damage, "storm"), f"{sail.changes.name(sid)} storm"
+            )
+            sail.hurt(sid, hurt, "The storm's waves")
 
 
 def initiative(sail: Sail, party: str) -> bool:
@@ -591,7 +671,7 @@ def _party_fire(sail: Sail, party: str, order: str, target: object, by: str | No
     if order in block["misfired"]:
         raise IntentError(f"the {order.replace('_', ' ')} misfired and need repair first")
     at, aim = _hex(sail.spot(party)), _hex(sail.spot(target))
-    if hexes.distance(at, aim) > sail.sea.range:
+    if hexes.distance(at, aim) > sail.range():
         raise IntentError(f"{sail.changes.name(target)} is out of range")
     if order == "broadsides" and not in_arc(at, int(sail.spot(party).get("facing", 0)), aim):
         raise IntentError(f"{sail.changes.name(target)} is not off either side")
@@ -632,6 +712,11 @@ def snapshot(sail: Sail) -> str:
     home = _hex(sail.spot(party))
     facing = int(sail.spot(party).get("facing", 0))
     lines = []
+    head = "Ships: "
+    if sail.point(party) is not None or "wind" in sail.fight:
+        weather = (sail.fight.get("weather") or {}).get("effect", "fair")
+        head = f"Wind from the {hexes.FACINGS[int(sail.fight['wind'])]}"
+        head += f" ({weather}). Ships: " if weather != "fair" else ". Ships: "
     for sid, spot in sail.fight["ships"].items():
         if not sail.afloat(sid):
             continue
@@ -643,12 +728,15 @@ def snapshot(sail: Sail) -> str:
             f"{hexes.FACINGS[int(spot.get('facing', 0)) % 6]}, {block['hp']}/{block['max_hp']} HP"
             f"{state}"
         )
+        point = sail.point(sid)
+        if point is not None:
+            line += f", {point} (speed {sail.speed_now(sid)[0]})"
         if sid != party:
             off = (hexes.bearing(home, at) - facing * 60) % 360
             aimed = " (in the broadside arc)" if in_arc(home, facing, at) else ""
             line += f", {hexes.distance(home, at)} hexes {_side(off)}{aimed}"
         lines.append(line)
-    return "Ships: " + "; ".join(lines) + "."
+    return head + "; ".join(lines) + "."
 
 
 def end_round(sail: Sail) -> bool:

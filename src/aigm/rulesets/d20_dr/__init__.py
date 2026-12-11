@@ -285,6 +285,11 @@ class D20DR:
                             "properties": {
                                 "target": {"type": "string"},
                                 "environment": {"type": "string"},
+                                "winds": {
+                                    "type": "boolean",
+                                    "description": "Roll for changing winds this round, "
+                                    "when the story calls for it.",
+                                },
                                 "moves": {"type": "array", "items": {"enum": list(seafight.MOVES)}},
                                 "orders": {
                                     "type": "array",
@@ -670,6 +675,11 @@ class D20DR:
             changes.notes.append(f"A sea fight with {changes.name(enemy)} begins.")
         sail = seafight.Sail(self.pack, sea, changes, copy.deepcopy(fight_now), dice)
         sail.fight["aboard"] = {here: pcs}
+        if sea.wind and "wind" in sail.fight:
+            if params.get("winds") is True:
+                seafight.change_winds(sail)
+            elif (sail.fight.get("weather") or {}).get("effect") == "storm":
+                seafight.storm(sail)
         party_first = seafight.initiative(sail, here)
         foes = [f for f in sail.fight["foes"] if sail.afloat(f)]
         if not party_first:

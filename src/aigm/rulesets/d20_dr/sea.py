@@ -9,6 +9,10 @@ The pack's ``[sea]`` table:
 - ``[[sea.sinking]]``: the d8 table rolled when a derelict takes more damage: ``up_to``,
   ``effect`` (``none``, ``sinks``, ``blast``, ``big_blast``, ``magazine``), ``rounds``
   for ``sinks`` (0 is now), ``damage`` and ``dr`` for blasts, and ``text``.
+- ``wind``: ``true`` to play with the optional wind rules (point of sail, changing winds).
+- ``[[sea.winds]]``: the 2d6 changing-winds table: ``up_to``, ``effect`` (``fair``,
+  ``becalmed``, ``fog`` with a ``range``, ``speed`` with a ``speed`` change, ``shift``,
+  ``storm`` with a ``damage`` roll), and ``text``.
 """
 
 from __future__ import annotations
@@ -21,6 +25,17 @@ from aigm.core import hexes
 from aigm.rulesets.d20_dr.rolls import Roll, roll_of
 
 EFFECTS = ("none", "sinks", "blast", "big_blast", "magazine")
+WINDS = ("fair", "becalmed", "fog", "speed", "shift", "storm")
+
+
+@dataclass(frozen=True)
+class Winds:
+    up_to: int
+    effect: str
+    text: str = ""
+    range: int = 0
+    speed: int = 0
+    damage: Roll | None = None
 
 
 @dataclass(frozen=True)
@@ -43,6 +58,8 @@ class Sea:
     environments: tuple[tuple[str, int], ...] = (("open", 0),)
     sinking: tuple[Sinking, ...] = ()
     text: str = ""
+    wind: bool = False
+    winds: tuple[Winds, ...] = ()
 
 
 def read(data: Mapping[str, Any]) -> Sea | None:
@@ -76,8 +93,31 @@ def read(data: Mapping[str, Any]) -> Sea | None:
                 int(row.get("dr", 0)),
             )
         )
+    winds = []
+    for i, row in enumerate(sea.get("winds", ())):
+        at = f"{where}.winds[{i}]"
+        if row.get("effect") not in WINDS:
+            raise ValueError(f"{at}.effect must be one of {', '.join(WINDS)}")
+        if row["effect"] == "fog" and (type(row.get("range")) is not int or row["range"] < 1):
+            raise ValueError(f"{at}.range must be a whole number of 1 or more")
+        winds.append(
+            Winds(
+                int(row["up_to"]),
+                row["effect"],
+                str(row.get("text", "")),
+                int(row.get("range", 0)),
+                int(row.get("speed", 0)),
+                roll_of(row["damage"], f"{at}.damage") if "damage" in row else None,
+            )
+        )
+    if type(sea.get("wind", False)) is not bool:
+        raise ValueError(f"{where}.wind must be true or false")
+    if sea.get("wind") and not winds:
+        raise ValueError(f"{where}: the wind rules need a [[sea.winds]] table")
     return Sea(
         **numbers,
+        wind=bool(sea.get("wind", False)),
+        winds=tuple(sorted(winds, key=lambda r: r.up_to)),
         environments=tuple((str(k), v) for k, v in envs.items()),
         sinking=tuple(sorted(rows, key=lambda r: r.up_to)),
         text=str(sea.get("text", "")),

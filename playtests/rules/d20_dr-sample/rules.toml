@@ -406,6 +406,8 @@ agility = 2
 speed = 5
 skill = 0
 small_arms = "d4"
+wind = "close"
+oars = 2
 crew_min = 1
 crew_max = 4
 cargo = 1
@@ -451,6 +453,46 @@ dr = 12
 start = 6
 text = "Ships trade cannon fire across the waves."
 environments = { open = 0, rocks = 6 }
+wind = false  # the optional wind rules; tests turn them on
+
+[[sea.winds]]
+up_to = 2
+effect = "becalmed"
+text = "Dead calm: no ship moves."
+
+[[sea.winds]]
+up_to = 3
+effect = "fog"
+range = 6
+text = "Fog rolls in; the guns reach half as far."
+
+[[sea.winds]]
+up_to = 5
+effect = "speed"
+speed = -1
+text = "Light airs: every ship a hex slower."
+
+[[sea.winds]]
+up_to = 8
+effect = "fair"
+text = "A fair wind."
+
+[[sea.winds]]
+up_to = 10
+effect = "speed"
+speed = 1
+text = "A stiff breeze: every ship a hex faster."
+
+[[sea.winds]]
+up_to = 11
+effect = "shift"
+text = "The wind swings round."
+
+[[sea.winds]]
+up_to = 12
+effect = "storm"
+damage = "d6"
+text = "A storm: the wind turns each round."
 
 [[sea.sinking]]
 up_to = 2

@@ -675,11 +675,15 @@ class D20DR:
             changes.notes.append(f"A sea fight with {changes.name(enemy)} begins.")
         sail = seafight.Sail(self.pack, sea, changes, copy.deepcopy(fight_now), dice)
         sail.fight["aboard"] = {here: pcs}
+        weathered = False  # the weather's harm stands whatever the party then orders
         if sea.wind and "wind" in sail.fight:
+            weathered = True
             if params.get("winds") is True:
                 seafight.change_winds(sail)
             elif (sail.fight.get("weather") or {}).get("effect") == "storm":
                 seafight.storm(sail)
+            else:
+                weathered = False
         party_first = seafight.initiative(sail, here)
         foes = [f for f in sail.fight["foes"] if sail.afloat(f)]
         if not party_first:
@@ -688,9 +692,9 @@ class D20DR:
                 seafight.enemy_turn(sail, foe, here)
         if not sail.afloat(here):
             pass
-        elif party_first:
+        elif party_first and not weathered:
             seafight.party_turn(sail, action.actor, params, crew)
-        elif sail.derelict(here):
+        elif sail.derelict(here) and (weathered or not party_first):
             changes.notes.append(f"{changes.name(here)} is a derelict: the turn is lost.")
         else:
             try:  # the enemy's shots stand even when they spoil the party's plan

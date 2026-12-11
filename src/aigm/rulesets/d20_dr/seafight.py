@@ -476,9 +476,19 @@ def start(
 
 
 def _new_wind(sail: Sail) -> None:
+    """Reroll the wind's side; in a storm, the same side again batters every ship."""
+    before = sail.fight.get("wind")
     (side,) = sail.dice.roll(1, 6, label="wind")
     sail.fight["wind"] = side - 1
     sail.changes.notes.append(f"The wind now blows from the {hexes.FACINGS[side - 1]}.")
+    weather = sail.fight.get("weather") or {}
+    if weather.get("effect") != "storm" or side - 1 != before or not weather.get("damage"):
+        return
+    for sid in sail.fight["ships"]:
+        if sail.afloat(sid):
+            roll = roll_of(weather["damage"], "storm")
+            hurt = sheet.roll(sail.dice, roll, f"{sail.changes.name(sid)} storm")
+            sail.hurt(sid, hurt, "The storm's waves")
 
 
 def change_winds(sail: Sail) -> None:
@@ -501,18 +511,8 @@ def change_winds(sail: Sail) -> None:
 
 
 def storm(sail: Sail) -> None:
-    """In a storm the wind turns each round; the same side again batters every ship."""
-    before = sail.fight.get("wind")
+    """In a storm the wind turns each round."""
     _new_wind(sail)
-    damage = (sail.fight.get("weather") or {}).get("damage")
-    if sail.fight["wind"] != before or not damage:
-        return
-    for sid in sail.fight["ships"]:
-        if sail.afloat(sid):
-            hurt = sheet.roll(
-                sail.dice, roll_of(damage, "storm"), f"{sail.changes.name(sid)} storm"
-            )
-            sail.hurt(sid, hurt, "The storm's waves")
 
 
 def initiative(sail: Sail, party: str) -> bool:

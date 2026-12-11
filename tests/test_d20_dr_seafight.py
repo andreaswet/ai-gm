@@ -575,12 +575,30 @@ def test_a_new_fight_rolls_the_wind_and_the_turn_says_so(windy):
 def test_changing_winds_and_storms(windy):
     state = _state(windy)
     sail = _windy_sail(windy, state, 3)
-    sail.dice = Script(6, 6, 4)  # 12: storm, the wind now from the south
+    sail.dice = Script(6, 6, 1)  # 12: storm, the wind now from the north
     seafight.change_winds(sail)
-    assert sail.fight["weather"]["effect"] == "storm" and sail.fight["wind"] == 3
-    sail.dice = Script(4, 5, 6)  # the same side again: d6 to every ship, no hull
+    assert sail.fight["weather"]["effect"] == "storm" and sail.fight["wind"] == 0
+    sail.dice = Script(1, 5, 6)  # the same side again: d6 to every ship, no hull
     seafight.storm(sail)
     assert sail.block("gull")["hp"] == 35 and sail.block("raven")["hp"] == 34
     sail.dice = Script(5, 6, 2)  # 11: the wind swings round, the storm stays
     seafight.change_winds(sail)
     assert sail.fight["wind"] == 1 and sail.fight["weather"]["effect"] == "storm"
+
+
+def test_a_shift_in_a_storm_can_batter_the_ships(windy):
+    state = _state(windy)
+    sail = _windy_sail(windy, state, 3, "storm", damage="d6")
+    sail.dice = Script(5, 6, 4, 5, 6)  # 11: the wind swings round, to the same side
+    seafight.change_winds(sail)
+    assert sail.block("gull")["hp"] == 35 and sail.block("raven")["hp"] == 34
+
+
+def test_a_storm_that_wrecks_the_party_ship_keeps_its_harm(windy):
+    state = _state(windy, mine={"hp": 1})
+    state["fight"] = _alongside(windy, state)
+    state["fight"]["wind"], state["fight"]["weather"] = 3, {"effect": "storm", "damage": "d6"}
+    result = _turn(windy, state, Script(4, 5, 1, 6, 1), moves=["ahead"], orders=[])
+    notes = result.details["notes"]
+    assert "The Gull is a derelict: the turn is lost." in notes
+    assert _with_fight(state, result)["entities"]["gull"]["ship"]["hp"] == 0

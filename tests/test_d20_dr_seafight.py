@@ -834,3 +834,11 @@ def test_a_loyal_song_turns_mutiny_into_surrender(rs):
     test = rs.resolve(Action("crew_morale", "ann", {}), after, Script(1, 1))
     assert not test.success
     assert "they surrender (a song keeps them from mutiny today)" in test.details["notes"][-1]
+
+
+def test_malformed_song_counts_are_refused(rs):
+    state = _state(rs)
+    good = {"day": 1, "sung": 0, "hushed": {"mend": 600}}
+    assert rs.validate_delta(StateDelta("set", "gull", "ship.songs", good), state)
+    for bad in ({"hushed": ["mend"]}, {"day": "x"}, {"sung": -1}, {"other": 1}):
+        assert not rs.validate_delta(StateDelta("set", "gull", "ship.songs", bad), state)

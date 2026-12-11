@@ -1,0 +1,405 @@
+"""The core of the d20_dr ruleset (D-122, issue #481): tests, HP, the 0-HP table, rests,
+treatment, reaction and morale."""
+
+from __future__ import annotations
+
+import shutil
+from pathlib import Path
+
+import pytest
+
+from aigm import registry
+from aigm.dice import Dice
+from aigm.ruleset import Action, Foe, IntentError, RulesPackError, StateDelta
+from aigm.rulesets.d20_dr import D20DR, with_rules_pack
+from aigm.rulesets.d20_dr import sheet as sh
+from aigm.rulesets.d20_dr.pack import load_rules_pack, roll_of
+
+ROOT = Path(__file__).resolve().parents[1] / "playtests" / "rules"
+SAMPLE = ROOT / "d20_dr-sample"
+
+
+@pytest.fixture
+def rs() -> D20DR:
+    return with_rules_pack(SAMPLE)
+
+
+def _state(rs: D20DR, **pc: object) -> dict:
+    hero = {"kind": "character", **rs.new_character({"name": "Hero", "toughness": 1}), **pc}
+    foe = {"kind": "character", "name": "Brute"}
+    return {"entities": {"pc": hero, "foe": foe}, "turn": 1}
+
+
+def _seed_where(check, tries: int = 500) -> int:
+    for seed in range(tries):
+        if check(seed):
+            return seed
+    raise AssertionError("no seed found")
+
+
+# --- the pack ---------------------------------------------------------------------------
+
+
+def test_pack_must_be_made_for_this_ruleset(tmp_path):
+    shutil.copy(SAMPLE / "rules.toml", tmp_path / "rules.toml")
+    text = (tmp_path / "rules.toml").read_text().replace('ruleset = "d20_dr"', "")
+    (tmp_path / "rules.toml").write_text(text)
+    with pytest.raises(RulesPackError, match="not made for d20_dr"):
+        load_rules_pack(tmp_path)
+
+
+def test_each_ruleset_refuses_the_others_pack():
+    with pytest.raises(RulesPackError):
+        registry.load("d20_dr", ROOT / "sample")
+    with pytest.raises(RulesPackError):
+        registry.load("d20", SAMPLE)
+
+
+def test_dice_notation():
+    assert roll_of("2d4+1", "x") == sh.Roll(2, 4, 1)
+    assert roll_of("d6", "x").most == 6
+    assert roll_of(3, "x") == sh.Roll(0, 1, 3)
+    with pytest.raises(ValueError):
+        roll_of("d", "x")
+
+
+def test_scores_turn_into_modifiers(rs):
+    assert [rs.pack.modifier(t) for t in (3, 5, 8, 10, 13, 16, 18)] == [-3, -2, -1, 0, 1, 2, 3]
+
+
+# --- tests ------------------------------------------------------------------------------
+
+
+def test_a_test_is_d20_plus_ability_against_the_dr(rs):
+    state = _state(rs, agility=2)
+    action = Action("test", "pc", {"ability": "agility", "difficulty": "usual"})
+    result = rs.resolve(action, state, Dice(7))
+    test = result.details["test"]
+    assert test["dr"] == 12 and test["modifier"] == 2
+    assert result.success == (test["d20"] + 2 >= 12)
+    cards = rs.roll_cards(result)
+    assert cards[0].versus is not None and cards[0].versus.target == "DR 12"
+
+
+def test_unknown_difficulty_or_ability_is_an_intent_error(rs):
+    state = _state(rs)
+    with pytest.raises(IntentError):
+        rs.resolve(Action("test", "pc", {"ability": "luck"}), state, Dice(1))
+    with pytest.raises(IntentError):
+        rs.resolve(Action("test", "pc", {"ability": "spirit", "difficulty": "12"}), state, Dice(1))
+
+
+def test_bleeding_and_carrying_raise_the_dr(rs):
+    bleeding = {"dies_at": 5000, "dr": 16, "last_dr": 18}
+    state = _state(rs, bleeding=bleeding, items={"rock": 20})
+    action = Action("test", "pc", {"ability": "strength", "difficulty": "easy"})
+    assert rs.resolve(action, state, Dice(1)).details["test"]["dr"] == 18  # 16 + 2
+    state["clock"] = 4500  # last hour
+    assert rs.resolve(action, state, Dice(1)).details["test"]["dr"] == 20
+
+
+def test_injuries_change_an_ability_until_they_heal(rs):
+    char = {"presence": 1, "injuries": [{"ability": "presence", "amount": -3, "until": 100}]}
+    assert sh.ability(char, "presence", 50) == -2
+    assert sh.ability(char, "presence", 100) == 1
+
+
+# --- HP and the 0-HP table --------------------------------------------------------------
+
+
+def _changes(rs: D20DR, **pc: object) -> sh.Changes:
+    return sh.Changes(_state(rs, **pc))
+
+
+def test_below_zero_is_death_and_zero_rolls_the_table(rs):
+    changes = _changes(rs, hp=3)
+    sh.take_damage(changes, "pc", 4, Dice(1), rs.pack, pc=True)
+    assert changes["pc"]["dead"] is True
+    changes = _changes(rs, hp=3)
+    sh.take_damage(changes, "pc", 3, Dice(1), rs.pack, pc=True)
+    assert any("at 0 HP and rolls" in n for n in changes.notes)
+
+
+@pytest.mark.parametrize("number", [1, 2, 3, 4, 5, 6])
+def test_each_row_of_the_0_hp_table(rs, number):
+    changes = _changes(rs, hp=0)
+    sh._apply_broken(changes, "pc", rs.pack.broken[number], Dice(4), rs.pack)
+    pc = changes["pc"]
+    if number == 1:
+        assert pc["dead"] is True
+    elif number == 2:
+        assert pc["bleeding"]["dr"] == 16 and pc["bleeding"]["dies_at"] in (600, 1200)
+    elif number == 3:
+        assert pc["out_until"] == 600 and pc["injuries"][0]["amount"] == -3
+        assert pc["hp"] == 0
+    else:
+        assert pc["out_until"] >= 1 and pc["hp"] >= 1
+    if number == 4:
+        assert pc["scars"][0] in ("a broken arm", "a lost eye")
+    if number == 5:
+        assert pc["luck"] == 0 and pc["hp"] == 1
+
+
+def test_a_foe_at_zero_is_down_without_the_table(rs):
+    changes = _changes(rs)
+    changes["foe"]["hp"] = 2
+    sh.take_damage(changes, "foe", 2, Dice(1), rs.pack, pc=False)
+    assert changes["foe"]["hp"] == 0 and "dead" not in changes["foe"]
+
+
+def test_bleeding_out_kills_in_upkeep_and_treatment_stops_it(rs):
+    state = _state(rs, hp=0, bleeding={"dies_at": 600, "dr": 16, "last_dr": 18})
+    assert rs.upkeep(state, Dice(1)) is None
+    state["clock"] = 600
+    result = rs.upkeep(state, Dice(1))
+    assert result is not None and StateDelta("set", "pc", "dead", True) in result.deltas
+    state["clock"] = 0
+    state["entities"]["pc"]["items"] = {"bandages": 1}
+    treated = rs.resolve(Action("treat", "pc", {"target": "pc"}), state, Dice(2))
+    assert StateDelta("set", "pc", "bleeding", None) in treated.deltas
+    assert StateDelta("set", "pc", "treatment_uses", 3) in treated.deltas  # 4 uses, one used
+
+
+def test_treatment_comes_too_late_once_the_bleeding_time_is_up(rs):
+    state = _state(rs, hp=0, bleeding={"dies_at": 600, "dr": 16, "last_dr": 18})
+    state["entities"]["foe"]["items"] = {"bandages": 1}
+    state["clock"] = 600
+    result = rs.resolve(Action("treat", "foe", {"target": "pc"}), state, Dice(2))
+    assert not result.success
+    assert StateDelta("set", "pc", "dead", True) in result.deltas
+    assert not any(d.path == "treatment_uses" for d in result.deltas)
+
+
+def test_a_character_out_cold_cannot_act(rs):
+    state = _state(rs, out_until=600)
+    state["clock"] = 0
+    result = rs.resolve(Action("test", "pc", {"ability": "strength"}), state, Dice(2))
+    assert not result.success and "out cold" in result.summary and not result.deltas
+    rest = rs.resolve(Action("rest", "pc", {"length": "long"}), state, Dice(2))
+    assert any(d.target == "@clock" for d in rest.deltas)  # time still passes
+
+
+def test_items_are_matched_without_case(rs):
+    state = _state(rs, hp=1, items={"Bandages": 1, "Ration": 2})
+    treated = rs.resolve(Action("treat", "pc", {"target": "pc"}), state, Dice(2))
+    assert treated.success
+    state["entities"]["pc"]["treatment_uses"] = 1
+    used = rs.resolve(Action("treat", "pc", {"target": "pc"}), state, Dice(2))
+    assert StateDelta("remove", "pc", "items.Bandages") in used.deltas
+    rested = rs.resolve(Action("rest", "pc", {"length": "long"}), state, Dice(2))
+    assert StateDelta("set", "pc", "items.Ration", 1) in rested.deltas
+
+
+def test_treatment_uses_up_the_kit(rs):
+    state = _state(rs, hp=1, items={"bandages": 1}, treatment_uses=1, conditions=["poisoned"])
+    result = rs.resolve(Action("treat", "pc", {"target": "pc"}), state, Dice(2))
+    assert StateDelta("remove", "pc", "items.bandages") in result.deltas
+    assert StateDelta("set", "pc", "conditions", []) in result.deltas
+    state["entities"]["pc"]["items"] = {}
+    assert rs.resolve(Action("treat", "pc", {"target": "pc"}), state, Dice(2)).success is False
+
+
+def test_dead_and_out_cannot_act_and_the_dead_end_the_campaign(rs):
+    state = _state(rs, out_until=5)
+    assert rs.cannot_act(Action("freeform", "pc"), state) == "Hero is out cold."
+    state["clock"] = 5
+    assert rs.cannot_act(Action("freeform", "pc"), state) is None
+    state["entities"]["pc"]["dead"] = True
+    assert rs.cannot_act(Action("freeform", "pc"), state) == "Hero is dead."
+    assert rs.campaign_over(state, ["pc"]) is True
+
+
+# --- rests ------------------------------------------------------------------------------
+
+
+def test_short_rest_heals_and_passes_ten_minutes(rs):
+    state = _state(rs, hp=2)
+    result = rs.resolve(Action("rest", "pc", {"length": "short"}), state, Dice(1))
+    assert StateDelta("add", "@clock", "", 100) in result.deltas
+    assert any(d.path == "hp" for d in result.deltas)
+
+
+def test_long_rest_eats_heals_and_refills_empty_luck(rs):
+    state = _state(rs, hp=2, items={"ration": 2})
+    result = rs.resolve(Action("rest", "pc", {"length": "long"}), state, Dice(1))
+    assert StateDelta("set", "pc", "items.ration", 1) in result.deltas
+    assert StateDelta("add", "@clock", "", 8 * 600) in result.deltas
+    assert any(d.path == "luck" and d.value >= 1 for d in result.deltas)
+    assert "eats and heals" in result.summary
+
+
+def test_no_food_heals_nothing_then_starves(rs):
+    state = _state(rs, hp=5, luck=1)
+    result = rs.resolve(Action("rest", "pc", {"length": "long"}), state, Dice(1))
+    assert StateDelta("set", "pc", "unfed_days", 1) in result.deltas
+    assert not any(d.path == "hp" for d in result.deltas)
+    state["entities"]["pc"]["unfed_days"] = 2
+    result = rs.resolve(Action("rest", "pc", {"length": "long"}), state, Dice(1))
+    assert "starving" in result.summary
+
+
+def test_the_sick_lose_hp_instead_of_healing(rs):
+    state = _state(rs, hp=7, max_hp=9, items={"ration": 1}, conditions=["sick"], luck=1)
+    result = rs.resolve(Action("rest", "pc", {"length": "long"}), state, Dice(1))
+    assert "is sick and loses" in result.summary
+
+
+def test_no_rest_mid_fight(rs):
+    state = {**_state(rs), "fight": {"first": "pcs", "round": 1}}
+    assert rs.resolve(Action("rest", "pc", {"length": "short"}), state, Dice(1)).success is False
+
+
+# --- reaction and morale ----------------------------------------------------------------
+
+
+def test_reaction_roll_sets_the_creatures_reaction(rs):
+    result = rs.resolve(Action("reaction", "pc", {"target": "foe"}), _state(rs), Dice(3))
+    text = result.details["reaction"]["text"]
+    assert StateDelta("set", "foe", "reaction", text) in result.deltas
+
+
+def test_a_lone_foe_at_a_third_of_its_hp_tests_morale(rs):
+    def broke(seed: int) -> bool:
+        state = _state(rs)
+        state["entities"]["foe"].update(hp=1, max_hp=9, morale=2)
+        state["fight"] = {"first": "pcs", "round": 1}
+        result = rs.resolve_attacks(
+            Action("freeform", "pc", foes=(Foe("foe"),)), None, state, Dice(seed)
+        )
+        return any(d.path in ("fled", "surrendered") for d in result.deltas)
+
+    seed = _seed_where(broke)
+    state = _state(rs)
+    state["entities"]["foe"].update(hp=1, max_hp=9, morale=2)
+    state["fight"] = {"first": "pcs", "round": 1}
+    result = rs.resolve_attacks(
+        Action("freeform", "pc", foes=(Foe("foe"),)), None, state, Dice(seed)
+    )
+    assert result.details["attacks"] == []  # it fled or gave up before attacking
+    assert StateDelta("set", "@fight", "", None) in result.deltas
+
+
+def test_fearless_foes_never_test(rs):
+    state = _state(rs)
+    state["entities"]["foe"].update(hp=1, max_hp=9, morale=None)
+    state["fight"] = {"first": "pcs", "round": 1}
+    for seed in range(20):
+        result = rs.resolve_attacks(
+            Action("freeform", "pc", foes=(Foe("foe"),)), None, state, Dice(seed)
+        )
+        assert not any(d.path == "morale_tested" for d in result.deltas)
+
+
+# --- fights -----------------------------------------------------------------------------
+
+
+def test_initiative_decides_whether_foes_attack_before_or_after(rs):
+    action = Action("freeform", "pc", foes=(Foe("foe"),))
+    for seed in range(10):
+        state = _state(rs)
+        before = rs.resolve_attacks(action, None, state, Dice(seed), "before")
+        fight = next(d.value for d in before.deltas if d.target == "@fight")
+        if fight["first"] == "foes":
+            assert len(before.details["attacks"]) == 1
+        else:
+            assert before.details["attacks"] == []
+
+
+def test_the_player_rolls_to_defend(rs):
+    state = _state(rs, agility=3)
+    state["fight"] = {"first": "pcs", "round": 1}
+    state["entities"]["foe"].update(hp=5, max_hp=5, damage="d6", morale=None)
+    result = rs.resolve_attacks(Action("freeform", "pc", foes=(Foe("foe"),)), None, state, Dice(9))
+    (row,) = result.details["attacks"]
+    d = row["defence"]
+    assert row["hit"] == (d["d20"] + 3 < d["dr"])
+    assert rs.roll_cards(result)[0].outcome in ("Hit", "Defended")
+
+
+def test_an_attack_rolls_strength_or_presence_and_armor_soaks(rs):
+    state = _state(rs, strength=1)
+    state["entities"]["foe"].update(hp=20, max_hp=20, armor=3)
+    seed = _seed_where(
+        lambda s: rs.resolve(Action("attack", "pc", {"target": "foe"}), state, Dice(s)).success
+    )
+    result = rs.resolve(Action("attack", "pc", {"target": "foe"}), state, Dice(seed))
+    assert result.details["test"]["ability"] == "Strength"
+    assert 1 <= result.details["soak"] <= 6
+    ranged = rs.resolve(Action("attack", "pc", {"target": "foe", "ranged": True}), state, Dice(1))
+    assert ranged.details["test"]["ability"] == "Presence"
+
+
+def test_validate_delta_guards_the_numbers(rs):
+    state = _state(rs)
+    assert rs.validate_delta(StateDelta("set", "pc", "strength", 6), state)
+    assert not rs.validate_delta(StateDelta("set", "pc", "strength", 7), state)
+    assert not rs.validate_delta(StateDelta("set", "pc", "hp", -1), state)
+    assert not rs.validate_delta(StateDelta("create", "pc", "luck", 3), state)
+    assert not rs.validate_delta(StateDelta("set", "pc", "armor", 4), state)
+
+
+def test_fight_numbers_cannot_come_from_a_model(rs):
+    state = _state(rs)
+    assert not rs.validate_delta(StateDelta("create", "foe", "dr_to_hit", 2), state)
+    new_npc = {"kind": "character", "name": "Ghost", "dr_to_defend": 20}
+    assert not rs.validate_delta(StateDelta("create", "ghost", "", new_npc), state)
+    assert not rs.validate_delta(StateDelta("set", "foe", "dr_to_hit", 1), state)
+    assert rs.validate_delta(StateDelta("set", "foe", "dr_to_hit", 14), state)
+
+
+def test_foes_still_attack_a_bleeding_character_who_can_act(rs):
+    bleeding = {"dies_at": 5000, "dr": 16, "last_dr": 18}
+    state = _state(rs, hp=0, bleeding=bleeding)
+    state["entities"]["foe"].update(hp=5, max_hp=5, damage="d4", morale=None)
+    state["fight"] = {"first": "pcs", "round": 1}
+    action = Action("freeform", "pc", foes=(Foe("foe"),))
+    result = rs.resolve_attacks(action, None, state, Dice(2))
+    (row,) = result.details["attacks"]
+    assert row["defence"]["dr"] == 16
+
+
+def test_morale_is_tested_afresh_in_a_new_fight(rs):
+    state = _state(rs)
+    state["entities"]["foe"].update(
+        hp=9, max_hp=9, morale=7, morale_tested=True, fled=True, surrendered=True
+    )
+    action = Action("freeform", "pc", foes=(Foe("foe"),))
+    result = rs.resolve_attacks(action, None, state, Dice(1), "before")
+    for flag in ("morale_tested", "fled", "surrendered"):
+        assert StateDelta("set", "foe", flag, False) in result.deltas
+
+
+def test_a_fixed_damage_number_round_trips(rs):
+    assert roll_of("7", "x") == roll_of(7, "x")
+    state = _state(rs)
+    state["entities"]["foe"].update(hp=5, max_hp=5, damage="7", morale=None)
+    state["fight"] = {"first": "pcs", "round": 1}
+    seed = _seed_where(
+        lambda s: rs.resolve_attacks(
+            Action("freeform", "pc", foes=(Foe("foe"),)), None, state, Dice(s)
+        ).details["attacks"][0]["hit"]
+    )
+    result = rs.resolve_attacks(
+        Action("freeform", "pc", foes=(Foe("foe"),)), None, state, Dice(seed)
+    )
+    assert result.details["attacks"][0]["damage"] == 7
+
+
+def test_earlier_casualties_count_for_morale(rs):
+    state = _state(rs)
+    for eid in ("a", "b", "c", "d"):
+        state["entities"][eid] = {
+            "kind": "character",
+            "name": eid,
+            "hp": 5,
+            "max_hp": 5,
+            "morale": 2,
+        }
+    state["entities"]["a"]["hp"] = 0
+    state["entities"]["b"]["hp"] = 0
+    state["fight"] = {"first": "pcs", "round": 2, "foes": ["a", "b", "c", "d"]}
+    action = Action("freeform", "pc", foes=(Foe("c"), Foe("d")))
+    result = rs.resolve_attacks(action, None, state, Dice(1))
+    assert StateDelta("set", "c", "morale_tested", True) in result.deltas
+    fight = next(d.value for d in result.deltas if d.target == "@fight")
+    assert fight is None or fight["foes"] == ["a", "b", "c", "d"]

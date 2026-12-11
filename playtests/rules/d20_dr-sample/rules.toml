@@ -1,0 +1,142 @@
+# A small made-up rules pack for the d20_dr ruleset, for tests and play-tests.
+# Real packs live under AIGM_DATA_DIR/rules/<pack>/rules.toml, never on GitHub (D-122).
+ruleset = "d20_dr"
+name = "Sample rules (d20 against a difficulty)"
+
+normal_dr = 12
+difficulty = [
+  { dr = 6, text = "trivial" },
+  { dr = 8, text = "easy" },
+  { dr = 10, text = "fair" },
+  { dr = 12, text = "usual" },
+  { dr = 14, text = "tricky" },
+  { dr = 16, text = "hard" },
+  { dr = 18, text = "near hopeless" },
+]
+
+# A 3d6 total turns into a modifier: the first row whose up_to reaches it.
+scores = [
+  { up_to = 4, modifier = -3 },
+  { up_to = 6, modifier = -2 },
+  { up_to = 8, modifier = -1 },
+  { up_to = 12, modifier = 0 },
+  { up_to = 14, modifier = 1 },
+  { up_to = 16, modifier = 2 },
+  { up_to = 18, modifier = 3 },
+]
+ability_range = [-3, 6]
+unarmed = "d2"
+
+reaction = [
+  { up_to = 3, text = "hostile" },
+  { up_to = 6, text = "wary" },
+  { up_to = 8, text = "indifferent" },
+  { up_to = 10, text = "warm" },
+  { up_to = 12, text = "eager to help" },
+]
+
+
+[abilities.strength]
+name = "Strength"
+text = "Lift, shove, hit in close."
+[abilities.agility]
+name = "Agility"
+text = "Dodge, climb, keep your footing, run."
+[abilities.presence]
+name = "Presence"
+text = "Notice, aim, talk your way out."
+[abilities.toughness]
+name = "Toughness"
+text = "Shrug off poison, cold and drink."
+[abilities.spirit]
+name = "Spirit"
+text = "Hold your nerve; work strange powers."
+
+
+[rest]
+short_heal = "d4"
+short_minutes = 10
+long_heal = "d8"
+long_hours = 8
+text = "A breather patches you up a little; a night's sleep, more."
+food = ["ration"]
+starving_after = 2
+starving_loss = "d4"
+sick = ["poisoned", "sick"]
+sick_loss = "d6"
+
+[treatment]
+items = ["bandages"]
+heal = "d6"
+uses = 4
+cures = ["poisoned", "sick"]
+text = "Bandages stop bleeding and poison and heal a little; Presence plus four uses."
+
+[carry]
+base = 8
+over_dr = 2
+most_times = 2
+text = "Carry eight things plus your Strength; past that, moving is harder."
+
+[morale]
+flee_up_to = 3
+text = "Foes who lose heart run on a low roll and give up on a high one."
+
+[[broken]]
+roll = 1
+effect = "dead"
+text = "That's the end of you."
+[[broken]]
+roll = 2
+effect = "bleeding"
+text = "You bleed badly and die soon unless someone helps."
+hours = "d2"
+dr = 16
+last_dr = 18
+[[broken]]
+roll = 3
+effect = "injury"
+text = "A knock to the head leaves you dazed for days."
+out_hours = 1
+ability = "presence"
+amount = -3
+days = "d8"
+[[broken]]
+roll = 4
+effect = "limb"
+text = "Something breaks; you are out for a moment."
+out_rounds = "d4"
+hp = "d4"
+lasting = [{ weight = 5, text = "a broken arm" }, { weight = 1, text = "a lost eye" }]
+[[broken]]
+roll = 5
+effect = "out"
+text = "You black out and wake with nothing left in you."
+out_rounds = "d4"
+hp = 1
+luck = 0
+[[broken]]
+roll = 6
+effect = "out"
+text = "You black out briefly and wake with some fight left."
+out_rounds = "d2"
+hp = "d4"
+luck = "d2"
+
+[danger.weak]
+hp = "d4"
+morale = 5
+damage = "d4"
+[danger.normal]
+hp = "d6+2"
+morale = 7
+armor = 1
+damage = "d6"
+[danger.tough]
+hp = "2d6+6"
+morale = 9
+armor = 2
+damage = "d8"
+
+[texts]
+tests = "Roll a d20, add the ability, and meet the number."

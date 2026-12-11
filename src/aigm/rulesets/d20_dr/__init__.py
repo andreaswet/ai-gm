@@ -35,7 +35,7 @@ from aigm.ruleset import (
     StateDelta,
     UnknownTargetError,
 )
-from aigm.rulesets.d20_dr import creation, effects, fight, gear, panel, sheet
+from aigm.rulesets.d20_dr import creation, effects, features, fight, gear, panel, sheet
 from aigm.rulesets.d20_dr.pack import ABILITIES, RulesPack, load_rules_pack
 from aigm.rulesets.d20_dr.sheet import Changes
 
@@ -511,7 +511,7 @@ class D20DR:
             return Resolution(False, f"{who}'s {weapon.name} is already loaded")
         if not sheet.carries(char, self.pack.gear.shot):
             return Resolution(False, f"{who} has no {self.pack.gear.shot} left")
-        needed = weapon.reload
+        needed = features.reload_actions(self.pack.features, char) or weapon.reload
         done = (char.get("reloading") or {}).get(weapon.name, 0) + 1
         if done >= needed:
             changes.set(action.actor, "reloading", {})

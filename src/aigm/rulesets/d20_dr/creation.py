@@ -4,7 +4,8 @@ The pack gives the tables and classes; code rolls and checks every pick.
 
 - ``[tables.<id>]``: ``die`` and ``rows``. A row has ``roll`` (or ``from`` and ``to``),
   ``text``, and what it gives: ``items`` (name to a count or dice such as ``"d4"``),
-  ``weapon``, ``armor``, ``hat``, ``silver`` (dice) times ``silver_times``, ``feature``,
+  ``weapon``, ``armor``, ``hat``, ``silver`` (dice) times ``silver_times``, ``feature`` (a
+  name from ``[features]``),
   and ``table`` (another table rolled as well, such as a pet).
 - ``[creation]``: ``gear`` (tables every character rolls), ``weapons``, ``clothing`` and
   ``hats`` (the tables a class rolls with its own die), ``traits`` (tables the player may
@@ -12,9 +13,9 @@ The pack gives the tables and classes; code rolls and checks every pick.
   starts with, plus Presence).
 - ``[classes.<id>]``: ``name``, ``text``, ``abilities`` (modifier changes), ``hp`` (dice
   added to Toughness), ``luck_die``, ``weapon_die`` / ``clothing_die`` / ``hat_die`` (0 for
-  none), or a fixed ``weapon``; ``items``; ``features`` (tables rolled at the start, each
-  once); ``best_of_four`` (roll 4d6 and drop the lowest for each ability, for those with
-  no class).
+  none), or a fixed ``weapon``; ``items``; ``grants`` (features every member has);
+  ``features`` (tables rolled at the start, each once); ``best_of_four`` (roll 4d6 and
+  drop the lowest for each ability, for those with no class).
 """
 
 from __future__ import annotations
@@ -75,6 +76,7 @@ class Klass:
     weapon: str = ""
     items: dict[str, Roll] = field(default_factory=dict)
     features: tuple[str, ...] = ()
+    grants: tuple[str, ...] = ()
     best_of_four: bool = False
 
 
@@ -116,7 +118,9 @@ def _row(row: dict[str, Any], where: str) -> Row:
     )
 
 
-def read(data: dict[str, Any], weapons: set[str], armor: set[str], hats: set[str]) -> Creation:
+def read(
+    data: dict[str, Any], weapons: set[str], armor: set[str], hats: set[str], features: set[str]
+) -> Creation:
     tables = {}
     for tid, table in data.get("tables", {}).items():
         rows = tuple(_row(r, f"tables.{tid}") for r in table["rows"])
@@ -135,6 +139,8 @@ def read(data: dict[str, Any], weapons: set[str], armor: set[str], hats: set[str
                 raise ValueError(f"{where}: unknown armor {row.armor!r}")
             if row.hat and row.hat not in hats:
                 raise ValueError(f"{where}: unknown hat {row.hat!r}")
+            if row.feature and row.feature not in features:
+                raise ValueError(f"{where}: unknown feature {row.feature!r}")
     spec = data.get("creation")
     if spec is None:
         return Creation(tables, {}, (), "", "", "", (), "", 0)
@@ -151,9 +157,12 @@ def read(data: dict[str, Any], weapons: set[str], armor: set[str], hats: set[str
         mods = row.get("abilities", {})
         if any(k not in ABILITY_IDS or type(v) is not int for k, v in mods.items()):
             raise ValueError(f"{where}.abilities must give whole numbers for abilities")
-        features = tuple(row.get("features", ()))
-        if any(f not in tables for f in features):
+        tables_rolled = tuple(row.get("features", ()))
+        if any(f not in tables for f in tables_rolled):
             raise ValueError(f"{where}.features must name tables")
+        grants = tuple(row.get("grants", ()))
+        if any(g not in features for g in grants):
+            raise ValueError(f"{where}.grants must name features")
         weapon = str(row.get("weapon", ""))
         if weapon and weapon not in weapons:
             raise ValueError(f"{where}: unknown weapon {weapon!r}")
@@ -169,7 +178,8 @@ def read(data: dict[str, Any], weapons: set[str], armor: set[str], hats: set[str
             hat_die=int(row.get("hat_die", 0)),
             weapon=weapon,
             items={k: roll_of(v, f"{where}.items.{k}") for k, v in row.get("items", {}).items()},
-            features=features,
+            features=tables_rolled,
+            grants=grants,
             best_of_four=row.get("best_of_four") is True,
         )
     if not classes:
@@ -392,6 +402,7 @@ def _kit(c: Creation, pack: Any, klass: Klass, abilities: dict[str, int], dice: 
         count = _count(dice, spec, item)
         if count > 0:
             kit["items"][item] = kit["items"].get(item, 0) + count
+    kit["features"].extend(klass.grants)
     for tid in klass.features:
         table = c.tables[tid]
         (n,) = dice.roll(1, table.die, label=tid)

@@ -32,6 +32,8 @@ from typing import Any
 from aigm.ruleset import DANGER_WORDS, RulesPackError
 from aigm.rulesets.d20_dr.creation import Creation
 from aigm.rulesets.d20_dr.creation import read as read_creation
+from aigm.rulesets.d20_dr.features import Feature
+from aigm.rulesets.d20_dr.features import read as read_features
 from aigm.rulesets.d20_dr.gear import Gear
 from aigm.rulesets.d20_dr.gear import read as read_gear
 from aigm.rulesets.d20_dr.rolls import Roll, roll_of
@@ -150,6 +152,8 @@ class RulesPack:
     texts: dict[str, str]
     gear: Gear
     """Weapons, armor, hats, guns and foe sheets."""
+    features: dict[str, Feature]
+    """Class features and the numbers they change."""
     creation: Creation
     """Classes and the tables a new character rolls on."""
 
@@ -240,6 +244,7 @@ def parse(data: dict[str, Any]) -> RulesPack:
     carry = data["carry"]
     treat = data["treatment"]
     gear = read_gear(data)
+    features = read_features(data, set(gear.weapons))
     return RulesPack(
         name=_text(data["name"], "name"),
         abilities=abilities,
@@ -280,7 +285,10 @@ def parse(data: dict[str, Any]) -> RulesPack:
         danger=danger,
         texts={_text(k, "texts"): _text(v, f"texts.{k}") for k, v in data.get("texts", {}).items()},
         gear=gear,
-        creation=read_creation(data, set(gear.weapons), set(gear.armor), set(gear.hats)),
+        features=features,
+        creation=read_creation(
+            data, set(gear.weapons), set(gear.armor), set(gear.hats), set(features)
+        ),
     )
 
 

@@ -27,7 +27,7 @@ from aigm.core import hexes
 from aigm.core.hexes import Hex, HexBoard
 from aigm.dice import Dice
 from aigm.ruleset import JSON, IntentError
-from aigm.rulesets.d20_dr import fight, sheet, ships, voyage
+from aigm.rulesets.d20_dr import fight, sheet, ships, voyage, yard
 from aigm.rulesets.d20_dr.rolls import Roll, roll_of
 from aigm.rulesets.d20_dr.sea import Sea
 from aigm.rulesets.d20_dr.sheet import Changes
@@ -153,7 +153,7 @@ class Sail:
 
     def skill(self, sid: str) -> int:
         """The crew's skill now: stores, hull and crew count can lower it."""
-        return voyage.skill_now(self.sea, self.block(sid))[0]
+        return voyage.skill_now(self.sea, self.block(sid), self.changes.clock)[0]
 
     def traits(self, sid: str) -> frozenset[str]:
         return self.types[self.block(sid)["type"]].traits
@@ -171,7 +171,8 @@ class Sail:
     def speed_now(self, sid: str) -> tuple[int, int]:
         """The hexes and turns a ship has at the start of its turn, wind and weather counted."""
         block = self.block(sid)
-        kind, speed, point = self.types[block["type"]], block["speed"], self.point(sid)
+        kind, point = self.types[block["type"]], self.point(sid)
+        speed = max(0, block["speed"] + yard.fouled(self.sea.repair, block, self.changes.clock))
         if point is None:
             return speed, 2
         weather = self.fight.get("weather") or {}
@@ -234,7 +235,8 @@ class Sail:
 
     def attacks(self, sid: str, order: str) -> int:
         block = self.block(sid)
-        return self.types[block["type"]].attacks_now(order, block["hp"], block["max_hp"])
+        count = self.types[block["type"]].attacks_now(order, block["hp"], block["max_hp"])
+        return count + yard.extra_attacks(self.sea.upgrades, block, order)
 
     def ram(self, sid: str, target: str) -> None:
         """Both ships roll their ram die, plus a point for each hex each moved last."""

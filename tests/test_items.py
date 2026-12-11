@@ -8,7 +8,7 @@ from pathlib import Path
 from aigm.core import Entity, GameState, Scene
 from aigm.llm import Completion, FakeProvider, Usage
 from aigm.pipeline import Providers
-from aigm.pipeline.items import ITEMS, item_deltas, spent_by_rules
+from aigm.pipeline.items import ITEMS, earned_by_rules, item_deltas, spent_by_rules
 from aigm.session import CampaignSession
 
 
@@ -84,6 +84,20 @@ def test_only_the_rest_of_a_bigger_report_is_taken() -> None:
     rows = [{"id": "pc", "item": "Ration", "change": "used", "count": 2}]
     deltas, bad = item_deltas({"items": rows}, after, ["pc"], None, spent_by_rules(before, after))
     assert bad == [] and deltas[0].value["Ration"] == 1
+
+
+def test_coins_the_rules_paid_are_not_paid_again() -> None:
+    before = _state()
+    after = before.copy()
+    after.entities["pc"].attrs = {**after.entities["pc"].attrs, "coins": {"silver": 100}}
+    earned = earned_by_rules(before, after, {"silver": 1})
+    assert earned == {"pc": {"silver": 100}}
+    rows = [{"id": "pc", "item": "silver", "change": "gained", "count": 100}]
+    deltas, bad = item_deltas({"items": rows}, after, ["pc"], {"silver": 1}, None, earned)
+    assert deltas == [] and bad == [(rows[0], "the rules already paid it")]
+    more = [{"id": "pc", "item": "silver", "change": "gained", "count": 130}]
+    deltas, bad = item_deltas({"items": more}, after, ["pc"], {"silver": 1}, None, earned)
+    assert bad == [] and deltas[0].value == {"silver": 130}
 
 
 def test_no_report_changes_nothing() -> None:

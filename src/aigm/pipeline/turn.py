@@ -97,7 +97,7 @@ from aigm.pipeline.intent import (
     _parse_foes,
     _parse_surprise,
 )
-from aigm.pipeline.items import item_deltas, items_brief, spent_by_rules
+from aigm.pipeline.items import earned_by_rules, item_deltas, items_brief, spent_by_rules
 from aigm.pipeline.jobs import job_deltas, jobs_brief
 from aigm.pipeline.minds import (
     EXTRACTOR_OUTPUT,
@@ -1484,7 +1484,8 @@ class TurnPipeline:
         # Items change hands only through code (D-055, issue #271).
         units = self.ruleset.coin_units() if isinstance(self.ruleset, Coins) else None
         spent = spent_by_rules(state, new_state)  # not taken twice (issue #491)
-        moved, bad_items = item_deltas(output, new_state, pcs, units, spent)
+        earned = earned_by_rules(state, new_state, units)  # nor paid twice
+        moved, bad_items = item_deltas(output, new_state, pcs, units, spent, earned)
         # Places remember the player's crimes, and who knows about them (D-083).
         wrongs, bad_crimes = crime_deltas(output, new_state, pcs)
         # Things set for a later time on the clock (D-084).

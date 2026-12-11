@@ -399,6 +399,17 @@ class AbilityLists(Protocol):
 
 
 @runtime_checkable
+class HexBoards(Protocol):
+    """Optional: the hex board of the fight in progress, for the AI and the play page
+    (D-123): ``board`` (``aigm.core.hexes.HexBoard.to_json``), ``markers`` (by entity id:
+    ``at``, a hex name, ``facing`` 0-5 and ``party``, whether it is the player's side) and
+    ``note``, the ruleset's own line about the board (such as the wind); ``None`` without a
+    hex-board fight."""
+
+    def hex_board(self, state: JSON) -> JSON | None: ...
+
+
+@runtime_checkable
 class FightBoards(Protocol):
     """Optional: the square-grid board of the fight in progress, for the AI and the play
     page (D-120): the board's JSON with ``size`` (meters a square), ``party`` (the ids on

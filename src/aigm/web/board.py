@@ -7,9 +7,11 @@ the squares and only walls' outlines, the reachable squares and the markers go o
 
 from __future__ import annotations
 
+import math
+
 from markupsafe import Markup, escape
 
-from aigm.session import Board, BoardView, square_name
+from aigm.session import FACINGS, Board, BoardView, HexView, square_name
 
 CELL = 44
 EDGE = 24
@@ -137,3 +139,69 @@ def _description(view: BoardView) -> str:
 def board_tags(board: Board) -> list[str]:
     """The terrain tags this board uses, for the legend."""
     return sorted(set(board.tags.values()))
+
+
+HEX = 22
+"""A hex's centre-to-corner size on the play page."""
+
+
+def _hex_centre(col: int, row: int) -> tuple[float, float]:
+    tall = math.sqrt(3) * HEX
+    return EDGE + HEX + 1.5 * HEX * col, EDGE + tall * (row + 0.5 * (col & 1)) + tall / 2
+
+
+def hex_svg(view: HexView) -> Markup:
+    """A hex-board fight (D-123): flat-topped hexes, each marker with a line to its bow."""
+    board = view.board
+    tall = math.sqrt(3) * HEX
+    width = EDGE + HEX * (1.5 * board.width + 0.5) + 2
+    height = EDGE + tall * (board.height + 0.5) + 2
+    where = "; ".join(
+        f"{m.name} at {square_name(m.hex)} facing {FACINGS[m.facing % 6]}" for m in view.markers
+    )
+    parts = [
+        f'<svg class="board-svg" viewBox="0 0 {width:.0f} {height:.0f}" role="img" '
+        'aria-labelledby="hex-title hex-desc">',
+        '<title id="hex-title">Sea fight</title>',
+        f'<desc id="hex-desc">{escape(where)}. {escape(view.note)}</desc>',
+    ]
+    for x in range(board.width):
+        cx, _ = _hex_centre(x, 0)
+        parts.append(
+            f'<text class="b-label" x="{cx:.1f}" y="{EDGE - 7}" text-anchor="middle">'
+            f"{chr(ord('A') + x)}</text>"
+        )
+    for y in range(board.height):
+        _, cy = _hex_centre(0, y)
+        parts.append(
+            f'<text class="b-label" x="{EDGE - 6}" y="{cy + 4:.1f}" '
+            f'text-anchor="end">{y + 1}</text>'
+        )
+    for y in range(board.height):
+        for x in range(board.width):
+            cx, cy = _hex_centre(x, y)
+            corners = " ".join(
+                f"{cx + HEX * math.cos(math.radians(a)):.1f},"
+                f"{cy + HEX * math.sin(math.radians(a)):.1f}"
+                for a in range(0, 360, 60)
+            )
+            cls = "b-open" if board.is_open((x, y)) else "b-wall"
+            parts.append(
+                f'<polygon class="{cls} b-hex" points="{corners}">'
+                f"<title>{square_name((x, y))}</title></polygon>"
+            )
+    for m in view.markers:
+        cx, cy = _hex_centre(*m.hex)
+        angle = math.radians(m.facing * 60)
+        bx, by = cx + (HEX - 3) * math.sin(angle), cy - (HEX - 3) * math.cos(angle)
+        cls = "b-party" if m.party else "b-foe"
+        parts.append(
+            f'<g class="b-marker"><title>{escape(m.name)} at {square_name(m.hex)}, facing '
+            f"{FACINGS[m.facing % 6]}</title>"
+            f'<line class="b-bow" x1="{cx:.1f}" y1="{cy:.1f}" x2="{bx:.1f}" y2="{by:.1f}"/>'
+            f'<circle class="{cls}" cx="{cx:.1f}" cy="{cy:.1f}" r="{HEX * 0.55:.1f}"/>'
+            f'<text class="b-mark" x="{cx:.1f}" y="{cy + 5:.1f}" text-anchor="middle">'
+            f"{escape(m.mark)}</text></g>"
+        )
+    parts.append("</svg>")
+    return Markup("".join(parts))

@@ -109,6 +109,30 @@ def bearing(a: Hex, b: Hex) -> float:
     return math.degrees(math.atan2(bx - ax, ay - by)) % 360
 
 
+def describe(board: HexBoard, markers: dict[str, tuple[Hex, int]], names: dict[str, str]) -> str:
+    """The hex board as text for the AI: its size, what is blocked, and each marker."""
+    last = chr(ord("A") + board.width - 1)
+    blocked = [
+        hex_name((x, y))
+        for y in range(board.height)
+        for x in range(board.width)
+        if not board.is_open((x, y))
+    ]
+    where = [
+        f"{names.get(eid, eid)} at {hex_name(at)} facing {FACINGS[facing % 6]}"
+        for eid, (at, facing) in markers.items()
+    ]
+    return "\n".join(
+        [
+            f"Hex board: {board.width} by {board.height} flat-topped hexes, columns A-{last} "
+            f"left to right (odd columns half a hex lower), rows 1-{board.height} top to "
+            "bottom; facings north, north-east, south-east, south, south-west, north-west.",
+            "Blocked: " + (", ".join(blocked) if blocked else "none") + ".",
+            "; ".join(where) + ".",
+        ]
+    )
+
+
 @dataclass(frozen=True)
 class HexBoard:
     """A board of hexes as a text grid, one character per hex: ``rows[y][x]`` is hex

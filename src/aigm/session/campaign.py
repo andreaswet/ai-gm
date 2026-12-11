@@ -38,11 +38,13 @@ from aigm.core import (
     entity_label,
     entity_name,
     entity_title,
+    hexes,
 )
 from aigm.core.board import Board
 from aigm.core.board import reach as board_reach
 from aigm.core.clock import clock_label
 from aigm.core.delta import apply_recorded_delta
+from aigm.core.hexes import HexBoard
 from aigm.dice import BACKGROUND, Dice
 from aigm.llm import load_prompt
 from aigm.memory import MemoryStore
@@ -73,6 +75,7 @@ from aigm.ruleset import (
     CreationStep,
     ExtraBars,
     FightBoards,
+    HexBoards,
     ItemHints,
     Panel,
     Pick,
@@ -325,6 +328,25 @@ class BoardMarker:
     party: bool
     square: tuple[int, int]
     current: bool = False
+
+
+@dataclass(frozen=True)
+class HexMarker:
+    id: str
+    name: str
+    mark: str
+    party: bool
+    hex: tuple[int, int]
+    facing: int
+
+
+@dataclass(frozen=True)
+class HexView:
+    """A hex-board fight as the play page shows it (D-123)."""
+
+    board: HexBoard
+    markers: tuple[HexMarker, ...]
+    note: str
 
 
 @dataclass(frozen=True)
@@ -1143,6 +1165,27 @@ class CampaignSession:
             player=view(state.pcs(self._player_id)[0]),
             clock=clock_label(state.clock, self.ruleset.clock_units()),
         )
+
+    def hex_view(self) -> HexView | None:
+        """The hex board of the fight in progress and where each marker is, if any."""
+        if not isinstance(self.ruleset, HexBoards):
+            return None
+        with self._open():
+            state = self._state
+            data = self.ruleset.hex_board(state.to_json())
+        if data is None:
+            return None
+        markers = []
+        for eid, m in data["markers"].items():
+            at = hexes.parse_hex(str(m.get("at", "")))
+            if at is None:
+                continue
+            name = entity_title(state.entities[eid].attrs) if eid in state.entities else ""
+            name = name or eid
+            party = bool(m.get("party"))
+            markers.append(HexMarker(eid, name, name[:1].upper(), party, at, int(m["facing"])))
+        board = HexBoard.from_json(data["board"])
+        return HexView(board, tuple(markers), str(data.get("note") or ""))
 
     def board_view(self) -> BoardView | None:
         """The fight board and who stands where, when the fight in progress is on one."""

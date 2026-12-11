@@ -126,6 +126,21 @@
             <p class="place-description">{{ scene.location.description }}</p>
           {% endif %}
         </header>
+        {% if hex_svg %}
+        <details class="fight-board" open>
+          <summary>Sea fight</summary>
+          <figure class="board-figure">
+            <div class="board-scroll">{{ hex_svg }}</div>
+            <figcaption class="board-legend">
+              <span><i class="key party"></i>party</span>
+              <span><i class="key foe"></i>foes</span>
+              <span><i class="key wall"></i>rocks</span>
+              <span>the line points to the bow</span>
+              {% if hex_note %}<span>{{ hex_note }}</span>{% endif %}
+            </figcaption>
+          </figure>
+        </details>
+        {% endif %}
         {% if board_svg %}
         <details class="fight-board" open>
           <summary>Board · {{ board.board.name }}</summary>

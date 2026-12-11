@@ -671,3 +671,19 @@ def test_a_failed_morale_roll_stands_when_it_spoils_the_plan(rs):
     assert "Morale 3: the crew is frozen with terror." in notes
     assert any(n.startswith("The crew can't carry out the orders") for n in notes)
     assert _fight(result)["terrified"] is True
+
+
+def test_the_hex_board_for_the_ai_and_the_play_page(windy):
+    from aigm.core import GameState
+    from aigm.pipeline.turn import _hex_text
+
+    state = _state(windy)
+    assert windy.hex_board(state) is None
+    state["fight"] = _alongside(windy, state)
+    state["fight"]["wind"], state["fight"]["weather"] = 0, {"effect": "fair"}
+    view = windy.hex_board(state)
+    assert view["markers"]["gull"] == {"at": "E6", "facing": 0, "party": True}
+    assert view["markers"]["raven"]["party"] is False
+    assert view["note"] == "Wind from the north (fair)."
+    text = _hex_text(view, GameState.from_json(state))
+    assert "The Gull at E6 facing north" in text and text.endswith("Wind from the north (fair).")

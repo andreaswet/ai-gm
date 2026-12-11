@@ -108,5 +108,5 @@ def reload_actions(known: dict[str, Feature], char: JSON) -> int:
     return min(found) if found else 0
 
 
-def keeps_weapon(known: dict[str, Feature], char: JSON) -> bool:
-    return any(f.keeps_weapon for f, _ in held(known, char))
+def keeps_weapon(known: dict[str, Feature], char: JSON, weapon: str) -> bool:
+    return any(f.keeps_weapon and _fits(f, weapon) for f, _ in held(known, char))

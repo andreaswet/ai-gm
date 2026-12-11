@@ -88,3 +88,9 @@ def test_unknown_features_are_refused(tmp_path):
     (folder / "rules.toml").write_text(text.replace('grants = ["old friend"]', 'grants = ["x"]'))
     with pytest.raises(RulesPackError):
         with_rules_pack(folder)
+
+
+def test_a_feature_keeps_only_its_named_weapons(rs):
+    state = _state(rs, weapon="Spear", features=["old friend"])
+    result = _attack(rs, state, Script(1))
+    assert any(d.path == "broken_weapons" for d in result.deltas)

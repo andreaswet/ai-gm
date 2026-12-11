@@ -310,7 +310,7 @@ def _fumble(pack: RulesPack, changes: Changes, eid: str, weapon: Weapon | None, 
         if row.broken:
             break_weapon(changes, eid, weapon.name)
         return
-    if features.keeps_weapon(pack.features, changes[eid]):
+    if features.keeps_weapon(pack.features, changes[eid], weapon.name):
         if changes[eid].get("weapon") == weapon.name:
             changes.set(eid, "weapon", None)
             items = dict(changes[eid].get("items") or {})

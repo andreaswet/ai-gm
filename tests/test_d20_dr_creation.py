@@ -181,3 +181,9 @@ def test_a_row_that_only_describes_something_is_kept_as_an_item(rs):
                 assert sheet["items"][pet] >= 1
                 found = True
     assert found
+
+
+def test_empty_clothing_or_hat_rows_are_not_items(rs):
+    for seed in range(30):
+        sheet = rs.finish(rs.roll_rest({"class": "brawler", "name": "Bo"}, Dice(seed)))
+        assert "no hat" not in sheet["items"]

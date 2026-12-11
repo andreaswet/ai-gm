@@ -697,3 +697,48 @@ def test_a_broken_crew_takes_no_orders_in_a_fight(rs):
     notes = result.details["notes"]
     assert "The crew has broken: it takes no orders." in notes
     assert not any(n.startswith("full sail") for n in notes)
+
+
+# --- specialist crew ---
+
+
+def test_a_gun_captain_lowers_the_dr_of_the_ship_attacks(rs):
+    state = _state(rs, mine={"specialists": ["gunner"]})
+    sail = _sail(rs, state, _alongside(rs, state), Script(9, 5, 4, 1))
+    sail.fire("gull", "broadsides", "raven", None)  # 9 + skill 1 = 10 vs DR 10
+    assert sail.block("raven")["hp"] == 32
+    state = _state(rs, mine={"specialists": ["sots"]})
+    sail = _sail(rs, state, _alongside(rs, state), Script(12))
+    sail.fire("gull", "broadsides", "raven", None)  # 12 + 1 = 13 vs DR 14: drunk
+    assert sail.block("raven")["hp"] == 40 and "vs DR 14" in sail.changes.notes[0]
+
+
+def test_a_hard_mate_rerolls_one_failed_test_a_fight(rs):
+    state = _state(rs, mine={"specialists": ["mate"]})
+    sail = _sail(rs, state, _alongside(rs, state), Script(2, 15, 5, 4, 1, 3))
+    sail.fire("gull", "broadsides", "raven", None)
+    assert sail.block("raven")["hp"] == 32 and sail.fight["rerolls"] == {"gull": 1}
+    sail.fire("gull", "broadsides", "raven", None)  # 3 misses, and no reroll is left
+    assert sail.block("raven")["hp"] == 32
+
+
+def test_a_storied_captain_gives_an_extra_order_even_a_repeat(rs):
+    state = _state(rs, mine={"specialists": ["old_captain"]})
+    assert seafight.extra_orders(rs.pack.sea, state["entities"]["gull"]["ship"]) == 1
+    two = [{"order": "repair"}, {"order": "repair"}]
+    assert seafight.check_turn({"orders": two}, ["ann", "bo"], 1)[1] == two
+    with pytest.raises(IntentError, match="once"):
+        seafight.check_turn({"orders": two}, ["ann", "bo"], 0)
+    three = [{"order": "repair"}, {"order": "full_sail"}, {"order": "come_about"}]
+    assert len(seafight.check_turn({"orders": three}, ["ann", "bo"], 1)[1]) == 3
+
+
+def test_a_weather_witch_turns_the_wind_once_a_fight(rs):
+    state = _state(rs, mine={"specialists": ["weatherwitch"]})
+    fight_now = _alongside(rs, state)
+    fight_now["wind"], fight_now["weather"] = 0, {"effect": "fair"}
+    sail = _sail(rs, state, fight_now, Dice(1))
+    seafight._turn_wind(sail, "gull", {"order": "turn_wind", "side": "south", "speed": 1})
+    assert sail.fight["wind"] == 3 and sail.fight["weather"]["speed"] == 1
+    with pytest.raises(IntentError, match="no one aboard"):
+        seafight._turn_wind(sail, "gull", {"order": "turn_wind", "side": "north"})

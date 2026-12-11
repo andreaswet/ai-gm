@@ -221,6 +221,14 @@ class D20DR:
                 f"{u.id}: {u.name}" + (f" ({u.text})" if u.text else "") for u in upgrades.values()
             ),
         }
+        hands = self.pack.sea.specialists if self.pack.sea is not None else {}
+        specialist = {
+            **({"enum": list(hands)} if hands else {"type": "string"}),
+            "description": "The specialist's id: "
+            + "; ".join(
+                f"{h.id}: {h.name}" + (f" ({h.text})" if h.text else "") for h in hands.values()
+            ),
+        }
         difficulty = {
             "enum": list(self._words),
             "default": self._normal,
@@ -356,6 +364,14 @@ class D20DR:
                     },
                 },
                 {
+                    "description": "A specialist joins (add) or leaves (remove) the party "
+                    "ship's crew, such as a quartermaster or a master gunner.",
+                    "properties": {
+                        "kind": {"const": "crew_specialist"},
+                        "params": {"properties": {"add": specialist, "remove": specialist}},
+                    },
+                },
+                {
                     "description": "Something that lifts the crew's spirits: a prize taken, "
                     "or shore leave in port.",
                     "properties": {
@@ -382,7 +398,8 @@ class D20DR:
                     "crew's orders (D-124). Ram is the turn's only order. Board ends the sea "
                     "fight and lashes the ships together: the crews fight on as people, and "
                     "only a cast_off turn, once no one is fighting, frees the ship. "
-                    "For something_else, say `what`. "
+                    "For something_else, say `what`; for turn_wind (a specialist), the `side` "
+                    "the wind blows from and its `speed` (-1, 0 or 1). "
                     "Big ships' guns may be ordered once for each PC firing them.",
                     "properties": {
                         "kind": {"const": "ship_turn"},
@@ -406,6 +423,8 @@ class D20DR:
                                             "target": {"type": "string"},
                                             "by": {"type": "string"},
                                             "what": {"type": "string"},
+                                            "side": {"enum": list(hexes.FACINGS)},
+                                            "speed": {"type": "integer"},
                                         },
                                     },
                                 },
@@ -483,6 +502,7 @@ class D20DR:
             "upgrade_ship": self._upgrade_ship,
             "stow_cargo": self._stow_cargo,
             "crew_event": self._crew_event,
+            "crew_specialist": self._crew_specialist,
             "share_plunder": self._share_plunder,
             "ship_turn": self._ship_turn,
             "escape": self._escape,
@@ -829,6 +849,34 @@ class D20DR:
         yard.stow(changes, here, block, action.params)
         return self._done(here, "cargo", changes)
 
+    def _crew_specialist(
+        self, action: Action, state: JSON, changes: Changes, dice: Dice
+    ) -> Resolution:
+        here, block, sea = self._at_rest(action, state, changes)
+        add, drop = action.params.get("add"), action.params.get("remove")
+        known = {k.casefold(): k for k in sea.specialists} | {
+            h.name.casefold(): h.id for h in sea.specialists.values()
+        }
+        asked = add if add is not None else drop
+        sid = known.get(str(asked).strip().casefold()) if asked is not None else None
+        if (add is None) == (drop is None) or sid is None:
+            names = ", ".join(sea.specialists) or "none in this game"
+            raise IntentError(f"add or remove one specialist: {names}")
+        held = list(block.get("specialists") or [])
+        name = sea.specialists[sid].name
+        if add is not None:
+            if sid in held:
+                raise IntentError(f"{changes.name(here)} already has a {name}")
+            held.append(sid)
+        elif sid not in held:
+            raise IntentError(f"{changes.name(here)} has no {name}")
+        else:
+            held.remove(sid)
+        changes.set(here, "ship", {**dict(changes[here].get("ship") or {}), "specialists": held})
+        verb = "joins" if add is not None else "leaves"
+        changes.notes.append(f"A {name} {verb} the crew of {changes.name(here)}.")
+        return self._done(here, f"a {name} {verb}", changes)
+
     def _crew_event(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
         here, _, sea = self._at_rest(action, state, changes)
         event = action.params.get("event")
@@ -865,7 +913,7 @@ class D20DR:
         if fight_now and not fight_now.get("sea"):
             return Resolution(False, f"{who} is in a fight on deck, not at the helm")
         crew = [pc for pc in pcs if self._cannot_act(pc, changes) is None]
-        seafight.check_turn(params, crew)
+        seafight.check_turn(params, crew, seafight.extra_orders(sea, mine))
         started = not fight_now
         if not fight_now:
             target = params.get("target")

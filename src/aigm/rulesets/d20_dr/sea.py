@@ -21,6 +21,10 @@ The pack's ``[sea]`` table:
   that applies), ``short_handed`` (crew skill change below the least crew) and ``morale``
   (a morale roll of 2d6 + crew skill under this fails).
 - Repairs, careening, upgrades and the crew's spirits: see ``yard``.
+- ``[sea.specialists.<id>]``: crew who change how a ship does: ``name``, ``text``,
+  ``orders`` (extra crew actions a round, even one already taken), ``morale`` (added to
+  morale tests), ``rerolls`` (failed crew action tests rerolled a sea fight), ``winds``
+  (times a sea fight the wind may be turned) and ``dr`` (DR changes by order, or ``all``).
 """
 
 from __future__ import annotations
@@ -78,6 +82,54 @@ class Upgrade:
     ram_times: int = 1
 
 
+TESTS = ("broadsides", "small_arms", "full_sail", "come_about", "repair")
+"""The ship's tested crew actions, by order."""
+
+
+@dataclass(frozen=True)
+class Specialist:
+    """A crew member who changes how a ship does (``[sea.specialists.<id>]``)."""
+
+    id: str
+    name: str
+    text: str = ""
+    orders: int = 0
+    morale: int = 0
+    rerolls: int = 0
+    winds: int = 0
+    dr: tuple[tuple[str, int], ...] = ()
+
+    def dr_for(self, order: str) -> int:
+        table = dict(self.dr)
+        return table.get(order, 0) + table.get("all", 0)
+
+
+def _specialists(sea: Mapping[str, Any], where: str) -> dict[str, Specialist]:
+    out = {}
+    for sid, row in (sea.get("specialists") or {}).items():
+        at = f"{where}.specialists.{sid}"
+        if not isinstance(row, dict):
+            raise ValueError(f"{at} must be a table")
+        numbers = {k: row.get(k, 0) for k in ("orders", "morale", "rerolls", "winds")}
+        if any(type(v) is not int for v in numbers.values()):
+            raise ValueError(f"{at}: orders, morale, rerolls and winds are whole numbers")
+        if any(numbers[k] < 0 for k in ("orders", "rerolls", "winds")):
+            raise ValueError(f"{at}: orders, rerolls and winds are 0 or more")
+        dr = row.get("dr", {})
+        if not isinstance(dr, dict) or any(
+            k not in (*TESTS, "all") or type(v) is not int for k, v in dr.items()
+        ):
+            raise ValueError(f"{at}.dr gives DR changes by order: {', '.join(TESTS)} or all")
+        out[sid] = Specialist(
+            sid,
+            str(row.get("name", sid)),
+            str(row.get("text", "")),
+            dr=tuple(dr.items()),
+            **numbers,
+        )
+    return out
+
+
 def _numbers[T](kind: type[T], row: object, where: str) -> T:
     if not isinstance(row, dict):
         raise ValueError(f"{where} must be a table")
@@ -124,6 +176,7 @@ def _yard(sea: Mapping[str, Any], where: str) -> dict[str, Any]:
         "repair": None if repair is None else _numbers(Repair, repair, f"{where}.repair"),
         "spirits": None if spirits is None else _numbers(Spirits, spirits, f"{where}.spirits"),
         "upgrades": upgrades,
+        "specialists": _specialists(sea, where),
     }
 
 
@@ -169,6 +222,11 @@ class Sea:
     repair: Repair | None = None
     spirits: Spirits | None = None
     upgrades: Mapping[str, Upgrade] = field(default_factory=dict)
+    specialists: Mapping[str, Specialist] = field(default_factory=dict)
+
+    def aboard(self, block: Mapping[str, Any]) -> list[Specialist]:
+        """The specialists a ship block lists that the pack knows."""
+        return [self.specialists[s] for s in block.get("specialists", ()) if s in self.specialists]
 
 
 def read(data: Mapping[str, Any]) -> Sea | None:

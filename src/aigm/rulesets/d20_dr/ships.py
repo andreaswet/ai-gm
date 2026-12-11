@@ -1,0 +1,205 @@
+"""Ships as places (D-123, issue #483).
+
+A ship is an ``area`` place with a ``ship`` block of numbers kept by code. The pack lists
+the ship types under ``[ships.<id>]``:
+
+- ``name`` and ``text``: the type's own words.
+- ``hp``, ``armor`` (hull tier 0-3), ``agility``, ``speed``, ``skill`` (crew skill).
+- ``broadsides``, ``small_arms``, ``ram``: damage dice, or left out when the type has none.
+- ``crew_min``, ``crew_max``, ``cargo`` (cargo slots).
+
+A model may give a ship place only its ``type`` (and so a ship's numbers always come from
+the pack); every other entry is set by the rules. The party's own ship and its captain are
+kept on the party's characters (``own_ship``, ``captain``), also by code.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Any
+
+from aigm.ruleset import JSON, StateDelta
+from aigm.rulesets.d20_dr.rolls import Roll, roll_of
+
+WEAPONS = ("broadsides", "small_arms", "ram")
+COUNTS = ("hp", "max_hp", "speed", "crew", "crew_min", "crew_max", "cargo", "cargo_max")
+"""Ship entries that are whole numbers of zero or more."""
+MODIFIERS = ("agility", "skill")
+TIERS = ("armor", "armor_max")
+KEYS = frozenset(
+    ("type", *COUNTS, *MODIFIERS, *TIERS, *WEAPONS, "morale", "misfired", "careened", "upgrades")
+)
+MODIFIER_RANGE = (-6, 6)
+
+
+@dataclass(frozen=True)
+class ShipType:
+    id: str
+    name: str
+    hp: int
+    armor: int
+    agility: int
+    speed: int
+    skill: int
+    crew_min: int
+    crew_max: int
+    cargo: int
+    broadsides: Roll | None = None
+    small_arms: Roll | None = None
+    ram: Roll | None = None
+    text: str = ""
+
+
+def _whole(row: Mapping[str, Any], key: str, where: str, low: int, high: int | None = None) -> int:
+    value = row.get(key)
+    if type(value) is not int or value < low or (high is not None and value > high):
+        top = f" to {high}" if high is not None else " or more"
+        raise ValueError(f"{where}.{key} must be a whole number from {low}{top}")
+    return value
+
+
+def read(data: Mapping[str, Any]) -> dict[str, ShipType]:
+    out = {}
+    low, high = MODIFIER_RANGE
+    for sid, row in data.get("ships", {}).items():
+        where = f"ships.{sid}"
+        if not isinstance(row, dict):
+            raise ValueError(f"{where} must be a table")
+        guns = {k: roll_of(row[k], f"{where}.{k}") for k in WEAPONS if k in row}
+        ship = ShipType(
+            sid,
+            str(row.get("name", sid)),
+            _whole(row, "hp", where, 1),
+            _whole(row, "armor", where, 0, 3),
+            _whole(row, "agility", where, low, high),
+            _whole(row, "speed", where, 0),
+            _whole(row, "skill", where, low, high),
+            _whole(row, "crew_min", where, 0),
+            _whole(row, "crew_max", where, 1),
+            _whole(row, "cargo", where, 0),
+            text=str(row.get("text", "")),
+            **guns,
+        )
+        if ship.crew_min > ship.crew_max:
+            raise ValueError(f"{where}: crew_min is more than crew_max")
+        out[sid] = ship
+    return out
+
+
+def new_block(kind: ShipType) -> JSON:
+    """A whole ship block for a new ship of this type, crewed to its most."""
+    block: JSON = {
+        "type": kind.id,
+        "hp": kind.hp,
+        "max_hp": kind.hp,
+        "armor": kind.armor,
+        "armor_max": kind.armor,
+        "agility": kind.agility,
+        "speed": kind.speed,
+        "skill": kind.skill,
+        "crew": kind.crew_max,
+        "crew_min": kind.crew_min,
+        "crew_max": kind.crew_max,
+        "cargo": 0,
+        "cargo_max": kind.cargo,
+        "morale": None,
+        "misfired": [],
+        "upgrades": [],
+    }
+    for name in WEAPONS:
+        roll = getattr(kind, name)
+        if roll is not None:
+            block[name] = str(roll)
+    return block
+
+
+def block(place: JSON, types: Mapping[str, ShipType]) -> JSON | None:
+    """A ship place's whole block: what the place holds over its type's numbers."""
+    held = place.get("ship")
+    if not isinstance(held, dict) or not _value_ok("type", held.get("type"), types):
+        return None
+    return {**new_block(types[held["type"]]), **held}
+
+
+def ship_place(state: JSON, place_id: object) -> str | None:
+    """The ship that ``place_id`` is, or is inside (a cabin, the hold), or ``None``."""
+    entities = state.get("entities") or {}
+    seen: set[str] = set()
+    while isinstance(place_id, str) and place_id not in seen:
+        seen.add(place_id)
+        place = entities.get(place_id)
+        if not isinstance(place, dict) or place.get("kind") != "place":
+            return None
+        if isinstance(place.get("ship"), dict):
+            return place_id
+        place_id = place.get("inside")
+    return None
+
+
+def _value_ok(key: str, value: object, types: Mapping[str, ShipType]) -> bool:
+    if key == "type":
+        return isinstance(value, str) and value in types
+    if key in COUNTS:
+        return type(value) is int and value >= (1 if key == "max_hp" else 0)
+    if key in MODIFIERS:
+        return type(value) is int and MODIFIER_RANGE[0] <= value <= MODIFIER_RANGE[1]
+    if key in TIERS:
+        return type(value) is int and 0 <= value <= 3
+    if key in WEAPONS:
+        try:
+            roll_of(value, key)
+        except ValueError:
+            return False
+        return True
+    if key in ("morale",):
+        return value is None or type(value) is int
+    if key == "careened":
+        return type(value) is int and value >= 0
+    if key in ("misfired", "upgrades"):
+        return isinstance(value, list) and all(isinstance(v, str) for v in value)
+    return False
+
+
+def _whole_ok(value: JSON, types: Mapping[str, ShipType]) -> bool:
+    if not set(value) <= KEYS or "type" not in value:
+        return False
+    if not all(_value_ok(k, v, types) for k, v in value.items()):
+        return False
+    whole = {**new_block(types[value["type"]]), **value}
+    return (
+        whole["hp"] <= whole["max_hp"]
+        and whole["armor"] <= whole["armor_max"]
+        and whole["crew"] <= whole["crew_max"]
+        and whole["crew_min"] <= whole["crew_max"]
+        and whole["cargo"] <= whole["cargo_max"]
+        and all(m in ("broadsides", "small_arms") for m in whole["misfired"])
+    )
+
+
+def valid(delta: StateDelta, state: JSON, types: Mapping[str, ShipType]) -> bool | None:
+    """Whether a change to a ``ship`` block may be made; ``None`` when it isn't one."""
+    head, _, key = delta.path.partition(".")
+    if head != "ship":
+        return None
+    target = (state.get("entities") or {}).get(delta.target)
+    if isinstance(target, dict) and target.get("kind") not in (None, "place"):
+        return False  # only places are ships
+    if delta.op == "remove":
+        return False  # a sunk ship stays a ship; code marks it
+    if not key:
+        if not isinstance(delta.value, dict):
+            return False
+        if delta.op == "create":
+            return set(delta.value) == {"type"} and _value_ok("type", delta.value["type"], types)
+        return _whole_ok(delta.value, types)
+    if "." in key or key not in KEYS:
+        return False
+    if delta.op == "create" and key != "type":
+        return False  # a model names the type; the numbers come from the pack
+    if not _value_ok(key, delta.value, types):
+        return False
+    held = (target or {}).get("ship") if isinstance(target, dict) else None
+    if delta.op == "set" and isinstance(held, dict) and _value_ok("type", held.get("type"), types):
+        return _whole_ok({**held, key: delta.value}, types)
+    return True

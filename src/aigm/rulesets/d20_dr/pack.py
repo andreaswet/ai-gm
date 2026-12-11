@@ -20,12 +20,13 @@ Tables:
 - ``[danger.<word>]``: numbers for a foe with no sheet, by its danger word (D-033).
 - ``[texts]``: more of the book's words by topic, given to the narrator.
 - Weapons, armor, hats, guns and foe sheets: see :mod:`aigm.rulesets.d20_dr.gear`.
+- ``[ships.<id>]``: ship types, see :mod:`aigm.rulesets.d20_dr.ships`.
 """
 
 from __future__ import annotations
 
 import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -37,6 +38,8 @@ from aigm.rulesets.d20_dr.features import read as read_features
 from aigm.rulesets.d20_dr.gear import Gear
 from aigm.rulesets.d20_dr.gear import read as read_gear
 from aigm.rulesets.d20_dr.rolls import Roll, roll_of
+from aigm.rulesets.d20_dr.ships import ShipType
+from aigm.rulesets.d20_dr.ships import read as read_ships
 
 RULESET_ID = "d20_dr"
 ABILITIES = ("strength", "agility", "presence", "toughness", "spirit")
@@ -156,6 +159,8 @@ class RulesPack:
     """Class features and the numbers they change."""
     creation: Creation
     """Classes and the tables a new character rolls on."""
+    ships: dict[str, ShipType] = field(default_factory=dict)
+    """Ship types (D-123)."""
 
     def modifier(self, total: int) -> int:
         """The ability modifier for a 3d6 (or best-of-4d6) total."""
@@ -289,6 +294,7 @@ def parse(data: dict[str, Any]) -> RulesPack:
         creation=read_creation(
             data, set(gear.weapons), set(gear.armor), set(gear.hats), set(features)
         ),
+        ships=read_ships(data),
     )
 
 

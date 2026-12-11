@@ -57,6 +57,9 @@ CODE_ONLY = (
     "fled",
     "surrendered",
     "morale_tested",
+    "dr_to_hit",
+    "dr_to_defend",
+    "leader",
 )
 """Sheet entries a model may not create; the rules set them (issue #315)."""
 NOT_FIGHTERS = ("place", "item")
@@ -514,6 +517,9 @@ class D20DR:
             (side,) = dice.roll(1, 6, label="initiative")
             fight = {"first": "foes" if side <= 3 else "pcs", "round": 1}
             changes.deltas.append(StateDelta("set", "@fight", "", fight))
+            for foe in foes:  # morale is tested once a fight, so a new fight starts afresh
+                if changes[foe.id].get("morale_tested") is True:
+                    changes.set(foe.id, "morale_tested", False)
             changes.notes.append(
                 "The foes act first." if fight["first"] == "foes" else "The party acts first."
             )
@@ -586,7 +592,7 @@ class D20DR:
         defender = action.actor
         rows: list[JSON] = []
         for foe in foes:
-            if not self._standing(changes, foe.id) or not sheet.can_fight(
+            if not self._standing(changes, foe.id) or not sheet.awake(
                 changes[defender], changes.clock
             ):
                 continue
@@ -686,6 +692,9 @@ class D20DR:
         head = delta.path.split(".")[0]
         if delta.op == "create" and head in CODE_ONLY:
             return False
+        if delta.op == "create" and not delta.path and isinstance(delta.value, dict):
+            if any(key in CODE_ONLY for key in delta.value):
+                return False  # a new entity can't bring its own fight numbers
         value = delta.value
         low, high = self.pack.ability_range
         if delta.path in ABILITIES:
@@ -694,9 +703,11 @@ class D20DR:
             return type(value) is int and value >= 0
         if delta.path in ("max_hp", "luck_die"):
             return type(value) is int and value >= 1
+        if delta.path in ("dr_to_hit", "dr_to_defend"):
+            return type(value) is int and 2 <= value <= 20
         if delta.path == "armor":
             return type(value) is int and value in ARMOR_DIE
-        if delta.path in ("dead", "fled", "surrendered", "morale_tested"):
+        if delta.path in ("dead", "fled", "surrendered", "morale_tested", "leader"):
             return type(value) is bool
         return True
 

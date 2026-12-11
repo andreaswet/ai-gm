@@ -306,3 +306,31 @@ def test_validate_delta_guards_the_numbers(rs):
     assert not rs.validate_delta(StateDelta("set", "pc", "hp", -1), state)
     assert not rs.validate_delta(StateDelta("create", "pc", "luck", 3), state)
     assert not rs.validate_delta(StateDelta("set", "pc", "armor", 4), state)
+
+
+def test_fight_numbers_cannot_come_from_a_model(rs):
+    state = _state(rs)
+    assert not rs.validate_delta(StateDelta("create", "foe", "dr_to_hit", 2), state)
+    new_npc = {"kind": "character", "name": "Ghost", "dr_to_defend": 20}
+    assert not rs.validate_delta(StateDelta("create", "ghost", "", new_npc), state)
+    assert not rs.validate_delta(StateDelta("set", "foe", "dr_to_hit", 1), state)
+    assert rs.validate_delta(StateDelta("set", "foe", "dr_to_hit", 14), state)
+
+
+def test_foes_still_attack_a_bleeding_character_who_can_act(rs):
+    bleeding = {"dies_at": 5000, "dr": 16, "last_dr": 18}
+    state = _state(rs, hp=0, bleeding=bleeding)
+    state["entities"]["foe"].update(hp=5, max_hp=5, damage="d4", morale=None)
+    state["fight"] = {"first": "pcs", "round": 1}
+    action = Action("freeform", "pc", foes=(Foe("foe"),))
+    result = rs.resolve_attacks(action, None, state, Dice(2))
+    (row,) = result.details["attacks"]
+    assert row["defence"]["dr"] == 16
+
+
+def test_morale_is_tested_afresh_in_a_new_fight(rs):
+    state = _state(rs)
+    state["entities"]["foe"].update(hp=9, max_hp=9, morale=7, morale_tested=True)
+    action = Action("freeform", "pc", foes=(Foe("foe"),))
+    result = rs.resolve_attacks(action, None, state, Dice(1), "before")
+    assert StateDelta("set", "foe", "morale_tested", False) in result.deltas

@@ -91,6 +91,11 @@ def is_out(char: JSON, clock: int) -> bool:
     return type(until) is int and clock < until
 
 
+def awake(char: JSON, clock: int) -> bool:
+    """Alive and not knocked out: a character at 0 HP who is bleeding can still act."""
+    return not is_dead(char) and not is_out(char, clock)
+
+
 def can_fight(char: JSON, clock: int) -> bool:
     current = hp(char)
     return not is_dead(char) and not is_out(char, clock) and (current is None or current > 0)

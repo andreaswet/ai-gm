@@ -424,3 +424,54 @@ ram = "d8"
 crew_min = 6
 crew_max = 20
 cargo = 8
+
+# Made-up sea fight numbers for tests (D-123, D-124).
+[sea]
+width = 14
+height = 10
+range = 12
+dr = 12
+start = 6
+text = "Ships trade cannon fire across the waves."
+environments = { open = 0, rocks = 6 }
+
+[[sea.sinking]]
+up_to = 2
+effect = "none"
+text = "The hull groans but holds."
+
+[[sea.sinking]]
+up_to = 3
+effect = "sinks"
+rounds = "d2"
+text = "Water pours in; she goes down in a round or two."
+
+[[sea.sinking]]
+up_to = 4
+effect = "sinks"
+rounds = 1
+text = "She goes down next round."
+
+[[sea.sinking]]
+up_to = 5
+effect = "sinks"
+rounds = 0
+text = "She goes down at once."
+
+[[sea.sinking]]
+up_to = 6
+effect = "blast"
+dr = 12
+damage = "d6"
+text = "A small blast rocks the deck."
+
+[[sea.sinking]]
+up_to = 7
+effect = "big_blast"
+damage = "d8"
+text = "A great blast tears her apart."
+
+[[sea.sinking]]
+up_to = 8
+effect = "magazine"
+text = "The powder store goes up."

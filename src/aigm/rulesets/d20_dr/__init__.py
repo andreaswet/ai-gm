@@ -35,7 +35,17 @@ from aigm.ruleset import (
     StateDelta,
     UnknownTargetError,
 )
-from aigm.rulesets.d20_dr import creation, effects, features, fight, gear, panel, sheet, ships
+from aigm.rulesets.d20_dr import (
+    creation,
+    effects,
+    features,
+    fight,
+    gear,
+    panel,
+    seafight,
+    sheet,
+    ships,
+)
 from aigm.rulesets.d20_dr.pack import ABILITIES, RulesPack, load_rules_pack
 from aigm.rulesets.d20_dr.sheet import Changes
 
@@ -262,6 +272,33 @@ class D20DR:
                     "properties": {"kind": {"const": "take_command"}, "params": {"properties": {}}},
                 },
                 {
+                    "description": "The party ship's whole turn in a sea fight, or the turn "
+                    "that starts one against an enemy ship: the captain's moves and the "
+                    "crew's orders (D-124).",
+                    "properties": {
+                        "kind": {"const": "ship_turn"},
+                        "params": {
+                            "properties": {
+                                "target": {"type": "string"},
+                                "environment": {"type": "string"},
+                                "moves": {"type": "array", "items": {"enum": list(seafight.MOVES)}},
+                                "orders": {
+                                    "type": "array",
+                                    "items": {
+                                        "type": "object",
+                                        "required": ["order"],
+                                        "properties": {
+                                            "order": {"enum": list(seafight.ORDERS)},
+                                            "target": {"type": "string"},
+                                            "by": {"type": "string"},
+                                        },
+                                    },
+                                },
+                            },
+                        },
+                    },
+                },
+                {
                     "description": "Try to break free of whatever holds the character "
                     "(entangled, grabbed and the like).",
                     "properties": {"kind": {"const": "escape"}, "params": {"properties": {}}},
@@ -324,14 +361,25 @@ class D20DR:
             "reload": self._reload,
             "wield": self._wield,
             "take_command": self._take_command,
+            "ship_turn": self._ship_turn,
             "escape": self._escape,
         }.get(action.kind)
         if handler is None:
             raise ValueError(f"unknown action kind {action.kind!r}")
+        fight_now = state.get("fight")
+        if isinstance(fight_now, dict) and fight_now.get("sea") and action.kind != "ship_turn":
+            who = changes.name(action.actor)
+            return Resolution(False, f"{who} is in a sea fight: give the ship's turn (D-124)")
         _bleed_out(changes)
         reason = self._cannot_act(action.actor, changes)
         if action.kind == "rest" and not sheet.is_dead(changes[action.actor]):
             reason = None  # time passes for those out cold, so they can wake
+        if reason and fight_now and fight_now.get("sea") and action.kind == "ship_turn":
+            aboard = [pc for pc in panel.party_here(state, action.actor) if pc in changes]
+            if all(self._cannot_act(pc, changes) for pc in aboard):
+                # No one aboard can act, yet the enemy and the sea still do.
+                action, reason = replace(action, params={}), None
+                changes.notes.append("No one aboard can act: the ship drifts.")
         if reason:
             return Resolution(False, reason, deltas=changes.deltas)
         bled = list(changes.deltas)
@@ -577,6 +625,69 @@ class D20DR:
         name = changes.name(here)
         return Resolution(True, f"{who} takes command of {name}", deltas=changes.deltas)
 
+    def _ship_turn(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
+        sea = self.pack.sea
+        if sea is None or not self.pack.ships:
+            raise IntentError("this game has no sea fights")
+        who, params = changes.name(action.actor), action.params
+        here = ships.ship_place(state, (state.get("scene") or {}).get("location"))
+        if here is None or changes[action.actor].get("own_ship") != here:
+            return Resolution(False, f"{who} is not aboard the party's ship")
+        if (ships.block(changes[here], self.pack.ships) or {}).get("sunk"):
+            return Resolution(False, f"{changes.name(here)} lies on the sea bed")
+        fight_now = state.get("fight")
+        pcs = [pc for pc in panel.party_here(state, action.actor) if pc in changes]
+        if fight_now and not fight_now.get("sea"):
+            return Resolution(False, f"{who} is in a fight on deck, not at the helm")
+        crew = [pc for pc in pcs if self._cannot_act(pc, changes) is None]
+        seafight.check_turn(params, crew)
+        if not fight_now:
+            target = params.get("target")
+            enemy = ships.ship_place(state, target)
+            if enemy is None or enemy != target or enemy == here:
+                raise IntentError("name the enemy ship to start a sea fight")
+            enemy_block = ships.block(changes[enemy], self.pack.ships)
+            if enemy_block is None:
+                raise IntentError(f"{target} has no ship type")
+            if enemy_block.get("sunk"):
+                raise IntentError(f"{changes.name(enemy)} has already sunk")
+            env = params.get("environment")
+            fight_now = seafight.start(
+                sea, here, [enemy], pcs, env if isinstance(env, str) else None, dice
+            )
+            changes.notes.append(f"A sea fight with {changes.name(enemy)} begins.")
+        sail = seafight.Sail(self.pack, sea, changes, copy.deepcopy(fight_now), dice)
+        sail.fight["aboard"] = {here: pcs}
+        party_first = seafight.initiative(sail, here)
+        foes = [f for f in sail.fight["foes"] if sail.afloat(f)]
+        if not party_first:
+            changes.notes.append("The enemy acts first.")
+            for foe in foes:
+                seafight.enemy_turn(sail, foe, here)
+        if not sail.afloat(here):
+            pass
+        elif party_first:
+            seafight.party_turn(sail, action.actor, params, crew)
+        elif sail.derelict(here):
+            changes.notes.append(f"{changes.name(here)} is a derelict: the turn is lost.")
+        else:
+            try:  # the enemy's shots stand even when they spoil the party's plan
+                seafight.party_turn(sail, action.actor, params, crew)
+            except IntentError as exc:
+                changes.notes.append(f"The crew can't carry out the orders: {exc}.")
+        if party_first:
+            for foe in foes:
+                seafight.enemy_turn(sail, foe, here)
+        going = seafight.end_round(sail)
+        changes.tick(1)
+        changes.deltas.append(StateDelta("set", "@fight", "", sail.fight if going else None))
+        if not going:
+            changes.notes.append("The sea fight is over.")
+        else:
+            changes.notes.append(seafight.snapshot(sail))
+        summary = f"{who} commands the ship's turn"
+        return Resolution(True, summary, deltas=changes.deltas, details={"notes": changes.notes})
+
     def _rest(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
         length = action.params.get("length")
         if length not in REST_KINDS:
@@ -734,6 +845,8 @@ class D20DR:
         has no defence pick yet and returns the choices for it."""
         changes = Changes(state)
         fight_now = state.get("fight")
+        if isinstance(fight_now, dict) and fight_now.get("sea"):
+            return changes, [], []  # a sea fight runs in its ship turns (D-124)
         foes = [f for f in action.foes if f.id in changes]
         for foe in foes:
             self._first_fight(changes, foe, dice)

@@ -21,6 +21,7 @@ Tables:
 - ``[texts]``: more of the book's words by topic, given to the narrator.
 - Weapons, armor, hats, guns and foe sheets: see :mod:`aigm.rulesets.d20_dr.gear`.
 - ``[ships.<id>]``: ship types, see :mod:`aigm.rulesets.d20_dr.ships`.
+- ``[sea]``: sea fights, see :mod:`aigm.rulesets.d20_dr.sea`.
 """
 
 from __future__ import annotations
@@ -38,6 +39,8 @@ from aigm.rulesets.d20_dr.features import read as read_features
 from aigm.rulesets.d20_dr.gear import Gear
 from aigm.rulesets.d20_dr.gear import read as read_gear
 from aigm.rulesets.d20_dr.rolls import Roll, roll_of
+from aigm.rulesets.d20_dr.sea import Sea
+from aigm.rulesets.d20_dr.sea import read as read_sea
 from aigm.rulesets.d20_dr.ships import ShipType
 from aigm.rulesets.d20_dr.ships import read as read_ships
 
@@ -161,6 +164,8 @@ class RulesPack:
     """Classes and the tables a new character rolls on."""
     ships: dict[str, ShipType] = field(default_factory=dict)
     """Ship types (D-123)."""
+    sea: Sea | None = None
+    """The sea-fight board, range, DR and sinking table (D-123); ``None`` without ships."""
 
     def modifier(self, total: int) -> int:
         """The ability modifier for a 3d6 (or best-of-4d6) total."""
@@ -295,6 +300,7 @@ def parse(data: dict[str, Any]) -> RulesPack:
             data, set(gear.weapons), set(gear.armor), set(gear.hats), set(features)
         ),
         ships=read_ships(data),
+        sea=read_sea(data),
     )
 
 

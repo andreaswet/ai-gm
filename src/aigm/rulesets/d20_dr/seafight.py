@@ -151,11 +151,15 @@ class Sail:
         weather = self.fight.get("weather") or {}
         return int(weather["range"]) if weather.get("effect") == "fog" else self.sea.range
 
+    def traits(self, sid: str) -> frozenset[str]:
+        return self.types[self.block(sid)["type"]].traits
+
     def point(self, sid: str) -> str | None:
         """The ship's point of sail, or ``None`` when the wind doesn't move it."""
         if not self.sea.wind or "wind" not in self.fight:
             return None
-        if self.types[self.block(sid)["type"]].wind == "none":
+        kind = self.types[self.block(sid)["type"]]
+        if kind.wind == "none" or {"winds_of_hell", "monster"} & kind.traits:
             return None
         off = (int(self.fight["wind"]) - int(self.spot(sid).get("facing", 0))) % 6
         return "in irons" if off == 0 else "close to the wind" if off in (1, 5) else "with the wind"
@@ -254,9 +258,18 @@ class Sail:
             return
         if block["hp"] > 0:
             left = max(0, block["hp"] - damage)
+            if left == 0 and "undead_fortitude" in self.traits(sid):
+                (d20,) = self.dice.roll(1, 20, label=f"{name} undead fortitude")
+                if d20 == 20 or (d20 != 1 and d20 + block["skill"] >= self.sea.dr):
+                    left = 1
+                    notes.append(f"{name}'s dead timbers hold: it stays at 1 HP.")
             self.set_block(sid, hp=left)
             notes.append(f"{source} deal {damage} to {name} ({left} HP left).")
-            if left == 0:
+            if left == 0 and "monster" in self.traits(sid):
+                self.spot(sid)["sunk"] = True
+                self.set_block(sid, sunk=True)
+                notes.append(f"{name} is slain and sinks beneath the waves.")
+            elif left == 0:
                 notes.append(f"{name} is a derelict: no speed and no crew actions.")
             return
         self.sinking(sid)
@@ -397,6 +410,8 @@ def plans(speed: int, most_turns: int = 2) -> list[list[str]]:
 def _score(sail: Sail, sid: str, at: Hex, facing: int, foe: Hex) -> tuple[int, int]:
     block = sail.block(sid)
     distance = hexes.distance(at, foe)
+    if "monster" in sail.traits(sid):
+        return (0, distance)  # a beast closes in to ram
     guns = "broadsides" in block and "broadsides" not in block["misfired"]
     aimed = guns and distance <= sail.range() and in_arc(at, facing, foe)
     return (0 if aimed else 1, abs(distance - 2))
@@ -427,6 +442,10 @@ def enemy_turn(sail: Sail, sid: str, party: str) -> None:
     if not sail.afloat(sid):
         return
     at, facing = _hex(spot), int(spot.get("facing", 0))
+    if "monster" in sail.traits(sid):
+        if hexes.distance(at, foe) <= 1 and "ram" in block:
+            sail.ram(sid, party)
+        return
     in_range = hexes.distance(at, foe) <= sail.range()
     for order in FIRE:
         if not sail.afloat(party):
@@ -556,6 +575,8 @@ def party_turn(sail: Sail, actor: str, params: JSON, pcs: list[str]) -> None:
     names = [o["order"] for o in orders]
     if names and sail.derelict(party):
         raise IntentError("a derelict takes no crew actions")
+    if sail.fight.get("terrified") and not _steady(sail, party):
+        orders, names = [], []
     used: set[str] = set()
 
     def by(order: JSON) -> str | None:
@@ -616,6 +637,17 @@ def party_turn(sail: Sail, actor: str, params: JSON, pcs: list[str]) -> None:
                 return
 
 
+def _steady(sail: Sail, party: str) -> bool:
+    """A morale test against a terrifying foe: 2d6 + crew skill, under 4 fails."""
+    total = sum(sail.dice.roll(2, 6, label="morale")) + sail.block(party)["skill"]
+    if total < 4:
+        sail.changes.notes.append(f"Morale {total}: the crew is frozen with terror.")
+        return False
+    sail.fight.pop("terrified")
+    sail.changes.notes.append(f"Morale {total}: the crew masters its fear.")
+    return True
+
+
 def _something_else(sail: Sail, order: JSON, by: str | None) -> None:
     what = order.get("what")
     if not isinstance(what, str) or not what.strip():
@@ -637,6 +669,8 @@ def _alongside(sail: Sail, party: str, target: object, order: str) -> str | None
     if target not in touching:
         raise IntentError(f"to {order}, end the move touching an enemy ship and name it")
     assert isinstance(target, str)
+    if order == "board" and "monster" in sail.traits(target):
+        raise IntentError(f"{sail.changes.name(target)} is a beast, not a ship to board")
     return target
 
 

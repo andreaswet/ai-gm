@@ -444,6 +444,33 @@ crew_min = 40
 crew_max = 120
 cargo = 4
 
+[ships.ghost_cog]
+name = "Ghost cog"
+text = "A drowned trader sailed by the dead."
+hp = 40
+armor = 1
+agility = 0
+speed = 3
+skill = 1
+broadsides = "2d6"
+small_arms = "d6"
+ram = "d8"
+crew_min = 6
+crew_max = 20
+cargo = 8
+traits = ["winds_of_hell", "undead_fortitude", "terrifying"]
+
+[ships.sea_beast]
+name = "Sea beast"
+text = "A scarred old shark the size of a boat."
+hp = 15
+armor = 1
+agility = 2
+speed = 4
+skill = 0
+ram = "2d8"
+traits = ["monster"]
+
 # Made-up sea fight numbers for tests (D-123, D-124).
 [sea]
 width = 14

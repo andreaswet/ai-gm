@@ -101,12 +101,31 @@ def spent_by_rules(before: GameState, after: GameState) -> dict[str, dict[str, i
     return out
 
 
+def earned_by_rules(
+    before: GameState, after: GameState, units: Mapping[str, int] | None
+) -> dict[str, dict[str, int]]:
+    """How many of each coin each character gained from the rules' own deltas between
+    ``before`` and ``after``, such as a share of plunder."""
+    out: dict[str, dict[str, int]] = {}
+    for eid, entity in before.entities.items():
+        now = after.entities.get(eid)
+        if now is None or not units:
+            continue
+        had, has = purse(entity.attrs, units), purse(now.attrs, units)
+        for unit, count in has.items():
+            more = count - had.get(unit, 0)
+            if more > 0:
+                out.setdefault(eid, {})[unit] = more
+    return out
+
+
 def item_deltas(
     report: object,
     state: GameState,
     pcs: Collection[str],
     units: Mapping[str, int] | None = None,
     spent: Mapping[str, Mapping[str, int]] | None = None,
+    earned: Mapping[str, Mapping[str, int]] | None = None,
 ) -> tuple[list[StateDelta], list[tuple[object, str]]]:
     """Code's changes from the extractor's ``items`` report, and the rejected rows with why.
 
@@ -115,7 +134,9 @@ def item_deltas(
     picking up needs the item to lie at the current place. Giving or lending needs someone
     present to receive it; returning gives a borrowed item back to its owner, present.
     ``spent`` is what the rules already used up this turn (:func:`spent_by_rules`): a
-    ``used`` row for the same item counts that first, so nothing is taken twice."""
+    ``used`` row for the same item counts that first, so nothing is taken twice. ``earned``
+    is the coin the rules already paid this turn (:func:`earned_by_rules`): a ``gained`` row
+    for the same coin counts that first, so nothing is paid twice."""
     rows = report.get(ITEMS) if isinstance(report, dict) else None
     if rows is None:
         return [], []
@@ -129,6 +150,7 @@ def item_deltas(
     purses: dict[str, dict[str, int]] = {}
     bad: list[tuple[object, str]] = []
     unspent = {eid: dict(items) for eid, items in (spent or {}).items()}
+    unpaid = {eid: dict(coins) for eid, coins in (earned or {}).items()}
 
     def coins(eid: str) -> dict[str, int]:
         return purses.setdefault(eid, purse(state.entities[eid].attrs, units))
@@ -183,7 +205,13 @@ def item_deltas(
             if change not in COIN_CHANGES:
                 bad.append((row, f"coins are {', '.join(COIN_CHANGES)}"))
             elif change == "gained":
-                mine[unit] = mine.get(unit, 0) + count
+                paid = unpaid.get(eid, {}).get(unit, 0)
+                if paid:
+                    unpaid[eid][unit] = max(0, paid - count)
+                if count <= paid:
+                    bad.append((row, "the rules already paid it"))
+                else:
+                    mine[unit] = mine.get(unit, 0) + count - paid
             elif not _pay(mine, unit, count, units):
                 bad.append((row, f"{eid} doesn't carry {count} {unit}"))
             elif change == "given":

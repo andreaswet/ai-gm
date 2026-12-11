@@ -59,6 +59,8 @@ def _targets(
         raw = [params["target"]]
     if not isinstance(raw, list) or not raw or any(t not in here for t in raw):
         raise IntentError("name the target(s) here (targets)")
+    if len(set(raw)) != len(raw):
+        raise IntentError("name each target once")
     if effect.target == "one" and len(raw) != 1:
         raise IntentError(f"{effect.name} has one target")
     return [str(t) for t in raw]

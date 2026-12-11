@@ -176,3 +176,9 @@ def test_learning_and_mishap_effects(rs):
     assert not rs.validate_delta(StateDelta("set", "ann", "rituals", ["Made up"]), state)
     raised = _apply(learned, _do(rs, learned, "cast_ritual", Script(1, 2, 4), ritual="Sea legs"))
     assert raised["entities"]["ann"]["spirit"] == 2
+
+
+def test_a_target_is_named_once(rs):
+    state = _state(rs, rituals=["Cold fire"])
+    with pytest.raises(IntentError, match="once"):
+        _do(rs, state, "cast_ritual", Dice(1), ritual="Cold fire", targets=["rat", "rat"])

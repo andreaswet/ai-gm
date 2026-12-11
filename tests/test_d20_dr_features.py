@@ -94,3 +94,13 @@ def test_a_feature_keeps_only_its_named_weapons(rs):
     state = _state(rs, weapon="Spear", features=["old friend"])
     result = _attack(rs, state, Script(1))
     assert any(d.path == "broken_weapons" for d in result.deltas)
+
+
+def test_a_dropped_weapon_can_be_taken_in_hand_again(rs):
+    state = _state(rs, weapon="Spear", items={"Club": 1}, features=["old friend"])
+    result = rs.resolve(Action("wield", "pc", {"weapon": "club"}), state, Dice(1))
+    assert result.success
+    assert StateDelta("set", "pc", "weapon", "Club") in result.deltas
+    assert StateDelta("set", "pc", "items", {"Spear": 1}) in result.deltas
+    refused = rs.resolve(Action("wield", "pc", {"weapon": "Cutlass"}), state, Dice(1))
+    assert not refused.success

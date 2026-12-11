@@ -244,6 +244,17 @@ class D20DR:
                     "properties": {"kind": {"const": "reload"}, "params": {"properties": {}}},
                 },
                 {
+                    "description": "Take a carried weapon in hand (a dropped one picked "
+                    "up, or a swap). The one in hand goes back to the pack.",
+                    "properties": {
+                        "kind": {"const": "wield"},
+                        "params": {
+                            "required": ["weapon"],
+                            "properties": {"weapon": {"type": "string"}},
+                        },
+                    },
+                },
+                {
                     "description": "Try to break free of whatever holds the character "
                     "(entangled, grabbed and the like).",
                     "properties": {"kind": {"const": "escape"}, "params": {"properties": {}}},
@@ -304,6 +315,7 @@ class D20DR:
             "treat": self._treat,
             "reaction": self._reaction,
             "reload": self._reload,
+            "wield": self._wield,
             "escape": self._escape,
         }.get(action.kind)
         if handler is None:
@@ -522,6 +534,23 @@ class D20DR:
             changes.set(action.actor, "reloading", {weapon.name: done})
             summary = f"{who} is reloading the {weapon.name} ({done} of {needed})"
         return Resolution(True, summary, deltas=changes.deltas)
+
+    def _wield(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
+        char = changes[action.actor]
+        who = changes.name(action.actor)
+        asked = str(action.params.get("weapon", ""))
+        key = sheet.carried_key(char, (asked,))
+        weapon = self.pack.gear.weapons.get(key or "")
+        if key is None or weapon is None:
+            return Resolution(False, f"{who} carries no weapon called {asked!r}")
+        sheet.use_item(changes, action.actor, key)
+        old = char.get("weapon")
+        if old:
+            items = dict(changes[action.actor].get("items") or {})
+            items[old] = items.get(old, 0) + 1
+            changes.set(action.actor, "items", items)
+        changes.set(action.actor, "weapon", weapon.name)
+        return Resolution(True, f"{who} takes the {weapon.name} in hand", deltas=changes.deltas)
 
     def _rest(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
         length = action.params.get("length")

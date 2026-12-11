@@ -426,7 +426,14 @@ class D20DR:
             },
         )
 
-    def _escape(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
+    def _escape(
+        self,
+        action: Action,
+        state: JSON,
+        changes: Changes,
+        dice: Dice,
+        over: fight.Overrides | None = None,
+    ) -> Resolution:
         """Test to end a condition that holds the character, such as being entangled."""
         char = changes[action.actor]
         who = changes.name(action.actor)
@@ -443,7 +450,7 @@ class D20DR:
         rows: list[list[str]] = [["Escape", condition.name]]
         # The hold's own DR penalty doesn't count against breaking it.
         strike = fight.test(
-            self.pack, changes, action.actor, ability, dr - condition.dr, dice, rows
+            self.pack, changes, action.actor, ability, dr - condition.dr, dice, rows, over
         )
         ok = strike.d20 + strike.modifier >= strike.dr
         if ok:
@@ -741,8 +748,10 @@ class D20DR:
         for foe in foes:
             options = fight.foe_attacks(changes[foe.id], self.pack)
             for _ in range(fight.per_round(changes[foe.id])):
-                if not self._standing(changes, foe.id) or not sheet.awake(
-                    changes[actor], changes.clock
+                if (
+                    not self._standing(changes, foe.id)
+                    or self._skipping(changes[foe.id], changes.clock)
+                    or not sheet.awake(changes[actor], changes.clock)
                 ):
                     break
                 attack = options[0]
@@ -818,9 +827,12 @@ class D20DR:
         test = resolution.details.get("test")
         char = state["entities"].get(action.actor) or {}
         luck = char.get("luck", 0)
+        spent_so_far = list(resolution.details.get("luck_spent") or ())
+        if type(luck) is int:
+            luck -= len(spent_so_far)  # the state is from before this action's spends
         if not isinstance(test, dict) or type(luck) is not int or luck <= 0:
             return []
-        spent = set(resolution.details.get("luck_spent") or ())
+        spent = set(spent_so_far)
         own = resolution.player_attack
         options = []
         if "reroll" not in spent:
@@ -851,7 +863,7 @@ class D20DR:
             no_fumble="fumble" in spent,
         )
         changes = Changes(state)
-        handler = self._test if action.kind == "test" else self._attack
+        handler = {"test": self._test, "escape": self._escape}.get(action.kind, self._attack)
         again = handler(action, state, changes, dice, over)
         luck = (state["entities"][action.actor].get("luck") or 0) - len(spent)
         deltas = [*again.deltas, StateDelta("set", action.actor, "luck", max(0, luck))]
@@ -900,10 +912,17 @@ class D20DR:
         clock = changes.clock
         if sheet.is_out(char, clock):
             return f"{name} is out cold."
+        held = self._skipping(char, clock)
+        if held:
+            return f"{name} is {held} and can't act."
+        return None
+
+    def _skipping(self, char: JSON, clock: int) -> str | None:
+        """The active condition that costs the character their turn, if any."""
         for condition in effects.active(char, clock):
             rule = self.pack.gear.conditions.get(condition)
             if rule is not None and rule.skip_turn:
-                return f"{name} is {condition} and can't act."
+                return condition
         return None
 
     def upkeep(self, state: JSON, dice: Dice) -> Resolution | None:

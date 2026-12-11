@@ -200,6 +200,7 @@ def test_luck_options_after_a_failed_test(rs):
     lowered = rs.choose(action, result, Pick("luck", "dr"), state, Script())
     assert lowered.success and lowered.details["test"]["d20"] == 9
     assert StateDelta("set", "pc", "luck", 0) in lowered.deltas
+    assert rs.choices(action, lowered, state) == []  # the one point is spent
     state["entities"]["pc"]["luck"] = 0
     assert rs.choices(action, result, state) == []
 
@@ -238,6 +239,9 @@ def test_a_dart_lets_a_creature_roll_or_be_stunned(rs):
     assert timed == {"stunned": 3}
     state["entities"]["foe"]["effects"] = timed
     assert rs.cannot_act(Action("freeform", "foe"), state) == "Brute is stunned and can't act."
+    state["fight"] = {"first": "pcs", "round": 1, "foes": ["foe"]}
+    after = rs.resolve_attacks(Action("freeform", "pc", foes=(Foe("foe"),)), None, state, Dice(1))
+    assert after.details.get("attacks", []) == []  # a stunned foe doesn't attack
 
 
 def test_an_on_hit_test_uses_the_pcs_ability(rs):
@@ -256,6 +260,11 @@ def test_an_on_hit_test_uses_the_pcs_ability(rs):
     assert test.details["test"]["dr"] == 14  # entangled adds 2
     escaped = rs.resolve(Action("escape", "pc"), state, Script(12))
     assert escaped.success and StateDelta("set", "pc", "conditions", []) in escaped.deltas
+    state["entities"]["pc"]["luck"] = 1
+    stuck = rs.resolve(Action("escape", "pc"), state, Script(8))
+    assert not stuck.success
+    lowered = rs.choose(Action("escape", "pc"), stuck, Pick("luck", "dr"), state, Script())
+    assert lowered.success  # 8 against DR 12 - 4
 
 
 def test_terrifying_foes_make_the_party_test_as_the_fight_starts(rs):

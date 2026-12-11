@@ -281,11 +281,13 @@ class D20DR:
             return Resolution(False, reason, deltas=changes.deltas)
         bled = list(changes.deltas)
         changes.acted = _acted_before(state, action)
+        start = len(dice.log)
         result = handler(action, state, changes, dice)
         if bled and result.deltas[: len(bled)] != bled:
             result = replace(result, deltas=bled + list(result.deltas))
         # How many deltas are this action's own, so a luck choice replaces only those.
-        return replace(result, details={**result.details, "own": len(result.deltas)})
+        own = {"own": len(result.deltas), "rolls": fight.rolls_since(dice, start)}
+        return replace(result, details={**result.details, **own})
 
     def _difficulty(self, params: JSON) -> tuple[str, int]:
         word = params.get("difficulty", self._normal)
@@ -422,7 +424,6 @@ class D20DR:
                     strike,
                 ),
                 "soak": strike.soak,
-                "on_hit": strike.on_hit,
                 "slip": strike.rows,
                 "notes": changes.notes,
                 "attack": {"name": who, "target": whom, "hit": strike.hit, "damage": strike.damage},
@@ -868,20 +869,27 @@ class D20DR:
             dr_shift=fight.LUCK_DR * spent.count("dr"),
             max_damage="max" in spent,
             no_fumble="fumble" in spent,
-            # Maxing damage keeps the hit's own armor roll; a reroll rolls everything anew.
-            soak=resolution.details.get("soak") if pick.option == "max" else None,
-            on_hit=resolution.details.get("on_hit") if pick.option == "max" else None,
         )
         changes = Changes(state)
         changes.acted = _acted_before(state, action)
         handler = {"test": self._test, "escape": self._escape}.get(action.kind, self._attack)
-        again = handler(action, state, changes, dice, over)
+        # A reroll rolls everything anew; any other spend keeps the other rolls as they fell.
+        kept = resolution.details.get("rolls") if pick.option != "reroll" else None
+        start = len(dice.log)
+        rolling = fight.KeptDice(dice, list(kept)) if isinstance(kept, list) else dice
+        again = handler(action, state, changes, rolling, over)
         luck = (state["entities"][action.actor].get("luck") or 0) - len(spent)
         own = resolution.details.get("own", len(resolution.deltas))
         # Deltas before this action's own (foes who went first) stay as they were.
         kept = list(resolution.deltas[: len(resolution.deltas) - own])
         mine = [*again.deltas, StateDelta("set", action.actor, "luck", max(0, luck))]
-        details = {**resolution.details, **again.details, "luck_spent": spent, "own": len(mine)}
+        details = {
+            **resolution.details,
+            **again.details,
+            "luck_spent": spent,
+            "own": len(mine),
+            "rolls": fight.rolls_since(dice, start),
+        }
         return Resolution(again.success, again.summary, [*kept, *mine], details)
 
     def defence_choices(

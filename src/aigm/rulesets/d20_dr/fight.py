@@ -13,6 +13,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from aigm.dice import Dice
+from aigm.dice import Roll as DiceRoll
 from aigm.ruleset import JSON
 from aigm.rulesets.d20_dr import effects, sheet
 from aigm.rulesets.d20_dr.effects import OnHit
@@ -38,10 +39,6 @@ class Overrides:
     dr_shift: int = 0
     max_damage: bool = False
     no_fumble: bool = False
-    soak: int | None = None
-    """Keep this armor roll instead of rolling it again."""
-    on_hit: JSON | None = None
-    """Keep these on-hit rolls (see :func:`befall`)."""
 
 
 @dataclass
@@ -57,8 +54,6 @@ class Strike:
     damage: int = 0
     soak: int = 0
     rows: list[list[str]] = field(default_factory=list)
-    on_hit: JSON = field(default_factory=dict)
-    """What the weapon's on-hit effect rolled."""
 
 
 def weapon_in_hand(pack: RulesPack, char: JSON) -> Weapon | None:
@@ -209,67 +204,40 @@ def player_attack(
     damage = damage_roll(dice, spec, f"{name} damage", over.max_damage)
     if strike.crit:
         damage *= 2
-    if weapon is not None and weapon.gun:
-        strike.soak = 0
-    elif over.soak is not None:
-        strike.soak = over.soak
-    else:
-        strike.soak = soak(changes, target, dice)
+    strike.soak = 0 if weapon is not None and weapon.gun else soak(changes, target, dice)
     strike.damage = max(0, damage - strike.soak)
     if strike.crit:
         drop_tier(changes, target)
     sheet.take_damage(changes, target, strike.damage, dice, pack, pc=target_is_pc)
     if weapon is not None and weapon.on_hit is not None:
-        strike.on_hit = befall(
-            pack, changes, target, weapon.on_hit, dice, pc=target_is_pc, kept=over.on_hit
-        )
+        befall(pack, changes, target, weapon.on_hit, dice, pc=target_is_pc)
     return strike
 
 
 def befall(
-    pack: RulesPack,
-    changes: Changes,
-    eid: str,
-    hit: OnHit,
-    dice: Dice,
-    *,
-    pc: bool,
-    kept: JSON | None = None,
-) -> JSON:
+    pack: RulesPack, changes: Changes, eid: str, hit: OnHit, dice: Dice, *, pc: bool
+) -> None:
     """What a hit does besides damage: a test to shrug it off, then a condition or more
-    damage. A player character adds the ability; a creature rolls a plain d20. Returns the
-    numbers rolled; ``kept`` reuses them (a luck choice that changes only the damage)."""
-    kept = kept or {}
-    rolled: JSON = {}
+    damage. A player character adds the ability; a creature rolls a plain d20."""
     char = changes[eid]
     if sheet.is_dead(char):
-        return rolled
+        return
     name = changes.name(eid)
     if hit.ability:
         modifier = sheet.ability(char, hit.ability, changes.clock) if pc else 0
         # A player character's own penalties (bleeding, conditions, armor) count here too.
         dr = dr_for(pack, char, hit.ability, hit.dr, changes.clock, []) if pc else hit.dr
-        d20 = kept.get("save")
-        if type(d20) is not int:
-            label = f"{name} {pack.abilities[hit.ability].name} test"
-            (d20,) = dice.roll(1, 20, label=label)
-        rolled["save"] = d20
+        (d20,) = dice.roll(1, 20, label=f"{name} {pack.abilities[hit.ability].name} test")
         if d20 + modifier >= dr:
             changes.notes.append(f"{name} shrugs it off.")
-            return rolled
+            return
     if hit.text:
         changes.notes.append(f"{name}: {hit.text}")
     if hit.condition:
-        rolled["rounds"] = give_condition(
-            changes, eid, hit.condition, hit.rounds, dice, kept.get("rounds")
-        )
+        give_condition(changes, eid, hit.condition, hit.rounds, dice)
     if hit.damage is not None:
-        extra = kept.get("extra")
-        if type(extra) is not int:
-            extra = max(0, sheet.roll(dice, hit.damage, f"{name} extra damage"))
-        rolled["extra"] = extra
+        extra = max(0, sheet.roll(dice, hit.damage, f"{name} extra damage"))
         sheet.take_damage(changes, eid, extra, dice, pack, pc=pc)
-    return rolled
 
 
 def lift_condition(changes: Changes, eid: str, condition: str) -> None:
@@ -287,24 +255,20 @@ def give_condition(
     condition: str,
     rounds: Roll | None,
     dice: Dice,
-    count: int | None = None,
-) -> int | None:
-    """Give a lasting condition, or a timed one for ``count`` rounds (rolled if not given);
-    returns the rounds."""
+) -> None:
+    """Give a lasting condition, or a timed one for some rounds."""
     name = changes.name(eid)
     if rounds is None:
         held = [c for c in changes[eid].get("conditions") or () if c != condition]
         changes.set(eid, "conditions", [*held, condition])
         changes.notes.append(f"{name} is {condition}.")
-        return None
-    if type(count) is not int:
-        count = max(1, sheet.roll(dice, rounds, f"{name} {condition} rounds"))
+        return
+    count = max(1, sheet.roll(dice, rounds, f"{name} {condition} rounds"))
     timed = dict(changes[eid].get("effects") or {})
     late = 1 if eid in changes.acted else 0
     timed[condition] = max(changes.clock + count + late, timed.get(condition, 0))
     changes.set(eid, "effects", timed)
     changes.notes.append(f"{name} is {condition} for {count} rounds.")
-    return count
 
 
 def _fire(changes: Changes, eid: str, weapon: Weapon, pack: RulesPack) -> None:
@@ -437,3 +401,35 @@ def defend(
 def _luck(char: JSON) -> int:
     value = char.get("luck", 0)
     return value if type(value) is int else 0
+
+
+class KeptDice(Dice):
+    """Dice that give back an earlier resolution's rolls, matched by label in order, and
+    roll anew only for what that resolution never rolled. A luck choice that changes one
+    thing (the DR, the damage, a fumble) keeps every other roll as it fell."""
+
+    def __init__(self, inner: Dice, kept: list[JSON]) -> None:
+        super().__init__(inner.seed, inner.log)
+        self._inner = inner
+        self._kept = [r for r in kept if isinstance(r, dict)]
+
+    def roll(self, count: int, sides: int, label: str = "") -> tuple[int, ...]:
+        for i, row in enumerate(self._kept):
+            results = row.get("results")
+            if (
+                row.get("label") == label
+                and row.get("sides") == sides
+                and (isinstance(results, list) and len(results) == count)
+            ):
+                del self._kept[i]
+                out = tuple(results)
+                self.log.append(DiceRoll(label=label, sides=sides, results=out))
+                return out
+        return self._inner.roll(count, sides, label)
+
+
+def rolls_since(dice: Dice, start: int) -> list[JSON]:
+    """The rolls made since ``start``, as JSON for a resolution's details."""
+    return [
+        {"label": r.label, "sides": r.sides, "results": list(r.results)} for r in dice.log[start:]
+    ]

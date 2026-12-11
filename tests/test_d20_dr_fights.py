@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from aigm.dice import Dice
+from aigm.dice import Dice, Roll
 from aigm.ruleset import Action, Foe, Pick, Resolution, StateDelta
 from aigm.rulesets.d20_dr import D20DR, with_rules_pack
 
@@ -25,6 +25,7 @@ class Script(Dice):
         if self.values:
             out = tuple(self.values.pop(0) for _ in range(count))
             assert all(1 <= v <= sides for v in out), (label, out, sides)
+            self.log.append(Roll(label, sides, out))
             return out
         return super().roll(count, sides, label)
 
@@ -265,6 +266,18 @@ def test_maxing_damage_keeps_the_on_hit_rolls(rs):
     hit = rs.resolve(action, state, Script(15, 2, 5, 3))  # hit, d4 2, save 5 fails, 3 rounds
     maxed = rs.choose(action, hit, Pick("luck", "max"), state, Script(19, 1))
     assert next(d.value for d in maxed.deltas if d.path == "effects") == {"stunned": 3}
+
+
+def test_maxing_damage_keeps_a_failed_rise(rs):
+    state = _state(
+        rs,
+        {"luck": 1, "weapon": "Club"},
+        {"hp": 2, "max_hp": 4, "armor": 0, "rise": {"chance": 2, "sides": 6, "hp": 2}},
+    )
+    action = Action("attack", "pc", {"target": "foe"})
+    hit = rs.resolve(action, state, Script(15, 3, 6))  # hit for 3, rise roll 6: stays dead
+    maxed = rs.choose(action, hit, Pick("luck", "max"), state, Script(1))
+    assert StateDelta("set", "foe", "dead", True) in maxed.deltas
 
 
 def test_luck_cancels_a_fumble(rs):

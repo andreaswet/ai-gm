@@ -121,7 +121,10 @@ class Sail:
 
     def afloat(self, sid: str) -> bool:
         spot = self.fight["ships"].get(sid) or {}
-        return not spot.get("sunk") and not spot.get("gone")
+        if spot.get("sunk") or spot.get("gone"):
+            return False
+        held = self.changes[sid].get("ship") if sid in self.changes else None
+        return not (isinstance(held, dict) and held.get("sunk") is True)
 
     def derelict(self, sid: str) -> bool:
         return self.block(sid)["hp"] <= 0
@@ -451,6 +454,8 @@ def party_turn(sail: Sail, actor: str, params: JSON, pcs: list[str]) -> None:
             elif ok:
                 extra_turns += 1
     sail.move(party, moves, extra_hexes, extra_turns)
+    if not sail.afloat(party):
+        return  # sailed off the board: the rest of the orders go with her
     for order in orders:
         name = order["order"]
         if name in FIRE:
@@ -463,6 +468,9 @@ def _party_fire(sail: Sail, party: str, order: str, target: object, by: str | No
     foes = [f for f in sail.fight["foes"] if sail.afloat(f)]
     if target is None and len(foes) == 1:
         target = foes[0]
+    if (target is None and not foes) or (target in sail.fight["foes"] and target not in foes):
+        sail.changes.notes.append(f"The {order.replace('_', ' ')} hold fire: the target is gone.")
+        return
     if target not in foes:
         raise IntentError("name an enemy ship in the fight to fire at")
     assert isinstance(target, str)

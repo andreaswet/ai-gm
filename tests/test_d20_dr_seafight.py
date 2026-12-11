@@ -335,3 +335,38 @@ def test_an_enemy_stops_firing_once_the_party_ship_sinks(rs):
     assert sail.spot("gull")["sunk"]
     assert not any(sail.changes[pc].get("dead") for pc in ("ann", "bo"))
     assert not any("small arms" in n for n in sail.changes.notes)
+
+
+def test_a_shot_at_a_ship_sunk_this_turn_holds_fire(rs):
+    state = _state(rs, theirs={"hp": 0})
+    state["fight"] = _alongside(rs, state)
+    state["fight"]["ships"]["gull"]["anchored"] = True
+    orders = [{"order": "broadsides"}, {"order": "small_arms"}]
+    # Party first; broadsides 15 for 5, hull 1; the derelict rolls 5 on sinking: down now.
+    result = _turn(rs, state, Script(6, 1, 15, 3, 3, 1, 5), moves=[], orders=orders)
+    assert result.success
+    assert any("hold fire" in n for n in result.details["notes"])
+    assert _fight(result) is None
+
+
+def test_a_sunk_ship_fights_no_more(rs):
+    state = _state(rs, mine={"sunk": True, "hp": 0})
+    assert not _turn(rs, state, Dice(1), target="raven", moves=["ahead"]).success
+    state = _state(rs, theirs={"sunk": True, "hp": 0})
+    with pytest.raises(IntentError, match="sunk"):
+        _turn(rs, state, Dice(1), target="raven", moves=["ahead"])
+    fight_now = _alongside(rs, state)
+    assert not _sail(rs, state, fight_now, Dice(1)).afloat("raven")
+
+
+def test_no_orders_after_sailing_off_the_board(rs):
+    state = _state(rs)
+    fight_now = _alongside(rs, state)
+    fight_now["ships"]["gull"] = {"at": "A1", "facing": 0}
+    fight_now["ships"]["raven"]["at"] = "A3"
+    sail = _sail(rs, state, fight_now, Dice(1))
+    seafight.party_turn(
+        sail, "ann", {"moves": ["ahead"], "orders": [{"order": "small_arms"}]}, ["ann"]
+    )
+    assert sail.spot("gull")["gone"]
+    assert sail.block("raven")["hp"] == 40

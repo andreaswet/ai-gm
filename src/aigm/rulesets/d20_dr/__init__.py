@@ -623,6 +623,8 @@ class D20DR:
         here = ships.ship_place(state, (state.get("scene") or {}).get("location"))
         if here is None or changes[action.actor].get("own_ship") != here:
             return Resolution(False, f"{who} is not aboard the party's ship")
+        if (ships.block(changes[here], self.pack.ships) or {}).get("sunk"):
+            return Resolution(False, f"{changes.name(here)} lies on the sea bed")
         fight_now = state.get("fight")
         pcs = [pc for pc in panel.party_here(state, action.actor) if pc in changes]
         if fight_now and not fight_now.get("sea"):
@@ -634,8 +636,11 @@ class D20DR:
             enemy = ships.ship_place(state, target)
             if enemy is None or enemy != target or enemy == here:
                 raise IntentError("name the enemy ship to start a sea fight")
-            if ships.block(changes[enemy], self.pack.ships) is None:
+            enemy_block = ships.block(changes[enemy], self.pack.ships)
+            if enemy_block is None:
                 raise IntentError(f"{target} has no ship type")
+            if enemy_block.get("sunk"):
+                raise IntentError(f"{changes.name(enemy)} has already sunk")
             env = params.get("environment")
             fight_now = seafight.start(
                 sea, here, [enemy], pcs, env if isinstance(env, str) else None, dice

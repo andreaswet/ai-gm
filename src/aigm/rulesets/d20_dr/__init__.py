@@ -696,7 +696,13 @@ class D20DR:
         if not sail.afloat(here):
             pass
         elif party_first and not weathered:
-            seafight.party_turn(sail, action.actor, params, crew)
+            rolled = len(dice.log)
+            try:
+                seafight.party_turn(sail, action.actor, params, crew)
+            except IntentError as exc:
+                if len(dice.log) == rolled:
+                    raise  # nothing rolled yet: the player can fix the turn
+                changes.notes.append(f"The crew can't carry out the orders: {exc}.")
         elif sail.derelict(here) and (weathered or not party_first):
             changes.notes.append(f"{changes.name(here)} is a derelict: the turn is lost.")
         else:

@@ -661,3 +661,13 @@ def test_a_sea_beast_closes_in_rams_and_dies_at_zero(rs):
     state["fight"] = _touching(rs, state)
     with pytest.raises(IntentError, match="beast"):
         _turn(rs, state, Script(6, 1), moves=[], orders=[{"order": "board"}])
+
+
+def test_a_failed_morale_roll_stands_when_it_spoils_the_plan(rs):
+    state = _state(rs, theirs={"type": "ghost_cog"})
+    state["fight"] = {**_touching(rs, state), "terrified": True}
+    result = _turn(rs, state, Script(6, 1, 1, 1), moves=[], orders=[{"order": "ram"}])
+    notes = result.details["notes"]
+    assert "Morale 3: the crew is frozen with terror." in notes
+    assert any(n.startswith("The crew can't carry out the orders") for n in notes)
+    assert _fight(result)["terrified"] is True

@@ -179,6 +179,17 @@ def test_a_character_out_cold_cannot_act(rs):
     assert any(d.target == "@clock" for d in rest.deltas)  # time still passes
 
 
+def test_items_are_matched_without_case(rs):
+    state = _state(rs, hp=1, items={"Bandages": 1, "Ration": 2})
+    treated = rs.resolve(Action("treat", "pc", {"target": "pc"}), state, Dice(2))
+    assert treated.success
+    state["entities"]["pc"]["treatment_uses"] = 1
+    used = rs.resolve(Action("treat", "pc", {"target": "pc"}), state, Dice(2))
+    assert StateDelta("remove", "pc", "items.Bandages") in used.deltas
+    rested = rs.resolve(Action("rest", "pc", {"length": "long"}), state, Dice(2))
+    assert StateDelta("set", "pc", "items.Ration", 1) in rested.deltas
+
+
 def test_treatment_uses_up_the_kit(rs):
     state = _state(rs, hp=1, items={"bandages": 1}, treatment_uses=1, conditions=["poisoned"])
     result = rs.resolve(Action("treat", "pc", {"target": "pc"}), state, Dice(2))

@@ -405,8 +405,7 @@ class D20DR:
         rest = self.pack.rest
         char = changes[pc]
         name = changes.name(pc)
-        held = char.get("items") if isinstance(char.get("items"), dict) else {}
-        food = next((f for f in rest.food if type(held.get(f)) is int and held[f] > 0), None)
+        food = sheet.carried_key(char, rest.food)
         unfed = char.get("unfed_days", 0)
         unfed = unfed if type(unfed) is int else 0
         sick = [c for c in char.get("conditions") or () if c in rest.sick]
@@ -460,8 +459,7 @@ class D20DR:
             raise UnknownTargetError(target)
         treatment = self.pack.treatment
         actor = changes[action.actor]
-        held = actor.get("items") if isinstance(actor.get("items"), dict) else {}
-        kit = next((k for k in treatment.items if type(held.get(k)) is int and held[k] > 0), None)
+        kit = sheet.carried_key(actor, treatment.items)
         who, whom = changes.name(action.actor), changes.name(target)
         if kit is None:
             return Resolution(False, f"{who} has nothing to treat wounds with")

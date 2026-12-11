@@ -214,3 +214,17 @@ def new_sheet(name: str, scores: dict[str, int], hp_value: int, luck_die: int) -
     sheet["luck_die"] = luck_die
     sheet["luck"] = 0
     return sheet
+
+
+def carried_key(char: JSON, names: tuple[str, ...]) -> str | None:
+    """The carried item, as the sheet spells it, that is one of ``names`` (matched without
+    case, as the pipeline matches items), or ``None``."""
+    held = char.get("items")
+    if not isinstance(held, dict):
+        return None
+    wanted = [n.lower() for n in names]
+    for want in wanted:
+        for key, count in held.items():
+            if isinstance(key, str) and key.lower() == want and type(count) is int and count > 0:
+                return key
+    return None

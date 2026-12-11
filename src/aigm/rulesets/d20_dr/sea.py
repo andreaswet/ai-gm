@@ -20,19 +20,111 @@ The pack's ``[sea]`` table:
   change], ...]``: crew skill change at or below that share of max HP, the lowest share
   that applies), ``short_handed`` (crew skill change below the least crew) and ``morale``
   (a morale roll of 2d6 + crew skill under this fails).
+- Repairs, careening, upgrades and the crew's spirits: see ``yard``.
 """
 
 from __future__ import annotations
 
+import dataclasses
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from aigm.core import hexes
 from aigm.rulesets.d20_dr.rolls import Roll, roll_of
 
+GUNS = ("broadsides", "small_arms", "ram")
 EFFECTS = ("none", "sinks", "blast", "big_blast", "magazine")
 WINDS = ("fair", "becalmed", "fog", "speed", "shift", "storm")
+
+
+@dataclass(frozen=True)
+class Repair:
+    crew: int = 0
+    crew_cost: int = 0
+    shipwright: int = 0
+    shipwright_cost: int = 0
+    armor_days: int = 0
+    armor_cost: int = 0
+    careen_crew: int = 0
+    careen_shipwright: int = 0
+    careen_cost: int = 0
+    careen_every: int = 0
+    foul_every: int = 0
+    foul: int = 0
+
+
+@dataclass(frozen=True)
+class Spirits:
+    prize_days: int = 0
+    prize: int = 0
+    share_days: int = 0
+    share: int = 0
+    shore_leave: int = 0
+    taken: int = 0
+
+
+@dataclass(frozen=True)
+class Upgrade:
+    id: str
+    name: str
+    text: str = ""
+    cost: int = 0
+    speed: int = 0
+    agility: int = 0
+    armor: int = 0
+    damage: tuple[tuple[str, int], ...] = ()
+    attacks: tuple[tuple[str, int], ...] = ()
+    ram_times: int = 1
+
+
+def _numbers[T](kind: type[T], row: object, where: str) -> T:
+    if not isinstance(row, dict):
+        raise ValueError(f"{where} must be a table")
+    names = {f.name for f in dataclasses.fields(kind)}  # type: ignore[arg-type]
+    extra = set(row) - names
+    if extra:
+        raise ValueError(f"{where}: unknown {', '.join(sorted(extra))}")
+    for key, value in row.items():
+        if type(value) is not int:
+            raise ValueError(f"{where}.{key} must be a whole number")
+    return kind(**row)
+
+
+def _by_gun(row: Mapping[str, Any], key: str, where: str) -> tuple[tuple[str, int], ...]:
+    table = row.get(key, {})
+    if not isinstance(table, dict) or any(
+        k not in GUNS or type(v) is not int for k, v in table.items()
+    ):
+        raise ValueError(f"{where}.{key} gives whole numbers by weapon: {', '.join(GUNS)}")
+    return tuple(table.items())
+
+
+def _yard(sea: Mapping[str, Any], where: str) -> dict[str, Any]:
+    repair = sea.get("repair")
+    spirits = sea.get("spirits")
+    upgrades = {}
+    for uid, row in (sea.get("upgrades") or {}).items():
+        at = f"{where}.upgrades.{uid}"
+        if not isinstance(row, dict):
+            raise ValueError(f"{at} must be a table")
+        numbers = {k: row.get(k, d) for k, d in (("cost", 0), ("speed", 0), ("agility", 0))}
+        numbers |= {"armor": row.get("armor", 0), "ram_times": row.get("ram_times", 1)}
+        if any(type(v) is not int for v in numbers.values()) or numbers["ram_times"] < 1:
+            raise ValueError(f"{at}: cost, speed, agility, armor and ram_times are whole numbers")
+        upgrades[uid] = Upgrade(
+            uid,
+            str(row.get("name", uid)),
+            str(row.get("text", "")),
+            damage=_by_gun(row, "damage", at),
+            attacks=_by_gun(row, "attacks", at),
+            **numbers,
+        )
+    return {
+        "repair": None if repair is None else _numbers(Repair, repair, f"{where}.repair"),
+        "spirits": None if spirits is None else _numbers(Spirits, spirits, f"{where}.spirits"),
+        "upgrades": upgrades,
+    }
 
 
 @dataclass(frozen=True)
@@ -74,6 +166,9 @@ class Sea:
     damaged: tuple[tuple[int, int], ...] = ()
     short_handed: int = 0
     morale: int = 4
+    repair: Repair | None = None
+    spirits: Spirits | None = None
+    upgrades: Mapping[str, Upgrade] = field(default_factory=dict)
 
 
 def read(data: Mapping[str, Any]) -> Sea | None:
@@ -132,6 +227,7 @@ def read(data: Mapping[str, Any]) -> Sea | None:
     return Sea(
         **numbers,
         **crew,
+        **_yard(sea, where),
         wind=bool(sea.get("wind", False)),
         winds=tuple(sorted(winds, key=lambda r: r.up_to)),
         environments=tuple((str(k), v) for k, v in envs.items()),

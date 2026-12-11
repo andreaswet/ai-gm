@@ -13,17 +13,22 @@ from aigm.core import entity_title
 from aigm.core.state import PLACE_SCALES
 from aigm.dice import Dice
 from aigm.ruleset import JSON, IntentError
+from aigm.rulesets.d20_dr import yard
 from aigm.rulesets.d20_dr.sea import HEADINGS, STORES, Sea
 from aigm.rulesets.d20_dr.sheet import DAY, Changes
 
 VOYAGE = "voyage"
 
 
-def skill_now(sea: Sea | None, block: JSON) -> tuple[int, list[str]]:
+def skill_now(sea: Sea | None, block: JSON, clock: int = 0) -> tuple[int, list[str]]:
     """The crew's skill now, and why it differs from the ship's own number."""
     total, why = int(block["skill"]), []
     if sea is None:
         return total, why
+    low = yard.spirits_now(sea.spirits, block, clock)
+    if low:
+        total += low
+        why.append(f"low spirits {low:+d}")
     for store, change in sea.out_of:
         held = block.get(store)
         if type(held) is int and held <= 0 and change:
@@ -84,7 +89,12 @@ def sail_day(sea: Sea, changes: Changes, ship: str, block: JSON, params: JSON, d
     """One day at sea; returns whether the ship arrived."""
     trip = plan(changes, ship, block, params)
     notes, name = changes.notes, changes.name(ship)
+    yard.stamp(changes, ship)
     speed = block["speed"]
+    foul = yard.fouled(sea.repair, changes[ship].get("ship") or {}, changes.clock)
+    if foul:
+        speed = max(1, speed + foul)
+        notes.append(f"A foul hull: speed {foul:+d} until careened.")
     if trip["heading"] in sea.slow_headings and sea.slow:
         speed = max(1, speed - sea.slow)
     trip["done"] = min(trip["hexes"], trip["done"] + speed)
@@ -131,7 +141,7 @@ def _put_to_sea(changes: Changes, ship: str) -> None:
 
 def morale(sea: Sea | None, changes: Changes, ship: str, block: JSON, dice: Dice) -> bool:
     """The crew's morale test: 2d6 + crew skill; under the pack's number fails."""
-    skill, why = skill_now(sea, block)
+    skill, why = skill_now(sea, block, changes.clock)
     total = sum(dice.roll(2, 6, label="crew morale")) + skill
     least = sea.morale if sea is not None else 4
     ok = total >= least

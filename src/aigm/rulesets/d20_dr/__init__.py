@@ -47,9 +47,10 @@ from aigm.rulesets.d20_dr import (
     sheet,
     ships,
     voyage,
+    yard,
 )
 from aigm.rulesets.d20_dr.pack import ABILITIES, RulesPack, load_rules_pack
-from aigm.rulesets.d20_dr.sea import HEADINGS, STORES
+from aigm.rulesets.d20_dr.sea import HEADINGS, STORES, Sea
 from aigm.rulesets.d20_dr.sheet import Changes
 
 SEA_FIGHT_ACTIONS = ("ship_turn", "crew_morale")
@@ -311,6 +312,63 @@ class D20DR:
                     },
                 },
                 {
+                    "description": "Mend the party's ship (work: hull, armor or careen; by: "
+                    "crew or shipwright; days of hull work). The crew mends the hull to half "
+                    "at sea; a shipwright and armor or careening need port.",
+                    "properties": {
+                        "kind": {"const": "repair_ship"},
+                        "params": {
+                            "properties": {
+                                "work": {"enum": list(yard.WORKS)},
+                                "by": {"enum": list(yard.BY)},
+                                "days": {"type": "integer"},
+                            },
+                        },
+                    },
+                },
+                {
+                    "description": "Buy a shipwright's upgrade for the party's ship in port "
+                    "(once each).",
+                    "properties": {
+                        "kind": {"const": "upgrade_ship"},
+                        "params": {"properties": {"upgrade": {"type": "string"}}},
+                    },
+                },
+                {
+                    "description": "Load (slots above 0) or unload (below 0) cargo slots on "
+                    "the party's ship; what it is worth is the GM's call.",
+                    "properties": {
+                        "kind": {"const": "stow_cargo"},
+                        "params": {
+                            "properties": {
+                                "slots": {"type": "integer"},
+                                "what": {"type": "string"},
+                            },
+                        },
+                    },
+                },
+                {
+                    "description": "Something that lifts the crew's spirits: a prize taken, "
+                    "or shore leave in port.",
+                    "properties": {
+                        "kind": {"const": "crew_event"},
+                        "params": {"properties": {"event": {"enum": list(yard.EVENTS)}}},
+                    },
+                },
+                {
+                    "description": "Divide plunder (in silver) in equal shares among the "
+                    "crew and the party; the captain may take more shares.",
+                    "properties": {
+                        "kind": {"const": "share_plunder"},
+                        "params": {
+                            "properties": {
+                                "silver": {"type": "integer"},
+                                "captain_shares": {"type": "integer"},
+                            },
+                        },
+                    },
+                },
+                {
                     "description": "The party ship's whole turn in a sea fight, or the turn "
                     "that starts one against an enemy ship: the captain's moves and the "
                     "crew's orders (D-124). Ram is the turn's only order. Board ends the sea "
@@ -413,6 +471,11 @@ class D20DR:
             "sail": self._sail,
             "crew_morale": self._crew_morale,
             "provision": self._provision,
+            "repair_ship": self._repair_ship,
+            "upgrade_ship": self._upgrade_ship,
+            "stow_cargo": self._stow_cargo,
+            "crew_event": self._crew_event,
+            "share_plunder": self._share_plunder,
             "ship_turn": self._ship_turn,
             "escape": self._escape,
         }.get(action.kind)
@@ -717,16 +780,62 @@ class D20DR:
 
     def _provision(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
         here, block = self._own_ship(action, state, changes)
-        port = changes[here].get("inside")
-        in_port = (
-            isinstance(port, str) and port in changes and changes[port].get("scale") == "location"
-        )
+        in_port = yard.in_port(changes, here)
         if state.get("fight") or isinstance(block.get("voyage"), dict) or not in_port:
             # In port: moored at a location (a town, a cove), not out in a sea region.
             return Resolution(False, f"{changes.name(here)} takes on stores only in port")
         voyage.provision(changes, here, action.params)
         summary = f"{changes.name(here)} takes on stores"
         return Resolution(True, summary, deltas=changes.deltas, details={"notes": changes.notes})
+
+    def _at_rest(self, action: Action, state: JSON, changes: Changes) -> tuple[str, JSON, Sea]:
+        """The party's ship, outside a fight and not lashed to another, or ``IntentError``."""
+        sea = self.pack.sea
+        if sea is None:
+            raise IntentError("this game has no ships at sea")
+        here, block = self._own_ship(action, state, changes)
+        if state.get("fight"):
+            raise IntentError(f"{changes.name(here)} is in a fight")
+        if block.get("boarded"):
+            raise IntentError(f"{changes.name(here)} is lashed to another ship")
+        return here, block, sea
+
+    def _done(self, here: str, what: str, changes: Changes) -> Resolution:
+        summary = f"{changes.name(here)}: {what}"
+        return Resolution(True, summary, deltas=changes.deltas, details={"notes": changes.notes})
+
+    def _repair_ship(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
+        here, block, sea = self._at_rest(action, state, changes)
+        yard.mend(sea.repair, changes, here, block, action.params)
+        return self._done(here, "repairs", changes)
+
+    def _upgrade_ship(
+        self, action: Action, state: JSON, changes: Changes, dice: Dice
+    ) -> Resolution:
+        here, block, sea = self._at_rest(action, state, changes)
+        yard.upgrade(sea.upgrades, changes, here, block, action.params)
+        return self._done(here, "an upgrade", changes)
+
+    def _stow_cargo(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
+        here, block, _ = self._at_rest(action, state, changes)
+        yard.stow(changes, here, block, action.params)
+        return self._done(here, "cargo", changes)
+
+    def _crew_event(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
+        here, _, sea = self._at_rest(action, state, changes)
+        event = action.params.get("event")
+        if event == "shore_leave" and not yard.in_port(changes, here):
+            raise IntentError("shore leave is taken in port")
+        yard.crew_event(sea.spirits, changes, here, event)
+        return self._done(here, "the crew's spirits", changes)
+
+    def _share_plunder(
+        self, action: Action, state: JSON, changes: Changes, dice: Dice
+    ) -> Resolution:
+        here, block, sea = self._at_rest(action, state, changes)
+        pcs = [pc for pc in self._pcs(state, action.actor) if pc in changes]
+        yard.share_plunder(sea.spirits, changes, here, block, pcs, action.params)
+        return self._done(here, "the plunder is divided", changes)
 
     def _ship_turn(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
         sea = self.pack.sea

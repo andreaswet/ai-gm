@@ -389,13 +389,12 @@ def start(
 def initiative(sail: Sail, party: str) -> bool:
     """Whether the party's ship acts before every enemy ship this round."""
     mine = sail.dice.roll(1, 6, label="initiative")[0] + sail.block(party)["agility"]
-    best = 0
-    for sid in sail.fight["foes"]:
-        if sail.afloat(sid):
-            best = max(
-                best, sail.dice.roll(1, 6, label="initiative")[0] + sail.block(sid)["agility"]
-            )
-    return mine >= best
+    theirs = [
+        sail.dice.roll(1, 6, label="initiative")[0] + sail.block(sid)["agility"]
+        for sid in sail.fight["foes"]
+        if sail.afloat(sid)
+    ]
+    return not theirs or mine >= max(theirs)
 
 
 def check_turn(params: JSON, pcs: list[str]) -> tuple[list[str], list[JSON]]:

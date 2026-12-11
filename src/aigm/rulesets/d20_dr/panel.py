@@ -126,6 +126,8 @@ def panel(rules: D20DR, actor: str, state: JSON) -> Panel | None:
     chars = state["entities"]
     if not isinstance(chars.get(actor), dict):
         return None
+    if state.get("fight") and person_fight(state) is None:
+        return None  # a sea fight is played by ship turns (D-124)
     clock = int(state.get("clock", 0))
     fight_now = person_fight(state)
     ids = [*party_here(state, actor), *((fight_now or {}).get("foes") or ())]

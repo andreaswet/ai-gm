@@ -366,6 +366,10 @@ class D20DR:
         }.get(action.kind)
         if handler is None:
             raise ValueError(f"unknown action kind {action.kind!r}")
+        fight_now = state.get("fight")
+        if isinstance(fight_now, dict) and fight_now.get("sea") and action.kind != "ship_turn":
+            who = changes.name(action.actor)
+            return Resolution(False, f"{who} is in a sea fight: give the ship's turn (D-124)")
         _bleed_out(changes)
         reason = self._cannot_act(action.actor, changes)
         if action.kind == "rest" and not sheet.is_dead(changes[action.actor]):

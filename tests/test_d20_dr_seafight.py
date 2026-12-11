@@ -370,3 +370,17 @@ def test_no_orders_after_sailing_off_the_board(rs):
     )
     assert sail.spot("gull")["gone"]
     assert sail.block("raven")["hp"] == 40
+
+
+def test_initiative_with_clumsy_ships(rs):
+    state = _state(rs, mine={"agility": -3}, theirs={"agility": -3})
+    sail = _sail(rs, state, _alongside(rs, state), Script(2, 1))
+    assert seafight.initiative(sail, "gull")
+
+
+def test_other_actions_wait_until_the_sea_fight_ends(rs):
+    state = _state(rs)
+    state["fight"] = _alongside(rs, state)
+    out = rs.resolve(Action("rest", "ann", {"length": "short"}), state, Dice(1))
+    assert not out.success and out.deltas == []
+    assert rs.panel("ann", state) is None

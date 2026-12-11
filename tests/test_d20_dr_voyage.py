@@ -39,8 +39,8 @@ def _state(rs: D20DR, **ship: object) -> dict:
         "entities": {
             "ann": ann,
             "sea": {"kind": "place", "name": "The sea", "scale": "region"},
-            "rot": {"kind": "place", "name": "Port Rot", "scale": "site", "inside": "sea"},
-            "isle": {"kind": "place", "name": "Far Isle", "scale": "site", "inside": "sea"},
+            "rot": {"kind": "place", "name": "Port Rot", "scale": "location", "inside": "sea"},
+            "isle": {"kind": "place", "name": "Far Isle", "scale": "location", "inside": "sea"},
             "gull": {
                 "kind": "place",
                 "name": "The Gull",
@@ -108,6 +108,9 @@ def test_a_voyage_needs_a_destination_length_and_heading(rs):
         _do(rs, state, "sail", to="Atlantis", hexes=3, heading="south")
     with pytest.raises(IntentError, match="no known place"):
         _do(rs, state, "sail", to="hold", hexes=3, heading="south")
+    state["entities"]["dock"] = {"kind": "place", "name": "The dock", "scale": "area"}
+    with pytest.raises(IntentError, match="no known place"):
+        _do(rs, state, "sail", to="The dock", hexes=3, heading="south")
 
 
 def test_the_encounter_die_tells_the_gm(rs):
@@ -143,6 +146,14 @@ def test_crew_morale_holds_or_breaks(rs):
     assert held.success and "they hold." in held.details["notes"][0]
     broke = _do(rs, state, "crew_morale", Script(1, 1))
     assert not broke.success and "surrender or mutiny" in broke.details["notes"][0]
+    state = _apply(state, broke)
+    assert state["entities"]["gull"]["ship"]["broken"] is True
+    for delta in broke.deltas:
+        assert rs.validate_delta(delta, _state(rs)), delta
+    assert not _do(rs, state, "sail", to="Port Rot", hexes=3, heading="south").success
+    mended = _do(rs, state, "crew_morale", Script(6, 6))
+    assert _apply(state, mended)["entities"]["gull"]["ship"]["broken"] is False
+    assert _do(rs, _state(rs), "crew_morale", Script(6, 6)).deltas == []
 
 
 def test_stores_are_taken_on_in_port(rs):

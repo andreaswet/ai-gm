@@ -702,6 +702,9 @@ class D20DR:
             return Resolution(False, f"{changes.name(here)} is lashed to another ship")
         if block["hp"] <= 0:
             return Resolution(False, f"{changes.name(here)} is a derelict and can't sail")
+        if block.get("broken"):
+            why = f"{changes.name(here)}'s crew has broken and takes no orders"
+            return Resolution(False, why)
         voyage.sail_day(self.pack.sea, changes, here, block, action.params, dice)
         summary = f"{changes.name(here)} sails for a day"
         return Resolution(True, summary, deltas=changes.deltas, details={"notes": changes.notes})

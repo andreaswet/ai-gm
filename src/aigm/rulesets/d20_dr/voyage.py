@@ -10,6 +10,7 @@ run out lowers the crew's skill, as does a battered hull or too small a crew.
 from __future__ import annotations
 
 from aigm.core import entity_title
+from aigm.core.state import PLACE_SCALES
 from aigm.dice import Dice
 from aigm.ruleset import JSON, IntentError
 from aigm.rulesets.d20_dr.sea import HEADINGS, STORES, Sea
@@ -46,6 +47,8 @@ def destination(changes: Changes, ship: str, to: str) -> str | None:
         place = changes[pid]
         if place.get("kind") != "place" or pid == ship:
             continue
+        if place.get("scale") not in PLACE_SCALES or place.get("scale") == "area":
+            continue  # a ship is an area; only a larger place can hold it
         if pid.casefold() == wanted or (entity_title(place) or "").casefold() == wanted:
             seen, at = set(), place.get("inside")
             while isinstance(at, str) and at not in seen and at != ship:
@@ -119,10 +122,18 @@ def morale(sea: Sea | None, changes: Changes, ship: str, block: JSON, dice: Dice
     total = sum(dice.roll(2, 6, label="crew morale")) + skill
     least = sea.morale if sea is not None else 4
     ok = total >= least
+    held = dict(changes[ship].get("ship") or {})
+    if bool(held.get("broken")) != (not ok):
+        changes.set(ship, "ship", {**held, "broken": not ok})
     reasons = f" ({', '.join(why)})" if why else ""
     changes.notes.append(
         f"Crew morale {total} with crew skill {skill:+d}{reasons}: "
-        + ("they hold." if ok else "they surrender or mutiny (the GM says which).")
+        + (
+            "they hold."
+            if ok
+            else "they surrender or mutiny (the GM says which). The crew takes no orders "
+            "until a later morale test holds."
+        )
     )
     return ok
 

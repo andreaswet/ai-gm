@@ -579,7 +579,11 @@ def party_turn(sail: Sail, actor: str, params: JSON, pcs: list[str]) -> None:
     names = [o["order"] for o in orders]
     if names and sail.derelict(party):
         raise IntentError("a derelict takes no crew actions")
-    if sail.fight.get("terrified") and not _steady(sail, party):
+    if sail.block(party).get("broken"):
+        if names:
+            sail.changes.notes.append("The crew has broken: it takes no orders.")
+        orders, names = [], []
+    elif sail.fight.get("terrified") and not _steady(sail, party):
         orders, names = [], []
     used: set[str] = set()
 

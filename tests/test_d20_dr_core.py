@@ -13,7 +13,8 @@ from aigm.dice import Dice
 from aigm.ruleset import Action, Foe, IntentError, RulesPackError, StateDelta
 from aigm.rulesets.d20_dr import D20DR, with_rules_pack
 from aigm.rulesets.d20_dr import sheet as sh
-from aigm.rulesets.d20_dr.pack import load_rules_pack, roll_of
+from aigm.rulesets.d20_dr.pack import load_rules_pack
+from aigm.rulesets.d20_dr.rolls import roll_of
 
 ROOT = Path(__file__).resolve().parents[1] / "playtests" / "rules"
 SAMPLE = ROOT / "d20_dr-sample"
@@ -325,7 +326,8 @@ def test_an_attack_rolls_strength_or_presence_and_armor_soaks(rs):
     result = rs.resolve(Action("attack", "pc", {"target": "foe"}), state, Dice(seed))
     assert result.details["test"]["ability"] == "Strength"
     assert 1 <= result.details["soak"] <= 6
-    ranged = rs.resolve(Action("attack", "pc", {"target": "foe", "ranged": True}), state, Dice(1))
+    state["entities"]["pc"]["weapon"] = "Throwing stars"
+    ranged = rs.resolve(Action("attack", "pc", {"target": "foe"}), state, Dice(1))
     assert ranged.details["test"]["ability"] == "Presence"
 
 

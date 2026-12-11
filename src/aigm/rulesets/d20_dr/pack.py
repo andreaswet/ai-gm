@@ -19,56 +19,24 @@ Tables:
 - ``[morale]``: the d6 that decides flee or surrender.
 - ``[danger.<word>]``: numbers for a foe with no sheet, by its danger word (D-033).
 - ``[texts]``: more of the book's words by topic, given to the narrator.
+- Weapons, armor, hats, guns and foe sheets: see :mod:`aigm.rulesets.d20_dr.gear`.
 """
 
 from __future__ import annotations
 
-import re
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from aigm.ruleset import DANGER_WORDS, RulesPackError
+from aigm.rulesets.d20_dr.gear import Gear
+from aigm.rulesets.d20_dr.gear import read as read_gear
+from aigm.rulesets.d20_dr.rolls import Roll, roll_of
 
 RULESET_ID = "d20_dr"
 ABILITIES = ("strength", "agility", "presence", "toughness", "spirit")
 BROKEN_EFFECTS = ("dead", "bleeding", "injury", "limb", "out")
-DICE = re.compile(r"^(\d*)d(\d+)([+-]\d+)?$")
-
-
-@dataclass(frozen=True)
-class Roll:
-    """Dice such as ``2d6+1``: count, sides and a fixed bonus. A plain number is ``0dN+n``."""
-
-    count: int
-    sides: int
-    bonus: int = 0
-
-    def __str__(self) -> str:
-        if not self.count:
-            return str(self.bonus)
-        bonus = f"{self.bonus:+d}" if self.bonus else ""
-        return f"{self.count if self.count > 1 else ''}d{self.sides}{bonus}"
-
-    @property
-    def most(self) -> int:
-        return self.count * self.sides + self.bonus
-
-
-def roll_of(value: object, where: str) -> Roll:
-    if type(value) is int:
-        return Roll(0, 1, value)
-    if isinstance(value, str) and re.fullmatch(r"-?\d+", value.strip()):
-        return Roll(0, 1, int(value))  # a fixed number, as str(Roll) writes it
-    match = DICE.match(value) if isinstance(value, str) else None
-    if match is None:
-        raise ValueError(f"{where}: {value!r} is not dice like 'd6' or '2d4+1'")
-    count = int(match.group(1) or 1)
-    sides = int(match.group(2))
-    if count < 1 or sides < 1:
-        raise ValueError(f"{where}: {value!r} is not dice")
-    return Roll(count, sides, int(match.group(3) or 0))
 
 
 @dataclass(frozen=True)
@@ -178,6 +146,8 @@ class RulesPack:
     morale_text: str
     danger: dict[str, Danger]
     texts: dict[str, str]
+    gear: Gear
+    """Weapons, armor, hats, guns and foe sheets."""
 
     def modifier(self, total: int) -> int:
         """The ability modifier for a 3d6 (or best-of-4d6) total."""
@@ -304,6 +274,7 @@ def parse(data: dict[str, Any]) -> RulesPack:
         morale_text=data["morale"].get("text", ""),
         danger=danger,
         texts={_text(k, "texts"): _text(v, f"texts.{k}") for k, v in data.get("texts", {}).items()},
+        gear=read_gear(data),
     )
 
 

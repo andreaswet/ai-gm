@@ -540,7 +540,8 @@ class D20DR:
         who = changes.name(action.actor)
         asked = str(action.params.get("weapon", ""))
         key = sheet.carried_key(char, (asked,))
-        weapon = self.pack.gear.weapons.get(key or "")
+        known = {name.lower(): w for name, w in self.pack.gear.weapons.items()}
+        weapon = known.get((key or "").lower())
         if key is None or weapon is None:
             return Resolution(False, f"{who} carries no weapon called {asked!r}")
         sheet.use_item(changes, action.actor, key)

@@ -104,3 +104,10 @@ def test_a_dropped_weapon_can_be_taken_in_hand_again(rs):
     assert StateDelta("set", "pc", "items", {"Spear": 1}) in result.deltas
     refused = rs.resolve(Action("wield", "pc", {"weapon": "Cutlass"}), state, Dice(1))
     assert not refused.success
+
+
+def test_a_weapon_carried_in_other_letters_can_be_wielded(rs):
+    state = _state(rs, weapon=None, items={"club": 1})
+    result = rs.resolve(Action("wield", "pc", {"weapon": "Club"}), state, Dice(1))
+    assert StateDelta("set", "pc", "weapon", "Club") in result.deltas
+    assert StateDelta("remove", "pc", "items.club", None) in result.deltas

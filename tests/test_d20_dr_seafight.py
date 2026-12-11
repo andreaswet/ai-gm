@@ -395,3 +395,13 @@ def test_each_turn_tells_where_the_ships_are(rs):
     last = result.details["notes"][-1]
     assert last.startswith("Ships: The Gull: E6 facing north, 40/40 HP (anchored)")
     assert "The Raven: G7" in last and "2 hexes to starboard (in the broadside arc)" in last
+
+
+def test_the_round_goes_on_when_no_one_aboard_can_act(rs):
+    state = _state(rs)
+    for pc in ("ann", "bo"):
+        state["entities"][pc]["dead"] = True
+    state["fight"] = _alongside(rs, state)
+    result = _turn(rs, state, Dice(1), moves=["forward"], orders=[{"order": "drop_anchor"}])
+    assert "No one aboard can act: the ship drifts." in result.details["notes"]
+    assert any(d.target == "@fight" for d in result.deltas)

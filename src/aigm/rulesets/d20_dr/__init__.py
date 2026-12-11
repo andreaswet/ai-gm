@@ -374,6 +374,12 @@ class D20DR:
         reason = self._cannot_act(action.actor, changes)
         if action.kind == "rest" and not sheet.is_dead(changes[action.actor]):
             reason = None  # time passes for those out cold, so they can wake
+        if reason and fight_now and fight_now.get("sea") and action.kind == "ship_turn":
+            aboard = [pc for pc in panel.party_here(state, action.actor) if pc in changes]
+            if all(self._cannot_act(pc, changes) for pc in aboard):
+                # No one aboard can act, yet the enemy and the sea still do.
+                action, reason = replace(action, params={}), None
+                changes.notes.append("No one aboard can act: the ship drifts.")
         if reason:
             return Resolution(False, reason, deltas=changes.deltas)
         bled = list(changes.deltas)

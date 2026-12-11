@@ -170,5 +170,8 @@ def test_stores_are_taken_on_in_port(rs):
         "heading": "south",
     }
     assert not _do(rs, state, "provision", food=1).success
+    at_sea = _state(rs)
+    at_sea["entities"]["gull"]["inside"] = "sea"
+    assert not _do(rs, at_sea, "provision", food=1).success
     with pytest.raises(IntentError, match="days"):
         _do(rs, _state(rs), "provision")

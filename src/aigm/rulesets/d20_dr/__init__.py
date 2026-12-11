@@ -717,7 +717,12 @@ class D20DR:
 
     def _provision(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
         here, block = self._own_ship(action, state, changes)
-        if state.get("fight") or isinstance(block.get("voyage"), dict):
+        port = changes[here].get("inside")
+        in_port = (
+            isinstance(port, str) and port in changes and changes[port].get("scale") == "location"
+        )
+        if state.get("fight") or isinstance(block.get("voyage"), dict) or not in_port:
+            # In port: moored at a location (a town, a cove), not out in a sea region.
             return Resolution(False, f"{changes.name(here)} takes on stores only in port")
         voyage.provision(changes, here, action.params)
         summary = f"{changes.name(here)} takes on stores"

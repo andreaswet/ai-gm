@@ -104,6 +104,7 @@ def sail_day(sea: Sea, changes: Changes, ship: str, block: JSON, params: JSON, d
             changes.set(ship, "inside", trip["to"])  # the people aboard stay in the ship
         notes.append(f"{name} reaches {port}.")
     else:
+        _put_to_sea(changes, ship)
         left = trip["hexes"] - trip["done"]
         notes.append(
             f"{name} sails {speed} hex(es) {trip['heading']} toward {port}; {left} hex(es) to go."
@@ -114,6 +115,18 @@ def sail_day(sea: Sea, changes: Changes, ship: str, block: JSON, params: JSON, d
             notes.append("Something is met at sea today: the GM brings it in (D-119).")
     changes.tick(DAY)
     return arrived
+
+
+def _put_to_sea(changes: Changes, ship: str) -> None:
+    """Leaving port: the ship moves from its harbour out into the region around it."""
+    port = changes[ship].get("inside")
+    if not isinstance(port, str) or port not in changes:
+        return
+    if changes[port].get("scale") != "location":
+        return  # already out at sea
+    sea = changes[port].get("inside")
+    if isinstance(sea, str) and sea in changes and changes[sea].get("scale") == "region":
+        changes.set(ship, "inside", sea)  # the people aboard stay in the ship
 
 
 def morale(sea: Sea | None, changes: Changes, ship: str, block: JSON, dice: Dice) -> bool:

@@ -84,6 +84,7 @@ def test_a_voyage_runs_a_day_at_a_time_and_arrives(rs):
     state = _apply(state, day)
     assert state["clock"] == DAY and state["entities"]["gull"]["ship"]["food"] == 4
     assert state["entities"]["gull"]["ship"]["voyage"]["done"] == 3
+    assert state["entities"]["gull"]["inside"] == "sea"  # out of Far Isle's harbour
     last = _do(rs, state, "sail", to="Port Rot")
     assert "The Gull reaches Port Rot." in last.details["notes"]
     after = _apply(state, last)["entities"]["gull"]

@@ -76,6 +76,7 @@ CODE_ONLY = (
     "conditions",
     "class",
     "features",
+    "feature_text",
     "coins",
 )
 """Sheet entries a model may not create; the rules set them (issue #315)."""

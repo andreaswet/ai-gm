@@ -470,6 +470,10 @@ def finish(c: Creation, pack: Any, draft: JSON) -> JSON:
         "items": dict(kit["items"]),
         "coins": {"silver": kit["silver"]},
         "features": list(kit["features"]),
+        # The feature's own words, for the player and the narrator (D-122).
+        "feature_text": {
+            f: pack.features[f].text for f in kit["features"] if pack.features[f].text
+        },
         "traits": [
             {"table": t, "text": c.tables[t].row(int(draft["traits"][t])).text} for t in c.traits
         ],

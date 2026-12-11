@@ -187,3 +187,10 @@ def test_empty_clothing_or_hat_rows_are_not_items(rs):
     for seed in range(30):
         sheet = rs.finish(rs.roll_rest({"class": "brawler", "name": "Bo"}, Dice(seed)))
         assert "no hat" not in sheet["items"]
+
+
+def test_the_sheet_keeps_each_feature_s_words(rs):
+    sheet = rs.finish(rs.roll_rest({"class": "diver", "name": "Nell"}, Dice(5)))
+    for name in sheet["features"]:
+        assert sheet["feature_text"][name] == rs.pack.features[name].text
+    assert not rs.validate_delta(StateDelta("create", "x", "feature_text", {}), {"entities": {}})

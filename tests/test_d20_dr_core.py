@@ -349,10 +349,13 @@ def test_foes_still_attack_a_bleeding_character_who_can_act(rs):
 
 def test_morale_is_tested_afresh_in_a_new_fight(rs):
     state = _state(rs)
-    state["entities"]["foe"].update(hp=9, max_hp=9, morale=7, morale_tested=True)
+    state["entities"]["foe"].update(
+        hp=9, max_hp=9, morale=7, morale_tested=True, fled=True, surrendered=True
+    )
     action = Action("freeform", "pc", foes=(Foe("foe"),))
     result = rs.resolve_attacks(action, None, state, Dice(1), "before")
-    assert StateDelta("set", "foe", "morale_tested", False) in result.deltas
+    for flag in ("morale_tested", "fled", "surrendered"):
+        assert StateDelta("set", "foe", flag, False) in result.deltas
 
 
 def test_a_fixed_damage_number_round_trips(rs):

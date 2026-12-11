@@ -528,9 +528,10 @@ class D20DR:
             (side,) = dice.roll(1, 6, label="initiative")
             fight = {"first": "foes" if side <= 3 else "pcs", "round": 1, "foes": []}
             changes.deltas.append(StateDelta("set", "@fight", "", fight))
-            for foe in foes:  # morale is tested once a fight, so a new fight starts afresh
-                if changes[foe.id].get("morale_tested") is True:
-                    changes.set(foe.id, "morale_tested", False)
+            for foe in foes:  # morale and fleeing last one fight, so a new fight starts afresh
+                for flag in ("morale_tested", "fled", "surrendered"):
+                    if changes[foe.id].get(flag) is True:
+                        changes.set(foe.id, flag, False)
             changes.notes.append(
                 "The foes act first." if fight["first"] == "foes" else "The party acts first."
             )

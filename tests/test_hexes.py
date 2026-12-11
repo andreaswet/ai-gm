@@ -96,3 +96,12 @@ def test_hex_board_parsing_and_tags():
 def test_bad_hex_boards_are_refused(grid, tags):
     with pytest.raises(BoardError):
         parse_hex_board(grid, tags)
+
+
+def test_a_hex_board_as_text_for_the_ai():
+    from aigm.core.hexes import describe, parse_hex_board
+
+    board = parse_hex_board(["....", ".#..", "...."])
+    text = describe(board, {"gull": ((0, 1), 2)}, {"gull": "The Gull"})
+    assert text.startswith("Hex board: 4 by 3 flat-topped hexes, columns A-D")
+    assert "Blocked: B2." in text and "The Gull at A2 facing south-east." in text

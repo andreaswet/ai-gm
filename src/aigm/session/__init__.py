@@ -5,6 +5,7 @@ Front ends handle input and output only. This package must never import
 """
 
 from aigm.core.board import Board, square_name
+from aigm.core.hexes import FACINGS
 from aigm.memory import OldCampaignError
 from aigm.pipeline.bonds import LEVELS as BOND_LEVELS
 from aigm.ruleset import IntentError, RulesPackError
@@ -20,6 +21,7 @@ from aigm.session.campaign import (
     CreationError,
     CreationView,
     EntityView,
+    HexView,
     InputSection,
     NarratorView,
     ProvidersFactory,
@@ -106,7 +108,9 @@ __all__ = [
     "BOND_LEVELS",
     "Board",
     "BoardView",
+    "HexView",
     "square_name",
+    "FACINGS",
     "WAITING_MESSAGE",
     "WaitingView",
     "campaign_access",

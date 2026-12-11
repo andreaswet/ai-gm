@@ -33,6 +33,7 @@ from aigm.core import (
     LLMCall,
     NarratorInput,
     Scene,
+    hexes,
 )
 from aigm.core.board import Board, board_for_place, describe, generic_board
 from aigm.core.names import entity_title
@@ -168,6 +169,7 @@ from aigm.ruleset import (
     Foe,
     FoeTurn,
     GMActionChoices,
+    HexBoards,
     IntentError,
     PeopleSeeds,
     PersonStats,
@@ -1168,6 +1170,10 @@ class TurnPipeline:
 
     def _board_text(self, state: GameState) -> str | None:
         """The fight board as text for the AI, when the fight in progress is on one (D-120)."""
+        if isinstance(self.ruleset, HexBoards) and state.fight is not None:
+            sea = self.ruleset.hex_board(state.to_json())
+            if sea is not None:
+                return _hex_text(sea, state)
         if not isinstance(self.ruleset, FightBoards) or state.fight is None:
             return None
         view = self.ruleset.fight_board(state.to_json())
@@ -1812,3 +1818,18 @@ def _total_usage(calls: list[LLMCall]) -> Usage:
         sum(c.output_tokens for c in calls),
         sum(c.cost_usd for c in calls),
     )
+
+
+def _hex_text(data: JSON, state: GameState) -> str:
+    """A hex-board fight as text for the AI (D-123)."""
+    markers = {
+        eid: (hexes.parse_hex(m["at"]) or (0, 0), int(m.get("facing", 0)))
+        for eid, m in data["markers"].items()
+    }
+    names = {
+        eid: entity_title(state.entities[eid].attrs) or eid
+        for eid in markers
+        if eid in state.entities
+    }
+    text = hexes.describe(hexes.HexBoard.from_json(data["board"]), markers, names)
+    return text + (f"\n{data['note']}" if data.get("note") else "")

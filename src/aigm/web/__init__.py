@@ -71,7 +71,7 @@ from aigm.session import (
     rules_pictures,
     save_portrait,
 )
-from aigm.web.board import board_svg, board_tags, plain_svg
+from aigm.web.board import board_svg, board_tags, hex_svg, plain_svg
 
 from .auth import COOKIE_NAME, SESSION_SECONDS, Auth
 from .markup import narration_blocks
@@ -489,6 +489,7 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
             notice = INTENT_ERROR_MESSAGE
         scene = session.scene_snapshot()
         board = session.board_view()
+        sea = session.hex_view()
         art = (
             request.url_for("board_picture", name=name, board=board.board.id).path
             if board is not None and board.picture
@@ -499,6 +500,8 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
             "play.html",
             board=board,
             board_svg=board_svg(board, art) if board is not None else None,
+            hex_svg=hex_svg(sea) if sea is not None else None,
+            hex_note=sea.note if sea is not None else "",
             board_tags=board_tags(board.board) if board is not None else [],
             name=name,
             summary=summary,

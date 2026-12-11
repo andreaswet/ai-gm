@@ -1,0 +1,150 @@
+"""Relics, rituals and mishaps for d20_dr (D-122, issue #486)."""
+
+from __future__ import annotations
+
+import copy
+from pathlib import Path
+
+import pytest
+
+from aigm.dice import Dice
+from aigm.ruleset import Action, IntentError, StateDelta
+from aigm.rulesets.d20_dr import D20DR, with_rules_pack
+from aigm.rulesets.d20_dr.sheet import DAY
+
+SAMPLE = Path(__file__).resolve().parents[1] / "playtests" / "rules" / "d20_dr-sample"
+
+
+class Script(Dice):
+    def __init__(self, *values: int) -> None:
+        super().__init__(0)
+        self.values = list(values)
+
+    def roll(self, count: int, sides: int, label: str = "") -> tuple[int, ...]:
+        if self.values:
+            out = tuple(self.values.pop(0) for _ in range(count))
+            assert all(1 <= v <= sides for v in out), (label, out, sides)
+            return out
+        return super().roll(count, sides, label)
+
+
+@pytest.fixture
+def rs() -> D20DR:
+    return with_rules_pack(SAMPLE)
+
+
+def _state(rs: D20DR, **ann: object) -> dict:
+    sheet = {"kind": "character", **rs.new_character({"name": "Ann"}), "spirit": 1, **ann}
+    foe = {"kind": "character", "name": "Rat", "hp": 10, "max_hp": 10}
+    return {
+        "entities": {"ann": sheet, "rat": foe},
+        "party": ["ann"],
+        "scene": {"location": "deck", "present": ["ann", "rat"]},
+        "clock": 0,
+    }
+
+
+def _do(rs, state, kind, dice, **params):
+    return rs.resolve(Action(kind, "ann", params), state, dice)
+
+
+def _apply(state: dict, result) -> dict:
+    out = copy.deepcopy(state)
+    for d in result.deltas:
+        if d.target == "@clock":
+            out["clock"] += d.value
+        elif d.op == "set" and "." not in d.path:
+            out["entities"][d.target][d.path] = d.value
+        elif d.op == "remove" and d.path.startswith("items."):
+            out["entities"][d.target]["items"].pop(d.path.split(".", 1)[1], None)
+    return out
+
+
+def test_a_relic_works_then_a_spirit_test(rs):
+    state = _state(rs, items={"Bone whistle": 1})
+    done = _do(rs, state, "use_relic", Script(3, 15), relic="bone whistle", targets=["rat"])
+    after = _apply(state, done)
+    assert done.success and after["entities"]["rat"]["hp"] == 6  # d6 3 + Spirit 1
+    bad = _apply(
+        after, _do(rs, after, "use_relic", Script(3, 5), relic="Bone whistle", targets=["rat"])
+    )
+    assert bad["entities"]["ann"]["relics_asleep"] == {"Bone whistle": DAY}
+    assert "stunned" in bad["entities"]["ann"]["effects"]
+    bad["clock"] = 5  # the stun is over; the relic still sleeps
+    with pytest.raises(IntentError, match="sleeps"):
+        _do(rs, bad, "use_relic", Dice(1), relic="Bone whistle", targets=["rat"])
+
+
+def test_a_fumbled_relic_is_destroyed_and_hurts(rs):
+    state = _state(rs, items={"Salt cup": 1}, hp=5, max_hp=8)
+    after = _apply(
+        state, _do(rs, state, "use_relic", Script(2, 1, 2), relic="Salt cup", targets=["ann"])
+    )
+    ann = after["entities"]["ann"]
+    assert "Salt cup" not in ann["items"] and ann["hp"] == 6  # healed 3, then lost 2
+
+
+def test_magic_fails_in_heavy_armor_or_near_metal(rs):
+    state = _state(rs, items={"Salt cup": 1}, armor=2)
+    with pytest.raises(IntentError, match="armor"):
+        _do(rs, state, "use_relic", Dice(1), relic="Salt cup", targets=["ann"])
+    state = _state(rs, items={"Salt cup": 1}, weapon="Spear")
+    with pytest.raises(IntentError, match="metal"):
+        _do(rs, state, "use_relic", Dice(1), relic="Salt cup", targets=["ann"])
+    state = _state(rs, items={"Salt cup": 1}, armor=2, **{"class": "diver"})
+    assert _do(rs, state, "use_relic", Script(2, 15), relic="Salt cup", targets=["ann"]).success
+
+
+def test_rituals_use_daily_casts_and_their_modifiers(rs):
+    state = _state(rs, rituals=["Drowning curse"])
+    done = _do(
+        rs,
+        state,
+        "cast_ritual",
+        Script(1, 9, 5, 20),
+        ritual="Drowning curse",
+        targets=["rat"],
+        time="hour",
+    )
+    after = _apply(state, done)  # casts d4 1 + Spirit 1 = 2; 9 + 1 vs DR 8; d6 5; save 20
+    assert done.success and after["entities"]["ann"]["casts"] == {"day": 0, "left": 1}
+    assert after["clock"] == 600 and "entangled" not in (
+        after["entities"]["rat"].get("effects") or {}
+    )
+    second = _apply(
+        after,
+        _do(rs, after, "cast_ritual", Script(12, 4, 2), ritual="Drowning curse", targets=["rat"]),
+    )
+    assert second["entities"]["rat"]["effects"]["entangled"] == 600 + 4
+    with pytest.raises(IntentError, match="all the rituals"):
+        _do(rs, second, "cast_ritual", Dice(1), ritual="Drowning curse", targets=["rat"])
+
+
+def test_a_failed_ritual_locks_it_and_brings_a_mishap(rs):
+    state = _state(rs, rituals=["Cold fire", "Sea legs"])
+    done = _do(rs, state, "cast_ritual", Script(4, 2, 2), ritual="Cold fire", targets=["rat"])
+    after = _apply(state, done)  # 2 + 1 < 12; mishap 2: forget
+    ann = after["entities"]["ann"]
+    assert not done.success and ann["rituals"] == ["Sea legs"] and ann["mishaps"] == [2]
+    assert ann["rituals_locked"] == {"Cold fire": DAY}
+    again = _apply(after, _do(rs, after, "cast_ritual", Script(2, 2), ritual="Sea legs"))
+    assert again["entities"]["ann"]["dead"] is True  # the same mishap twice
+
+
+def test_blood_lowers_the_dr_and_brawlers_cast_nothing(rs):
+    state = _state(rs, rituals=["Sea legs"], hp=8, max_hp=8)
+    done = _do(rs, state, "cast_ritual", Script(1, 7, 3), ritual="Sea legs", blood=3)
+    after = _apply(state, done)  # DR 12 - 3 = 9: 7 + 1 = 8 fails; blood costs 3 HP
+    assert after["entities"]["ann"]["hp"] == 5 and not done.success
+    state = _state(rs, rituals=["Sea legs"], **{"class": "brawler"})
+    with pytest.raises(IntentError, match="can't use rituals"):
+        _do(rs, state, "cast_ritual", Dice(1), ritual="Sea legs")
+
+
+def test_learning_and_mishap_effects(rs):
+    state = _state(rs)
+    learned = _apply(state, _do(rs, state, "learn_ritual", Dice(1), ritual="sea legs"))
+    assert learned["entities"]["ann"]["rituals"] == ["Sea legs"]
+    assert not rs.validate_delta(StateDelta("set", "ann", "rituals", ["Made up"]), state)
+    raised = _apply(learned, _do(rs, learned, "cast_ritual", Script(1, 2, 4), ritual="Sea legs"))
+    assert raised["entities"]["ann"]["spirit"] == 2

@@ -37,6 +37,7 @@ from aigm.ruleset import (
     UnknownTargetError,
 )
 from aigm.rulesets.d20_dr import (
+    casting,
     creation,
     effects,
     features,
@@ -58,6 +59,7 @@ SEA_FIGHT_ACTIONS = ("ship_turn", "crew_morale", "sing")
 """What may be done in a sea fight: the ship's turn, and a morale test the GM calls."""
 CODE_ONLY = (
     *ABILITIES,
+    *casting.SHEET_KEYS,
     "hp",
     "max_hp",
     "luck",
@@ -230,6 +232,11 @@ class D20DR:
                 f"{h.id}: {h.name}" + (f" ({h.text})" if h.text else "") for h in hands.values()
             ),
         }
+        magic = self.pack.magic
+        relics, rituals = (magic.relics, magic.rituals) if magic is not None else ({}, {})
+        relic = {**({"enum": list(relics)} if relics else {"type": "string"})}
+        ritual = {**({"enum": list(rituals)} if rituals else {"type": "string"})}
+        targets = {"type": "array", "items": {"type": "string"}}
         songs = self.pack.sea.shanties if self.pack.sea is not None else {}
         song = {
             **({"enum": list(songs)} if songs else {"type": "string"}),
@@ -368,6 +375,41 @@ class D20DR:
                                 "what": {"type": "string"},
                             },
                         },
+                    },
+                },
+                {
+                    "description": "Use a relic the character carries (its power works, "
+                    "then a Spirit test). Name the targets when it has any.",
+                    "properties": {
+                        "kind": {"const": "use_relic"},
+                        "params": {"properties": {"relic": relic, "targets": targets}},
+                    },
+                },
+                {
+                    "description": "Cast a ritual the character knows: a Spirit test from "
+                    "the day's casts. time: action, minute (DR -2) or hour (DR -4); duress: "
+                    "DR added when pressed; blood: HP spent, DR -1 each; together: several "
+                    "casters (roll twice). A failure brings a mishap.",
+                    "properties": {
+                        "kind": {"const": "cast_ritual"},
+                        "params": {
+                            "properties": {
+                                "ritual": ritual,
+                                "targets": targets,
+                                "time": {"enum": list(casting.TIMES)},
+                                "duress": {"type": "integer"},
+                                "blood": {"type": "integer"},
+                                "together": {"type": "boolean"},
+                            },
+                        },
+                    },
+                },
+                {
+                    "description": "The character learns a ritual (from a tome, a teacher "
+                    "or the story).",
+                    "properties": {
+                        "kind": {"const": "learn_ritual"},
+                        "params": {"properties": {"ritual": ritual}},
                     },
                 },
                 {
@@ -533,6 +575,9 @@ class D20DR:
             "crew_event": self._crew_event,
             "crew_specialist": self._crew_specialist,
             "sing": self._sing,
+            "use_relic": self._use_relic,
+            "cast_ritual": self._cast_ritual,
+            "learn_ritual": self._learn_ritual,
             "learn_shanty": self._learn_shanty,
             "share_plunder": self._share_plunder,
             "ship_turn": self._ship_turn,
@@ -879,6 +924,30 @@ class D20DR:
         here, block, _ = self._at_rest(action, state, changes)
         yard.stow(changes, here, block, action.params)
         return self._done(here, "cargo", changes)
+
+    def _magic_here(self, state: JSON, actor: str) -> tuple[set[str], list[str]]:
+        party = list(state.get("party") or [])
+        here = {*((state.get("scene") or {}).get("present") or ()), *party, actor}
+        return here, party
+
+    def _use_relic(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
+        here, party = self._magic_here(state, action.actor)
+        ok = casting.use_relic(self.pack, changes, action.actor, action.params, dice, here, party)
+        summary = f"{changes.name(action.actor)} uses a relic"
+        return Resolution(ok, summary, deltas=changes.deltas, details={"notes": changes.notes})
+
+    def _cast_ritual(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
+        here, party = self._magic_here(state, action.actor)
+        ok = casting.cast(self.pack, changes, action.actor, action.params, dice, here, party)
+        summary = f"{changes.name(action.actor)} casts a ritual" + ("" if ok else ", and it fails")
+        return Resolution(ok, summary, deltas=changes.deltas, details={"notes": changes.notes})
+
+    def _learn_ritual(
+        self, action: Action, state: JSON, changes: Changes, dice: Dice
+    ) -> Resolution:
+        found = casting.learn(self.pack, changes, action.actor, action.params.get("ritual"))
+        summary = f"{changes.name(action.actor)} learns {found}"
+        return Resolution(True, summary, deltas=changes.deltas, details={"notes": changes.notes})
 
     def _sing(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
         sea = self.pack.sea
@@ -1584,6 +1653,9 @@ class D20DR:
             return type(value) is int and 2 <= value <= 20
         if delta.path == "armor":
             return type(value) is int and value in fight.ARMOR_DIE
+        if delta.path == "rituals":
+            known = self.pack.magic.rituals if self.pack.magic is not None else {}
+            return isinstance(value, list) and all(r in known for r in value)
         if delta.path == "coins":  # kept by code (issue #323)
             units = self.coin_units()
             return isinstance(value, dict) and all(

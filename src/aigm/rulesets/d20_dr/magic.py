@@ -1,0 +1,169 @@
+"""Relics, rituals and mishaps as a d20_dr pack gives them (D-122, issue #486).
+
+- ``[magic]``: ``dr`` (the Spirit test), ``stun`` (the condition a failed relic test
+  gives, for one round), ``fumble_hp`` (dice lost when a relic is used up on a 1),
+  ``casts`` (dice rolled each day, plus Spirit, for the day's rituals), ``armor`` (the
+  heaviest armor tier magic works in), ``armor_by_class`` (classes that may wear more),
+  ``no_rituals`` (classes that can't cast rituals) and ``metal`` (carried items or
+  weapons that stop rituals and relics).
+- ``[relics.<name>]``: a relic, carried as an item of that name; ``once`` when one use
+  spends it.
+- ``[rituals.<name>]``: a ritual a character can learn.
+- ``[[mishaps]]``: the table rolled when a ritual fails, one row per number.
+
+Each relic, ritual and mishap does one thing (``effect``), with its numbers:
+
+- ``note``: only its words, with ``roll`` (and ``unit``) rolled for how long or how many.
+- ``harm``: each target loses ``roll`` HP, armor ignored; ``save`` (a DR) and
+  ``save_ability`` let a target test to avoid it.
+- ``heal``: each target regains ``roll`` HP.
+- ``condition``: each target gets ``condition`` for ``roll`` ``unit`` (or for good);
+  ``save`` as for harm.
+- ``revive``: a dead target comes back with 1 HP.
+- ``self_harm``: the caster loses ``roll`` HP.
+- ``forget``: the caster forgets the ritual just cast.
+- ``learn``: the caster learns a random ritual it doesn't know.
+- ``raise``: the caster's ``ability`` rises by ``amount`` for good.
+
+``spirit = true`` adds the caster's Spirit to ``roll``. ``target`` is ``self``, ``one``
+(the default) or ``many``.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from typing import Any
+
+from aigm.rulesets.d20_dr.effects import ABILITY_IDS
+from aigm.rulesets.d20_dr.rolls import Roll, roll_of
+
+KINDS = (
+    "note",
+    "harm",
+    "heal",
+    "condition",
+    "revive",
+    "self_harm",
+    "forget",
+    "learn",
+    "raise",
+)
+UNITS = {"rounds": 1, "minutes": 10, "hours": 600, "days": 14_400}
+TARGETS = ("self", "one", "many")
+SELF_KINDS = ("self_harm", "forget", "learn", "raise")
+
+
+@dataclass(frozen=True)
+class Effect:
+    name: str
+    effect: str
+    text: str = ""
+    roll: Roll | None = None
+    spirit: bool = False
+    unit: str = "rounds"
+    save: int = 0
+    save_ability: str = ""
+    condition: str = ""
+    ability: str = ""
+    amount: int = 0
+    target: str = "one"
+    once: bool = False
+
+    @property
+    def needs_targets(self) -> bool:
+        return self.target != "self" and self.effect not in SELF_KINDS + ("note",)
+
+
+@dataclass(frozen=True)
+class Magic:
+    dr: int = 12
+    stun: str = ""
+    fumble_hp: Roll = Roll(1, 2)
+    casts: Roll = Roll(1, 4)
+    armor: int = 1
+    armor_by_class: tuple[tuple[str, int], ...] = ()
+    no_rituals: tuple[str, ...] = ()
+    metal: tuple[str, ...] = ()
+    relics: Mapping[str, Effect] = field(default_factory=dict)
+    rituals: Mapping[str, Effect] = field(default_factory=dict)
+    mishaps: tuple[Effect, ...] = ()
+
+    def armor_for(self, klass: object) -> int:
+        return dict(self.armor_by_class).get(str(klass), self.armor)
+
+
+def _effect(name: str, row: object, where: str, conditions: Mapping[str, Any]) -> Effect:
+    if not isinstance(row, dict) or row.get("effect") not in KINDS:
+        raise ValueError(f"{where}.effect must be one of {', '.join(KINDS)}")
+    unit, target = row.get("unit", "rounds"), row.get("target", "one")
+    if unit not in UNITS or target not in TARGETS:
+        raise ValueError(f"{where}: unit is one of {', '.join(UNITS)}; target {TARGETS}")
+    condition, ability = str(row.get("condition", "")), str(row.get("ability", ""))
+    if row["effect"] == "condition" and condition not in conditions:
+        raise ValueError(f"{where}: unknown condition {condition!r}")
+    if (row["effect"] == "raise" or row.get("save_ability")) and (
+        (ability or row.get("save_ability")) not in ABILITY_IDS
+    ):
+        raise ValueError(f"{where}: unknown ability")
+    numbers = {k: row.get(k, 0) for k in ("save", "amount")}
+    flags = {k: row.get(k, False) for k in ("spirit", "once")}
+    if any(type(v) is not int for v in numbers.values()) or any(
+        type(v) is not bool for v in flags.values()
+    ):
+        raise ValueError(f"{where}: save and amount are whole numbers; spirit and once flags")
+    return Effect(
+        name,
+        row["effect"],
+        str(row.get("text", "")),
+        roll_of(row["roll"], f"{where}.roll") if "roll" in row else None,
+        unit=unit,
+        save_ability=str(row.get("save_ability", "")),
+        condition=condition,
+        ability=ability,
+        target=target,
+        **numbers,
+        **flags,
+    )
+
+
+def read(data: Mapping[str, Any], conditions: Mapping[str, Any]) -> Magic | None:
+    raw = data.get("magic")
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        raise ValueError("magic must be a table")
+    for key in ("dr", "armor"):
+        if type(raw.get(key, 0)) is not int:
+            raise ValueError(f"magic.{key} must be a whole number")
+    stun = str(raw.get("stun", ""))
+    if stun and stun not in conditions:
+        raise ValueError(f"magic.stun: unknown condition {stun!r}")
+    by_class = raw.get("armor_by_class", {})
+    if not isinstance(by_class, dict) or any(type(v) is not int for v in by_class.values()):
+        raise ValueError("magic.armor_by_class gives an armor tier by class")
+    lists = {k: raw.get(k, []) for k in ("no_rituals", "metal")}
+    if any(
+        not isinstance(v, list) or not all(isinstance(x, str) for x in v) for v in lists.values()
+    ):
+        raise ValueError("magic.no_rituals and magic.metal are lists of names")
+    return Magic(
+        dr=raw.get("dr", 12),
+        stun=stun,
+        fumble_hp=roll_of(raw.get("fumble_hp", "d2"), "magic.fumble_hp"),
+        casts=roll_of(raw.get("casts", "d4"), "magic.casts"),
+        armor=raw.get("armor", 1),
+        armor_by_class=tuple(by_class.items()),
+        no_rituals=tuple(lists["no_rituals"]),
+        metal=tuple(lists["metal"]),
+        relics={
+            n: _effect(n, r, f"relics.{n}", conditions) for n, r in data.get("relics", {}).items()
+        },
+        rituals={
+            n: _effect(n, r, f"rituals.{n}", conditions) for n, r in data.get("rituals", {}).items()
+        },
+        mishaps=tuple(
+            _effect(f"mishap {i + 1}", r, f"mishaps[{i}]", conditions)
+            for i, r in enumerate(data.get("mishaps", ()))
+        ),
+    )

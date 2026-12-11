@@ -1,0 +1,324 @@
+"""Using relics and casting rituals (D-122, issue #486); the pack's side is in ``magic``.
+
+A relic is used as an action: its effect happens, then the user tests Spirit. A failure
+stuns them for the next round and the relic sleeps until dawn; a 1 also spends the relic
+and costs HP. A ritual is cast from a daily number of casts (rolled at the day's first
+cast, plus Spirit): a Spirit test, made easier by taking longer or spilling blood, harder
+under duress. A success spends a cast; a failure locks that ritual until dawn and rolls a
+mishap. The same mishap twice kills the caster. Kept on the sheet: ``rituals`` (known),
+``casts`` (``day`` and ``left``), ``rituals_locked`` and ``relics_asleep`` (name to the
+clock time it wakes) and ``mishaps`` (the numbers rolled).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+
+from aigm.dice import Dice
+from aigm.ruleset import JSON, IntentError
+from aigm.rulesets.d20_dr import fight, sheet
+from aigm.rulesets.d20_dr.magic import UNITS, Effect, Magic
+from aigm.rulesets.d20_dr.pack import RulesPack
+from aigm.rulesets.d20_dr.rolls import Roll
+from aigm.rulesets.d20_dr.sheet import DAY, HOUR, MINUTE, Changes
+
+TIMES = {"action": (0, 0), "minute": (-2, MINUTE), "hour": (-4, HOUR)}
+"""How long a ritual takes: the DR change and the time it adds."""
+SHEET_KEYS = ("rituals", "casts", "rituals_locked", "relics_asleep", "mishaps")
+
+
+def _magic(pack: RulesPack) -> Magic:
+    if pack.magic is None:
+        raise IntentError("this game has no relics or rituals")
+    return pack.magic
+
+
+def blocked(magic: Magic, pack: RulesPack, char: JSON) -> str | None:
+    """Why magic won't work for this character now, or ``None``."""
+    if int(char.get("armor", 0) or 0) > magic.armor_for(char.get("class")):
+        return "magic doesn't work in armor that heavy"
+    metal = {m.casefold() for m in magic.metal}
+    held = [k for k, n in (char.get("items") or {}).items() if type(n) is int and n > 0]
+    if any(str(x).casefold() in metal for x in [char.get("weapon"), *held] if x):
+        return "magic fails near cold iron or metal"
+    return None
+
+
+def _dawn(clock: int) -> int:
+    return (clock // DAY + 1) * DAY
+
+
+def _targets(
+    effect: Effect, caster: str, params: JSON, changes: Changes, here: set[str]
+) -> list[str]:
+    if not effect.needs_targets:
+        return [caster]
+    raw = params.get("targets")
+    if raw is None and isinstance(params.get("target"), str):
+        raw = [params["target"]]
+    if not isinstance(raw, list) or not raw or any(t not in here for t in raw):
+        raise IntentError("name the target(s) here (targets)")
+    if effect.target == "one" and len(raw) != 1:
+        raise IntentError(f"{effect.name} has one target")
+    return [str(t) for t in raw]
+
+
+def apply(
+    effect: Effect,
+    pack: RulesPack,
+    changes: Changes,
+    caster: str,
+    targets: list[str],
+    dice: Dice,
+    party: list[str],
+    ritual: str = "",
+) -> None:
+    """Work one relic, ritual or mishap's effect."""
+    notes, clock = changes.notes, changes.clock
+    amount = sheet.roll(dice, effect.roll, effect.name) if effect.roll is not None else 0
+    if effect.spirit:
+        amount += sheet.ability(changes[caster], "spirit", clock)
+    amount = max(0, amount)
+    if effect.text:
+        notes.append(f"{effect.name}: {effect.text}")
+    kind = effect.effect
+    if kind == "note":
+        if effect.roll is not None:
+            notes.append(f"({amount} {effect.unit})")
+        return
+    if kind == "self_harm":
+        sheet.take_damage(changes, caster, amount, dice, pack, pc=caster in party)
+    elif kind == "forget" and ritual:
+        known = [r for r in changes[caster].get("rituals") or () if r != ritual]
+        changes.set(caster, "rituals", known)
+        notes.append(f"{changes.name(caster)} forgets {ritual}.")
+    elif kind == "learn":
+        learn_random(pack, changes, caster, dice)
+    elif kind == "raise":
+        now = sheet.ability(changes[caster], effect.ability, clock)
+        top = pack.ability_range[1]
+        changes.set(
+            caster,
+            effect.ability,
+            min(top, int(changes[caster].get(effect.ability, 0)) + effect.amount),
+        )
+        notes.append(f"{changes.name(caster)}'s {effect.ability} rises from {now}.")
+    for eid in targets if effect.needs_targets else ():
+        _on_target(effect, pack, changes, eid, amount, dice, party)
+
+
+def _on_target(
+    effect: Effect,
+    pack: RulesPack,
+    changes: Changes,
+    eid: str,
+    amount: int,
+    dice: Dice,
+    party: list[str],
+) -> None:
+    notes, name = changes.notes, changes.name(eid)
+    if effect.save and effect.effect in ("harm", "condition"):
+        mod = (
+            sheet.ability(changes[eid], effect.save_ability, changes.clock)
+            if effect.save_ability
+            else 0
+        )
+        (d20,) = dice.roll(1, 20, label=f"{name} resists {effect.name}")
+        if d20 + mod >= effect.save:
+            notes.append(f"{name} resists ({d20 + mod} vs DR {effect.save}).")
+            return
+    if effect.effect == "harm":
+        notes.append(f"{name} loses {amount} HP.")
+        sheet.take_damage(changes, eid, amount, dice, pack, pc=eid in party)
+    elif effect.effect == "heal":
+        gained = sheet.heal(changes, eid, amount)
+        notes.append(f"{name} regains {gained} HP.")
+    elif effect.effect == "condition":
+        if effect.roll is None:
+            fight.give_condition(changes, eid, effect.condition, None, dice)
+            return
+        timed = dict(changes[eid].get("effects") or {})
+        until = changes.clock + max(1, amount) * UNITS[effect.unit]
+        timed[effect.condition] = max(until, int(timed.get(effect.condition, 0)))
+        changes.set(eid, "effects", timed)
+        notes.append(f"{name} is {effect.condition} for {max(1, amount)} {effect.unit}.")
+    elif effect.effect == "revive":
+        if not sheet.is_dead(changes[eid]):
+            notes.append(f"{name} isn't dead.")
+            return
+        changes.set(eid, "dead", False)
+        changes.set(eid, "hp", 1)
+        changes.set(eid, "bleeding", None)
+        notes.append(f"{name} comes back with 1 HP.")
+
+
+def learn(pack: RulesPack, changes: Changes, eid: str, asked: object) -> str:
+    magic = _magic(pack)
+    if str(changes[eid].get("class")) in magic.no_rituals:
+        raise IntentError(f"{changes.name(eid)} can't use rituals")
+    found = _find(magic.rituals, asked)
+    if found is None:
+        raise IntentError(f"ritual is one of {', '.join(magic.rituals) or 'none in this game'}")
+    known = list(changes[eid].get("rituals") or [])
+    if found in known:
+        raise IntentError(f"{changes.name(eid)} already knows {found}")
+    changes.set(eid, "rituals", [*known, found])
+    changes.notes.append(f"{changes.name(eid)} learns {found}.")
+    return found
+
+
+def learn_random(pack: RulesPack, changes: Changes, eid: str, dice: Dice) -> None:
+    known = set(changes[eid].get("rituals") or ())
+    unknown = [r for r in _magic(pack).rituals if r not in known]
+    if not unknown:
+        changes.notes.append(f"{changes.name(eid)} knows every ritual already.")
+        return
+    (pick,) = dice.roll(1, len(unknown), label="new ritual")
+    learn(pack, changes, eid, unknown[pick - 1])
+
+
+def _find(table: Mapping[str, Effect], asked: object) -> str | None:
+    wanted = str(asked or "").strip().casefold()
+    return next((n for n in table if n.casefold() == wanted), None)
+
+
+def use_relic(
+    pack: RulesPack,
+    changes: Changes,
+    eid: str,
+    params: JSON,
+    dice: Dice,
+    here: set[str],
+    party: list[str],
+) -> bool:
+    magic = _magic(pack)
+    char, who = changes[eid], changes.name(eid)
+    name = _find(magic.relics, params.get("relic"))
+    if name is None or not sheet.carries(char, name):
+        raise IntentError(f"{who} carries no such relic")
+    relic = magic.relics[name]
+    why = blocked(magic, pack, char)
+    if why:
+        raise IntentError(why)
+    asleep = (char.get("relics_asleep") or {}).get(name, 0)
+    if type(asleep) is int and asleep > changes.clock:
+        raise IntentError(f"the {name} sleeps until dawn")
+    targets = _targets(relic, eid, params, changes, here)
+    apply(relic, pack, changes, eid, targets, dice, party)
+    if relic.once:
+        sheet.use_item(changes, eid, name)
+        changes.notes.append(f"The {name} is spent.")
+    rows: list[list[str]] = []
+    strike = fight.test(pack, changes, eid, "spirit", magic.dr, dice, rows)
+    changes.notes.append(
+        f"Spirit test after the relic: d20 {strike.d20} {strike.modifier:+d} vs DR {strike.dr}."
+    )
+    if strike.crit:
+        changes.notes.append("A natural 20: the GM decides what more comes of it.")
+    if strike.hit:
+        return True
+    if magic.stun:
+        fight.give_condition(changes, eid, magic.stun, Roll(0, 1, 1), dice)  # the next round
+    sleeping = {**(changes[eid].get("relics_asleep") or {}), name: _dawn(changes.clock)}
+    changes.set(eid, "relics_asleep", sleeping)
+    changes.notes.append(f"The {name} sleeps until dawn.")
+    if strike.fumble:
+        if not relic.once and sheet.carries(changes[eid], name):
+            sheet.use_item(changes, eid, name)
+        lost = sheet.roll(dice, magic.fumble_hp, "relic backlash")
+        changes.notes.append(f"The {name} is destroyed, and {who} loses {lost} HP.")
+        sheet.take_damage(changes, eid, lost, dice, pack, pc=eid in party)
+    return False
+
+
+def cast(
+    pack: RulesPack,
+    changes: Changes,
+    eid: str,
+    params: JSON,
+    dice: Dice,
+    here: set[str],
+    party: list[str],
+) -> bool:
+    magic = _magic(pack)
+    char, who, clock = changes[eid], changes.name(eid), changes.clock
+    if str(char.get("class")) in magic.no_rituals:
+        raise IntentError(f"{who} can't use rituals")
+    name = _find(magic.rituals, params.get("ritual"))
+    if name is None or name not in (char.get("rituals") or ()):
+        known = ", ".join(char.get("rituals") or ()) or "none yet"
+        raise IntentError(f"{who} knows these rituals: {known}")
+    why = blocked(magic, pack, char)
+    if why:
+        raise IntentError(why)
+    locked = (char.get("rituals_locked") or {}).get(name, 0)
+    if type(locked) is int and locked > clock:
+        raise IntentError(f"{name} can't be cast again until dawn")
+    time, duress, blood = (
+        params.get("time", "action"),
+        params.get("duress", 0),
+        params.get("blood", 0),
+    )
+    if (
+        time not in TIMES
+        or type(duress) is not int
+        or type(blood) is not int
+        or min(duress, blood) < 0
+    ):
+        raise IntentError("time is action, minute or hour; duress and blood are 0 or more")
+    ritual = magic.rituals[name]
+    targets = _targets(ritual, eid, params, changes, here)
+    casts = dict(char.get("casts") or {})
+    if casts.get("day") != clock // DAY:
+        spirit = sheet.ability(char, "spirit", clock)
+        left = max(0, sheet.roll(dice, magic.casts, f"{who} rituals today") + spirit)
+        casts = {"day": clock // DAY, "left": left}
+        changes.notes.append(f"{who} can cast {left} ritual(s) today.")
+    if int(casts.get("left", 0)) <= 0:
+        changes.set(eid, "casts", casts)
+        raise IntentError(f"{who} has cast all the rituals they can today")
+    shift, minutes = TIMES[time]
+    if blood:
+        changes.notes.append(f"{who} spills {blood} HP in blood.")
+        sheet.take_damage(changes, eid, blood, dice, pack, pc=eid in party)
+    dr = magic.dr + shift + duress - blood
+    rows: list[list[str]] = []
+    strike = fight.test(pack, changes, eid, "spirit", dr, dice, rows)
+    if params.get("together") is True and not strike.hit:
+        strike = fight.test(pack, changes, eid, "spirit", dr, dice, rows)  # several casters
+    changes.tick(minutes)
+    changes.notes.append(f"{name}: d20 {strike.d20} {strike.modifier:+d} vs DR {strike.dr}.")
+    if strike.crit or strike.fumble:
+        changes.notes.append(f"A natural {strike.d20}: the GM decides what more comes of it.")
+    if strike.hit:
+        changes.set(eid, "casts", {**casts, "left": int(casts["left"]) - 1})
+        apply(ritual, pack, changes, eid, targets, dice, party, ritual=name)
+        return True
+    changes.set(eid, "casts", casts)
+    changes.set(eid, "rituals_locked", {**(char.get("rituals_locked") or {}), name: _dawn(clock)})
+    mishap(magic, pack, changes, eid, dice, party, name)
+    return False
+
+
+def mishap(
+    magic: Magic,
+    pack: RulesPack,
+    changes: Changes,
+    eid: str,
+    dice: Dice,
+    party: list[str],
+    ritual: str,
+) -> None:
+    if not magic.mishaps:
+        changes.notes.append("The ritual fails.")
+        return
+    (number,) = dice.roll(1, len(magic.mishaps), label="mystical mishap")
+    before = [n for n in changes[eid].get("mishaps") or () if type(n) is int]
+    changes.set(eid, "mishaps", [*before, number])
+    if number in before:
+        changes.set(eid, "dead", True)
+        changes.notes.append(f"The same mishap twice: {changes.name(eid)} melts away and is dead.")
+        return
+    row = magic.mishaps[number - 1]
+    changes.notes.append(f"The ritual fails. Mishap {number}.")
+    apply(row, pack, changes, eid, [eid], dice, party, ritual=ritual)

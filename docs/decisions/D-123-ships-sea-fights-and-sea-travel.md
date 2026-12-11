@@ -1,0 +1,20 @@
+# D-123 · Ships: a ship is a place, sea fights on a hex board, sea travel by the day
+
+**Date:** 2026-12-11
+
+**Amends:** D-120 (square-grid fight boards), which ruled out hex grids; that still holds for fights between people. D-030 already counts a ship as an area.
+
+**Decision:**
+- **In the first build.** Andreas chose to have ships, sea fights and sea travel before the first play-test of the D-122 ruleset (2026-12-11).
+- **A ship is a place.** A ship is an `area` place entity (D-030) with a `ship` block of numbers owned by the ruleset: HP and maximum HP, hull armor tier (now and original), agility, speed, crew skill, broadsides, small arms, ram, crew (now, least, most), cargo slots used and total, morale, misfired guns, careening date, upgrades, and the ship's type from the pack. Being aboard is being in that place, so who is present, the party and companions work unchanged. Sailing to another place changes the ship's `inside`; the people aboard stay in the ship. Enemy and passing ships are ship places too. The ruleset's `validate_delta` checks every change to a `ship` block (golden rule 7). The party's own ship, and who is its captain, are kept on the party's characters by code.
+- **Sea fights on a hex board.** The book plays them on hexes, and Andreas wants the book followed exactly (2026-12-11). Core gets hex geometry beside D-120's squares (`aigm.core.hexes`: parse a hex board, distance, neighbours, the six facings, the line between two hexes). It knows nothing of ships. Sea boards are made by code from the pack's sizes (open water, with rocks, reefs or an island shore from the GM's named environment), never drawn by a model. The ruleset owns facing, movement (at least 1 hex, up to speed, two turns of one face, one per hex), firing arcs off each side, the 12-hex range, ramming, boarding, wind and point of sail. The play page draws the hex board with a marker and facing per ship. Boarding switches to a person fight (D-120's square board, a deck board from the pack, or meters).
+- **Rounds of a sea fight.** Initiative each round is d6 plus ship agility, PC ships win ties. On its turn a ship's captain moves it, each other PC aboard picks one crew action, and the ship takes up to two if PCs took fewer. The crew actions are the book's list; tests are d20 plus crew skill (plus the PC's ability) against DR12. Ship crits drop the hull a tier; fumbles misfire guns. At 0 HP a ship is a derelict, and further hits roll for sinking and blasts. Ship damage is five times person damage when the two meet.
+- **Sea travel by the day.** A voyage is kept by code like a journey (D-097): destination, distance in the pack's map units, distance done, days at sea. Each `sail` action plays one day: speed in map hexes, the pack's heading penalties, wind and weather rolls, a sea-event roll, food, water and rum, crew skill and morale. Encounters at sea work as D-119: code rolls that one happens, the GM decides what it is, from the pack's table where the book gives one.
+- **Crew and money.** Crew count, skill modifiers (food, water, rum, damage, prizes, plunder, shore leave), morale tests and mutiny, specialist crew, cargo slots, repairs at sea up to half HP, shipwright repairs and upgrades, careening and plunder shares are all ruleset code with pack numbers. Sea shanties are the ruleset's, sung by a crew that knows them.
+- **The book's words.** Ship types, crew actions, events, shanties and monster ship sheets keep the book's text in the private pack (D-122).
+
+**Why:** Ships are central to the game Andreas chose, and he wants them in from the start and as the book has them. Making a ship a place reuses everything the engine already knows about where people are, which keeps the change small; a new entity kind would touch every part of the pipeline. Hexes follow the book; putting only the geometry in core keeps golden rule 2. Boards made by code keep sea fights out of a model's hands (golden rule 7). This rules out sea fights by range bands alone and boards drawn by a model.
+
+**Not decided here (for later):** a sea map tab with the ship's position; tapping a hex to move.
+
+**Status:** accepted

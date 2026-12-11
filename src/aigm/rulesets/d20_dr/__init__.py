@@ -648,8 +648,17 @@ class D20DR:
             changes.notes.append("The enemy acts first.")
             for foe in foes:
                 seafight.enemy_turn(sail, foe, here)
-        if sail.afloat(here):
+        if not sail.afloat(here):
+            pass
+        elif party_first:
             seafight.party_turn(sail, action.actor, params, pcs)
+        elif sail.derelict(here):
+            changes.notes.append(f"{changes.name(here)} is a derelict: the turn is lost.")
+        else:
+            try:  # the enemy's shots stand even when they spoil the party's plan
+                seafight.party_turn(sail, action.actor, params, pcs)
+            except IntentError as exc:
+                changes.notes.append(f"The crew can't carry out the orders: {exc}.")
         if party_first:
             for foe in foes:
                 seafight.enemy_turn(sail, foe, here)

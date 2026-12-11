@@ -294,3 +294,24 @@ def test_person_fight_hooks_leave_a_sea_fight_alone(rs):
     assert out.deltas == []
     assert rs.defence_choices(action, out, state, Dice(1)) == []
     assert StateDelta("set", "@fight", "", None) not in out.deltas
+
+
+def test_an_enemy_that_disables_the_party_ship_first_keeps_its_damage(rs):
+    state = _state(rs, mine={"hp": 1})
+    state["fight"] = _alongside(rs, state)
+    state["fight"]["ships"]["raven"]["anchored"] = True  # it stays put and fires
+    # Initiative 1 vs 6; broadsides 15 for 12, the hull's d2 takes 1; small arms miss.
+    result = _turn(rs, state, Script(1, 6, 15, 6, 6, 1, 2), moves=["ahead"])
+    assert result.success
+    hits = [d.value for d in result.deltas if d.target == "gull" and d.path == "ship"]
+    assert hits[-1]["hp"] == 0
+    assert any("turn is lost" in n for n in result.details["notes"])
+
+
+def test_a_ship_due_to_sink_sinks_when_the_fight_ends(rs):
+    state = _state(rs, theirs={"hp": 0})
+    fight_now = _alongside(rs, state)
+    fight_now["ships"]["raven"]["sinks_at"] = 9
+    sail = _sail(rs, state, fight_now, Dice(1))
+    assert not seafight.end_round(sail)
+    assert sail.spot("raven")["sunk"]

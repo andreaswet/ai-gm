@@ -863,6 +863,8 @@ class D20DR:
             dr_shift=fight.LUCK_DR * spent.count("dr"),
             max_damage="max" in spent,
             no_fumble="fumble" in spent,
+            # Maxing damage keeps the hit's own armor roll; a reroll rolls everything anew.
+            soak=resolution.details.get("soak") if pick.option == "max" else None,
         )
         changes = Changes(state)
         handler = {"test": self._test, "escape": self._escape}.get(action.kind, self._attack)

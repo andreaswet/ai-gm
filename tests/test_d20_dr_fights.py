@@ -177,6 +177,11 @@ def test_defence_choices_offer_luck_and_a_breakable_hat_only_for_a_hit(rs):
     (row,) = result.details["attacks"]
     assert row["damage"] == 0
     assert StateDelta("set", "pc", "hat_broken", True) in result.deltas
+    state["entities"]["foe"]["attacks"] = [
+        {"name": "Lash", "damage": "d6", "on_hit": {"condition": "entangled"}}
+    ]
+    held = rs.resolve_attacks(action, picked, state, Script(2, 6))
+    assert not any(d.path == "conditions" for d in held.deltas)  # the hat took it all
 
 
 def test_luck_takes_d6_off_a_hit(rs):
@@ -218,6 +223,15 @@ def test_luck_rerolls_or_maxes_damage(rs):
     rerolled = rs.choose(action, maxed, Pick("luck", "reroll"), state, Script(3))
     assert not rerolled.success
     assert StateDelta("set", "pc", "luck", 0) in rerolled.deltas
+
+
+def test_maxing_damage_keeps_the_armor_roll(rs):
+    state = _state(rs, {"luck": 1, "weapon": "Club"}, {**FOE, "armor": 2})
+    action = Action("attack", "pc", {"target": "foe"})
+    hit = rs.resolve(action, state, Script(15, 2, 1))  # d20, club 2, armor d4 1
+    assert hit.player_attack.damage == 1
+    maxed = rs.choose(action, hit, Pick("luck", "max"), state, Script(4))
+    assert maxed.player_attack.damage == 3  # club's 4, the same 1 off
 
 
 def test_luck_cancels_a_fumble(rs):

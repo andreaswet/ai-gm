@@ -38,6 +38,8 @@ class Overrides:
     dr_shift: int = 0
     max_damage: bool = False
     no_fumble: bool = False
+    soak: int | None = None
+    """Keep this armor roll instead of rolling it again."""
 
 
 @dataclass
@@ -203,7 +205,12 @@ def player_attack(
     damage = damage_roll(dice, spec, f"{name} damage", over.max_damage)
     if strike.crit:
         damage *= 2
-    strike.soak = 0 if weapon is not None and weapon.gun else soak(changes, target, dice)
+    if weapon is not None and weapon.gun:
+        strike.soak = 0
+    elif over.soak is not None:
+        strike.soak = over.soak
+    else:
+        strike.soak = soak(changes, target, dice)
     strike.damage = max(0, damage - strike.soak)
     if strike.crit:
         drop_tier(changes, target)
@@ -369,7 +376,8 @@ def defend(
     hat = worn_hat(pack, changes[defender])
     if hat is not None and hat.soak:
         damage = max(0, damage - hat.soak)
-    if spend is not None and spend.hat and hat is not None and hat.breakable:
+    ignored = spend is not None and spend.hat and hat is not None and hat.breakable
+    if ignored and hat is not None:
         damage = 0
         changes.set(defender, "hat_broken", True)
         changes.notes.append(f"{name}'s {hat.name} takes the blow and breaks.")
@@ -383,7 +391,7 @@ def defend(
     row["damage"] = damage
     row["soak"] = taken_off
     sheet.take_damage(changes, defender, damage, dice, pack, pc=True)
-    if attack.on_hit is not None:
+    if attack.on_hit is not None and not ignored:  # a hat that takes the blow takes it all
         befall(pack, changes, defender, attack.on_hit, dice, pc=True)
     return row, strike
 

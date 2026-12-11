@@ -116,3 +116,12 @@ def test_own_ship_must_be_a_ship_and_is_code_only(rs):
     assert not rs.validate_delta(StateDelta("set", "ann", "own_ship", "hold"), state)
     assert not rs.validate_delta(StateDelta("create", "ann", "own_ship", "gull"), state)
     assert not rs.validate_delta(StateDelta("create", "ann", "captain", True), state)
+
+
+@pytest.mark.parametrize("bad", [[], {}, None, 3])
+def test_a_type_that_is_not_text_is_refused_not_raised(rs, bad):
+    state = _state(rs)
+    assert not rs.validate_delta(StateDelta("create", "gull", "ship", {"type": bad}), state)
+    assert not rs.validate_delta(StateDelta("create", "gull", "ship.type", bad), state)
+    assert not rs.validate_delta(StateDelta("set", "gull", "ship", {"type": bad}), state)
+    assert ships.block({"ship": {"type": bad}}, rs.pack.ships) is None

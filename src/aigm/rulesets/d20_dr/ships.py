@@ -117,7 +117,7 @@ def new_block(kind: ShipType) -> JSON:
 def block(place: JSON, types: Mapping[str, ShipType]) -> JSON | None:
     """A ship place's whole block: what the place holds over its type's numbers."""
     held = place.get("ship")
-    if not isinstance(held, dict) or held.get("type") not in types:
+    if not isinstance(held, dict) or not _value_ok("type", held.get("type"), types):
         return None
     return {**new_block(types[held["type"]]), **held}
 
@@ -139,7 +139,7 @@ def ship_place(state: JSON, place_id: object) -> str | None:
 
 def _value_ok(key: str, value: object, types: Mapping[str, ShipType]) -> bool:
     if key == "type":
-        return value in types
+        return isinstance(value, str) and value in types
     if key in COUNTS:
         return type(value) is int and value >= (1 if key == "max_hp" else 0)
     if key in MODIFIERS:
@@ -191,7 +191,7 @@ def valid(delta: StateDelta, state: JSON, types: Mapping[str, ShipType]) -> bool
         if not isinstance(delta.value, dict):
             return False
         if delta.op == "create":
-            return set(delta.value) == {"type"} and delta.value["type"] in types
+            return set(delta.value) == {"type"} and _value_ok("type", delta.value["type"], types)
         return _whole_ok(delta.value, types)
     if "." in key or key not in KEYS:
         return False
@@ -200,6 +200,6 @@ def valid(delta: StateDelta, state: JSON, types: Mapping[str, ShipType]) -> bool
     if not _value_ok(key, delta.value, types):
         return False
     held = (target or {}).get("ship") if isinstance(target, dict) else None
-    if delta.op == "set" and isinstance(held, dict) and held.get("type") in types:
+    if delta.op == "set" and isinstance(held, dict) and _value_ok("type", held.get("type"), types):
         return _whole_ok({**held, key: delta.value}, types)
     return True

@@ -275,7 +275,9 @@ class D20DR:
                     "description": "The party ship's whole turn in a sea fight, or the turn "
                     "that starts one against an enemy ship: the captain's moves and the "
                     "crew's orders (D-124). Ram is the turn's only order. Board ends the sea "
-                    "fight and the crews fight on as people. For something_else, say `what`. "
+                    "fight and lashes the ships together: the crews fight on as people, and "
+                    "only a cast_off turn, once no one is fighting, frees the ship. "
+                    "For something_else, say `what`. "
                     "Big ships' guns may be ordered once for each PC firing them.",
                     "properties": {
                         "kind": {"const": "ship_turn"},
@@ -636,9 +638,14 @@ class D20DR:
         here = ships.ship_place(state, (state.get("scene") or {}).get("location"))
         if here is None or changes[action.actor].get("own_ship") != here:
             return Resolution(False, f"{who} is not aboard the party's ship")
-        if (ships.block(changes[here], self.pack.ships) or {}).get("sunk"):
+        mine = ships.block(changes[here], self.pack.ships) or {}
+        if mine.get("sunk"):
             return Resolution(False, f"{changes.name(here)} lies on the sea bed")
         fight_now = state.get("fight")
+        orders = params.get("orders") if isinstance(params.get("orders"), list) else []
+        cast_off = any(isinstance(o, dict) and o.get("order") == "cast_off" for o in orders)
+        if mine.get("boarded") or cast_off:
+            return self._lashed(here, mine.get("boarded"), cast_off, fight_now, changes)
         pcs = [pc for pc in panel.party_here(state, action.actor) if pc in changes]
         if fight_now and not fight_now.get("sea"):
             return Resolution(False, f"{who} is in a fight on deck, not at the helm")
@@ -654,6 +661,8 @@ class D20DR:
                 raise IntentError(f"{target} has no ship type")
             if enemy_block.get("sunk"):
                 raise IntentError(f"{changes.name(enemy)} has already sunk")
+            if enemy_block.get("boarded"):
+                raise IntentError(f"{changes.name(enemy)} is lashed to another ship")
             env = params.get("environment")
             fight_now = seafight.start(
                 sea, here, [enemy], pcs, env if isinstance(env, str) else None, dice
@@ -690,6 +699,29 @@ class D20DR:
             changes.notes.append(seafight.snapshot(sail))
         summary = f"{who} commands the ship's turn"
         return Resolution(True, summary, deltas=changes.deltas, details={"notes": changes.notes})
+
+    def _lashed(
+        self, here: str, other: object, cast_off: bool, fight_now: object, changes: Changes
+    ) -> Resolution:
+        """A ship lashed to another after boarding takes no turn until it casts off."""
+        name = changes.name(here)
+        if not isinstance(other, str):
+            raise IntentError(f"{name} is not lashed to any ship")
+        other_name = changes.name(other) if other in changes else other
+        if not cast_off:
+            why = f"{name} is lashed to {other_name}: the crews fight hand to hand, or cast off"
+            return Resolution(False, why)
+        if fight_now:
+            return Resolution(False, f"{name} can't cast off while the fight goes on")
+        held = dict(changes[here].get("ship") or {})
+        changes.set(here, "ship", {**held, "boarded": None})
+        if other in changes and isinstance(changes[other].get("ship"), dict):
+            theirs = dict(changes[other]["ship"])
+            if theirs.get("boarded") == here:
+                changes.set(other, "ship", {**theirs, "boarded": None})
+        changes.tick(1)
+        summary = f"{name} casts off from {other_name}"
+        return Resolution(True, summary, deltas=changes.deltas, details={"notes": [summary + "."]})
 
     def _rest(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
         length = action.params.get("length")

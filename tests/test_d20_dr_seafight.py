@@ -480,6 +480,28 @@ def test_boarding_ends_the_sea_fight(rs):
     assert any("boards The Raven" in n for n in notes)
     assert "The sea fight is over." not in notes
     assert not any(n.startswith("broadsides") for n in notes)  # the Raven never fires
+    after = _with_fight(state, result)
+    assert after["entities"]["gull"]["ship"]["boarded"] == "raven"
+    assert after["entities"]["raven"]["ship"]["boarded"] == "gull"
+    for delta in result.deltas:
+        if delta.target != "@fight":
+            assert rs.validate_delta(delta, state), delta
+    again = _turn(rs, after, Dice(1), target="raven", moves=["ahead"])
+    assert not again.success and "lashed" in again.summary
+    after["fight"] = {"foes": ["raven_crew"]}  # a fight on deck
+    cast = [{"order": "cast_off"}]
+    assert not _turn(rs, after, Dice(1), moves=[], orders=cast).success
+    after["fight"] = None
+    freed = _turn(rs, after, Dice(1), moves=[], orders=cast)
+    assert freed.success and "casts off" in freed.summary
+    free = _with_fight(after, freed) if any(d.target == "@fight" for d in freed.deltas) else after
+    for d in freed.deltas:
+        if d.path == "ship":
+            free["entities"][d.target]["ship"] = d.value
+    assert free["entities"]["gull"]["ship"]["boarded"] is None
+    assert free["entities"]["raven"]["ship"]["boarded"] is None
+    with pytest.raises(IntentError, match="not lashed"):
+        _turn(rs, free, Dice(1), moves=[], orders=cast)
 
 
 def test_something_else_is_left_to_the_gm(rs):

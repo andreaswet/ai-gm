@@ -42,6 +42,7 @@ KEYS = frozenset(
         "careened",
         "upgrades",
         "sunk",
+        "boarded",
     )
 )
 MODIFIER_RANGE = (-6, 6)
@@ -193,6 +194,8 @@ def _value_ok(key: str, value: object, types: Mapping[str, ShipType]) -> bool:
         return value is None or type(value) is int
     if key == "sunk":
         return type(value) is bool
+    if key == "boarded":
+        return value is None or isinstance(value, str)
     if key == "careened":
         return type(value) is int and value >= 0
     if key in ("misfired", "upgrades"):

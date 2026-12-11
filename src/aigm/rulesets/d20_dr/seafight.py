@@ -2,8 +2,9 @@
 
 Each player message is the party ship's whole turn, one ``ship_turn`` action: the captain's
 ``moves`` (``ahead``, ``port``, ``starboard``) and the crew's ``orders``. Ramming a ship
-alongside is the turn's only order; boarding one ends the sea fight, and the crews fight on
-as people. The first turn that
+alongside is the turn's only order; boarding one ends the sea fight and lashes the two
+ships together (``boarded`` in each ship block): the crews fight on as people, and the ship
+takes no turn until a ``cast_off`` turn, outside any fight, frees it. The first turn that
 names an enemy ship starts the fight; the enemy ships move and fire by code in the same
 resolution. The fight keeps the board and each ship's hex and facing; the ships' numbers
 stay in their ``ship`` blocks.
@@ -42,6 +43,7 @@ ORDERS = (
     "ram",
     "board",
     "something_else",
+    "cast_off",
 )
 ORDER_ABILITY = {
     "broadsides": ("skill", "presence"),
@@ -525,6 +527,8 @@ def party_turn(sail: Sail, actor: str, params: JSON, pcs: list[str]) -> None:
             target = _alongside(sail, party, order.get("target"), "board")
             if target is not None:
                 sail.fight["boarded"] = target
+                sail.set_block(party, boarded=target)  # lashed together until they cast off
+                sail.set_block(target, boarded=party)
                 sail.changes.notes.append(
                     f"The crew boards {sail.changes.name(target)}: the fight goes on hand to "
                     "hand, person against person."

@@ -375,6 +375,10 @@ def _take(c: Creation, table: Table, number: int, dice: Dice, kit: JSON, depth: 
         kit["silver"] += _count(dice, row.silver, "silver") * row.silver_times
     if row.feature:
         kit["features"].append(row.feature)
+    plain = not (row.items or row.weapon or row.armor or row.hat or row.feature or row.table)
+    if row.text and plain and row.silver is None:
+        # A row that only describes something (a pet, a trinket) is still carried.
+        kit["items"][row.text] = kit["items"].get(row.text, 0) + 1
     if row.table and depth < 3:
         sub = c.tables[row.table]
         (n,) = dice.roll(1, sub.die, label=sub.id)

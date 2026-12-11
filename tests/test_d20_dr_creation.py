@@ -168,3 +168,16 @@ def test_bad_table_names_are_refused(tmp_path):
     (folder / "rules.toml").write_text(text.replace('traits = ["habit", "look"]', 'traits = ["x"]'))
     with pytest.raises(RulesPackError):
         with_rules_pack(folder)
+
+
+def test_a_row_that_only_describes_something_is_kept_as_an_item(rs):
+    found = False
+    for seed in range(60):
+        draft = rs.roll_rest({"class": "diver", "name": "Nell"}, Dice(seed))
+        lines = " ".join(draft["kit"]["lines"])
+        sheet = rs.finish(draft)
+        for pet in ("a grumpy parrot", "a three-legged cat"):
+            if pet in lines:
+                assert sheet["items"][pet] >= 1
+                found = True
+    assert found

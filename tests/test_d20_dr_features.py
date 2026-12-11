@@ -66,6 +66,8 @@ def test_a_kept_weapon_is_dropped_not_broken_on_a_fumble(rs):
     result = _attack(rs, state, Script(1))
     assert not any(d.path == "broken_weapons" for d in result.deltas)
     assert "drops" in " ".join(result.details["notes"])
+    assert StateDelta("set", "pc", "weapon", None) in result.deltas
+    assert StateDelta("set", "pc", "items", {"Club": 1}) in result.deltas
 
 
 def test_quick_hands_reload_in_one_action(rs):

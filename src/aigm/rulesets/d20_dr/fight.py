@@ -311,7 +311,12 @@ def _fumble(pack: RulesPack, changes: Changes, eid: str, weapon: Weapon | None, 
             break_weapon(changes, eid, weapon.name)
         return
     if features.keeps_weapon(pack.features, changes[eid]):
-        changes.notes.append(f"{name} drops the {weapon.name}.")
+        if changes[eid].get("weapon") == weapon.name:
+            changes.set(eid, "weapon", None)
+            items = dict(changes[eid].get("items") or {})
+            items[weapon.name] = items.get(weapon.name, 0) + 1
+            changes.set(eid, "items", items)
+        changes.notes.append(f"{name} drops the {weapon.name}; it can be picked up again.")
         return
     break_weapon(changes, eid, weapon.name)
     changes.notes.append(f"{name}'s {weapon.name} breaks or is lost.")

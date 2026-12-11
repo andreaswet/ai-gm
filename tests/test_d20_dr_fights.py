@@ -234,6 +234,31 @@ def test_maxing_damage_keeps_the_armor_roll(rs):
     assert maxed.player_attack.damage == 3  # club's 4, the same 1 off
 
 
+def test_luck_keeps_what_the_foes_did_first(rs):
+    state = _state(rs, {"luck": 2, "weapon": "Club"}, FOE)
+    action = Action("attack", "pc", {"target": "foe"})
+    mine = rs.resolve(action, state, Script(9))
+    first = StateDelta("set", "pc", "hp", 3)
+    combined = Resolution(
+        mine.success,
+        mine.summary,
+        [first, *mine.deltas],
+        {"attacks": [{"name": "Brute"}], **mine.details},
+    )
+    lowered = rs.choose(action, combined, Pick("luck", "dr"), state, Script(1))
+    assert lowered.deltas[0] == first and lowered.details["attacks"] == [{"name": "Brute"}]
+    again = rs.choose(action, lowered, Pick("luck", "reroll"), state, Script(2))
+    assert again.deltas.count(first) == 1
+
+
+def test_a_stun_given_after_the_foe_acted_still_costs_it_a_turn(rs):
+    state = _state(rs, {"weapon": "Sleep darts"}, {**FOE, "armor": 0})
+    state["fight"] = {"first": "foes", "round": 1, "foes": ["foe"]}
+    result = _attack(rs, state, Script(15, 2, 5, 1))  # hit, d4 2, plain d20 5 fails, 1 round
+    timed = next(d.value for d in result.deltas if d.path == "effects")
+    assert timed == {"stunned": 2}  # the round ends at 1; it still skips round 2
+
+
 def test_luck_cancels_a_fumble(rs):
     state = _state(rs, {"luck": 1, "weapon": "Club"}, FOE)
     action = Action("attack", "pc", {"target": "foe"})

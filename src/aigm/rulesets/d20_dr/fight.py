@@ -266,7 +266,8 @@ def give_condition(
         return
     count = max(1, sheet.roll(dice, rounds, f"{name} {condition} rounds"))
     timed = dict(changes[eid].get("effects") or {})
-    timed[condition] = max(changes.clock + count, timed.get(condition, 0))
+    late = 1 if eid in changes.acted else 0
+    timed[condition] = max(changes.clock + count + late, timed.get(condition, 0))
     changes.set(eid, "effects", timed)
     changes.notes.append(f"{name} is {condition} for {count} rounds.")
 

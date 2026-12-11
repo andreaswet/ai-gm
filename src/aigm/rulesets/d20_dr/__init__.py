@@ -280,10 +280,12 @@ class D20DR:
         if reason:
             return Resolution(False, reason, deltas=changes.deltas)
         bled = list(changes.deltas)
+        changes.acted = _acted_before(state, action)
         result = handler(action, state, changes, dice)
         if bled and result.deltas[: len(bled)] != bled:
             result = replace(result, deltas=bled + list(result.deltas))
-        return result
+        # How many deltas are this action's own, so a luck choice replaces only those.
+        return replace(result, details={**result.details, "own": len(result.deltas)})
 
     def _difficulty(self, params: JSON) -> tuple[str, int]:
         word = params.get("difficulty", self._normal)
@@ -668,6 +670,8 @@ class D20DR:
             if foes_act:
                 picks = _defence_picks(base, phase)
                 here = _party_here(state, action.actor)
+                # The foes acting now, and after the action the party too, have had their turn.
+                changes.acted = {f.id for f in foes} | (set(here) if phase == "after" else set())
                 attacks, pending = self._foes_attack(changes, action, foes, dice, picks, ask, here)
                 if pending:
                     return changes, attacks, pending
@@ -867,12 +871,16 @@ class D20DR:
             soak=resolution.details.get("soak") if pick.option == "max" else None,
         )
         changes = Changes(state)
+        changes.acted = _acted_before(state, action)
         handler = {"test": self._test, "escape": self._escape}.get(action.kind, self._attack)
         again = handler(action, state, changes, dice, over)
         luck = (state["entities"][action.actor].get("luck") or 0) - len(spent)
-        deltas = [*again.deltas, StateDelta("set", action.actor, "luck", max(0, luck))]
-        details = {**again.details, "luck_spent": spent}
-        return Resolution(again.success, again.summary, deltas, details)
+        own = resolution.details.get("own", len(resolution.deltas))
+        # Deltas before this action's own (foes who went first) stay as they were.
+        kept = list(resolution.deltas[: len(resolution.deltas) - own])
+        mine = [*again.deltas, StateDelta("set", action.actor, "luck", max(0, luck))]
+        details = {**resolution.details, **again.details, "luck_spent": spent, "own": len(mine)}
+        return Resolution(again.success, again.summary, [*kept, *mine], details)
 
     def defence_choices(
         self,
@@ -1108,3 +1116,11 @@ def _party_here(state: JSON, actor: str) -> list[str]:
     present = (state.get("scene") or {}).get("present") or []
     here = [pc for pc in party if pc in present or pc == actor]
     return here or [actor]
+
+
+def _acted_before(state: JSON, action: Action) -> set[str]:
+    """The foes who went first this round, when the party acts after them."""
+    fight_now = state.get("fight")
+    if not isinstance(fight_now, dict) or fight_now.get("first") != "foes":
+        return set()
+    return {*(fight_now.get("foes") or ()), *(f.id for f in action.foes)}

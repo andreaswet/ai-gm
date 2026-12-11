@@ -40,6 +40,8 @@ class Overrides:
     no_fumble: bool = False
     soak: int | None = None
     """Keep this armor roll instead of rolling it again."""
+    on_hit: JSON | None = None
+    """Keep these on-hit rolls (see :func:`befall`)."""
 
 
 @dataclass
@@ -55,6 +57,8 @@ class Strike:
     damage: int = 0
     soak: int = 0
     rows: list[list[str]] = field(default_factory=list)
+    on_hit: JSON = field(default_factory=dict)
+    """What the weapon's on-hit effect rolled."""
 
 
 def weapon_in_hand(pack: RulesPack, char: JSON) -> Weapon | None:
@@ -216,34 +220,56 @@ def player_attack(
         drop_tier(changes, target)
     sheet.take_damage(changes, target, strike.damage, dice, pack, pc=target_is_pc)
     if weapon is not None and weapon.on_hit is not None:
-        befall(pack, changes, target, weapon.on_hit, dice, pc=target_is_pc)
+        strike.on_hit = befall(
+            pack, changes, target, weapon.on_hit, dice, pc=target_is_pc, kept=over.on_hit
+        )
     return strike
 
 
 def befall(
-    pack: RulesPack, changes: Changes, eid: str, hit: OnHit, dice: Dice, *, pc: bool
-) -> None:
+    pack: RulesPack,
+    changes: Changes,
+    eid: str,
+    hit: OnHit,
+    dice: Dice,
+    *,
+    pc: bool,
+    kept: JSON | None = None,
+) -> JSON:
     """What a hit does besides damage: a test to shrug it off, then a condition or more
-    damage. A player character adds the ability; a creature rolls a plain d20."""
+    damage. A player character adds the ability; a creature rolls a plain d20. Returns the
+    numbers rolled; ``kept`` reuses them (a luck choice that changes only the damage)."""
+    kept = kept or {}
+    rolled: JSON = {}
     char = changes[eid]
     if sheet.is_dead(char):
-        return
+        return rolled
     name = changes.name(eid)
     if hit.ability:
         modifier = sheet.ability(char, hit.ability, changes.clock) if pc else 0
         # A player character's own penalties (bleeding, conditions, armor) count here too.
         dr = dr_for(pack, char, hit.ability, hit.dr, changes.clock, []) if pc else hit.dr
-        (d20,) = dice.roll(1, 20, label=f"{name} {pack.abilities[hit.ability].name} test")
+        d20 = kept.get("save")
+        if type(d20) is not int:
+            label = f"{name} {pack.abilities[hit.ability].name} test"
+            (d20,) = dice.roll(1, 20, label=label)
+        rolled["save"] = d20
         if d20 + modifier >= dr:
             changes.notes.append(f"{name} shrugs it off.")
-            return
+            return rolled
     if hit.text:
         changes.notes.append(f"{name}: {hit.text}")
     if hit.condition:
-        give_condition(changes, eid, hit.condition, hit.rounds, dice)
+        rolled["rounds"] = give_condition(
+            changes, eid, hit.condition, hit.rounds, dice, kept.get("rounds")
+        )
     if hit.damage is not None:
-        extra = max(0, sheet.roll(dice, hit.damage, f"{name} extra damage"))
+        extra = kept.get("extra")
+        if type(extra) is not int:
+            extra = max(0, sheet.roll(dice, hit.damage, f"{name} extra damage"))
+        rolled["extra"] = extra
         sheet.take_damage(changes, eid, extra, dice, pack, pc=pc)
+    return rolled
 
 
 def lift_condition(changes: Changes, eid: str, condition: str) -> None:
@@ -256,20 +282,29 @@ def lift_condition(changes: Changes, eid: str, condition: str) -> None:
 
 
 def give_condition(
-    changes: Changes, eid: str, condition: str, rounds: Roll | None, dice: Dice
-) -> None:
+    changes: Changes,
+    eid: str,
+    condition: str,
+    rounds: Roll | None,
+    dice: Dice,
+    count: int | None = None,
+) -> int | None:
+    """Give a lasting condition, or a timed one for ``count`` rounds (rolled if not given);
+    returns the rounds."""
     name = changes.name(eid)
     if rounds is None:
         held = [c for c in changes[eid].get("conditions") or () if c != condition]
         changes.set(eid, "conditions", [*held, condition])
         changes.notes.append(f"{name} is {condition}.")
-        return
-    count = max(1, sheet.roll(dice, rounds, f"{name} {condition} rounds"))
+        return None
+    if type(count) is not int:
+        count = max(1, sheet.roll(dice, rounds, f"{name} {condition} rounds"))
     timed = dict(changes[eid].get("effects") or {})
     late = 1 if eid in changes.acted else 0
     timed[condition] = max(changes.clock + count + late, timed.get(condition, 0))
     changes.set(eid, "effects", timed)
     changes.notes.append(f"{name} is {condition} for {count} rounds.")
+    return count
 
 
 def _fire(changes: Changes, eid: str, weapon: Weapon, pack: RulesPack) -> None:

@@ -259,6 +259,14 @@ def test_a_stun_given_after_the_foe_acted_still_costs_it_a_turn(rs):
     assert timed == {"stunned": 2}  # the round ends at 1; it still skips round 2
 
 
+def test_maxing_damage_keeps_the_on_hit_rolls(rs):
+    state = _state(rs, {"luck": 1, "weapon": "Sleep darts"}, {**FOE, "armor": 0})
+    action = Action("attack", "pc", {"target": "foe"})
+    hit = rs.resolve(action, state, Script(15, 2, 5, 3))  # hit, d4 2, save 5 fails, 3 rounds
+    maxed = rs.choose(action, hit, Pick("luck", "max"), state, Script(19, 1))
+    assert next(d.value for d in maxed.deltas if d.path == "effects") == {"stunned": 3}
+
+
 def test_luck_cancels_a_fumble(rs):
     state = _state(rs, {"luck": 1, "weapon": "Club"}, FOE)
     action = Action("attack", "pc", {"target": "foe"})

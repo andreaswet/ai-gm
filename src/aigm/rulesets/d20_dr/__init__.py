@@ -422,6 +422,7 @@ class D20DR:
                     strike,
                 ),
                 "soak": strike.soak,
+                "on_hit": strike.on_hit,
                 "slip": strike.rows,
                 "notes": changes.notes,
                 "attack": {"name": who, "target": whom, "hit": strike.hit, "damage": strike.damage},
@@ -869,6 +870,7 @@ class D20DR:
             no_fumble="fumble" in spent,
             # Maxing damage keeps the hit's own armor roll; a reroll rolls everything anew.
             soak=resolution.details.get("soak") if pick.option == "max" else None,
+            on_hit=resolution.details.get("on_hit") if pick.option == "max" else None,
         )
         changes = Changes(state)
         changes.acted = _acted_before(state, action)

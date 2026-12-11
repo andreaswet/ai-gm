@@ -13,6 +13,13 @@ The pack's ``[sea]`` table:
 - ``[[sea.winds]]``: the 2d6 changing-winds table: ``up_to``, ``effect`` (``fair``,
   ``becalmed``, ``fog`` with a ``range``, ``speed`` with a ``speed`` change, ``shift``,
   ``storm`` with a ``damage`` roll), and ``text``.
+- Voyages and the crew (D-123): ``slow_headings`` (compass words) and ``slow`` (hexes a
+  day lost on them, at least 1 a day left), ``encounter`` (die sides rolled each day at
+  sea; a 1 means the GM brings something in, D-119), ``out_of`` (crew skill change while
+  a store is out, such as ``{ food = -1, water = -3, rum = -5 }``), ``damaged`` (``[[pct,
+  change], ...]``: crew skill change at or below that share of max HP, the lowest share
+  that applies), ``short_handed`` (crew skill change below the least crew) and ``morale``
+  (a morale roll of 2d6 + crew skill under this fails).
 """
 
 from __future__ import annotations
@@ -60,6 +67,13 @@ class Sea:
     text: str = ""
     wind: bool = False
     winds: tuple[Winds, ...] = ()
+    slow_headings: tuple[str, ...] = ()
+    slow: int = 0
+    encounter: int = 0
+    out_of: tuple[tuple[str, int], ...] = ()
+    damaged: tuple[tuple[int, int], ...] = ()
+    short_handed: int = 0
+    morale: int = 4
 
 
 def read(data: Mapping[str, Any]) -> Sea | None:
@@ -114,11 +128,59 @@ def read(data: Mapping[str, Any]) -> Sea | None:
         raise ValueError(f"{where}.wind must be true or false")
     if sea.get("wind") and not winds:
         raise ValueError(f"{where}: the wind rules need a [[sea.winds]] table")
+    crew = _crew(sea, where)
     return Sea(
         **numbers,
+        **crew,
         wind=bool(sea.get("wind", False)),
         winds=tuple(sorted(winds, key=lambda r: r.up_to)),
         environments=tuple((str(k), v) for k, v in envs.items()),
         sinking=tuple(sorted(rows, key=lambda r: r.up_to)),
         text=str(sea.get("text", "")),
     )
+
+
+HEADINGS = (
+    "north",
+    "north-east",
+    "east",
+    "south-east",
+    "south",
+    "south-west",
+    "west",
+    "north-west",
+)
+STORES = ("food", "water", "rum")
+
+
+def _int(sea: Mapping[str, Any], key: str, where: str, default: int, low: int = -99) -> int:
+    value = sea.get(key, default)
+    if type(value) is not int or value < low:
+        raise ValueError(f"{where}.{key} must be a whole number")
+    return value
+
+
+def _crew(sea: Mapping[str, Any], where: str) -> dict[str, Any]:
+    slow = sea.get("slow_headings", [])
+    if not isinstance(slow, list) or any(h not in HEADINGS for h in slow):
+        raise ValueError(f"{where}.slow_headings must list compass words: {', '.join(HEADINGS)}")
+    out_of = sea.get("out_of", {})
+    if not isinstance(out_of, dict) or any(
+        k not in STORES or type(v) is not int for k, v in out_of.items()
+    ):
+        raise ValueError(f"{where}.out_of gives a crew skill change for {', '.join(STORES)}")
+    damaged = sea.get("damaged", [])
+    if not isinstance(damaged, list) or any(
+        not isinstance(r, list) or len(r) != 2 or any(type(n) is not int for n in r)
+        for r in damaged
+    ):
+        raise ValueError(f"{where}.damaged lists [share of max HP, crew skill change] pairs")
+    return {
+        "slow_headings": tuple(slow),
+        "slow": _int(sea, "slow", where, 0, 0),
+        "encounter": _int(sea, "encounter", where, 0, 0),
+        "out_of": tuple(out_of.items()),
+        "damaged": tuple(sorted((int(p), int(c)) for p, c in damaged)),
+        "short_handed": _int(sea, "short_handed", where, 0),
+        "morale": _int(sea, "morale", where, 4),
+    }

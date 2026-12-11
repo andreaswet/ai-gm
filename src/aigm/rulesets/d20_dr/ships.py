@@ -31,9 +31,22 @@ from typing import Any
 
 from aigm.ruleset import JSON, StateDelta
 from aigm.rulesets.d20_dr.rolls import Roll, roll_of
+from aigm.rulesets.d20_dr.sea import HEADINGS
 
 WEAPONS = ("broadsides", "small_arms", "ram")
-COUNTS = ("hp", "max_hp", "speed", "crew", "crew_min", "crew_max", "cargo", "cargo_max")
+COUNTS = (
+    "hp",
+    "max_hp",
+    "speed",
+    "crew",
+    "crew_min",
+    "crew_max",
+    "cargo",
+    "cargo_max",
+    "food",
+    "water",
+    "rum",
+)
 """Ship entries that are whole numbers of zero or more."""
 MODIFIERS = ("agility", "skill")
 TIERS = ("armor", "armor_max")
@@ -50,6 +63,7 @@ KEYS = frozenset(
         "upgrades",
         "sunk",
         "boarded",
+        "voyage",
     )
 )
 MODIFIER_RANGE = (-6, 6)
@@ -216,11 +230,27 @@ def _value_ok(key: str, value: object, types: Mapping[str, ShipType]) -> bool:
         return type(value) is bool
     if key == "boarded":
         return value is None or isinstance(value, str)
+    if key == "voyage":
+        return value is None or _voyage_ok(value)
     if key == "careened":
         return type(value) is int and value >= 0
     if key in ("misfired", "upgrades"):
         return isinstance(value, list) and all(isinstance(v, str) for v in value)
     return False
+
+
+def _voyage_ok(value: object) -> bool:
+    if not isinstance(value, dict) or set(value) != {"to", "hexes", "done", "heading"}:
+        return False
+    hexes, done = value["hexes"], value["done"]
+    return (
+        isinstance(value["to"], str)
+        and type(hexes) is int
+        and type(done) is int
+        and 0 <= done <= hexes
+        and hexes >= 1
+        and value["heading"] in HEADINGS
+    )
 
 
 def _whole_ok(value: JSON, types: Mapping[str, ShipType]) -> bool:

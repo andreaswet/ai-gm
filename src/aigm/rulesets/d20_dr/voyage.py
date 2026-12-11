@@ -1,0 +1,121 @@
+"""Voyages by the day and the crew's skill and morale (D-123, issue #485).
+
+A voyage is kept on the party ship's block (``voyage``: where to, its length in map hexes,
+the hexes sailed, the heading). Each ``sail`` action plays one day: the ship's speed in
+hexes (less on the pack's slow headings), a day of food, water and rum, and the pack's
+encounter die. The stores are kept in days (``food``, ``water``, ``rum``); a store that has
+run out lowers the crew's skill, as does a battered hull or too small a crew.
+"""
+
+from __future__ import annotations
+
+from aigm.dice import Dice
+from aigm.ruleset import JSON, IntentError
+from aigm.rulesets.d20_dr.sea import HEADINGS, STORES, Sea
+from aigm.rulesets.d20_dr.sheet import DAY, Changes
+
+VOYAGE = "voyage"
+
+
+def skill_now(sea: Sea | None, block: JSON) -> tuple[int, list[str]]:
+    """The crew's skill now, and why it differs from the ship's own number."""
+    total, why = int(block["skill"]), []
+    if sea is None:
+        return total, why
+    for store, change in sea.out_of:
+        held = block.get(store)
+        if type(held) is int and held <= 0 and change:
+            total += change
+            why.append(f"out of {store} {change:+d}")
+    for share, change in sea.damaged:  # lowest share first: the worst that applies
+        if block["hp"] * 100 <= block["max_hp"] * share and change:
+            total += change
+            why.append(f"hull at {share}% or less {change:+d}")
+            break
+    if block["crew"] < block["crew_min"] and sea.short_handed:
+        total += sea.short_handed
+        why.append(f"short-handed {sea.short_handed:+d}")
+    return total, why
+
+
+def plan(block: JSON, params: JSON) -> JSON:
+    """The voyage this ``sail`` continues or begins, checked."""
+    held = block.get(VOYAGE)
+    to = params.get("to")
+    if (to is None or (isinstance(held, dict) and to == held.get("to"))) and isinstance(held, dict):
+        return dict(held)
+    if not isinstance(to, str) or not to.strip():
+        raise IntentError("name where the ship is bound (to), how far and the heading")
+    hexes, heading = params.get("hexes"), params.get("heading")
+    if type(hexes) is not int or hexes < 1:
+        raise IntentError("give the voyage's length in map hexes (hexes, 1 or more)")
+    if heading not in HEADINGS:
+        raise IntentError(f"heading is one of {', '.join(HEADINGS)}")
+    return {"to": to.strip(), "hexes": hexes, "done": 0, "heading": heading}
+
+
+def sail_day(sea: Sea, changes: Changes, ship: str, block: JSON, params: JSON, dice: Dice) -> bool:
+    """One day at sea; returns whether the ship arrived."""
+    trip = plan(block, params)
+    notes, name = changes.notes, changes.name(ship)
+    speed = block["speed"]
+    if trip["heading"] in sea.slow_headings and sea.slow:
+        speed = max(1, speed - sea.slow)
+    trip["done"] = min(trip["hexes"], trip["done"] + speed)
+    held = dict(changes[ship].get("ship") or {})
+    for store in STORES:
+        left = held.get(store, 0)
+        left = left if type(left) is int else 0
+        held[store] = max(0, left - 1)
+        if left == 1:
+            notes.append(f"The {store} has run out.")
+    arrived = trip["done"] >= trip["hexes"]
+    held[VOYAGE] = None if arrived else trip
+    changes.set(ship, "ship", held)
+    if arrived:
+        notes.append(f"{name} reaches {trip['to']}.")
+    else:
+        left = trip["hexes"] - trip["done"]
+        notes.append(
+            f"{name} sails {speed} hex(es) {trip['heading']} toward {trip['to']}; "
+            f"{left} hex(es) to go."
+        )
+    if sea.encounter:
+        (rolled,) = dice.roll(1, sea.encounter, label="sea encounter")
+        if rolled == 1:
+            notes.append("Something is met at sea today: the GM brings it in (D-119).")
+    changes.tick(DAY)
+    return arrived
+
+
+def morale(sea: Sea | None, changes: Changes, ship: str, block: JSON, dice: Dice) -> bool:
+    """The crew's morale test: 2d6 + crew skill; under the pack's number fails."""
+    skill, why = skill_now(sea, block)
+    total = sum(dice.roll(2, 6, label="crew morale")) + skill
+    least = sea.morale if sea is not None else 4
+    ok = total >= least
+    reasons = f" ({', '.join(why)})" if why else ""
+    changes.notes.append(
+        f"Crew morale {total} with crew skill {skill:+d}{reasons}: "
+        + ("they hold." if ok else "they surrender or mutiny (the GM says which).")
+    )
+    return ok
+
+
+def provision(changes: Changes, ship: str, params: JSON) -> None:
+    """Take on stores in port, in days for the whole crew; paying is the GM's call."""
+    held = dict(changes[ship].get("ship") or {})
+    added = []
+    for store in STORES:
+        days = params.get(store)
+        if days is None:
+            continue
+        if type(days) is not int or days < 0:
+            raise IntentError(f"{store} is a whole number of days")
+        now = held.get(store, 0)
+        held[store] = (now if type(now) is int else 0) + days
+        added.append(f"{days} day(s) of {store}")
+    if not added:
+        raise IntentError("say how many days of food, water or rum to take on")
+    changes.set(ship, "ship", held)
+    changes.notes.append(f"Stores taken on: {', '.join(added)}. The GM says what they cost.")

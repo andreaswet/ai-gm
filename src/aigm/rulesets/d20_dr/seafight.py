@@ -27,7 +27,7 @@ from aigm.core import hexes
 from aigm.core.hexes import Hex, HexBoard
 from aigm.dice import Dice
 from aigm.ruleset import JSON, IntentError
-from aigm.rulesets.d20_dr import fight, sheet, ships
+from aigm.rulesets.d20_dr import fight, sheet, ships, voyage
 from aigm.rulesets.d20_dr.rolls import Roll, roll_of
 from aigm.rulesets.d20_dr.sea import Sea
 from aigm.rulesets.d20_dr.sheet import Changes
@@ -151,6 +151,10 @@ class Sail:
         weather = self.fight.get("weather") or {}
         return int(weather["range"]) if weather.get("effect") == "fog" else self.sea.range
 
+    def skill(self, sid: str) -> int:
+        """The crew's skill now: stores, hull and crew count can lower it."""
+        return voyage.skill_now(self.sea, self.block(sid))[0]
+
     def traits(self, sid: str) -> frozenset[str]:
         return self.types[self.block(sid)["type"]].traits
 
@@ -193,7 +197,7 @@ class Sail:
     def test(self, sid: str, order: str, by: str | None, rows: list[str]) -> int | None:
         """The ship's d20 test for ``order``; the natural roll, or ``None`` when it failed."""
         number, ability = ORDER_ABILITY[order]
-        bonus = self.block(sid)[number]
+        bonus = self.skill(sid) if number == "skill" else self.block(sid)[number]
         if by is not None and by in self.changes:
             bonus += sheet.ability(self.changes[by], ability, self.changes.clock)
         (d20,) = self.dice.roll(1, 20, label=f"{self.changes.name(sid)} {order.replace('_', ' ')}")
@@ -260,7 +264,7 @@ class Sail:
             left = max(0, block["hp"] - damage)
             if left == 0 and "undead_fortitude" in self.traits(sid):
                 (d20,) = self.dice.roll(1, 20, label=f"{name} undead fortitude")
-                if d20 == 20 or (d20 != 1 and d20 + block["skill"] >= self.sea.dr):
+                if d20 == 20 or (d20 != 1 and d20 + self.skill(sid) >= self.sea.dr):
                     left = 1
                     notes.append(f"{name}'s dead timbers hold: it stays at 1 HP.")
             self.set_block(sid, hp=left)
@@ -639,8 +643,8 @@ def party_turn(sail: Sail, actor: str, params: JSON, pcs: list[str]) -> None:
 
 def _steady(sail: Sail, party: str) -> bool:
     """A morale test against a terrifying foe: 2d6 + crew skill, under 4 fails."""
-    total = sum(sail.dice.roll(2, 6, label="morale")) + sail.block(party)["skill"]
-    if total < 4:
+    total = sum(sail.dice.roll(2, 6, label="morale")) + sail.skill(party)
+    if total < sail.sea.morale:
         sail.changes.notes.append(f"Morale {total}: the crew is frozen with terror.")
         return False
     sail.fight.pop("terrified")

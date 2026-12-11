@@ -46,10 +46,14 @@ from aigm.rulesets.d20_dr import (
     seafight,
     sheet,
     ships,
+    voyage,
 )
 from aigm.rulesets.d20_dr.pack import ABILITIES, RulesPack, load_rules_pack
+from aigm.rulesets.d20_dr.sea import HEADINGS, STORES
 from aigm.rulesets.d20_dr.sheet import Changes
 
+SEA_FIGHT_ACTIONS = ("ship_turn", "crew_morale")
+"""What may be done in a sea fight: the ship's turn, and a morale test the GM calls."""
 CODE_ONLY = (
     *ABILITIES,
     "hp",
@@ -273,6 +277,39 @@ class D20DR:
                     "properties": {"kind": {"const": "take_command"}, "params": {"properties": {}}},
                 },
                 {
+                    "description": "Sail the party's ship for one day. The first day of a "
+                    "voyage names where it is bound (to), its length in map hexes judged "
+                    "from the map or the story, and the compass heading; later days only "
+                    "continue it.",
+                    "properties": {
+                        "kind": {"const": "sail"},
+                        "params": {
+                            "properties": {
+                                "to": {"type": "string"},
+                                "hexes": {"type": "integer"},
+                                "heading": {"enum": list(HEADINGS)},
+                                "reason": {"type": "string"},
+                            },
+                        },
+                    },
+                },
+                {
+                    "description": "Test the crew's morale (2d6 + crew skill) when the GM "
+                    "calls for it: a ship raises the black, shots are fired, a crit, the hull "
+                    "below a third, being boarded, the rum running out.",
+                    "properties": {"kind": {"const": "crew_morale"}, "params": {"properties": {}}},
+                },
+                {
+                    "description": "Take on stores for the party's ship in port, in days "
+                    "for the whole crew.",
+                    "properties": {
+                        "kind": {"const": "provision"},
+                        "params": {
+                            "properties": {store: {"type": "integer"} for store in STORES},
+                        },
+                    },
+                },
+                {
                     "description": "The party ship's whole turn in a sea fight, or the turn "
                     "that starts one against an enemy ship: the captain's moves and the "
                     "crew's orders (D-124). Ram is the turn's only order. Board ends the sea "
@@ -372,13 +409,20 @@ class D20DR:
             "reload": self._reload,
             "wield": self._wield,
             "take_command": self._take_command,
+            "sail": self._sail,
+            "crew_morale": self._crew_morale,
+            "provision": self._provision,
             "ship_turn": self._ship_turn,
             "escape": self._escape,
         }.get(action.kind)
         if handler is None:
             raise ValueError(f"unknown action kind {action.kind!r}")
         fight_now = state.get("fight")
-        if isinstance(fight_now, dict) and fight_now.get("sea") and action.kind != "ship_turn":
+        if (
+            isinstance(fight_now, dict)
+            and fight_now.get("sea")
+            and action.kind not in SEA_FIGHT_ACTIONS
+        ):
             who = changes.name(action.actor)
             return Resolution(False, f"{who} is in a sea fight: give the ship's turn (D-124)")
         _bleed_out(changes)
@@ -635,6 +679,45 @@ class D20DR:
                 changes.set(pc, "captain", pc == action.actor)
         name = changes.name(here)
         return Resolution(True, f"{who} takes command of {name}", deltas=changes.deltas)
+
+    def _own_ship(self, action: Action, state: JSON, changes: Changes) -> tuple[str, JSON]:
+        """The party's ship the actor is aboard, outside any fight, or ``IntentError``."""
+        who = changes.name(action.actor)
+        here = ships.ship_place(state, (state.get("scene") or {}).get("location"))
+        if here is None or changes[action.actor].get("own_ship") != here:
+            raise IntentError(f"{who} is not aboard the party's ship")
+        block = ships.block(changes[here], self.pack.ships) or {}
+        if block.get("sunk"):
+            raise IntentError(f"{changes.name(here)} lies on the sea bed")
+        return here, block
+
+    def _sail(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
+        if self.pack.sea is None:
+            raise IntentError("this game has no sea travel")
+        here, block = self._own_ship(action, state, changes)
+        if state.get("fight"):
+            return Resolution(False, f"{changes.name(here)} can't sail on mid-fight")
+        if block.get("boarded"):
+            return Resolution(False, f"{changes.name(here)} is lashed to another ship")
+        if block["hp"] <= 0:
+            return Resolution(False, f"{changes.name(here)} is a derelict and can't sail")
+        voyage.sail_day(self.pack.sea, changes, here, block, action.params, dice)
+        summary = f"{changes.name(here)} sails for a day"
+        return Resolution(True, summary, deltas=changes.deltas, details={"notes": changes.notes})
+
+    def _crew_morale(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
+        here, block = self._own_ship(action, state, changes)
+        ok = voyage.morale(self.pack.sea, changes, here, block, dice)
+        summary = f"{changes.name(here)}'s crew {'holds' if ok else 'breaks'}"
+        return Resolution(ok, summary, deltas=changes.deltas, details={"notes": changes.notes})
+
+    def _provision(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
+        here, block = self._own_ship(action, state, changes)
+        if state.get("fight") or isinstance(block.get("voyage"), dict):
+            return Resolution(False, f"{changes.name(here)} takes on stores only in port")
+        voyage.provision(changes, here, action.params)
+        summary = f"{changes.name(here)} takes on stores"
+        return Resolution(True, summary, deltas=changes.deltas, details={"notes": changes.notes})
 
     def _ship_turn(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
         sea = self.pack.sea

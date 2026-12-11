@@ -621,10 +621,11 @@ def test_winds_of_hell_ignore_the_wind(windy):
 
 def test_undead_fortitude_holds_at_one_hp(rs):
     state = _state(rs, theirs={"type": "ghost_cog", "hp": 3})
-    sail = _sail(rs, state, _alongside(rs, state), Script(11))  # 11 + skill 1 = DR 12
+    # 16 + skill 1, less 5 for a hull at a quarter or less = DR 12
+    sail = _sail(rs, state, _alongside(rs, state), Script(16))
     sail.hurt("raven", 5, "A shot")
     assert sail.block("raven")["hp"] == 1
-    sail = _sail(rs, state, _alongside(rs, state), Script(10))
+    sail = _sail(rs, state, _alongside(rs, state), Script(15))
     sail.hurt("raven", 5, "A shot")
     assert sail.block("raven")["hp"] == 0
 

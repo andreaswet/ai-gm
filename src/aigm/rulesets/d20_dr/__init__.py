@@ -278,7 +278,8 @@ class D20DR:
                 },
                 {
                     "description": "Sail the party's ship for one day. The first day of a "
-                    "voyage names where it is bound (to), its length in map hexes judged "
+                    "voyage names where it is bound (to: a known place, by name or id), "
+                    "its length in map hexes judged "
                     "from the map or the story, and the compass heading; later days only "
                     "continue it.",
                     "properties": {

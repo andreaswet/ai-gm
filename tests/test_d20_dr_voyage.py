@@ -38,12 +38,17 @@ def _state(rs: D20DR, **ship: object) -> dict:
     return {
         "entities": {
             "ann": ann,
+            "sea": {"kind": "place", "name": "The sea", "scale": "region"},
+            "rot": {"kind": "place", "name": "Port Rot", "scale": "site", "inside": "sea"},
+            "isle": {"kind": "place", "name": "Far Isle", "scale": "site", "inside": "sea"},
             "gull": {
                 "kind": "place",
                 "name": "The Gull",
                 "scale": "area",
+                "inside": "isle",
                 "ship": {"type": "cog", **ship},
             },
+            "hold": {"kind": "place", "name": "The hold", "scale": "area", "inside": "gull"},
         },
         "party": ["ann"],
         "scene": {"location": "gull", "present": ["ann"]},
@@ -79,9 +84,10 @@ def test_a_voyage_runs_a_day_at_a_time_and_arrives(rs):
     state = _apply(state, day)
     assert state["clock"] == DAY and state["entities"]["gull"]["ship"]["food"] == 4
     assert state["entities"]["gull"]["ship"]["voyage"]["done"] == 3
-    last = _do(rs, state, "sail")
+    last = _do(rs, state, "sail", to="Port Rot")
     assert "The Gull reaches Port Rot." in last.details["notes"]
-    assert _apply(state, last)["entities"]["gull"]["ship"]["voyage"] is None
+    after = _apply(state, last)["entities"]["gull"]
+    assert after["ship"]["voyage"] is None and after["inside"] == "rot"
 
 
 def test_slow_headings_cost_a_hex_a_day(rs):
@@ -98,6 +104,10 @@ def test_a_voyage_needs_a_destination_length_and_heading(rs):
         _do(rs, state, "sail", to="Port Rot", heading="south")
     with pytest.raises(IntentError, match="heading"):
         _do(rs, state, "sail", to="Port Rot", hexes=3, heading="up")
+    with pytest.raises(IntentError, match="no known place"):
+        _do(rs, state, "sail", to="Atlantis", hexes=3, heading="south")
+    with pytest.raises(IntentError, match="no known place"):
+        _do(rs, state, "sail", to="hold", hexes=3, heading="south")
 
 
 def test_the_encounter_die_tells_the_gm(rs):
@@ -143,7 +153,7 @@ def test_stores_are_taken_on_in_port(rs):
     for delta in got.deltas:
         assert rs.validate_delta(delta, state), delta
     state["entities"]["gull"]["ship"]["voyage"] = {
-        "to": "Port Rot",
+        "to": "rot",
         "hexes": 4,
         "done": 1,
         "heading": "south",

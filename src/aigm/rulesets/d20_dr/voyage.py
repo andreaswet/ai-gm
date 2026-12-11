@@ -9,6 +9,7 @@ run out lowers the crew's skill, as does a battered hull or too small a crew.
 
 from __future__ import annotations
 
+from aigm.core import entity_title
 from aigm.dice import Dice
 from aigm.ruleset import JSON, IntentError
 from aigm.rulesets.d20_dr.sea import HEADINGS, STORES, Sea
@@ -38,11 +39,30 @@ def skill_now(sea: Sea | None, block: JSON) -> tuple[int, list[str]]:
     return total, why
 
 
-def plan(block: JSON, params: JSON) -> JSON:
+def destination(changes: Changes, ship: str, to: str) -> str | None:
+    """The known place a voyage is bound for, by id or name (not the ship or within it)."""
+    wanted = to.strip().casefold()
+    for pid in changes.ids():
+        place = changes[pid]
+        if place.get("kind") != "place" or pid == ship:
+            continue
+        if pid.casefold() == wanted or (entity_title(place) or "").casefold() == wanted:
+            seen, at = set(), place.get("inside")
+            while isinstance(at, str) and at not in seen and at != ship:
+                seen.add(at)
+                at = changes[at].get("inside") if at in changes else None
+            if at != ship:
+                return pid
+    return None
+
+
+def plan(changes: Changes, ship: str, block: JSON, params: JSON) -> JSON:
     """The voyage this ``sail`` continues or begins, checked."""
     held = block.get(VOYAGE)
     to = params.get("to")
-    if (to is None or (isinstance(held, dict) and to == held.get("to"))) and isinstance(held, dict):
+    if isinstance(held, dict) and (
+        to is None or (isinstance(to, str) and destination(changes, ship, to) == held.get("to"))
+    ):
         return dict(held)
     if not isinstance(to, str) or not to.strip():
         raise IntentError("name where the ship is bound (to), how far and the heading")
@@ -51,12 +71,15 @@ def plan(block: JSON, params: JSON) -> JSON:
         raise IntentError("give the voyage's length in map hexes (hexes, 1 or more)")
     if heading not in HEADINGS:
         raise IntentError(f"heading is one of {', '.join(HEADINGS)}")
-    return {"to": to.strip(), "hexes": hexes, "done": 0, "heading": heading}
+    place = destination(changes, ship, to)
+    if place is None:
+        raise IntentError(f"no known place called {to!r}: name a place the party knows of")
+    return {"to": place, "hexes": hexes, "done": 0, "heading": heading}
 
 
 def sail_day(sea: Sea, changes: Changes, ship: str, block: JSON, params: JSON, dice: Dice) -> bool:
     """One day at sea; returns whether the ship arrived."""
-    trip = plan(block, params)
+    trip = plan(changes, ship, block, params)
     notes, name = changes.notes, changes.name(ship)
     speed = block["speed"]
     if trip["heading"] in sea.slow_headings and sea.slow:
@@ -72,13 +95,15 @@ def sail_day(sea: Sea, changes: Changes, ship: str, block: JSON, params: JSON, d
     arrived = trip["done"] >= trip["hexes"]
     held[VOYAGE] = None if arrived else trip
     changes.set(ship, "ship", held)
+    port = changes.name(trip["to"]) if trip["to"] in changes else trip["to"]
     if arrived:
-        notes.append(f"{name} reaches {trip['to']}.")
+        if trip["to"] in changes:
+            changes.set(ship, "inside", trip["to"])  # the people aboard stay in the ship
+        notes.append(f"{name} reaches {port}.")
     else:
         left = trip["hexes"] - trip["done"]
         notes.append(
-            f"{name} sails {speed} hex(es) {trip['heading']} toward {trip['to']}; "
-            f"{left} hex(es) to go."
+            f"{name} sails {speed} hex(es) {trip['heading']} toward {port}; {left} hex(es) to go."
         )
     if sea.encounter:
         (rolled,) = dice.roll(1, sea.encounter, label="sea encounter")

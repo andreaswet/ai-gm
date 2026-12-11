@@ -481,6 +481,13 @@ start = 6
 text = "Ships trade cannon fire across the waves."
 environments = { open = 0, rocks = 6 }
 wind = false  # the optional wind rules; tests turn them on
+slow_headings = ["east"]
+slow = 1
+encounter = 6
+out_of = { food = -1, water = -3, rum = -5 }
+damaged = [[50, -2], [25, -5]]
+short_handed = -2
+morale = 4
 
 [[sea.winds]]
 up_to = 2

@@ -621,10 +621,11 @@ def test_winds_of_hell_ignore_the_wind(windy):
 
 def test_undead_fortitude_holds_at_one_hp(rs):
     state = _state(rs, theirs={"type": "ghost_cog", "hp": 3})
-    sail = _sail(rs, state, _alongside(rs, state), Script(11))  # 11 + skill 1 = DR 12
+    # 16 + skill 1, less 5 for a hull at a quarter or less = DR 12
+    sail = _sail(rs, state, _alongside(rs, state), Script(16))
     sail.hurt("raven", 5, "A shot")
     assert sail.block("raven")["hp"] == 1
-    sail = _sail(rs, state, _alongside(rs, state), Script(10))
+    sail = _sail(rs, state, _alongside(rs, state), Script(15))
     sail.hurt("raven", 5, "A shot")
     assert sail.block("raven")["hp"] == 0
 
@@ -687,3 +688,12 @@ def test_the_hex_board_for_the_ai_and_the_play_page(windy):
     assert view["note"] == "Wind from the north (fair)."
     text = _hex_text(view, GameState.from_json(state))
     assert "The Gull at E6 facing north" in text and text.endswith("Wind from the north (fair).")
+
+
+def test_a_broken_crew_takes_no_orders_in_a_fight(rs):
+    state = _state(rs, mine={"broken": True})
+    state["fight"] = _alongside(rs, state)
+    result = _turn(rs, state, Script(6, 1, 2, 2), moves=["ahead"], orders=[{"order": "full_sail"}])
+    notes = result.details["notes"]
+    assert "The crew has broken: it takes no orders." in notes
+    assert not any(n.startswith("full sail") for n in notes)

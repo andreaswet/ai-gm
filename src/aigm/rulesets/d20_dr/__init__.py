@@ -23,6 +23,7 @@ from aigm.ruleset import (
     CardVersus,
     Choice,
     ClockUnit,
+    CreationStep,
     Foe,
     FoeTurn,
     IntentError,
@@ -33,7 +34,7 @@ from aigm.ruleset import (
     StateDelta,
     UnknownTargetError,
 )
-from aigm.rulesets.d20_dr import effects, fight, gear, sheet
+from aigm.rulesets.d20_dr import creation, effects, fight, gear, sheet
 from aigm.rulesets.d20_dr.pack import ABILITIES, RulesPack, load_rules_pack
 from aigm.rulesets.d20_dr.sheet import Changes
 
@@ -72,6 +73,9 @@ CODE_ONLY = (
     "terrify",
     "effects",
     "conditions",
+    "class",
+    "features",
+    "coins",
 )
 """Sheet entries a model may not create; the rules set them (issue #315)."""
 NOT_FIGHTERS = ("place", "item")
@@ -120,8 +124,37 @@ class D20DR:
                     "type": "object",
                     "additionalProperties": {"type": "integer", "minimum": 1},
                 },
+                "coins": {
+                    "type": "object",
+                    "properties": {"silver": {"type": "integer", "minimum": 0}},
+                    "additionalProperties": False,
+                },
+                "class": {"type": "string"},
             },
         }
+
+    # --- creation (issue #482) ---------------------------------------------------------
+
+    def creation_steps(self, draft: JSON) -> list[CreationStep]:
+        if not self.pack.creation.classes:
+            return []
+        return creation.steps(self.pack.creation, self.pack, draft)
+
+    def apply_creation_choice(self, draft: JSON, step: str, choice: str, dice: Dice) -> JSON:
+        return creation.apply(self.pack.creation, self.pack, draft, step, choice, dice)
+
+    def roll_rest(self, draft: JSON, dice: Dice) -> JSON:
+        return creation.roll_rest(self.pack.creation, self.pack, draft, dice)
+
+    def finish(self, draft: JSON) -> JSON:
+        return creation.finish(self.pack.creation, self.pack, draft)
+
+    def join_late(self, sheet: JSON, state: JSON, dice: Dice) -> tuple[JSON, list[str]]:
+        """Nothing to catch up on until getting better is built (issue #487)."""
+        return sheet, []
+
+    def coin_units(self) -> dict[str, int]:
+        return {"silver": 1}
 
     def new_character(self, spec: JSON) -> JSON:
         low, high = self.pack.ability_range
@@ -978,6 +1011,11 @@ class D20DR:
             return type(value) is int and 2 <= value <= 20
         if delta.path == "armor":
             return type(value) is int and value in fight.ARMOR_DIE
+        if delta.path == "coins":  # kept by code (issue #323)
+            units = self.coin_units()
+            return isinstance(value, dict) and all(
+                k in units and type(n) is int and n >= 0 for k, n in value.items()
+            )
         if delta.path in ("dead", "fled", "surrendered", "morale_tested", "leader"):
             return type(value) is bool
         return True

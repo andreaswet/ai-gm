@@ -246,3 +246,126 @@ rise = { chance = 2, sides = 6, hp = 2, text = "The bones knit back together." }
 creature = "monster"
 hp = 8
 attacks = [{ name = "Spray", damage = "d4", area = true }]
+
+# --- character creation (made-up sample content) ---------------------------------------
+
+[creation]
+gear = ["pack", "keepsake"]
+weapons = "weapons"
+clothing = "clothing"
+hats = "hats"
+traits = ["habit", "look"]
+names = "names"
+shot = 3
+
+[tables.pack]
+die = 4
+rows = [
+  { roll = 1, text = "nothing but pockets" },
+  { roll = 2, text = "a sack of food", items = { ration = "d4" } },
+  { roll = 3, text = "a medicine bag", items = { bandages = 1 } },
+  { roll = 4, text = "a purse", silver = "2d6", silver_times = 10 },
+]
+
+[tables.keepsake]
+die = 2
+rows = [
+  { roll = 1, text = "a lucky coin", silver = 1 },
+  { roll = 2, text = "a small pet", table = "pets" },
+]
+
+[tables.pets]
+die = 2
+rows = [
+  { roll = 1, text = "a grumpy parrot" },
+  { roll = 2, text = "a three-legged cat" },
+]
+
+[tables.weapons]
+die = 6
+rows = [
+  { roll = 1, text = "a club", weapon = "Club" },
+  { from = 2, to = 3, text = "a spear", weapon = "Spear" },
+  { roll = 4, text = "throwing stars", weapon = "Throwing stars" },
+  { roll = 5, text = "a hand cannon", weapon = "Hand cannon" },
+  { roll = 6, text = "a scattergun", weapon = "Scattergun" },
+]
+
+[tables.clothing]
+die = 4
+rows = [
+  { from = 1, to = 2, text = "rags" },
+  { roll = 3, text = "a padded coat", armor = "Padded coat" },
+  { roll = 4, text = "a ring vest", armor = "Ring vest" },
+]
+
+[tables.hats]
+die = 4
+rows = [
+  { from = 1, to = 2, text = "no hat" },
+  { roll = 3, text = "an iron cap", hat = "Iron cap" },
+  { roll = 4, text = "a steel helm", hat = "Steel helm" },
+]
+
+[tables.habit]
+die = 4
+rows = [
+  { roll = 1, text = "hums all the time" },
+  { roll = 2, text = "counts everything twice" },
+  { roll = 3, text = "never sits with their back to a door" },
+  { roll = 4, text = "collects teeth" },
+]
+
+[tables.look]
+die = 2
+rows = [
+  { roll = 1, text = "a crooked grin" },
+  { roll = 2, text = "a scar across the brow" },
+]
+
+[tables.names]
+die = 4
+rows = [
+  { roll = 1, text = "Mara Gull" },
+  { roll = 2, text = "Old Tobin" },
+  { roll = 3, text = "Ysolde Reef" },
+  { roll = 4, text = "Pike" },
+]
+
+[tables.knacks]
+die = 2
+rows = [
+  { roll = 1, text = "can hold their breath for ten minutes", feature = "deep breath" },
+  { roll = 2, text = "always knows which way is north", feature = "north sense" },
+]
+
+[classes.drifter]
+name = "Drifter"
+text = "No trade, no master, best of four dice."
+hp = "d8"
+luck_die = 2
+weapon_die = 6
+clothing_die = 4
+hat_die = 4
+best_of_four = true
+
+[classes.brawler]
+name = "Brawler"
+text = "Big, loud and hard to stop."
+abilities = { strength = 1, spirit = -1 }
+hp = "d10"
+luck_die = 2
+weapon_die = 4
+clothing_die = 4
+hat_die = 2
+
+[classes.diver]
+name = "Diver"
+text = "At home under the waves."
+abilities = { agility = 1, toughness = -1 }
+hp = "d6"
+luck_die = 4
+weapon = "Throwing stars"
+clothing_die = 2
+items = { rope = 1 }
+features = ["knacks"]

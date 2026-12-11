@@ -578,10 +578,10 @@ class D20DR:
             sheet.use_item(changes, action.actor, kit)
         if changes[target].get("bleeding"):
             changes.set(target, "bleeding", None)
-        cured = [c for c in changes[target].get("conditions") or () if c in treatment.cures]
-        if cured:
-            left = [c for c in changes[target]["conditions"] if c not in cured]
-            changes.set(target, "conditions", left)
+        held = effects.active(changes[target], changes.clock)
+        cured = [c for c in held if c in treatment.cures]
+        for condition in cured:  # lasting and timed alike
+            fight.lift_condition(changes, target, condition)
         gained = sheet.heal(changes, target, sheet.roll(dice, treatment.heal, "treatment"))
         cures = f", ends {', '.join(cured)}" if cured else ""
         return Resolution(
@@ -748,10 +748,8 @@ class D20DR:
         for foe in foes:
             options = fight.foe_attacks(changes[foe.id], self.pack)
             for _ in range(fight.per_round(changes[foe.id])):
-                if (
-                    not self._standing(changes, foe.id)
-                    or self._skipping(changes[foe.id], changes.clock)
-                    or not sheet.awake(changes[actor], changes.clock)
+                if not self._standing(changes, foe.id) or self._skipping(
+                    changes[foe.id], changes.clock
                 ):
                     break
                 attack = options[0]
@@ -761,6 +759,10 @@ class D20DR:
                 targets = [actor]
                 if attack.area:
                     targets += [p for p in here if p != actor and p in changes]
+                if not any(sheet.awake(changes[t], changes.clock) for t in targets):
+                    if not any(o.area for o in options):
+                        break  # no one left this foe can reach
+                    continue
                 for defender in targets:
                     if not sheet.awake(changes[defender], changes.clock):
                         continue

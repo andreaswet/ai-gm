@@ -297,6 +297,25 @@ def test_an_area_attack_strikes_every_pc_present(rs):
     assert {a.target for a in result.foe_attacks} == {"Hero", "Mate"}
 
 
+def test_an_area_attack_still_reaches_the_others_when_the_actor_is_down(rs):
+    state = _state(rs, {"hp": 0, "out_until": 600})
+    state["entities"]["mate"] = {"kind": "character", **rs.new_character({"name": "Mate"})}
+    state["party"] = ["pc", "mate"]
+    state["scene"] = {"present": ["pc", "mate", "foe"]}
+    state["entities"]["foe"].update(
+        hp=8, max_hp=8, attacks=[{"name": "Spray", "damage": "d4", "area": True}]
+    )
+    result = _defend(rs, state, Script(2, 3))
+    assert [r["target"] for r in result.details["attacks"]] == ["Mate"]
+
+
+def test_treatment_cures_a_timed_poison(rs):
+    state = _state(rs, {"hp": 3, "items": {"bandages": 1}, "effects": {"poisoned": 600}})
+    result = rs.resolve(Action("treat", "pc", {"target": "pc"}), state, Dice(1))
+    assert StateDelta("set", "pc", "effects", {}) in result.deltas
+    assert "ends poisoned" in result.summary
+
+
 def test_poison_costs_hp_on_a_long_rest(rs):
     state = _state(
         rs,

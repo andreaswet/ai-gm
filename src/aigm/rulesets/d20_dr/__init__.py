@@ -231,6 +231,8 @@ class D20DR:
             raise ValueError(f"unknown action kind {action.kind!r}")
         _bleed_out(changes)
         reason = self._cannot_act(action.actor, changes)
+        if action.kind == "rest" and not sheet.is_dead(changes[action.actor]):
+            reason = None  # time passes for those out cold, so they can wake
         if reason:
             return Resolution(False, reason, deltas=changes.deltas)
         bled = list(changes.deltas)

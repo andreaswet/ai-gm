@@ -175,6 +175,8 @@ def test_a_character_out_cold_cannot_act(rs):
     state["clock"] = 0
     result = rs.resolve(Action("test", "pc", {"ability": "strength"}), state, Dice(2))
     assert not result.success and "out cold" in result.summary and not result.deltas
+    rest = rs.resolve(Action("rest", "pc", {"length": "long"}), state, Dice(2))
+    assert any(d.target == "@clock" for d in rest.deltas)  # time still passes
 
 
 def test_treatment_uses_up_the_kit(rs):

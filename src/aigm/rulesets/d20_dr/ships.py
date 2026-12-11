@@ -7,6 +7,9 @@ the ship types under ``[ships.<id>]``:
 - ``hp``, ``armor`` (hull tier 0-3), ``agility``, ``speed``, ``skill`` (crew skill).
 - ``broadsides``, ``small_arms``, ``ram``: damage dice, or left out when the type has none.
 - ``crew_min``, ``crew_max``, ``cargo`` (cargo slots).
+- ``broadsides_attacks``, ``small_arms_attacks``: for big ships, how many attacks the guns
+  make as the hull wears down, e.g. ``[3, 2, 1]`` is 3 above two thirds of max HP, 2 above
+  one third, then 1. Left out, the guns make one attack.
 
 A model may give a ship place only its ``type`` (and so a ship's numbers always come from
 the pack); every other entry is set by the rules. The party's own ship and its captain are
@@ -39,6 +42,7 @@ KEYS = frozenset(
         "careened",
         "upgrades",
         "sunk",
+        "boarded",
     )
 )
 MODIFIER_RANGE = (-6, 6)
@@ -60,6 +64,16 @@ class ShipType:
     small_arms: Roll | None = None
     ram: Roll | None = None
     text: str = ""
+    attacks: Mapping[str, tuple[int, ...]] | None = None
+
+    def attacks_now(self, weapon: str, hp: int, max_hp: int) -> int:
+        """How many attacks ``weapon`` makes with the hull at ``hp`` of ``max_hp``."""
+        steps = (self.attacks or {}).get(weapon, (1,))
+        bands = len(steps)
+        for i, count in enumerate(steps):
+            if hp * bands > max_hp * (bands - 1 - i):
+                return count
+        return steps[-1]
 
 
 def _whole(row: Mapping[str, Any], key: str, where: str, low: int, high: int | None = None) -> int:
@@ -78,6 +92,18 @@ def read(data: Mapping[str, Any]) -> dict[str, ShipType]:
         if not isinstance(row, dict):
             raise ValueError(f"{where} must be a table")
         guns = {k: roll_of(row[k], f"{where}.{k}") for k in WEAPONS if k in row}
+        attacks = {}
+        for k in ("broadsides", "small_arms"):
+            steps = row.get(f"{k}_attacks")
+            if steps is None:
+                continue
+            if (
+                not isinstance(steps, list)
+                or not steps
+                or any(type(n) is not int or n < 1 for n in steps)
+            ):
+                raise ValueError(f"{where}.{k}_attacks must be a list of whole numbers from 1")
+            attacks[k] = tuple(steps)
         ship = ShipType(
             sid,
             str(row.get("name", sid)),
@@ -90,6 +116,7 @@ def read(data: Mapping[str, Any]) -> dict[str, ShipType]:
             _whole(row, "crew_max", where, 1),
             _whole(row, "cargo", where, 0),
             text=str(row.get("text", "")),
+            attacks=attacks,
             **guns,
         )
         if ship.crew_min > ship.crew_max:
@@ -167,6 +194,8 @@ def _value_ok(key: str, value: object, types: Mapping[str, ShipType]) -> bool:
         return value is None or type(value) is int
     if key == "sunk":
         return type(value) is bool
+    if key == "boarded":
+        return value is None or isinstance(value, str)
     if key == "careened":
         return type(value) is int and value >= 0
     if key in ("misfired", "upgrades"):

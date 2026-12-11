@@ -405,3 +405,110 @@ def test_the_round_goes_on_when_no_one_aboard_can_act(rs):
     result = _turn(rs, state, Dice(1), moves=["forward"], orders=[{"order": "drop_anchor"}])
     assert "No one aboard can act: the ship drifts." in result.details["notes"]
     assert any(d.target == "@fight" for d in result.deltas)
+
+
+def _touching(rs, state):
+    """A fight with the Raven touching the Gull's starboard side."""
+    fight_now = _alongside(rs, state)
+    gull = hexes.parse_hex(fight_now["ships"]["gull"]["at"])
+    fight_now["ships"]["raven"]["at"] = hexes.hex_name(hexes.neighbour(gull, 2))
+    return fight_now
+
+
+def test_big_ships_lose_attacks_as_the_hull_wears(rs):
+    warship = rs.pack.ships["warship"]
+    assert [warship.attacks_now("broadsides", hp, 60) for hp in (60, 41, 40, 21, 20, 0)] == [
+        3,
+        3,
+        2,
+        2,
+        1,
+        1,
+    ]
+    assert [warship.attacks_now("small_arms", hp, 60) for hp in (31, 30)] == [2, 1]
+    assert rs.pack.ships["cog"].attacks_now("broadsides", 40, 40) == 1
+
+
+def test_bad_attack_counts_are_refused(tmp_path):
+    shutil.copytree(SAMPLE, tmp_path / "p")
+    rules = tmp_path / "p" / "rules.toml"
+    rules.write_text(
+        rules.read_text().replace("broadsides_attacks = [3, 2, 1]", "broadsides_attacks = [0]")
+    )
+    with pytest.raises(RulesPackError, match="broadsides_attacks"):
+        with_rules_pack(tmp_path / "p")
+
+
+def test_each_pc_firing_adds_to_one_of_a_big_ships_attacks(rs):
+    state = _state(rs, mine={"type": "warship"})
+    state["fight"] = _alongside(rs, state)
+    state["fight"]["ships"]["gull"]["anchored"] = True
+    fire = [{"order": "broadsides", "by": "ann"}, {"order": "broadsides", "by": "bo"}]
+    result = _turn(rs, state, Script(6, 1), moves=[], orders=fire)
+    rolls = [n for n in result.details["notes"] if n.startswith("broadsides: d20")]
+    assert len(rolls) >= 3  # three attacks at full HP (the Raven may answer after)
+    with pytest.raises(IntentError, match="3 attack"):
+        _turn(rs, state, Script(6, 1), moves=[], orders=fire + [{"order": "broadsides"}] * 2)
+
+
+def test_ramming_hurts_both_ships(rs):
+    state = _state(rs)
+    sail = _sail(rs, state, _touching(rs, state), Script(5, 1, 3, 2))
+    sail.spot("gull")["moved"] = 2
+    sail.ram("gull", "raven")  # d8 5 + 2 hexes less hull 1; then d8 3 + 0 less hull 2
+    assert sail.block("raven")["hp"] == 34 and sail.block("gull")["hp"] == 39
+
+
+def test_a_ram_is_the_turns_only_order_and_needs_a_ship_alongside(rs):
+    state = _state(rs)
+    state["fight"] = _touching(rs, state)
+    result = _turn(rs, state, Script(6, 1), moves=[], orders=[{"order": "ram"}])
+    assert any("ram deal" in n for n in result.details["notes"])
+    with pytest.raises(IntentError, match="no other crew action"):
+        _turn(rs, state, Dice(1), moves=[], orders=[{"order": "ram"}, {"order": "repair"}])
+    state["fight"] = _alongside(rs, state)
+    with pytest.raises(IntentError, match="touching"):
+        _turn(rs, state, Script(6, 1), moves=[], orders=[{"order": "ram"}])
+
+
+def test_boarding_ends_the_sea_fight(rs):
+    state = _state(rs)
+    state["fight"] = _touching(rs, state)
+    result = _turn(rs, state, Script(6, 1), moves=[], orders=[{"order": "board"}])
+    assert _fight(result) is None
+    notes = result.details["notes"]
+    assert any("boards The Raven" in n for n in notes)
+    assert "The sea fight is over." not in notes
+    assert not any(n.startswith("broadsides") for n in notes)  # the Raven never fires
+    after = _with_fight(state, result)
+    assert after["entities"]["gull"]["ship"]["boarded"] == "raven"
+    assert after["entities"]["raven"]["ship"]["boarded"] == "gull"
+    for delta in result.deltas:
+        if delta.target != "@fight":
+            assert rs.validate_delta(delta, state), delta
+    again = _turn(rs, after, Dice(1), target="raven", moves=["ahead"])
+    assert not again.success and "lashed" in again.summary
+    after["fight"] = {"foes": ["raven_crew"]}  # a fight on deck
+    cast = [{"order": "cast_off"}]
+    assert not _turn(rs, after, Dice(1), moves=[], orders=cast).success
+    after["fight"] = None
+    freed = _turn(rs, after, Dice(1), moves=[], orders=cast)
+    assert freed.success and "casts off" in freed.summary
+    free = _with_fight(after, freed) if any(d.target == "@fight" for d in freed.deltas) else after
+    for d in freed.deltas:
+        if d.path == "ship":
+            free["entities"][d.target]["ship"] = d.value
+    assert free["entities"]["gull"]["ship"]["boarded"] is None
+    assert free["entities"]["raven"]["ship"]["boarded"] is None
+    with pytest.raises(IntentError, match="not lashed"):
+        _turn(rs, free, Dice(1), moves=[], orders=cast)
+
+
+def test_something_else_is_left_to_the_gm(rs):
+    state = _state(rs)
+    state["fight"] = _alongside(rs, state)
+    order = {"order": "something_else", "by": "bo", "what": "hide in the fog bank"}
+    result = _turn(rs, state, Script(6, 1), moves=["ahead"], orders=[order])
+    assert "Bo: hide in the fog bank (the GM decides how it goes)." in result.details["notes"]
+    with pytest.raises(IntentError, match="what"):
+        _turn(rs, state, Script(6, 1), moves=["ahead"], orders=[{"order": "something_else"}])

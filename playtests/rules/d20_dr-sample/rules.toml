@@ -425,6 +425,23 @@ crew_min = 6
 crew_max = 20
 cargo = 8
 
+[ships.warship]
+name = "Warship"
+text = "A heavy gun deck that loses guns as it is battered."
+hp = 60
+armor = 2
+agility = -2
+speed = 3
+skill = 2
+broadsides = "d8"
+broadsides_attacks = [3, 2, 1]
+small_arms = "d6"
+small_arms_attacks = [2, 1]
+ram = "d8"
+crew_min = 40
+crew_max = 120
+cargo = 4
+
 # Made-up sea fight numbers for tests (D-123, D-124).
 [sea]
 width = 14

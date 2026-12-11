@@ -265,9 +265,7 @@ def give_condition(
 def _fire(changes: Changes, eid: str, weapon: Weapon, pack: RulesPack) -> None:
     loaded = [w for w in changes[eid].get("loaded") or () if w != weapon.name]
     changes.set(eid, "loaded", loaded)
-    held = changes[eid].get("items") or {}
-    count = held.get(pack.gear.shot, 0) if isinstance(held, dict) else 0
-    if type(count) is int and count > 0:
+    if sheet.carries(changes[eid], pack.gear.shot):
         sheet.use_item(changes, eid, pack.gear.shot)
 
 

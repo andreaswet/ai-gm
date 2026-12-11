@@ -37,6 +37,9 @@ class Changes:
             self._copies[entity_id] = dict(self._entities[entity_id])
         return self._copies[entity_id]
 
+    def ids(self) -> list[str]:
+        return [eid for eid, value in self._entities.items() if isinstance(value, dict)]
+
     def name(self, entity_id: str) -> str:
         return entity_title(self[entity_id]) or entity_id
 

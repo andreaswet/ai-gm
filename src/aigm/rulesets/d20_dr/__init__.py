@@ -9,6 +9,7 @@ the book's own words (D-122); no book text is in this repo.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 from aigm.dice import Dice
@@ -228,7 +229,15 @@ class D20DR:
         }.get(action.kind)
         if handler is None:
             raise ValueError(f"unknown action kind {action.kind!r}")
-        return handler(action, state, changes, dice)
+        _bleed_out(changes)
+        reason = self._cannot_act(action.actor, changes)
+        if reason:
+            return Resolution(False, reason, deltas=changes.deltas)
+        bled = list(changes.deltas)
+        result = handler(action, state, changes, dice)
+        if bled and result.deltas[: len(bled)] != bled:
+            result = replace(result, deltas=bled + list(result.deltas))
+        return result
 
     def _difficulty(self, params: JSON) -> tuple[str, int]:
         word = params.get("difficulty", self._normal)
@@ -660,30 +669,24 @@ class D20DR:
         raise IntentError(f"no button {button!r}")
 
     def cannot_act(self, action: Action, state: JSON) -> str | None:
-        char = state["entities"].get(action.actor)
-        if not isinstance(char, dict):
+        return self._cannot_act(action.actor, Changes(state))
+
+    @staticmethod
+    def _cannot_act(eid: str, changes: Changes) -> str | None:
+        if eid not in changes or not isinstance(changes[eid], dict):
             return None
-        name = char.get("name") or action.actor
+        char = changes[eid]
+        name = char.get("name") or eid
         if sheet.is_dead(char):
             return f"{name} is dead."
-        if sheet.is_out(char, int(state.get("clock", 0))):
+        if sheet.is_out(char, changes.clock):
             return f"{name} is out cold."
         return None
 
     def upkeep(self, state: JSON, dice: Dice) -> Resolution | None:
         """Those bleeding out die when their time runs out."""
         changes = Changes(state)
-        for eid, char in state["entities"].items():
-            bleeding = char.get("bleeding") if isinstance(char, dict) else None
-            if (
-                isinstance(bleeding, dict)
-                and type(bleeding.get("dies_at")) is int
-                and changes.clock >= bleeding["dies_at"]
-                and not sheet.is_dead(char)
-            ):
-                changes.set(eid, "dead", True)
-                changes.set(eid, "bleeding", None)
-                changes.notes.append(f"{changes.name(eid)} bleeds to death.")
+        _bleed_out(changes)
         if not changes.deltas:
             return None
         return Resolution(True, " ".join(changes.notes), changes.deltas, {"notes": changes.notes})
@@ -801,3 +804,19 @@ def _roster(fight: JSON, foes: list[Foe], changes: Changes) -> list[Foe]:
     """Everyone who has fought the party this fight: the fight's list, then this turn's."""
     seen = [eid for eid in fight.get("foes") or () if isinstance(eid, str) and eid in changes]
     return [*(Foe(eid) for eid in seen), *(f for f in foes if f.id not in seen)]
+
+
+def _bleed_out(changes: Changes) -> None:
+    """Those whose bleeding time has run out die, before anything else happens."""
+    for eid in changes.ids():
+        char = changes[eid]
+        bleeding = char.get("bleeding") if isinstance(char, dict) else None
+        if (
+            isinstance(bleeding, dict)
+            and type(bleeding.get("dies_at")) is int
+            and changes.clock >= bleeding["dies_at"]
+            and not sheet.is_dead(char)
+        ):
+            changes.set(eid, "dead", True)
+            changes.set(eid, "bleeding", None)
+            changes.notes.append(f"{changes.name(eid)} bleeds to death.")

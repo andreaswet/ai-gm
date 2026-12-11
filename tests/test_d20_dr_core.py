@@ -160,6 +160,23 @@ def test_bleeding_out_kills_in_upkeep_and_treatment_stops_it(rs):
     assert StateDelta("set", "pc", "treatment_uses", 3) in treated.deltas  # 4 uses, one used
 
 
+def test_treatment_comes_too_late_once_the_bleeding_time_is_up(rs):
+    state = _state(rs, hp=0, bleeding={"dies_at": 600, "dr": 16, "last_dr": 18})
+    state["entities"]["foe"]["items"] = {"bandages": 1}
+    state["clock"] = 600
+    result = rs.resolve(Action("treat", "foe", {"target": "pc"}), state, Dice(2))
+    assert not result.success
+    assert StateDelta("set", "pc", "dead", True) in result.deltas
+    assert not any(d.path == "treatment_uses" for d in result.deltas)
+
+
+def test_a_character_out_cold_cannot_act(rs):
+    state = _state(rs, out_until=600)
+    state["clock"] = 0
+    result = rs.resolve(Action("test", "pc", {"ability": "strength"}), state, Dice(2))
+    assert not result.success and "out cold" in result.summary and not result.deltas
+
+
 def test_treatment_uses_up_the_kit(rs):
     state = _state(rs, hp=1, items={"bandages": 1}, treatment_uses=1, conditions=["poisoned"])
     result = rs.resolve(Action("treat", "pc", {"target": "pc"}), state, Dice(2))

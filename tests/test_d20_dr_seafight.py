@@ -752,3 +752,18 @@ def test_an_extra_order_can_fire_the_guns_again(rs):
     assert sail.block("raven")["hp"] == 24
     with pytest.raises(IntentError, match="1 attack"):
         seafight._party_volley(sail, "gull", "broadsides", volley, [None, None], [0])
+
+
+def test_a_repeat_volley_counts_against_the_turns_orders(rs):
+    state = _state(rs, mine={"specialists": ["old_captain"]})
+    state["fight"] = _alongside(rs, state)
+    orders = [
+        {"order": "drop_anchor"},
+        {"order": "broadsides"},
+        {"order": "broadsides"},
+        {"order": "small_arms"},
+    ]
+    with pytest.raises(IntentError, match="1 attack"):
+        _turn(rs, state, Script(6, 1), moves=[], orders=orders)
+    three = orders[:3]  # anchor, and the broadsides twice: three actions
+    assert _turn(rs, state, Script(6, 1, *[10] * 9), moves=[], orders=three).success

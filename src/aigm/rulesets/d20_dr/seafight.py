@@ -593,7 +593,10 @@ def party_turn(sail: Sail, actor: str, params: JSON, pcs: list[str]) -> None:
     moves, orders = check_turn(params, pcs, extra)
     names = [o["order"] for o in orders]
     rest = [n for n in names if n not in FIRE]
-    spare = [extra - (len(rest) - len(set(rest)))]  # extra actions left to fire again
+    repeats = len(rest) - len(set(rest))
+    budget = max(LEAST_ORDERS, len(pcs) - 1) + extra  # crew actions this round, in all
+    # What the specialists' extra actions have left, after the other orders, to fire again.
+    spare = [max(0, min(extra - repeats, budget - len(set(names)) - repeats))]
     if names and sail.derelict(party):
         raise IntentError("a derelict takes no crew actions")
     if sail.block(party).get("broken"):

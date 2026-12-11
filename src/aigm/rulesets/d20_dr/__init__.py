@@ -927,7 +927,7 @@ class D20DR:
 
     def _magic_here(self, state: JSON, actor: str) -> tuple[set[str], list[str]]:
         party = list(state.get("party") or [])
-        here = {*((state.get("scene") or {}).get("present") or ()), *party, actor}
+        here = {*((state.get("scene") or {}).get("present") or ()), actor}
         return here, party
 
     def _use_relic(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
@@ -937,6 +937,8 @@ class D20DR:
         return Resolution(ok, summary, deltas=changes.deltas, details={"notes": changes.notes})
 
     def _cast_ritual(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
+        if state.get("fight") and action.params.get("time", "action") != "action":
+            raise IntentError("in a fight a ritual takes an action, not a minute or an hour")
         here, party = self._magic_here(state, action.actor)
         ok = casting.cast(self.pack, changes, action.actor, action.params, dice, here, party)
         who = changes.name(action.actor)

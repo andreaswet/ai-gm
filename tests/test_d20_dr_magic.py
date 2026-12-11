@@ -184,3 +184,14 @@ def test_a_target_is_named_once(rs):
     state = _state(rs, rituals=["Cold fire"])
     with pytest.raises(IntentError, match="once"):
         _do(rs, state, "cast_ritual", Dice(1), ritual="Cold fire", targets=["rat", "rat"])
+
+
+def test_only_those_present_are_targets_and_fights_take_an_action(rs):
+    state = _state(rs, items={"Salt cup": 1}, rituals=["Sea legs"])
+    state["entities"]["bob"] = {"kind": "character", "name": "Bob", "hp": 3, "max_hp": 8}
+    state["party"] = ["ann", "bob"]
+    with pytest.raises(IntentError):
+        _do(rs, state, "use_relic", Dice(1), relic="Salt cup", targets=["bob"])
+    state["fight"] = {"foes": ["rat"]}
+    with pytest.raises(IntentError, match="takes an action"):
+        _do(rs, state, "cast_ritual", Dice(1), ritual="Sea legs", time="hour")

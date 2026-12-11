@@ -26,7 +26,7 @@ The pack's ``[sea]`` table:
   morale tests), ``rerolls`` (failed crew action tests rerolled a sea fight), ``winds``
   (times a sea fight the wind may be turned) and ``dr`` (DR changes by order, or ``all``).
 - ``[sea.shanties.<id>]``: songs the crew can sing: ``name``, ``text``, ``effect`` (see
-  ``shanty``), ``roll`` (dice for how much or how long), ``amount`` and ``guns``.
+  ``shanty``), ``roll`` (dice for how much or how long), ``amount``, ``guns`` and ``loyal``.
 """
 
 from __future__ import annotations
@@ -133,6 +133,7 @@ class Shanty:
     roll: Roll | None = None
     amount: int = 0
     guns: bool = False
+    loyal: bool = False
 
 
 def _shanties(sea: Mapping[str, Any], where: str) -> dict[str, Shanty]:
@@ -141,8 +142,9 @@ def _shanties(sea: Mapping[str, Any], where: str) -> dict[str, Shanty]:
         at = f"{where}.shanties.{sid}"
         if not isinstance(row, dict) or row.get("effect") not in SONGS:
             raise ValueError(f"{at}.effect must be one of {', '.join(SONGS)}")
-        if type(row.get("amount", 0)) is not int or type(row.get("guns", False)) is not bool:
-            raise ValueError(f"{at}: amount is a whole number and guns true or false")
+        flags = (row.get("guns", False), row.get("loyal", False))
+        if type(row.get("amount", 0)) is not int or any(type(f) is not bool for f in flags):
+            raise ValueError(f"{at}: amount is a whole number; guns and loyal true or false")
         out[sid] = Shanty(
             sid,
             str(row.get("name", sid)),
@@ -151,6 +153,7 @@ def _shanties(sea: Mapping[str, Any], where: str) -> dict[str, Shanty]:
             roll_of(row["roll"], f"{at}.roll") if "roll" in row else None,
             row.get("amount", 0),
             row.get("guns", False),
+            row.get("loyal", False),
         )
     return out
 

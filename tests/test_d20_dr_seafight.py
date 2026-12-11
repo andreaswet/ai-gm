@@ -819,3 +819,18 @@ def test_the_ships_luck_carries_a_near_miss(rs):
     sail = _sail(rs, state, _alongside(rs, state), Script(8, 5, 4, 1))
     sail.fire("gull", "broadsides", "raven", None)  # 8 + 1 = 9 vs 12: luck lowers it by 4
     assert sail.block("raven")["hp"] == 32 and sail.block("gull")["luck"] == 0
+
+
+def test_a_wave_that_ends_the_fight_clears_it(rs):
+    state = _state(rs, mine={"shanties": ["wave"]}, theirs={"hp": 1})
+    state["fight"] = _alongside(rs, state)
+    done = _sing(rs, state, Script(15, 5), shanty="wave", side="north")
+    assert _fight(done) is None and "The sea fight is over." in done.details["notes"]
+
+
+def test_a_loyal_song_turns_mutiny_into_surrender(rs):
+    state = _state(rs, mine={"shanties": ["cheer"], "skill": -3})
+    after = _with_fight(state, _sing(rs, state, Script(20), shanty="cheer"))
+    test = rs.resolve(Action("crew_morale", "ann", {}), after, Script(1, 1))
+    assert not test.success
+    assert "they surrender (a song keeps them from mutiny today)" in test.details["notes"][-1]

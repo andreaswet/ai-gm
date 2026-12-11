@@ -16,7 +16,8 @@ of it. What a song does is its ``effect``, set in the pack:
 - ``wind_side``: the wind blows from the chosen ``side`` for ``roll`` hours.
 - ``attack_dr``: this ship's attacks change DR by ``amount`` for ``roll`` rounds.
 - ``speed``: the ship's speed changes by ``amount`` for ``roll`` hours.
-- ``morale``: morale tests change by ``amount`` until the day ends.
+- ``morale``: morale tests change by ``amount`` until the day ends; with ``loyal``, a
+  failed test that day is a surrender, never a mutiny.
 - ``wave``: one enemy ship is pushed a hex toward ``side`` and loses ``roll`` HP.
 """
 
@@ -155,8 +156,15 @@ def _effect(
         yard.add_boon(changes, ship, "speed", song.amount, clock + rolled * HOUR)
         notes.append(f"{name}'s speed {song.amount:+d} for {rolled} hour(s).")
     elif song.effect == "morale":
-        yard.add_boon(changes, ship, "morale", song.amount, (clock // DAY + 1) * DAY)
-        notes.append(f"Morale tests {song.amount:+d} until the day ends.")
+        end = (clock // DAY + 1) * DAY
+        yard.add_boon(changes, ship, "morale", song.amount, end)
+        if song.loyal:
+            yard.add_boon(changes, ship, "loyal", 1, end)
+        notes.append(
+            f"Morale tests {song.amount:+d}"
+            + (", and the crew won't mutiny," if song.loyal else "")
+            + " until the day ends."
+        )
     elif song.effect == "attack_dr":
         yard.add_boon(changes, ship, "attack_dr", song.amount, clock + rolled)
         notes.append(f"{name}'s attacks DR {song.amount:+d} for {rolled} round(s).")

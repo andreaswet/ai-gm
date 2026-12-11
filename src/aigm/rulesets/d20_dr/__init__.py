@@ -896,7 +896,10 @@ class D20DR:
         pcs = [pc for pc in panel.party_here(state, action.actor) if pc in changes]
         ok = shanty.sing(sea, changes, here, block, pcs, action.params, dice, sail)
         if sail is not None:
-            changes.deltas.append(StateDelta("set", "@fight", "", sail.fight))
+            ended = seafight.over(sail)  # a song can end it; no round passes
+            changes.deltas.append(StateDelta("set", "@fight", "", None if ended else sail.fight))
+            if ended:
+                changes.notes.append("The sea fight is over.")
         summary = f"{changes.name(here)}'s crew sings" + ("" if ok else ", badly")
         return Resolution(ok, summary, deltas=changes.deltas, details={"notes": changes.notes})
 

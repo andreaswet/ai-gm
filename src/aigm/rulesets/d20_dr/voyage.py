@@ -163,8 +163,12 @@ def morale(sea: Sea | None, changes: Changes, ship: str, block: JSON, dice: Dice
         + (
             "they hold."
             if ok
-            else "they surrender or mutiny (the GM says which). The crew takes no orders "
-            "until a later morale test holds."
+            else (
+                "they surrender (a song keeps them from mutiny today)"
+                if yard.boon(block, "loyal", changes.clock)
+                else "they surrender or mutiny (the GM says which)"
+            )
+            + ". The crew takes no orders until a later morale test holds."
         )
     )
     return ok

@@ -864,12 +864,20 @@ def end_round(sail: Sail) -> bool:
     for sid, spot in sail.fight["ships"].items():
         if not spot.get("sunk") and spot.get("sinks_at") is not None and spot["sinks_at"] <= round_:
             sail.sink(sid, 0)
-    party = sail.fight["party_ship"]
-    able = [f for f in sail.fight["foes"] if sail.afloat(f) and not sail.derelict(f)]
-    if sail.fight.get("boarded") or not sail.afloat(party) or not able:
-        for sid, spot in sail.fight["ships"].items():
-            if not spot.get("sunk") and spot.get("sinks_at") is not None:
-                sail.sink(sid, 0)  # the fight is over, but the water still comes in
+    if over(sail):
         return False
     sail.fight["round"] = round_ + 1
+    return True
+
+
+def over(sail: Sail) -> bool:
+    """Whether the fight has ended (boarded, the party ship gone, no enemy able to fight);
+    when it has, what is due to sink sinks now."""
+    party = sail.fight["party_ship"]
+    able = [f for f in sail.fight["foes"] if sail.afloat(f) and not sail.derelict(f)]
+    if not (sail.fight.get("boarded") or not sail.afloat(party) or not able):
+        return False
+    for sid, spot in sail.fight["ships"].items():
+        if not spot.get("sunk") and spot.get("sinks_at") is not None:
+            sail.sink(sid, 0)  # the fight is over, but the water still comes in
     return True

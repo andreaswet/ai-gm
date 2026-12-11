@@ -623,7 +623,7 @@ roll = "d8"
 name = "Rum All Round"
 effect = "morale"
 amount = 2
-text = "The crew won't mutiny today."
+loyal = true
 
 [sea.shanties.douse]
 name = "Bucket Brigade"

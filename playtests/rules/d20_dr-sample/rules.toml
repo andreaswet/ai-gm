@@ -209,3 +209,40 @@ armor = 1
 dr_to_hit = 10
 per_round = 2
 attacks = [{ name = "Bite", damage = "d8" }, { name = "Tail", damage = "d6" }]
+
+[conditions.poisoned]
+text = "Venom in the blood."
+sick = true
+[conditions.stunned]
+text = "Reeling, unable to act."
+skip_turn = true
+[conditions.entangled]
+text = "Caught fast."
+dr = 2
+escape = { ability = "strength", dr = 12 }
+[conditions.panicked]
+text = "Running scared."
+skip_turn = true
+
+[weapons."Sleep darts"]
+damage = "d4"
+ranged = true
+range = 20
+price = 20
+on_hit = { ability = "toughness", dr = 12, condition = "stunned", rounds = "d6", text = "Drowsy venom." }
+
+[foes.weed-horror]
+creature = "monster"
+hp = 10
+morale = 9
+attacks = [{ name = "Lash", damage = "d4", on_hit = { ability = "agility", dr = 12, condition = "entangled" } }]
+terrify = { ability = "spirit", dr = 12, condition = "panicked", rounds = "d2" }
+[foes.bone-walker]
+creature = "humanoid"
+hp = 4
+attacks = [{ name = "Claw", damage = "d4" }]
+rise = { chance = 2, sides = 6, hp = 2, text = "The bones knit back together." }
+[foes.bile-spitter]
+creature = "monster"
+hp = 8
+attacks = [{ name = "Spray", damage = "d4", area = true }]

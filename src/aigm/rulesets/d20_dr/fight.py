@@ -14,7 +14,8 @@ from dataclasses import dataclass, field
 
 from aigm.dice import Dice
 from aigm.ruleset import JSON
-from aigm.rulesets.d20_dr import sheet
+from aigm.rulesets.d20_dr import effects, sheet
+from aigm.rulesets.d20_dr.effects import OnHit
 from aigm.rulesets.d20_dr.gear import Armor, FoeAttack, Hat, Weapon
 from aigm.rulesets.d20_dr.pack import RulesPack
 from aigm.rulesets.d20_dr.rolls import Roll, roll_of
@@ -105,6 +106,11 @@ def dr_for(
     if bleeding > dr:
         rows.append(["Bleeding", f"DR {bleeding}"])
         dr = bleeding
+    for name in effects.active(char, clock):
+        condition = pack.gear.conditions.get(name)
+        if condition is not None and condition.dr:
+            dr += condition.dr
+            rows.append([name, f"DR {condition.dr:+d}"])
     armor = worn_armor(pack, char)
     if armor is not None and ability in ("agility", "defence"):
         extra = (
@@ -202,7 +208,58 @@ def player_attack(
     if strike.crit:
         drop_tier(changes, target)
     sheet.take_damage(changes, target, strike.damage, dice, pack, pc=target_is_pc)
+    if weapon is not None and weapon.on_hit is not None:
+        befall(pack, changes, target, weapon.on_hit, dice, pc=target_is_pc)
     return strike
+
+
+def befall(
+    pack: RulesPack, changes: Changes, eid: str, hit: OnHit, dice: Dice, *, pc: bool
+) -> None:
+    """What a hit does besides damage: a test to shrug it off, then a condition or more
+    damage. A player character adds the ability; a creature rolls a plain d20."""
+    char = changes[eid]
+    if sheet.is_dead(char):
+        return
+    name = changes.name(eid)
+    if hit.ability:
+        modifier = sheet.ability(char, hit.ability, changes.clock) if pc else 0
+        (d20,) = dice.roll(1, 20, label=f"{name} {pack.abilities[hit.ability].name} test")
+        if d20 + modifier >= hit.dr:
+            changes.notes.append(f"{name} shrugs it off.")
+            return
+    if hit.text:
+        changes.notes.append(f"{name}: {hit.text}")
+    if hit.condition:
+        give_condition(changes, eid, hit.condition, hit.rounds, dice)
+    if hit.damage is not None:
+        extra = max(0, sheet.roll(dice, hit.damage, f"{name} extra damage"))
+        sheet.take_damage(changes, eid, extra, dice, pack, pc=pc)
+
+
+def lift_condition(changes: Changes, eid: str, condition: str) -> None:
+    char = changes[eid]
+    if condition in (char.get("conditions") or ()):
+        changes.set(eid, "conditions", [c for c in char["conditions"] if c != condition])
+    timed = char.get("effects")
+    if isinstance(timed, dict) and condition in timed:
+        changes.set(eid, "effects", {k: v for k, v in timed.items() if k != condition})
+
+
+def give_condition(
+    changes: Changes, eid: str, condition: str, rounds: Roll | None, dice: Dice
+) -> None:
+    name = changes.name(eid)
+    if rounds is None:
+        held = [c for c in changes[eid].get("conditions") or () if c != condition]
+        changes.set(eid, "conditions", [*held, condition])
+        changes.notes.append(f"{name} is {condition}.")
+        return
+    count = max(1, sheet.roll(dice, rounds, f"{name} {condition} rounds"))
+    timed = dict(changes[eid].get("effects") or {})
+    timed[condition] = max(changes.clock + count, timed.get(condition, 0))
+    changes.set(eid, "effects", timed)
+    changes.notes.append(f"{name} is {condition} for {count} rounds.")
 
 
 def _fire(changes: Changes, eid: str, weapon: Weapon, pack: RulesPack) -> None:
@@ -240,17 +297,20 @@ def break_weapon(changes: Changes, eid: str, name: str) -> None:
         changes.set(eid, "weapon", None)
 
 
-def foe_attacks(foe: JSON) -> list[FoeAttack]:
+def foe_attacks(foe: JSON, pack: RulesPack | None = None) -> list[FoeAttack]:
     """The attacks a foe's sheet lists, or one with its plain damage dice."""
     rows = foe.get("attacks")
     out = []
     for row in rows if isinstance(rows, list) else ():
         try:
+            conditions = pack.gear.conditions if pack is not None else {}
             out.append(
                 FoeAttack(
                     str(row.get("name", "attack")),
                     roll_of(row.get("damage"), "attack"),
                     row.get("gun") is True,
+                    area=row.get("area") is True,
+                    on_hit=effects.on_hit_from(row.get("on_hit"), conditions),
                 )
             )
         except (AttributeError, ValueError):
@@ -325,6 +385,8 @@ def defend(
     row["damage"] = damage
     row["soak"] = taken_off
     sheet.take_damage(changes, defender, damage, dice, pack, pc=True)
+    if attack.on_hit is not None:
+        befall(pack, changes, defender, attack.on_hit, dice, pc=True)
     return row, strike
 
 

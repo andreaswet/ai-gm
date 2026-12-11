@@ -10,7 +10,7 @@ from aigm.core.names import entity_title
 from aigm.dice import Dice
 from aigm.ruleset import JSON, StateDelta
 from aigm.rulesets.d20_dr.pack import ABILITIES, BrokenRow, RulesPack
-from aigm.rulesets.d20_dr.rolls import Roll
+from aigm.rulesets.d20_dr.rolls import Roll, roll_of
 
 ROUND = 1
 MINUTE = 10
@@ -134,8 +134,30 @@ def take_damage(
     changes.set(eid, "hp", left)
     if left == 0 and pc:
         broken(changes, eid, dice, pack)
-    elif left == 0:
+    elif left == 0 and not _rises(changes, eid, dice):
         changes.notes.append(f"{name} is down.")
+
+
+def _rises(changes: Changes, eid: str, dice: Dice) -> bool:
+    """A foe whose sheet says it may rise again rolls for it when brought down."""
+    rise = changes[eid].get("rise")
+    if not isinstance(rise, dict):
+        return False
+    chance, sides = rise.get("chance"), rise.get("sides", 6)
+    if type(chance) is not int or type(sides) is not int or sides < 1:
+        return False
+    name = changes.name(eid)
+    (rolled,) = dice.roll(1, sides, label=f"{name} rises?")
+    if rolled > chance:
+        return False
+    try:
+        spec = roll_of(rise.get("hp", 1), "rise.hp")
+    except ValueError:
+        spec = Roll(0, 1, 1)
+    changes.set(eid, "hp", max(1, roll(dice, spec, f"{name} rises")))
+    text = rise.get("text")
+    changes.notes.append(f"{name} rises again" + (f": {text}" if text else "."))
+    return True
 
 
 def broken(changes: Changes, eid: str, dice: Dice, pack: RulesPack) -> None:

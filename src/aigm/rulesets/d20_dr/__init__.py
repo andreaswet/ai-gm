@@ -33,7 +33,7 @@ from aigm.ruleset import (
     StateDelta,
     UnknownTargetError,
 )
-from aigm.rulesets.d20_dr import fight, sheet
+from aigm.rulesets.d20_dr import effects, fight, gear, sheet
 from aigm.rulesets.d20_dr.pack import ABILITIES, RulesPack, load_rules_pack
 from aigm.rulesets.d20_dr.sheet import Changes
 
@@ -68,6 +68,10 @@ CODE_ONLY = (
     "dr_to_defend",
     "foe_kind",
     "leader",
+    "rise",
+    "terrify",
+    "effects",
+    "conditions",
 )
 """Sheet entries a model may not create; the rules set them (issue #315)."""
 NOT_FIGHTERS = ("place", "item")
@@ -205,6 +209,11 @@ class D20DR:
                     "properties": {"kind": {"const": "reload"}, "params": {"properties": {}}},
                 },
                 {
+                    "description": "Try to break free of whatever holds the character "
+                    "(entangled, grabbed and the like).",
+                    "properties": {"kind": {"const": "escape"}, "params": {"properties": {}}},
+                },
+                {
                     "description": "Rest: a short breather or a long night's rest. "
                     "Not while anyone is fighting.",
                     "properties": {
@@ -260,6 +269,7 @@ class D20DR:
             "treat": self._treat,
             "reaction": self._reaction,
             "reload": self._reload,
+            "escape": self._escape,
         }.get(action.kind)
         if handler is None:
             raise ValueError(f"unknown action kind {action.kind!r}")
@@ -323,9 +333,7 @@ class D20DR:
                 "max_hp": hp,
                 "morale": kind.morale,
                 "armor": kind.armor,
-                "attacks": [
-                    {"name": a.name, "damage": str(a.damage), "gun": a.gun} for a in kind.attacks
-                ],
+                "attacks": [_attack_json(a) for a in kind.attacks],
                 "per_round": kind.per_round,
                 "foe_kind": kind.kind,
                 "creature": kind.creature,
@@ -336,6 +344,15 @@ class D20DR:
                 values["dr_to_defend"] = kind.dr_to_defend
             if kind.leader:
                 values["leader"] = True
+            if kind.rise is not None:
+                values["rise"] = {
+                    "chance": kind.rise.chance,
+                    "sides": kind.rise.sides,
+                    "hp": str(kind.rise.hp),
+                    **({"text": kind.rise.text} if kind.rise.text else {}),
+                }
+            if kind.terrify is not None:
+                values["terrify"] = effects.on_hit_json(kind.terrify)
             for key, value in values.items():
                 changes.set(foe.id, key, value)
             if kind.text:
@@ -409,6 +426,36 @@ class D20DR:
             },
         )
 
+    def _escape(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
+        """Test to end a condition that holds the character, such as being entangled."""
+        char = changes[action.actor]
+        who = changes.name(action.actor)
+        held = [
+            self.pack.gear.conditions[c]
+            for c in effects.active(char, changes.clock)
+            if c in self.pack.gear.conditions and self.pack.gear.conditions[c].escape
+        ]
+        if not held:
+            return Resolution(False, f"{who} is not held by anything")
+        condition = held[0]
+        assert condition.escape is not None
+        ability, dr = condition.escape
+        rows: list[list[str]] = [["Escape", condition.name]]
+        # The hold's own DR penalty doesn't count against breaking it.
+        strike = fight.test(
+            self.pack, changes, action.actor, ability, dr - condition.dr, dice, rows
+        )
+        ok = strike.d20 + strike.modifier >= strike.dr
+        if ok:
+            fight.lift_condition(changes, action.actor, condition.name)
+        name = self.pack.abilities[ability].name
+        return Resolution(
+            ok,
+            f"{who} {'breaks free of' if ok else 'fails to escape'} being {condition.name}",
+            deltas=changes.deltas,
+            details={"test": _test_record(name, strike), "slip": rows},
+        )
+
     def _reload(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
         char = changes[action.actor]
         who = changes.name(action.actor)
@@ -467,7 +514,8 @@ class D20DR:
         food = sheet.carried_key(char, rest.food)
         unfed = char.get("unfed_days", 0)
         unfed = unfed if type(unfed) is int else 0
-        sick = [c for c in char.get("conditions") or () if c in rest.sick]
+        sickly = {*rest.sick, *(c.name for c in self.pack.gear.conditions.values() if c.sick)}
+        sick = [c for c in effects.active(char, changes.clock) if c in sickly]
         if food is not None:
             sheet.use_item(changes, pc, food)
             if unfed:
@@ -598,6 +646,7 @@ class D20DR:
                 for flag in ("morale_tested", "fled", "surrendered"):
                     if changes[foe.id].get(flag) is True:
                         changes.set(foe.id, flag, False)
+            self._terrify(changes, foes, _party_here(state, action.actor), dice)
             changes.notes.append(
                 "The foes act first." if fight_now["first"] == "foes" else "The party acts first."
             )
@@ -611,7 +660,8 @@ class D20DR:
                 self._morale(changes, _roster(fight_now, foes, changes), dice)
             if foes_act:
                 picks = _defence_picks(base, phase)
-                attacks, pending = self._foes_attack(changes, action, foes, dice, picks, ask)
+                here = _party_here(state, action.actor)
+                attacks, pending = self._foes_attack(changes, action, foes, dice, picks, ask, here)
                 if pending:
                     return changes, attacks, pending
         if phase == "after" and fight_now:
@@ -627,6 +677,16 @@ class D20DR:
                     StateDelta("set", "@fight", "", {**fight_now, "round": round_, "foes": roster})
                 )
         return changes, attacks, []
+
+    def _terrify(self, changes: Changes, foes: list[Foe], here: list[str], dice: Dice) -> None:
+        """Foes that terrify make every player character present test as the fight starts."""
+        for foe in foes:
+            hit = effects.on_hit_from(changes[foe.id].get("terrify"), self.pack.gear.conditions)
+            if hit is None:
+                continue
+            for pc in here:
+                if pc in changes and sheet.awake(changes[pc], changes.clock):
+                    fight.befall(self.pack, changes, pc, hit, dice, pc=True)
 
     def _standing(self, changes: Changes, eid: str) -> bool:
         char = changes[eid]
@@ -671,66 +731,73 @@ class D20DR:
         dice: Dice,
         picks: list[JSON],
         ask: bool,
+        here: list[str],
     ) -> tuple[list[JSON], list[Choice]]:
-        """Each standing foe makes its attacks on the actor, who rolls to defend each. A
-        hit uses up the next defence pick; with ``ask`` a hit with none left pauses."""
-        defender = action.actor
+        """Each standing foe makes its attacks on the actor, who rolls to defend each; an
+        area attack strikes every player character ``here``. A hit on the actor uses up
+        the next defence pick; with ``ask`` a hit with none left pauses."""
+        actor = action.actor
         rows: list[JSON] = []
         for foe in foes:
-            options = fight.foe_attacks(changes[foe.id])
+            options = fight.foe_attacks(changes[foe.id], self.pack)
             for _ in range(fight.per_round(changes[foe.id])):
                 if not self._standing(changes, foe.id) or not sheet.awake(
-                    changes[defender], changes.clock
+                    changes[actor], changes.clock
                 ):
                     break
                 attack = options[0]
                 if len(options) > 1:
                     (pick,) = dice.roll(1, len(options), label=f"{changes.name(foe.id)} attack")
                     attack = options[pick - 1]
-                spend = fight.Defence()
-                if ask or picks:
-                    offered = self._defence_offer(changes, defender)
-                    # Peek: would this attack hit? Only then is a pick used or asked for.
-                    trial = copy.deepcopy(dice)
-                    probe = fight.test(
-                        self.pack,
-                        Changes(
-                            {"entities": {defender: changes[defender]}, "clock": changes.clock}
-                        ),
-                        defender,
-                        "defence",
-                        _dr_to_defend(changes[foe.id], self.pack),
-                        trial,
-                        [],
+                targets = [actor]
+                if attack.area:
+                    targets += [p for p in here if p != actor and p in changes]
+                for defender in targets:
+                    if not sheet.awake(changes[defender], changes.clock):
+                        continue
+                    spend = fight.Defence()
+                    if defender == actor and (ask or picks):
+                        offered = self._defence_offer(changes, defender)
+                        if offered and not self._would_defend(changes, defender, foe.id, dice):
+                            if picks:
+                                entry = picks.pop(0)
+                                spend = fight.Defence(
+                                    luck=entry.get("choice") == "defend:luck",
+                                    hat=entry.get("choice") == "defend:hat",
+                                )
+                            elif ask:
+                                return rows, offered
+                    row, strike = fight.defend(
+                        self.pack, changes, defender, foe.id, attack, dice, spend
                     )
-                    if not probe.hit and offered:
-                        if picks:
-                            entry = picks.pop(0)
-                            spend = fight.Defence(
-                                luck=entry.get("choice") == "defend:luck",
-                                hat=entry.get("choice") == "defend:hat",
-                            )
-                        elif ask:
-                            return rows, offered
-                row, strike = fight.defend(
-                    self.pack, changes, defender, foe.id, attack, dice, spend
-                )
-                rows.append(row)
-                weapon = fight.weapon_in_hand(self.pack, changes[defender])
-                unloaded = (
-                    weapon is not None
-                    and weapon.gun
-                    and weapon.name not in (changes[defender].get("loaded") or ())
-                )
-                if strike.crit and self._standing(changes, foe.id) and not unloaded:
-                    free = fight.player_attack(
-                        self.pack, changes, defender, foe.id, dice, target_is_pc=False
-                    )
-                    changes.notes.append(
-                        f"{changes.name(defender)} turns the blow and strikes back: "
-                        + (f"hit for {free.damage}." if free.hit else "miss.")
-                    )
+                    if defender != actor:
+                        row["target"] = changes.name(defender)
+                    rows.append(row)
+                    if strike.crit:
+                        self._strike_back(changes, defender, foe.id, dice)
         return rows, []
+
+    def _would_defend(self, changes: Changes, defender: str, foe: str, dice: Dice) -> bool:
+        """Peek with a copy of the dice: does the next defence roll succeed?"""
+        alone = Changes({"entities": {defender: changes[defender]}, "clock": changes.clock})
+        dr = _dr_to_defend(changes[foe], self.pack)
+        return fight.test(self.pack, alone, defender, "defence", dr, copy.deepcopy(dice), []).hit
+
+    def _strike_back(self, changes: Changes, defender: str, foe: str, dice: Dice) -> None:
+        """A natural 20 on defence: a free attack, if the weapon in hand can make one."""
+        weapon = fight.weapon_in_hand(self.pack, changes[defender])
+        unloaded = (
+            weapon is not None
+            and weapon.gun
+            and weapon.name not in (changes[defender].get("loaded") or ())
+        )
+        if not self._standing(changes, foe) or unloaded:
+            return
+        free = fight.player_attack(self.pack, changes, defender, foe, dice, target_is_pc=False)
+        changes.notes.append(
+            f"{changes.name(defender)} turns the blow and strikes back: "
+            + (f"hit for {free.damage}." if free.hit else "miss.")
+        )
 
     def _defence_offer(self, changes: Changes, defender: str) -> list[Choice]:
         """What the defender may spend when a hit lands: luck, or a breakable hat."""
@@ -823,16 +890,20 @@ class D20DR:
     def cannot_act(self, action: Action, state: JSON) -> str | None:
         return self._cannot_act(action.actor, Changes(state))
 
-    @staticmethod
-    def _cannot_act(eid: str, changes: Changes) -> str | None:
+    def _cannot_act(self, eid: str, changes: Changes) -> str | None:
         if eid not in changes or not isinstance(changes[eid], dict):
             return None
         char = changes[eid]
         name = char.get("name") or eid
         if sheet.is_dead(char):
             return f"{name} is dead."
-        if sheet.is_out(char, changes.clock):
+        clock = changes.clock
+        if sheet.is_out(char, clock):
             return f"{name} is out cold."
+        for condition in effects.active(char, clock):
+            rule = self.pack.gear.conditions.get(condition)
+            if rule is not None and rule.skip_turn:
+                return f"{name} is {condition} and can't act."
         return None
 
     def upkeep(self, state: JSON, dice: Dice) -> Resolution | None:
@@ -995,3 +1066,22 @@ def _defence_picks(resolution: Resolution, phase: str) -> list[JSON]:
         ):
             out.append(entry)
     return out
+
+
+def _attack_json(attack: gear.FoeAttack) -> JSON:
+    row: JSON = {"name": attack.name, "damage": str(attack.damage)}
+    if attack.gun:
+        row["gun"] = True
+    if attack.area:
+        row["area"] = True
+    if attack.on_hit is not None:
+        row["on_hit"] = effects.on_hit_json(attack.on_hit)
+    return row
+
+
+def _party_here(state: JSON, actor: str) -> list[str]:
+    """The player characters in the scene: the party members present, or the actor."""
+    party = list(state.get("party") or [])
+    present = (state.get("scene") or {}).get("present") or []
+    here = [pc for pc in party if pc in present or pc == actor]
+    return here or [actor]

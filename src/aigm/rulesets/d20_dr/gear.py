@@ -11,8 +11,10 @@
   ``backfire`` damage dice and/or ``broken``, ``text``).
 - ``[foes.<kind>]``: a foe sheet (D-054 for this ruleset): ``hp``, ``morale`` (none =
   never breaks), ``armor``, ``dr_to_hit``, ``dr_to_defend``, ``per_round`` attacks, the
-  ``attacks`` rows (``name``, ``damage``, ``gun``, ``text``), ``creature``, ``leader``,
-  ``text``.
+  ``attacks`` rows (``name``, ``damage``, ``gun``, ``area``, ``on_hit``, ``text``),
+  ``creature``, ``leader``, ``rise``, ``terrify``, ``text``.
+- Weapons may have an ``on_hit`` row too. Conditions, ``on_hit``, ``rise`` and ``terrify``:
+  see :mod:`aigm.rulesets.d20_dr.effects`.
 """
 
 from __future__ import annotations
@@ -21,6 +23,14 @@ from dataclasses import dataclass
 from typing import Any
 
 from aigm.ruleset import CREATURE_WORDS
+from aigm.rulesets.d20_dr.effects import (
+    Condition,
+    OnHit,
+    Rise,
+    read_conditions,
+    read_on_hit,
+    read_rise,
+)
 from aigm.rulesets.d20_dr.rolls import Roll, roll_of
 
 
@@ -38,6 +48,7 @@ class Weapon:
     two_handed: bool = False
     price: int = 0
     text: str = ""
+    on_hit: OnHit | None = None
 
 
 @dataclass(frozen=True)
@@ -73,6 +84,9 @@ class FoeAttack:
     damage: Roll
     gun: bool = False
     text: str = ""
+    area: bool = False
+    """It strikes every player character present, each defending on their own."""
+    on_hit: OnHit | None = None
 
 
 @dataclass(frozen=True)
@@ -88,6 +102,8 @@ class FoeSheet:
     creature: str = "humanoid"
     leader: bool = False
     text: str = ""
+    rise: Rise | None = None
+    terrify: OnHit | None = None
 
 
 @dataclass(frozen=True)
@@ -98,6 +114,7 @@ class Gear:
     shot: str
     misfire: tuple[Misfire, ...]
     foes: dict[str, FoeSheet]
+    conditions: dict[str, Condition]
 
 
 def _bool(row: dict[str, Any], key: str, where: str) -> bool:
@@ -121,6 +138,7 @@ def _tier(value: object, where: str) -> int:
 
 
 def read(data: dict[str, Any]) -> Gear:
+    conditions = read_conditions(data)
     weapons = {}
     for name, row in data.get("weapons", {}).items():
         where = f"weapons.{name}"
@@ -138,6 +156,7 @@ def read(data: dict[str, Any]) -> Gear:
             two_handed=_bool(row, "two_handed", where),
             price=_int(row, "price", where),
             text=str(row.get("text", "")),
+            on_hit=read_on_hit(row.get("on_hit"), where, conditions),
         )
     armor = {}
     for name, row in data.get("armor", {}).items():
@@ -175,11 +194,11 @@ def read(data: dict[str, Any]) -> Gear:
     )
     if any(w.gun for w in weapons.values()) and not (guns.get("shot") and misfire):
         raise ValueError("a pack with guns needs [guns] shot and misfire rows")
-    foes = {kind: _foe(kind, row) for kind, row in data.get("foes", {}).items()}
-    return Gear(weapons, armor, hats, str(guns.get("shot", "")), misfire, foes)
+    foes = {kind: _foe(kind, row, conditions) for kind, row in data.get("foes", {}).items()}
+    return Gear(weapons, armor, hats, str(guns.get("shot", "")), misfire, foes, conditions)
 
 
-def _foe(kind: str, row: dict[str, Any]) -> FoeSheet:
+def _foe(kind: str, row: dict[str, Any], conditions: dict[str, Condition]) -> FoeSheet:
     where = f"foes.{kind}"
     attacks = tuple(
         FoeAttack(
@@ -187,6 +206,8 @@ def _foe(kind: str, row: dict[str, Any]) -> FoeSheet:
             damage=roll_of(a["damage"], f"{where}.attacks.damage"),
             gun=_bool(a, "gun", where),
             text=str(a.get("text", "")),
+            area=_bool(a, "area", where),
+            on_hit=read_on_hit(a.get("on_hit"), f"{where}.attacks", conditions),
         )
         for a in row["attacks"]
     )
@@ -210,4 +231,6 @@ def _foe(kind: str, row: dict[str, Any]) -> FoeSheet:
         creature=creature,
         leader=_bool(row, "leader", where),
         text=str(row.get("text", "")),
+        rise=read_rise(row.get("rise"), where),
+        terrify=read_on_hit(row.get("terrify"), f"{where}.terrify", conditions),
     )

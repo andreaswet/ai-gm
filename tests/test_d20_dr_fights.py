@@ -226,3 +226,72 @@ def test_luck_cancels_a_fumble(rs):
     assert "fumble" in [o for o, _ in rs.choices(action, fumbled, state)[0].options]
     saved = rs.choose(action, fumbled, Pick("luck", "fumble"), state, Script())
     assert not any(d.path == "broken_weapons" for d in saved.deltas)
+
+
+# --- conditions and special attacks -----------------------------------------------------
+
+
+def test_a_dart_lets_a_creature_roll_or_be_stunned(rs):
+    state = _state(rs, {"weapon": "Sleep darts"}, {**FOE, "armor": 0})
+    result = _attack(rs, state, Script(15, 2, 5, 3))  # hit, d4 2, plain d20 5 fails, d6 3
+    timed = next(d.value for d in result.deltas if d.path == "effects")
+    assert timed == {"stunned": 3}
+    state["entities"]["foe"]["effects"] = timed
+    assert rs.cannot_act(Action("freeform", "foe"), state) == "Brute is stunned and can't act."
+
+
+def test_an_on_hit_test_uses_the_pcs_ability(rs):
+    state = _state(rs, {"agility": 3, "hp": 9}, {"hp": 10, "max_hp": 10, "morale": None})
+    state["entities"]["foe"]["attacks"] = [
+        {
+            "name": "Lash",
+            "damage": "d4",
+            "on_hit": {"ability": "agility", "dr": 12, "condition": "entangled"},
+        }
+    ]
+    result = _defend(rs, state, Script(5, 2, 8))  # defence fails, d4 2, 8+3 < 12
+    assert StateDelta("set", "pc", "conditions", ["entangled"]) in result.deltas
+    state["entities"]["pc"]["conditions"] = ["entangled"]
+    test = rs.resolve(Action("test", "pc", {"ability": "agility"}), state, Script(10))
+    assert test.details["test"]["dr"] == 14  # entangled adds 2
+    escaped = rs.resolve(Action("escape", "pc"), state, Script(12))
+    assert escaped.success and StateDelta("set", "pc", "conditions", []) in escaped.deltas
+
+
+def test_terrifying_foes_make_the_party_test_as_the_fight_starts(rs):
+    state = _state(rs)
+    action = Action("freeform", "pc", foes=(Foe("foe", kind="weed-horror"),))
+    result = rs.resolve_attacks(action, None, state, Script(5, 4, 2))  # HP, side, spirit 2
+    assert any(d.path == "effects" and "panicked" in d.value for d in result.deltas)
+
+
+def test_undead_may_rise_again(rs):
+    state = _state(
+        rs, {"weapon": "Club"}, {"hp": 2, "max_hp": 4, "rise": {"chance": 2, "sides": 6, "hp": 2}}
+    )
+    result = _attack(rs, state, Script(15, 2, 1))  # hit for 2, rise roll 1
+    assert StateDelta("set", "foe", "hp", 2) in result.deltas
+    assert any("rises again" in n for n in result.details["notes"])
+
+
+def test_an_area_attack_strikes_every_pc_present(rs):
+    state = _state(rs, {"hp": 9})
+    state["entities"]["mate"] = {"kind": "character", **rs.new_character({"name": "Mate"})}
+    state["party"] = ["pc", "mate"]
+    state["scene"] = {"present": ["pc", "mate", "foe"]}
+    state["entities"]["foe"].update(
+        hp=8, max_hp=8, attacks=[{"name": "Spray", "damage": "d4", "area": True}]
+    )
+    result = _defend(rs, state, Script(2, 3, 2, 3))
+    rows = result.details["attacks"]
+    assert len(rows) == 2 and rows[1]["target"] == "Mate"
+    assert {a.target for a in result.foe_attacks} == {"Hero", "Mate"}
+
+
+def test_poison_costs_hp_on_a_long_rest(rs):
+    state = _state(
+        rs,
+        {"hp": 6, "max_hp": 8, "items": {"ration": 1}, "effects": {"poisoned": 99999}, "luck": 1},
+    )
+    result = rs.resolve(Action("rest", "pc", {"length": "long"}), state, Dice(1))
+    assert "poisoned and loses" in result.summary

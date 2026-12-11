@@ -44,6 +44,7 @@ from aigm.rulesets.d20_dr import (
     gear,
     panel,
     seafight,
+    shanty,
     sheet,
     ships,
     voyage,
@@ -53,7 +54,7 @@ from aigm.rulesets.d20_dr.pack import ABILITIES, RulesPack, load_rules_pack
 from aigm.rulesets.d20_dr.sea import HEADINGS, STORES, Sea
 from aigm.rulesets.d20_dr.sheet import Changes
 
-SEA_FIGHT_ACTIONS = ("ship_turn", "crew_morale")
+SEA_FIGHT_ACTIONS = ("ship_turn", "crew_morale", "sing")
 """What may be done in a sea fight: the ship's turn, and a morale test the GM calls."""
 CODE_ONLY = (
     *ABILITIES,
@@ -229,6 +230,12 @@ class D20DR:
                 f"{h.id}: {h.name}" + (f" ({h.text})" if h.text else "") for h in hands.values()
             ),
         }
+        songs = self.pack.sea.shanties if self.pack.sea is not None else {}
+        song = {
+            **({"enum": list(songs)} if songs else {"type": "string"}),
+            "description": "The shanty's id: "
+            + "; ".join(f"{h.id}: {h.name}" for h in songs.values()),
+        }
         difficulty = {
             "enum": list(self._words),
             "default": self._normal,
@@ -361,6 +368,28 @@ class D20DR:
                                 "what": {"type": "string"},
                             },
                         },
+                    },
+                },
+                {
+                    "description": "The crew sings a shanty it knows (a crew skill test; "
+                    "1 + the captain's Spirit songs a day). Some need a sea fight, an enemy "
+                    "ship (target) or a hex side (side).",
+                    "properties": {
+                        "kind": {"const": "sing"},
+                        "params": {
+                            "properties": {
+                                "shanty": song,
+                                "target": {"type": "string"},
+                                "side": {"enum": list(hexes.FACINGS)},
+                            },
+                        },
+                    },
+                },
+                {
+                    "description": "The party ship's crew learns a shanty.",
+                    "properties": {
+                        "kind": {"const": "learn_shanty"},
+                        "params": {"properties": {"shanty": song}},
                     },
                 },
                 {
@@ -503,6 +532,8 @@ class D20DR:
             "stow_cargo": self._stow_cargo,
             "crew_event": self._crew_event,
             "crew_specialist": self._crew_specialist,
+            "sing": self._sing,
+            "learn_shanty": self._learn_shanty,
             "share_plunder": self._share_plunder,
             "ship_turn": self._ship_turn,
             "escape": self._escape,
@@ -848,6 +879,33 @@ class D20DR:
         here, block, _ = self._at_rest(action, state, changes)
         yard.stow(changes, here, block, action.params)
         return self._done(here, "cargo", changes)
+
+    def _sing(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
+        sea = self.pack.sea
+        if sea is None:
+            raise IntentError("this game has no ships at sea")
+        here, block = self._own_ship(action, state, changes)
+        if block.get("broken"):
+            return Resolution(False, f"{changes.name(here)}'s crew has broken and won't sing")
+        fight_now = state.get("fight")
+        sail = None
+        if isinstance(fight_now, dict) and fight_now.get("sea"):
+            sail = seafight.Sail(self.pack, sea, changes, copy.deepcopy(fight_now), dice)
+        elif fight_now:
+            return Resolution(False, "no one sings shanties in a fight on deck")
+        pcs = [pc for pc in panel.party_here(state, action.actor) if pc in changes]
+        ok = shanty.sing(sea, changes, here, block, pcs, action.params, dice, sail)
+        if sail is not None:
+            changes.deltas.append(StateDelta("set", "@fight", "", sail.fight))
+        summary = f"{changes.name(here)}'s crew sings" + ("" if ok else ", badly")
+        return Resolution(ok, summary, deltas=changes.deltas, details={"notes": changes.notes})
+
+    def _learn_shanty(
+        self, action: Action, state: JSON, changes: Changes, dice: Dice
+    ) -> Resolution:
+        here, block, sea = self._at_rest(action, state, changes)
+        shanty.learn(sea, changes, here, block, action.params.get("shanty"))
+        return self._done(here, "a new shanty", changes)
 
     def _crew_specialist(
         self, action: Action, state: JSON, changes: Changes, dice: Dice

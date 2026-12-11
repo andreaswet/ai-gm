@@ -73,13 +73,15 @@ def _turn(rs, state, dice, **params):
 
 
 def _fight(result) -> dict | None:
-    return next(d.value for d in result.deltas if d.target == "@fight")
+    return next((d.value for d in result.deltas if d.target == "@fight"), None)
 
 
 def _with_fight(state: dict, result) -> dict:
     out = copy.deepcopy(state)
     out["fight"] = _fight(result)
     for d in result.deltas:
+        if d.target == "@clock":
+            out["clock"] += d.value
         if d.target in out["entities"] and d.op == "set" and "." not in d.path:
             out["entities"][d.target][d.path] = d.value
     return out
@@ -767,3 +769,53 @@ def test_a_repeat_volley_counts_against_the_turns_orders(rs):
         _turn(rs, state, Script(6, 1), moves=[], orders=orders)
     three = orders[:3]  # anchor, and the broadsides twice: three actions
     assert _turn(rs, state, Script(6, 1, *[10] * 9), moves=[], orders=three).success
+
+
+# --- sea shanties ---
+
+
+def _sing(rs, state, dice, **params):
+    return rs.resolve(Action("sing", "ann", params), state, dice)
+
+
+def test_songs_are_sung_by_a_crew_test_a_few_times_a_day(rs):
+    known = ["mend", "run", "lucky", "jeer", "wave"]
+    state = _state(rs, mine={"hp": 20, "misfired": ["broadsides"], "shanties": known})
+    with pytest.raises(IntentError, match="knows these"):
+        _sing(rs, state, Dice(1), shanty="cheer")
+    done = _sing(rs, state, Script(15, 5), shanty="Pull Together")
+    after = _with_fight(state, done)
+    ship = after["entities"]["gull"]["ship"]
+    assert done.success and ship["hp"] == 25 and ship["misfired"] == []
+    with pytest.raises(IntentError, match="all the songs"):  # 1 + Spirit 0 a day
+        _sing(rs, after, Dice(1), shanty="run")
+    after["clock"] = 14_400
+    bad = _sing(rs, after, Script(2), shanty="run")
+    hushed = _with_fight(after, bad)
+    assert not bad.success
+    with pytest.raises(IntentError, match="an hour"):
+        _sing(rs, hushed, Dice(1), shanty="run")
+    with pytest.raises(IntentError, match="sea fight"):
+        _sing(rs, hushed, Dice(1), shanty="jeer")
+    fast = _with_fight(hushed, _sing(rs, hushed, Script(15, 2), shanty="lucky"))
+    assert fast["entities"]["gull"]["ship"]["luck"] == 2
+
+
+def test_fight_songs_work_on_the_enemy(rs):
+    state = _state(rs, mine={"shanties": ["jeer", "wave"]})
+    state["entities"]["ann"]["captain"] = True
+    state["entities"]["ann"]["spirit"] = 1
+    state["fight"] = _alongside(rs, state)
+    jeer = _sing(rs, state, Script(15, 4), shanty="jeer")
+    after = _with_fight(state, jeer)
+    boons = after["entities"]["raven"]["ship"]["boons"]
+    assert boons == [{"kind": "skill", "amount": -4, "until": 4}]
+    wave = _with_fight(after, _sing(rs, after, Script(15, 5, 1), shanty="wave", side="north"))
+    assert wave["entities"]["raven"]["ship"]["hp"] == 35
+
+
+def test_the_ships_luck_carries_a_near_miss(rs):
+    state = _state(rs, mine={"luck": 1})
+    sail = _sail(rs, state, _alongside(rs, state), Script(8, 5, 4, 1))
+    sail.fire("gull", "broadsides", "raven", None)  # 8 + 1 = 9 vs 12: luck lowers it by 4
+    assert sail.block("raven")["hp"] == 32 and sail.block("gull")["luck"] == 0

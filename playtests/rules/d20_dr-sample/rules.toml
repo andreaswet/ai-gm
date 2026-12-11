@@ -571,6 +571,71 @@ dr = { repair = -5 }
 name = "a drunken crew"
 dr = { all = 2 }
 
+[sea.shanties.lucky]
+name = "Lucky Jack"
+effect = "luck"
+roll = "d2"
+
+[sea.shanties.mend]
+name = "Pull Together"
+effect = "mend"
+roll = "d10"
+guns = true
+
+[sea.shanties.stars]
+name = "Steer by the Stars"
+effect = "note"
+text = "The ship can't lose its way today."
+
+[sea.shanties.turn]
+name = "Turn Again"
+effect = "winds"
+
+[sea.shanties.duck]
+name = "Heads Down"
+effect = "hard_to_hit"
+amount = 2
+
+[sea.shanties.jeer]
+name = "Jeer the Lubbers"
+effect = "foe_skill"
+amount = -4
+roll = "d6"
+
+[sea.shanties.call]
+name = "Call the Wind"
+effect = "wind_side"
+roll = "d4"
+
+[sea.shanties.aim]
+name = "Steady Hands"
+effect = "attack_dr"
+amount = -2
+roll = "d6"
+
+[sea.shanties.run]
+name = "Run Before It"
+effect = "speed"
+amount = 1
+roll = "d8"
+
+[sea.shanties.cheer]
+name = "Rum All Round"
+effect = "morale"
+amount = 2
+text = "The crew won't mutiny today."
+
+[sea.shanties.douse]
+name = "Bucket Brigade"
+effect = "mend"
+roll = "d6"
+text = "Every fire aboard is put out."
+
+[sea.shanties.wave]
+name = "Drowned Men's Chorus"
+effect = "wave"
+roll = "d8"
+
 [[sea.winds]]
 up_to = 2
 effect = "becalmed"

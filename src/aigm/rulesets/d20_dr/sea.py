@@ -25,6 +25,8 @@ The pack's ``[sea]`` table:
   ``orders`` (extra crew actions a round, even one already taken), ``morale`` (added to
   morale tests), ``rerolls`` (failed crew action tests rerolled a sea fight), ``winds``
   (times a sea fight the wind may be turned) and ``dr`` (DR changes by order, or ``all``).
+- ``[sea.shanties.<id>]``: songs the crew can sing: ``name``, ``text``, ``effect`` (see
+  ``shanty``), ``roll`` (dice for how much or how long), ``amount`` and ``guns``.
 """
 
 from __future__ import annotations
@@ -104,6 +106,55 @@ class Specialist:
         return table.get(order, 0) + table.get("all", 0)
 
 
+SONGS = (
+    "luck",
+    "mend",
+    "note",
+    "winds",
+    "hard_to_hit",
+    "foe_skill",
+    "wind_side",
+    "attack_dr",
+    "speed",
+    "morale",
+    "wave",
+)
+"""What a sea shanty can do; see ``shanty``."""
+
+
+@dataclass(frozen=True)
+class Shanty:
+    """A song the crew can sing (``[sea.shanties.<id>]``)."""
+
+    id: str
+    name: str
+    effect: str
+    text: str = ""
+    roll: Roll | None = None
+    amount: int = 0
+    guns: bool = False
+
+
+def _shanties(sea: Mapping[str, Any], where: str) -> dict[str, Shanty]:
+    out = {}
+    for sid, row in (sea.get("shanties") or {}).items():
+        at = f"{where}.shanties.{sid}"
+        if not isinstance(row, dict) or row.get("effect") not in SONGS:
+            raise ValueError(f"{at}.effect must be one of {', '.join(SONGS)}")
+        if type(row.get("amount", 0)) is not int or type(row.get("guns", False)) is not bool:
+            raise ValueError(f"{at}: amount is a whole number and guns true or false")
+        out[sid] = Shanty(
+            sid,
+            str(row.get("name", sid)),
+            row["effect"],
+            str(row.get("text", "")),
+            roll_of(row["roll"], f"{at}.roll") if "roll" in row else None,
+            row.get("amount", 0),
+            row.get("guns", False),
+        )
+    return out
+
+
 def _specialists(sea: Mapping[str, Any], where: str) -> dict[str, Specialist]:
     out = {}
     for sid, row in (sea.get("specialists") or {}).items():
@@ -177,6 +228,7 @@ def _yard(sea: Mapping[str, Any], where: str) -> dict[str, Any]:
         "spirits": None if spirits is None else _numbers(Spirits, spirits, f"{where}.spirits"),
         "upgrades": upgrades,
         "specialists": _specialists(sea, where),
+        "shanties": _shanties(sea, where),
     }
 
 
@@ -223,6 +275,7 @@ class Sea:
     spirits: Spirits | None = None
     upgrades: Mapping[str, Upgrade] = field(default_factory=dict)
     specialists: Mapping[str, Specialist] = field(default_factory=dict)
+    shanties: Mapping[str, Shanty] = field(default_factory=dict)
 
     def aboard(self, block: Mapping[str, Any]) -> list[Specialist]:
         """The specialists a ship block lists that the pack knows."""

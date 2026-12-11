@@ -84,18 +84,38 @@ def borrowed(attrs: JSON) -> list[JSON]:
     return [r for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []
 
 
+def spent_by_rules(before: GameState, after: GameState) -> dict[str, dict[str, int]]:
+    """How many of each item (by lower-case name) each character lost to the rules' own
+    deltas between ``before`` and ``after`` (issue #491)."""
+    out: dict[str, dict[str, int]] = {}
+    for eid, entity in before.entities.items():
+        now = after.entities.get(eid)
+        if now is None:
+            continue
+        had, has = carried(entity.attrs), carried(now.attrs)
+        for key, count in had.items():
+            lost = count - has.get(key, 0)
+            if lost > 0:
+                mine = out.setdefault(eid, {})
+                mine[key.lower()] = mine.get(key.lower(), 0) + lost
+    return out
+
+
 def item_deltas(
     report: object,
     state: GameState,
     pcs: Collection[str],
     units: Mapping[str, int] | None = None,
+    spent: Mapping[str, Mapping[str, int]] | None = None,
 ) -> tuple[list[StateDelta], list[tuple[object, str]]]:
     """Code's changes from the extractor's ``items`` report, and the rejected rows with why.
 
     A character must be present (or in the party) to gain, use, drop, give, pick up, lend
     or return. Using, dropping, giving or lending needs the character to carry enough, and
     picking up needs the item to lie at the current place. Giving or lending needs someone
-    present to receive it; returning gives a borrowed item back to its owner, present."""
+    present to receive it; returning gives a borrowed item back to its owner, present.
+    ``spent`` is what the rules already used up this turn (:func:`spent_by_rules`): a
+    ``used`` row for the same item counts that first, so nothing is taken twice."""
     rows = report.get(ITEMS) if isinstance(report, dict) else None
     if rows is None:
         return [], []
@@ -108,6 +128,7 @@ def item_deltas(
     units = units or {}
     purses: dict[str, dict[str, int]] = {}
     bad: list[tuple[object, str]] = []
+    unspent = {eid: dict(items) for eid, items in (spent or {}).items()}
 
     def coins(eid: str) -> dict[str, int]:
         return purses.setdefault(eid, purse(state.entities[eid].attrs, units))
@@ -140,6 +161,13 @@ def item_deltas(
         eid, name, change = data.get("id"), data.get("item"), data.get("change")
         count, to = data.get("count", 1), data.get("to")
         name = " ".join(name.split()) if isinstance(name, str) else ""
+        taken = unspent.get(eid, {}).get(name.lower(), 0) if isinstance(eid, str) else 0
+        if change == "used" and taken and type(count) is int and count >= 1:
+            unspent[eid][name.lower()] = max(0, taken - count)
+            if count <= taken:
+                bad.append((row, "the rules already used it up"))
+                continue
+            count -= taken
         if not person(eid):
             bad.append((row, "only a character present can hold items"))
         elif not name or len(name.split()) > NAME_LIMIT:

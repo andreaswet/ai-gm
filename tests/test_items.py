@@ -8,7 +8,7 @@ from pathlib import Path
 from aigm.core import Entity, GameState, Scene
 from aigm.llm import Completion, FakeProvider, Usage
 from aigm.pipeline import Providers
-from aigm.pipeline.items import ITEMS, item_deltas
+from aigm.pipeline.items import ITEMS, item_deltas, spent_by_rules
 from aigm.session import CampaignSession
 
 
@@ -57,6 +57,33 @@ def test_proposals_for_items_not_carried_or_people_not_here_are_refused() -> Non
     )
     assert changed == {} and len(bad) == 6
     assert "doesn't carry" in bad[0][1]
+
+
+def _rules_ate_one() -> tuple[GameState, GameState]:
+    before = _state()
+    before.entities["pc"].attrs[ITEMS]["Ration"] = 3
+    after = before.copy()
+    after.entities["pc"].attrs = {
+        **after.entities["pc"].attrs,
+        ITEMS: {"Rope": 1, "Healing draught": 2, "Ration": 2},
+    }
+    return before, after
+
+
+def test_an_item_the_rules_used_up_is_not_taken_again() -> None:
+    before, after = _rules_ate_one()
+    spent = spent_by_rules(before, after)
+    assert spent == {"pc": {"ration": 1}}
+    rows = [{"id": "pc", "item": "ration", "change": "used"}]
+    deltas, bad = item_deltas({"items": rows}, after, ["pc"], None, spent)
+    assert deltas == [] and bad == [(rows[0], "the rules already used it up")]
+
+
+def test_only_the_rest_of_a_bigger_report_is_taken() -> None:
+    before, after = _rules_ate_one()
+    rows = [{"id": "pc", "item": "Ration", "change": "used", "count": 2}]
+    deltas, bad = item_deltas({"items": rows}, after, ["pc"], None, spent_by_rules(before, after))
+    assert bad == [] and deltas[0].value["Ration"] == 1
 
 
 def test_no_report_changes_nothing() -> None:

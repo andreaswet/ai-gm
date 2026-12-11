@@ -538,6 +538,39 @@ cost = 100
 speed = 1
 agility = 1
 
+[sea.specialists.old_captain]
+name = "storied captain"
+orders = 1
+
+[sea.specialists.purser]
+name = "shrewd purser"
+text = "Cargo fetches more in port."
+morale = 3
+
+[sea.specialists.mate]
+name = "hard mate"
+rerolls = 1
+
+[sea.specialists.gunner]
+name = "gun captain"
+dr = { broadsides = -2, small_arms = -2 }
+
+[sea.specialists.helmsman]
+name = "sure helmsman"
+dr = { full_sail = -2, come_about = -2 }
+
+[sea.specialists.weatherwitch]
+name = "weather witch"
+winds = 1
+
+[sea.specialists.joiner]
+name = "fine joiner"
+dr = { repair = -5 }
+
+[sea.specialists.sots]
+name = "a drunken crew"
+dr = { all = 2 }
+
 [[sea.winds]]
 up_to = 2
 effect = "becalmed"

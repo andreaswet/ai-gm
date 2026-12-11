@@ -279,3 +279,16 @@ def test_cargo_fills_slots_up_to_the_hold(rs):
         _do(rs, done, "stow_cargo", slots=4)
     out = _apply(done, _do(rs, done, "stow_cargo", slots=-5))
     assert _ship(out)["cargo"] == 0
+
+
+def test_specialists_join_and_leave_and_lift_morale(rs):
+    state = _state(rs)
+    joined = _apply(state, _do(rs, state, "crew_specialist", add="Shrewd Purser"))
+    assert _ship(joined)["specialists"] == ["purser"]
+    with pytest.raises(IntentError, match="already has"):
+        _do(rs, joined, "crew_specialist", add="purser")
+    test = _do(rs, joined, "crew_morale", Script(1, 1))  # 2 + skill 1 + 3 = 6: holds
+    assert test.success and "specialists +3" in test.details["notes"][0]
+    left = _apply(joined, _do(rs, joined, "crew_specialist", remove="purser"))
+    assert _ship(left)["specialists"] == []
+    assert not _do(rs, left, "crew_morale", Script(1, 1)).success

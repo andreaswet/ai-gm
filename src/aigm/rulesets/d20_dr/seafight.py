@@ -47,6 +47,7 @@ ORDERS = (
     "ram",
     "board",
     "something_else",
+    "turn_wind",
     "cast_off",
 )
 ORDER_ABILITY = {
@@ -198,13 +199,23 @@ class Sail:
     def test(self, sid: str, order: str, by: str | None, rows: list[str]) -> int | None:
         """The ship's d20 test for ``order``; the natural roll, or ``None`` when it failed."""
         number, ability = ORDER_ABILITY[order]
-        bonus = self.skill(sid) if number == "skill" else self.block(sid)[number]
+        block = self.block(sid)
+        bonus = self.skill(sid) if number == "skill" else block[number]
         if by is not None and by in self.changes:
             bonus += sheet.ability(self.changes[by], ability, self.changes.clock)
-        (d20,) = self.dice.roll(1, 20, label=f"{self.changes.name(sid)} {order.replace('_', ' ')}")
-        total = d20 + bonus
-        ok = d20 == 20 or (d20 != 1 and total >= self.sea.dr)
-        rows.append(f"{order.replace('_', ' ')}: d20 {d20} + {bonus} = {total} vs DR {self.sea.dr}")
+        crew = self.sea.aboard(block)
+        dr = self.sea.dr + sum(s.dr_for(order) for s in crew)
+        label = f"{self.changes.name(sid)} {order.replace('_', ' ')}"
+        for again in (False, True):
+            (d20,) = self.dice.roll(1, 20, label=label + (" reroll" if again else ""))
+            total = d20 + bonus
+            ok = d20 == 20 or (d20 != 1 and total >= dr)
+            rows.append(f"{order.replace('_', ' ')}: d20 {d20} + {bonus} = {total} vs DR {dr}")
+            used = self.fight.setdefault("rerolls", {}).get(sid, 0)
+            if ok or again or used >= sum(s.rerolls for s in crew):
+                break
+            self.fight["rerolls"][sid] = used + 1
+            rows.append("A specialist has it done again.")
         return d20 if ok else (1 if d20 == 1 else None)
 
     def fire(self, sid: str, order: str, target: str, by: str | None) -> None:
@@ -551,7 +562,7 @@ def initiative(sail: Sail, party: str) -> bool:
     return not theirs or mine >= max(theirs)
 
 
-def check_turn(params: JSON, pcs: list[str]) -> tuple[list[str], list[JSON]]:
+def check_turn(params: JSON, pcs: list[str], extra: int = 0) -> tuple[list[str], list[JSON]]:
     """The turn's moves and orders, checked before any die is rolled."""
     moves = params.get("moves") or []
     orders = params.get("orders") or []
@@ -565,20 +576,27 @@ def check_turn(params: JSON, pcs: list[str]) -> tuple[list[str], list[JSON]]:
         if name not in ORDERS:
             raise IntentError(f"orders are {', '.join(ORDERS)}")
         names.append(name)
-    if any(names.count(n) > 1 for n in names if n not in FIRE):
+    again = len([n for n in names if n not in FIRE]) - len({n for n in names if n not in FIRE})
+    if again > extra:
         raise IntentError("each order once a turn")
     if "ram" in names and len(set(names)) > 1:
         raise IntentError("a ship that rams takes no other crew action")
-    most = max(LEAST_ORDERS, len(pcs) - 1)
-    if len(set(names)) > most:
+    most = max(LEAST_ORDERS, len(pcs) - 1) + extra
+    if len(set(names)) + again > most:
         raise IntentError(f"at most {most} orders this turn")
     return moves, orders
 
 
 def party_turn(sail: Sail, actor: str, params: JSON, pcs: list[str]) -> None:
     party = sail.fight["party_ship"]
-    moves, orders = check_turn(params, pcs)
+    extra = extra_orders(sail.sea, sail.block(party))
+    moves, orders = check_turn(params, pcs, extra)
     names = [o["order"] for o in orders]
+    rest = [n for n in names if n not in FIRE]
+    repeats = len(rest) - len(set(rest))
+    budget = max(LEAST_ORDERS, len(pcs) - 1) + extra  # crew actions this round, in all
+    # What the specialists' extra actions have left, after the other orders, to fire again.
+    spare = [max(0, min(extra - repeats, budget - len(set(names)) - repeats))]
     if names and sail.derelict(party):
         raise IntentError("a derelict takes no crew actions")
     if sail.block(party).get("broken"):
@@ -623,11 +641,14 @@ def party_turn(sail: Sail, actor: str, params: JSON, pcs: list[str]) -> None:
         if name in FIRE and name not in fired:
             fired.add(name)
             volley = [o for o in orders if o["order"] == name]
-            _party_volley(sail, party, name, volley, [by(o) for o in volley])
+            _party_volley(sail, party, name, volley, [by(o) for o in volley], spare)
         elif name == "repair":
             _repair(sail, party, by(order))
         elif name == "something_else":
             _something_else(sail, order, by(order))
+        elif name == "turn_wind":
+            by(order)
+            _turn_wind(sail, party, order)
         elif name == "ram":
             by(order)
             target = _alongside(sail, party, order.get("target"), "ram")
@@ -649,7 +670,8 @@ def party_turn(sail: Sail, actor: str, params: JSON, pcs: list[str]) -> None:
 
 def _steady(sail: Sail, party: str) -> bool:
     """A morale test against a terrifying foe: 2d6 + crew skill, under 4 fails."""
-    total = sum(sail.dice.roll(2, 6, label="morale")) + sail.skill(party)
+    bonus = sum(s.morale for s in sail.sea.aboard(sail.block(party)))
+    total = sum(sail.dice.roll(2, 6, label="morale")) + sail.skill(party) + bonus
     if total < sail.sea.morale:
         sail.changes.notes.append(f"Morale {total}: the crew is frozen with terror.")
         return False
@@ -664,6 +686,32 @@ def _something_else(sail: Sail, order: JSON, by: str | None) -> None:
         raise IntentError("say what the crew does for 'something_else'")
     who = sail.changes.name(by) if by else "The crew"
     sail.changes.notes.append(f"{who}: {what.strip()} (the GM decides how it goes).")
+
+
+def extra_orders(sea: Sea, block: JSON) -> int:
+    """Crew actions a round beyond the usual, from the ship's specialists."""
+    return sum(s.orders for s in sea.aboard(block))
+
+
+def _turn_wind(sail: Sail, party: str, order: JSON) -> None:
+    """A specialist turns the wind: its side, and how hard it blows (speed)."""
+    allowed = sum(s.winds for s in sail.sea.aboard(sail.block(party)))
+    used = sail.fight.setdefault("winds_turned", {}).get(party, 0)
+    if "wind" not in sail.fight:
+        raise IntentError("this sea fight is played without the wind rules")
+    if used >= allowed:
+        raise IntentError("no one aboard can turn the wind now")
+    side, speed = order.get("side"), order.get("speed", 0)
+    if side not in hexes.FACINGS or type(speed) is not int or not -1 <= speed <= 1:
+        raise IntentError(f"side is one of {', '.join(hexes.FACINGS)}; speed is -1, 0 or 1")
+    sail.fight["winds_turned"][party] = used + 1
+    sail.fight["wind"] = hexes.FACINGS.index(side)
+    sail.fight["weather"] = (
+        {"effect": "speed", "range": 0, "speed": speed, "damage": None}
+        if speed
+        else {"effect": "fair"}
+    )
+    sail.changes.notes.append(f"The wind turns to blow from the {side}.")
 
 
 def _alongside(sail: Sail, party: str, target: object, order: str) -> str | None:
@@ -685,12 +733,23 @@ def _alongside(sail: Sail, party: str, target: object, order: str) -> str | None
 
 
 def _party_volley(
-    sail: Sail, party: str, order: str, entries: list[JSON], bys: list[str | None]
+    sail: Sail,
+    party: str,
+    order: str,
+    entries: list[JSON],
+    bys: list[str | None],
+    spare: list[int] | None = None,
 ) -> None:
-    """Every attack the guns make this turn: each PC firing adds to one roll (D-124)."""
-    count = sail.attacks(party, order)
-    if len(entries) > count:
-        raise IntentError(f"the {order.replace('_', ' ')} make {count} attack(s) this turn")
+    """Every attack the guns make this turn: each PC firing adds to one roll (D-124). An
+    extra crew action from a specialist (``spare``) fires the guns again."""
+    once = sail.attacks(party, order)
+    again = max(0, -(-len(entries) // once) - 1)
+    left = spare[0] if spare else 0
+    if again > left:
+        raise IntentError(f"the {order.replace('_', ' ')} make {once} attack(s) this turn")
+    if spare and again:
+        spare[0] -= again
+    count = once * (1 + again)
     first = entries[0].get("target")
     for i in range(count):
         target = entries[i].get("target", first) if i < len(entries) else first

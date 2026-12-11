@@ -5,9 +5,10 @@ stuns them for the next round and the relic sleeps until dawn; a 1 also spends t
 and costs HP. A ritual is cast from a daily number of casts (rolled at the day's first
 cast, plus Spirit): a Spirit test, made easier by taking longer or spilling blood, harder
 under duress. A success spends a cast; a failure locks that ritual until dawn and rolls a
-mishap. The same mishap twice kills the caster. Kept on the sheet: ``rituals`` (known),
-``casts`` (``day`` and ``left``), ``rituals_locked`` and ``relics_asleep`` (name to the
-clock time it wakes) and ``mishaps`` (the numbers rolled).
+mishap. With no casts left, nothing is cast (``None``). The same mishap twice kills the
+caster. Kept on the sheet: ``rituals`` (known), ``casts`` (``day`` and ``left``),
+``rituals_locked`` and ``relics_asleep`` (name to the clock time it wakes) and
+``mishaps`` (the numbers rolled).
 """
 
 from __future__ import annotations
@@ -103,7 +104,7 @@ def apply(
             min(top, int(changes[caster].get(effect.ability, 0)) + effect.amount),
         )
         notes.append(f"{changes.name(caster)}'s {effect.ability} rises from {now}.")
-    for eid in targets if effect.needs_targets else ():
+    for eid in targets if kind in ("harm", "heal", "condition", "revive") else ():
         _on_target(effect, pack, changes, eid, amount, dice, party)
 
 
@@ -218,6 +219,7 @@ def use_relic(
     if strike.hit:
         return True
     if magic.stun:
+        changes.acted.add(eid)  # they just acted: the stun takes their next turn
         fight.give_condition(changes, eid, magic.stun, Roll(0, 1, 1), dice)  # the next round
     sleeping = {**(changes[eid].get("relics_asleep") or {}), name: _dawn(changes.clock)}
     changes.set(eid, "relics_asleep", sleeping)
@@ -239,7 +241,7 @@ def cast(
     dice: Dice,
     here: set[str],
     party: list[str],
-) -> bool:
+) -> bool | None:
     magic = _magic(pack)
     char, who, clock = changes[eid], changes.name(eid), changes.clock
     if str(char.get("class")) in magic.no_rituals:
@@ -275,8 +277,9 @@ def cast(
         casts = {"day": clock // DAY, "left": left}
         changes.notes.append(f"{who} can cast {left} ritual(s) today.")
     if int(casts.get("left", 0)) <= 0:
-        changes.set(eid, "casts", casts)
-        raise IntentError(f"{who} has cast all the rituals they can today")
+        changes.set(eid, "casts", casts)  # a day's roll of none still stands
+        changes.notes.append(f"{who} has cast all the rituals they can today.")
+        return None
     shift, minutes = TIMES[time]
     if blood:
         changes.notes.append(f"{who} spills {blood} HP in blood.")

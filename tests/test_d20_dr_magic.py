@@ -116,8 +116,36 @@ def test_rituals_use_daily_casts_and_their_modifiers(rs):
         _do(rs, after, "cast_ritual", Script(12, 4, 2), ritual="Drowning curse", targets=["rat"]),
     )
     assert second["entities"]["rat"]["effects"]["entangled"] == 600 + 4
-    with pytest.raises(IntentError, match="all the rituals"):
-        _do(rs, second, "cast_ritual", Dice(1), ritual="Drowning curse", targets=["rat"])
+    spent = _do(rs, second, "cast_ritual", Dice(1), ritual="Drowning curse", targets=["rat"])
+    assert not spent.success and spent.summary == "Ann has no rituals left today"
+
+
+def test_a_day_with_no_casts_is_kept(rs):
+    state = _state(rs, rituals=["Sea legs"], spirit=-2)
+    none = _do(rs, state, "cast_ritual", Script(1), ritual="Sea legs")
+    after = _apply(state, none)
+    assert not none.success and after["entities"]["ann"]["casts"] == {"day": 0, "left": 0}
+    assert not _do(rs, after, "cast_ritual", Script(4), ritual="Sea legs").success
+
+
+def test_self_effects_land_on_the_caster(rs):
+    from aigm.rulesets.d20_dr import casting
+    from aigm.rulesets.d20_dr.magic import Effect
+    from aigm.rulesets.d20_dr.sheet import Changes
+
+    state = _state(rs, hp=2, max_hp=8)
+    changes = Changes(state)
+    heal = Effect("Mend", "heal", target="self", amount=0, roll=None, spirit=True)
+    casting.apply(heal, rs.pack, changes, "ann", ["ann"], Dice(1), ["ann"])
+    assert changes["ann"]["hp"] == 3
+
+
+def test_a_relic_stun_takes_the_next_turn(rs):
+    state = _state(rs, items={"Bone whistle": 1})
+    bad = _apply(
+        state, _do(rs, state, "use_relic", Script(3, 5), relic="Bone whistle", targets=["rat"])
+    )
+    assert bad["entities"]["ann"]["effects"]["stunned"] == 2
 
 
 def test_a_failed_ritual_locks_it_and_brings_a_mishap(rs):

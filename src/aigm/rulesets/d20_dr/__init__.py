@@ -939,8 +939,15 @@ class D20DR:
     def _cast_ritual(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
         here, party = self._magic_here(state, action.actor)
         ok = casting.cast(self.pack, changes, action.actor, action.params, dice, here, party)
-        summary = f"{changes.name(action.actor)} casts a ritual" + ("" if ok else ", and it fails")
-        return Resolution(ok, summary, deltas=changes.deltas, details={"notes": changes.notes})
+        who = changes.name(action.actor)
+        summary = (
+            f"{who} has no rituals left today"
+            if ok is None
+            else f"{who} casts a ritual" + ("" if ok else ", and it fails")
+        )
+        return Resolution(
+            bool(ok), summary, deltas=changes.deltas, details={"notes": changes.notes}
+        )
 
     def _learn_ritual(
         self, action: Action, state: JSON, changes: Changes, dice: Dice

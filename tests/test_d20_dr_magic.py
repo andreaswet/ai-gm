@@ -164,6 +164,8 @@ def test_blood_lowers_the_dr_and_brawlers_cast_nothing(rs):
     done = _do(rs, state, "cast_ritual", Script(1, 7, 3), ritual="Sea legs", blood=3)
     after = _apply(state, done)  # DR 12 - 3 = 9: 7 + 1 = 8 fails; blood costs 3 HP
     assert after["entities"]["ann"]["hp"] == 5 and not done.success
+    with pytest.raises(IntentError, match="at most 7"):
+        _do(rs, state, "cast_ritual", Dice(1), ritual="Sea legs", blood=8)
     state = _state(rs, rituals=["Sea legs"], **{"class": "brawler"})
     with pytest.raises(IntentError, match="can't use rituals"):
         _do(rs, state, "cast_ritual", Dice(1), ritual="Sea legs")

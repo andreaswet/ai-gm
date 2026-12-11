@@ -270,6 +270,9 @@ def cast(
         or min(duress, blood) < 0
     ):
         raise IntentError("time is action, minute or hour; duress and blood are 0 or more")
+    hp = sheet.hp(char)
+    if blood and (hp is None or blood >= hp):
+        raise IntentError(f"{who} has {hp or 0} HP and can spill at most {max(0, (hp or 1) - 1)}")
     ritual = magic.rituals[name]
     targets = _targets(ritual, eid, params, changes, here)
     casts = dict(char.get("casts") or {})
@@ -286,6 +289,10 @@ def cast(
     if blood:
         changes.notes.append(f"{who} spills {blood} HP in blood.")
         sheet.take_damage(changes, eid, blood, dice, pack, pc=eid in party)
+        if not sheet.can_fight(changes[eid], clock):
+            changes.set(eid, "casts", casts)
+            changes.notes.append(f"{who} can't finish the ritual.")
+            return False
     dr = magic.dr + shift + duress - blood
     rows: list[list[str]] = []
     strike = fight.test(pack, changes, eid, "spirit", dr, dice, rows)

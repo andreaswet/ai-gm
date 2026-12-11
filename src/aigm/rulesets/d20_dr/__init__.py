@@ -213,6 +213,14 @@ class D20DR:
             "description": "The ability tested: "
             + "; ".join(f"{a}: {self.pack.abilities[a].text}" for a in ABILITIES),
         }
+        upgrades = self.pack.sea.upgrades if self.pack.sea is not None else {}
+        upgrade = {
+            **({"enum": list(upgrades)} if upgrades else {"type": "string"}),
+            "description": "The upgrade's id: "
+            + "; ".join(
+                f"{u.id}: {u.name}" + (f" ({u.text})" if u.text else "") for u in upgrades.values()
+            ),
+        }
         difficulty = {
             "enum": list(self._words),
             "default": self._normal,
@@ -331,7 +339,7 @@ class D20DR:
                     "(once each).",
                     "properties": {
                         "kind": {"const": "upgrade_ship"},
-                        "params": {"properties": {"upgrade": {"type": "string"}}},
+                        "params": {"properties": {"upgrade": upgrade}},
                     },
                 },
                 {

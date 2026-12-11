@@ -256,7 +256,9 @@ def test_upgrades_change_the_ship_once_each_in_port(rs):
     big = _apply(state, _do(rs, state, "upgrade_ship", upgrade="big_guns"))
     assert _ship(big)["broadsides"] == "2d6+2" and _ship(big)["upgrades"] == ["big_guns"]
     with pytest.raises(IntentError, match="already has"):
-        _do(rs, big, "upgrade_ship", upgrade="big_guns")
+        _do(rs, big, "upgrade_ship", upgrade="Heavier Cannon")  # by its name too
+    schema = str(rs.action_schema())
+    assert "big_guns: heavier cannon" in schema
     beak = _apply(big, _do(rs, big, "upgrade_ship", upgrade="beak"))
     plate = _apply(beak, _do(rs, beak, "upgrade_ship", upgrade="plating"))
     ship = _ship(plate)

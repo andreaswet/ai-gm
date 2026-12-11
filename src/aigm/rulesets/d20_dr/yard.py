@@ -225,7 +225,8 @@ def upgrade(
     upgrades: Mapping[str, Upgrade], changes: Changes, ship: str, block: JSON, params: JSON
 ) -> None:
     """A shipwright's upgrade, once each, in port; ``block`` is the ship's whole block."""
-    up = upgrades.get(str(params.get("upgrade")))
+    asked = str(params.get("upgrade", "")).strip().casefold()
+    up = next((u for u in upgrades.values() if asked in (u.id.casefold(), u.name.casefold())), None)
     name = changes.name(ship)
     if up is None:
         raise IntentError(f"upgrade is one of {', '.join(upgrades) or 'none in this game'}")

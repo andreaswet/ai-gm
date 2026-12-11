@@ -1,0 +1,296 @@
+"""Sea fights for the d20_dr ruleset (D-123, D-124, issue #484)."""
+
+from __future__ import annotations
+
+import copy
+import shutil
+from pathlib import Path
+
+import pytest
+
+from aigm.core import hexes
+from aigm.dice import Dice, Roll
+from aigm.ruleset import Action, IntentError, RulesPackError, StateDelta
+from aigm.rulesets.d20_dr import D20DR, seafight, with_rules_pack
+from aigm.rulesets.d20_dr.sheet import Changes
+
+SAMPLE = Path(__file__).resolve().parents[1] / "playtests" / "rules" / "d20_dr-sample"
+
+
+class Script(Dice):
+    """Dice that show the given numbers in order, then fall back to seeded rolls."""
+
+    def __init__(self, *values: int) -> None:
+        super().__init__(0)
+        self.values = list(values)
+
+    def roll(self, count: int, sides: int, label: str = "") -> tuple[int, ...]:
+        if self.values:
+            out = tuple(self.values.pop(0) for _ in range(count))
+            assert all(1 <= v <= sides for v in out), (label, out, sides)
+            self.log.append(Roll(label, sides, out))
+            return out
+        return super().roll(count, sides, label)
+
+
+@pytest.fixture
+def rs() -> D20DR:
+    return with_rules_pack(SAMPLE)
+
+
+def _state(rs: D20DR, mine: dict | None = None, theirs: dict | None = None) -> dict:
+    pcs = {
+        pc: {"kind": "character", **rs.new_character({"name": pc.title()}), "own_ship": "gull"}
+        for pc in ("ann", "bo")
+    }
+    return {
+        "entities": {
+            **pcs,
+            "sea": {"kind": "place", "name": "The sea", "scale": "region"},
+            "gull": {
+                "kind": "place",
+                "name": "The Gull",
+                "scale": "area",
+                "inside": "sea",
+                "ship": {"type": "cog", **(mine or {})},
+            },
+            "raven": {
+                "kind": "place",
+                "name": "The Raven",
+                "scale": "area",
+                "inside": "sea",
+                "ship": {"type": "cog", **(theirs or {})},
+            },
+        },
+        "party": ["ann", "bo"],
+        "scene": {"location": "gull", "present": ["ann", "bo"]},
+        "clock": 0,
+    }
+
+
+def _turn(rs, state, dice, **params):
+    return rs.resolve(Action("ship_turn", "ann", params), state, dice)
+
+
+def _fight(result) -> dict | None:
+    return next(d.value for d in result.deltas if d.target == "@fight")
+
+
+def _with_fight(state: dict, result) -> dict:
+    out = copy.deepcopy(state)
+    out["fight"] = _fight(result)
+    for d in result.deltas:
+        if d.target in out["entities"] and d.op == "set" and "." not in d.path:
+            out["entities"][d.target][d.path] = d.value
+    return out
+
+
+def _sail(rs, state, fight_now, dice) -> seafight.Sail:
+    return seafight.Sail(rs.pack, rs.pack.sea, Changes(state), copy.deepcopy(fight_now), dice)
+
+
+def test_the_pack_reads_the_sea(rs):
+    sea = rs.pack.sea
+    assert (sea.width, sea.height, sea.range, sea.dr) == (14, 10, 12, 12)
+    assert [r.effect for r in sea.sinking][-1] == "magazine"
+
+
+def test_a_bad_sinking_effect_is_refused(tmp_path):
+    folder = tmp_path / "pack"
+    shutil.copytree(SAMPLE, folder)
+    manifest = folder / "rules.toml"
+    manifest.write_text(manifest.read_text().replace('effect = "magazine"', 'effect = "boom"'))
+    with pytest.raises(RulesPackError, match="effect"):
+        with_rules_pack(folder)
+
+
+def test_boards_are_made_by_code_and_keep_the_lanes_clear(rs):
+    sea = rs.pack.sea
+    board = seafight.make_board(sea, "rocks", Dice(3))
+    blocked = [
+        (x, y) for y in range(board.height) for x in range(board.width) if not board.is_open((x, y))
+    ]
+    assert len(blocked) == 6
+    assert all(abs(y - sea.height // 2) > 1 for _, y in blocked)
+    assert seafight.make_board(sea, "rocks", Dice(3)) == board
+    assert seafight.make_board(sea, None, Dice(3)).rows == ("." * 14,) * 10
+
+
+def test_the_beam_arcs():
+    at = (5, 5)
+    for facing in range(6):
+        ahead = hexes.neighbour(hexes.neighbour(at, facing), facing)
+        assert not seafight.in_arc(at, facing, ahead)
+        side = hexes.neighbour(hexes.neighbour(at, facing + 2), facing + 1)
+        assert seafight.in_arc(at, facing, side)
+
+
+def test_the_first_turn_starts_the_fight_and_the_enemy_answers(rs):
+    state = _state(rs)
+    result = _turn(rs, state, Dice(4), target="raven", moves=["ahead"])
+    assert result.success
+    fight_now = _fight(result)
+    assert fight_now["sea"] and fight_now["party_ship"] == "gull" and fight_now["foes"] == ["raven"]
+    assert set(fight_now["ships"]) == {"gull", "raven"}
+    assert fight_now["round"] == 2
+    assert "A sea fight with The Raven begins." in result.details["notes"]
+    for delta in result.deltas:
+        if delta.target != "@fight":
+            assert rs.validate_delta(delta, state), delta
+
+
+def test_a_fight_needs_the_party_aboard_its_own_ship(rs):
+    state = _state(rs)
+    state["entities"]["ann"]["own_ship"] = None
+    assert not _turn(rs, state, Dice(1), target="raven", moves=["ahead"]).success
+    with pytest.raises(IntentError):
+        _turn(rs, _state(rs), Dice(1), target="gull", moves=["ahead"])
+
+
+def test_moves_follow_the_book(rs):
+    state = _state(rs)
+    fight_now = seafight.start(rs.pack.sea, "gull", ["raven"], ["ann", "bo"], None, Dice(1))
+    sail = _sail(rs, state, fight_now, Dice(1))
+    with pytest.raises(IntentError, match="at least one"):
+        sail.move("gull", [], 0, 0)
+    with pytest.raises(IntentError, match="once in each hex"):
+        sail.move("gull", ["port", "port", "ahead"], 0, 0)
+    with pytest.raises(IntentError, match="no turns left"):
+        sail.move("gull", ["port", "ahead", "port", "ahead", "port", "ahead"], 0, 0)
+    start = seafight._hex(sail.spot("gull"))
+    moved = sail.move("gull", ["ahead"] * 9, 0, 0)  # a cog's speed is 3: the rest is cut
+    assert moved == 3 and hexes.distance(start, seafight._hex(sail.spot("gull"))) == 3
+    sail.move("gull", ["starboard", "ahead", "starboard", "ahead"], 0, 1)
+    assert sail.spot("gull")["facing"] == 4
+
+
+def test_an_anchored_ship_stays_put(rs):
+    state = _state(rs)
+    fight_now = seafight.start(rs.pack.sea, "gull", ["raven"], ["ann"], None, Dice(1))
+    fight_now["ships"]["gull"]["anchored"] = True
+    sail = _sail(rs, state, fight_now, Dice(1))
+    assert sail.move("gull", [], 0, 0) == 0
+    with pytest.raises(IntentError, match="anchored"):
+        sail.move("gull", ["ahead"], 0, 0)
+
+
+def _alongside(rs, state):
+    """A fight with the Raven two hexes off the Gull's starboard beam."""
+    fight_now = seafight.start(rs.pack.sea, "gull", ["raven"], ["ann", "bo"], None, Dice(1))
+    gull = (4, 5)
+    fight_now["ships"]["gull"] = {"at": hexes.hex_name(gull), "facing": 0}
+    side = hexes.neighbour(hexes.neighbour(gull, 2), 2)
+    fight_now["ships"]["raven"] = {"at": hexes.hex_name(side), "facing": 0}
+    return fight_now
+
+
+def test_broadsides_hit_soak_and_crit(rs):
+    state = _state(rs)
+    sail = _sail(rs, state, _alongside(rs, state), Script(15, 5, 4, 1))
+    sail.fire("gull", "broadsides", "raven", "ann")  # d20 15, 2d6 = 9, hull d2 = 1
+    assert sail.block("raven")["hp"] == 32
+    sail = _sail(rs, state, _alongside(rs, state), Script(20, 5, 4, 1))
+    sail.fire("gull", "broadsides", "raven", None)  # crit: 18 less the hull's 1, then a tier down
+    block = sail.block("raven")
+    assert block["armor"] == 0 and block["hp"] == 23
+
+
+def test_a_fumble_misfires_until_repaired(rs):
+    state = _state(rs)
+    sail = _sail(rs, state, _alongside(rs, state), Script(1))
+    sail.fire("gull", "broadsides", "raven", None)
+    assert sail.block("gull")["misfired"] == ["broadsides"]
+    with pytest.raises(IntentError, match="misfired"):
+        seafight._party_fire(sail, "gull", "broadsides", "raven", None)
+    sail.dice = Script(18)
+    seafight._repair(sail, "gull", "ann")
+    assert sail.block("gull")["misfired"] == []
+
+
+def test_repairs_stop_at_half_the_hull(rs):
+    state = _state(rs, mine={"hp": 18})
+    sail = _sail(rs, state, _alongside(rs, state), Script(18, 6))
+    seafight._repair(sail, "gull", "ann")
+    assert sail.block("gull")["hp"] == 20
+
+
+def test_broadsides_need_the_target_off_a_side(rs):
+    state = _state(rs)
+    fight_now = _alongside(rs, state)
+    fight_now["ships"]["raven"]["at"] = hexes.hex_name((4, 1))  # dead ahead
+    sail = _sail(rs, state, fight_now, Dice(1))
+    with pytest.raises(IntentError, match="side"):
+        seafight._party_fire(sail, "gull", "broadsides", "raven", None)
+    seafight._party_fire(sail, "gull", "small_arms", "raven", None)  # small arms fire anywhere
+
+
+def test_a_derelict_sinks_or_blows_up(rs):
+    state = _state(rs, theirs={"hp": 0})
+    sail = _sail(rs, state, _alongside(rs, state), Script(5))
+    sail.hurt("raven", 3, "shot")
+    assert sail.spot("raven")["sunk"] and sail.block("raven")["sunk"]
+    state = _state(rs, mine={"hp": 0})
+    sail = _sail(rs, state, _alongside(rs, state), Script(8))
+    sail.hurt("gull", 3, "shot")
+    assert all(sail.changes[pc]["dead"] for pc in ("ann", "bo"))
+    state = _state(rs, theirs={"hp": 0})
+    sail = _sail(rs, state, _alongside(rs, state), Script(3, 2))
+    sail.hurt("raven", 3, "shot")
+    assert sail.spot("raven")["sinks_at"] == 3 and not sail.spot("raven").get("sunk")
+
+
+def test_the_fight_ends_when_no_enemy_can_fight(rs):
+    state = _state(rs, theirs={"hp": 1})
+    fight_now = _alongside(rs, state)
+    state["fight"] = fight_now
+    # Party first (6 vs 1), broadsides 20 then 6+6 doubled, hull d2 1: the Raven is a derelict.
+    orders = [{"order": "drop_anchor"}, {"order": "broadsides"}]
+    result = _turn(rs, state, Script(6, 1, 20, 6, 6, 1), moves=[], orders=orders)
+    assert result.success
+    assert _fight(result) is None
+    assert "The sea fight is over." in result.details["notes"]
+
+
+def test_too_many_or_repeated_orders_are_refused(rs):
+    state = _state(rs)
+    state["fight"] = _alongside(rs, state)
+    with pytest.raises(IntentError, match="once"):
+        _turn(
+            rs, state, Dice(1), moves=["ahead"], orders=[{"order": "repair"}, {"order": "repair"}]
+        )
+    with pytest.raises(IntentError, match="at most"):
+        _turn(
+            rs,
+            state,
+            Dice(1),
+            moves=["ahead"],
+            orders=[{"order": "repair"}, {"order": "full_sail"}, {"order": "come_about"}],
+        )
+
+
+def test_the_enemy_turns_to_bring_its_guns_to_bear(rs):
+    state = _state(rs)
+    fight_now = seafight.start(rs.pack.sea, "gull", ["raven"], ["ann"], None, Dice(1))
+    sail = _sail(rs, state, fight_now, Dice(2))
+    seafight.enemy_turn(sail, "raven", "gull")
+    raven, gull = sail.spot("raven"), sail.spot("gull")
+    at = seafight._hex(raven)
+    assert seafight.in_arc(at, raven["facing"], seafight._hex(gull))
+    assert any("broadsides" in n for n in sail.changes.notes)
+
+
+def test_a_sea_fight_is_replayable(rs):
+    state = _state(rs)
+    one = _turn(rs, state, Dice(9), target="raven", moves=["ahead", "port", "ahead"])
+    two = _turn(rs, state, Dice(9), target="raven", moves=["ahead", "port", "ahead"])
+    assert one.deltas == two.deltas
+
+
+def test_person_fight_hooks_leave_a_sea_fight_alone(rs):
+    state = _state(rs)
+    state["fight"] = _alongside(rs, state)
+    action = Action("ship_turn", "ann", {})
+    out = rs.resolve_attacks(action, None, state, Dice(1))
+    assert out.deltas == []
+    assert rs.defence_choices(action, out, state, Dice(1)) == []
+    assert StateDelta("set", "@fight", "", None) not in out.deltas

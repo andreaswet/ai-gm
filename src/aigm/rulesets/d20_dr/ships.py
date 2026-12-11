@@ -28,7 +28,18 @@ COUNTS = ("hp", "max_hp", "speed", "crew", "crew_min", "crew_max", "cargo", "car
 MODIFIERS = ("agility", "skill")
 TIERS = ("armor", "armor_max")
 KEYS = frozenset(
-    ("type", *COUNTS, *MODIFIERS, *TIERS, *WEAPONS, "morale", "misfired", "careened", "upgrades")
+    (
+        "type",
+        *COUNTS,
+        *MODIFIERS,
+        *TIERS,
+        *WEAPONS,
+        "morale",
+        "misfired",
+        "careened",
+        "upgrades",
+        "sunk",
+    )
 )
 MODIFIER_RANGE = (-6, 6)
 
@@ -154,6 +165,8 @@ def _value_ok(key: str, value: object, types: Mapping[str, ShipType]) -> bool:
         return True
     if key in ("morale",):
         return value is None or type(value) is int
+    if key == "sunk":
+        return type(value) is bool
     if key == "careened":
         return type(value) is int and value >= 0
     if key in ("misfired", "upgrades"):

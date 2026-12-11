@@ -40,8 +40,14 @@ def state_word(rules: D20DR, char: JSON, clock: int) -> str:
     return ", ".join(["standing", *held])
 
 
+def person_fight(state: JSON) -> JSON | None:
+    """The fight in progress when it is one between people, not a sea fight (D-124)."""
+    fight_now = state.get("fight")
+    return fight_now if isinstance(fight_now, dict) and not fight_now.get("sea") else None
+
+
 def _foes_up(rules: D20DR, state: JSON) -> list[str]:
-    fight_now = state.get("fight") or {}
+    fight_now = person_fight(state) or {}
     chars = state["entities"]
     clock = int(state.get("clock", 0))
     return [
@@ -121,7 +127,7 @@ def panel(rules: D20DR, actor: str, state: JSON) -> Panel | None:
     if not isinstance(chars.get(actor), dict):
         return None
     clock = int(state.get("clock", 0))
-    fight_now = state.get("fight")
+    fight_now = person_fight(state)
     ids = [*party_here(state, actor), *((fight_now or {}).get("foes") or ())]
     rows = tuple(
         PanelRow(

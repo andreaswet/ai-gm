@@ -656,6 +656,7 @@ class D20DR:
             return Resolution(False, f"{who} is in a fight on deck, not at the helm")
         crew = [pc for pc in pcs if self._cannot_act(pc, changes) is None]
         seafight.check_turn(params, crew)
+        started = not fight_now
         if not fight_now:
             target = params.get("target")
             enemy = ships.ship_place(state, target)
@@ -675,6 +676,8 @@ class D20DR:
             changes.notes.append(f"A sea fight with {changes.name(enemy)} begins.")
         sail = seafight.Sail(self.pack, sea, changes, copy.deepcopy(fight_now), dice)
         sail.fight["aboard"] = {here: pcs}
+        if started and any("terrifying" in sail.traits(f) for f in sail.fight["foes"]):
+            sail.fight["terrified"] = True  # until the crew passes a morale test
         weathered = False  # the weather's harm stands whatever the party then orders
         if sea.wind and "wind" in sail.fight:
             weathered = True

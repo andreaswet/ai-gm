@@ -10,6 +10,11 @@ the ship types under ``[ships.<id>]``:
 - ``broadsides_attacks``, ``small_arms_attacks``: for big ships, how many attacks the guns
   make as the hull wears down, e.g. ``[3, 2, 1]`` is 3 above two thirds of max HP, 2 above
   one third, then 1. Left out, the guns make one attack.
+- ``traits``: what sets a type apart in a sea fight: ``winds_of_hell`` (the wind never
+  slows it), ``undead_fortitude`` (a DR test to stay at 1 HP instead of 0), ``terrifying``
+  (the party's crew takes no crew action until it passes a morale test) and ``monster`` (a
+  sea beast: it closes in and rams, and dies at 0 HP). ``crew_min``, ``crew_max`` and
+  ``cargo`` may be left out (0) for beasts.
 - ``wind`` (with the wind rules): ``normal``, ``close`` (full speed close to the wind) or
   ``none`` (not moved by the wind at all); ``oars``: hexes it can always move, wind or not.
 
@@ -49,6 +54,7 @@ KEYS = frozenset(
 )
 MODIFIER_RANGE = (-6, 6)
 WIND_KINDS = ("normal", "close", "none")
+TRAITS = ("winds_of_hell", "undead_fortitude", "terrifying", "monster")
 
 
 @dataclass(frozen=True)
@@ -70,6 +76,7 @@ class ShipType:
     attacks: Mapping[str, tuple[int, ...]] | None = None
     wind: str = "normal"
     oars: int = 0
+    traits: frozenset[str] = frozenset()
 
     def attacks_now(self, weapon: str, hp: int, max_hp: int) -> int:
         """How many attacks ``weapon`` makes with the hull at ``hp`` of ``max_hp``."""
@@ -97,6 +104,9 @@ def read(data: Mapping[str, Any]) -> dict[str, ShipType]:
         if not isinstance(row, dict):
             raise ValueError(f"{where} must be a table")
         guns = {k: roll_of(row[k], f"{where}.{k}") for k in WEAPONS if k in row}
+        traits = row.get("traits", [])
+        if not isinstance(traits, list) or any(t not in TRAITS for t in traits):
+            raise ValueError(f"{where}.traits must be a list of: {', '.join(TRAITS)}")
         attacks = {}
         for k in ("broadsides", "small_arms"):
             steps = row.get(f"{k}_attacks")
@@ -117,13 +127,14 @@ def read(data: Mapping[str, Any]) -> dict[str, ShipType]:
             _whole(row, "agility", where, low, high),
             _whole(row, "speed", where, 0),
             _whole(row, "skill", where, low, high),
-            _whole(row, "crew_min", where, 0),
-            _whole(row, "crew_max", where, 1),
-            _whole(row, "cargo", where, 0),
+            _whole(row, "crew_min", where, 0) if "crew_min" in row else 0,
+            _whole(row, "crew_max", where, 0) if "crew_max" in row else 0,
+            _whole(row, "cargo", where, 0) if "cargo" in row else 0,
             text=str(row.get("text", "")),
             attacks=attacks,
             wind=str(row.get("wind", "normal")),
             oars=_whole(row, "oars", where, 0) if "oars" in row else 0,
+            traits=frozenset(traits),
             **guns,
         )
         if ship.wind not in WIND_KINDS:

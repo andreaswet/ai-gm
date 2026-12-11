@@ -602,3 +602,62 @@ def test_a_storm_that_wrecks_the_party_ship_keeps_its_harm(windy):
     notes = result.details["notes"]
     assert "The Gull is a derelict: the turn is lost." in notes
     assert _with_fight(state, result)["entities"]["gull"]["ship"]["hp"] == 0
+
+
+def test_ship_traits_are_checked(tmp_path):
+    shutil.copytree(SAMPLE, tmp_path / "p")
+    rules = tmp_path / "p" / "rules.toml"
+    rules.write_text(rules.read_text().replace('traits = ["monster"]', 'traits = ["dragon"]'))
+    with pytest.raises(RulesPackError, match="traits"):
+        with_rules_pack(tmp_path / "p")
+
+
+def test_winds_of_hell_ignore_the_wind(windy):
+    state = _state(windy, theirs={"type": "ghost_cog"})
+    sail = _windy_sail(windy, state, 0, "becalmed")  # in irons and becalmed
+    sail.spot("raven")["facing"] = 0
+    assert sail.speed_now("raven") == (3, 2) and sail.point("raven") is None
+
+
+def test_undead_fortitude_holds_at_one_hp(rs):
+    state = _state(rs, theirs={"type": "ghost_cog", "hp": 3})
+    sail = _sail(rs, state, _alongside(rs, state), Script(11))  # 11 + skill 1 = DR 12
+    sail.hurt("raven", 5, "A shot")
+    assert sail.block("raven")["hp"] == 1
+    sail = _sail(rs, state, _alongside(rs, state), Script(10))
+    sail.hurt("raven", 5, "A shot")
+    assert sail.block("raven")["hp"] == 0
+
+
+def test_a_terrifying_foe_freezes_the_crew_until_morale_holds(rs):
+    state = _state(rs, theirs={"type": "ghost_cog"})
+    orders = [{"order": "full_sail"}]
+    frozen = _turn(rs, state, Script(6, 1, 1, 1), target="raven", moves=["ahead"], orders=orders)
+    notes = frozen.details["notes"]
+    assert "Morale 3: the crew is frozen with terror." in notes
+    assert not any(n.startswith("full sail") for n in notes)
+    assert _fight(frozen)["terrified"] is True
+    state["fight"] = _fight(frozen)
+    steady = _turn(rs, state, Script(6, 1, 2, 1, 15), moves=["ahead"], orders=orders)
+    assert "Morale 4: the crew masters its fear." in steady.details["notes"]
+    assert "terrified" not in _fight(steady)
+
+
+def test_a_sea_beast_closes_in_rams_and_dies_at_zero(rs):
+    state = _state(rs, theirs={"type": "sea_beast"})
+    fight_now = _alongside(rs, state)
+    sail = _sail(rs, state, fight_now, Script(4, 4, 1))  # beast 2d8 = 8 + moved, Gull's hull 1
+    seafight.enemy_turn(sail, "raven", "gull")
+    gull, raven = (
+        hexes.parse_hex(sail.spot("gull")["at"]),
+        hexes.parse_hex(sail.spot("raven")["at"]),
+    )
+    assert hexes.distance(gull, raven) == 1
+    assert sail.block("gull")["hp"] < 40  # the beast rammed
+    assert not any(n.startswith("broadsides") for n in sail.changes.notes)
+    sail.hurt("raven", 99, "A broadside")
+    assert not sail.afloat("raven")
+    assert any("is slain" in n for n in sail.changes.notes)
+    state["fight"] = _touching(rs, state)
+    with pytest.raises(IntentError, match="beast"):
+        _turn(rs, state, Script(6, 1), moves=[], orders=[{"order": "board"}])

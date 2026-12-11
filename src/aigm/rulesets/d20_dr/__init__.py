@@ -19,6 +19,7 @@ from aigm.ruleset import (
     JSON,
     Action,
     AttackRecord,
+    Bar,
     CardPart,
     CardVersus,
     Choice,
@@ -34,7 +35,7 @@ from aigm.ruleset import (
     StateDelta,
     UnknownTargetError,
 )
-from aigm.rulesets.d20_dr import creation, effects, fight, gear, sheet
+from aigm.rulesets.d20_dr import creation, effects, fight, gear, panel, sheet
 from aigm.rulesets.d20_dr.pack import ABILITIES, RulesPack, load_rules_pack
 from aigm.rulesets.d20_dr.sheet import Changes
 
@@ -690,7 +691,7 @@ class D20DR:
                 for flag in ("morale_tested", "fled", "surrendered"):
                     if changes[foe.id].get(flag) is True:
                         changes.set(foe.id, flag, False)
-            self._terrify(changes, foes, _party_here(state, action.actor), dice)
+            self._terrify(changes, foes, panel.party_here(state, action.actor), dice)
             changes.notes.append(
                 "The foes act first." if fight_now["first"] == "foes" else "The party acts first."
             )
@@ -704,7 +705,7 @@ class D20DR:
                 self._morale(changes, _roster(fight_now, foes, changes), dice)
             if foes_act:
                 picks = _defence_picks(base, phase)
-                here = _party_here(state, action.actor)
+                here = panel.party_here(state, action.actor)
                 # The foes acting now, and after the action the party too, have had their turn.
                 changes.acted = {f.id for f in foes} | (set(here) if phase == "after" else set())
                 attacks, pending = self._foes_attack(changes, action, foes, dice, picks, ask, here)
@@ -946,13 +947,16 @@ class D20DR:
         return None  # foes attack the acting character
 
     def panel(self, actor: str, state: JSON) -> Panel | None:
-        return None
+        return panel.panel(self, actor, state)
 
     def turn_of(self, state: JSON) -> str | None:
-        return None
+        return None  # the party acts in any order
 
     def press(self, actor: str, button: str, option: str | None, state: JSON) -> Action:
-        raise IntentError(f"no button {button!r}")
+        return panel.press(self, actor, button, option, state)
+
+    def bars(self, character: JSON) -> tuple[Bar, ...]:
+        return panel.luck_bar(character)
 
     def cannot_act(self, action: Action, state: JSON) -> str | None:
         return self._cannot_act(action.actor, Changes(state))
@@ -1156,14 +1160,6 @@ def _attack_json(attack: gear.FoeAttack) -> JSON:
     if attack.on_hit is not None:
         row["on_hit"] = effects.on_hit_json(attack.on_hit)
     return row
-
-
-def _party_here(state: JSON, actor: str) -> list[str]:
-    """The player characters in the scene: the party members present, or the actor."""
-    party = list(state.get("party") or [])
-    present = (state.get("scene") or {}).get("present") or []
-    here = [pc for pc in party if pc in present or pc == actor]
-    return here or [actor]
 
 
 def _acted_before(state: JSON, action: Action) -> set[str]:

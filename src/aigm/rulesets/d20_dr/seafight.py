@@ -173,7 +173,9 @@ class Sail:
         """The hexes and turns a ship has at the start of its turn, wind and weather counted."""
         block = self.block(sid)
         kind, point = self.types[block["type"]], self.point(sid)
-        speed = max(0, block["speed"] + yard.fouled(self.sea.repair, block, self.changes.clock))
+        clock = self.changes.clock
+        speed = block["speed"] + yard.fouled(self.sea.repair, block, clock)
+        speed = max(0, speed + yard.boon(block, "speed", clock))
         if point is None:
             return speed, 2
         weather = self.fight.get("weather") or {}
@@ -196,7 +198,9 @@ class Sail:
 
     # --- tests and damage ---
 
-    def test(self, sid: str, order: str, by: str | None, rows: list[str]) -> int | None:
+    def test(
+        self, sid: str, order: str, by: str | None, rows: list[str], target: str | None = None
+    ) -> int | None:
         """The ship's d20 test for ``order``; the natural roll, or ``None`` when it failed."""
         number, ability = ORDER_ABILITY[order]
         block = self.block(sid)
@@ -205,6 +209,9 @@ class Sail:
             bonus += sheet.ability(self.changes[by], ability, self.changes.clock)
         crew = self.sea.aboard(block)
         dr = self.sea.dr + sum(s.dr_for(order) for s in crew)
+        if order in FIRE:  # songs: steadier gunners, and a ship that is hard to hit
+            dr += yard.boon(block, "attack_dr", self.changes.clock)
+            dr += int((self.fight.get("guarded") or {}).get(target, 0)) if target else 0
         label = f"{self.changes.name(sid)} {order.replace('_', ' ')}"
         for again in (False, True):
             (d20,) = self.dice.roll(1, 20, label=label + (" reroll" if again else ""))
@@ -216,6 +223,11 @@ class Sail:
                 break
             self.fight["rerolls"][sid] = used + 1
             rows.append("A specialist has it done again.")
+        luck = block.get("luck", 0)
+        if not ok and d20 != 1 and luck and total >= dr - fight.LUCK_DR:
+            self.set_block(sid, luck=luck - 1)
+            rows.append("The ship's luck carries it (one luck spent).")
+            ok = True
         return d20 if ok else (1 if d20 == 1 else None)
 
     def fire(self, sid: str, order: str, target: str, by: str | None) -> None:
@@ -223,7 +235,7 @@ class Sail:
         name, aim = self.changes.name(sid), self.changes.name(target)
         block = self.block(sid)
         rows: list[str] = []
-        d20 = self.test(sid, order, by, rows)
+        d20 = self.test(sid, order, by, rows, target)
         notes.extend(rows)
         if d20 == 1:
             self.set_block(sid, misfired=sorted({*block["misfired"], order}))
@@ -514,6 +526,9 @@ def start(
 def _new_wind(sail: Sail) -> None:
     """Reroll the wind's side; in a storm, the same side again batters every ship."""
     before = sail.fight.get("wind")
+    if int(sail.fight.get("wind_held_until", 0)) > sail.changes.clock:
+        sail.changes.notes.append("The sung wind holds.")
+        return
     (side,) = sail.dice.roll(1, 6, label="wind")
     sail.fight["wind"] = side - 1
     sail.changes.notes.append(f"The wind now blows from the {hexes.FACINGS[side - 1]}.")
@@ -671,6 +686,7 @@ def party_turn(sail: Sail, actor: str, params: JSON, pcs: list[str]) -> None:
 def _steady(sail: Sail, party: str) -> bool:
     """A morale test against a terrifying foe: 2d6 + crew skill, under 4 fails."""
     bonus = sum(s.morale for s in sail.sea.aboard(sail.block(party)))
+    bonus += yard.boon(sail.block(party), "morale", sail.changes.clock)
     total = sum(sail.dice.roll(2, 6, label="morale")) + sail.skill(party) + bonus
     if total < sail.sea.morale:
         sail.changes.notes.append(f"Morale {total}: the crew is frozen with terror.")
@@ -848,12 +864,20 @@ def end_round(sail: Sail) -> bool:
     for sid, spot in sail.fight["ships"].items():
         if not spot.get("sunk") and spot.get("sinks_at") is not None and spot["sinks_at"] <= round_:
             sail.sink(sid, 0)
-    party = sail.fight["party_ship"]
-    able = [f for f in sail.fight["foes"] if sail.afloat(f) and not sail.derelict(f)]
-    if sail.fight.get("boarded") or not sail.afloat(party) or not able:
-        for sid, spot in sail.fight["ships"].items():
-            if not spot.get("sunk") and spot.get("sinks_at") is not None:
-                sail.sink(sid, 0)  # the fight is over, but the water still comes in
+    if over(sail):
         return False
     sail.fight["round"] = round_ + 1
+    return True
+
+
+def over(sail: Sail) -> bool:
+    """Whether the fight has ended (boarded, the party ship gone, no enemy able to fight);
+    when it has, what is due to sink sinks now."""
+    party = sail.fight["party_ship"]
+    able = [f for f in sail.fight["foes"] if sail.afloat(f) and not sail.derelict(f)]
+    if not (sail.fight.get("boarded") or not sail.afloat(party) or not able):
+        return False
+    for sid, spot in sail.fight["ships"].items():
+        if not spot.get("sunk") and spot.get("sinks_at") is not None:
+            sail.sink(sid, 0)  # the fight is over, but the water still comes in
     return True

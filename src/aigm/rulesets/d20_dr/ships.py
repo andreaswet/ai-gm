@@ -69,6 +69,10 @@ KEYS = frozenset(
         "shared_at",
         "spirits",
         "specialists",
+        "shanties",
+        "songs",
+        "boons",
+        "luck",
     )
 )
 MODIFIER_RANGE = (-6, 6)
@@ -239,9 +243,33 @@ def _value_ok(key: str, value: object, types: Mapping[str, ShipType]) -> bool:
         return value is None or _voyage_ok(value)
     if key in ("careened", "prize_at", "shared_at", "spirits"):
         return type(value) is int and value >= 0
-    if key in ("misfired", "upgrades", "specialists"):
+    if key == "luck":
+        return type(value) is int and value >= 0
+    if key == "songs":
+        return _songs_ok(value)
+    if key == "boons":
+        return isinstance(value, list) and all(
+            isinstance(b, dict)
+            and isinstance(b.get("kind"), str)
+            and type(b.get("amount")) is int
+            and type(b.get("until")) is int
+            for b in value
+        )
+    if key in ("misfired", "upgrades", "specialists", "shanties"):
         return isinstance(value, list) and all(isinstance(v, str) for v in value)
     return False
+
+
+def _songs_ok(value: object) -> bool:
+    """The day's song count: ``day`` and ``sung`` whole numbers, ``hushed`` song to time."""
+    if not isinstance(value, dict) or not set(value) <= {"day", "sung", "hushed"}:
+        return False
+    if any(type(value.get(k, 0)) is not int or value.get(k, 0) < 0 for k in ("day", "sung")):
+        return False
+    hushed = value.get("hushed", {})
+    return isinstance(hushed, dict) and all(
+        isinstance(k, str) and type(v) is int for k, v in hushed.items()
+    )
 
 
 def _voyage_ok(value: object) -> bool:

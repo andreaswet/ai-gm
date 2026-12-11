@@ -40,6 +40,26 @@ STAMPS = ("careened", "prize_at", "shared_at")
 # --- what time does to a ship ---
 
 
+def boon(block: JSON, kind: str, clock: int) -> int:
+    """The sum of a ship's lasting changes of ``kind`` (such as a song's) not yet run out."""
+    return sum(
+        int(b.get("amount", 0))
+        for b in block.get("boons") or ()
+        if isinstance(b, dict) and b.get("kind") == kind and int(b.get("until", 0)) > clock
+    )
+
+
+def add_boon(changes: Changes, ship: str, kind: str, amount: int, until: int) -> None:
+    held = dict(changes[ship].get("ship") or {})
+    live = [
+        b
+        for b in held.get("boons") or ()
+        if isinstance(b, dict) and int(b.get("until", 0)) > changes.clock
+    ]
+    held["boons"] = [*live, {"kind": kind, "amount": amount, "until": until}]
+    changes.set(ship, "ship", held)
+
+
 def _days(block: JSON, key: str, clock: int) -> int | None:
     at = block.get(key)
     return None if type(at) is not int else max(0, clock - at) // DAY

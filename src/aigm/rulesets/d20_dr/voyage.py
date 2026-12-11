@@ -25,6 +25,10 @@ def skill_now(sea: Sea | None, block: JSON, clock: int = 0) -> tuple[int, list[s
     total, why = int(block["skill"]), []
     if sea is None:
         return total, why
+    sung = yard.boon(block, "skill", clock)
+    if sung:
+        total += sung
+        why.append(f"a song {sung:+d}")
     low = yard.spirits_now(sea.spirits, block, clock)
     if low:
         total += low
@@ -95,6 +99,7 @@ def sail_day(sea: Sea, changes: Changes, ship: str, block: JSON, params: JSON, d
     if foul:
         speed = max(1, speed + foul)
         notes.append(f"A foul hull: speed {foul:+d} until careened.")
+    speed += yard.boon(block, "speed", changes.clock)
     if trip["heading"] in sea.slow_headings and sea.slow:
         speed = max(1, speed - sea.slow)
     trip["done"] = min(trip["hexes"], trip["done"] + speed)
@@ -143,6 +148,7 @@ def morale(sea: Sea | None, changes: Changes, ship: str, block: JSON, dice: Dice
     """The crew's morale test: 2d6 + crew skill; under the pack's number fails."""
     skill, why = skill_now(sea, block, changes.clock)
     bonus = sum(s.morale for s in sea.aboard(block)) if sea is not None else 0
+    bonus += yard.boon(block, "morale", changes.clock)
     if bonus:
         why.append(f"specialists {bonus:+d}")
     total = sum(dice.roll(2, 6, label="crew morale")) + skill + bonus
@@ -157,8 +163,12 @@ def morale(sea: Sea | None, changes: Changes, ship: str, block: JSON, dice: Dice
         + (
             "they hold."
             if ok
-            else "they surrender or mutiny (the GM says which). The crew takes no orders "
-            "until a later morale test holds."
+            else (
+                "they surrender (a song keeps them from mutiny today)"
+                if yard.boon(block, "loyal", changes.clock)
+                else "they surrender or mutiny (the GM says which)"
+            )
+            + ". The crew takes no orders until a later morale test holds."
         )
     )
     return ok

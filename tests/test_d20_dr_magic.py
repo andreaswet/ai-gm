@@ -8,7 +8,8 @@ from pathlib import Path
 import pytest
 
 from aigm.dice import Dice
-from aigm.ruleset import Action, IntentError, StateDelta
+from aigm.dice import Roll as DiceRoll
+from aigm.ruleset import Action, IntentError, Pick, StateDelta
 from aigm.rulesets.d20_dr import D20DR, with_rules_pack
 from aigm.rulesets.d20_dr.sheet import DAY
 
@@ -24,6 +25,7 @@ class Script(Dice):
         if self.values:
             out = tuple(self.values.pop(0) for _ in range(count))
             assert all(1 <= v <= sides for v in out), (label, out, sides)
+            self.log.append(DiceRoll(label, sides, out))
             return out
         return super().roll(count, sides, label)
 
@@ -195,3 +197,17 @@ def test_only_those_present_are_targets_and_fights_take_an_action(rs):
     state["fight"] = {"foes": ["rat"]}
     with pytest.raises(IntentError, match="takes an action"):
         _do(rs, state, "cast_ritual", Dice(1), ritual="Sea legs", time="hour")
+
+
+def test_luck_rerolls_only_the_spirit_test(rs):
+    state = _state(rs, rituals=["Cold fire"], luck=1)
+    action = Action("cast_ritual", "ann", {"ritual": "Cold fire", "targets": ["rat"]})
+    failed = rs.resolve(action, state, Script(4, 2, 2))
+    assert not failed.success and failed.details["test"]["d20"] == 2
+    (offer,) = rs.choices(action, failed, state)
+    assert "reroll" in {o for o, _ in offer.options}
+    again = rs.choose(action, failed, Pick("luck", "reroll"), state, Script(15, 3))
+    after = _apply(state, again)
+    ann = after["entities"]["ann"]
+    assert again.success and ann["casts"] == {"day": 0, "left": 4} and ann["luck"] == 0
+    assert after["entities"]["rat"]["hp"] == 7 and "rituals_locked" not in ann

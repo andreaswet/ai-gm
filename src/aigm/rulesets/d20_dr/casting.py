@@ -193,7 +193,9 @@ def use_relic(
     dice: Dice,
     here: set[str],
     party: list[str],
-) -> bool:
+    over: fight.Overrides | None = None,
+) -> tuple[bool, fight.Strike]:
+    """The relic's power, then a Spirit test; returns whether it passed, and the test."""
     magic = _magic(pack)
     char, who = changes[eid], changes.name(eid)
     name = _find(magic.relics, params.get("relic"))
@@ -212,14 +214,14 @@ def use_relic(
         sheet.use_item(changes, eid, name)
         changes.notes.append(f"The {name} is spent.")
     rows: list[list[str]] = []
-    strike = fight.test(pack, changes, eid, "spirit", magic.dr, dice, rows)
+    strike = fight.test(pack, changes, eid, "spirit", magic.dr, dice, rows, over)
     changes.notes.append(
         f"Spirit test after the relic: d20 {strike.d20} {strike.modifier:+d} vs DR {strike.dr}."
     )
     if strike.crit:
         changes.notes.append("A natural 20: the GM decides what more comes of it.")
     if strike.hit:
-        return True
+        return True, strike
     if magic.stun:
         changes.acted.add(eid)  # they just acted: the stun takes their next turn
         fight.give_condition(changes, eid, magic.stun, Roll(0, 1, 1), dice)  # the next round
@@ -232,7 +234,7 @@ def use_relic(
         lost = sheet.roll(dice, magic.fumble_hp, "relic backlash")
         changes.notes.append(f"The {name} is destroyed, and {who} loses {lost} HP.")
         sheet.take_damage(changes, eid, lost, dice, pack, pc=eid in party)
-    return False
+    return False, strike
 
 
 def cast(
@@ -243,7 +245,10 @@ def cast(
     dice: Dice,
     here: set[str],
     party: list[str],
-) -> bool | None:
+    over: fight.Overrides | None = None,
+) -> tuple[bool | None, fight.Strike | None]:
+    """Cast a known ritual; returns None when no casts are left today, else whether the
+    Spirit test passed, and the test (None when the caster fell before it)."""
     magic = _magic(pack)
     char, who, clock = changes[eid], changes.name(eid), changes.clock
     if str(char.get("class")) in magic.no_rituals:
@@ -284,7 +289,7 @@ def cast(
     if int(casts.get("left", 0)) <= 0:
         changes.set(eid, "casts", casts)  # a day's roll of none still stands
         changes.notes.append(f"{who} has cast all the rituals they can today.")
-        return None
+        return None, None
     shift, minutes = TIMES[time]
     if blood:
         changes.notes.append(f"{who} spills {blood} HP in blood.")
@@ -292,12 +297,12 @@ def cast(
         if not sheet.can_fight(changes[eid], clock):
             changes.set(eid, "casts", casts)
             changes.notes.append(f"{who} can't finish the ritual.")
-            return False
+            return False, None
     dr = magic.dr + shift + duress - blood
     rows: list[list[str]] = []
-    strike = fight.test(pack, changes, eid, "spirit", dr, dice, rows)
+    strike = fight.test(pack, changes, eid, "spirit", dr, dice, rows, over)
     if params.get("together") is True and not strike.hit:
-        strike = fight.test(pack, changes, eid, "spirit", dr, dice, rows)  # several casters
+        strike = fight.test(pack, changes, eid, "spirit", dr, dice, rows, over)  # several casters
     changes.tick(minutes)
     changes.notes.append(f"{name}: d20 {strike.d20} {strike.modifier:+d} vs DR {strike.dr}.")
     if strike.crit or strike.fumble:
@@ -305,11 +310,11 @@ def cast(
     if strike.hit:
         changes.set(eid, "casts", {**casts, "left": int(casts["left"]) - 1})
         apply(ritual, pack, changes, eid, targets, dice, party, ritual=name)
-        return True
+        return True, strike
     changes.set(eid, "casts", casts)
     changes.set(eid, "rituals_locked", {**(char.get("rituals_locked") or {}), name: _dawn(clock)})
     mishap(magic, pack, changes, eid, dice, party, name)
-    return False
+    return False, strike
 
 
 def mishap(

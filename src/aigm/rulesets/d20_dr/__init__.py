@@ -56,6 +56,7 @@ from aigm.rulesets.d20_dr.sea import HEADINGS, STORES, Sea
 from aigm.rulesets.d20_dr.sheet import Changes
 
 SEA_FIGHT_ACTIONS = ("ship_turn", "crew_morale", "sing")
+MAGIC_TESTS = ("use_relic", "cast_ritual")  # their Spirit tests take luck
 """What may be done in a sea fight: the ship's turn, and a morale test the GM calls."""
 CODE_ONLY = (
     *ABILITIES,
@@ -930,26 +931,50 @@ class D20DR:
         here = {*((state.get("scene") or {}).get("present") or ()), actor}
         return here, party
 
-    def _use_relic(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
-        here, party = self._magic_here(state, action.actor)
-        ok = casting.use_relic(self.pack, changes, action.actor, action.params, dice, here, party)
-        summary = f"{changes.name(action.actor)} uses a relic"
-        return Resolution(ok, summary, deltas=changes.deltas, details={"notes": changes.notes})
+    def _magic_result(
+        self, ok: bool, summary: str, changes: Changes, strike: fight.Strike | None
+    ) -> Resolution:
+        details: JSON = {"notes": changes.notes}
+        if strike is not None:  # a Spirit test that luck can change
+            details["test"] = _test_record(self.pack.abilities["spirit"].name, strike)
+        return Resolution(ok, summary, deltas=changes.deltas, details=details)
 
-    def _cast_ritual(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
+    def _use_relic(
+        self,
+        action: Action,
+        state: JSON,
+        changes: Changes,
+        dice: Dice,
+        over: fight.Overrides | None = None,
+    ) -> Resolution:
+        here, party = self._magic_here(state, action.actor)
+        ok, strike = casting.use_relic(
+            self.pack, changes, action.actor, action.params, dice, here, party, over
+        )
+        summary = f"{changes.name(action.actor)} uses a relic"
+        return self._magic_result(ok, summary, changes, strike)
+
+    def _cast_ritual(
+        self,
+        action: Action,
+        state: JSON,
+        changes: Changes,
+        dice: Dice,
+        over: fight.Overrides | None = None,
+    ) -> Resolution:
         if state.get("fight") and action.params.get("time", "action") != "action":
             raise IntentError("in a fight a ritual takes an action, not a minute or an hour")
         here, party = self._magic_here(state, action.actor)
-        ok = casting.cast(self.pack, changes, action.actor, action.params, dice, here, party)
+        ok, strike = casting.cast(
+            self.pack, changes, action.actor, action.params, dice, here, party, over
+        )
         who = changes.name(action.actor)
         summary = (
             f"{who} has no rituals left today"
             if ok is None
             else f"{who} casts a ritual" + ("" if ok else ", and it fails")
         )
-        return Resolution(
-            bool(ok), summary, deltas=changes.deltas, details={"notes": changes.notes}
-        )
+        return self._magic_result(bool(ok), summary, changes, strike)
 
     def _learn_ritual(
         self, action: Action, state: JSON, changes: Changes, dice: Dice
@@ -1521,17 +1546,28 @@ class D20DR:
             raise IntentError(f"no choice {pick.choice!r} is offered")
         spent = [*(resolution.details.get("luck_spent") or ()), pick.option]
         test = resolution.details["test"]
+        magic = action.kind in MAGIC_TESTS
         over = fight.Overrides(
-            d20=None if pick.option == "reroll" else test.get("d20"),
+            # Magic may roll its Spirit test twice: its kept rolls give the d20s back.
+            d20=None if pick.option == "reroll" or magic else test.get("d20"),
             dr_shift=fight.LUCK_DR * spent.count("dr"),
             max_damage="max" in spent,
             no_fumble="fumble" in spent,
         )
         changes = Changes(state)
         changes.acted = _acted_before(state, action)
-        handler = {"test": self._test, "escape": self._escape}.get(action.kind, self._attack)
+        handler = {
+            "test": self._test,
+            "escape": self._escape,
+            "use_relic": self._use_relic,
+            "cast_ritual": self._cast_ritual,
+        }.get(action.kind, self._attack)
         # A reroll rolls everything anew; any other spend keeps the other rolls as they fell.
-        kept = resolution.details.get("rolls") if pick.option != "reroll" else None
+        # Magic rerolls only its Spirit test: the day's casts and the power's rolls stay.
+        kept = resolution.details.get("rolls") if pick.option != "reroll" or magic else None
+        if magic and pick.option == "reroll" and isinstance(kept, list):
+            label = f"{changes.name(action.actor)} {self.pack.abilities['spirit'].name}"
+            kept = [r for r in kept if not (isinstance(r, dict) and r.get("label") == label)]
         start = len(dice.log)
         rolling = fight.KeptDice(dice, list(kept)) if isinstance(kept, list) else dice
         again = handler(action, state, changes, rolling, over)

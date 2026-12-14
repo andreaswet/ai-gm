@@ -25,6 +25,11 @@ from aigm.pipeline.extraction import FACTION, LAST_PLACE
 from aigm.ruleset import JSON, StateDelta
 
 SHEET = "sheet"
+SHEET_TRIES = "sheet_tries"
+"""How many step 1 sheets code has refused for a person. Code only writes it."""
+MAX_SHEET_TRIES = 2
+"""After this many refused sheets a person stays without one, so a sheet the AI keeps
+getting wrong doesn't cost a call every turn."""
 STEP = "step"
 WRITTEN = "turn"
 """The turn a sheet's first step was written."""
@@ -176,12 +181,14 @@ def _person(state: GameState, eid: str, pcs: Collection[str]) -> bool:
 
 
 def need_sheet(state: GameState, pcs: Collection[str]) -> list[str]:
-    """Named people in the scene who have no sheet yet. Unnamed people stay thin."""
+    """Named people in the scene who have no sheet yet and tries left. Unnamed people stay
+    thin."""
     return [
         eid
         for eid in state.scene.present
         if _person(state, eid, pcs)
         and SHEET not in state.entities[eid].attrs
+        and state.entities[eid].attrs.get(SHEET_TRIES, 0) < MAX_SHEET_TRIES
         and entity_name(state.entities[eid].attrs)
     ]
 

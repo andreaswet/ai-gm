@@ -91,6 +91,7 @@ CREATION = "creation"
 HIDDEN = (
     "notes",
     "sheet",
+    "sheet_tries",
     "relationship",
     "knows_player",
     "companionship",

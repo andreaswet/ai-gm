@@ -96,8 +96,10 @@ def apply(
     rows: list[JSON] = []
     harm: list[JSON] = []
     count, sides = spell.dice or (0, 0)
+    # Power spent on more targets doesn't strengthen the dice (#458 keeps this for tables).
+    level = power - (len(aimed) - 1 if spell.extra_targets and aimed else 0)
     if spell.level_dice:  # the pack's dice for this power level (#458)
-        count, sides = spell.level_dice[min(power, len(spell.level_dice)) - 1]
+        count, sides = _level_dice(spell, level)
     elif not spell.fixed_dice:
         count += power - 1 - (len(aimed) - 1 if spell.extra_targets and aimed else 0)
     stop_chain = False
@@ -153,8 +155,10 @@ def apply(
             row["test"] = {"skill": skill, "roll": test.kept, "target": chance}
             if test.success:
                 continue
-        mine = count - lower
-        raw = sum(dice.roll(mine, sides, label=f"{spell.name} on {name}")) if mine > 0 else 0
+        mine, own_sides = count - lower, sides
+        if spell.level_dice:  # a ward lowers the power level, then the table applies
+            mine, own_sides = _level_dice(spell, level - lower) if level > lower else (0, sides)
+        raw = sum(dice.roll(mine, own_sides, label=f"{spell.name} on {name}")) if mine > 0 else 0
         if spell.effect == "push":
             row["meters"] = raw
             if fight is not None and eid in fight.get("cards", {}) and eid not in party:
@@ -313,6 +317,11 @@ def _heal(
             changes.set(eid, "injuries", injuries)
             out["injury"] = fits[0].get("text", "an injury")
     return out
+
+
+def _level_dice(spell: Spell, level: int) -> tuple[int, int]:
+    """The pack's dice for a power level, from its ``level_dice`` table (#458)."""
+    return spell.level_dice[min(max(level, 1), len(spell.level_dice)) - 1]
 
 
 def _transfer(

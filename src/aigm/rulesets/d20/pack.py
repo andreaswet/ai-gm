@@ -413,8 +413,11 @@ class ItemRule:
     burns a dose of each time it is lit."""
     fire: bool = False
     """It lights a light, such as flint and tinder (issue #411)."""
-    daily: tuple[str, int] | None = None
-    """An animal that gives this many of an item each day, such as milk (ch6-63)."""
+    daily: tuple[str, int, int] | None = None
+    """An animal that gives an item each day, such as milk (ch6-63): the item, then the
+    dice and sides rolled each day (a fixed ``count`` is that many one-sided dice, #459)."""
+    counts_as: tuple[str, ...] = ()
+    """Other items it also counts as when one matters, such as better lockpicks (#459)."""
     saddle_bag: int = 0
     """Rows it adds on an animal; at most two bags an animal count (issue #413)."""
     cuts: bool = False
@@ -457,8 +460,9 @@ class Trade:
     """Percent a won roll takes off a price (or adds when selling)."""
     sell: int = 100
     """Percent of the price a character gets when selling."""
-    drunk: str | None = None
-    """The condition each drink past a service's limit in a shift gives."""
+    drunk: tuple[str, ...] = ()
+    """Conditions each drink past a service's limit in a shift may give; the drinker picks
+    one, the first by default (#459)."""
 
 
 @dataclass(frozen=True)
@@ -1121,6 +1125,7 @@ def _item(name: str, row: object) -> ItemRule:
         fire=row.get("fire") is True,
         cuts=row.get("cuts") is True,
         daily=_daily(name, row.get("daily")),
+        counts_as=tuple(_text(v, f"items.{name}.counts_as") for v in row.get("counts_as", [])),
         saddle_bag=_whole_at_least(row.get("saddle_bag", 0), 0, f"items.{name}.saddle_bag"),
         halves=_text(row["halves"], f"items.{name}.halves") if "halves" in row else None,
         mends=_mends(name, row.get("mends")),
@@ -1129,17 +1134,17 @@ def _item(name: str, row: object) -> ItemRule:
     )
 
 
-def _daily(name: str, row: object) -> tuple[str, int] | None:
+def _daily(name: str, row: object) -> tuple[str, int, int] | None:
     if row is None:
         return None
-    if not (
-        isinstance(row, dict)
-        and isinstance(row.get("item"), str)
-        and type(row.get("count")) is int
-        and row["count"] > 0
-    ):
-        raise ValueError(f"items.{name}.daily needs an item and a count")
-    return row["item"], row["count"]
+    where = f"items.{name}.daily"
+    if not isinstance(row, dict) or not isinstance(row.get("item"), str):
+        raise ValueError(f"{where} needs an item and a count or dice")
+    if "dice" in row and "count" not in row:
+        return (row["item"], *_dice_pair(row["dice"], f"{where}.dice"))
+    if "dice" in row or type(row.get("count")) is not int or row["count"] < 1:
+        raise ValueError(f"{where} needs an item and a count or dice")
+    return row["item"], row["count"], 1
 
 
 def _whole_at_least(value: object, low: int, where: str) -> int:
@@ -1198,8 +1203,9 @@ def _trade(table: object, skills: dict[str, str], conditions: dict[str, str]) ->
     skill, drunk = table.get("skill"), table.get("drunk")
     if skill is not None and skill not in skills:
         raise ValueError("trade.skill must be a skill")
-    if drunk is not None and drunk not in conditions:
-        raise ValueError("trade.drunk must be a condition")
+    drunk = (drunk,) if isinstance(drunk, str) else tuple(drunk or ())
+    if any(c not in conditions for c in drunk):
+        raise ValueError("trade.drunk must be a condition or a list of them")
     haggle, sell = table.get("haggle", 0), table.get("sell", 100)
     if type(haggle) is not int or not 0 <= haggle <= 100 or type(sell) is not int or sell < 0:
         raise ValueError("trade.haggle and trade.sell are whole percents")

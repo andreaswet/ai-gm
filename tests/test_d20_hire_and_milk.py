@@ -27,6 +27,27 @@ def test_a_hired_guard_fights_with_the_party_until_the_hire_ends() -> None:
 def test_a_goat_gives_milk_each_new_day() -> None:
     state = _state(items={"Goat": 2})
     changes = _Changes(state)
-    assert food.daily(RS, state, changes, DAY // 2) == []
-    lines = food.daily(RS, state, changes, 2 * DAY)
+    assert food.daily(RS, state, changes, DAY // 2, Dice(1)) == []
+    lines = food.daily(RS, state, changes, 2 * DAY, Dice(1))
     assert lines == ["Wren gets 4 Goat milk"] and changes["pc"]["items"]["Goat milk"] == 4
+
+
+def test_a_daily_yield_can_be_a_dice_roll() -> None:  # issue #459
+    from dataclasses import replace
+
+    from aigm.rulesets.d20 import D20
+
+    goat = replace(RS.pack.items["Goat"], daily=("Goat milk", 1, 4))
+    rs = D20(replace(RS.pack, items={**RS.pack.items, "Goat": goat}))
+    got = set()
+    for seed in range(30):
+        state = _state(items={"Goat": 1})
+        changes, dice = _Changes(state), Dice(seed)
+        food.daily(rs, state, changes, DAY, dice)
+        milk = changes["pc"]["items"]["Goat milk"]
+        assert 1 <= milk <= 4 and [r.label for r in dice.log] == ["Goat gives Goat milk"]
+        again = _Changes(_state(items={"Goat": 1}))
+        food.daily(rs, state, again, DAY, Dice(seed))
+        assert again["pc"]["items"]["Goat milk"] == milk  # replayable from the seed
+        got.add(milk)
+    assert len(got) > 1

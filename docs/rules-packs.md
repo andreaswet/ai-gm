@@ -372,14 +372,17 @@ or `effect = "drink"` with a `limit` a shift, or `effect = "groom"` (a bath or
 haircut: heals one condition, at most once in `limit` days, issue #407), or
 `effect = "bodyguard"` with a foe `sheet` for the guard's stats and `limit` days a payment
 (the guard travels as a companion until the hire ends). An item's `daily = { item, count }`
-gives that item each new day, such as a goat's milk. `[trade]` gives the haggling
+gives that item each new day, such as a goat's milk; `daily = { item, dice = [n, sides] }`
+rolls the amount each day instead (#459). `[trade]` gives the haggling
 `skill`, `haggle` (percent a won roll moves the next price), `sell` (percent of
-the price a seller gets) and `drunk` (the condition past the drink limit).
+the price a seller gets) and `drunk` (the condition past the drink limit, or a list the drinker picks from,
+the first by default, #459).
 
 Items that change rolls (#327): an item can give `boon` and `bane` (skills or
 attributes it helps or hinders when it matters and is carried), `needed` (a bane
 without it), `required` (no roll without it) and `reach` (an attribute: it works
-up to that many meters, with a bane up to twice as far). The intent AI names the
+up to that many meters, with a bane up to twice as far). `counts_as` lists items it also counts as, so a
+better tool meets another's `needed` or `required` (#459). The intent AI names the
 items that matter on a test; code checks what is carried. `[death] bandage`
 names the item a life-saving try uses up; without one the try has a bane, and
 carried items with a `boon` on the healing skill help it.

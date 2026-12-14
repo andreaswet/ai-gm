@@ -244,12 +244,16 @@ def _effect(
     after = before + count
     deltas = [StateDelta("set", actor, DRINKS, {"shift": shift, "count": after})]
     over = max(0, after - max(before, service.limit))
-    condition = rules.pack.trade.drunk
-    if not over or condition is None:
+    allowed = rules.pack.trade.drunk
+    if not over or not allowed:
         return deltas, ""
+    chosen = params.get("condition")
+    if chosen is not None and chosen not in allowed:
+        raise IntentError(f"too much drink gives one of: {', '.join(allowed)}")
+    first = (chosen,) if chosen else ()
     has = list(char.get("conditions") or [])
-    for _ in range(over):  # the pack's drink condition first, then the next unmarked one
-        new = next((c for c in (condition, *rules.pack.conditions) if c not in has), None)
+    for _ in range(over):  # the drinker's pick, the pack's list, then the next unmarked one
+        new = next((c for c in (*first, *allowed, *rules.pack.conditions) if c not in has), None)
         if new is not None:
             has.append(new)
     if has != list(char.get("conditions") or []):

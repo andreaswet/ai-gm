@@ -1274,6 +1274,17 @@ class D20:
                 "description": "True when it is ordered specially and the wait is accepted.",
             },
             "patient": {"type": "string", "description": "For a healer: who is tended."},
+            **(
+                {
+                    "condition": {
+                        "enum": list(self.pack.trade.drunk),
+                        "description": "For a drink past the limit: the condition the "
+                        "drinker picks, if they said.",
+                    }
+                }
+                if len(self.pack.trade.drunk) > 1
+                else {}
+            ),
             "guard": {
                 "type": "string",
                 "description": "For a bodyguard: the exact ID of who is hired, if not the trader.",
@@ -7236,7 +7247,7 @@ class D20:
         hazard_lines += perils.elapse(self, state, changes, rounds, dice)
         hazard_lines += monsters.elapse(self, state, changes, rounds, dice)
         hazard_lines += lights.elapse(self, state, changes, rounds, dice)
-        hazard_lines += food.daily(self, state, changes, rounds)  # milk (ch6-63)
+        hazard_lines += food.daily(self, state, changes, rounds, dice)  # milk (ch6-63)
         hazard_lines += trade.expire(state, changes, end)  # bodyguards (ch6-59)
         hazard_lines += casting.mornings(self, changes, changes.clock, end, dice)
         party = list(state.get("party") or [])

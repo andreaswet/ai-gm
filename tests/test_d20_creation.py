@@ -152,3 +152,27 @@ def test_professions_in_a_group_are_variants_of_one_choice(tmp_path: Path) -> No
     variants = {o.id: o.variant_of for o in step.options}
     assert variants["ferryhand"] == variants["tide-witch"] == "River"
     assert variants["drifter"] == ""
+
+
+def test_a_kin_can_give_several_abilities(tmp_path: Path) -> None:  # issue #455
+    import shutil
+
+    pack = tmp_path / "sample"
+    shutil.copytree(SAMPLE, pack)
+    rules = pack / "rules.toml"
+    text = rules.read_text().replace(
+        'ability = "Sure-footed"\nmovement = 8',
+        'abilities = ["Sure-footed", "Reed-sense"]\nmovement = 8',
+    )
+    rules.write_text(text)
+    rs = registry.load("d20", pack)
+    kin = next(s for s in rs.creation_steps({}) if s.id == "kin")
+    hill = next(o for o in kin.options if o.id == "hill-folk")
+    assert {"Sure-footed", "Reed-sense"} <= set(hill.facts)
+    draft = rs.roll_rest({"name": "Hedda", "kin": "hill-folk", "ability": "River-wise"}, Dice(5))
+    abilities = rs.finish(draft)["abilities"]
+    assert abilities[:2] == ["Sure-footed", "Reed-sense"]
+    both = 'ability = "Sure-footed"\nabilities = ["Sure-footed", "Reed-sense"]'
+    rules.write_text(text.replace('abilities = ["Sure-footed", "Reed-sense"]', both))
+    with pytest.raises(ValueError, match="not both"):
+        registry.load("d20", pack)

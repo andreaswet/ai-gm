@@ -115,6 +115,30 @@ sites = ["old_mill", "barrow", "tower", "fen_hut", "chapel"]
 given = 1
 ```
 
+- **Encounters** are optional, one `[[encounters]]` block per region: a
+  `region` (a region's place ID) and `rows`, each a `text` of at most 150 words
+  and an optional `weight`, how many faces of the book's die the row covers
+  (default 1). Leave out rows where nothing happens: the rules' encounter die
+  already decides whether something turns up (D-119). When it does, code rolls
+  about one chance in two to take a row from the table of the region the party
+  is in; otherwise, or in a region without a table, the GM makes one up (D-128).
+- **Omens** are optional: `[[omens]]` rows, each a `text` and an optional
+  `weight`. The GM may ask for an omen at most once a game day, and code rolls
+  which. They stop once the `[goal]` is reached. Any roll an omen asks for, such
+  as resisting fear, is made with the rules as usual (D-128).
+
+```toml
+[[encounters]]
+region = "mereward"
+rows = [
+  { text = "A pedlar with a lame mule asks the way to Reedcross.", weight = 2 },
+  { text = "A heron-masked hunter watches from the reeds." },
+]
+
+[[omens]]
+text = "The river runs red for an hour."
+```
+
 - **Kin** is optional on a place: a table of the ruleset's kin names and
   whole-number weights, such as `kin = { dwarf = 7, human = 3 }`, for a
   mostly-dwarf town. People first named there (or in a place inside it) pick

@@ -13,6 +13,7 @@ from aigm.core.state import PLACE_SCALES, Entity, GameState
 from aigm.pipeline.items import NAME_LIMIT
 from aigm.pipeline.people import PERSONALITIES, Personality
 from aigm.pipeline.prepared import RUMOR_LIMIT, Goal, Rumor
+from aigm.pipeline.tables import ROW_LIMIT, Row
 from aigm.ruleset import RulesPackError
 
 _PACK_ID = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_-]*")
@@ -101,6 +102,10 @@ class SettingPack:
     """The campaign's goal of hidden pieces, kept by code (D-127)."""
     gates: dict[str, dict[str, int]] = field(default_factory=dict)
     """Places shut until the party holds these items, by place ID (D-127)."""
+    encounters: dict[str, tuple[Row, ...]] = field(default_factory=dict)
+    """Encounter tables by region place ID (D-128)."""
+    omens: tuple[Row, ...] = ()
+    """The omen table, used until the goal is reached (D-128)."""
 
     def find_start(self, start_id: str) -> Start:
         """The start with this ID; ``KeyError`` when the pack has none."""
@@ -330,6 +335,8 @@ def load_setting_pack(folder: Path) -> SettingPack:
     boards = _boards(folder, data.get("boards", []), state, errors)
     rumors = _rumors(data.get("rumors", []), state, errors)
     goal = _goal(data.get("goal"), state, errors)
+    encounters = _encounters(data.get("encounters", []), state, errors)
+    omens = _rows(data.get("omens", []), "omens", errors)
     if errors:
         raise SettingPackError(f"Setting {folder.name!r}", tuple(errors))
     assert name is not None
@@ -352,7 +359,57 @@ def load_setting_pack(folder: Path) -> SettingPack:
         rumors,
         goal,
         gates,
+        encounters,
+        omens,
     )
+
+
+def _rows(rows: object, label: str, errors: list[str]) -> tuple[Row, ...]:
+    """Table rows: each a ``text`` and an optional whole-number ``weight`` (D-128)."""
+    if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+        errors.append(f"{label} must be a list of row tables")
+        return ()
+    out: list[Row] = []
+    for index, row in enumerate(rows, 1):
+        where = f"{label} row {index}"
+        if row.keys() - {"text", "weight"}:
+            errors.append(
+                f"{where}: unknown fields {', '.join(sorted(row.keys() - {'text', 'weight'}))}"
+            )
+        if "text" not in row:
+            errors.append(f"{where} text must be non-empty text")
+        text = _limited(row, "text", f"{where} text", ROW_LIMIT, errors)
+        weight = row.get("weight", 1)
+        if type(weight) is not int or weight < 1:
+            errors.append(f"{where}: weight must be a whole number of at least 1")
+        elif text is not None:
+            out.append(Row(" ".join(text.split()), weight))
+    return tuple(out)
+
+
+def _encounters(tables: object, state: GameState, errors: list[str]) -> dict[str, tuple[Row, ...]]:
+    """Optional ``[[encounters]]``: a ``region`` (a region place ID) and its ``rows``."""
+    if not isinstance(tables, list) or not all(isinstance(t, dict) for t in tables):
+        errors.append("encounters must be a list of tables")
+        return {}
+    out: dict[str, tuple[Row, ...]] = {}
+    for index, table in enumerate(tables, 1):
+        region = table.get("region")
+        place = state.entities.get(str(region))
+        label = f"encounters {region or index}"
+        if table.keys() - {"region", "rows"}:
+            errors.append(
+                f"{label}: unknown fields {', '.join(sorted(table.keys() - {'region', 'rows'}))}"
+            )
+        if place is None or place.kind != "place" or place.scale != "region":
+            errors.append(f"{label}: region must name a region in the pack")
+        elif region in out:
+            errors.append(f"{label}: one table per region")
+        elif rows := _rows(table.get("rows"), label, errors):
+            out[place.id] = rows
+        else:
+            errors.append(f"{label}: needs rows")
+    return out
 
 
 def _goal(table: object, state: GameState, errors: list[str]) -> Goal | None:

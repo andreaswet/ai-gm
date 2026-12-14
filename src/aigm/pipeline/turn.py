@@ -22,6 +22,7 @@ import json
 import logging
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field, replace
+from string import Template
 from typing import Any, Protocol
 
 from aigm.core import (
@@ -171,6 +172,15 @@ from aigm.pipeline.story import (
     story_due,
     story_turns,
 )
+from aigm.pipeline.tables import (
+    OMEN_SCHEMA,
+    Row,
+    encounter,
+    encounter_brief,
+    omen_mark,
+    omen_open,
+    roll_row,
+)
 from aigm.pipeline.talk import talk_brief, talk_deltas
 from aigm.pipeline.wants import want_deltas
 from aigm.ruleset import (
@@ -265,6 +275,10 @@ class TurnPrompts:
     """How to use a prepared campaign's hidden notes, added to the narrator's brief (D-127)."""
     rumors: str = field(default_factory=lambda: load_fragment("rumors", 1))
     """How to offer a rumor, added to the narrator's brief with one rumor (D-127)."""
+    encounter: str = field(default_factory=lambda: load_fragment("encounter", 1))
+    """An encounter from the setting's table, added to the narrator's brief (D-128)."""
+    omen: str = field(default_factory=lambda: load_fragment("omen", 1))
+    """An omen the GM asked for, added to the narrator's brief (D-128)."""
     piece: str = field(default_factory=lambda: load_fragment("piece", 1))
     """How to handle a hidden piece at its site, added to the narrator's brief (D-127)."""
     shut: str = field(default_factory=lambda: load_fragment("shut", 1))
@@ -436,6 +450,10 @@ class TurnPipeline:
     """The setting's campaign goal of hidden pieces (D-127)."""
     gates: Mapping[str, Mapping[str, int]] = field(default_factory=dict)
     """Places shut until the party holds these items, by place ID (D-127)."""
+    encounters: Mapping[str, Sequence[Row]] = field(default_factory=dict)
+    """The setting's encounter tables by region place ID (D-128)."""
+    omens: Sequence[Row] = ()
+    """The setting's omen table, until the campaign goal is reached (D-128)."""
 
     def run(
         self,
@@ -505,7 +523,12 @@ class TurnPipeline:
                     or "(none)",
                 ),
                 calls,
-                json_schema=_intent_schema(self._environments(state)),
+                json_schema=_intent_schema(
+                    self._environments(state),
+                    OMEN_SCHEMA
+                    if omen_open(state, self.omens, self.goal, self.ruleset.clock_units())
+                    else None,
+                ),
             )
             data = _intent_data(intent.text)
             # Who acts: the player's choice, else the model's pick if it is a PC, else the first PC.
@@ -1340,6 +1363,23 @@ class TurnPipeline:
             names = [a.actor for a in (action, *(a for a, _ in also)) if a is not None]
             brief = "\n\n".join([brief, *(self.ruleset.narration_brief(r) for r in parts)])
             brief += _acting_pcs(new_state, names)
+        # 3c. An encounter the ruleset rolled: from the setting's table or made up (D-128).
+        if any(r is not None and r.details.get("encounter") is True for r in (resolution, *parts)):
+            source, row = encounter(new_state, self.encounters, dice)
+            brief += encounter_brief(row, self.prompts.encounter)
+            if resolution is not None:
+                details = {**resolution.details, "encounter_source": source}
+                resolution = replace(resolution, details=details)
+        # 3d. An omen the GM asked for, at most once a game day (D-128).
+        units = self.ruleset.clock_units()
+        intent_out = next((_intent_data(c.text) for c in calls if c.role == "intent"), None)
+        omen = None
+        if isinstance(intent_out, dict) and isinstance(intent_out.get("omen"), dict):
+            if omen_open(state, self.omens, self.goal, units):
+                omen = roll_row(self.omens, dice, "omen")
+                brief += "\n" + Template(self.prompts.omen).safe_substitute(text=omen)
+            else:
+                log.warning("turn %d: refused an omen: none is due today", turn)
         took_part = {acting, *(a.actor for a, _ in also)}
         for done in (resolution, *parts):  # others the ruleset says took part (issue #201)
             if done is not None:
@@ -1378,7 +1418,6 @@ class TurnPipeline:
 
         # 5. Narrate (prose only; cannot change state)
         # This turn's mind lines, from the intent call (D-070); a pressed button has none.
-        intent_out = next((_intent_data(c.text) for c in calls if c.role == "intent"), None)
         minds, bad_minds = parse_minds(intent_out, state, state.pcs(self.player_id))
         dropped += [DroppedDelta(row, reason) for row, reason in bad_minds]
         # A narrator prompt with a $sheets slot gets the sheets apart, before its cache mark.
@@ -1612,6 +1651,9 @@ class TurnPipeline:
             extracted,
             dropped,
         )
+        if omen is not None:  # no second omen today (D-128)
+            marked = [omen_mark(new_state, units)]
+            new_state = _apply_scene(self.ruleset, new_state, marked, turn, extracted, dropped)
         # Appointments the brief showed as passed are missed now, unless closed above.
         missed = missed_deltas(new_state)
         new_state = _apply_scene(self.ruleset, new_state, missed, turn, extracted, dropped)

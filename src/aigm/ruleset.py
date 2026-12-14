@@ -100,6 +100,10 @@ class Resolution:
     action, such as a group making one attempt together; the narrator is not told that
     they did nothing this turn.
 
+    ``details["encounter"]`` is ``True`` when the ruleset rolled that a random encounter
+    happens (D-119). The pipeline then writes ``details["encounter_source"]``: ``"table"``
+    when the setting's encounter table gave it, else ``"made up"`` (D-128).
+
     ``details["picks"]`` is written by the pipeline, not the ruleset: the
     player's picks at a waiting roll, in order, so the turn can be replayed (D-038).
     ``details["actor"]`` is also the pipeline's: who acted, written only when the player

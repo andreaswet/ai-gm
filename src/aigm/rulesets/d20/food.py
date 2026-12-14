@@ -56,6 +56,11 @@ class Food:
     seasons: tuple[str, ...] = ()
     raw_disease: str | None = None
     """The disease eating raw meat or fish risks (from ``[diseases]``)."""
+    skills: dict[str, str] = field(default_factory=dict)
+    """A skill per activity (``hunt``, ``fish``, ``gather``, ``cook``), over ``skill``."""
+
+    def skill_for(self, how: str) -> str:
+        return self.skills.get(how, self.skill)
 
 
 def _dice(value: object, where: str) -> tuple[int, int]:
@@ -96,6 +101,11 @@ def read(raw: object, skills: dict[str, str]) -> Food | None:
     for key in ("bane_season", "boon_season"):
         if raw.get(key) is not None and raw[key] not in seasons:
             raise ValueError(f"food.{key} must be one of food.seasons")
+    per = raw.get("skills") or {}
+    if not isinstance(per, dict) or any(
+        k not in KINDS[:4] or v not in skills for k, v in per.items()
+    ):
+        raise ValueError("food.skills maps hunt, fish, gather or cook to a skill from the list")
     most = raw.get("cook_most", 10)
     if type(most) is not int or most < 1:
         raise ValueError("food.cook_most must be a positive whole number")
@@ -114,6 +124,7 @@ def read(raw: object, skills: dict[str, str]) -> Food | None:
         boon_season=raw.get("boon_season"),
         seasons=seasons,
         raw_disease=raw.get("raw_disease"),
+        skills=dict(per),
     )
 
 
@@ -238,7 +249,7 @@ def resolve(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
         gear = next((g for g in rule.fishing if _key(items, g)), None)
         if gear is None:
             raise IntentError(f"{name} has nothing to fish with")
-        result = roll(rule.skill, [], [], "to fish")
+        result = roll(rule.skill_for("fish"), [], [], "to fish")
         success = result.success
         if success:
             count = got(rule.raw_meat, rule.fishing[gear], "fish caught")
@@ -250,7 +261,7 @@ def resolve(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
         season = action.params.get("season")
         boons = [f"{season}"] if season and season == rule.boon_season else []
         banes = [f"{season}"] if season and season == rule.bane_season else []
-        result = roll(rule.skill, boons, banes, "to gather food")
+        result = roll(rule.skill_for("gather"), boons, banes, "to gather food")
         success = result.success
         if success:
             count = got(rule.plants, rule.gather, "plants gathered")
@@ -273,7 +284,7 @@ def resolve(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
                 changes.set(actor, "wp", char["wp"] - chef.wp)
             details_extra.update(abilities=abilities.record([chef]), ability_user=name)
         else:
-            success = roll(rule.skill, boons, [], "to cook").success
+            success = roll(rule.skill_for("cook"), boons, [], "to cook").success
         if success:
             items[raw] -= count
             gained[rule.ration] = count
@@ -308,7 +319,7 @@ def _hunt(rules, rule, char, name, items, roll, got, dice):  # noqa: ANN001, ANN
     trap = next((t for t in rule.traps if _key(items, t)), None)
     if bow is None and trap is None:
         raise IntentError(f"{name} needs a ranged weapon or a trap to hunt")
-    track = roll(rule.skill, [], [], "to track game")
+    track = roll(rule.skill_for("hunt"), [], [], "to track game")
     if not track.success:
         return [f"{name} finds no game"], False
     (n,) = dice.roll(1, len(rule.animals), label="game animal")
@@ -316,7 +327,7 @@ def _hunt(rules, rule, char, name, items, roll, got, dice):  # noqa: ANN001, ANN
     if bow is not None:  # a weapon if there is one, else the trap
         skill, tool = rules.pack.weapons[bow].skill, bow
     elif animal.trap:
-        skill, tool = rule.skill, trap
+        skill, tool = rule.skill_for("hunt"), trap
     else:
         return [f"{name} finds a {animal.name}, but no trap can take it"], False
     kill = roll(skill, [], [], f"to take the {animal.name}")

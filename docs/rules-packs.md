@@ -420,7 +420,8 @@ rest, as before.
 ## Food in the wild (issue #375)
 
 An optional `[food]` table runs the `forage` action: `skill` (tracking,
-gathering and cooking), the `ration`, `raw_meat` and `plants` items, `gather`
+gathering and cooking; `skills` can name another one for `hunt`, `fish`, `gather`
+or `cook`, #456), the `ration`, `raw_meat` and `plants` items, `gather`
 dice, `cook_most` (raw rations cooked in a shift without a proper kitchen),
 `kitchen` items (a boon on cooking), `seasons` with `bane_season` and
 `boon_season` for gathering, `traps` (item = whether one is used up),

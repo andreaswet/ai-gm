@@ -82,3 +82,37 @@ def test_the_same_seed_gives_the_same_hunt() -> None:
     assert _do(_state(weapon="Sling"), Dice(4), how="hunt") == _do(
         _state(weapon="Sling"), Dice(4), how="hunt"
     )
+
+
+def test_each_activity_can_roll_its_own_skill() -> None:  # issue #456
+    from dataclasses import replace
+
+    from aigm.rulesets.d20 import D20
+
+    food = replace(RS.pack.food, skills={"gather": "Noticing", "cook": "Noticing"})
+    rs = D20(replace(RS.pack, food=food))
+
+    def slip(**params: object) -> str:
+        result = rs.resolve(Action("forage", "p", params), _state(**_gear(params)), Scripted(3, 3))
+        return " ".join(line[1] for line in result.details["slip"])
+
+    assert "Noticing" in slip(how="gather", season="frost")
+    assert "Tracking" in slip(how="hunt", weapon="Sling")  # falls back to food.skill
+    with pytest.raises(ValueError, match="food.skills"):
+        from aigm.rulesets.d20.food import read
+
+        read({**_RAW, "skills": {"gather": "Juggling"}}, RS.pack.skills)
+
+
+_RAW = {
+    "skill": "Tracking",
+    "ration": "Trail ration",
+    "raw_meat": "Raw meat",
+    "plants": "Marsh greens",
+    "animals": [{"name": "hare", "rations": [1, 2]}],
+}
+
+
+def _gear(params: dict) -> dict:
+    weapon = params.pop("weapon", None)
+    return {"weapon": weapon} if weapon else {}

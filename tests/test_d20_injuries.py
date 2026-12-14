@@ -146,3 +146,40 @@ def test_a_lost_memento_is_replaced_at_the_end_of_the_session() -> None:
     result = RS.resolve(Action("end_session", "pc", lost), state, Scripted(2, *[1] * 20))
     (delta,) = [d for d in result.deltas if d.path == "memento"]
     assert delta.value == "A letter never sent"
+
+
+def test_an_injury_can_bane_one_skill_only() -> None:  # issue #454
+    nose = {"text": "a broken nose", "days": 3, "until": 3 * 86400, "bane": ["Stories"]}
+    state = _state(injuries=[nose])
+    told = RS.resolve(Action("test", "pc", {"skill": "Stories"}), state, Dice(1))
+    assert ["Bane", "injury: a broken nose"] in told.details["slip"]
+    spotted = RS.resolve(Action("test", "pc", {"skill": "Noticing"}), state, Dice(1))
+    assert ["Bane", "injury: a broken nose"] not in spotted.details["slip"]  # same attribute
+    healed = RS.resolve(Action("test", "pc", {"skill": "Stories"}), _state(), Dice(1))
+    assert not any("broken nose" in str(line) for line in healed.details["slip"])
+
+
+def test_a_lasting_injury_can_lower_a_skill_for_good(tmp_path: Path) -> None:  # issue #454
+    text = (SAMPLE / "rules.toml").read_text()
+    (tmp_path / "rules.toml").write_text(
+        text.replace("loss = { max_wp = 1 }, weakness = true", "loss = { Sneaking = 2 }")
+    )
+    rs = D20(load_rules_pack(tmp_path))
+    wren = {"kind": "character", **rs.new_character({"name": "Wren"})}
+    wren["skills"] = {**wren["skills"], "Sneaking": 9}
+    state = {
+        "turn": 9,
+        "clock": 0,
+        "scene": {"location": None, "present": ["pc"], "summary": ""},
+        "entities": {"pc": {**wren, "hp": 0, "death": {"ok": 2, "fail": 0, "fresh": False}}},
+    }
+    # Death roll 4 (success), HP die 2, check 17 fails, table 18 (the lasting row).
+    result = rs.upkeep(state, Scripted(4, 2, 17, 18))
+    assert result is not None
+    saved = GameState.from_json(_apply(state, result)).to_json()  # survives save and load
+    assert saved["entities"]["pc"]["skills"]["Sneaking"] == 7
+    (tmp_path / "rules.toml").write_text(
+        text.replace("loss = { max_wp = 1 }, weakness = true", "loss = { Juggling = 2 }")
+    )
+    with pytest.raises(ValueError, match="skills"):
+        load_rules_pack(tmp_path)

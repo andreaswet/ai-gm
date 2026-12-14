@@ -146,9 +146,10 @@ class Injury:
     days: tuple[int, int] | None = None
     """Dice of healing time as (count, sides), or ``None`` for a lasting injury."""
     bane: tuple[str, ...] = ()
-    """Attributes whose rolls (and their skills') get a bane until the injury heals."""
+    """Attributes whose rolls (and their skills') get a bane until the injury heals, or
+    single skills that do (#454)."""
     loss: dict[str, int] = field(default_factory=dict)
-    """Permanent reductions to attributes or maximum resources."""
+    """Permanent reductions to attributes, maximum resources or skill levels (#454)."""
     play: str | None = None
     """An effect the narrator needs to carry into later scenes."""
     hurt: tuple[int, int] | None = None
@@ -1234,18 +1235,20 @@ def _death(
         if type(up_to) is not int or up_to <= (injuries[-1].up_to if injuries else 0):
             raise ValueError("death.injuries rows must rise from an up_to of at least 1")
         bane = tuple(row.get("bane", []))
-        if not all(a in attributes for a in bane):
-            raise ValueError("an injury's bane must name attributes")
+        if not all(a in attributes or a in skills for a in bane):
+            raise ValueError("an injury's bane must name attributes or skills")
         loss, play = row.get("loss", {}), row.get("play")
         if (
             not isinstance(loss, dict)
             or (loss and days is not None)
             or any(
-                key not in (*attributes, "max_hp", "max_wp") or type(n) is not int or n < 1
+                key not in (*attributes, *skills, "max_hp", "max_wp") or type(n) is not int or n < 1
                 for key, n in loss.items()
             )
         ):
-            raise ValueError("injury loss must reduce attributes or maxima on a lasting injury")
+            raise ValueError(
+                "injury loss must reduce attributes, maxima or skills on a lasting injury"
+            )
         hurt, movement = row.get("hurt"), row.get("movement")
         if hurt is not None and not bane:
             raise ValueError("an injury that hurts needs the bane attributes it hurts on")

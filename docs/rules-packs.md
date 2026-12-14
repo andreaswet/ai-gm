@@ -155,9 +155,9 @@ lower case, with spaces and other signs turned into hyphens. A kin called
   Optional `teacher` (issue #367) is the least skill a teacher needs, and
   `lesson` what a shift of lessons costs in the smallest coin.
 - A severe injury in `[death]` can give `days = [dice, sides]` for its duration,
-  `bane` for the affected attributes, and `play` for a narrator-facing effect.
+  `bane` for the affected attributes or single skills (#454), and `play` for a narrator-facing effect.
   A lasting injury can also give `loss` as a table of positive reductions to
-  attributes, `max_hp` or `max_wp`. Optional effects (issue #407): `hurt =
+  attributes, `max_hp`, `max_wp` or skill levels (#454). Optional effects (issue #407): `hurt =
   [dice, sides]` (damage on every roll of a `bane` attribute or its skills),
   `movement` (`"half"` or meters lost), `one_hand` (no two-handed or second
   weapon), `nightmares` (a fear roll each shift slept) and `weakness` (lasting:

@@ -62,6 +62,7 @@ from aigm.pipeline.companions import BOND, COMPANION
 from aigm.pipeline.extraction import LAST_PLACE
 from aigm.pipeline.items import carried
 from aigm.pipeline.jobs import STATUSES, jobs
+from aigm.pipeline.prepared import heard_rumors, start_rumors
 from aigm.pipeline.relations import relationship, step
 from aigm.ruleset import (
     JSON,
@@ -418,6 +419,8 @@ class SessionSummary:
     """How a player would use each carried item, where the ruleset says (issue #229)."""
     jobs: tuple[JobView, ...] = ()
     """The party's jobs, open ones first (D-064)."""
+    rumors: tuple[tuple[str, str], ...] = ()
+    """``(text, site)`` of each rumor the party has heard, in order (D-127)."""
     abilities: tuple[tuple[str, str, int | None, tuple[AbilityRow, ...]], ...] = ()
     """``(id, name, WP, rows)`` for each party member with abilities (D-093)."""
     bonds: tuple[tuple[str, str, str, str, str], ...] = ()
@@ -514,6 +517,9 @@ def _initialize_campaign(
             scene.present += [p for p in chosen.people if p not in scene.present]
             scene.summary = chosen.summary
         state.has_map = setting.picture is not None
+        # A prepared campaign's hidden record, rolled from the campaign seed (D-127).
+        rumors = start_rumors(setting.rumors, Dice(turn_seed(seed, 0)))
+        state.campaign = {"rumors": rumors} if rumors else None
     with _campaign_lock(path):
         # Reserve the path exclusively so creating can never overwrite a campaign.
         path.touch(exist_ok=False)
@@ -1023,6 +1029,7 @@ class CampaignSession:
             pipeline.boards = self.setting.boards
             pipeline.place_notes = self.setting.place_notes
             pipeline.background = self.setting.background
+            pipeline.rumors = self.setting.rumors
         return pipeline
 
     def _waiting_turn(self) -> Waiting | None:
@@ -1300,6 +1307,7 @@ class CampaignSession:
             party=tuple(self._party(state)) if state.party else (),
             player_id=lead,
             jobs=_job_views(state),
+            rumors=tuple(heard_rumors(state, self.setting.rumors if self.setting else ())),
             abilities=self._abilities(state),
             bonds=_bond_views(state),
         )

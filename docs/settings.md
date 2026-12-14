@@ -79,6 +79,21 @@ description = "A ruined water mill above the ford."
 notes = "Goblins sleep in the loft by day. A loose stone by the wheel hides a silver key."
 ```
 
+- **Rumors** are optional, one `[[rumors]]` block each, with a unique `id`, a
+  `text` of at most 60 words and the `site` it points to (a place ID in the
+  pack). When a campaign starts, code shuffles them with the campaign's dice and
+  opens three. While someone other than the party is present, the narrator is
+  offered one open rumor to tell if it fits; once told it shows on the Jobs tab.
+  When every open rumor is heard, or its site already reached, the next three
+  open (D-127).
+
+```toml
+[[rumors]]
+id = "mill_goblins"
+text = "Goblins have been seen carrying sacks up to the old mill."
+site = "old_mill"
+```
+
 - **Kin** is optional on a place: a table of the ruleset's kin names and
   whole-number weights, such as `kin = { dwarf = 7, human = 3 }`, for a
   mostly-dwarf town. People first named there (or in a place inside it) pick

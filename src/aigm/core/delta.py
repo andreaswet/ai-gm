@@ -46,6 +46,9 @@ The game clock has the reserved ID :data:`CLOCK_TARGET` (``"@clock"``). Its only
 delta is ``add`` with path ``""`` and a positive whole ``value``, counted in the
 ruleset's smallest clock unit. Only a ruleset moves the clock (D-039).
 
+A prepared campaign's record has the reserved ID :data:`CAMPAIGN_TARGET` (``"@campaign"``).
+Its only delta is ``set`` with path ``""`` and a dict or ``None``. Only code writes it (D-127).
+
 The party has the reserved ID :data:`PARTY_TARGET` (``"@party"``). Its only delta is ``set``
 with path ``""`` and a non-empty list of existing character IDs. Only the session writes it,
 when the player plays on after their characters die (D-055, issue #406).
@@ -69,6 +72,8 @@ FIGHT_TARGET = "@fight"
 """Reserved delta target for the fight in progress (D-035). Only a ruleset writes it."""
 PARTY_TARGET = "@party"
 """Reserved delta target for the player characters (issue #406). Only the session writes it."""
+CAMPAIGN_TARGET = "@campaign"
+"""Reserved delta target for a prepared campaign's record (D-127). Only code writes it."""
 RESERVED_PREFIX = "@"
 MAX_VALUE_DEPTH = 20
 """How deeply a delta's value may nest lists and dicts. Deeper values crash copying."""
@@ -114,7 +119,7 @@ def _check_text(delta: StateDelta) -> None:
 
 def apply_delta(state: GameState, delta: StateDelta) -> GameState:
     check_value_depth(delta.value)
-    if delta.target in (SCENE_TARGET, CLOCK_TARGET, FIGHT_TARGET, PARTY_TARGET):
+    if delta.target in (SCENE_TARGET, CLOCK_TARGET, FIGHT_TARGET, PARTY_TARGET, CAMPAIGN_TARGET):
         return apply_recorded_delta(state, delta)
     _check_text(delta)
     if (delta.op, delta.path) == ("create", "") and delta.target not in state.entities:
@@ -175,6 +180,12 @@ def apply_recorded_delta(state: GameState, delta: StateDelta) -> GameState:
         ):
             raise DeltaError("the fight is set whole, to a dict or to nothing")
         new.fight = copy.deepcopy(delta.value) or None
+    elif delta.target == CAMPAIGN_TARGET:
+        if (delta.op, delta.path) != ("set", "") or not (
+            delta.value is None or isinstance(delta.value, dict)
+        ):
+            raise DeltaError("the campaign record is set whole, to a dict or to nothing")
+        new.campaign = copy.deepcopy(delta.value) or None
     elif delta.target == CLOCK_TARGET:
         if (delta.op, delta.path) != ("add", "") or type(delta.value) is not int or delta.value < 1:
             raise DeltaError("the clock only moves forward by a whole number")

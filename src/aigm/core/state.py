@@ -96,6 +96,9 @@ class GameState:
     party: list[str] = field(default_factory=list)
     """Ids of the player characters the player plays, in order; empty for a lone character
     (D-035). Set at the start; a new or taken-over character replaces the dead (issue #406)."""
+    campaign: JSON | None = None
+    """What code keeps of a prepared campaign from a setting pack, such as which rumors the
+    party has heard (D-127). Hidden from the player and the narrator."""
 
     def __post_init__(self) -> None:
         for key, ent in self.entities.items():
@@ -153,6 +156,7 @@ class GameState:
             **({"clock": self.clock} if self.clock else {}),
             **({"party": list(self.party)} if self.party else {}),
             **({"fight": copy.deepcopy(self.fight)} if self.fight else {}),
+            **({"campaign": copy.deepcopy(self.campaign)} if self.campaign else {}),
             "scene": self.scene.to_json(),
             "entities": {eid: e.to_json() for eid, e in self.entities.items()},
         }
@@ -169,6 +173,7 @@ class GameState:
             clock=int(data.get("clock", 0)),
             party=list(data.get("party", [])),
             fight=copy.deepcopy(data["fight"]) if data.get("fight") else None,
+            campaign=copy.deepcopy(data["campaign"]) if data.get("campaign") else None,
         )
 
     def copy(self) -> GameState:

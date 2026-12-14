@@ -129,7 +129,14 @@ from aigm.pipeline.people import (
     sheet_slots,
     stats_deltas,
 )
-from aigm.pipeline.prepared import notes_brief
+from aigm.pipeline.prepared import (
+    RUMORS_HEARD_SCHEMA,
+    Rumor,
+    notes_brief,
+    offered_rumor,
+    rumor_deltas,
+    rumors_brief,
+)
 from aigm.pipeline.promises import intent_deltas, promise_deltas, with_acts
 from aigm.pipeline.relations import (
     group_deltas,
@@ -409,6 +416,8 @@ class TurnPipeline:
     """The setting's hidden GM notes by place ID (D-127)."""
     background: str | None = None
     """The setting's hidden campaign background (D-127)."""
+    rumors: Sequence[Rumor] = ()
+    """The setting's rumors, released by code (D-127)."""
 
     def run(
         self,
@@ -1308,6 +1317,8 @@ class TurnPipeline:
         brief += appointments_brief(new_state, self.ruleset.clock_units())
         brief += items_brief(new_state) + talk_brief(new_state)
         brief += notes_brief(new_state, self.place_notes, self.background)
+        rumor = offered_rumor(new_state, self.rumors, new_state.pcs(self.player_id))
+        brief += rumors_brief(new_state, rumor)
         # Bonds between PCs, only while two share the scene (D-102, D-104).
         brief += bonds_brief(new_state, new_state.pcs(self.player_id))
         session = None
@@ -1367,6 +1378,11 @@ class TurnPipeline:
             }
             last = extractor_messages[-1]
             extractor_messages[-1] = {**last, "content": last["content"] + self.prompts.bonds}
+        if rumor is not None:  # only when the brief offered one (D-127)
+            schema = {
+                **schema,
+                "properties": {**schema["properties"], "rumors_heard": RUMORS_HEARD_SCHEMA},
+            }
         extraction = self._call("extractor", extractor_messages, calls, json_schema=schema)
         extracted: list[StateDelta] = []
         past_goals: list[StateDelta] = []  # a group's replaced goals (D-080)
@@ -1506,7 +1522,9 @@ class TurnPipeline:
         hopes, bad_hopes = want_deltas(output, new_state, pcs, turn)
         # How one PC's acts toward another move their bond, priced like an NPC's (D-104).
         ties, bad_ties = bond_deltas(output, new_state, pcs, turn)
-        bad += [*bad_lies, *bad_hopes, *bad_ties]
+        # Rumors told and the next ones opened, kept by code (D-127).
+        heard, bad_rumors = rumor_deltas(output, new_state, self.rumors, pcs, was_here)
+        bad += [*bad_lies, *bad_hopes, *bad_ties, *bad_rumors]
         dropped += [DroppedDelta(row, reason) for row, reason in bad]
         new_state = _apply_scene(
             self.ruleset,
@@ -1526,6 +1544,7 @@ class TurnPipeline:
                 *ties,
                 *bond_marks,
                 *past_goals,
+                *heard,
             ],
             turn,
             extracted,

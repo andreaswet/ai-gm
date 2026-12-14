@@ -830,12 +830,14 @@ class CampaignSession:
                     **({"party_size": old["party_size"]} if "party_size" in old else {}),
                 }
             elif action == "finish":
-                given = carried(entity.attrs)  # items the setting gave at the start (D-127)
+                # Pieces the setting gave at the start stay (D-127); the rest of the
+                # provisional sheet is replaced by the finished character.
+                goal = self.setting.goal if self.setting is not None else None
+                given = carried(entity.attrs).get(goal.item, 0) if goal is not None else 0
                 entity.attrs = self.ruleset.finish(record["draft"])
-                if given:
+                if goal is not None and given:
                     items = entity.attrs.setdefault(ITEMS, {})
-                    for item, count in given.items():
-                        items[item] = items.get(item, 0) + count
+                    items[goal.item] = items.get(goal.item, 0) + min(given, goal.given)
                 store.replace_initial_state(self._state)
                 return
             else:

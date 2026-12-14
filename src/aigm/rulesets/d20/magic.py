@@ -138,7 +138,7 @@ class Spell:
     stretch, shift, day or week, #458)."""
     level_dice: tuple[tuple[int, int], ...] = ()
     """Dice by power level, instead of ``dice`` plus a die a level (#458): what a spell
-    rolls, or a summoned helper's damage dice on each attack."""
+    rolls, or a summoned helper's ``damage`` dice on each attack row (other row dice stay)."""
     loss_dice: tuple[int, int] | None = None
     """For ``resurrect``: dice of skill levels the raised lose, instead of ``amount``."""
     loss_skills: tuple[str, ...] = ()

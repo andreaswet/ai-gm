@@ -7,6 +7,8 @@
     <span class="imprint" aria-hidden="true"></span>{{ campaign_title }}
   </a>
 {% endblock %}
+{#- A variant's own name, without its group's name in front (D-126). -#}
+{% macro short(option) %}{{ option.name[option.variant_of|length + 1:] if option.variant_of and (option.name|lower|replace(' ', '-')).startswith((option.variant_of|lower|replace(' ', '-')) ~ '-') else option.name }}{% endmacro %}
 {# A fact such as "HP 14" as a number tile; anything else as a plain line. #}
 {% macro tiles(facts) %}
   <ul class="tiles">
@@ -82,21 +84,28 @@
                 <hr class="group-rule">
               {% endif %}
               <ul class="option-grid">
-                {% for option in group %}
-                  {% set picked = option.id in step.picked %}
-                  <li data-family="{{ option.family }}" data-text="{{ (option.name ~ ' ' ~ option.tags|join(' '))|lower }}">
+                {% set seen = namespace(groups=[]) %}
+                {% for option in group if option.variant_of not in seen.groups %}
+                  {# Variants of one choice share a card, named after their group (D-126). #}
+                  {% set variants = group|selectattr('variant_of', 'equalto', option.variant_of)|list if option.variant_of else [option] %}
+                  {% if option.variant_of %}{% set seen.groups = seen.groups + [option.variant_of] %}{% endif %}
+                  {% set picked = variants|selectattr('id', 'in', step.picked)|list|length > 0 %}
+                  {% set label = option.variant_of or option.name %}
+                  <li data-family="{{ option.family }}" data-text="{{ (label ~ ' ' ~ variants|map(attribute='name')|join(' ') ~ ' ' ~ option.tags|join(' '))|lower }}">
                     {% if option.description or option.facts %}
-                      <a class="option{% if picked %} picked{% endif %}" href="{{ here }}?step={{ step.id }}&amp;pick={{ option.id|urlencode }}#detail"
-                         {% if shown and shown.id == option.id %}aria-current="true"{% endif %}>
+                      {% set target = (variants|selectattr('id', 'in', step.picked)|first or option) %}
+                      <a class="option{% if picked %} picked{% endif %}" href="{{ here }}?step={{ step.id }}&amp;pick={{ target.id|urlencode }}#detail"
+                         {% if shown and shown in variants %}aria-current="true"{% endif %}>
                     {% else %}
                       <button class="option{% if picked %} picked{% endif %}" name="choice" value="{{ option.id }}"
                               aria-pressed="{{ 'true' if picked else 'false' }}">
                     {% endif %}
                       {% set picture = pictures.get(option.id) %}
                       {% if picture %}<span class="card-picture{% if picture.crop %} crop{% endif %}"><img src="{{ picture.card }}" alt="" data-picture></span>{% endif %}
-                      <span class="glyph" aria-hidden="true">{{ option.name[:1]|upper }}</span>
-                      <span class="option-name">{{ option.name }}</span>
+                      <span class="glyph" aria-hidden="true">{{ label[:1]|upper }}</span>
+                      <span class="option-name">{{ label }}</span>
                       {% if picked %}<span class="option-note">Chosen</span>
+                      {% elif variants|length > 1 %}<span class="option-note">{{ variants|length }} choices</span>
                       {% elif option.tags %}<span class="option-note">{{ option.tags|join(", ") }}</span>{% endif %}
                     {% if option.description or option.facts %}</a>{% else %}</button>{% endif %}
                   </li>
@@ -124,12 +133,14 @@
           {# The first sentence stands beside the picture; a longer text follows whole, below. #}
           {% set sentences = shown.description.split(". ") %}
           {% set picture = pictures.get(shown.id) %}
+          {% set variants = step.options|selectattr('variant_of', 'equalto', shown.variant_of)|list if shown.variant_of else [] %}
           <a class="to-list" href="#step-heading">Back to the list</a>
           <div class="detail-head">
             {% if picture %}<img class="option-portrait" src="{{ picture.large }}" alt="" data-picture>{% endif %}
             <span class="plate" aria-hidden="true">{{ shown.name[:1]|upper }}</span>
             <div>
-              <h2>{{ shown.name }}</h2>
+              <h2>{{ shown.variant_of or shown.name }}</h2>
+              {% if variants %}<p class="variant-name">{{ short(shown) }}</p>{% endif %}
               {% if shown.description %}<p class="lede">{{ sentences[0] }}{% if sentences|length > 1 %}.{% endif %}</p>{% endif %}
               <dl class="stats">
                 {% if shown.family %}<div><dt>{{ step.title }}</dt><dd>{{ shown.family }}</dd></div>{% endif %}
@@ -140,6 +151,17 @@
               </dl>
             </div>
           </div>
+          {% if variants|length > 1 %}
+            <h3 class="group-head">{{ shown.variant_of }}: choose one</h3>
+            <ul class="variants">
+              {% for v in variants %}
+                <li><a class="variant{% if v.id in step.picked %} picked{% endif %}" href="{{ here }}?step={{ step.id }}&amp;pick={{ v.id|urlencode }}#detail"
+                       {% if v.id == shown.id %}aria-current="true"{% endif %}>
+                  <b>{{ short(v) }}</b>{% if v.description %} <span>{{ v.description.split(". ")[0] }}</span>{% endif %}
+                </a></li>
+              {% endfor %}
+            </ul>
+          {% endif %}
           <form method="post" action="{{ here }}" class="detail-choose">
             <input type="hidden" name="csrf" value="{{ session.csrf }}">
             <input type="hidden" name="action" value="choose">
@@ -148,7 +170,7 @@
               <p class="chosen">Chosen</p>
               {% if step.open + step.picked|length > 1 %}<button class="button quiet" name="choice" value="{{ shown.id }}">Take it back</button>{% endif %}
             {% else %}
-              <button class="button" name="choice" value="{{ shown.id }}">Choose {{ shown.name }}</button>
+              <button class="button" name="choice" value="{{ shown.id }}">Choose {{ short(shown) if variants else shown.name }}</button>
             {% endif %}
           </form>
           {% if sentences|length > 1 %}<p class="drop-cap">{{ shown.description }}</p>{% endif %}

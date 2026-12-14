@@ -133,3 +133,22 @@ def test_a_ready_made_character_is_taken_whole() -> None:
     assert not any(_open(draft).values())
     sheet = RS.finish(draft)
     assert sheet["name"] == "Pell" and sheet["weapon"] == "Sword" and sheet["FIN"] == 15
+
+
+def test_professions_in_a_group_are_variants_of_one_choice(tmp_path: Path) -> None:
+    """D-126: a profession's ``group`` names the one card its variants share."""
+    import shutil
+
+    pack = tmp_path / "sample"
+    shutil.copytree(SAMPLE, pack)
+    rules = pack / "rules.toml"
+    text = rules.read_text()
+    for job in ("ferryhand", "tide-witch"):
+        head = f"[creation.professions.{job}]\n"
+        text = text.replace(head, head + 'group = "River"\n')
+    rules.write_text(text)
+    rs = registry.load("d20", pack)
+    step = next(s for s in rs.creation_steps({}) if s.id == "profession")
+    variants = {o.id: o.variant_of for o in step.options}
+    assert variants["ferryhand"] == variants["tide-witch"] == "River"
+    assert variants["drifter"] == ""

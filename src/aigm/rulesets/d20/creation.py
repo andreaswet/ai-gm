@@ -70,6 +70,8 @@ class Profession:
     nicknames: tuple[str, ...] = ()
     schools: tuple[str, ...] = ()
     """A mage's schools to pick from (D-101): a mage gets magic instead of an ability."""
+    group: str = ""
+    """Professions that share a group are shown as one choice with variants (D-126)."""
 
 
 @dataclass(frozen=True)
@@ -212,6 +214,7 @@ def parse_creation(
             _weight(row, where),
             _texts(row.get("nicknames", []), f"{where}.nicknames"),
             schools,
+            str(row.get("group", "")),
         )
     ages = {}
     for name, row in _table(data.get("ages"), "creation.ages").items():
@@ -324,6 +327,7 @@ def steps(pack: RulesPack, draft: JSON) -> list[CreationStep]:
             tags=(v.key,),
             description=v.description,
             facts=(f"Key attribute: {v.key}", f"Skills: {', '.join(v.skills)}"),
+            variant_of=v.group,
         )
         for k, v in creation.professions.items()
     )

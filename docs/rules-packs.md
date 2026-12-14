@@ -256,6 +256,9 @@ ingredient is used up), and `prerequisite` (spells or schools). Effects not buil
 show on the spell as "needs rules the game doesn't have yet". A creation profession
 with `schools` (and no `abilities`) makes a mage: a school, `start_spells` rank 1
 spells and `start_tricks` tricks from it or general magic, and the grimoire.
+Professions with the same `group` (such as `group = "Mage"` on one profession per
+school) show in the creator as one card named after the group, with each profession as
+a variant on the facing page (D-126). A `<group>` picture serves every variant without its own.
 `[magic] mishaps` is the magical mishap table (D-081): a natural 20 on a casting roll,
 first try or pushed, rolls one row. Each row has `text` and an `effect`: `none` (only
 told), `condition`, `damage` or `wp_loss` (`dice` per power level), `disease` (`dice`

@@ -585,7 +585,10 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
         files = rules_pictures(campaign_rules_pack(existing_campaign_path(name)), data_dir)
         pictures: dict[str, dict[str, object]] = {}
         for option in step.options:
+            # A variant without its own picture uses the picture of its shared name (D-126).
             slug = picture_slug(option.name)
+            if option.variant_of and slug not in files and f"{slug}-card" not in files:
+                slug = picture_slug(option.variant_of)
             large, card = files.get(slug), files.get(f"{slug}-card")
             if large or card:
                 pictures[option.id] = {

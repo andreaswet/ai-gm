@@ -1982,6 +1982,36 @@ def test_the_creator_shows_pictures_from_the_rules_pack(client: TestClient, tmp_
     assert client.get(picture, follow_redirects=False).status_code != 200
 
 
+def test_the_creator_shows_variants_as_one_card(client: TestClient, tmp_path: Path) -> None:
+    """D-126: professions in one group share a card; the facing page lists the variants."""
+    pack = tmp_path / "campaigns" / "rules" / "sample"
+    shutil.copytree(Path(__file__).parents[1] / "playtests" / "rules" / "sample", pack)
+    rules = pack / "rules.toml"
+    text = rules.read_text()
+    for job in ("ferryhand", "tide-witch"):
+        head = f"[creation.professions.{job}]\n"
+        text = text.replace(head, head + 'group = "Tide"\n')
+    rules.write_text(text)
+    (pack / "pictures").mkdir()
+    (pack / "pictures" / "tide.png").write_bytes(b"\x89PNG\r\n\x1a\n" + b"\0" * 16)
+    token = login(client)
+    form = {"csrf": token, "name": "made", "ruleset": "d20", "character": "Wren", "rules": "sample"}
+    client.post("/campaigns", data={**form, "build": "on"})
+    url = "/campaigns/made/create/player"
+    page = client.get(f"{url}?step=profession").text
+    assert '<span class="option-name">Tide</span>' in page
+    assert '<span class="option-note">2 choices</span>' in page
+    assert '<span class="option-name">Tide-witch</span>' not in page
+    assert '<span class="option-name">drifter</span>' in page
+    page = client.get(f"{url}?step=profession&pick=tide-witch").text
+    assert "<h2>Tide</h2>" in page and "Tide: choose one" in page
+    assert page.count('<li><a class="variant') == 2
+    assert 'value="tide-witch">Choose witch</button>' in page
+    assert 'value="ferryhand">' not in page  # only the variant shown has the button
+    # The group's picture serves both variants.
+    assert '<img class="option-portrait" src="/campaigns/made/rules/pictures/tide.png"' in page
+
+
 class _LuckBar:
     """A made-up ruleset bar: the plate knows no d20 names (issue #282)."""
 

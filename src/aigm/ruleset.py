@@ -471,6 +471,9 @@ class CreationOption:
     """Short words a filter chip matches."""
     description: str = ""
     facts: tuple[str, ...] = ()
+    variant_of: str = ""
+    """A shared name for options that are one choice with variants, such as one profession
+    with several schools: the creator shows them as one card (D-126)."""
 
 
 @dataclass(frozen=True)

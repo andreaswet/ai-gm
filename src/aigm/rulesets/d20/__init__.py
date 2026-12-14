@@ -1466,6 +1466,7 @@ class D20:
                 f"injury: {injury['text']}"
                 for injury in char.get("injuries", [])
                 if attribute in injury.get("bane", [])
+                or (skill and skill in injury.get("bane", []))
             ]
             + [
                 f"{name} {slot}"
@@ -1509,7 +1510,7 @@ class D20:
         hurts = [
             i
             for i in char.get("injuries") or []
-            if i.get("hurt") and attribute in (i.get("bane") or [])
+            if i.get("hurt") and {attribute, skill} & set(i.get("bane") or [])
         ]
         if not hurts:
             return result
@@ -4724,7 +4725,12 @@ class D20:
                     changes.set(eid, "weakness", fresh[pick - 1])
                     out["weakness"] = fresh[pick - 1]
             for path, amount in row.loss.items():
-                if _whole(char.get(path), 1):
+                levels = char.get("skills")
+                if path in self.pack.skills and isinstance(levels, dict):  # for good (#454)
+                    if _whole(levels.get(path), 1):
+                        levels = {**levels, path: max(1, levels[path] - amount)}
+                        changes.set(eid, "skills", levels)
+                elif _whole(char.get(path), 1):
                     changes.set(eid, path, max(1, char[path] - amount))
                     if path in ("max_hp", "max_wp"):
                         resource = path.removeprefix("max_")

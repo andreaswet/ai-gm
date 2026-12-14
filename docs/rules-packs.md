@@ -357,7 +357,8 @@ action (#324). What is dropped in a fight lies in the fight's `ground` list.
 `[creation]` (D-055) also takes, for issue #325: a `weight` on any kin,
 profession or age (the "Roll for it" option and Roll the rest use it); per-kin
 `names`, `movement` and `languages`; per-profession `nicknames`; kits with
-`weapons` (first in hand, the rest at hand), `helmet`, `choose` (lines to pick one
+`weapons` (first in hand, the rest at hand; an entry that is a list is a choice of one
+weapon, picked like a `choose` line, #457), `helmet`, `choose` (lines to pick one
 item from), and `food` and `coins` dice; `attribute_floor`; `food_item` and
 `coin` (what kit food and coins are); `movement.attribute` with `movement.rows`
 of `up_to` and `change`; and `[creation.ready.<name>]` drafts the player can take

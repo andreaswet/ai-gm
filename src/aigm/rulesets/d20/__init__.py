@@ -4719,7 +4719,6 @@ class D20:
                     if _whole(levels.get(path), 1):
                         levels = {**levels, path: max(1, levels[path] - amount)}
                         changes.set(eid, "skills", levels)
-                        char = {**char, "skills": levels}
                 elif _whole(char.get(path), 1):
                     changes.set(eid, path, max(1, char[path] - amount))
                     if path in ("max_hp", "max_wp"):

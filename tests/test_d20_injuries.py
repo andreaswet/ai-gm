@@ -178,6 +178,15 @@ def test_a_lasting_injury_can_lower_a_skill_for_good(tmp_path: Path) -> None:  #
     assert result is not None
     saved = GameState.from_json(_apply(state, result)).to_json()  # survives save and load
     assert saved["entities"]["pc"]["skills"]["Sneaking"] == 7
+    both = "loss = { Sneaking = 2, max_wp = 1 }"
+    (tmp_path / "rules.toml").write_text(
+        text.replace("loss = { max_wp = 1 }, weakness = true", both)
+    )
+    rs = D20(load_rules_pack(tmp_path))
+    result = rs.upkeep(state, Scripted(4, 2, 17, 18))
+    assert result is not None
+    pc = _apply(state, result)["entities"]["pc"]
+    assert pc["skills"]["Sneaking"] == 7 and pc["wp"] <= pc["max_wp"] == wren["max_wp"] - 1
     (tmp_path / "rules.toml").write_text(
         text.replace("loss = { max_wp = 1 }, weakness = true", "loss = { Juggling = 2 }")
     )

@@ -361,7 +361,8 @@ profession or age (the "Roll for it" option and Roll the rest use it); per-kin
 item from), and `food` and `coins` dice; `attribute_floor`; `food_item` and
 `coin` (what kit food and coins are); `movement.attribute` with `movement.rows`
 of `up_to` and `change`; and `[creation.ready.<name>]` drafts the player can take
-whole as ready-made characters.
+whole as ready-made characters. A kin gives its kin ability as `ability = "<name>"`,
+or several as `abilities = [...]` (#455); a character of that kin starts with all of them.
 
 Trade (D-092, #326): an item can give `price` (in the smallest coin) and
 `supply` (`common`, `uncommon`, `rare` or `unique`). `[services."<name>"]` have

@@ -36,7 +36,8 @@ ROLLED = ("kin", "profession", "age", "name", "weakness", "gear", "memento", "lo
 class Kin:
     description: str = ""
     facts: tuple[str, ...] = ()
-    ability: str = ""
+    abilities: tuple[str, ...] = ()
+    """Kin abilities every character of this kin starts with (``ability`` or ``abilities``)."""
     weight: int = 1
     names: tuple[str, ...] = ()
     movement: int | None = None
@@ -159,10 +160,15 @@ def parse_creation(
         movement = row.get("movement")
         if movement is not None and (type(movement) is not int or movement < 1):
             raise ValueError(f"{where}.movement must be a positive whole number")
+        if "ability" in row and "abilities" in row:
+            raise ValueError(f"{where} needs ability or abilities, not both")
+        one = str(row.get("ability", ""))
         kins[k] = Kin(
             str(row.get("description", "")),
             _texts(row.get("facts", []), f"{where}.facts"),
-            str(row.get("ability", "")),
+            _texts(row["abilities"], f"{where}.abilities")
+            if "abilities" in row
+            else ((one,) if one else ()),
             _weight(row, where),
             _texts(row.get("names", []), f"{where}.names"),
             movement,
@@ -315,9 +321,7 @@ def steps(pack: RulesPack, draft: JSON) -> list[CreationStep]:
         return tuple(CreationOption(n, n) for n in names)
 
     kins = tuple(
-        CreationOption(
-            k, k, description=v.description, facts=(*v.facts, v.ability) if v.ability else v.facts
-        )
+        CreationOption(k, k, description=v.description, facts=(*v.facts, *v.abilities))
         for k, v in creation.kins.items()
     )
     professions = tuple(
@@ -737,7 +741,7 @@ def finish(pack: RulesPack, draft: JSON) -> JSON:
         "profession": draft["profession"],
         "age": draft["age"],
         "abilities": [
-            x for x in (kin.ability, draft.get("ability"), draft.get("solo_ability")) if x
+            x for x in (*kin.abilities, draft.get("ability"), draft.get("solo_ability")) if x
         ],
         "memento": draft["memento"],
         "looks": draft["look"],

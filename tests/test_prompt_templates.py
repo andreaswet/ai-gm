@@ -136,6 +136,8 @@ def test_only_the_loaded_prompt_versions_are_kept() -> None:
         "bond_line.v1.md",
         "gm_notes.v1.md",
         "rumors.v1.md",
+        "piece.v1.md",
+        "shut.v1.md",
     }
     assert loaded == TurnPrompts(
         *(load_prompt(name, version) for name, version, _ in SNAPSHOT_CASES)

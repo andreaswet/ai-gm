@@ -130,9 +130,13 @@ from aigm.pipeline.people import (
     stats_deltas,
 )
 from aigm.pipeline.prepared import (
+    Goal,
     Rumor,
+    gate_refusal,
+    goal_brief,
     notes_brief,
     offered_rumor,
+    piece_rows,
     rumor_deltas,
     rumors_brief,
     rumors_heard_schema,
@@ -259,6 +263,10 @@ class TurnPrompts:
     """How to use a prepared campaign's hidden notes, added to the narrator's brief (D-127)."""
     rumors: str = field(default_factory=lambda: load_fragment("rumors", 1))
     """How to offer a rumor, added to the narrator's brief with one rumor (D-127)."""
+    piece: str = field(default_factory=lambda: load_fragment("piece", 1))
+    """How to handle a hidden piece at its site, added to the narrator's brief (D-127)."""
+    shut: str = field(default_factory=lambda: load_fragment("shut", 1))
+    """The places still shut to the party, added to the narrator's brief (D-127)."""
     bonds: str = field(default_factory=lambda: "\n\n" + load_fragment("bonds", 1))
     """How to report acts between player characters, added to the extractor's message on
     turns where one may have acted toward another (D-102)."""
@@ -422,6 +430,10 @@ class TurnPipeline:
     """The setting's hidden campaign background (D-127)."""
     rumors: Sequence[Rumor] = ()
     """The setting's rumors, released by code (D-127)."""
+    goal: Goal | None = None
+    """The setting's campaign goal of hidden pieces (D-127)."""
+    gates: Mapping[str, Mapping[str, int]] = field(default_factory=dict)
+    """Places shut until the party holds these items, by place ID (D-127)."""
 
     def run(
         self,
@@ -1323,6 +1335,13 @@ class TurnPipeline:
         brief += notes_brief(new_state, self.place_notes, self.background, self.prompts.gm_notes)
         rumor = offered_rumor(new_state, self.rumors, new_state.pcs(self.player_id))
         brief += rumors_brief(new_state, rumor, self.prompts.rumors)
+        brief += goal_brief(
+            new_state,
+            self.goal,
+            self.gates,
+            new_state.pcs(self.player_id),
+            (self.prompts.piece, self.prompts.shut),
+        )
         # Bonds between PCs, only while two share the scene (D-102, D-104).
         brief += bonds_brief(new_state, new_state.pcs(self.player_id))
         session = None
@@ -1447,7 +1466,13 @@ class TurnPipeline:
             # The move goes first: who is left behind depends on whether it applied.
             moves = []
             if report.location and report.location != new_state.scene.location:
-                moves.append(StateDelta("set", SCENE_TARGET, "location", report.location))
+                # A gated place stays shut until the party holds its items (D-127).
+                if shut := gate_refusal(
+                    new_state, self.gates, new_state.pcs(self.player_id), report.location
+                ):
+                    dropped.append(DroppedDelta(report.raw, shut))
+                else:
+                    moves.append(StateDelta("set", SCENE_TARGET, "location", report.location))
             new_state = _apply_scene(self.ruleset, new_state, moves, turn, extracted, dropped)
             if new_state.scene.location != state.scene.location and report.came_along is None:
                 # Missing or invalid on a move: fall back to D-019's rule. See D-021.
@@ -1486,6 +1511,10 @@ class TurnPipeline:
         # 6c'. Who now knows the player, and who was told a secret (D-070).
         # How they feel about the player, priced by code (D-067).
         pcs = new_state.pcs(self.player_id)
+        # A hidden piece is taken only where code put it (D-127); then it is an ordinary item.
+        output, found, bad_pieces = piece_rows(output, new_state, self.goal, pcs)
+        dropped += [DroppedDelta(row, reason) for row, reason in bad_pieces]
+        new_state = _apply_scene(self.ruleset, new_state, found, turn, extracted, dropped)
         learned, bad = knowledge_deltas(output, new_state, pcs)
         # Jobs people offer, accepted only in the player's own words (D-064).
         work, bad_jobs = job_deltas(output, new_state, pcs, player_input, was_here)

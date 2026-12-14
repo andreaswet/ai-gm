@@ -11,7 +11,7 @@ from aigm.core.board import Board, BoardError, parse_board
 from aigm.core.delta import DeltaError, validate_place
 from aigm.core.state import PLACE_SCALES, Entity, GameState
 from aigm.pipeline.people import PERSONALITIES, Personality
-from aigm.pipeline.prepared import RUMOR_LIMIT, Rumor
+from aigm.pipeline.prepared import RUMOR_LIMIT, Goal, Rumor
 from aigm.ruleset import RulesPackError
 
 _PACK_ID = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_-]*")
@@ -96,6 +96,10 @@ class SettingPack:
     """The campaign's hidden background, given to the narrator every turn (D-127)."""
     rumors: tuple[Rumor, ...] = ()
     """Leads the party may hear, each pointing to a site; code releases them (D-127)."""
+    goal: Goal | None = None
+    """The campaign's goal of hidden pieces, kept by code (D-127)."""
+    gates: dict[str, dict[str, int]] = field(default_factory=dict)
+    """Places shut until the party holds these items, by place ID (D-127)."""
 
     def find_start(self, start_id: str) -> Start:
         """The start with this ID; ``KeyError`` when the pack has none."""
@@ -256,12 +260,26 @@ def load_setting_pack(folder: Path) -> SettingPack:
 
     state = GameState()
     place_notes: dict[str, str] = {}
+    gates: dict[str, dict[str, int]] = {}
     rows = data.get("places")
     if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
         errors.append("places must be a list of place tables")
     else:
         for index, row in enumerate(rows, 1):
             place = _place(index, row, errors)
+            if place is not None and "gate" in row:
+                gate = row["gate"]
+                if (
+                    not isinstance(gate, dict)
+                    or not gate
+                    or not all(
+                        isinstance(k, str) and k.strip() and type(n) is int and n >= 1
+                        for k, n in gate.items()
+                    )
+                ):
+                    errors.append(f"{place.id}: gate needs item names with counts of 1 or more")
+                else:
+                    gates[place.id] = {k.strip(): n for k, n in gate.items()}
             if place is not None and "notes" in row:
                 note = _limited(row, "notes", f"{place.id} notes", PLACE_NOTES_LIMIT, errors)
                 if note is not None:
@@ -310,6 +328,7 @@ def load_setting_pack(folder: Path) -> SettingPack:
         errors.append("dots must be true or false")
     boards = _boards(folder, data.get("boards", []), state, errors)
     rumors = _rumors(data.get("rumors", []), state, errors)
+    goal = _goal(data.get("goal"), state, errors)
     if errors:
         raise SettingPackError(f"Setting {folder.name!r}", tuple(errors))
     assert name is not None
@@ -330,7 +349,41 @@ def load_setting_pack(folder: Path) -> SettingPack:
         place_notes,
         background,
         rumors,
+        goal,
+        gates,
     )
+
+
+def _goal(table: object, state: GameState, errors: list[str]) -> Goal | None:
+    """Optional ``[goal]``: the piece's item name, how many pieces, the sites that may hold
+    one and how many the party starts with (D-127)."""
+    if table is None:
+        return None
+    if not isinstance(table, dict):
+        errors.append("goal must be a table")
+        return None
+    unknown = table.keys() - {"item", "pieces", "sites", "given"}
+    if unknown:
+        errors.append(f"goal: unknown fields {', '.join(sorted(unknown))}")
+    item = _text(table.get("item"), "goal item", errors)
+    pieces, given, sites = table.get("pieces"), table.get("given", 0), table.get("sites")
+    if type(pieces) is not int or pieces < 1:
+        errors.append("goal pieces must be a whole number of at least 1")
+        return None
+    if type(given) is not int or not 0 <= given <= pieces:
+        errors.append("goal given must be a whole number from 0 to the number of pieces")
+        return None
+    if (
+        not isinstance(sites, list)
+        or len(set(map(str, sites))) != len(sites)
+        or any(getattr(state.entities.get(str(s)), "kind", None) != "place" for s in sites)
+    ):
+        errors.append("goal sites must list different places in the pack")
+        return None
+    if len(sites) < pieces - given:
+        errors.append("goal needs at least one site for each piece not given")
+        return None
+    return Goal(item, pieces, tuple(sites), given) if item is not None else None
 
 
 def _rumors(rows: object, state: GameState, errors: list[str]) -> tuple[Rumor, ...]:

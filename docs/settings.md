@@ -94,6 +94,27 @@ text = "Goblins have been seen carrying sacks up to the old mill."
 site = "old_mill"
 ```
 
+- **Goal** is optional: a `[goal]` table for a campaign goal made of hidden
+  pieces. `item` is the piece's item name, `pieces` how many there are, `sites`
+  the places that may hold one, and `given` (optional, default 0) how many the
+  party starts with. When the campaign is created, code picks the holding sites
+  with the campaign's dice; neither the player nor the narrator knows them. When
+  the party is at a holding site, the narrator is told a piece is hidden there.
+  A character takes it as an ordinary item; it can't be gained anywhere else
+  (D-127).
+- **Gate** is optional on a place: a table of item names and counts the party
+  must carry before it can go in, such as `gate = { "crown piece" = 4 }`. The
+  narrator is told the place is shut, and a move into it (or a place inside it)
+  is refused until the party holds the items (D-127).
+
+```toml
+[goal]
+item = "crown piece"
+pieces = 4
+sites = ["old_mill", "barrow", "tower", "fen_hut", "chapel"]
+given = 1
+```
+
 - **Kin** is optional on a place: a table of the ruleset's kin names and
   whole-number weights, such as `kin = { dwarf = 7, human = 3 }`, for a
   mostly-dwarf town. People first named there (or in a place inside it) pick

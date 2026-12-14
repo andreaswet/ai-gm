@@ -18,6 +18,7 @@ from string import Template
 
 from aigm.core import CAMPAIGN_TARGET, GameState, display_name, entity_title
 from aigm.dice import BACKGROUND, Dice
+from aigm.pipeline.items import carried
 from aigm.ruleset import JSON, StateDelta
 
 RUMORS_OPEN = 3
@@ -178,3 +179,118 @@ def heard_rumors(state: GameState, rumors: Sequence[Rumor]) -> list[tuple[str, s
 
 def _sites(rumors: Sequence[Rumor]) -> dict[str, str]:
     return {r.id: r.site for r in rumors}
+
+
+@dataclass(frozen=True)
+class Goal:
+    """A campaign goal made of hidden pieces (D-127): the piece's item name, how many there
+    are, the sites that may hold one and how many the party starts with."""
+
+    item: str
+    pieces: int
+    sites: tuple[str, ...]
+    given: int = 0
+
+
+def start_goal(goal: Goal | None, dice: Dice) -> JSON | None:
+    """The goal's record at creation: the holding sites, picked with seeded dice."""
+    if goal is None:
+        return None
+    pool, sites = list(goal.sites), []
+    for _ in range(goal.pieces - goal.given):
+        (n,) = dice.roll(1, len(pool), label=BACKGROUND + "hidden piece")
+        sites.append(pool.pop(n - 1))
+    return {"sites": sites, "found": []}
+
+
+def _goal_record(state: GameState) -> JSON | None:
+    record = (state.campaign or {}).get("goal")
+    return record if isinstance(record, dict) else None
+
+
+def _hidden_here(state: GameState) -> list[str]:
+    """Holding sites in the party's place chain whose piece is not yet taken."""
+    record = _goal_record(state)
+    if record is None:
+        return []
+    here = {place.id for place in state.place_chain(state.scene.location)}
+    return [s for s in record["sites"] if s in here and s not in record["found"]]
+
+
+def held(state: GameState, pcs: Collection[str], item: str) -> int:
+    """How many of ``item`` the party carries, matched without case."""
+    total = 0
+    for pc in pcs:
+        entity = state.entities.get(pc)
+        if entity is not None:
+            total += sum(n for k, n in carried(entity.attrs).items() if k.lower() == item.lower())
+    return total
+
+
+def goal_brief(
+    state: GameState,
+    goal: Goal | None,
+    gates: Mapping[str, Mapping[str, int]],
+    pcs: Collection[str],
+    guides: tuple[str, str],
+) -> str:
+    """Brief text: a piece hidden here, and the places still shut to the party. ``guides``
+    are the piece and shut prompts."""
+    piece, shut_guide = guides
+    lines = []
+    if goal is not None and (count := len(_hidden_here(state))):
+        lines.append("\n" + Template(piece).safe_substitute(count=count, item=goal.item))
+    shut = [
+        f"{display_name(pid, entity_title(p.attrs) if (p := state.entities.get(pid)) else None)}"
+        f" (needs {', '.join(f'{n} {k}' for k, n in need.items())})"
+        for pid, need in gates.items()
+        if gate_refusal(state, gates, pcs, pid) is not None
+    ]
+    if shut:
+        lines.append("\n" + Template(shut_guide).safe_substitute(places="; ".join(shut)))
+    return "".join(lines)
+
+
+def gate_refusal(
+    state: GameState, gates: Mapping[str, Mapping[str, int]], pcs: Collection[str], to: str
+) -> str | None:
+    """Why the party can't move to ``to``: a place in its chain is gated by items they
+    don't hold. ``None`` when the way is open."""
+    for place in state.place_chain(to):
+        for item, count in gates.get(place.id, {}).items():
+            if held(state, pcs, item) < count:
+                name = entity_title(place.attrs) or place.id
+                return f"{name} is shut until the party holds {count} {item}"
+    return None
+
+
+def piece_rows(
+    report: object, state: GameState, goal: Goal | None, pcs: Collection[str]
+) -> tuple[object, list[StateDelta], list[tuple[object, str]]]:
+    """Take the goal's pieces out of the extractor's ``items`` rows: a piece is gained only
+    by a player character at a holding site whose piece is still there, one per site.
+    Returns the report without the piece rows that failed, the record's change and why."""
+    record = _goal_record(state)
+    rows = report.get("items") if isinstance(report, dict) else None
+    if goal is None or record is None or not isinstance(rows, list):
+        return report, [], []
+    hidden = _hidden_here(state)
+    kept, found, bad = [], [], []
+    for row in rows:
+        name = row.get("item") if isinstance(row, dict) else None
+        if not isinstance(name, str) or name.strip().lower() != goal.item.lower():
+            kept.append(row)
+        elif row.get("change") != "gained":
+            kept.append(row)  # once taken, a piece is an ordinary item
+        elif row.get("id") not in pcs or row.get("count", 1) != 1:
+            bad.append((row, f"one {goal.item} at a time is gained by a player character"))
+        elif not hidden:
+            bad.append((row, f"no {goal.item} is hidden here"))
+        else:
+            found.append(hidden.pop(0))
+            kept.append(row)
+    if not found:
+        return {**report, "items": kept}, [], bad
+    new = {**record, "found": [*record["found"], *found]}
+    campaign = {**(state.campaign or {}), "goal": new}
+    return {**report, "items": kept}, [StateDelta("set", CAMPAIGN_TARGET, "", campaign)], bad

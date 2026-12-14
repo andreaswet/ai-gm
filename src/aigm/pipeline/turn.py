@@ -129,6 +129,7 @@ from aigm.pipeline.people import (
     sheet_slots,
     stats_deltas,
 )
+from aigm.pipeline.prepared import notes_brief
 from aigm.pipeline.promises import intent_deltas, promise_deltas, with_acts
 from aigm.pipeline.relations import (
     group_deltas,
@@ -404,6 +405,10 @@ class TurnPipeline:
     """The setting's own kinds of job (D-064)."""
     boards: Sequence[Board] = ()
     """The setting's fight boards (D-120)."""
+    place_notes: Mapping[str, str] = field(default_factory=dict)
+    """The setting's hidden GM notes by place ID (D-127)."""
+    background: str | None = None
+    """The setting's hidden campaign background (D-127)."""
 
     def run(
         self,
@@ -1302,6 +1307,7 @@ class TurnPipeline:
         )
         brief += appointments_brief(new_state, self.ruleset.clock_units())
         brief += items_brief(new_state) + talk_brief(new_state)
+        brief += notes_brief(new_state, self.place_notes, self.background)
         # Bonds between PCs, only while two share the scene (D-102, D-104).
         brief += bonds_brief(new_state, new_state.pcs(self.player_id))
         session = None

@@ -1021,6 +1021,8 @@ class CampaignSession:
             pipeline.names = self.setting.names
             pipeline.job_examples = self.setting.job_examples
             pipeline.boards = self.setting.boards
+            pipeline.place_notes = self.setting.place_notes
+            pipeline.background = self.setting.background
         return pipeline
 
     def _waiting_turn(self) -> Waiting | None:

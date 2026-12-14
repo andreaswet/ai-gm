@@ -85,7 +85,7 @@ def item_effects(
     boons: list[str] = []
     banes: list[str] = []
     held = {k.lower() for k in carried(char)}
-    held |= {s.lower() for k in list(held) if (r := _rule(pack, k)) for s in r.counts_as}
+    stands = {s.lower() for k in held if (r := _rule(pack, k)) for s in r.counts_as}
     for name in names if isinstance(names, list) else []:
         rule = _rule(pack, name) if isinstance(name, str) else None
         if rule is None:
@@ -95,9 +95,10 @@ def item_effects(
             boons.append(name)
         if has and skill in rule.bane:
             banes.append(name)
-        if not has and skill in rule.required:
+        covered = has or name.lower() in stands  # a stand-in meets a need, gives no boon
+        if not covered and skill in rule.required:
             return [], [], f"without {name} this can't be tried"
-        if not has and skill in rule.needed:
+        if not covered and skill in rule.needed:
             banes.append(f"no {name}")
         reach = char.get(rule.reach) if has and rule.reach else None
         if type(reach) is int and type(meters) is int and meters > reach:

@@ -66,3 +66,9 @@ def test_a_better_tool_stands_in_for_a_needed_one() -> None:  # issue #459
     state = {"scene": {"location": None, "present": ["pc"], "summary": ""}, "entities": {"pc": pc}}
     action = Action("test", "pc", {"skill": "GRT", "items": ["Wool blanket"]})
     assert ["Bane", "no Wool blanket"] not in _slip(rs.resolve(action, state, Dice(2)))
+    items["Fine lockpicks"] = replace(items["Lockpicks"], counts_as=("Lockpicks",))
+    rs = D20(replace(RS.pack, items=items))
+    pc["items"] = {"Fine lockpicks": 1}
+    action = Action("test", "pc", {"skill": "Sneaking", "items": ["Fine lockpicks", "Lockpicks"]})
+    boons = [r for r in _slip(rs.resolve(action, state, Dice(2))) if r[0] == "Boon"]
+    assert boons == [["Boon", "Fine lockpicks"]]  # the stand-in gives no second boon

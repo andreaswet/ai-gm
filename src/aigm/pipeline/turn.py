@@ -132,6 +132,7 @@ from aigm.pipeline.people import (
 from aigm.pipeline.prepared import (
     Goal,
     Rumor,
+    found_delta,
     gate_refusal,
     goal_brief,
     notes_brief,
@@ -1512,9 +1513,10 @@ class TurnPipeline:
         # How they feel about the player, priced by code (D-067).
         pcs = new_state.pcs(self.player_id)
         # A hidden piece is taken only where code put it (D-127); then it is an ordinary item.
-        output, found, bad_pieces = piece_rows(output, new_state, self.goal, pcs)
+        output, claims, bad_pieces = piece_rows(
+            output, new_state, self.goal, pcs, state.scene.location
+        )
         dropped += [DroppedDelta(row, reason) for row, reason in bad_pieces]
-        new_state = _apply_scene(self.ruleset, new_state, found, turn, extracted, dropped)
         learned, bad = knowledge_deltas(output, new_state, pcs)
         # Jobs people offer, accepted only in the player's own words (D-064).
         work, bad_jobs = job_deltas(output, new_state, pcs, player_input, was_here)
@@ -1542,6 +1544,8 @@ class TurnPipeline:
         spent = spent_by_rules(state, new_state)  # not taken twice (issue #491)
         earned = earned_by_rules(state, new_state, units)  # nor paid twice
         moved, bad_items = item_deltas(output, new_state, pcs, units, spent, earned)
+        found = found_delta(new_state, claims, bad_items)  # only pieces the party got
+        new_state = _apply_scene(self.ruleset, new_state, found, turn, extracted, dropped)
         # Places remember the player's crimes, and who knows about them (D-083).
         wrongs, bad_crimes = crime_deltas(output, new_state, pcs)
         # Things set for a later time on the clock (D-084).

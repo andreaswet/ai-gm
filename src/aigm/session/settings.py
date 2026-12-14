@@ -10,6 +10,7 @@ from threading import Lock
 from aigm.core.board import Board, BoardError, parse_board
 from aigm.core.delta import DeltaError, validate_place
 from aigm.core.state import PLACE_SCALES, Entity, GameState
+from aigm.pipeline.items import NAME_LIMIT
 from aigm.pipeline.people import PERSONALITIES, Personality
 from aigm.pipeline.prepared import RUMOR_LIMIT, Goal, Rumor
 from aigm.ruleset import RulesPackError
@@ -383,7 +384,10 @@ def _goal(table: object, state: GameState, errors: list[str]) -> Goal | None:
     if len(sites) < pieces - given:
         errors.append("goal needs at least one site for each piece not given")
         return None
-    return Goal(item, pieces, tuple(sites), given) if item is not None else None
+    if item is not None and len(item.split()) > NAME_LIMIT:
+        errors.append(f"goal item must be at most {NAME_LIMIT} words, like any item name")
+        return None
+    return Goal(" ".join(item.split()), pieces, tuple(sites), given) if item is not None else None
 
 
 def _rumors(rows: object, state: GameState, errors: list[str]) -> tuple[Rumor, ...]:

@@ -18,6 +18,7 @@ from aigm.pipeline.items import carried
 from aigm.pipeline.prepared import (
     Goal,
     Rumor,
+    found_delta,
     gate_refusal,
     goal_brief,
     notes_brief,
@@ -313,20 +314,49 @@ def test_a_piece_is_gained_only_at_a_holding_site_once() -> None:
     gained = {"id": "pc", "item": "crown piece", "change": "gained"}
     other = {"id": "pc", "item": "rope", "change": "gained"}
     state = _goal_state("east_landing", ["alderbank"])
-    report, (delta,), bad = piece_rows({"items": [gained, gained, other]}, state, GOAL, ["pc"])
+    report, claims, bad = piece_rows({"items": [gained, gained, other]}, state, GOAL, ["pc"])
     assert report["items"] == [gained, other] and len(bad) == 1
+    assert claims == [(gained, "alderbank")]
+    (delta,) = found_delta(state, claims, [])
     assert delta.value["goal"]["found"] == ["alderbank"]
     state = apply_delta(state, delta)
     assert "Hidden here" not in goal_brief(state, GOAL, {}, ["pc"], GUIDES)
-    report, deltas, bad = piece_rows({"items": [gained]}, state, GOAL, ["pc"])
-    assert report["items"] == [] and deltas == [] and len(bad) == 1
-    _, deltas, bad = piece_rows(
+    report, claims, bad = piece_rows({"items": [gained]}, state, GOAL, ["pc"])
+    assert report["items"] == [] and claims == [] and len(bad) == 1
+    _, claims, bad = piece_rows(
         {"items": [gained]}, _goal_state("reedcross", ["alderbank"]), GOAL, ["pc"]
     )
-    assert deltas == [] and bad[0][1] == "no crown piece is hidden here"
+    assert claims == [] and bad[0][1] == "no crown piece is hidden here"
     given = {"id": "pc", "item": "crown piece", "change": "given", "to": "osk"}
-    report, deltas, bad = piece_rows({"items": [given]}, state, GOAL, ["pc"])
-    assert report["items"] == [given] and not deltas and not bad  # now an ordinary item
+    report, claims, bad = piece_rows({"items": [given]}, state, GOAL, ["pc"])
+    assert report["items"] == [given] and not claims and not bad  # now an ordinary item
+
+
+def test_a_piece_name_with_odd_spacing_or_count_is_still_checked() -> None:
+    state = _goal_state("reedcross", ["alderbank"])
+    spaced = {"id": "pc", "item": " Crown   Piece ", "change": "gained"}
+    _, claims, bad = piece_rows({"items": [spaced]}, state, GOAL, ["pc"])
+    assert not claims and bad[0][1] == "no crown piece is hidden here"
+    state = _goal_state("alderbank", ["alderbank"])
+    for count in (1.0, True, 2):
+        row = {"id": "pc", "item": "crown piece", "change": "gained", "count": count}
+        _, claims, bad = piece_rows({"items": [row]}, state, GOAL, ["pc"])
+        assert not claims and len(bad) == 1
+
+
+def test_a_piece_taken_before_leaving_its_site_counts() -> None:
+    gained = {"id": "pc", "item": "crown piece", "change": "gained"}
+    moved_on = _goal_state("reedcross", ["alderbank"])
+    _, claims, bad = piece_rows({"items": [gained]}, moved_on, GOAL, ["pc"], "east_landing")
+    assert claims == [(gained, "alderbank")] and not bad
+
+
+def test_a_site_is_marked_found_only_when_the_items_step_accepted_the_row() -> None:
+    gained = {"id": "pc", "item": "crown piece", "change": "gained"}
+    state = _goal_state("alderbank", ["alderbank"])
+    _, claims, _ = piece_rows({"items": [gained]}, state, GOAL, ["pc"])
+    assert found_delta(state, claims, [(gained, "rejected")]) == []
+    assert found_delta(state, claims, [({**gained}, "an equal but other row")]) != []
 
 
 def test_a_gated_place_is_shut_until_the_party_holds_the_items() -> None:

@@ -247,3 +247,10 @@ def test_a_pack_spell_can_give_level_dice_without_dice(tmp_path: Path) -> None: 
     (tmp_path / "rules.toml").write_text(shatter)
     with pytest.raises(ValueError, match="shatter needs dice"):
         load_rules_pack(tmp_path)
+
+    hound = text.replace(
+        'summons = "marsh-hound"', 'summons = "marsh-hound"\nlevel_dice = [[1, 6]]'
+    )
+    (tmp_path / "rules.toml").write_text(hound)
+    with pytest.raises(ValueError, match="summons with attacks"):
+        load_rules_pack(tmp_path)

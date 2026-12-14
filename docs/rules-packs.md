@@ -310,7 +310,7 @@ for the power level (code records when a character dies); each body gets one try
 caster loses a point of the WP attribute and the raised lose `amount` levels in each
 skill. Per-level numbers (#458): `level_dice` lists the dice for each power level
 instead of `dice` plus a die a level (for `transfer`, damage and healing; on a `summon`
-it sets the helper's damage dice on each attack); `within` can also say `day` or `week`;
+of a sheet with an `attacks` table it sets the helper's damage dice on each attack); `within` can also say `day` or `week`;
 `loss_dice` rolls the levels lost once, `loss_skills` limits them to listed skills or the
 skills of listed attributes, and `loss_floor` is the lowest a skill drops to. `bind` ties another spell the caster knows into a carried item, to be cast later
 with `from_item` and no WP or roll; `charge` stores WP in an item (`amount` a power level),

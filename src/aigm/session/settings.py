@@ -89,6 +89,10 @@ class SettingPack:
     """Square-grid fight boards, for a place or generic by environment (D-040, D-120)."""
     folder: Path | None = None
     """The pack folder, where board pictures are read from."""
+    place_notes: dict[str, str] = field(default_factory=dict)
+    """Hidden GM notes by place ID, only the AI reads them (D-127). Kept out of game state."""
+    background: str | None = None
+    """The campaign's hidden background, given to the narrator every turn (D-127)."""
 
     def find_start(self, start_id: str) -> Start:
         """The start with this ID; ``KeyError`` when the pack has none."""
@@ -239,6 +243,7 @@ def load_setting_pack(folder: Path) -> SettingPack:
 
     errors: list[str] = []
     name = _text(data.get("name"), "name", errors)
+    background = _limited(data, "background", "background", BACKGROUND_LIMIT, errors)
     start = _text(data["start"], "start", errors) if "start" in data else None
     picture = None
     try:
@@ -247,12 +252,17 @@ def load_setting_pack(folder: Path) -> SettingPack:
         errors.append(str(exc))
 
     state = GameState()
+    place_notes: dict[str, str] = {}
     rows = data.get("places")
     if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
         errors.append("places must be a list of place tables")
     else:
         for index, row in enumerate(rows, 1):
             place = _place(index, row, errors)
+            if place is not None and "notes" in row:
+                note = _limited(row, "notes", f"{place.id} notes", PLACE_NOTES_LIMIT, errors)
+                if note is not None:
+                    place_notes[place.id] = note
             if place is not None:
                 try:
                     state.add(place)
@@ -313,6 +323,8 @@ def load_setting_pack(folder: Path) -> SettingPack:
         show_dots,
         boards,
         folder,
+        place_notes,
+        background,
     )
 
 
@@ -522,6 +534,25 @@ def _place(index: int, row: dict[str, object], errors: list[str]) -> Entity | No
         else:
             attrs["kin"] = dict(kin)
     return Entity(place_id, "place", attrs) if place_id is not None else None
+
+
+PLACE_NOTES_LIMIT = 200
+"""Words in a place's hidden notes, as for a person's (D-032, D-127)."""
+BACKGROUND_LIMIT = 300
+"""Words in the hidden campaign background (D-127)."""
+
+
+def _limited(
+    row: dict[str, object], key: str, field: str, limit: int, errors: list[str]
+) -> str | None:
+    """Optional text of at most ``limit`` words, as one tidy line."""
+    if key not in row:
+        return None
+    text = _text(row[key], field, errors)
+    if text is not None and len(text.split()) > limit:
+        errors.append(f"{field} must be at most {limit} words")
+        return None
+    return text
 
 
 def _text(value: object, field: str, errors: list[str]) -> str | None:

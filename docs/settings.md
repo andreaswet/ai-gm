@@ -59,6 +59,26 @@ position = { x = 30, y = 45 }
 - **Position** is optional. Set both `x` and `y` to percentages between 0 and
   100. The top-left corner is `{ x = 0, y = 0 }`.
 
+- **Notes** are optional on a place: hidden text of at most 200 words that only
+  the AI reads, such as what is there, foes, traps, treasure and secrets. The
+  narrator gets the notes of the place the party is at and of the places it is
+  inside, never other places' notes, so it can't spoil a site the party hasn't
+  reached. Notes stay in the pack and never show to the player (D-127).
+- **Background** is optional: hidden text of at most 300 words about the whole
+  campaign, which the narrator gets every turn and the player never sees. Put it
+  near the top, before the first `[[places]]` block (D-127).
+
+```toml
+background = "Long ago a sorcerer broke his crown into four pieces."
+
+[[places]]
+id = "old_mill"
+name = "The Old Mill"
+scale = "location"
+description = "A ruined water mill above the ford."
+notes = "Goblins sleep in the loft by day. A loose stone by the wheel hides a silver key."
+```
+
 - **Kin** is optional on a place: a table of the ruleset's kin names and
   whole-number weights, such as `kin = { dwarf = 7, human = 3 }`, for a
   mostly-dwarf town. People first named there (or in a place inside it) pick

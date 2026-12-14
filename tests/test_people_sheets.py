@@ -335,3 +335,18 @@ def test_the_brief_shows_manner_and_offers() -> None:  # issue #263
         state.entities["brannoc"].attrs[delta.path] = delta.value
     brief = people_brief(state, ["pc"], {})
     assert SHEET_ONE["manner"] in brief and SHEET_ONE["offers"] in brief
+
+
+def test_a_sheet_that_keeps_failing_stops_after_two_tries(tmp_path: Path) -> None:
+    bad = {**SHEET_ONE, "roots": ["nowhere"]}  # code refuses a root that isn't saved
+    script = Script([bad, bad])
+    session = game(tmp_path, script)
+    session.play_turn("I walk into the forge")
+    assert script.used() == ["looks", "looks"]
+    session.play_turn("I wait")
+    assert script.used() == ["looks", "looks"]  # second and last try for each
+    session.play_turn("I wait")
+    assert script.used() == []  # no more calls, so no more cost
+    smith = session._state.entities["brannoc"].attrs
+    assert SHEET not in smith and smith["sheet_tries"] == 2
+    assert "sheet_tries" not in _for_player(smith)

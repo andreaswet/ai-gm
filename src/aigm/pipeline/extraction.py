@@ -34,6 +34,7 @@ CODE_ONLY = (
     LAST_PLACE,
     "founder",
     "sheet",
+    "sheet_tries",
     "knows_player",
     "relationship",
     "companion",

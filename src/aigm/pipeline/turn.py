@@ -112,6 +112,7 @@ from aigm.pipeline.people import (
     MORE_SCHEMA,
     PERSONALITIES,
     SHEET,
+    SHEET_TRIES,
     SHEETS_PER_TURN,
     STATS,
     Personality,
@@ -1586,7 +1587,8 @@ class TurnPipeline:
         dropped: list[DroppedDelta],
     ) -> GameState:
         """Write people sheets, at most ``SHEETS_PER_TURN`` a turn. A sheet that fails the
-        checks is dropped whole; the person gets another try the next time they're due."""
+        checks is dropped whole; the person gets another try the next time they're due, up to
+        ``MAX_SHEET_TRIES`` refused step 1 sheets."""
         if self.providers.sheet is None:
             return state
         pcs = state.pcs(self.player_id)
@@ -1625,6 +1627,10 @@ class TurnPipeline:
             if reason := check(data, state, eid):
                 log.warning("turn %d: dropped sheet for %r: %s", state.turn, eid, reason)
                 dropped.append(DroppedDelta({"sheet": eid, "output": text}, reason))
+                if new:  # count it, so a sheet that keeps failing stops costing a call
+                    tries = state.entities[eid].attrs.get(SHEET_TRIES, 0) + 1
+                    count = [StateDelta("set", eid, SHEET_TRIES, tries)]
+                    state = _apply_scene(self.ruleset, state, count, state.turn, extracted, dropped)
                 continue
             old = state.entities[eid].attrs.get(SHEET, {})
             deltas = (

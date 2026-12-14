@@ -85,6 +85,7 @@ def item_effects(
     boons: list[str] = []
     banes: list[str] = []
     held = {k.lower() for k in carried(char)}
+    held |= {s.lower() for k in list(held) if (r := _rule(pack, k)) for s in r.counts_as}
     for name in names if isinstance(names, list) else []:
         rule = _rule(pack, name) if isinstance(name, str) else None
         if rule is None:

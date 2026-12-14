@@ -353,7 +353,7 @@ def cook_now(rules: D20, changes: _Changes, eid: str) -> str:
     return f"{name} cooks {count} {rule.raw_meat} into {rule.ration} at once"
 
 
-def daily(rules: D20, state: JSON, changes: _Changes, rounds: int) -> list[str]:
+def daily(rules: D20, state: JSON, changes: _Changes, rounds: int, dice: Dice) -> list[str]:
     """Each new day, animals that give something daily, such as milk, give it (ch6-63)."""
     from aigm.rulesets.d20 import DAY
 
@@ -365,11 +365,16 @@ def daily(rules: D20, state: JSON, changes: _Changes, rounds: int) -> list[str]:
         held = before.get("items")
         if not isinstance(held, dict):
             continue
-        gains = {
-            rule.daily[0]: rule.daily[1] * n * days
-            for k, n in held.items()
-            if type(n) is int and n > 0 and (rule := rules.pack.items.get(k)) and rule.daily
-        }
+        gains: dict[str, int] = {}
+        for k, n in held.items():
+            rule = rules.pack.items.get(k)
+            if type(n) is not int or n <= 0 or rule is None or rule.daily is None:
+                continue
+            item, count, sides = rule.daily
+            more = count * n * days
+            if sides > 1:
+                more = sum(dice.roll(more, sides, label=f"{k} gives {item}"))
+            gains[item] = gains.get(item, 0) + more
         if gains:
             items = dict(changes[eid].get("items") or {})
             for item, more in gains.items():

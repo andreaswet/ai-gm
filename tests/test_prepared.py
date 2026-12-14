@@ -9,10 +9,12 @@ from pathlib import Path
 
 import pytest
 
+from aigm import registry
 from aigm.core import CAMPAIGN_TARGET, DeltaError, Entity, GameState, Scene, apply_delta
 from aigm.dice import Dice
 from aigm.llm import Completion, FakeProvider, Usage, load_fragment
-from aigm.pipeline import Providers
+from aigm.memory import MemoryStore
+from aigm.pipeline import Providers, TurnPipeline, TurnPrompts
 from aigm.pipeline.extraction import check_extracted
 from aigm.pipeline.items import carried
 from aigm.pipeline.prepared import (
@@ -35,6 +37,7 @@ from aigm.session.settings import SettingPackError, load_setting_pack
 
 SAMPLE = Path(__file__).resolve().parents[1] / "playtests" / "settings" / "brackenreach"
 USAGE = Usage(0, 0, 0.0)
+RS = registry.load("simple_d6")
 NOTES = {
     "mereward": "Marsh lights lure travellers off the paths.",
     "alderbank": "The reeve hides smuggled salt.",
@@ -439,3 +442,26 @@ def test_a_campaign_hides_its_pieces_and_refuses_a_gated_move(tmp_path: Path) ->
     assert ("Hidden here" in sent) == ("alderbank" in sites or "mereward" in sites)
     shown = repr(game.summary()) + repr(view)
     assert "campaign" not in shown and "sites" not in shown and "Hidden here" not in shown
+
+
+def test_a_piece_taken_on_the_way_in_opens_the_gate_the_same_turn() -> None:
+    state = _goal_state("alderbank", ["alderbank"], carried=2)
+    state.entities["pc"].attrs["items"] = {"crown piece": 2}
+    state.scene.present = ["pc"]
+    extracted = {
+        "deltas": [],
+        "items": [{"id": "pc", "item": "crown piece", "change": "gained"}],
+        "scene": {"location": "reedcross", "came_along": []},
+    }
+    providers = Providers(
+        FakeProvider([Completion('{"kind":"freeform"}', USAGE)]),
+        FakeProvider([Completion("You take it and cross.", USAGE)]),
+        FakeProvider([Completion(json.dumps(extracted), USAGE)]),
+    )
+    with MemoryStore(":memory:") as memory:
+        pipeline = TurnPipeline(RS, providers, memory, TurnPrompts.load(), "pc")
+        pipeline.goal, pipeline.gates = GOAL, GATES
+        after = pipeline.run("I grab the piece and cross to Reedcross.", state, 1).state
+    assert after.scene.location == "reedcross"
+    assert after.entities["pc"].attrs["items"] == {"crown piece": 3}
+    assert after.campaign["goal"]["found"] == ["alderbank"]

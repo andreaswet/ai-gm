@@ -33,6 +33,7 @@ from aigm.core import (
     LLMCall,
     NarratorInput,
     Scene,
+    apply_delta,
     hexes,
 )
 from aigm.core.board import Board, board_for_place, describe, generic_board
@@ -1219,6 +1220,20 @@ class TurnPipeline:
         }
         return describe(Board.from_json(data), positions, names, int(data.get("size", 2)))
 
+    def _with_items(self, output: Any, state: GameState, was_at: str | None) -> GameState:
+        """``state`` with this turn's reported item changes that code would accept, for
+        checking a gate before the items step runs (D-127). Only a check: nothing is saved."""
+        pcs = state.pcs(self.player_id)
+        units = self.ruleset.coin_units() if isinstance(self.ruleset, Coins) else None
+        report, _, _ = piece_rows(output, state, self.goal, pcs, was_at)
+        held = state.copy()
+        for delta in item_deltas(report, state, pcs, units)[0]:
+            try:
+                held = apply_delta(held, delta)
+            except DeltaError:
+                continue
+        return held
+
     def _environments(self, state: GameState) -> list[str]:
         """The generic boards' environments the AI as GM may name, when a fight here would
         need one: no fight yet, and no board for this place (D-120)."""
@@ -1468,8 +1483,14 @@ class TurnPipeline:
             moves = []
             if report.location and report.location != new_state.scene.location:
                 # A gated place stays shut until the party holds its items (D-127).
-                if shut := gate_refusal(
-                    new_state, self.gates, new_state.pcs(self.player_id), report.location
+                # Items the party takes this turn count, as they come before the move.
+                if self.gates and (
+                    shut := gate_refusal(
+                        self._with_items(output, new_state, state.scene.location),
+                        self.gates,
+                        new_state.pcs(self.player_id),
+                        report.location,
+                    )
                 ):
                     dropped.append(DroppedDelta(report.raw, shut))
                 else:

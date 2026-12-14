@@ -10,7 +10,7 @@ import pytest
 
 from aigm.core import CAMPAIGN_TARGET, DeltaError, Entity, GameState, Scene, apply_delta
 from aigm.dice import Dice
-from aigm.llm import Completion, FakeProvider, Usage
+from aigm.llm import Completion, FakeProvider, Usage, load_fragment
 from aigm.pipeline import Providers
 from aigm.pipeline.extraction import check_extracted
 from aigm.pipeline.prepared import (
@@ -91,7 +91,7 @@ def _state(location: str) -> GameState:
 
 
 def test_the_brief_gives_the_notes_of_the_place_and_what_it_is_inside_only() -> None:
-    brief = notes_brief(_state("east_landing"), NOTES, "A crown was broken.")
+    brief = notes_brief(_state("east_landing"), NOTES, "A crown was broken.", "Hidden GM notes")
     assert "Campaign background: A crown was broken." in brief
     for place in ("mereward", "alderbank", "east_landing"):
         assert NOTES[place] in brief
@@ -100,8 +100,8 @@ def test_the_brief_gives_the_notes_of_the_place_and_what_it_is_inside_only() -> 
 
 
 def test_no_notes_and_no_background_give_no_brief() -> None:
-    assert notes_brief(_state("reedcross"), {}, None) == ""
-    assert notes_brief(GameState(), NOTES, None) == ""
+    assert notes_brief(_state("reedcross"), {}, None, "g") == ""
+    assert notes_brief(GameState(), NOTES, None, "g") == ""
 
 
 def test_the_narrator_reads_the_notes_and_the_player_never_sees_them(tmp_path: Path) -> None:
@@ -169,7 +169,7 @@ def test_a_present_person_is_offered_the_first_open_rumor() -> None:
     state = _talk("alderbank", record)
     rumor = offered_rumor(state, RUMORS, ["pc"])
     assert rumor is not None and rumor.id == "r3"
-    brief = rumors_brief(state, rumor)
+    brief = rumors_brief(state, rumor, load_fragment("rumors", 1))
     assert "A bell went missing." in brief and "Reedcross (reedcross)" in brief
     state.scene.present = ["pc"]
     assert offered_rumor(state, RUMORS, ["pc"]) is None  # nobody to tell it

@@ -130,12 +130,12 @@ from aigm.pipeline.people import (
     stats_deltas,
 )
 from aigm.pipeline.prepared import (
-    RUMORS_HEARD_SCHEMA,
     Rumor,
     notes_brief,
     offered_rumor,
     rumor_deltas,
     rumors_brief,
+    rumors_heard_schema,
 )
 from aigm.pipeline.promises import intent_deltas, promise_deltas, with_acts
 from aigm.pipeline.relations import (
@@ -255,6 +255,10 @@ class TurnPrompts:
     summary: PromptTemplate = field(default_factory=lambda: load_prompt("summary", 1))
     jobs: str = field(default_factory=lambda: load_fragment("jobs", 1))
     """How to make up a good job, added to the narrator's brief (D-064)."""
+    gm_notes: str = field(default_factory=lambda: load_fragment("gm_notes", 1))
+    """How to use a prepared campaign's hidden notes, added to the narrator's brief (D-127)."""
+    rumors: str = field(default_factory=lambda: load_fragment("rumors", 1))
+    """How to offer a rumor, added to the narrator's brief with one rumor (D-127)."""
     bonds: str = field(default_factory=lambda: "\n\n" + load_fragment("bonds", 1))
     """How to report acts between player characters, added to the extractor's message on
     turns where one may have acted toward another (D-102)."""
@@ -1316,9 +1320,9 @@ class TurnPipeline:
         )
         brief += appointments_brief(new_state, self.ruleset.clock_units())
         brief += items_brief(new_state) + talk_brief(new_state)
-        brief += notes_brief(new_state, self.place_notes, self.background)
+        brief += notes_brief(new_state, self.place_notes, self.background, self.prompts.gm_notes)
         rumor = offered_rumor(new_state, self.rumors, new_state.pcs(self.player_id))
-        brief += rumors_brief(new_state, rumor)
+        brief += rumors_brief(new_state, rumor, self.prompts.rumors)
         # Bonds between PCs, only while two share the scene (D-102, D-104).
         brief += bonds_brief(new_state, new_state.pcs(self.player_id))
         session = None
@@ -1381,7 +1385,7 @@ class TurnPipeline:
         if rumor is not None:  # only when the brief offered one (D-127)
             schema = {
                 **schema,
-                "properties": {**schema["properties"], "rumors_heard": RUMORS_HEARD_SCHEMA},
+                "properties": {**schema["properties"], "rumors_heard": rumors_heard_schema(rumor)},
             }
         extraction = self._call("extractor", extractor_messages, calls, json_schema=schema)
         extracted: list[StateDelta] = []

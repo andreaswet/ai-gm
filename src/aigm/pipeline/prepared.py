@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
+from string import Template
 
 from aigm.core import CAMPAIGN_TARGET, GameState, display_name, entity_title
 from aigm.dice import BACKGROUND, Dice
@@ -34,29 +35,31 @@ class Rumor:
     site: str
 
 
-RUMORS_HEARD_SCHEMA: JSON = {
-    "type": "array",
-    "description": "Rumors from the brief that a present person told the party this turn.",
-    "items": {
-        "type": "object",
-        "required": ["rumor", "teller"],
-        "properties": {"rumor": {"type": "string"}, "teller": {"type": "string"}},
-    },
-}
+def rumors_heard_schema(rumor: Rumor) -> JSON:
+    """The extractor's ``rumors_heard`` field on a turn the brief offered ``rumor``."""
+    return {
+        "type": "array",
+        "description": f"A present person told the party this rumor this turn: {rumor.text}",
+        "items": {
+            "type": "object",
+            "required": ["rumor", "teller"],
+            "properties": {"rumor": {"enum": [rumor.id]}, "teller": {"type": "string"}},
+        },
+    }
 
 
-def notes_brief(state: GameState, notes: Mapping[str, str], background: str | None) -> str:
-    """Brief text: the campaign background and the notes of the current place chain."""
+def notes_brief(
+    state: GameState, notes: Mapping[str, str], background: str | None, guide: str
+) -> str:
+    """Brief text: the campaign background and the notes of the current place chain, after
+    ``guide``, the gm_notes prompt."""
     lines = [f"- Campaign background: {background}"] if background else []
     for place in reversed(state.place_chain(state.scene.location)):
         if text := notes.get(place.id):
             lines.append(f"- {display_name(place.id, entity_title(place.attrs))}: {text}")
     if not lines:
         return ""
-    return (
-        "\nHidden GM notes, for you alone. Never read them out: the party learns these "
-        "things only by finding them in play.\n" + "\n".join(lines)
-    )
+    return f"\n{guide}\n" + "\n".join(lines)
 
 
 def start_rumors(rumors: Sequence[Rumor], dice: Dice) -> JSON | None:
@@ -112,17 +115,14 @@ def offered_rumor(state: GameState, rumors: Sequence[Rumor], pcs: Collection[str
     return available[0] if available else None
 
 
-def rumors_brief(state: GameState, rumor: Rumor | None) -> str:
-    """Brief text offering one rumor to whoever present fits to tell it."""
+def rumors_brief(state: GameState, rumor: Rumor | None, guide: str) -> str:
+    """Brief text offering one rumor to whoever present fits to tell it: ``guide``, the
+    rumors prompt, filled with the rumor."""
     if rumor is None:
         return ""
     site = state.entities.get(rumor.site)
     where = display_name(rumor.site, entity_title(site.attrs) if site else None)
-    return (
-        "\nA rumor someone present may tell, only if it fits the talk; don't force it. "
-        f"It points to {where}. If they tell it, report it in rumors_heard as "
-        f'"{rumor.id}".\n- {rumor.text}'
-    )
+    return "\n" + Template(guide).safe_substitute(site=where, text=rumor.text)
 
 
 def rumor_deltas(

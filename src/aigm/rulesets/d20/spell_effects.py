@@ -96,7 +96,9 @@ def apply(
     rows: list[JSON] = []
     harm: list[JSON] = []
     count, sides = spell.dice or (0, 0)
-    if not spell.fixed_dice:
+    if spell.level_dice:  # the pack's dice for this power level (#458)
+        count, sides = spell.level_dice[min(power, len(spell.level_dice)) - 1]
+    elif not spell.fixed_dice:
         count += power - 1 - (len(aimed) - 1 if spell.extra_targets and aimed else 0)
     stop_chain = False
     for i, eid in enumerate(aimed):

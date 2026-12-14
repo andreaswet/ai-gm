@@ -64,7 +64,7 @@ def blow(
         count, sides = weapon.damage
         rolled += sum(dice.roll(count * row.weapon_times, sides, label=f"{name} weapon damage"))
     if row.damage is not None:
-        count, sides = row.damage
+        count, sides = attacker.get("attack_dice") or row.damage  # arcana.ATTACK_DICE
         count -= lasting.ward(target) + fewer if row.magic else 0
         if count > 0:
             rolled += sum(dice.roll(count, sides, label=f"{name} damage"))

@@ -65,6 +65,9 @@ PERSONAL, TOUCH = "personal", "touch"
 BODY_DICE = (4, 6, 8, 10, 12, 20)
 """The dice a caster at 0 WP may pick to draw power from the body."""
 
+WITHIN = ("round", "stretch", "shift", "day", "week")
+"""How long the dead may have been dead for a ``resurrect`` spell's power level."""
+
 
 @dataclass(frozen=True)
 class Spell:
@@ -132,7 +135,17 @@ class Spell:
     """The pack foe sheet a ``summon`` spell calls."""
     within: tuple[str, ...] = ()
     """For ``resurrect``: how long the dead may have been dead, by power level (round,
-    stretch or shift)."""
+    stretch, shift, day or week, #458)."""
+    level_dice: tuple[tuple[int, int], ...] = ()
+    """Dice by power level, instead of ``dice`` plus a die a level (#458): what a spell
+    rolls, or a summoned helper's damage dice on each attack."""
+    loss_dice: tuple[int, int] | None = None
+    """For ``resurrect``: dice of skill levels the raised lose, instead of ``amount``."""
+    loss_skills: tuple[str, ...] = ()
+    """For ``resurrect``: the skills (or the skills of the attributes) that lose levels;
+    empty for every skill."""
+    loss_floor: int = 1
+    """For ``resurrect``: the lowest a skill can drop to."""
     escape: str = "action"
     """How a ``hold`` target breaks free: a roll as its ``action``, or a free roll each
     ``turn``."""
@@ -348,9 +361,25 @@ def _numbers(
             raise ValueError(f"{where}: summon needs summons, a foe sheet")
         out["summons"] = row["summons"]
     within = row.get("within", [])
-    if not isinstance(within, list) or any(w not in ("round", "stretch", "shift") for w in within):
-        raise ValueError(f"{where}.within must list round, stretch or shift")
+    if not isinstance(within, list) or any(w not in WITHIN for w in within):
+        raise ValueError(f"{where}.within must list {', '.join(WITHIN)}")
     out["within"] = tuple(within)
+    levels = row.get("level_dice", [])
+    if not isinstance(levels, list):
+        raise ValueError(f"{where}.level_dice must list dice")
+    out["level_dice"] = tuple(_dice(d, f"{where}.level_dice") for d in levels)
+    if "loss_dice" in row:
+        out["loss_dice"] = _dice(row["loss_dice"], f"{where}.loss_dice")
+    lose = row.get("loss_skills", [])
+    if not isinstance(lose, list) or any(
+        s not in skills and s not in skills.values() for s in lose
+    ):
+        raise ValueError(f"{where}.loss_skills must list skills or attributes from the pack")
+    out["loss_skills"] = tuple(lose)
+    floor = row.get("loss_floor", 1)
+    if type(floor) is not int or floor < 0:
+        raise ValueError(f"{where}.loss_floor must be a whole number")
+    out["loss_floor"] = floor
     if effect == "protect" and "dice" not in out:
         raise ValueError(f"{where}: protect needs dice")
     base = row.get("base", 0)

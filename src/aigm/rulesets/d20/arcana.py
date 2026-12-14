@@ -20,11 +20,13 @@ if TYPE_CHECKING:
     from aigm.rulesets.d20 import D20, _Changes
 
 SUMMONED = "summoned"
+ATTACK_DICE = "attack_dice"
+"""A summoned helper's damage dice on each attack that deals damage, set by power (#458)."""
 BOUND = "bound_items"
 STORES = "wp_stores"
 FADES = "wp_stores_fade"
 """Sheet entry: when each item's stored WP fades on the clock (``None``: kept for good)."""
-FIELDS = (SUMMONED, BOUND, STORES, FADES, "died_at", "raised")
+FIELDS = (SUMMONED, ATTACK_DICE, BOUND, STORES, FADES, "died_at", "raised")
 EFFECTS = ("summon", "resurrect", "bind", "charge", "permanence")
 
 
@@ -63,7 +65,7 @@ def land(
     if spell.effect == "summon":
         return _summon(rules, spell, changes, caster, state, power, fight, dice, row)
     if spell.effect == "resurrect":
-        row.update(_resurrect(rules, spell, changes, caster, eid, power))
+        row.update(_resurrect(rules, spell, changes, caster, eid, power, dice))
     elif spell.effect == "bind":
         item, inner = params.get("item"), params.get("bound_spell")
         _held(changes[caster], item)
@@ -182,6 +184,8 @@ def _summon(
     }
     if spell.amount:
         value.update(hp=spell.amount * power, max_hp=spell.amount * power)
+    if spell.level_dice:  # its attacks hit harder at higher power (#458)
+        value[ATTACK_DICE] = list(spell.level_dice[min(power, len(spell.level_dice)) - 1])
     changes.deltas.append(StateDelta("create", eid, "", value))
     changes.deltas.append(StateDelta("add", SCENE_TARGET, "present", eid))
     row["summoned"] = value["name"]
@@ -191,11 +195,11 @@ def _summon(
 
 
 def _resurrect(
-    rules: D20, spell: Spell, changes: _Changes, caster: str, eid: str, power: int
+    rules: D20, spell: Spell, changes: _Changes, caster: str, eid: str, power: int, dice: Dice
 ) -> JSON:
     """Bring back someone dead within the time the power level allows, one try each: the
     caster gives up a point of the WP attribute for good and the raised lose skill levels."""
-    from aigm.rulesets.d20 import ACTIVITY_TIME, ROUND
+    from aigm.rulesets.d20 import DAY, ROUND, SHIFT, STRETCH
 
     char, who = changes[eid], changes.name(eid)
     if not char.get("dead"):
@@ -205,11 +209,22 @@ def _resurrect(
     changes.set(eid, "raised", True)
     died = char.get("died_at")
     window = spell.within[min(power, len(spell.within)) - 1] if spell.within else "round"
-    limit = ACTIVITY_TIME.get(window, ROUND)
+    limit = {"round": ROUND, "stretch": STRETCH, "shift": SHIFT, "day": DAY, "week": 7 * DAY}[
+        window
+    ]
     if not isinstance(died, int) or changes.clock - died > limit:
         return {"note": f"{who} has been dead too long for this power"}
     _lose_will(rules, changes, caster)
-    skills = {k: max(1, v - spell.amount) for k, v in (char.get("skills") or {}).items()}
+    lost = spell.amount
+    if spell.loss_dice:  # one roll, taken from each skill in the group (#458)
+        lost = sum(dice.roll(*spell.loss_dice, label=f"{who} skill levels lost"))
+    group = spell.loss_skills
+    skills = {
+        k: max(min(v, spell.loss_floor), v - lost)
+        if not group or k in group or rules.pack.skills.get(k) in group
+        else v
+        for k, v in (char.get("skills") or {}).items()
+    }
     for key, value in (("dead", None), ("died_at", None), ("death", None), ("hp", 1)):
         changes.set(eid, key, value)
     if skills:

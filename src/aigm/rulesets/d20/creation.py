@@ -47,8 +47,9 @@ class Kin:
 
 @dataclass(frozen=True)
 class Kit:
-    weapons: tuple[str, ...] = ()
-    """The first is in hand, the rest at hand."""
+    weapons: tuple[tuple[str, ...], ...] = ()
+    """The first is in hand, the rest at hand. An entry with several weapons is a choice
+    of one (#457), picked as a gear line after the ``choose`` lines."""
     armor: str | None = None
     items: tuple[str, ...] = ()
     helmet: str | None = None
@@ -58,6 +59,22 @@ class Kit:
     """Dice of food rations, rolled when the kit is picked."""
     coins: tuple[int, int] | None = None
     """Dice of the creation table's ``coin``, rolled when the kit is picked."""
+
+    @property
+    def lines(self) -> tuple[tuple[str, ...], ...]:
+        """Gear lines to pick one from: item lines, then weapon choices."""
+        return self.choose + tuple(w for w in self.weapons if len(w) > 1)
+
+    def armed(self, picks: dict[str, str]) -> list[str]:
+        """The kit's weapons, with each choice replaced by its pick."""
+        out, line = [], len(self.choose)
+        for options in self.weapons:
+            if len(options) == 1:
+                out.append(options[0])
+            elif str(line) in picks:
+                out.append(picks[str(line)])
+            line += len(options) > 1
+        return out
 
 
 @dataclass(frozen=True)
@@ -185,10 +202,13 @@ def parse_creation(
             raise ValueError(f"{where}.skills needs at least {count} of the pack's skills")
         kits = []
         for kit in row.get("kits", []):
-            held = kit.get("weapons", [kit["weapon"]] if kit.get("weapon") else [])
+            held = [
+                (w,) if isinstance(w, str) else _texts(w, f"{where}.kits.weapons")
+                for w in kit.get("weapons", [kit["weapon"]] if kit.get("weapon") else [])
+            ]
             worn, helmet = kit.get("armor"), kit.get("helmet")
             if (
-                any(w not in weapons for w in held)
+                any(w not in weapons for options in held for w in options)
                 or (worn is not None and worn not in armor)
                 or (helmet is not None and helmet not in (helmets or {}))
             ):
@@ -370,12 +390,13 @@ def steps(pack: RulesPack, draft: JSON) -> list[CreationStep]:
         )
     kit = _kit(creation, draft)
     picks = draft.get("picks") or {}
-    lines = kit.choose if kit else ()
+    lines = kit.lines if kit else ()
     roll = (CreationOption(ROLL, "Roll for it", family="roll"),)
 
     def kit_facts(k: Kit) -> tuple[str, ...]:
         return (
-            *(x for x in (*k.weapons, k.armor, k.helmet, *k.items) if x),
+            *(" / ".join(w) for w in k.weapons),
+            *(x for x in (k.armor, k.helmet, *k.items) if x),
             *(f"One of: {' / '.join(line)}" for line in k.choose),
             *((f"{k.food[0]}D{k.food[1]} {creation.food_item}",) if k.food else ()),
             *((f"{k.coins[0]}D{k.coins[1]} {creation.coin}",) if k.coins else ()),
@@ -755,15 +776,17 @@ def finish(pack: RulesPack, draft: JSON) -> JSON:
         sheet["movement"] = movement
     if kin.languages:
         sheet["languages"] = list(kin.languages)
-    if kit.weapons:
-        sheet["weapon"] = kit.weapons[0]
-    if kit.weapons[1:]:
-        sheet["at_hand"] = list(kit.weapons[1 : pack.at_hand])
+    picks = draft.get("picks") or {}
+    weapons = kit.armed(picks)
+    if weapons:
+        sheet["weapon"] = weapons[0]
+    if weapons[1:]:
+        sheet["at_hand"] = weapons[1 : pack.at_hand]
     for slot in ("armor", "helmet"):
         if getattr(kit, slot):
             sheet[slot] = getattr(kit, slot)
     items: dict[str, int] = {}
-    for item in (*kit.items, *(draft.get("picks") or {}).values()):
+    for item in (*kit.items, *(v for k, v in picks.items() if int(k) < len(kit.choose))):
         items[item] = items.get(item, 0) + 1
     if draft.get("food") and creation.food_item:
         items[creation.food_item] = items.get(creation.food_item, 0) + draft["food"]

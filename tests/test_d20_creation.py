@@ -176,3 +176,46 @@ def test_a_kin_can_give_several_abilities(tmp_path: Path) -> None:  # issue #455
     rules.write_text(text.replace('abilities = ["Sure-footed", "Reed-sense"]', both))
     with pytest.raises(ValueError, match="not both"):
         registry.load("d20", pack)
+
+
+def test_a_kit_can_offer_a_choice_of_weapon(tmp_path: Path) -> None:  # issue #457
+    import shutil
+
+    pack = tmp_path / "sample"
+    shutil.copytree(SAMPLE, pack)
+    rules = pack / "rules.toml"
+    rules.write_text(
+        rules.read_text().replace(
+            '{ weapon = "Club", items = ["Rope", "Lantern"], armor = "Plate" }',
+            '{ weapons = [["Club", "Sword", "Greataxe"], "Spear"], items = ["Rope"] }',
+        )
+    )
+    rs = registry.load("d20", pack)
+    draft = {"kin": "marsh-folk", "profession": "ferryhand", "age": "old", "name": "Coll"}
+    gear = next(s for s in rs.creation_steps(draft) if s.id == "gear")
+    assert len(gear.options) == 3  # two kits and the roll: the choice is one kit
+    assert "Club / Sword / Greataxe" in gear.options[0].facts
+    draft = rs.apply_creation_choice(draft, "gear", "kit1", Dice(1))
+    picks = next(s for s in rs.creation_steps(draft) if s.id == "picks")
+    assert {o.id for o in picks.options} == {"0:Club", "0:Sword", "0:Greataxe"}
+    draft = rs.apply_creation_choice(draft, "picks", "0:Sword", Dice(1))
+    sheet = rs.finish(rs.roll_rest(draft, Dice(2)))
+    assert sheet["weapon"] == "Sword" and sheet["at_hand"] == ["Spear"]
+    assert sheet["items"] == {"Rope": 1}
+    held = set()
+    for seed in range(40):
+        rolled = rs.roll_rest(
+            {"name": "Coll", "profession": "ferryhand", "kit": "kit1"}, Dice(seed)
+        )
+        held.add(rs.finish(rolled)["weapon"])
+    assert held == {"Club", "Sword", "Greataxe"}
+
+
+def test_a_mages_school_is_one_of_the_profession_skills() -> None:  # issue #457, D-101
+    def picked(job: str) -> dict:
+        return RS.roll_rest({"name": "Ysolde", "profession": job, "age": "adult"}, Dice(3))
+
+    mage, plain = picked("tide-witch"), picked("ferryhand")
+    assert len(plain["skills"]) == 6  # four from the profession plus two for an adult
+    assert len(mage["skills"]) == 5 and "Tidecraft" not in mage["skills"]
+    assert "Tidecraft" in RS.finish(mage)["skills"]  # the school is the sixth

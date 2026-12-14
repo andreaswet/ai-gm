@@ -308,7 +308,12 @@ companion (`amount` HP a power level); it leaves when the duration ends or the c
 concentration breaks. `resurrect` brings back someone dead no longer than `within` allows
 for the power level (code records when a character dies); each body gets one try, the
 caster loses a point of the WP attribute and the raised lose `amount` levels in each
-skill. `bind` ties another spell the caster knows into a carried item, to be cast later
+skill. Per-level numbers (#458): `level_dice` lists the dice for each power level
+instead of `dice` plus a die a level (for `transfer`, damage and healing; on a `summon`
+of a sheet with an `attacks` table it replaces the `damage` dice of each attack row;
+thrown, weapon and prone-damage dice stay as the sheet gives them); `within` can also say `day` or `week`;
+`loss_dice` rolls the levels lost once, `loss_skills` limits them to listed skills or the
+skills of listed attributes, and `loss_floor` is the lowest a skill drops to. `bind` ties another spell the caster knows into a carried item, to be cast later
 with `from_item` and no WP or roll; `charge` stores WP in an item (`amount` a power level),
 spent with `wp_from`; `permanence` makes a running spell on the target last for good.
 

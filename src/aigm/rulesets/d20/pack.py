@@ -787,6 +787,9 @@ def _pack(data: dict[str, Any]) -> RulesPack:
     for spell in spells.values():
         if spell.summons is not None and spell.summons not in foes:
             raise ValueError(f"spells.{spell.name}.summons must be a foe sheet")
+        if spell.summons in foes and spell.level_dice and not foes[spell.summons].attacks:
+            # Only a monster's attack table reads the helper's attack dice (#458).
+            raise ValueError(f"spells.{spell.name}: level_dice needs a summons with attacks")
     for kind, sheet in foes.items():
         if any(s not in spells for s in sheet.spells):
             raise ValueError(f"foe {kind}: spells must be spells from the pack")

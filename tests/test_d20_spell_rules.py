@@ -199,3 +199,32 @@ def test_a_permanent_binding_is_not_used_up() -> None:
     again = _state(**{arcana.BOUND: bound})
     used = _cast(again, Dice(1), "Tide shell", from_item="Sea glass")
     assert used.success and ("pc", arcana.BOUND) not in _sets(used)
+
+
+def test_level_dice_follow_wards_and_extra_targets() -> None:  # issue #458 review
+    from dataclasses import replace
+
+    from aigm.rulesets.d20 import D20
+
+    dart = replace(
+        RS.pack.spells["Brine dart"],
+        dice=None,
+        level_dice=((4, 1), (8, 1), (12, 1)),
+        defence="none",
+        extra_targets=True,
+    )
+    rs = D20(replace(RS.pack, spells={**RS.pack.spells, "Brine dart": dart}))
+
+    def hits(state: dict, **params: object) -> dict:
+        action = Action("cast", "pc", {"spell": "Brine dart", **params})
+        result = rs.resolve(action, state, Scripted(5))
+        return {r["id"]: r.get("damage") for r in result.details["spell_rows"]}
+
+    state = _state(spells=[*SPELLS, "Brine dart"], prepared=[*SPELLS, "Brine dart"])
+    assert hits(state, target="rook", power=2) == {"rook": 8}
+    both = hits(state, target="rook", also=["hound"], power=2)
+    assert both == {"rook": 4, "hound": 4}  # the second level went on a second target
+    state["entities"]["rook"][lasting.LASTING] = [
+        {"spell": "Tide shell", "effect": "ward", "power": 1, "caster": "rook", "until": 99}
+    ]
+    assert hits(state, target="rook", power=2) == {"rook": 4}  # the ward lowers the level

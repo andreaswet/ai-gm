@@ -228,3 +228,15 @@ def test_resurrection_windows_and_a_rolled_loss_in_named_skills() -> None:  # is
     assert _sets(week)[("kerri", "skills")] == {"Blades": 10, "Brawling": 3, "Sneaking": 5}
     again = raise_(2 * DAY, 3, 2)
     assert _sets(again) == _sets(week)  # replayable from the same rolls
+
+
+def test_a_pack_spell_can_give_level_dice_without_dice(tmp_path: Path) -> None:  # issue #458
+    from aigm.rulesets.d20.pack import load_rules_pack
+
+    text = (SAMPLE / "rules.toml").read_text()
+    old = 'effect = "transfer"\ncreatures = ["humanoid"]\ndice = [1, 6]'
+    assert old in text
+    new = 'effect = "transfer"\ncreatures = ["humanoid"]\nlevel_dice = [[4, 1], [8, 1], [12, 1]]'
+    (tmp_path / "rules.toml").write_text(text.replace(old, new))
+    spell = load_rules_pack(tmp_path).spells["Share strength"]
+    assert spell.dice is None and spell.level_dice == ((4, 1), (8, 1), (12, 1))

@@ -1484,10 +1484,8 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
   inline-size: 100%;
   max-block-size: 24rem;
   object-fit: contain;
-  /* Fade out well above the bottom edge, so a picture's own rough painted
-     edge is hidden and every portrait melts into the page the same way. */
-  -webkit-mask-image: linear-gradient(#000 55%, rgb(0 0 0 / 0.45) 76%, transparent 90%);
-  mask-image: linear-gradient(#000 55%, rgb(0 0 0 / 0.45) 76%, transparent 90%);
+  -webkit-mask-image: linear-gradient(#000 82%, transparent);
+  mask-image: linear-gradient(#000 82%, transparent);
 }
 .option.picked .glyph, .option[aria-current] .glyph { color: var(--red); }
 .option-name::first-letter, .creator-right dd::first-letter, .detail-head h2::first-letter, .chip::first-letter { text-transform: uppercase; }

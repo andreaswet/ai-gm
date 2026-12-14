@@ -240,3 +240,10 @@ def test_a_pack_spell_can_give_level_dice_without_dice(tmp_path: Path) -> None: 
     (tmp_path / "rules.toml").write_text(text.replace(old, new))
     spell = load_rules_pack(tmp_path).spells["Share strength"]
     assert spell.dice is None and spell.level_dice == ((4, 1), (8, 1), (12, 1))
+
+    shatter = text.replace(
+        old, 'effect = "shatter"\ncreatures = ["humanoid"]\nlevel_dice = [[1, 6]]'
+    )
+    (tmp_path / "rules.toml").write_text(shatter)
+    with pytest.raises(ValueError, match="shatter needs dice"):
+        load_rules_pack(tmp_path)

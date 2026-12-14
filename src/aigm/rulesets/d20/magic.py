@@ -302,10 +302,10 @@ def _numbers(
     out: JSON = {}
     if "dice" in row:
         out["dice"] = _dice(row["dice"], f"{where}.dice")
-    elif effect in ("damage", "heal", "push", "test_harm", "transfer", "shatter") and not row.get(
-        "level_dice"
+    elif effect == "shatter" or (
+        effect in ("damage", "heal", "push", "test_harm", "transfer") and not row.get("level_dice")
     ):
-        raise ValueError(f"{where}: {effect} needs dice or level_dice")
+        raise ValueError(f"{where}: {effect} needs dice")  # shatter reads only dice
     chain = row.get("chain", [])
     if not isinstance(chain, list):
         raise ValueError(f"{where}.chain must list dice")

@@ -11,6 +11,7 @@ from aigm.core.board import Board, BoardError, parse_board
 from aigm.core.delta import DeltaError, validate_place
 from aigm.core.state import PLACE_SCALES, Entity, GameState
 from aigm.pipeline.people import PERSONALITIES, Personality
+from aigm.pipeline.prepared import RUMOR_LIMIT, Rumor
 from aigm.ruleset import RulesPackError
 
 _PACK_ID = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_-]*")
@@ -93,6 +94,8 @@ class SettingPack:
     """Hidden GM notes by place ID, only the AI reads them (D-127). Kept out of game state."""
     background: str | None = None
     """The campaign's hidden background, given to the narrator every turn (D-127)."""
+    rumors: tuple[Rumor, ...] = ()
+    """Leads the party may hear, each pointing to a site; code releases them (D-127)."""
 
     def find_start(self, start_id: str) -> Start:
         """The start with this ID; ``KeyError`` when the pack has none."""
@@ -306,6 +309,7 @@ def load_setting_pack(folder: Path) -> SettingPack:
     if not isinstance(show_dots, bool):
         errors.append("dots must be true or false")
     boards = _boards(folder, data.get("boards", []), state, errors)
+    rumors = _rumors(data.get("rumors", []), state, errors)
     if errors:
         raise SettingPackError(f"Setting {folder.name!r}", tuple(errors))
     assert name is not None
@@ -325,7 +329,33 @@ def load_setting_pack(folder: Path) -> SettingPack:
         folder,
         place_notes,
         background,
+        rumors,
     )
+
+
+def _rumors(rows: object, state: GameState, errors: list[str]) -> tuple[Rumor, ...]:
+    """Optional ``[[rumors]]``: id, text and the site (a place ID) it points to (D-127)."""
+    if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+        errors.append("rumors must be a list of rumor tables")
+        return ()
+    rumors: list[Rumor] = []
+    for index, row in enumerate(rows, 1):
+        label = str(row.get("id") or f"rumor {index}")
+        unknown = row.keys() - {"id", "text", "site"}
+        if unknown:
+            errors.append(f"{label}: unknown fields {', '.join(sorted(unknown))}")
+        rumor_id = _text(row.get("id"), f"{label} id", errors)
+        text = _limited(row, "text", f"{label} text", RUMOR_LIMIT, errors)
+        if "text" not in row:
+            errors.append(f"{label} text must be non-empty text")
+        site = row.get("site")
+        if getattr(state.entities.get(str(site)), "kind", None) != "place":
+            errors.append(f"{label}: site must name a place in the pack")
+        if rumor_id is not None and any(r.id == rumor_id for r in rumors):
+            errors.append(f"{label}: rumor IDs must be unique")
+        elif rumor_id is not None and text is not None and isinstance(site, str):
+            rumors.append(Rumor(rumor_id, " ".join(text.split()), site))
+    return tuple(rumors)
 
 
 def _boards(folder: Path, rows: object, state: GameState, errors: list[str]) -> tuple[Board, ...]:

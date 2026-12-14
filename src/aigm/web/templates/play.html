@@ -377,7 +377,7 @@
           {% endif %}
           {% if summary %}<button class="button secondary" id="open-sheet" type="button" aria-controls="character-sheet" aria-haspopup="dialog">Character sheet</button>{% endif %}
           {% if summary and summary.abilities %}<button class="button secondary" id="open-abilities" type="button" aria-controls="abilities" aria-haspopup="dialog">Abilities</button>{% endif %}
-          {% if summary and summary.jobs %}<button class="button secondary" id="open-jobs" type="button" aria-controls="jobs" aria-haspopup="dialog">Jobs</button>{% endif %}
+          {% if summary and (summary.jobs or summary.rumors) %}<button class="button secondary" id="open-jobs" type="button" aria-controls="jobs" aria-haspopup="dialog">Jobs</button>{% endif %}
         </div>
         <label class="visually-hidden" for="action">What do you do?</label>
         <div class="say-box">
@@ -472,7 +472,7 @@
         {% endfor %}
       </dialog>
       {% endif %}
-      {% if summary.jobs %}
+      {% if summary.jobs or summary.rumors %}
       <dialog class="drawer" id="jobs" aria-labelledby="jobs-heading">
         <header class="sheet-heading">
           <h2 id="jobs-heading">Jobs</h2>
@@ -501,6 +501,14 @@
           </li>
           {% endfor %}
         </ul>
+        {% if summary.rumors %}
+        <h3>Rumors heard</h3>
+        <ul class="job-list rumor-list">
+          {% for text, site in summary.rumors %}
+          <li class="job"><p class="kicker">Points to {{ site }}</p><p>{{ text }}</p></li>
+          {% endfor %}
+        </ul>
+        {% endif %}
       </dialog>
       {% endif %}
       <button class="dice-tab" type="button" data-dice-turn aria-controls="dice-panel" aria-haspopup="dialog">Dice</button>

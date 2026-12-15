@@ -193,6 +193,14 @@ from aigm.pipeline.tables import (
     roll_row,
 )
 from aigm.pipeline.talk import talk_brief, talk_deltas
+from aigm.pipeline.treasure import (
+    NAMED_SCHEMA,
+    draw_deltas,
+    finds_brief,
+    named_deltas,
+    named_prompt,
+    used_up,
+)
 from aigm.pipeline.wants import want_deltas
 from aigm.ruleset import (
     JSON,
@@ -318,6 +326,10 @@ class TurnPrompts:
     """How to handle a hidden piece at its site, added to the narrator's brief (D-127)."""
     shut: str = field(default_factory=lambda: load_fragment("shut", 1))
     """The places still shut to the party, added to the narrator's brief (D-127)."""
+    find: str = field(default_factory=lambda: load_fragment("find", 1))
+    """A special find here still waiting for its name and history (D-134)."""
+    named: str = field(default_factory=lambda: load_fragment("named", 1))
+    """The extractor's part on naming special finds, added while one waits (D-134)."""
     bonds: str = field(default_factory=lambda: "\n\n" + load_fragment("bonds", 1))
     """How to report acts between player characters, added to the extractor's message on
     turns where one may have acted toward another (D-102)."""
@@ -1419,6 +1431,10 @@ class TurnPipeline:
             ]
             resolution = replace(resolution, details={**resolution.details, "also": rows})
 
+        # 3c. Treasure cards at a place the party is at for the first time (D-134).
+        drawn = draw_deltas(new_state, self.ruleset, dice)
+        new_state = _apply_scene(self.ruleset, new_state, drawn, turn, [], dropped)
+
         # 4. Retrieve memory for this scene
         brief = self.ruleset.narration_brief(resolution) if resolution else NO_MECHANICS
         if parts:
@@ -1456,6 +1472,7 @@ class TurnPipeline:
         units = self.ruleset.coin_units() if isinstance(self.ruleset, Coins) else None
         pcs_now = new_state.pcs(self.player_id)
         brief += items_brief(new_state, pcs_now, self._beaten(new_state), units)
+        brief += finds_brief(new_state, pcs_now, self.ruleset, self.prompts.find)
         brief += talk_brief(new_state)
         brief += notes_brief(new_state, self.place_notes, self.background, self.prompts.gm_notes)
         rumor = offered_rumor(new_state, self.rumors, new_state.pcs(self.player_id))
@@ -1526,6 +1543,14 @@ class TurnPipeline:
             }
             last = extractor_messages[-1]
             extractor_messages[-1] = {**last, "content": last["content"] + self.prompts.bonds}
+        # Naming special finds, only while one here has no name (D-134).
+        if naming := named_prompt(new_state, pcs_now, self.ruleset, self.prompts.named):
+            schema = {
+                **schema,
+                "properties": {**schema["properties"], "named_finds": NAMED_SCHEMA},
+            }
+            last = extractor_messages[-1]
+            extractor_messages[-1] = {**last, "content": last["content"] + naming}
         if rumor is not None:  # only when the brief offered one (D-127)
             schema = {
                 **schema,
@@ -1674,7 +1699,10 @@ class TurnPipeline:
         spent = spent_by_rules(state, new_state)  # not taken twice (issue #491)
         earned = earned_by_rules(state, new_state, units)  # nor paid twice
         beaten = self._beaten(new_state)
-        moved, bad_items = item_deltas(output, new_state, pcs, units, spent, earned, beaten)
+        special = used_up(new_state, self.ruleset)
+        moved, bad_items = item_deltas(
+            output, new_state, pcs, units, spent, earned, beaten, special
+        )
         found = found_delta(new_state, claims, bad_items)  # only pieces the party got
         new_state = _apply_scene(self.ruleset, new_state, found, turn, extracted, dropped)
         # Places remember the player's crimes, and who knows about them (D-083).
@@ -1724,6 +1752,11 @@ class TurnPipeline:
         # Appointments the brief showed as passed are missed now, unless closed above.
         missed = missed_deltas(new_state)
         new_state = _apply_scene(self.ruleset, new_state, missed, turn, extracted, dropped)
+
+        # Special finds named by the narration, once, after the items moved (D-134).
+        named, bad_named = named_deltas(output, new_state, pcs, self.ruleset)
+        dropped += [DroppedDelta(row, reason) for row, reason in bad_named]
+        new_state = _apply_scene(self.ruleset, new_state, named, turn, extracted, dropped)
 
         # What places say about the player, after this turn's crimes are saved (D-090).
         said, bad_said = talk_deltas(output, new_state)

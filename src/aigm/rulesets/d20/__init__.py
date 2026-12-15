@@ -124,6 +124,7 @@ from aigm.ruleset import (
     Choice,
     ClockUnit,
     CreationStep,
+    Find,
     Foe,
     FoeTurn,
     IntentError,
@@ -166,6 +167,7 @@ from aigm.rulesets.d20 import (
     surroundings,
     tools,
     trade,
+    treasure,
 )
 from aigm.rulesets.d20 import fight as fights
 from aigm.rulesets.d20.cards import roll_cards
@@ -739,6 +741,20 @@ class D20:
 
     def coin_units(self) -> dict[str, int]:
         return dict(self.pack.money)
+
+    def draw_treasure(self, count: int, drawn: Sequence[str], dice: Dice) -> list[Find]:
+        return treasure.draw(self.pack.treasures, count, drawn, dice)
+
+    def check_find(self, special: JSON) -> str | None:
+        pack = self.pack
+        known = treasure.Known(pack.weapons, {*pack.armor, *pack.helmets}, pack.spells, pack.skills)
+        return treasure.check(special, known)
+
+    def used_up(self, special: JSON) -> bool:
+        return special.get("effect") in treasure.USED_UP
+
+    def describe_find(self, special: JSON) -> str:
+        return treasure.describe(special)
 
     def loot_refusal(self, holder: str, state: JSON) -> str | None:
         """Beaten means dead, down at 0 HP, out of the fight, surrendered or a prisoner

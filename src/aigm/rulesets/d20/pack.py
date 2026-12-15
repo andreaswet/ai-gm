@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any
 
 from aigm.ruleset import RulesPackError
+from aigm.rulesets.d20 import treasure
 from aigm.rulesets.d20.abilities import Ability
 from aigm.rulesets.d20.abilities import parse as parse_abilities
 from aigm.rulesets.d20.camp import Camp
@@ -600,6 +601,8 @@ class RulesPack:
     magic: Magic | None = None
     """Schools and casting rules (D-101), or ``None`` for a pack without magic."""
     spells: dict[str, Spell] = field(default_factory=dict)
+    treasures: tuple[treasure.Card, ...] = ()
+    """The treasure deck (D-134), private to the pack."""
 
     @property
     def schools(self) -> tuple[str, ...]:
@@ -855,6 +858,10 @@ def _pack(data: dict[str, Any]) -> RulesPack:
         ),
         magic=magic,
         spells=spells,
+        treasures=treasure.read(
+            data.get("treasures"),
+            treasure.Known(weapons, {*armor, *helmets}, spells, skills),
+        ),
         falling=read_falling(data.get("falling"), skills),
         water=read_water(data.get("water"), skills, armor),
         **dict(zip(("hunger", "cold", "sleep"), read_needs(data, skills, items), strict=True)),

@@ -154,6 +154,10 @@ text = "The river runs red for an hour."
   included, such as `items = { Chainmail = 1, silver = 12 }`. They lie there
   from the start, kept by code like a dropped item (D-087): the party can pick
   up what is listed and nothing else (issue #569).
+- **Treasure** is optional on a place: `treasure = 2` draws two cards from the
+  rules pack's treasure deck the first time the party is there, with the
+  turn's seeded dice, and lays them there as items (D-134). A special card
+  lies there as "unusual <item>" until the story names it.
 - **Personalities** are optional. Each `[[personalities]]` block has a `name`,
   what they `wants`, what `wins_over` them, and a `rarity` of `common`,
   `less common` or `rare`. A pack that lists any replaces the built-in types

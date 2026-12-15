@@ -145,6 +145,7 @@ def item_deltas(
     spent: Mapping[str, Mapping[str, int]] | None = None,
     earned: Mapping[str, Mapping[str, int]] | None = None,
     beaten: Beaten | None = None,
+    finds: Mapping[str, bool] | None = None,
 ) -> tuple[list[StateDelta], list[tuple[object, str]]]:
     """Code's changes from the extractor's ``items`` report, and the rejected rows with why.
 
@@ -156,7 +157,9 @@ def item_deltas(
     ``used`` row for the same item counts that first, so nothing is taken twice. ``earned``
     is the coin the rules already paid this turn (:func:`earned_by_rules`): a ``gained`` row
     for the same coin counts that first, so nothing is paid twice. ``taken`` moves what a
-    beaten foe present carries (``beaten`` says who is, :func:`dead_only` by default)."""
+    beaten foe present carries (``beaten`` says who is, :func:`dead_only` by default).
+    ``finds`` are the special finds by lower-case name, each with whether one use spends
+    it (D-134): one is never ``gained`` out of nothing, and only a spent one is ``used``."""
     rows = report.get(ITEMS) if isinstance(report, dict) else None
     if rows is None:
         return [], []
@@ -233,6 +236,10 @@ def item_deltas(
             bad.append((row, "count must be a whole number, at least 1"))
         elif change in ("given", "lent", "returned") and (not person(to) or to == eid):
             bad.append((row, f"an item is {change} to someone else who is present"))
+        elif change == "gained" and name.lower() in (finds or {}):
+            bad.append((row, f"{name} is a special find: pick it up or take it where it lies"))
+        elif change == "used" and (finds or {}).get(name.lower()) is False:
+            bad.append((row, f"{name} is not used up"))
         elif change == "taken" and (why := loot(source, eid)):
             bad.append((row, why))
         elif unit := coin(name, units):

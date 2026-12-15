@@ -207,6 +207,37 @@ def rules_pictures(pack_id: str | None, data_dir: Path | None = None) -> dict[st
     }
 
 
+PICTURE_SIZES = "sizes.toml"
+
+
+def parse_picture_sizes(text: str) -> dict[str, float]:
+    """A rules pack's ``pictures/sizes.toml`` (D-130): picture name to a size between 0.25
+    and 4, such as ``halfling = 0.8``. Raises RulesPackError when it can't be used."""
+    try:
+        table = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as exc:
+        raise RulesPackError(f"pictures/sizes.toml is not valid TOML: {exc}") from exc
+    sizes: dict[str, float] = {}
+    for name, size in table.items():
+        if picture_slug(name) != name or isinstance(size, bool):
+            raise RulesPackError(f"pictures/sizes.toml: {name!r} is not a picture name.")
+        if not isinstance(size, int | float) or not 0.25 <= size <= 4:
+            raise RulesPackError(f"pictures/sizes.toml: {name} must be a number from 0.25 to 4.")
+        sizes[name] = float(size)
+    return sizes
+
+
+def rules_picture_sizes(pack_id: str | None, data_dir: Path | None = None) -> dict[str, float]:
+    """The sizes in a rules pack's ``pictures/sizes.toml`` (D-130); empty if it has none."""
+    if pack_id is None:
+        return {}
+    path = rules_pack_folder(pack_id, data_dir) / "pictures" / PICTURE_SIZES
+    try:
+        return parse_picture_sizes(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, RulesPackError):
+        return {}
+
+
 def read_rules_picture(
     pack_id: str | None, name: str, data_dir: Path | None = None
 ) -> tuple[bytes, str] | None:

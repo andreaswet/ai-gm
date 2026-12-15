@@ -41,6 +41,9 @@ lower case, with spaces and other signs turned into hyphens. A kin called
 - PNG, JPEG, GIF and WebP files work. Keep each file small (a few hundred KB),
   because a step can show many at once.
 - An option without a picture shows its initial.
+- To show sizes on the cards, such as small halflings and tall elves, add
+  `pictures/sizes.toml` with one line per picture: `halfling = 0.8`. A picture
+  not listed has size 1, and the largest size on a page fills its card (D-130).
 
 ## What goes in rules.toml
 

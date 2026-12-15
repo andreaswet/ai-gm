@@ -1486,15 +1486,19 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 .glyph { color: var(--ink); font: 500 3rem/1.05 var(--display); }
 /* A picture from the rules pack (D-121) stands in for the initial; creator.js drops one that fails. */
 /* Every picture sits in a frame of one size: scaled to fit whole, standing on the frame's
-   bottom, and fading out over its own bottom 10%, whatever its shape. */
+   bottom, and fading out over its own bottom 10%, whatever its shape. A card picture may be
+   drawn smaller by its pack's sizes (D-130). */
 .card-picture, .portrait-frame { display: flex; align-items: flex-end; justify-content: center; aspect-ratio: 3 / 4; }
 .card-picture { inline-size: 4.5rem; }
+.card-picture img { max-inline-size: calc(var(--scale, 1) * 100%); max-block-size: calc(var(--scale, 1) * 100%); }
+.option-portrait {
+  max-inline-size: 100%;
+  max-block-size: 100%;
+}
 .card-picture img, .option-portrait {
   display: block;
   inline-size: auto;
   block-size: auto;
-  max-inline-size: 100%;
-  max-block-size: 100%;
   min-block-size: 0;
   -webkit-mask-image: linear-gradient(#000 90%, transparent);
   mask-image: linear-gradient(#000 90%, transparent);

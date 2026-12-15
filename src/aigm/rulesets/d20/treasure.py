@@ -59,6 +59,10 @@ NEEDS: dict[str, tuple[str, ...]] = {
 """What each effect names besides itself: a spell, a skill, dice and the like."""
 MORE = "more"
 """A find's further effects after its first: ``[{"effect", ...}]`` (D-140)."""
+POWERS_NAMING = (
+    "ability", "slayer", "life_drain", "recall", "poison", "immune", "skill_bane", "bound_spell",
+)  # fmt: skip
+"""The newer effects, checked in full by ``_named`` when a find's first effect is one."""
 SPELL_EFFECTS = ("spell", "scroll", "spell_once")
 USED_UP = ("scroll", "heal", "cure", "spell_once")
 """Effects that are gone after one use: a scroll and every potion (D-135)."""
@@ -376,10 +380,11 @@ def check(found: Mapping[str, Any], known: Known, whole: bool = True) -> str | N
         return "the spell must be one the rules know"
     if effect == "skill_boon" and (whole or skill) and skill not in known.skills:
         return "the boon must be to a skill the rules know"
-    if (spell and effect not in SPELL_EFFECTS) or (skill and effect != "skill_boon"):
+    needs = NEEDS.get(str(effect), ())
+    if (spell and "spell" not in needs) or (skill and "skill" not in needs):
         return "one effect per item"
     first = effects(found)[0] if effect else {}
-    extra = set(NEEDS.get(str(effect), ())) - {"spell", "skill"}
+    extra = set(NEEDS.get(str(effect), ())) if effect in POWERS_NAMING else set()
     if extra and (whole or any(k in found for k in extra)):
         if any(found.get(k) is None for k in extra):
             return f"{effect} names {', '.join(NEEDS[str(effect)])}"

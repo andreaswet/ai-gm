@@ -105,6 +105,9 @@ def test_a_find_may_stack_powers_and_code_checks_each() -> None:
     bare = {**SPEAR}
     del bare["wp"]
     assert RS.check_find(bare) == "recall names wp"
+    glow = {"card": "g", "category": "armor", "item": "Leather", "effect": "skill_bane"}
+    assert "skill" in RS.check_find({**glow, "skill": "Juggling"})
+    assert RS.check_find({**glow, "skill": "Sneaking"}) is None
     spells = {**HELM, "effect": "spell", "spell": "Tide shell"}
     spells["more"] = [{"effect": "spell", "spell": "Tide shell"}]
     assert RS.check_find(spells) is not None

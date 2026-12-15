@@ -1,0 +1,30 @@
+"""The rules' reason for a refused action, readable by the player (#559)."""
+
+from aigm.core import Entity, GameState
+from aigm.pipeline.turn import _readable
+from aigm.session.campaign import refusal_message
+
+
+def _state() -> GameState:
+    state = GameState()
+    state.entities["goblin_2"] = Entity("goblin_2", attrs={"name": "Goblin archer"})
+    state.entities["pc"] = Entity("pc", attrs={"name": "Wren"})
+    return state
+
+
+def test_ids_become_names() -> None:
+    assert _readable("goblin_2 is out of reach", _state()) == "Goblin archer is out of reach"
+    assert _readable("pc: no magic with the Knife at hand", _state()) == (
+        "Wren: no magic with the Knife at hand"
+    )
+
+
+def test_a_raw_id_left_in_the_reason_is_a_model_slip() -> None:
+    assert _readable("no helper 'npc_7'", _state()) is None
+    assert _readable("unknown skill 'Juggling'", _state()) == "unknown skill 'Juggling'"
+
+
+def test_the_message_is_a_sentence() -> None:
+    assert refusal_message("travel is only for time outside a fight.") == (
+        "The rules refuse that. Travel is only for time outside a fight."
+    )

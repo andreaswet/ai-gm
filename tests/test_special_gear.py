@@ -218,3 +218,14 @@ def test_two_named_weapons_survive_a_disarm_and_a_swap() -> None:
     assert wren["items"] == {"Fine blade": 1} and wren[IN_USE] == {"dropped_weapon": row}
     back = _after(state, _do(state, "pick_up"))  # the dropped weapon
     assert in_use(back)["weapon"]["find"] == "Thorn"
+
+
+def test_a_thrown_named_weapon_keeps_its_bonus() -> None:
+    from dataclasses import replace
+
+    row = {"find": "Thorn", "item": "Sword", "effect": "damage_bonus"}
+    wren = {**_state()["entities"]["pc"], IN_USE: {"weapon": row}}
+    thrown = replace(RS.pack.weapons["Sword"], thrown=1)
+    with_bonus = RS._weapon_damage(wren, thrown, Dice(5), "W", False, False)[2]
+    plain = RS._weapon_damage({**wren, IN_USE: {}}, thrown, Dice(5), "W", False, False)[2]
+    assert with_bonus == plain + 1

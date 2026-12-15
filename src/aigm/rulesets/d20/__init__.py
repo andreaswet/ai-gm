@@ -6212,7 +6212,8 @@ class D20:
         base = sum(dice.roll(*weapon.damage, label=f"{name} damage"))
         crit = sum(dice.roll(*weapon.damage, label=f"{name} critical")) if double else 0
         extra = self._bonus(char, weapon, dice, name)
-        if weapon is self._weapon(char):  # a special weapon's +1 (D-135)
+        held = self._weapon(char)  # the weapon in hand, thrown too (D-135)
+        if held is not None and (weapon is held or replace(held, thrown=weapon.thrown) == weapon):
             extra += treasure.bonus(char, "damage_bonus")
         if weapon is self.pack.weapons.get(self.pack.unarmed or ""):
             extra += lasting.unarmed(char, dice, name)

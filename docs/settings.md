@@ -231,7 +231,27 @@ pace = "relaxed"
 ```
 
 The campaign copies the places and people when you create it. Keep the pack folder
-installed to reopen that campaign. The game reads the pack without modifying it.
+installed to reopen that campaign.
+
+### Add a region to a pack
+
+A pack can grow over time: add new lands to the same pack rather than making a
+second one (a campaign uses one setting, D-141).
+
+1. Add a `[[places]]` block with `scale = "region"`, a new ID, a name and a
+   description. Leave out `position` if the region is off the pack's picture.
+2. Give it its own map if you like: put the picture in the pack folder and set
+   `map = "saltmarch.jpg"` on the region. Places inside it with a `position` sit
+   on that map.
+3. Add its towns, sites and people with `inside` (or `home`) pointing at the new
+   region.
+4. Say how to get there in the hidden `notes` of the border regions next to it,
+   for example "Two days east along the coast road lies the Saltmarch."
+
+When a running campaign is opened, it copies in every pack place and person whose
+ID it does not have yet. It never changes places it already has, so renaming or
+rewriting an old place in the pack only affects new campaigns. Don't reuse an
+old ID for a new place. The game reads the pack without modifying it.
 Lore files can live alongside the manifest, for example in a `lore` folder.
 The game does not load lore files yet.
 
@@ -256,6 +276,7 @@ The ZIP and its unpacked files must each fit within 20 MB. Include
 of an upload for now.
 
 Uploading a folder with the same name replaces that pack. Existing campaigns
-keep the places they copied when they began. New campaigns will use the
+keep the places they copied when they began, and gain the pack's new places the
+next time they open. New campaigns will use the
 replacement pack. The app briefly pauses pack reads during replacement and
 restores the previous pack if installing the new one fails.

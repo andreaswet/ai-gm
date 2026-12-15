@@ -6,11 +6,19 @@ from pathlib import Path
 
 import pytest
 
+from aigm.core import Entity
 from aigm.llm import Completion, FakeProvider, Usage
 from aigm.memory import MemoryStore
 from aigm.pipeline import Providers
 from aigm.session import CampaignSession, fake_providers
-from aigm.session.settings import SettingPackError, list_settings, load_setting, load_setting_pack
+from aigm.session.campaign import new_pack_entities
+from aigm.session.settings import (
+    SettingPack,
+    SettingPackError,
+    list_settings,
+    load_setting,
+    load_setting_pack,
+)
 
 SAMPLE = Path(__file__).parents[1] / "playtests" / "settings" / "brackenreach"
 
@@ -257,3 +265,58 @@ def test_region_creation_respects_map_after_reopening(
         assert "a mapped setting cannot add a region" in result.rejected[0].reason
     else:
         assert result.rejected == ()
+
+
+def test_running_campaign_gains_new_pack_places_on_load(pack: Path, tmp_path: Path) -> None:
+    path = tmp_path / "campaign.sqlite3"
+    CampaignSession.create(
+        path,
+        "simple_d6",
+        "Ash",
+        providers_factory=fake_providers,
+        setting_id=pack.name,
+        data_dir=tmp_path,
+    )
+    manifest = pack / "setting.toml"
+    # The town comes before its region, so it must be copied parent-first (D-141).
+    manifest.write_text(
+        manifest.read_text().replace('name = "Alderbank"', 'name = "Renamed"')
+        + '\n[[places]]\nid = "saltgate"\nname = "Saltgate"\nscale = "location"\n'
+        'inside = "saltmarch"\ndescription = "A walled salt town."\n'
+        '\n[[places]]\nid = "saltmarch"\nname = "Saltmarch"\nscale = "region"\n'
+        'description = "Grey flats where the sea comes in."\n'
+        '\n[[people]]\nid = "brin"\nname = "Brin"\ndescription = "A salt carter."\n'
+        'home = "saltgate"\n'
+    )
+
+    def scripted(_text: str) -> Providers:
+        usage = Usage(0, 0, 0)
+        extraction = {"deltas": [], "scene": {"location": "saltgate", "came_along": []}}
+        return Providers(
+            FakeProvider([Completion('{"kind":"freeform"}', usage)]),
+            FakeProvider([Completion("You reach Saltgate.", usage)]),
+            FakeProvider([Completion(json.dumps(extraction), usage)]),
+        )
+
+    session = CampaignSession.open(path, providers_factory=scripted, data_dir=tmp_path)
+    assert session.play_turn("I ride to Saltgate.").location.id == "saltgate"
+    with MemoryStore(path) as store:
+        _, _, _, state = store.load_campaign()
+        assert list(state.entities)[-3:] == ["saltmarch", "saltgate", "brin"]
+        assert state.entities["alderbank"].attrs["name"] == "Alderbank"  # left as it was
+    reopened = CampaignSession.open(path, providers_factory=fake_providers, data_dir=tmp_path)
+    assert [p.id for p in reopened.scene_snapshot().place_chain] == ["saltgate", "saltmarch"]
+
+
+def test_a_grown_pack_skips_places_under_a_made_up_place_with_the_same_id() -> None:
+    region = Entity("saltmarch", "place", {"scale": "region"})
+    town = Entity("saltgate", "place", {"scale": "location", "inside": "saltmarch"})
+    shop = Entity("salt_shop", "place", {"scale": "area", "inside": "saltgate"})
+    brin = Entity("brin", "character", {"name": "Brin", "home": "saltgate"})
+    pack = SettingPack("vale", "Vale", (region, town, shop), None, None, people=(brin,))
+    assert new_pack_entities(pack, {"saltmarch": True}) == []
+    assert [e.id for e in new_pack_entities(pack, {"saltmarch": False})] == [
+        "saltgate",
+        "salt_shop",
+        "brin",
+    ]

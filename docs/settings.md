@@ -150,6 +150,10 @@ text = "The river runs red for an hour."
   mostly-dwarf town. People first named there (or in a place inside it) pick
   their kin with these weights; kin a place doesn't list keep the rules pack's
   weight, and a weight of 0 rules one out (D-068).
+- **Items** are optional on a place: a table of item names and counts, coins
+  included, such as `items = { Chainmail = 1, silver = 12 }`. They lie there
+  from the start, kept by code like a dropped item (D-087): the party can pick
+  up what is listed and nothing else (issue #569).
 - **Personalities** are optional. Each `[[personalities]]` block has a `name`,
   what they `wants`, what `wins_over` them, and a `rarity` of `common`,
   `less common` or `rare`. A pack that lists any replaces the built-in types

@@ -77,6 +77,8 @@ def test_loads_sample_pack(pack: Path) -> None:
         ("x = 30, y = 45", "x = 30, y = true", "x and y percentages"),
         ("x = 30, y = 45", "x = 30, y = nan", "x and y percentages"),
         ("x = 30, y = 45", "x = 30", "x and y percentages"),
+        ("x = 30, y = 45 }", "x = 30, y = 45 }\nitems = { Rope = 0 }", "alderbank: items"),
+        ("x = 30, y = 45 }", 'x = 30, y = 45 }\nitems = { Rope = "2" }', "alderbank: items"),
         ('picture = "map.png"', 'picture = "missing.png"', "picture file 'missing.png'"),
         ('picture = "map.png"', 'picture = "../map.png"', "filename inside the pack folder"),
         ("x = 30, y = 45 }", 'x = 30, y = 45 }\nmap = "gone.png"', "alderbank map: picture file"),

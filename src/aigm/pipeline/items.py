@@ -6,7 +6,9 @@ anything (golden rule 7). Weapons at hand, armor, helmet and shield stay the rul
 fields (D-053).
 
 A place keeps ``items`` the same way (D-087): a dropped item stays where the player is, and
-can be ``picked up`` there later. A ``lent`` item moves to the borrower, who also gets a
+can be ``picked up`` there later; a setting pack may leave items and coins at a place from
+the start (issue #569). A beaten foe's items and coins can be ``taken`` from them, and only
+what they carry (issue #569). A ``lent`` item moves to the borrower, who also gets a
 ``borrowed`` row naming its owner, until it is ``returned``.
 
 Coins (issue #323) are reported like items, with a coin's name as the item, and kept as
@@ -16,7 +18,7 @@ the others, so only the total worth must cover it.
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping
+from collections.abc import Callable, Collection, Mapping
 
 from aigm.coins import COINS, purse
 from aigm.coins import pay as _pay
@@ -26,7 +28,7 @@ from aigm.ruleset import JSON, StateDelta
 
 ITEMS = "items"
 BORROWED = "borrowed"
-CHANGES = ("gained", "used", "dropped", "given", "picked up", "lent", "returned")
+CHANGES = ("gained", "used", "dropped", "given", "picked up", "taken", "lent", "returned")
 SHOWN = 10
 """The most items listed as lying at a place."""
 NAME_LIMIT = 6
@@ -35,13 +37,13 @@ MOST = 99
 """The most of one item a row may move."""
 COIN_MOST = 100_000
 """The most coins a row may move."""
-COIN_CHANGES = ("gained", "used", "dropped", "given")
+COIN_CHANGES = ("gained", "used", "dropped", "given", "picked up", "taken")
 
 ITEMS_SCHEMA: JSON = {
     "type": "array",
-    "description": "Items a character gained, used up, dropped, gave away, picked up, lent "
-    "or returned this turn. Coins too: the coin's name as the item and the number of coins "
-    "as the count.",
+    "description": "Items a character gained, used up, dropped, gave away, picked up, took "
+    "from a beaten foe, lent or returned this turn. Coins too: the coin's name as the item "
+    "and the number of coins as the count. Taken needs from: the beaten foe's ID.",
     "items": {
         "type": "object",
         "required": ["id", "item", "change"],
@@ -51,6 +53,7 @@ ITEMS_SCHEMA: JSON = {
             "change": {"enum": list(CHANGES)},
             "count": {"type": "integer", "minimum": 1},
             "to": {"type": "string"},
+            "from": {"type": "string"},
         },
     },
 }
@@ -76,6 +79,21 @@ def coin(name: str, units: Mapping[str, int]) -> str | None:
         word = word.removesuffix(tail)
     by_lower = {k.lower(): k for k in units}
     return by_lower.get(word) or (by_lower.get(word[:-1]) if word.endswith("s") else None)
+
+
+Beaten = Callable[[str], "str | None"]
+"""Why nothing can be taken from a holder yet, or ``None`` once they are beaten."""
+
+
+def dead_only(state: GameState) -> Beaten:
+    """The default test for :data:`Beaten`: only the dead can be looted."""
+
+    def refusal(holder: str) -> str | None:
+        if state.entities[holder].attrs.get("dead") is True:
+            return None
+        return f"{_title(state, holder)} is not beaten"
+
+    return refusal
 
 
 def borrowed(attrs: JSON) -> list[JSON]:
@@ -126,6 +144,7 @@ def item_deltas(
     units: Mapping[str, int] | None = None,
     spent: Mapping[str, Mapping[str, int]] | None = None,
     earned: Mapping[str, Mapping[str, int]] | None = None,
+    beaten: Beaten | None = None,
 ) -> tuple[list[StateDelta], list[tuple[object, str]]]:
     """Code's changes from the extractor's ``items`` report, and the rejected rows with why.
 
@@ -136,7 +155,8 @@ def item_deltas(
     ``spent`` is what the rules already used up this turn (:func:`spent_by_rules`): a
     ``used`` row for the same item counts that first, so nothing is taken twice. ``earned``
     is the coin the rules already paid this turn (:func:`earned_by_rules`): a ``gained`` row
-    for the same coin counts that first, so nothing is paid twice."""
+    for the same coin counts that first, so nothing is paid twice. ``taken`` moves what a
+    beaten foe present carries (``beaten`` says who is, :func:`dead_only` by default)."""
     rows = report.get(ITEMS) if isinstance(report, dict) else None
     if rows is None:
         return [], []
@@ -149,6 +169,7 @@ def item_deltas(
     units = units or {}
     purses: dict[str, dict[str, int]] = {}
     bad: list[tuple[object, str]] = []
+    beaten = beaten or dead_only(state)
     unspent = {eid: dict(items) for eid, items in (spent or {}).items()}
     unpaid = {eid: dict(coins) for eid, coins in (earned or {}).items()}
 
@@ -178,10 +199,22 @@ def item_deltas(
             theirs[other] = theirs.get(other, 0) + count
         return key
 
+    def loot(holder: object, eid: object) -> str | None:
+        """Why nothing can be taken from ``holder``, or ``None``."""
+        if not person(holder) or holder == eid or holder in pcs:
+            return "taken needs from: a beaten foe who is present"
+        return beaten(holder)
+
+    def lying(unit: str) -> str | None:
+        """The place's key for coins of ``unit`` lying there, if any."""
+        if place is None:
+            return None
+        return next((k for k in held(place) if coin(k, units) == unit), None)
+
     for row in rows:
         data = row if isinstance(row, dict) else {}
         eid, name, change = data.get("id"), data.get("item"), data.get("change")
-        count, to = data.get("count", 1), data.get("to")
+        count, to, source = data.get("count", 1), data.get("to"), data.get("from")
         name = " ".join(name.split()) if isinstance(name, str) else ""
         taken = unspent.get(eid, {}).get(name.lower(), 0) if isinstance(eid, str) else 0
         if change == "used" and taken and type(count) is int and count >= 1:
@@ -200,10 +233,28 @@ def item_deltas(
             bad.append((row, "count must be a whole number, at least 1"))
         elif change in ("given", "lent", "returned") and (not person(to) or to == eid):
             bad.append((row, f"an item is {change} to someone else who is present"))
+        elif change == "taken" and (why := loot(source, eid)):
+            bad.append((row, why))
         elif unit := coin(name, units):
             mine = coins(eid)
             if change not in COIN_CHANGES:
                 bad.append((row, f"coins are {', '.join(COIN_CHANGES)}"))
+            elif change == "taken":  # the very coins they carry, no change made
+                theirs = coins(source)
+                if theirs.get(unit, 0) < count:
+                    bad.append((row, f"{_title(state, source)} doesn't carry {count} {unit}"))
+                else:
+                    theirs[unit] -= count
+                    if not theirs[unit]:
+                        del theirs[unit]
+                    mine[unit] = mine.get(unit, 0) + count
+            elif change == "picked up":
+                key = lying(unit)
+                if key is None or held(place).get(key, 0) < count:
+                    bad.append((row, f"there are no {count} {unit} here to pick up"))
+                else:
+                    move(place, None, key, count)
+                    mine[unit] = mine.get(unit, 0) + count
             elif change == "gained":
                 paid = unpaid.get(eid, {}).get(unit, 0)
                 if paid:
@@ -226,6 +277,11 @@ def item_deltas(
                 bad.append((row, f"there is no {name} here to pick up"))
             else:
                 move(place, eid, name, count)
+        elif change == "taken":
+            if held(source).get(_key(held(source), name), 0) < count:
+                bad.append((row, f"{_title(state, source)} doesn't carry {count} {name}"))
+            else:
+                move(source, eid, name, count)
         elif held(eid).get(_key(held(eid), name), 0) < count:
             bad.append((row, f"{eid} doesn't carry {count} {name}"))
         elif change == "returned":
@@ -268,9 +324,27 @@ def item_deltas(
     return deltas, bad
 
 
-def items_brief(state: GameState) -> str:
-    """Narrator context: items lying where the player is, and loans between people here."""
+def items_brief(
+    state: GameState,
+    pcs: Collection[str] = (),
+    beaten: Beaten | None = None,
+    units: Mapping[str, int] | None = None,
+) -> str:
+    """Narrator context: items lying where the player is, what beaten foes here carry, and
+    loans between people here."""
     lines = []
+    beaten = beaten or dead_only(state)
+    for eid in state.scene.present:
+        entity = state.entities.get(eid)
+        if entity is None or entity.kind != "character" or eid in pcs or beaten(eid):
+            continue
+        cash = purse(entity.attrs, units) if units else {}
+        loot = [f"{k} ({v})" if v > 1 else k for k, v in carried(entity.attrs).items()]
+        loot += [f"{v} {k}" for k, v in cash.items() if v > 0]
+        if loot:
+            lines.append(
+                f"\n{_title(state, eid)} is beaten and carries: {', '.join(loot[:SHOWN])}."
+            )
     place = state.scene.location
     if place in state.entities:
         lying = [

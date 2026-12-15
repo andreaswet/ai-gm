@@ -197,14 +197,16 @@ yourself.
 ## Items
 
 Add an `items` list only when the narration shows a character present gaining,
-using up, dropping, giving away, picking up, lending or returning an item they
-can carry. Each entry has the character's `id`, the `item` in a few words, the
-`change`, a `count` when more than one, and for `given`, `lent` and `returned`
-the `id` of who receives it in `to`. Changes:
-- `gained`: new to the game, such as bought, found on a body or made.
+using up, dropping, giving away, picking up, taking, lending or returning an item
+they can carry. Each entry has the character's `id`, the `item` in a few words,
+the `change`, a `count` when more than one, for `given`, `lent` and `returned`
+the `id` of who receives it in `to`, and for `taken` the `id` of the beaten foe
+in `from`. Changes:
+- `gained`: new to the game, such as bought or made.
 - `used`: used up or destroyed.
 - `dropped`: left, hidden or put down at the current place; it stays there.
 - `picked up`: taken from the current place's `items`.
+- `taken`: taken from a beaten foe present, from what the foe carries.
 - `given`: handed over for good.
 - `lent`: handed over to be given back; code remembers the owner.
 - `returned`: a borrowed item given back to its owner (`to`).
@@ -342,16 +344,16 @@ engine validates proposals before applying them. Return JSON only.
 ---
 
 ## Current scene
-Mira stands at the toll gate.
+$scene
 
 ## Game clock
-Now: Day 1, shift 2. Units: shift (the smallest); 1 day = 4 shift.
+$clock
 
 ## Existing entities
-{"rowan": {"kind": "npc", "name": "Rowan"}}
+$entities
 
 ## Player input
-I offer Rowan ${amount} in silver.
+$player_input
 
 ## Narration
-Rowan closes the gate. A copper bell hangs beside it.
+$narration

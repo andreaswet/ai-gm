@@ -103,7 +103,13 @@ from aigm.pipeline.intent import (
     start_foes_in,
     with_loose_target,
 )
-from aigm.pipeline.items import earned_by_rules, item_deltas, items_brief, spent_by_rules
+from aigm.pipeline.items import (
+    Beaten,
+    earned_by_rules,
+    item_deltas,
+    items_brief,
+    spent_by_rules,
+)
 from aigm.pipeline.jobs import job_deltas, jobs_brief
 from aigm.pipeline.minds import (
     EXTRACTOR_OUTPUT,
@@ -201,6 +207,7 @@ from aigm.ruleset import (
     GMActionChoices,
     HexBoards,
     IntentError,
+    Loot,
     PeopleSeeds,
     PersonStats,
     Pick,
@@ -321,7 +328,7 @@ class TurnPrompts:
         *,
         intent: int = 12,
         narrator: int = 8,
-        extractor: int = 18,
+        extractor: int = 19,
         judge: int = 1,
         foe: int = 3,
         foe_choice: int = 3,
@@ -1306,6 +1313,13 @@ class TurnPipeline:
                 continue
         return held
 
+    def _beaten(self, state: GameState) -> Beaten | None:
+        """Who the party may loot, as the ruleset says (issue #569); else only the dead."""
+        if not isinstance(self.ruleset, Loot):
+            return None
+        rules, plain = self.ruleset, state.to_json()
+        return lambda holder: rules.loot_refusal(holder, plain)
+
     def _environments(self, state: GameState) -> list[str]:
         """The generic boards' environments the AI as GM may name, when a fight here would
         need one: no fight yet, and no board for this place (D-120)."""
@@ -1439,7 +1453,10 @@ class TurnPipeline:
             new_state, new_state.pcs(self.player_id), self.prompts.jobs, self.job_examples
         )
         brief += appointments_brief(new_state, self.ruleset.clock_units())
-        brief += items_brief(new_state) + talk_brief(new_state)
+        units = self.ruleset.coin_units() if isinstance(self.ruleset, Coins) else None
+        pcs_now = new_state.pcs(self.player_id)
+        brief += items_brief(new_state, pcs_now, self._beaten(new_state), units)
+        brief += talk_brief(new_state)
         brief += notes_brief(new_state, self.place_notes, self.background, self.prompts.gm_notes)
         rumor = offered_rumor(new_state, self.rumors, new_state.pcs(self.player_id))
         brief += rumors_brief(new_state, rumor, self.prompts.rumors)
@@ -1656,7 +1673,8 @@ class TurnPipeline:
         units = self.ruleset.coin_units() if isinstance(self.ruleset, Coins) else None
         spent = spent_by_rules(state, new_state)  # not taken twice (issue #491)
         earned = earned_by_rules(state, new_state, units)  # nor paid twice
-        moved, bad_items = item_deltas(output, new_state, pcs, units, spent, earned)
+        beaten = self._beaten(new_state)
+        moved, bad_items = item_deltas(output, new_state, pcs, units, spent, earned, beaten)
         found = found_delta(new_state, claims, bad_items)  # only pieces the party got
         new_state = _apply_scene(self.ruleset, new_state, found, turn, extracted, dropped)
         # Places remember the player's crimes, and who knows about them (D-083).

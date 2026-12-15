@@ -463,6 +463,16 @@ class Coins(Protocol):
 
 
 @runtime_checkable
+class Loot(Protocol):
+    """Optional: whether the party may take what someone carries (issue #569)."""
+
+    def loot_refusal(self, holder: str, state: JSON) -> str | None:
+        """Why nothing can be taken from ``holder`` yet, or ``None`` once they are beaten.
+        Without this protocol only the dead can be looted."""
+        ...
+
+
+@runtime_checkable
 class Sessions(Protocol):
     """Optional: the play session a player character is in, counted from 1, or ``None``
     when the rules keep no sessions (D-099). Bond scenes come at most once a session."""

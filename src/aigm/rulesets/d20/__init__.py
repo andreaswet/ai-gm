@@ -740,6 +740,20 @@ class D20:
     def coin_units(self) -> dict[str, int]:
         return dict(self.pack.money)
 
+    def loot_refusal(self, holder: str, state: JSON) -> str | None:
+        """Beaten means dead, down at 0 HP, out of the fight, surrendered or a prisoner
+        (issue #569); anyone else keeps what they carry."""
+        char, fight = state["entities"].get(holder) or {}, state.get("fight")
+        down = char.get("hp", 1) <= 0 and char.get("rallied") is not True
+        if down or char.get("dead") or char.get("surrendered") or char.get("prisoner_of"):
+            return None
+        if fight and fights.is_out(fight, holder):
+            return None
+        name = entity_title(char) or holder
+        if fight and holder in fight["fighters"]:
+            return f"{name} is still fighting"
+        return f"{name} is not beaten"
+
     def person_stats_schema(self) -> JSON | None:
         return person_stats.schema(self.pack)
 
@@ -2543,6 +2557,11 @@ class D20:
             values.update(hp=sheet.hp * sheet.flock, max_hp=sheet.hp * sheet.flock)
             optional.update(flock_hp=sheet.hp, ferocity=sheet.flock)
         values.update({k: v for k, v in optional.items() if v is not None})
+        if sheet.creature == "humanoid":  # a person's gear is there to take once beaten (#569)
+            items = dict(changes[eid].get("items") or {})
+            for gear in filter(None, (sheet.weapon, sheet.armor, sheet.helmet)):
+                items[gear] = items.get(gear, 0) + 1
+            values["items"] = items
         for path, value in values.items():
             changes.set(eid, path, value)
 

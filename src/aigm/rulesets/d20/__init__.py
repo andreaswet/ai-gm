@@ -290,6 +290,10 @@ CODE_ONLY = (
     equipment.MARBLED,
     equipment.BLEEDING,
     equipment.UNLOADED,
+    equipment.DENTS,
+    equipment.DONNING,
+    equipment.VISOR,
+    equipment.MOUNT_ARMOR,
     *hazards.FIELDS,
     "spells",
     "prepared",
@@ -337,6 +341,7 @@ ACTIONS = (
     "carry",
     "take_off",
     "put_on",
+    "visor",
     "cast",
     "break_free",
     "strike_object",
@@ -2886,7 +2891,7 @@ class D20:
         """After a good parry (both move 2 m) or dodge (you move 2 m): change the distance to the
         attacker. No movement cost and no free attacks."""
         parry = pending["move"] == "parry"
-        reach, apart = (4 if parry else 2), pending["apart"]
+        reach, apart = (4 if parry or pending.get("far") else 2), pending["apart"]
         gaps = [c for c in range(-reach, reach + 1, 2) if apart + c >= 0]
         label = {0: "Stay put"}
         options = tuple(
@@ -2897,7 +2902,7 @@ class D20:
             )
             for c in gaps
         )
-        who = "you move 2 m and so may the attacker" if parry else "you may move up to 2 m"
+        who = "you move 2 m and so may the attacker" if parry else f"you may move up to {reach} m"
         return Choice(
             "step",
             "Move",
@@ -3452,6 +3457,7 @@ class D20:
             brawl_blow = capture or (bool(fight and fight.get("brawl")) and fights.brawler(char))
             damage, defence, defended, counter_damage, moved_by = 0, None, False, None, 0
             ward_cut = fewer_dice = 0
+            dent: JSON = {}  # a demon's dent lands after this blow (D-140)
             critical = "double"
             effects: list[str] = []
             broken = None
@@ -3618,6 +3624,10 @@ class D20:
                 )
                 if reaction is not None:
                     defence_slip.extend(["Bane", f"{target_name}: {r}"] for r in reaction.banes)
+                    fight, dent, lines = self._defence_after(
+                        defence, reaction, changes[target], target, fight
+                    )
+                    defence_slip.extend(["Demon", line] for line in lines)
                     crit = roll.natural == NATURAL_SUCCESS
                     natural = reaction.natural == NATURAL_SUCCESS
                     defended = reaction.success and (not crit or natural)
@@ -3687,6 +3697,10 @@ class D20:
                             "move": defence,
                             "attacker": name,
                             "apart": fights.distance(fight, foe.id, target),
+                            "far": defence == "dodge"
+                            and self.pack.gear.defence_rolls
+                            and reaction is not None
+                            and reaction.natural == NATURAL_SUCCESS,
                         }
                 if not defended and monster is not None:
                     damage, meters = monsters.blow(
@@ -3793,6 +3807,8 @@ class D20:
             if ward_cut and damage:
                 damage = max(0, damage - ward_cut)
                 attacks[-1].update(damage=damage, softened=ward_cut)
+            for path, value in dent.items():
+                changes.set(target, path, value)
             # A fall before this turn's upkeep waits a turn for its first death roll.
             self._hurt(changes, target, damage, True, before, harm, brawl_blow)
             if monster is not None and monster.drain and damage:
@@ -5058,6 +5074,9 @@ class D20:
         partner, held = maneuvers.partner(state, action.actor)
         if action.kind == "move" and lasting.held(actor):
             return f"{who} is held fast"
+        busy = actor.get(equipment.DONNING)
+        if busy and state.get("fight") and action.kind not in (*gear.FREE, "freeform", "wait"):
+            return f"{who} is busy with their {busy['slot']}"  # D-140
         if action.kind in ("move", "attack") and actor.get(monsters.CARRIED):
             return f"{who} is carried aloft"
         if (held and action.kind not in ("escape", "freeform", "hold")) or (
@@ -5114,6 +5133,7 @@ class D20:
             self.pack.hunger,
             self.pack.experience,
             self.pack.sunlight,
+            self.pack.gear.don_time,  # armor half on ticks each round (D-140)
         )
         if rules is None and not any(extra):
             return None
@@ -5126,6 +5146,7 @@ class D20:
         poisoned += perils.upkeep(self, state, changes, dice, harm)
         poisoned += monsters.upkeep(self, state, changes, dice, harm)
         poisoned += equipment.bleed(self, state, changes, harm)
+        equipment.don_tick(state, changes)
         poisoned += needs.upkeep(self, state, changes)
         for eid in self._downed(state) if rules else []:
             char, name = changes[eid], changes.name(eid)  # after bleeding this turn (D-140)
@@ -5235,11 +5256,23 @@ class D20:
         return mine is not None and theirs is not None and mine >= theirs
 
     def _worn_armor(self, char: JSON) -> list[tuple[str, str, Armor]]:
-        return [
-            (name, slot, table[name])
-            for slot, table in (("armor", self.pack.armor), ("helmet", self.pack.helmets))
-            if (name := char.get(slot)) in table
-        ]
+        """Worn pieces, by name and slot. A piece still being put on doesn't count yet, a
+        lowered visor counts as its other helmet, and a dented piece counts less (D-140)."""
+        out = []
+        donning = char.get(equipment.DONNING) or {}
+        dents = char.get(equipment.DENTS) or {}
+        for slot, table in (("armor", self.pack.armor), ("helmet", self.pack.helmets)):
+            if (name := char.get(slot)) not in table:
+                continue
+            if donning.get("slot") == slot and donning.get("on"):
+                continue
+            piece = table[name]
+            if slot == "helmet" and piece.visor in table and char.get(equipment.VISOR):
+                piece = table[piece.visor]
+            if dents.get(name):
+                piece = replace(piece, value=max(0, piece.value - dents[name]))
+            out.append((name, slot, piece))
+        return out
 
     def _finery_field(self) -> JSON:
         if not any(a.boon for a in (*self.pack.armor.values(), *self.pack.helmets.values())):
@@ -5301,6 +5334,28 @@ class D20:
             deltas.append(StateDelta("set", target, lasting.LASTING, [*kept, hold]))
             slip.append(["Entangled", f"{foe_name} is caught in {thing}"])
         return deltas
+
+    def _defence_after(
+        self, how: str, reaction: D20Roll, char: JSON, eid: str, fight: JSON | None
+    ) -> tuple[JSON | None, JSON, list[str]]:
+        """A demon on a parry or dodge (D-140): a dodger falls down, and worn armor (else the
+        helmet) loses a point until mended. Returns the fight, sheet changes and log lines."""
+        gear, who = self.pack.gear, entity_title(char) or eid
+        sets: JSON = {}
+        lines: list[str] = []
+        if reaction.natural != NATURAL_FAILURE:
+            return fight, sets, lines
+        if how == "dodge" and gear.defence_rolls and fight is not None:
+            fight = fights.with_prone(fight, eid, True)
+            lines.append(f"{who} stumbles and falls")
+        worn = {slot: name for name, slot, piece in self._worn_armor(char) if piece.value}
+        slot = next((s for s in ("armor", "helmet") if s in worn), None)
+        if gear.armor_wear and slot is not None:
+            dents = dict(char.get(equipment.DENTS) or {})
+            dents[worn[slot]] = dents.get(worn[slot], 0) + 1  # by the piece, not the slot
+            sets[equipment.DENTS] = dents
+            lines.append(f"{who}'s {worn[slot].lower()} is dented")
+        return fight, sets, lines
 
     @staticmethod
     def _parry_banes(how: str, attacker_weapon: Weapon | None) -> list[str]:
@@ -6280,6 +6335,12 @@ class D20:
                 }
                 deltas.append(StateDelta("set", FIGHT_TARGET, "", fight))
             slip.append([foe_name, f"{how}: {rolled.kept} against {rolled.target}"])
+            after, worn, lines = self._defence_after(how, rolled, foe, target, fight)
+            deltas += [StateDelta("set", target, k, v) for k, v in worn.items()]
+            if after is not fight:
+                fight = after
+                deltas.append(StateDelta("set", FIGHT_TARGET, "", fight))
+            slip.extend(["Demon", line] for line in lines)
             details["reaction"] = {"how": how, "roll": rolled.kept, "target": rolled.target}
             slip.extend(["Bane", f"{foe_name}: {b}"] for b in rolled.banes)
             dragon = rolled.natural == NATURAL_SUCCESS

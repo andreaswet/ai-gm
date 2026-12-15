@@ -30,6 +30,15 @@ class GearRules:
     """An item thrown to make a humanoid's next move need an evade roll."""
     marbles_range: int = 0
     """Meters the marbles reach."""
+    defence_rolls: bool = False
+    """A dragon on a dodge moves twice as far; a demon on a dodge knocks the dodger down
+    (D-140)."""
+    armor_wear: bool = False
+    """A demon on a parry or dodge costs worn armor a point until mended (D-140)."""
+    don_time: bool = False
+    """In a fight, armor takes a round per point to put on or off, half with help (D-140)."""
+    mount_armor: bool = False
+    """Armor can be put on a mount: it slows the mount by its armor value (D-140)."""
 
 
 def read_gear(raw: Any) -> GearRules:
@@ -49,9 +58,22 @@ def read_gear(raw: Any) -> GearRules:
     words = [raw.get("many_legs"), raw.get("marbles")]
     if any(w is not None and not (isinstance(w, str) and w.strip()) for w in words):
         raise ValueError("gear.many_legs and gear.marbles must be words")
-    return GearRules(numbers[0], numbers[1], words[0], made, words[1], numbers[2])
+    switches = {
+        k: raw.get(k, False) for k in ("defence_rolls", "armor_wear", "don_time", "mount_armor")
+    }
+    if any(type(v) is not bool for v in switches.values()):
+        raise ValueError("gear: defence_rolls, armor_wear, don_time, mount_armor are booleans")
+    return GearRules(numbers[0], numbers[1], words[0], made, words[1], numbers[2], **switches)
 
 
+DENTS = "armor_dents"
+"""Sheet entry: armor points lost by slot until mended, ``{"armor": 1}`` (D-140)."""
+DONNING = "donning"
+"""Sheet entry: ``{"slot", "left", "on"}``, rounds still spent putting armor on or off (D-140)."""
+VISOR = "visor_down"
+"""Sheet entry: true while a two-mode helmet's visor is lowered (D-140)."""
+MOUNT_ARMOR = "mount_armor"
+"""Sheet entry: armor worn by each of the character's mounts, by mount (D-140)."""
 UNLOADED = "unloaded"
 """Sheet entry: weapons that must be reloaded (an action) before the next shot (D-140)."""
 BLEEDING = "bleeding"
@@ -292,8 +314,13 @@ def repair(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
     char = chars[action.actor]
     name = entity_title(char) or action.actor
     item = action.params.get("item")
+    dents = char.get(DENTS) or {}
+    carried = item in (char.get("items") or {}) or item in (char.get("armor"), char.get("helmet"))
+    if isinstance(item, str) and carried and dents.get(item):  # worn or carried (D-140)
+        slot = "helmet" if item in rules.pack.helmets else "armor"
+        return _mend_armor(rules, action, state, dice, slot, item)
     if not isinstance(item, str) or item not in (char.get("weapon"), char.get("shield")):
-        raise IntentError("choose a weapon or shield in hand to repair")
+        raise IntentError("choose a weapon or shield in hand, or dented armor worn, to repair")
     broken = char.get("broken_weapons", [])
     if item in broken:
         skill = rules.pack.crafting_skill
@@ -327,6 +354,35 @@ def repair(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
             [StateDelta("set", action.actor, "weapon_damaged", False)],
         )
     raise IntentError(f"the {item} does not need repair")
+
+
+def _mend_armor(
+    rules: D20, action: Action, state: JSON, dice: Dice, slot: str, item: str
+) -> Resolution:
+    """Dented armor is mended with tools and a crafting roll over a shift, or a stretch for
+    someone whose crafting ability works that kind (metal, or hides) (D-140)."""
+    from aigm.rulesets.d20 import abilities
+
+    char = state["entities"][action.actor]
+    name = entity_title(char) or action.actor
+    skill = rules.pack.crafting_skill
+    table = rules.pack.armor if slot == "armor" else rules.pack.helmets
+    metal = table[item].metal
+    crafts = [a.craft for a in abilities.held(rules.pack.abilities, char) if a.craft]
+    items = char.get("items") or {}
+    tools = char.get("crafting_tools") is True or any(c.tools in items for c in crafts)
+    if not skill or not tools:
+        raise IntentError("mending armor requires Crafting and tools")
+    fast = any((c.metal if metal else bool(c.tanned)) and c.tools in items for c in crafts)
+    unit = "stretch" if fast else "shift"
+    test = {"skill": skill, "time": {"unit": unit, "reason": f"mending the {item}"}}
+    result = rules.resolve(Action("test", action.actor, test), state, dice)
+    if not result.success:
+        return result
+    left = {k: v for k, v in (char.get(DENTS) or {}).items() if k != item}
+    delta = StateDelta("set", action.actor, DENTS, left or None)
+    summary = f"{name} mends the {item} over a {unit}"
+    return replace(result, summary=summary, deltas=[*result.deltas, delta])
 
 
 MARBLED = "marbled"
@@ -392,3 +448,12 @@ def bleed(rules: D20, state: JSON, changes: Any, harm: list[JSON]) -> list[str]:
         changes.set(eid, BLEEDING, rounds - 1 or None)
         lines.append(f"{changes.name(eid)} bleeds for 1 damage")
     return lines
+
+
+def don_tick(state: JSON, changes: Any) -> None:
+    """A round passes for those busy putting armor on or off (D-140)."""
+    for eid, char in state["entities"].items():
+        busy = char.get(DONNING)
+        if isinstance(busy, dict):
+            left = busy.get("left", 0) - 1
+            changes.set(eid, DONNING, {**busy, "left": left} if left > 0 else None)

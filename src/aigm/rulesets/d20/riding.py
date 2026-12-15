@@ -107,7 +107,18 @@ def resolve(rules: D20, action: Action, state: JSON) -> Resolution:
 
 def movement(rules: D20, char: JSON) -> int | None:
     animal = mount(rules, char)
-    return animal.movement if animal is not None and animal.movement else None
+    if animal is None or not animal.movement:
+        return None
+    return max(0, animal.movement - armor(rules, char))  # barding slows it (D-140)
+
+
+def armor(rules: D20, char: JSON) -> int:
+    """The armor value the ridden mount wears, or 0 (D-140)."""
+    from aigm.rulesets.d20.equipment import MOUNT_ARMOR
+
+    worn = (char.get(MOUNT_ARMOR) or {}).get(char.get(RIDING) or "")
+    piece = rules.pack.armor.get(worn or "") if rules.pack.gear.mount_armor else None
+    return piece.value if piece else 0
 
 
 def skill(rules: D20, char: JSON) -> str | None:
@@ -147,6 +158,7 @@ def hurt(rules: D20, changes: _Changes, fight: JSON, eid: str, damage: int) -> t
     char = changes[eid]
     ridden = char[RIDING]
     animal = rules.pack.mounts[ridden]
+    damage = max(0, damage - armor(rules, char))
     left = max(0, (char.get(MOUNT_HP) or {}).get(ridden, animal.hp) - damage)
     owner = changes.name(eid)
     if left > 0:

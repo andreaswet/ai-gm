@@ -230,6 +230,9 @@ def _parse_foes(data: Any, state: GameState, defender: str, turn: int) -> tuple[
         log.warning("turn %d: dropped intent foes, not a list: %r", turn, raw)
         return ()
     params = data.get("params") if isinstance(data.get("params"), dict) else {}
+    target = params.get("target")
+    if isinstance(target, str) and target not in state.entities:  # as the action reads it
+        target = loose_id(target, state, state.scene.present) or target
     foes: dict[str, Foe] = {}
     for item in raw:
         eid = item.get("id") if isinstance(item, dict) else None
@@ -247,7 +250,7 @@ def _parse_foes(data: Any, state: GameState, defender: str, turn: int) -> tuple[
             reason = "not a fighter"
         elif eid in state.party:
             reason = "in the party"
-        elif state.entities[eid].attrs.get(COMPANION) is True and params.get("target") != eid:
+        elif state.entities[eid].attrs.get(COMPANION) is True and target != eid:
             reason = "a companion the player isn't attacking"
         else:
             danger = item.get("danger")

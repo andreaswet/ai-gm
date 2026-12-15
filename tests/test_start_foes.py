@@ -10,6 +10,7 @@ import pytest
 from aigm.core import Entity, GameState
 from aigm.llm import Completion, FakeProvider, Usage
 from aigm.memory import MemoryStore
+from aigm.pipeline.companions import COMPANION
 from aigm.pipeline.intent import (
     START_FOE,
     _parse_foes,
@@ -157,3 +158,10 @@ def test_a_button_on_turn_one_also_starts_the_fight(tmp_path: Path) -> None:
             break
     assert isinstance(result, TurnResult) and result.event.rolls
     assert result.state.entities["t_foe_1"].attrs["foe_kind"] == "cutpurse"
+
+
+def test_a_loosely_named_companion_the_player_attacks_is_a_foe() -> None:
+    state = _state()
+    state.entities["drigel"].attrs[COMPANION] = True
+    data = {"params": {"target": "the drigel"}, "foes": [{"id": "drigel"}]}
+    assert [f.id for f in _parse_foes(data, state, "pc", 1)] == ["drigel"]

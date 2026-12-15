@@ -2828,7 +2828,7 @@ class D20:
             Choice(
                 "sacrifice",
                 "Sacrifice shield",
-                f"{whom}Your {shield} stops the blow for sure, but breaks and needs repairing.",
+                f"{whom}The {shield} stops the blow, then is broken until repaired.",
                 enabled=not why,
                 reason=why,
             )
@@ -4774,7 +4774,8 @@ class D20:
         failed = " after failing to evade" if free else ""
         return Resolution(
             not free,
-            f"{name} {word} {target}{failed}",
+            f"{name} {word} {target}{failed}"
+            + (" behind their shield, using their action" if retreat else ""),
             [*deltas, StateDelta("set", FIGHT_TARGET, "", fight)],
             {**details, "moved": meters + door, "dash": dash, "retreat": retreat},
         )
@@ -5464,7 +5465,7 @@ class D20:
                 down = fights.with_prone(state["fight"], target, True)
                 deltas.append(StateDelta("set", FIGHT_TARGET, "", down))
                 slip.append(["Drop strike", f"{foe_name} is knocked down"])
-        slip.append(["Drop strike", f"D6 {more}, the fall {fall} shared"])
+        slip.append(["Drop strike", f"{more} more damage; the fall's {fall} damage is shared"])
         return damage + more + half, deltas
 
     def _knock_out(
@@ -5477,11 +5478,13 @@ class D20:
         mine = roll_under(max(0, total), [], [], dice, "knock out")
         _, chance = self._target(foe, hp, foe_name, npc=hp not in foe)
         theirs = roll_under(chance, [], [], dice, f"{foe_name} {hp}")
-        slip.append(["Knock out", f"{mine.kept} against {total}; {foe_name} {theirs.kept}"])
+        slip.append(
+            ["Knock out", f"{mine.kept} against {total}; {foe_name} {theirs.kept} against {chance}"]
+        )
         if not _wins(mine, theirs):
             slip.append(["Knock out", f"{foe_name} shrugs it off"])
             return []
-        (rounds,) = dice.roll(1, 4, label=f"{foe_name} out")
+        (rounds,) = dice.roll(1, 4, label=f"{foe_name} knocked out")
         until = state.get("clock", 0) + rounds * ROUND
         slip.append(["Knock out", f"{foe_name} is knocked out for {rounds} rounds"])
         out = {"until": until, "deep": True, "knocked_out": True}

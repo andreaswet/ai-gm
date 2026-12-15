@@ -205,3 +205,20 @@ def test_a_bound_prisoner_cannot_drink_a_spell_potion() -> None:
     state["entities"]["pc"]["prisoner_of"] = "foe"
     action = Action("use_item", "pc", {"item": "Grey vial"})
     assert RS.cannot_act(action, state)
+
+
+def test_a_spent_potion_is_refused_on_the_followup_path_too() -> None:
+    state = _state(**{"Grey vial": {**SPELL, deck.IDENTIFIED: True}})
+    wren = state["entities"]["pc"]
+    wren.update(items={}, spells=["Read the tide"], skills={**wren["skills"], "Tidecraft": 15})
+    with pytest.raises(IntentError):
+        RS.resolve_followup(Action("use_item", "pc", {"item": "Grey vial"}), state, Dice(2), [])
+
+
+def test_a_healing_potion_heals_one_person() -> None:
+    state = _state(**{"Red draught": HEAL})
+    state["entities"]["ally"] = {"kind": "character", **RS.new_character({"name": "Bram"})}
+    state["scene"]["present"].append("ally")
+    with pytest.raises(IntentError, match="one person"):
+        _use(state, "Red draught", targets=["pc", "ally"])
+    assert RS.check_find({"category": "potion", "item": "", "effect": "heal"}) is not None

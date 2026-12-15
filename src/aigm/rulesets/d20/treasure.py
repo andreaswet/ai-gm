@@ -159,7 +159,7 @@ def check(found: Mapping[str, Any], known: Known, whole: bool = True) -> str | N
         return f"{item} is not armor the rules know"
     if category == "armor" and effect == "mastercrafted" and item and item not in known.weapons:
         return "only a weapon or a shield can be mastercrafted"  # the book's rule (p. 74)
-    if effect == "heal" and item and item not in known.healers:
+    if effect == "heal" and item not in known.healers:
         return f"a healing potion heals as an item the rules heal with: {', '.join(known.healers)}"
     spell, skill = found.get("spell"), found.get("skill")
     if effect in SPELL_EFFECTS and (whole or spell) and spell not in known.spells:

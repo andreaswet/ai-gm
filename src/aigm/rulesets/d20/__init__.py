@@ -2496,7 +2496,6 @@ class D20:
         return None
 
     def resolve_compelled(self, action: Action, state: JSON, dice: Dice) -> Resolution | None:
-        action = self._potion_cast(action, state)  # a spell potion is a cast
         return fear.compelled_turn(self, action, state, dice)
 
     def _push_attack(
@@ -4968,7 +4967,8 @@ class D20:
         if action.kind == "attack" and actor.get(carry.CARRYING):
             return f"{who} is carrying someone and can't fight"
         used = fights.turn_used(state.get("fight"), action.actor)
-        free = action.kind == "cast" and casting.free_cast(self, action.actor, action.params, state)
+        spell = self._potion_cast(action, state, False)  # a spell potion is a cast too
+        free = spell.kind == "cast" and casting.free_cast(self, action.actor, spell.params, state)
         if action.kind in ACTIONS and used["action"] and not free:
             return f"{who} has already used their action this turn"
         if action.kind in FREE_ACTIONS and action.kind in used["free"]:
@@ -6769,16 +6769,18 @@ class D20:
         details = {"item": key, "used": healed_all}
         return Resolution(bool(healed_all), "; ".join(lines), deltas, details)
 
-    def _potion_cast(self, action: Action, state: JSON) -> Action:
+    def _potion_cast(self, action: Action, state: JSON, spent_ok: bool = True) -> Action:
         """A spell potion used with ``use_item`` as the ``cast`` it is (D-138), so foes
         react to it like any spell; any other action is returned as it is."""
         if action.kind != "use_item" or action.actor not in state.get("entities", {}):
             return action
         found = records(state)
         wanted = action.params.get("item")
-        key = treasure.mine(state["entities"][action.actor], wanted, found) or next(
-            (k for k in found if isinstance(wanted, str) and k.lower() == wanted.lower()), None
-        )  # after the turn the potion is gone, but its record says what it was
+        key = treasure.mine(state["entities"][action.actor], wanted, found)
+        if key is None and spent_ok:  # after the turn the potion is gone; its record stays
+            key = next(
+                (k for k in found if isinstance(wanted, str) and k.lower() == wanted.lower()), None
+            )
         if key is None or found[key].get("effect") != "spell_once":
             return action
         skip = ("item", "condition", "spell", "from_item", "spell_item")
@@ -6797,11 +6799,14 @@ class D20:
         find = records(state)[key]
         effect = find.get("effect")
         if effect == "spell_once":
-            return casting.cast(self, self._potion_cast(action, state), state, dice)
+            return casting.cast(self, self._potion_cast(action, state, False), state, dice)
         if effect not in ("heal", "cure"):
             raise IntentError(f"{key} is not drunk or used up: its power works while held")
         changes = _Changes(state)
-        target = (action.params.get("targets") or [action.actor])[0]
+        whom = action.params.get("targets") or [action.actor]
+        if len(whom) > 1:
+            raise IntentError(f"{key} is one potion: name one person to use it on")
+        target = whom[0]
         target = self._present(state, target, "target", ())
         name = changes.name(action.actor)
         whom = "themselves" if target == action.actor else changes.name(target)
@@ -7607,7 +7612,6 @@ class D20:
         self, action: Action, state: JSON, dice: Dice, earlier: Sequence[tuple[JSON, Resolution]]
     ) -> Resolution:
         """Party members declaring rests together start at the same game time."""
-        action = self._potion_cast(action, state)  # a spell potion is a cast
         if action.kind == "fear":
             return fear.resolve_action(self, action, state, dice, offer_push=False)
         if action.kind in GM_CALLS:

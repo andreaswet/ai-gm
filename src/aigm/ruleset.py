@@ -493,8 +493,9 @@ class Find:
     hidden: JSON | None = None
     """Contents that show only once identified: ``{"name", "skill", "table"}``, with
     ``item`` the true contents (issue #593)."""
-    spells: tuple[str, ...] = ()
-    """The spells a rolled grimoire holds (issue #593)."""
+    spells: tuple[str, ...] | None = None
+    """The spells a rolled grimoire holds (issue #593), maybe none; ``None`` for anything
+    that is not a grimoire."""
 
 
 @dataclass(frozen=True)

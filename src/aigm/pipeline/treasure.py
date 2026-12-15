@@ -89,9 +89,9 @@ def draw_deltas(state: GameState, deck: object, dice: Dice) -> list[StateDelta]:
             if find.hidden is not None:  # it lies as an unknown thing (issue #593)
                 key = _free(f"unknown {find.hidden['name'].lower()}", taken)
                 hidden[key] = {**find.hidden, "item": find.item}
-            elif find.spells or find.item in books:
+            elif find.spells is not None or find.item in books:
                 key = _free(find.item, taken)
-                books[key] = list(find.spells)
+                books[key] = list(find.spells or ())
             if find.trap is not None:
                 traps.append({**find.trap, "item": key or None})
             if key and find.count:

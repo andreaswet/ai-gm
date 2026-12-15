@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from aigm.core.delta import CAMPAIGN_TARGET
-from aigm.dice import Dice
+from aigm.dice import BACKGROUND, Dice
 from aigm.finds import FINDS, in_use
 from aigm.ruleset import JSON, Find, FindLines, StateDelta
 from aigm.rulesets.d20.equipment import MASTERCRAFTED
@@ -333,7 +333,8 @@ def draw(
         card = deck[pick - 1]
         item, number = card.item, None
         if card.table:
-            (row,) = dice.roll(1, len(card.table), label=f"treasure table: {card.id}")
+            secret = BACKGROUND if card.hidden else ""  # the row would tell the contents
+            (row,) = dice.roll(1, len(card.table), label=f"{secret}treasure table: {card.id}")
             item, number = card.table[row - 1]
         if card.category is not None:
             out.add(card.id)

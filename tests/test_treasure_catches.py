@@ -10,7 +10,7 @@ import pytest
 
 from aigm import registry
 from aigm.core import Entity, GameState, Scene, apply_delta
-from aigm.dice import Dice, Roll
+from aigm.dice import BACKGROUND, Dice, Roll
 from aigm.finds import GRIMOIRES, HIDDEN
 from aigm.pipeline.treasure import TRAPS, draw_deltas, trap_deltas
 from aigm.ruleset import Action, IntentError, StateDelta
@@ -174,3 +174,17 @@ def test_a_grimoire_rolls_its_school_rank_and_spells(tmp_path: Path) -> None:
             state.to_json(),
             Dice(1),
         )
+
+
+def test_the_table_roll_for_hidden_contents_stays_in_the_background(tmp_path: Path) -> None:
+    rules, dice = _rules(tmp_path, BOTTLE), Scripted(1, 1)
+    draw_deltas(_state(), rules, dice)
+    (table,) = [r for r in dice.log if "treasure table" in r.label]
+    assert table.label.startswith(BACKGROUND)
+
+
+def test_a_grimoire_with_no_spells_still_limits_learning(tmp_path: Path) -> None:
+    book = BOOK.replace("ranks = [0, 1, 2]", "ranks = [0, 1, 2, 5]")
+    rules = _rules(tmp_path, book)
+    state = _apply(_state(), draw_deltas(_state(), rules, Scripted(1, 1, 4, 2)))
+    assert state.campaign[GRIMOIRES] == {"Grimoire of Tidecraft": []}

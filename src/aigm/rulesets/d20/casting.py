@@ -274,7 +274,7 @@ def cast(rules: D20, action: Action, state: JSON, dice: Dice, hold: bool = False
             f"{spell.name} needs {wp_cost} WP; {who} has {wp}"
             + (". At 0 WP, power can be drawn from the body (pick a die)." if wp == 0 else "")
         )
-    if spell.ingredient is not None:
+    if spell.ingredient is not None and item_spell is None:  # an item holds its own magic
         left = items[spell.ingredient] - 1
         changes.set(
             actor, "items", {k: v for k, v in {**items, spell.ingredient: left}.items() if v}
@@ -319,9 +319,10 @@ def cast(rules: D20, action: Action, state: JSON, dice: Dice, hold: bool = False
             banes.append("an unwilling target")
         if spell.area and params.get("sparing") is True:  # issue #419
             banes.append("sparing someone in the area")
-        roll = roll_under(target, [], banes, dice, f"{school} roll")
+        boons = treasure.item_boons(char, school, found)  # a held find's boon (D-137)
+        roll = roll_under(target, boons, banes, dice, f"{school} roll")
         success = roll.success
-        slip += [["Bane", b] for b in banes]
+        slip += [["Boon", b] for b in boons] + [["Bane", b] for b in banes]
         slip.append(["Roll", f"{school} {roll.kept} against {target}"])
         summary += (
             f" and {'succeeds' if success else 'fails'} (rolled {roll.kept} against {target})"
@@ -329,7 +330,7 @@ def cast(rules: D20, action: Action, state: JSON, dice: Dice, hold: bool = False
         details.update(
             skill=school,
             target=target,
-            boons=[],
+            boons=boons,
             banes=banes,
             roll=roll.kept,
             dice=list(roll.dice),

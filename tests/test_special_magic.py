@@ -120,3 +120,22 @@ def test_the_player_sees_an_identified_spell_by_name() -> None:
     assert deck.lines(RS.pack, RING, {}).effect == "Holds a spell, not yet known"
     named = deck.lines(RS.pack, {**RING, deck.IDENTIFIED: True}, {})
     assert named.effect == "Holds the spell Read the tide"
+
+
+def test_a_spell_held_by_a_find_needs_no_ingredient() -> None:
+    salt = {**SCROLL, "spell": "Salt circle", deck.IDENTIFIED: True}
+    state = _state(**{"Salt scroll": salt})
+    cast = _do(state, "cast", Dice(1), spell="Salt circle", from_item="Salt scroll")
+    assert cast.success and _sets(cast)[("pc", "items")] == {}
+
+
+def test_a_boon_find_helps_identify_and_cast_with_its_skill() -> None:
+    state = _state(**{"Tide ring": RING, "Story charm": {**CHARM, "skill": "Stories"}})
+    known = _do(state, "identify", Scripted(1, 1), item="Tide ring")
+    assert ["Boon", "Story charm"] in known.details["slip"]
+    wren = state["entities"]["pc"]
+    wren.update(spells=["Read the tide"], skills={**wren["skills"], "Tidecraft": 15})
+    state["campaign"][FINDS]["Tide charm"] = {**CHARM, "skill": "Tidecraft", "name": "Tide charm"}
+    wren["items"]["Tide charm"] = 1
+    cast = _do(state, "cast", Scripted(5, 5), spell="Read the tide")
+    assert "Tide charm" in cast.details["boons"]

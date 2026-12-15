@@ -173,13 +173,18 @@ def identify(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
         raise IntentError(f"{who} has no skill to identify magic with")
     chance, skill = max(chances)
     banes = rules._condition_banes(char, rules._target(char, skill, who)[0], skill)
-    roll = roll_under(chance, [], banes, dice, f"{skill} roll to identify {key}")
+    boons = treasure.item_boons(char, skill, found)  # a held find's boon (D-137)
+    roll = roll_under(chance, boons, banes, dice, f"{skill} roll to identify {key}")
     details: JSON = {
         "skill": skill,
         "target": chance,
         "roll": roll.kept,
         "natural": roll.natural,
-        "slip": [*(["Bane", b] for b in banes), ["Roll", f"{skill} {roll.kept} against {chance}"]],
+        "slip": [
+            *(["Boon", b] for b in boons),
+            *(["Bane", b] for b in banes),
+            ["Roll", f"{skill} {roll.kept} against {chance}"],
+        ],
     }
     if not roll.success:
         return Resolution(False, f"{who} can't make out the magic in {key}", [], details)

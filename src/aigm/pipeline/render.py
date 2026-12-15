@@ -137,8 +137,9 @@ def _here_and_now(memory: RetrievedMemory, state: GameState, said: str) -> Retri
     def keep(hit: EventRecord | EntityRecord) -> bool:
         if isinstance(hit, EventRecord) or hit.entity.id in here:
             return True
-        name = entity_title(hit.entity.attrs)
-        return bool(name) and name.lower() in words or hit.entity.id.lower() in words
+        attrs = hit.entity.attrs
+        names = (attrs.get("name"), attrs.get("label"), hit.entity.id)  # any way it is called
+        return any(isinstance(n, str) and n.strip() and n.lower() in words for n in names)
 
     return RetrievedMemory(memory.scene_entities, tuple(h for h in memory.hits if keep(h)))
 

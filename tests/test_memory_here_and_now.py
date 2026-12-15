@@ -16,7 +16,7 @@ def _state() -> GameState:
     )
     state.add(Entity("pc", "character", {"name": "Qwucksum"}))
     state.add(Entity("drigel", "character", {"name": "Drigel"}))
-    state.add(Entity("annabella", "character", {"name": "Annabella"}))
+    state.add(Entity("annabella", "character", {"name": "Annabella", "label": "the healer"}))
     state.scene.location = "pass"
     state.scene.present = ["pc", "drigel"]
     return state
@@ -40,3 +40,5 @@ def test_far_people_and_places_stay_out_unless_named() -> None:
     ]
     asked = _here_and_now(_hits(state), state, "Where is annabella?")
     assert "annabella" in _ids(asked) and "lake" not in _ids(asked)
+    by_label = _here_and_now(_hits(state), state, "Where is the healer?")
+    assert "annabella" in _ids(by_label)

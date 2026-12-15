@@ -73,8 +73,8 @@ def _squares(board: Board, view: BoardView | None, art: bool) -> list[str]:
             tag = board.tag((x, y))
             kind = "wall" if char == "#" else tag if tag in ("door", "ascent") else "open"
             cls = f"b-{kind}" + (" b-tag" if tag not in (None, "door", "ascent") else "")
-            if art and kind != "wall":
-                cls = "b-art"
+            if art:  # the picture shows through: walls only greyed out
+                cls = "b-art-wall" if kind == "wall" else "b-art"
             title = f"<title>{square_name((x, y))}{f': {escape(tag)}' if tag else ''}</title>"
             px, py = x * CELL, y * CELL
             out.append(

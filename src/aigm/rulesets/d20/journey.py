@@ -14,14 +14,16 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from aigm.ruleset import JSON, Action, IntentError, Resolution
+from aigm.core.delta import SCENE_TARGET
+from aigm.ruleset import JSON, Action, IntentError, Resolution, StateDelta
 
 if TYPE_CHECKING:
     from aigm.dice import Dice
     from aigm.rulesets.d20 import D20, _Changes
 
 JOURNEY = "journey"
-"""``{"to": name, "km": total, "done": km so far, "lost": bool}`` on each traveller."""
+"""``{"to": name, "km": total, "done": km so far, "lost": bool}`` on each traveller, with
+``"place"``: the place's ID when the journey heads for a known place (#560)."""
 TRAVELLED = "travelled"
 """``{"day": day number, "shifts": shifts travelled that day}``."""
 WHO = ("all", "random", "pathfinder")
@@ -288,6 +290,26 @@ def action_specs(rules: D20) -> list[JSON]:
     ]
 
 
+def _place(state: JSON, to: str) -> str | None:
+    """The known place a journey heads for: its ID, or a place named so (any case)."""
+    places = {e: c for e, c in state["entities"].items() if c.get("kind") == "place"}
+    if to in places:
+        return to
+    wanted = to.casefold()
+    for eid, char in places.items():
+        if any(str(char.get(k) or "").casefold() == wanted for k in ("name", "label")):
+            return eid
+    return None
+
+
+def _arrive(changes: _Changes, state: JSON, place: str, party: list[str]) -> None:
+    """Code moves the travellers to ``place`` and leaves everyone else behind (#560)."""
+    changes.deltas.append(StateDelta("set", SCENE_TARGET, "location", place))
+    for eid in state["scene"].get("present", []):
+        if eid not in party and eid not in (state.get("party") or []):
+            changes.deltas.append(StateDelta("remove", SCENE_TARGET, "present", eid))
+
+
 def travellers(state: JSON, actor: str) -> list[str]:
     chars, here = state["entities"], state.get("scene", {}).get("present", [])
     party = [*(state.get("party") or [actor])]
@@ -321,7 +343,11 @@ def travel(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
         km = params.get("km")
         if type(km) is not int or km < 1 or not str(params.get("to") or "").strip():
             raise IntentError("a new journey needs where to and its distance in km")
-        trip = {"to": str(params["to"]).strip(), "km": km, "done": 0, "lost": False}
+        to = str(params["to"]).strip()
+        place = _place(state, to)
+        trip = {"to": changes.name(place) if place else to, "km": km, "done": 0, "lost": False}
+        if place:
+            trip["place"] = place  # where code moves the party on arrival (#560)
         start = f"{names[actor]} sets out for {trip['to']}, {km} km away ({_why(params)})"
     elif not trip:
         raise IntentError("name where the journey goes and how far it is")
@@ -412,6 +438,8 @@ def travel(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
     if trip["done"] >= trip["km"]:
         lines.append(f"They reach {trip['to']}")
         details["arrived"] = trip["to"]
+        if (place := trip.get("place")) and place != state["scene"].get("location"):
+            _arrive(changes, state, place, party)
         trip = None
     else:
         lines.append(f"{km} km covered, {trip['km'] - trip['done']} km to go")

@@ -10,7 +10,15 @@ from pathlib import Path
 import pytest
 
 from aigm import registry
-from aigm.core import CAMPAIGN_TARGET, DeltaError, Entity, GameState, Scene, apply_delta
+from aigm.core import (
+    CAMPAIGN_TARGET,
+    SCENE_TARGET,
+    DeltaError,
+    Entity,
+    GameState,
+    Scene,
+    apply_delta,
+)
 from aigm.dice import Dice
 from aigm.llm import Completion, FakeProvider, Usage, load_fragment
 from aigm.memory import MemoryStore
@@ -31,7 +39,7 @@ from aigm.pipeline.prepared import (
     start_goal,
     start_rumors,
 )
-from aigm.ruleset import StateDelta
+from aigm.ruleset import Resolution, StateDelta
 from aigm.session import CampaignSession, fake_providers
 from aigm.session.settings import SettingPackError, load_setting_pack
 
@@ -521,3 +529,23 @@ def test_finishing_a_character_keeps_only_the_settings_pieces(tmp_path: Path) ->
 def test_a_gate_matches_item_names_without_extra_spaces() -> None:
     state = _goal_state("alderbank", ["mereward"], carried=3)
     assert gate_refusal(state, {"reedcross": {"crown  piece": 3}}, ["pc"], "reedcross") is None
+
+
+def test_a_journey_cannot_walk_past_a_gate() -> None:
+    """The rules' own move is checked against the gates too (#560, D-127)."""
+    state = _goal_state("alderbank", ["mereward"])
+    state.entities["pc"].attrs["items"] = {"crown piece": 2}
+    move = [
+        StateDelta("set", SCENE_TARGET, "location", "reedcross"),
+        StateDelta("set", "pc", "journey", None),
+    ]
+    with MemoryStore(":memory:") as memory:
+        pipeline = TurnPipeline(
+            RS, Providers(*[FakeProvider([])] * 3), memory, TurnPrompts.load(), "pc"
+        )
+        pipeline.gates = GATES
+        dropped: list = []
+        kept = pipeline._gated(Resolution(True, "They reach Reedcross", move), state, dropped)
+        assert kept.deltas == move[1:] and "shut" in dropped[0].reason
+        pipeline.gates = {}
+        assert pipeline._gated(Resolution(True, "", move), state, []).deltas == move

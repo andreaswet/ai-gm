@@ -1252,6 +1252,25 @@ class TurnPipeline:
         }
         return describe(Board.from_json(data), positions, names, int(data.get("size", 2)))
 
+    def _gated(
+        self, resolution: Resolution, state: GameState, dropped: list[DroppedDelta]
+    ) -> Resolution:
+        """The rules' result without its scene changes when it moves the party to a place
+        that is still shut (D-127): a journey can't walk past a gate either (#560)."""
+        moves = [
+            d.value
+            for d in resolution.deltas
+            if d.target == SCENE_TARGET and d.path == "location" and d.op == "set"
+        ]
+        if not self.gates or not moves or not isinstance(moves[-1], str):
+            return resolution
+        shut = gate_refusal(state, self.gates, state.pcs(self.player_id), moves[-1])
+        if shut is None:
+            return resolution
+        kept = [d for d in resolution.deltas if d.target != SCENE_TARGET]
+        dropped.append(DroppedDelta({"location": moves[-1]}, shut))
+        return replace(resolution, deltas=kept)
+
     def _with_items(self, output: Any, state: GameState, was_at: str | None) -> GameState:
         """``state`` with the hidden pieces the party takes this turn, for checking a gate
         before the items step runs (D-127). Only a check: nothing is saved. Other items
@@ -1333,6 +1352,7 @@ class TurnPipeline:
         new_state = state.copy()
         new_state.turn = turn
         if resolution is not None:
+            resolution = self._gated(resolution, new_state, dropped)
             new_state, committed = self._apply_resolution(new_state, resolution.deltas, turn)
             resolution = replace(resolution, deltas=committed)
         parts: list[Resolution] = []

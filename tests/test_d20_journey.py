@@ -2,6 +2,11 @@
 
 from __future__ import annotations
 
+import json
+import shutil
+import sqlite3
+from pathlib import Path
+
 import pytest
 from test_foe_morale import RS, Scripted
 
@@ -9,6 +14,7 @@ from aigm.core import CLOCK_TARGET
 from aigm.dice import Dice
 from aigm.ruleset import Action, IntentError
 from aigm.rulesets.d20 import DAY, SHIFT, journey
+from aigm.session import CampaignSession, fake_providers
 
 
 def _state(clock: int = 0, **wren: object) -> dict:
@@ -211,3 +217,88 @@ def _raw() -> dict:
         "terrain": {"road": {"path": True}},
         "mishaps": [{"text": "Mist"}],
     }
+
+
+def _at_the_pass() -> dict:
+    state = _state()
+    state["entities"].update(
+        pass_={"kind": "place", "name": "Drakmar Pass"},
+        outskirt={"kind": "place", "name": "Outskirt"},
+        drigel={"kind": "character", "name": "Drigel"},
+    )
+    state["scene"].update(location="pass_", present=["p", "drigel"])
+    return state
+
+
+def test_arriving_at_a_known_place_moves_the_party_there() -> None:
+    """Code moves the party on arrival, not the extractor (#560, golden rule 7)."""
+    state = _at_the_pass()
+    start = _go(state, Dice(1), to="outskirt", km=50, reason="two days down the road")
+    assert start.summary.startswith("Wren sets out for Outskirt, 50 km away")
+    assert _set(start, journey.JOURNEY)["place"] == "outskirt"
+    assert not [d for d in start.deltas if d.target == "@scene"]
+
+    by_name = {"to": "Outskirt", "km": 10, "done": 0, "lost": False, "place": "outskirt"}
+    state["entities"]["p"]["journey"] = by_name
+    arrived = _go(state, Dice(1))
+    scene = [(d.op, d.path, d.value) for d in arrived.deltas if d.target == "@scene"]
+    assert scene == [("set", "location", "outskirt"), ("remove", "present", "drigel")]
+    assert "They reach Outskirt" in arrived.summary
+
+
+def test_a_place_named_by_its_name_is_found_and_an_unknown_one_stays_a_name() -> None:
+    state = _at_the_pass()
+    found = _go(state, Dice(1), to="outskirt ", km=50, reason="near")
+    assert _set(found, journey.JOURNEY)["place"] == "outskirt"
+    named = _go(_at_the_pass(), Dice(1), to="OUTSKIRT", km=50, reason="near")
+    assert _set(named, journey.JOURNEY)["place"] == "outskirt"
+    unknown = _go(_at_the_pass(), Dice(1), to="Far Away", km=50, reason="far")
+    assert "place" not in _set(unknown, journey.JOURNEY)
+
+
+def test_an_unfinished_or_lost_journey_leaves_the_party_where_it_is() -> None:
+    state = _at_the_pass()
+    state["entities"]["p"]["journey"] = {
+        "to": "Outskirt",
+        "km": 50,
+        "done": 0,
+        "lost": False,
+        "place": "outskirt",
+    }
+    assert not [d for d in _go(state, Dice(1)).deltas if d.target == "@scene"]
+    state["entities"]["p"]["journey"] = {
+        "to": "Outskirt",
+        "km": 1,
+        "done": 0,
+        "lost": True,
+        "place": "outskirt",
+    }
+    lost = _go(state, Scripted(20, 4))
+    assert not [d for d in lost.deltas if d.target == "@scene"]
+
+
+def test_a_finished_journey_moves_the_saved_scene_with_no_extractor(tmp_path: Path) -> None:
+    data = tmp_path / "data"
+    shutil.copytree(
+        Path(__file__).parents[1] / "playtests" / "rules" / "sample", data / "rules" / "sample"
+    )
+    path = tmp_path / "c.sqlite3"
+    CampaignSession.create(
+        path, "d20", "Wren", 3, providers_factory=fake_providers, rules_pack="sample", data_dir=data
+    )
+    with sqlite3.connect(path) as db:
+        (raw,) = db.execute("SELECT initial_state FROM campaign").fetchone()
+        state = json.loads(raw)
+        state["entities"].update(
+            pass_={"kind": "place", "name": "Drakmar Pass"},
+            outskirt={"kind": "place", "name": "Outskirt"},
+            drigel={"kind": "character", "name": "Drigel"},
+        )
+        state["scene"].update(location="pass_", present=["player", "drigel"])
+        db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
+    session = CampaignSession.open(path, providers_factory=fake_providers, data_dir=data)
+    trip = '{"kind":"travel","params":{"to":"outskirt","km":5,"reason":"near","terrain":"road"}}'
+    view = session.play_turn(trip)
+    assert view.outcome and "They reach Outskirt" in view.outcome
+    assert session._state.scene.location == "outskirt"
+    assert "drigel" not in session._state.scene.present

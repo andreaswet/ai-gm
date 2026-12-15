@@ -34,7 +34,14 @@ from aigm.rulesets.d20.camp import read as read_camp
 from aigm.rulesets.d20.crafts import Thing, read_objects
 from aigm.rulesets.d20.crafts import check as check_crafts
 from aigm.rulesets.d20.creation import Creation, parse_creation
-from aigm.rulesets.d20.equipment import MASTERCRAFTED, GearRules, mastercrafted, read_gear
+from aigm.rulesets.d20.equipment import (
+    MASTERCRAFTED,
+    GearRules,
+    made_armor,
+    mastercrafted,
+    read_gear,
+    read_properties,
+)
 from aigm.rulesets.d20.experience import Experience
 from aigm.rulesets.d20.experience import read as read_experience
 from aigm.rulesets.d20.fear import FearRow, read_table
@@ -104,6 +111,12 @@ class Armor:
     bane: tuple[str, ...] = ()
     """Skills that get a bane when this piece is worn."""
     metal: bool = False
+    slow: bool = False
+    """A bane on initiative: draw two cards and keep the worse (D-140)."""
+    unarmed_die: int = 0
+    """Sides of an extra die on the wearer's unarmed hits (D-140)."""
+    boon: str | None = None
+    """An attribute: once a session, a boon on a skill of it while worn (D-140)."""
 
 
 @dataclass(frozen=True)
@@ -741,6 +754,11 @@ def _pack(data: dict[str, Any]) -> RulesPack:
     if unarmed is not None and unarmed not in weapons:
         raise ValueError("combat.unarmed must name a weapon in the pack's list")
     helmets = _armor(data.get("helmets", {}), skills)
+    properties = read_properties(data.get("armor_properties"), attributes)
+    worked = made_armor(properties, armor, False)
+    worked_helmets = made_armor(properties, helmets, True)
+    armor = {**armor, **{k: v[2] for k, v in worked.items()}}
+    helmets = {**helmets, **{k: v[2] for k, v in worked_helmets.items()}}
     foes = {
         _text(kind, "foes"): _foe(
             kind, row, attributes, skills, weapons, armor, helmets, top, conditions
@@ -783,6 +801,13 @@ def _pack(data: dict[str, Any]) -> RulesPack:
         base = items.get(made.removeprefix(MASTERCRAFTED))
         if gear.mastercrafted and base and base.price is not None and made not in items:
             items[made] = replace(base, price=base.price * gear.mastercrafted[0])
+    for piece, (of, times, _) in {
+        **worked,
+        **worked_helmets,
+    }.items():  # armor made with a property (D-140)
+        base = items.get(of)
+        if base and base.price is not None and piece not in items:
+            items[piece] = replace(base, price=base.price * times)
     for item, rule in items.items():  # item skills and reach must be the pack's own (#327)
         named = (*rule.boon, *rule.bane, *rule.needed, *rule.required)
         if any(s not in skills and s not in attributes for s in named):

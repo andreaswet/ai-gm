@@ -11,7 +11,7 @@ from aigm.ruleset import JSON, Action, IntentError, Resolution, StateDelta
 if TYPE_CHECKING:
     from aigm.dice import Dice
     from aigm.rulesets.d20 import D20
-    from aigm.rulesets.d20.pack import Weapon
+    from aigm.rulesets.d20.pack import Armor, Weapon
 
 
 @dataclass(frozen=True)
@@ -50,6 +50,88 @@ def read_gear(raw: Any) -> GearRules:
     if any(w is not None and not (isinstance(w, str) and w.strip()) for w in words):
         raise ValueError("gear.many_legs and gear.marbles must be words")
     return GearRules(numbers[0], numbers[1], words[0], made, words[1], numbers[2])
+
+
+FINERY = "finery"
+"""Mark in the session record: a decorated piece's boon was used this session (D-140)."""
+ARMOR_EFFECTS = ("reinforced", "remove_bane", "spiky", "decorated")
+"""What an armor property may do (D-140, issue #595): more armor with a bane on initiative,
+one of the piece's banes gone, an extra unarmed damage die, or a boon once a session on a
+skill of one attribute."""
+
+
+@dataclass(frozen=True)
+class ArmorProperty:
+    """A way armor or a helmet can be made, from the pack's ``[armor_properties]``."""
+
+    effect: str
+    price: int
+    """The base piece's price times this."""
+    armor: int = 0
+    """``reinforced``: armor added."""
+    die: int = 0
+    """``spiky``: sides of the unarmed damage die added."""
+    attribute: str | None = None
+    """``decorated``: the attribute whose skills get the boon."""
+    helmets: bool = True
+    """Whether a helmet can be made this way."""
+
+
+def read_properties(raw: Any, attributes: Any) -> dict[str, ArmorProperty]:
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict):
+        raise ValueError("armor_properties must be a table")
+    out: dict[str, ArmorProperty] = {}
+    for name, row in raw.items():
+        where = f"armor_properties.{name}"
+        if not isinstance(row, dict) or row.get("effect") not in ARMOR_EFFECTS:
+            raise ValueError(f"{where}.effect must be one of {', '.join(ARMOR_EFFECTS)}")
+        effect, price = row["effect"], row.get("price")
+        numbers = {k: row.get(k, 0) for k in ("armor", "die")}
+        if type(price) is not int or price < 1:
+            raise ValueError(f"{where}.price must be a positive whole number")
+        if any(type(n) is not int or n < 0 for n in numbers.values()):
+            raise ValueError(f"{where}: armor and die must be whole numbers")
+        if (effect == "reinforced") != (numbers["armor"] > 0):
+            raise ValueError(f"{where}: armor is for a reinforced property, and it needs one")
+        if (effect == "spiky") != (numbers["die"] > 0):
+            raise ValueError(f"{where}: die is for a spiky property, and it needs one")
+        attribute = row.get("attribute")
+        if (effect == "decorated") != (attribute in attributes):
+            raise ValueError(f"{where}: attribute is for a decorated property and must be one")
+        helmets = row.get("helmets", True)
+        if type(helmets) is not bool:
+            raise ValueError(f"{where}.helmets must be a boolean")
+        out[name] = ArmorProperty(
+            effect, price, numbers["armor"], numbers["die"], attribute, helmets
+        )
+    return out
+
+
+def made_armor(
+    properties: dict[str, ArmorProperty], table: dict[str, Armor], helmets: bool
+) -> dict[str, tuple[str, int, Armor]]:
+    """Every piece made with one property (D-140): its name ("Reinforced Chainmail", or
+    "Mastercrafted Chainmail (Sneaking)" for a bane removed), with the base piece's name, the
+    price multiplier and the piece as made."""
+    made: dict[str, tuple[str, int, Armor]] = {}
+    for word, prop in properties.items():
+        if helmets and not prop.helmets:
+            continue
+        for name, piece in table.items():
+            if prop.effect == "remove_bane":
+                for skill in piece.bane:
+                    left = tuple(s for s in piece.bane if s != skill)
+                    made[f"{word} {name} ({skill})"] = (name, prop.price, replace(piece, bane=left))
+                continue
+            changed = {
+                "reinforced": {"value": piece.value + prop.armor, "slow": True},
+                "spiky": {"unarmed_die": prop.die},
+                "decorated": {"boon": prop.attribute},
+            }[prop.effect]
+            made[f"{word} {name}"] = (name, prop.price, replace(piece, **changed))
+    return made
 
 
 MASTERCRAFTED = "Mastercrafted "

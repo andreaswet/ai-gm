@@ -746,7 +746,7 @@ class D20:
         return person_stats.stats(self.pack, picks)
 
     def creation_steps(self, draft: JSON) -> list[CreationStep]:
-        return creation.steps(self.pack, draft)
+        return creation.with_load_warning(self.pack, draft, creation.steps(self.pack, draft))
 
     def apply_creation_choice(self, draft: JSON, step: str, choice: str, dice: Dice) -> JSON:
         return creation.apply(self.pack, draft, step, choice, dice)

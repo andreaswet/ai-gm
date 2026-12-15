@@ -495,6 +495,10 @@ class CreationStep:
     """True when the player may type their own answer instead of picking an option."""
     facts: tuple[str, ...] = ()
     """What the step shows besides its options, such as rolled numbers."""
+    panel: str | None = None
+    """Steps with the same panel show together on one page under this title (issue #535)."""
+    summary: bool = False
+    """Only carries the hero's numbers for the creator's summary; it is no page of its own."""
 
 
 @runtime_checkable

@@ -522,9 +522,8 @@ def _initialize_campaign(
     ]
     if build and isinstance(ruleset, CharacterCreation) and ruleset.creation_steps({}):
         for member in members:  # each is made step by step before the first turn (#223)
+            # The name typed on the form fills the Name step; the player may change it (#564).
             draft = {"name": member.attrs["name"], "party_size": len(members)}
-            if any(s.id == "name" for s in ruleset.creation_steps({})):
-                del draft["name"]  # named at its own step; the form's name is a stand-in (#535)
             member.attrs[CREATION] = {"draft": draft, "n": 0, "rolls": []}
     scene = Scene(present=[m.id for m in members], summary=OPENING_SCENE)
     state = GameState(entities={m.id: m for m in members}, scene=scene)

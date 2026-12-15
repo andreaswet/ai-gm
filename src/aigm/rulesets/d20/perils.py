@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 from aigm.dice import Dice
 from aigm.ruleset import JSON, Action, IntentError, Resolution
-from aigm.rulesets.d20 import lasting
+from aigm.rulesets.d20 import lasting, treasure
 
 if TYPE_CHECKING:
     from aigm.rulesets.d20 import D20, _Changes
@@ -160,7 +160,8 @@ def fall(
         return {**out, "line": f"{name} drifts down gently ({spell}) and lands unhurt"}
     attribute, chance = rules._target(char, falling.skill, name, npc=True)
     banes = rules._condition_banes(char, attribute, falling.skill)
-    roll = roll_under(chance, [], banes, dice, f"{name} {falling.skill} to land well")
+    boons = treasure.item_boons(char, falling.skill, changes.found)
+    roll = roll_under(chance, boons, banes, dice, f"{name} {falling.skill} to land well")
     out["slip"].append([name, f"{falling.skill} {roll.kept} against {chance}"])
     if roll.success:
         count = (count + 1) // 2
@@ -217,6 +218,7 @@ def _swim(rules: D20, changes: _Changes, eid: str, dice: Dice) -> bool:
     if _heavy(rules, char):
         banes.append("heavy armor")
     boons = [ability.name] if (ability := _ability(rules, char, "water")) else []
+    boons += treasure.item_boons(char, water.skill, changes.found)  # D-137
     return roll_under(chance, boons, banes, dice, f"{name} {water.skill} to stay afloat").success
 
 

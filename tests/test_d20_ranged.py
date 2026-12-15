@@ -138,6 +138,7 @@ def test_a_bow_only_shoots_and_the_panel_offers_a_shot() -> None:
 
 def test_a_ranged_crit_gives_no_extra_attack() -> None:
     state = _state("Crossbow", items={"Quiver": 1})
+    state["entities"]["orc"].update(hp=40, max_hp=40)  # still up after the doubled dice
     result = _shoot(state, Scripted(1, 4, 5, 4, 5))
     choices = {c.id: c for c in RS.choices(Action("attack", "pc", {"ranged": True}), result, state)}
     assert not choices["crit_attack"].enabled and choices["crit_armor"].enabled

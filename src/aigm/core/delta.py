@@ -46,6 +46,9 @@ The game clock has the reserved ID :data:`CLOCK_TARGET` (``"@clock"``). Its only
 delta is ``add`` with path ``""`` and a positive whole ``value``, counted in the
 ruleset's smallest clock unit. Only a ruleset moves the clock (D-039).
 
+A prepared campaign's record has the reserved ID :data:`CAMPAIGN_TARGET` (``"@campaign"``).
+Its only delta is ``set`` with path ``""`` and a dict or ``None``. Only code writes it (D-127).
+
 The party has the reserved ID :data:`PARTY_TARGET` (``"@party"``). Its only delta is ``set``
 with path ``""`` and a non-empty list of existing character IDs. Only the session writes it,
 when the player plays on after their characters die (D-055, issue #406).
@@ -69,6 +72,8 @@ FIGHT_TARGET = "@fight"
 """Reserved delta target for the fight in progress (D-035). Only a ruleset writes it."""
 PARTY_TARGET = "@party"
 """Reserved delta target for the player characters (issue #406). Only the session writes it."""
+CAMPAIGN_TARGET = "@campaign"
+"""Reserved delta target for a prepared campaign's record (D-127). Only code writes it."""
 RESERVED_PREFIX = "@"
 MAX_VALUE_DEPTH = 20
 """How deeply a delta's value may nest lists and dicts. Deeper values crash copying."""
@@ -114,7 +119,7 @@ def _check_text(delta: StateDelta) -> None:
 
 def apply_delta(state: GameState, delta: StateDelta) -> GameState:
     check_value_depth(delta.value)
-    if delta.target in (SCENE_TARGET, CLOCK_TARGET, FIGHT_TARGET, PARTY_TARGET):
+    if delta.target in (SCENE_TARGET, CLOCK_TARGET, FIGHT_TARGET, PARTY_TARGET, CAMPAIGN_TARGET):
         return apply_recorded_delta(state, delta)
     _check_text(delta)
     if (delta.op, delta.path) == ("create", "") and delta.target not in state.entities:
@@ -126,9 +131,9 @@ def apply_delta(state: GameState, delta: StateDelta) -> GameState:
 
     entity = new.entities.get(delta.target)
     before = state.entities.get(delta.target)
-    if new.has_map and entity is not None and entity.scale == "region":
+    if new.has_map and entity is not None and entity.scale == "region" and not beyond(entity):
         if before is None or before.scale != "region":
-            raise DeltaError("a mapped setting cannot add a region")
+            raise DeltaError("a mapped setting cannot add a region, except beyond the map")
     if delta.op == "create" and not delta.path:
         assert entity is not None
         if entity.kind not in ENTITY_KINDS:
@@ -175,6 +180,12 @@ def apply_recorded_delta(state: GameState, delta: StateDelta) -> GameState:
         ):
             raise DeltaError("the fight is set whole, to a dict or to nothing")
         new.fight = copy.deepcopy(delta.value) or None
+    elif delta.target == CAMPAIGN_TARGET:
+        if (delta.op, delta.path) != ("set", "") or not (
+            delta.value is None or isinstance(delta.value, dict)
+        ):
+            raise DeltaError("the campaign record is set whole, to a dict or to nothing")
+        new.campaign = copy.deepcopy(delta.value) or None
     elif delta.target == CLOCK_TARGET:
         if (delta.op, delta.path) != ("add", "") or type(delta.value) is not int or delta.value < 1:
             raise DeltaError("the clock only moves forward by a whole number")
@@ -208,7 +219,12 @@ def apply_recorded_delta(state: GameState, delta: StateDelta) -> GameState:
 def _place_fields(entity: Entity | None) -> JSON | None:
     if entity is None or entity.kind != "place":
         return None
-    return {key: entity.attrs[key] for key in ("scale", "inside") if key in entity.attrs}
+    return {key: entity.attrs[key] for key in ("scale", "inside", "beyond") if key in entity.attrs}
+
+
+def beyond(place: Entity) -> bool:
+    """Whether a place lies beyond the setting's map (D-141)."""
+    return place.attrs.get("beyond") is True
 
 
 def _fill_place(state: GameState, place: Entity) -> None:
@@ -218,12 +234,18 @@ def _fill_place(state: GameState, place: Entity) -> None:
         scale = place.scale if "scale" in attrs else "area"
         larger = PLACE_SCALES[: PLACE_SCALES.index(scale)] if scale is not None else ()
         for previous in state.place_chain(state.scene.location):
+            if beyond(place) and not beyond(previous):
+                break  # never linked into the lands on the map (D-141)
             if previous.id != place.id and previous.scale in larger:
                 attrs["inside"] = previous.id
                 break
+    inside = attrs.get("inside")
+    parent = state.entities.get(inside) if isinstance(inside, str) else None
+    if parent is not None and beyond(parent):
+        attrs["beyond"] = True  # a place inside one beyond the map is beyond it too
+    elif parent is None and "beyond" not in attrs and state.beyond_map():
+        attrs["beyond"] = True  # made beyond the map, unless said to be back on it
     if "scale" not in attrs:
-        inside = attrs.get("inside")
-        parent = state.entities.get(inside) if isinstance(inside, str) else None
         parent_scale = parent.scale if parent is not None else None
         if parent_scale == "area":
             raise DeltaError("an area cannot contain new places")
@@ -239,12 +261,16 @@ def validate_place(state: GameState, place: Entity) -> None:
     scale = place.scale
     if scale is None:
         raise DeltaError(f"invalid place scale {place.attrs.get('scale')!r}")
+    if not isinstance(place.attrs.get("beyond", False), bool):
+        raise DeltaError("beyond is true or false")
     if "inside" not in place.attrs:
         return
     inside = place.attrs["inside"]
     parent = state.entities.get(inside) if isinstance(inside, str) else None
     if parent is None or parent.kind != "place":
         raise PlaceLinkError(f"inside must reference an existing place, got {inside!r}")
+    if beyond(place) != beyond(parent):
+        raise PlaceLinkError("a place beyond the map and one on it can't be inside each other")
     if place.id in {ancestor.id for ancestor in state.place_chain(parent.id)}:
         raise PlaceLinkError(f"inside would form a loop for {place.id!r}")
     if parent.scale == scale == "area":

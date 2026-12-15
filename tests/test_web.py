@@ -578,6 +578,55 @@ def test_map_with_no_plotted_ancestor_has_no_marker(
     assert 'class="map-marker"' not in page
 
 
+def test_map_tab_shows_the_site_map_while_the_party_is_there(
+    client: TestClient, mapped_campaign: Path
+) -> None:
+    pack = mapped_campaign.parent / "settings" / SETTING_SAMPLE.name
+    manifest = pack / "setting.toml"
+    site_map = b"\x89PNG\r\n\x1a\n site map"
+    (pack / "alderbank-map.png").write_bytes(site_map)
+    manifest.write_text(
+        manifest.read_text().replace(
+            "x = 30, y = 45 }", 'x = 30, y = 45 }\nmap = "alderbank-map.png"', 1
+        )
+    )
+    page = client.get("/campaigns/mapped/map").text
+    assert "<h1>Alderbank</h1>" in page
+    assert 'src="/campaigns/mapped/map/picture?place=alderbank"' in page
+    assert re.findall(r'class="map-dot" href="#map-place-([\w]+)"', page) == ["east_landing"]
+    assert '<a href="/campaigns/mapped/map?whole=true">Show the map of Brackenreach</a>' in page
+
+    page = client.get("/campaigns/mapped/map?whole=true").text
+    assert "<h1>Brackenreach</h1>" in page and "You are here · Alderbank" in page
+    assert re.findall(r'class="map-dot" href="#map-place-([\w]+)"', page) == [
+        "mereward",
+        "alderbank",
+        "reedcross",
+    ]
+    assert '<a href="/campaigns/mapped/map">Show the map of Alderbank</a>' in page
+
+    response = client.get("/campaigns/mapped/map/picture?place=alderbank")
+    assert response.status_code == 200 and response.content == site_map
+    assert client.get("/campaigns/mapped/map/picture?place=reedcross").status_code == 404
+
+    with MemoryStore(mapped_campaign) as store:
+        store.save_event(
+            Event(1, 1, extracted=[StateDelta("set", SCENE_TARGET, "location", "east_landing")])
+        )
+    page = client.get("/campaigns/mapped/map").text
+    assert "<h1>Alderbank</h1>" in page and "You are here · East Landing" in page
+
+    # Without a setting map, the tab shows only while the party is at a mapped site.
+    manifest.write_text(manifest.read_text().replace('picture = "map.png"\n', ""))
+    assert '<a href="/campaigns/mapped/map">Map</a>' in client.get("/campaigns/mapped").text
+    with MemoryStore(mapped_campaign) as store:
+        store.save_event(
+            Event(2, 2, extracted=[StateDelta("set", SCENE_TARGET, "location", "reedcross")])
+        )
+    assert "/campaigns/mapped/map" not in client.get("/campaigns/mapped").text
+    assert client.get("/campaigns/mapped/map").status_code == 404
+
+
 def test_map_picture_requires_login_and_is_never_publicly_cached(
     client: TestClient, mapped_campaign: Path
 ) -> None:
@@ -831,6 +880,7 @@ def test_upload_rules_pack_with_pictures(client: TestClient, tmp_path: Path) -> 
         client,
         token,
         ("sample/pictures/marsh-folk.png", PNG),
+        ("sample/pictures/sizes.toml", b"marsh-folk = 0.8\n"),
         ("sample/pictures/.DS_Store", b"Finder view settings"),
         ("__MACOSX/sample/pictures/._marsh-folk.png", b"macOS metadata"),
     )
@@ -840,6 +890,7 @@ def test_upload_rules_pack_with_pictures(client: TestClient, tmp_path: Path) -> 
     assert {p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file()} == {
         "sample/rules.toml",
         "sample/pictures/marsh-folk.png",
+        "sample/pictures/sizes.toml",
     }
     form = {"csrf": token, "name": "made", "ruleset": "d20", "character": "Wren", "rules": "sample"}
     client.post("/campaigns", data={**form, "build": "on"})
@@ -870,6 +921,9 @@ def test_a_refused_rules_upload_keeps_the_installed_pack(
         ({"extra": ("sample/pictures/notes.txt", b"text")}, "lower-case letters"),
         ({"extra": ("sample/pictures/reed.png", b"text")}, "does not match its file type"),
         ({"extra": ("sample/pictures/more/reed.png", PNG)}, "pictures in its pictures folder"),
+        ({"extra": ("sample/pictures/sizes.toml", b"reed = 9")}, "from 0.25 to 4"),
+        ({"extra": ("sample/pictures/sizes.toml", b"Reed = 1")}, "not a picture name"),
+        ({"extra": ("sample/pictures/sizes.toml", b"reed =")}, "not valid TOML"),
         ({"extra": ("other/pictures/reed.png", PNG)}, "one pack folder"),
     )
     for how, message in refused:
@@ -1539,6 +1593,8 @@ def test_combat_roll_slip_and_scene_health(web_config: Path) -> None:
         "Scout",
     ]
     assert "<strong>Miller</strong>" in play
+    rail = play.split('<ul class="cast-list">', 1)[1].split("</ul>", 1)[0]
+    assert rail.index("<strong>Rowan</strong>") < rail.index("Also here") < rail.index("Miller")
     assert 'class="cast-health down"' in play and "0/2 HP · Down" in play
     assert "9/10 HP" in play and "<dt>HP</dt><dd>9 / 10</dd>" in play
 
@@ -1890,8 +1946,8 @@ def test_characters_are_made_step_by_step_before_the_first_turn(
     play = client.get(created.headers["location"], follow_redirects=False)
     assert play.status_code == 303 and play.headers["location"] == "/campaigns/made/create/player"
     page = client.get("/campaigns/made/create/player").text
-    assert "Colour" in page and "character 1 of 2" in page and "2 choices left" in page
-    assert 'aria-label="1 choices left">1</span>' in page
+    assert "Colour" in page and "character 1 of 2" in page and "2 steps left" in page
+    assert 'aria-label="1 step left">1</span>' in page
     assert "card-picture" not in page  # no rules pack, no pictures (D-121)
     url = "/campaigns/made/create/player"
     refused = client.post(
@@ -1906,7 +1962,7 @@ def test_characters_are_made_step_by_step_before_the_first_turn(
         token = login(again)
         page = again.get(f"{url}?step=motto").text
         # Picked options go by their name, never their id (#449).
-        assert "<dt>Colour</dt><dd>Red</dd>" in page and "1 choice left" in page
+        assert "<dt>Colour</dt><dd>Red</dd>" in page and "1 step left" in page
         # An option with details opens on the facing page, where it is chosen (#470).
         colour = again.get(f"{url}?step=colour&pick=blue").text
         assert 'pick=red#detail"' in colour and '<p class="chosen">' not in colour
@@ -1936,14 +1992,42 @@ def test_a_d20_character_from_the_sample_pack(client: TestClient, tmp_path: Path
     client.post("/campaigns", data={**form, "build": "on"})
     url = "/campaigns/made/create/player"
     page = client.get(url).text
-    assert "marsh-folk" in page and "11 choices left" in page  # the name is typed
+    # Steps left, not picks; the name typed on the form fills the Name step (#564).
+    assert "marsh-folk" in page and "11 steps left" in page and "Your hero" not in page
+    assert "<title>Make Wren ·" in page
+    assert "Age and name" in page and "Derived ratings" not in page
     assert "Starting alone" in page  # a party of one (D-108)
+    # Each step on a panel is its own block, so a search filters only its own cards.
+    who = client.get(f"{url}?step=name").text
+    assert 'data-step="age"' in who and 'data-step="name"' in who
+    # Starting over keeps the typed name; Roll the rest keeps it too.
+    client.post(url, data={"csrf": token, "action": "start_over"})
+    assert "11 steps left" in client.get(url).text
     client.post(url, data={"csrf": token, "action": "roll_rest"})
     assert "Ready" in client.get(url).text
     client.post(url, data={"csrf": token, "action": "finish"})
-    sheet = client.get("/campaigns/made").text
-    assert "Wren" in sheet
+    assert client.get("/campaigns/made").status_code == 200
     assert client.get(url).status_code == 404
+
+
+def test_names_typed_on_the_form_are_the_heroes_names(client: TestClient, tmp_path: Path) -> None:
+    """Issue #564: "Ilsa, Brom" and Roll the rest give heroes named Ilsa and Brom."""
+    shutil.copytree(
+        Path(__file__).parents[1] / "playtests" / "rules" / "sample",
+        tmp_path / "campaigns" / "rules" / "sample",
+    )
+    token = login(client)
+    form = {"csrf": token, "name": "two", "ruleset": "d20", "rules": "sample", "build": "on"}
+    client.post("/campaigns", data={**form, "character": "Ilsa, Brom"})
+    for pc, name in (("player", "Ilsa"), ("pc2", "Brom")):
+        url = f"/campaigns/two/create/{pc}"
+        assert name in client.get(url).text
+        client.post(url, data={"csrf": token, "action": "roll_rest"})
+        client.post(url, data={"csrf": token, "action": "finish"})
+    session = CampaignSession.open(
+        tmp_path / "campaigns" / "two.sqlite3", providers_factory=fake_providers
+    )
+    assert [n for _, n, _ in session.summary().party] == ["Ilsa", "Brom"]
 
 
 def test_the_creator_shows_pictures_from_the_rules_pack(client: TestClient, tmp_path: Path) -> None:
@@ -1964,8 +2048,8 @@ def test_the_creator_shows_pictures_from_the_rules_pack(client: TestClient, tmp_
     url = "/campaigns/made/create/player"
     picture = "/campaigns/made/rules/pictures/marsh-folk.png"
     page = client.get(f"{url}?step=kin&pick=marsh-folk").text
-    # With no card picture, the card shows the top of the large one.
-    assert f'<span class="card-picture crop"><img src="{picture}"' in page
+    # With no card picture, the card shows the large one, scaled down whole.
+    assert f'<span class="card-picture"><img src="{picture}"' in page
     assert f'<img class="option-portrait" src="{picture}"' in page
     assert page.count("card-picture") == 1  # the other kin keep their initial
     shown = client.get(picture)
@@ -1980,6 +2064,61 @@ def test_the_creator_shows_pictures_from_the_rules_pack(client: TestClient, tmp_
     )
     client.post("/logout", data={"csrf": token})
     assert client.get(picture, follow_redirects=False).status_code != 200
+
+
+def test_card_pictures_keep_their_pack_sizes(client: TestClient, tmp_path: Path) -> None:
+    """D-131: ``pictures/sizes.toml`` sets each card picture's size; the largest fills its frame."""
+    pack = tmp_path / "campaigns" / "rules" / "sample"
+    shutil.copytree(Path(__file__).parents[1] / "playtests" / "rules" / "sample", pack)
+    (pack / "pictures").mkdir()
+    for kin in ("marsh-folk", "hill-folk"):
+        (pack / "pictures" / f"{kin}.png").write_bytes(b"\x89PNG\r\n\x1a\n" + b"\0" * 16)
+    (pack / "pictures" / "sizes.toml").write_text("marsh-folk = 0.8\nhill-folk = 1.1\n")
+    token = login(client)
+    form = {"csrf": token, "name": "made", "ruleset": "d20", "character": "Wren", "rules": "sample"}
+    client.post("/campaigns", data={**form, "build": "on"})
+    page = client.get("/campaigns/made/create/player?step=kin&pick=marsh-folk").text
+    pictures = "/campaigns/made/rules/pictures"
+    assert (
+        f'<span class="card-picture" style="--scale: 0.727"><img src="{pictures}/marsh-folk' in page
+    )
+    assert (
+        '<span class="card-picture"><img src="/campaigns/made/rules/pictures/hill-folk.png"' in page
+    )
+    assert "--scale" not in page.split('class="portrait-frame"')[1].split("</span>")[0]
+    (pack / "pictures" / "sizes.toml").write_text("marsh-folk = ")  # unreadable: ignored
+    page = client.get("/campaigns/made/create/player?step=kin").text
+    assert "--scale" not in page
+
+
+def test_the_creator_shows_variants_as_one_card(client: TestClient, tmp_path: Path) -> None:
+    """D-126: professions in one group share a card; the facing page lists the variants."""
+    pack = tmp_path / "campaigns" / "rules" / "sample"
+    shutil.copytree(Path(__file__).parents[1] / "playtests" / "rules" / "sample", pack)
+    rules = pack / "rules.toml"
+    text = rules.read_text()
+    for job in ("ferryhand", "tide-witch"):
+        head = f"[creation.professions.{job}]\n"
+        text = text.replace(head, head + 'group = "Tide"\n')
+    rules.write_text(text)
+    (pack / "pictures").mkdir()
+    (pack / "pictures" / "tide.png").write_bytes(b"\x89PNG\r\n\x1a\n" + b"\0" * 16)
+    token = login(client)
+    form = {"csrf": token, "name": "made", "ruleset": "d20", "character": "Wren", "rules": "sample"}
+    client.post("/campaigns", data={**form, "build": "on"})
+    url = "/campaigns/made/create/player"
+    page = client.get(f"{url}?step=profession").text
+    assert '<span class="option-name">Tide</span>' in page
+    assert '<span class="option-note">2 choices</span>' in page
+    assert '<span class="option-name">Tide-witch</span>' not in page
+    assert '<span class="option-name">drifter</span>' in page
+    page = client.get(f"{url}?step=profession&pick=tide-witch").text
+    assert "<h2>Tide</h2>" in page and "Tide: choose one" in page
+    assert page.count('<li><a class="variant') == 2
+    assert 'value="tide-witch">Choose witch</button>' in page
+    assert 'value="ferryhand">' not in page  # only the variant shown has the button
+    # The group's picture serves both variants.
+    assert '<img class="option-portrait" src="/campaigns/made/rules/pictures/tide.png"' in page
 
 
 class _LuckBar:
@@ -2235,6 +2374,9 @@ def test_a_board_with_artwork_draws_it_under_the_markers(
     login(client)
     page = client.get("/campaigns/road")
     assert '<image href="/campaigns/road/board/rutted_road/picture"' in page.text
+    # The picture alone shows the walls: no wall fill and no wall legend key.
+    assert 'class="b-art-wall"' in page.text and 'class="b-wall"' not in page.text
+    assert "key wall" not in page.text
     art = client.get("/campaigns/road/board/rutted_road/picture")
     assert art.status_code == 200 and art.content == PNG
 
@@ -2294,3 +2436,131 @@ def test_the_play_page_draws_a_sea_fight_on_hexes(client: TestClient, tmp_path: 
     assert "The Gull at B4, facing north-east" in page.text
     assert "The Raven at F4, facing south-west" in page.text
     assert "Wind from the south (fog)." in page.text
+
+
+def test_a_refused_action_shows_the_rules_reason(client: TestClient, tmp_path: Path) -> None:
+    """The rules' own reason, not "try rephrasing" (#559); a model slip stays generic."""
+    data = tmp_path / "campaigns"
+    shutil.copytree(
+        Path(__file__).parents[1] / "playtests" / "rules" / "sample", data / "rules" / "sample"
+    )
+    path = data / "mage.sqlite3"
+    CampaignSession.create(
+        path, "d20", "Wren", 3, providers_factory=fake_providers, rules_pack="sample", data_dir=data
+    )
+    with sqlite3.connect(path) as db:
+        (raw,) = db.execute("SELECT initial_state FROM campaign").fetchone()
+        state = json.loads(raw)
+        wren = state["entities"]["player"]
+        wren["skills"]["Tidecraft"] = 12
+        wren.update(spells=["Read the tide"], prepared=["Read the tide"], at_hand=["Hookblade"])
+        wren["items"] = {**wren.get("items", {}), "Hookblade": 1, "Spellbook": 1}
+        db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
+    token = login(client)
+    cast = '{"kind":"cast","params":{"spell":"Read the tide"}}'
+    page = client.post("/campaigns/mage/turn", data={"action": cast, "csrf": token})
+    text = unescape(page.text)
+    assert "Not possible now. Wren: no magic with the Hookblade at hand." in text
+    assert INTENT_ERROR_MESSAGE not in text
+
+    slip = '{"kind":"test","params":{"skill":"Sneaking","helper":"goblin_9"}}'
+    page = client.post("/campaigns/mage/turn", data={"action": slip, "csrf": token})
+    text = unescape(page.text)
+    notice = text.split('class="notice" role="alert">')[1].split("<")[0]
+    assert notice == INTENT_ERROR_MESSAGE
+
+
+def test_party_bar_keeps_names_whole_and_bars_full_width() -> None:
+    """Issue #563: names break only between words; a hero's bars run under the portrait."""
+    css = (Path(__file__).parents[1] / "src" / "aigm" / "web" / "static" / "theme.css").read_text()
+    plate = css.split(".name-plate strong {", 1)[1].split("}", 1)[0]
+    assert "overflow-wrap: anywhere" not in plate and "overflow-wrap: break-word" in plate
+    assert ".name-plate.in-party > .cast-health { grid-column: 1 / -1; }" in css
+
+
+def test_things_to_take_show_under_the_story_and_in_the_inventory(
+    client: TestClient, tmp_path: Path
+) -> None:
+    """Issue #569: plain finds with Take all and Take one, a special find's card, and a
+    carried special item marked in the inventory."""
+    data = tmp_path / "campaigns"
+    shutil.copytree(
+        Path(__file__).parents[1] / "playtests" / "rules" / "sample", data / "rules" / "sample"
+    )
+    path = data / "loot.sqlite3"
+    CampaignSession.create(
+        path, "d20", "Wren", 3, providers_factory=fake_providers, rules_pack="sample", data_dir=data
+    )
+    with sqlite3.connect(path) as db:
+        (raw,) = db.execute("SELECT initial_state FROM campaign").fetchone()
+        state = json.loads(raw)
+        state["entities"]["camp"] = {
+            "kind": "place",
+            "name": "Camp",
+            "scale": "location",
+            "items": {"Rope": 2, "unusual sword": 1},
+        }
+        state["scene"]["location"] = "camp"
+        state["entities"]["player"]["items"] = {"Varga's Thorn": 1}
+        thug = {"kind": "character", "name": "Thug", "hp": 0, "weapon": "Club"}
+        state["entities"]["thug"] = thug
+        state["scene"]["present"].append("thug")
+        blade = {"category": "weapon", "item": "Sword", "effect": "damage_bonus"}
+        state["campaign"] = {
+            "finds": {
+                "unusual sword": {**blade, "card": "a", "name": None, "history": None},
+                "Varga's Thorn": {
+                    **blade,
+                    "card": "b",
+                    "effect": "spell",
+                    "spell": "Still water",
+                    "name": "Varga's Thorn",
+                    "history": "It broke the siege of the mill.",
+                },
+            }
+        }
+        db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
+    login(client)
+    page = client.get("/campaigns/loot").text
+    assert 'aria-label="Things to take"' in page
+    assert "Found: Rope × 2" in page and "On Thug: Club" in page
+    assert 'value="I take everything here: 2 Rope, the Club from Thug."' in page
+    assert 'value="I pick up 2 Rope."' in page
+    assert ">Take one thing<" not in page and 'aria-label="Take one thing"' in page
+    assert "<strong>Unusual sword</strong>" in page and "Weapon · Sword" in page
+    assert "+1 damage" in page and "Sword · damage" in page and "Leave it" in page
+    # The carried find: its name, the Special mark, its kind, and a spell not yet known.
+    assert 'Varga&#39;s Thorn <span class="roll-badge">Special</span>' in page
+    assert "Holds a spell, not yet known" in page and "Still water" not in page
+    assert "It broke the siege of the mill." in page
+
+
+def test_map_tab_lists_the_places_beyond_the_map(client: TestClient, mapped_campaign: Path) -> None:
+    def place(pid: str, name: str, **more: object) -> StateDelta:
+        value = {"kind": "place", "name": name, "description": f"{name} text.", **more}
+        return StateDelta("create", pid, "", {"scale": "location", **value})
+
+    with MemoryStore(mapped_campaign) as store:
+        store.save_event(
+            Event(
+                1,
+                1,
+                extracted=[
+                    place("hamlet", "Thornby", beyond=True),
+                    place("temple", "Old Temple", beyond=True),
+                    StateDelta("set", SCENE_TARGET, "location", "temple"),
+                ],
+            )
+        )
+    page = client.get("/campaigns/mapped/map").text
+    assert "<h1>Beyond the map</h1>" in page and "You are here · Old Temple" in page
+    assert "<img" not in page and 'class="map-marker"' not in page
+    assert re.findall(r"<h2>(?:<span[^>]*></span> )?([\w ]+)</h2>", page) == [
+        "Old Temple",
+        "Thornby",
+    ]
+    assert '<a href="/campaigns/mapped/map?whole=true">Show the map of Brackenreach</a>' in page
+
+    page = client.get("/campaigns/mapped/map?whole=true").text
+    assert "<h1>Brackenreach</h1>" in page and 'class="map-marker"' not in page
+    assert '<a href="/campaigns/mapped/map">Show the places beyond the map</a>' in page

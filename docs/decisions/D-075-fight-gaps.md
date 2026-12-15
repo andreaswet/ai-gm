@@ -13,4 +13,4 @@
 
 **Why:** Play showed fights going wrong in these ways: lone heroes swarmed, bystanders and helpful animals switching sides, and objects named as fighters.
 
-**Status:** accepted
+**Status:** accepted; the "names none ends the fight" rule is amended by D-133

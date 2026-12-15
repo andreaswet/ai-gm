@@ -107,7 +107,8 @@ def resolve(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
     elif haggle == GREAT:
         factor *= 0.5 if buying else 2
     if not buying:
-        factor *= pack.trade.sell / 100
+        poor = (w := pack.weapons.get(name)) is not None and w.inferior  # D-140: a tenth
+        factor *= 0.1 if poor else pack.trade.sell / 100
     total = ceil(base * count * factor) if buying else int(base * count * factor)
     mine = coins.purse(chars[actor], units)
     deltas: list[StateDelta] = []
@@ -244,12 +245,16 @@ def _effect(
     after = before + count
     deltas = [StateDelta("set", actor, DRINKS, {"shift": shift, "count": after})]
     over = max(0, after - max(before, service.limit))
-    condition = rules.pack.trade.drunk
-    if not over or condition is None:
+    allowed = rules.pack.trade.drunk
+    if not over or not allowed:
         return deltas, ""
+    chosen = params.get("condition")
+    if chosen is not None and chosen not in allowed:
+        raise IntentError(f"too much drink gives one of: {', '.join(allowed)}")
+    first = (chosen,) if chosen else ()
     has = list(char.get("conditions") or [])
-    for _ in range(over):  # the pack's drink condition first, then the next unmarked one
-        new = next((c for c in (condition, *rules.pack.conditions) if c not in has), None)
+    for _ in range(over):  # the drinker's pick, the pack's list, then the next unmarked one
+        new = next((c for c in (*first, *allowed, *rules.pack.conditions) if c not in has), None)
         if new is not None:
             has.append(new)
     if has != list(char.get("conditions") or []):

@@ -7,6 +7,8 @@ import json
 import shutil
 from pathlib import Path
 
+import pytest
+
 from aigm import registry
 from aigm.core import Entity, GameState, Scene
 from aigm.dice import Dice
@@ -335,3 +337,55 @@ def test_the_brief_shows_manner_and_offers() -> None:  # issue #263
         state.entities["brannoc"].attrs[delta.path] = delta.value
     brief = people_brief(state, ["pc"], {})
     assert SHEET_ONE["manner"] in brief and SHEET_ONE["offers"] in brief
+
+
+def test_a_sheet_that_keeps_failing_stops_after_two_tries(tmp_path: Path) -> None:
+    bad = {**SHEET_ONE, "roots": ["nowhere"]}  # code refuses a root that isn't saved
+    script = Script([bad, bad])
+    session = game(tmp_path, script)
+    session.play_turn("I walk into the forge")
+    assert script.used() == ["looks", "looks"]
+    session.play_turn("I wait")
+    assert script.used() == ["looks", "looks"]  # second and last try for each
+    session.play_turn("I wait")
+    assert script.used() == []  # no more calls, so no more cost
+    smith = session._state.entities["brannoc"].attrs
+    assert SHEET not in smith and smith["sheet_tries"] == 2
+    assert "sheet_tries" not in _for_player(smith)
+
+
+def test_a_first_meeting_in_the_same_scene_writes_no_second_sheet(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Issue #534: a relationship's first record is no step moved, so no step 2 yet.
+    monkeypatch.setitem(
+        TURNS,
+        "I meet the smith",
+        (
+            "Brannoc the smith looks up.",
+            {
+                "deltas": [FORGE, SMITH],
+                "scene": {"location": "forge", "came_along": [], "arrived": ["brannoc"]},
+            },
+        ),
+    )
+    monkeypatch.setitem(
+        TURNS,
+        "I greet Brannoc",
+        (
+            "Brannoc grins back.",
+            {
+                "deltas": [],
+                "knows": [{"id": "brannoc", "first_meeting": "welcoming"}],
+                "scene": {"came_along": []},
+            },
+        ),
+    )
+    script = Script([SHEET_ONE, SHEET_TWO, SHEET_TWO])
+    session = game(tmp_path, script)
+    calls = 0
+    for text in ("I meet the smith", "I greet Brannoc", "Hello"):
+        session.play_turn(text)
+        calls += len(script.used())
+    assert session._state.entities["brannoc"].attrs.get("relationship")
+    assert calls == 1

@@ -14,14 +14,17 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from aigm.ruleset import JSON, Action, IntentError, Resolution
+from aigm.core.delta import SCENE_TARGET
+from aigm.ruleset import JSON, Action, IntentError, Resolution, StateDelta
+from aigm.rulesets.d20 import treasure
 
 if TYPE_CHECKING:
     from aigm.dice import Dice
     from aigm.rulesets.d20 import D20, _Changes
 
 JOURNEY = "journey"
-"""``{"to": name, "km": total, "done": km so far, "lost": bool}`` on each traveller."""
+"""``{"to": name, "km": total, "done": km so far, "lost": bool}`` on each traveller, with
+``"place"``: the place's ID when the journey heads for a known place (#560)."""
 TRAVELLED = "travelled"
 """``{"day": day number, "shifts": shifts travelled that day}``."""
 WHO = ("all", "random", "pathfinder")
@@ -288,6 +291,26 @@ def action_specs(rules: D20) -> list[JSON]:
     ]
 
 
+def _place(state: JSON, to: str) -> str | None:
+    """The known place a journey heads for: its ID, or a place named so (any case)."""
+    places = {e: c for e, c in state["entities"].items() if c.get("kind") == "place"}
+    if to in places:
+        return to
+    wanted = to.casefold()
+    for eid, char in places.items():
+        if any(str(char.get(k) or "").casefold() == wanted for k in ("name", "label")):
+            return eid
+    return None
+
+
+def _arrive(changes: _Changes, state: JSON, place: str, party: list[str]) -> None:
+    """Code moves the travellers to ``place`` and leaves everyone else behind (#560)."""
+    changes.deltas.append(StateDelta("set", SCENE_TARGET, "location", place))
+    for eid in state["scene"].get("present", []):
+        if eid not in party and eid not in (state.get("party") or []):
+            changes.deltas.append(StateDelta("remove", SCENE_TARGET, "present", eid))
+
+
 def travellers(state: JSON, actor: str) -> list[str]:
     chars, here = state["entities"], state.get("scene", {}).get("present", [])
     party = [*(state.get("party") or [actor])]
@@ -321,7 +344,11 @@ def travel(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
         km = params.get("km")
         if type(km) is not int or km < 1 or not str(params.get("to") or "").strip():
             raise IntentError("a new journey needs where to and its distance in km")
-        trip = {"to": str(params["to"]).strip(), "km": km, "done": 0, "lost": False}
+        to = str(params["to"]).strip()
+        place = _place(state, to)
+        trip = {"to": changes.name(place) if place else to, "km": km, "done": 0, "lost": False}
+        if place:
+            trip["place"] = place  # where code moves the party on arrival (#560)
         start = f"{names[actor]} sets out for {trip['to']}, {km} km away ({_why(params)})"
     elif not trip:
         raise IntentError("name where the journey goes and how far it is")
@@ -371,15 +398,20 @@ def travel(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
     if guide not in party:
         raise IntentError("the pathfinder must be one of the travellers")
     gname, gchar = names[guide], changes[guide]
+    mapped = bool(state.get("has_map"))
     mishap, guided, shown = None, None, 0
     if trip.get("lost"):
         km = 0
-        roll = guided = _guide_roll(rules, gchar, gname, rule, terrain, dice, slip, roll_under)
+        roll = guided = _guide_roll(
+            rules, gchar, gname, rule, terrain, dice, slip, roll_under, mapped, changes.found
+        )
         shown = len(slip)
         trip = {**trip, "lost": not roll.success}
         lines.append(f"Still lost: {gname} {'finds' if roll.success else 'does not find'} the way")
     elif not terrain.path:
-        roll = guided = _guide_roll(rules, gchar, gname, rule, terrain, dice, slip, roll_under)
+        roll = guided = _guide_roll(
+            rules, gchar, gname, rule, terrain, dice, slip, roll_under, mapped, changes.found
+        )
         shown = len(slip)
         if roll.natural == 1:
             km *= 2
@@ -389,13 +421,14 @@ def travel(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
             mishap = rule.mishaps[n - 1]
             lines.append(f"{gname} fails to find the way. Mishap: {mishap.text}")
             km, trip = _mishap_effects(
-                rules, changes, party, guide, mishap, km, trip, dice, lines, slip
+                rules, changes, party, guide, mishap, km, trip, dice, lines, slip, mapped
             )
     trip = {**trip, "done": trip["done"] + km}
     details: JSON = {"slip": slip, "km": km}
     if guided is not None:  # the dice panel's card for the pathfinding roll
         details.update(
             skill=rule.skill,
+            test_label=f"{rule.skill} to find the way",
             roll=guided.kept,
             target=guided.target,
             dice=list(guided.dice),
@@ -406,6 +439,8 @@ def travel(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
     if trip["done"] >= trip["km"]:
         lines.append(f"They reach {trip['to']}")
         details["arrived"] = trip["to"]
+        if (place := trip.get("place")) and place != state["scene"].get("location"):
+            _arrive(changes, state, place, party)
         trip = None
     else:
         lines.append(f"{km} km covered, {trip['km'] - trip['done']} km to go")
@@ -416,7 +451,9 @@ def travel(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
         lines.append(met)
         details["encounter"] = True
     success = guided.success if guided is not None else True  # the card shows the roll
-    return Resolution(success, ". ".join(lines), changes.deltas, details)
+    return Resolution(
+        success, ". ".join(line.rstrip(".") for line in lines), changes.deltas, details
+    )
 
 
 def encounter(rules: D20, dice: Dice, slip: list[list[str]], when: str) -> str | None:
@@ -443,12 +480,14 @@ def _why(params: JSON) -> str:
     return reason
 
 
-def _guide_roll(rules, char, name, rule, terrain, dice, slip, roll_under):  # noqa: ANN001, ANN202
+def _guide_roll(rules, char, name, rule, terrain, dice, slip, roll_under, mapped=False, found=None):  # noqa: ANN001, ANN202, E501
+    """The pathfinder's roll. ``mapped``: the setting's map counts as the party's (D-129)."""
     boons, banes = [], []
-    if rule.map and not has(char, rule.map):
+    if rule.map and not mapped and not has(char, rule.map):
         banes.append(f"no {rule.map}")
     if rule.spyglass and has(char, rule.spyglass):
         boons.append(rule.spyglass)
+    boons += treasure.item_boons(char, rule.skill, found or {})  # D-137
     if terrain.bane:
         banes.append("hard terrain")
     attribute, chance = rules._target(char, rule.skill, name)
@@ -470,6 +509,7 @@ def _mishap_effects(  # noqa: PLR0912, PLR0913
     dice: Dice,
     lines: list[str],
     slip: list[list[str]],
+    mapped: bool = False,
 ) -> tuple[int, JSON]:
     from aigm.rulesets.d20 import roll_under
 
@@ -478,7 +518,16 @@ def _mishap_effects(  # noqa: PLR0912, PLR0913
     if row.lost:
         km = 0
         roll = _guide_roll(
-            rules, changes[guide], changes.name(guide), rule, Terrain(), dice, slip, roll_under
+            rules,
+            changes[guide],
+            changes.name(guide),
+            rule,
+            Terrain(),
+            dice,
+            slip,
+            roll_under,
+            mapped,
+            changes.found,
         )
         if not roll.success:
             trip = {**trip, "lost": True}
@@ -562,6 +611,7 @@ def _rolls(
         attribute, chance = rules._target(changes[eid], skill, name)
         banes = rules._condition_banes(changes[eid], attribute, skill)
         boons = ["help"] if helped else []
+        boons += treasure.item_boons(changes[eid], skill, changes.found)  # D-137
         result = roll_under(chance, boons, banes, dice, f"{name} {skill} against the mishap")
         slip.append([name, f"{skill} {result.kept} against {chance}"])
         return result.success

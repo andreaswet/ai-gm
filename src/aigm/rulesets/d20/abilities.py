@@ -18,7 +18,7 @@ PASSIVE = ("max_hp", "max_wp", "school")
 """Applied once, when the ability is added to a sheet."""
 REPEATABLE = ("max_hp", "max_wp", "school")
 """Abilities a sheet may hold more than once: each ``school`` copy is one more school."""
-ON_TEST = ("boon", "no_roll", "swap_skill", "boon_condition")
+ON_TEST = ("boon", "no_roll", "swap_skill", "boon_condition", "armor_ease")
 """Named on a test the ability changes."""
 OWN_ACTION = (
     "gm",
@@ -32,21 +32,80 @@ OWN_ACTION = (
     "far_shot",
     "animal_companion",
     "disguise",
+    "order",
+    "spur",
+    "warden",
 )
 """Used on their own, with the ``ability`` action or the Use button. ``far_shot`` used on its
 own is told by the GM (seeing far); named on a shot it removes the range bane."""
-ON_ATTACK = ("extra_damage", "unarmed_dice", "attack_boon", "sneak", "far_shot")
-WHEN = ("monster", "sneak", "still_two_handed", "grudge", "prey", "dodge", "shield", "alone")
+ON_ATTACK = (
+    "extra_damage",
+    "unarmed_dice",
+    "attack_boon",
+    "sneak",
+    "far_shot",
+    "extra_die",
+    "no_defence",
+    "feint",
+    "bleed",
+    "daze",
+    "master",
+    "free_unarmed",
+    "hook_topple",
+    "fence_step",
+)
+ON_HIT = ("extra_damage", "unarmed_dice", "extra_die", "bleed", "daze", "fence_step")
+"""Attack effects paid only on a hit (D-140): more damage dice, the weapon's own die once
+more, a bleeding wound for ``dice`` rounds, a bane on the target's next roll."""
+WHEN = (
+    "monster",
+    "sneak",
+    "still_two_handed",
+    "grudge",
+    "prey",
+    "dodge",
+    "shield",
+    "alone",
+    "ranged",
+    "melee",
+    "ally_near",
+    "aimed",
+    "armored",
+)
 """When an attack ability fits: against a monster, on a sneak attack, with a two-handed
 weapon when the user hasn't moved this round, against someone who has hurt the user, or
 against the user's marked prey. ``alone``: an ``extra_card`` or ``free_push`` that works
 only while no other player character or companion is with the user (the solo rules).
 For ``defence_boon``: on a dodge, or on a parry with a
-shield (which may then parry a monster's attack, but not an area attack)."""
+shield (which may then parry a monster's attack, but not an area attack). ``ranged`` and
+``melee``: a shot or a blow; ``ally_near``: a blow at a foe next to another of the party;
+``aimed``: a shot at the target the user took aim at; ``armored``: a ``defence_boon`` on any
+parry while the user's worn armor is at least ``amount``, and a ``free_unarmed`` blow the
+same (D-140)."""
 PREY_DAYS = 1
-AT_DEFENCE = ("free_parry", "free_dodge", "defence_boon", "parry_ranged", "redirect", "guard")
+DAZED = "dazed"
+"""Sheet key: a bane on the character's next roll, from a ``daze`` ability (D-140)."""
+WARDING = "warding"
+"""Sheet key: the ``warden`` ability readied: the next foe to step into reach is struck; WP
+is paid then (D-140)."""
+ORDERED = "ordered"
+"""Sheet key: a boon on the character's next attack, from an ``order`` ability (D-140)."""
+AT_DEFENCE = (
+    "free_parry",
+    "free_dodge",
+    "defence_boon",
+    "parry_ranged",
+    "redirect",
+    "guard",
+    "riposte",
+    "shield_bash",
+)
+STRIKE_BACK = ("riposte", "shield_bash")
+"""After a parry that holds, an attack back as an extra action: ``riposte`` with the parrying
+weapon (of ``skills``, if listed), ``shield_bash`` with the shield, which can't be stopped
+(D-140)."""
 AT_ROUND = ("keep_card", "two_cards")
-VARIANTS = ("cleave", "twin_shot", "dual_wield", "throw_melee")
+VARIANTS = ("cleave", "twin_shot", "dual_wield", "throw_melee", "quick_shot", "multi_throw", "ram")
 """Attacks an ability changes: one roll on two foes, two arrows, a second weapon, a throw."""
 FIGHT_ACTION = ("rally_cry", "inspire", "frenzy", *VARIANTS)
 ELSEWHERE = (
@@ -65,7 +124,7 @@ ELSEWHERE = (
 """``camp``: making camp in the wild needs no roll (named on a shift rest when it costs WP);
 ``cook``: cooking needs no roll (named on the cooking). ``extra_card``: a second initiative
 card, and turn, each round. ``free_push``: a push without a condition, paying the WP."""
-FREE = ("water_safe",)
+FREE = ("water_safe", "order", "spur", "warden")
 """Own-action effects that never take the action in a fight."""
 EFFECTS = (
     *PASSIVE,
@@ -119,6 +178,8 @@ class Ability:
     """Meters an ``inspire`` reaches foes; 0 for every foe in the fight."""
     craft: Craft | None = None
     """What a ``craft`` ability makes, sharpens, smashes or tans (D-110)."""
+    ignore_armor: bool = False
+    """``extra_damage`` that armor doesn't stop (D-140)."""
 
 
 def parse(table: object, skills: dict[str, str], conditions: dict[str, str]) -> dict[str, Ability]:
@@ -163,7 +224,7 @@ def parse(table: object, skills: dict[str, str], conditions: dict[str, str]) -> 
         when = row.get("when")
         if when is not None and when not in WHEN:
             raise ValueError(f"{where}: when must be one of {', '.join(WHEN)}")
-        if effect in ("extra_damage", "unarmed_dice") and dice is None:
+        if effect in ("extra_damage", "unarmed_dice", "bleed") and dice is None:
             raise ValueError(f"{where}: {effect} needs dice")
         craft = read_craft(row.get("craft"), where)
         if effect == "craft" and craft is None:
@@ -196,6 +257,7 @@ def parse(table: object, skills: dict[str, str], conditions: dict[str, str]) -> 
             _flag(row, "own_only", where),
             numbers["reach"],
             craft,
+            _flag(row, "ignore_armor", where),
         )
     return out
 
@@ -319,6 +381,8 @@ class TestUse:
     instead_of: str | None = None
     condition: str | None = None
     cost: int = 0
+    armor_ease: bool = False
+    """Worn armor gives no bane on this roll (D-140)."""
 
 
 def on_test(
@@ -346,6 +410,8 @@ def on_test(
             out.boons.append(ability.name)
             if ability.condition and ability.condition not in char.get("conditions", []):
                 out.condition = ability.condition
+        elif ability.effect == "armor_ease":
+            out.armor_ease = True
         elif ability.effect == "no_roll":
             if opposed:
                 raise IntentError(f"{ability.name} can't replace an opposed roll")
@@ -395,6 +461,10 @@ class Strike:
     day: int
     beyond: bool = False
     """A shot at a target past the weapon's range, which has a bane."""
+    aimed: bool = False
+    """A shot at the target the attacker took aim at (D-140)."""
+    armor: int = 0
+    """The attacker's worn armor rating (D-140)."""
 
 
 def attack_reason(ability: Ability, char: JSON, strike: Strike, sneaking: bool = False) -> str:
@@ -408,7 +478,7 @@ def attack_reason(ability: Ability, char: JSON, strike: Strike, sneaking: bool =
         return f"{name} doesn't go with an attack."
     if effect == "far_shot" and not (strike.ranged and strike.beyond):
         return f"{name} is for a shot at a target beyond the weapon's range."
-    if effect == "unarmed_dice" and not strike.unarmed:
+    if effect in ("unarmed_dice", "daze", "free_unarmed") and not strike.unarmed:
         return f"{name} works only on an unarmed attack."
     if effect == "sneak":
         if strike.ranged:
@@ -419,6 +489,18 @@ def attack_reason(ability: Ability, char: JSON, strike: Strike, sneaking: bool =
             return f"{name} needs someone of the party next to the foe."
     if ability.skills and strike.skill not in ability.skills:
         return f"{name} works only with {', '.join(ability.skills)}."
+    if when == "ranged" and not strike.ranged:
+        return f"{name} works only on a shot or a throw."
+    if when in ("melee", "ally_near") and strike.ranged:
+        return f"{name} works only in melee."
+    if when == "ally_near" and not strike.ally_near:
+        return f"{name} needs someone of the party next to the foe."
+    if when == "armored" and strike.armor < ability.amount:
+        return f"{name} needs worn armor of at least {ability.amount}."
+    if when == "aimed" and not strike.aimed:
+        return f"{name} works only on a shot at the target you took aim at."
+    if effect == "daze" and strike.foe.get("creature") == "monster":
+        return f"{name} doesn't work on a monster."
     if when == "monster" and strike.foe.get("creature") != "monster":
         return f"{name} works only against a monster."
     if when == "sneak" and not sneaking:
@@ -453,6 +535,16 @@ class AttackUse:
     """Shoots past the weapon's range without the bane."""
     now: int = 0
     on_hit: int = 0
+    on_hit_effects: list[Ability] | None = None
+    """``extra_die``, ``bleed`` and ``daze`` abilities, done and paid on a hit (D-140)."""
+    no_defence: bool = False
+    feint: Ability | None = None
+    """A bane on the target's parry or dodge, paid only if it defends (D-140)."""
+    master: Ability | None = None
+    free: Ability | None = None
+    """An unarmed blow that doesn't use the action, with a bane (D-140)."""
+    hook: Ability | None = None
+    """A free try to topple the target after a blow that lands or is stopped (D-140)."""
 
 
 def on_attack(
@@ -468,21 +560,37 @@ def on_attack(
             raise IntentError(f"{ability.name} doesn't go with an attack")
         if reason := attack_reason(ability, char, strike, sneaking):
             raise IntentError(reason.rstrip("."))
-        if ability.effect in ("extra_damage", "unarmed_dice"):
+        if ability.effect in ON_HIT:
             out.on_hit += ability.wp
             if ability.effect == "unarmed_dice":
                 out.unarmed = ability
-            else:
+            elif ability.effect == "extra_damage":
                 out.extra.append(ability)
+            else:
+                out.on_hit_effects = [*(out.on_hit_effects or []), ability]
+            continue
+        if ability.effect == "feint":
+            out.feint = ability
             continue
         out.now += ability.wp
         if ability.effect == "far_shot":
             out.far = ability
             continue
+        if ability.effect == "free_unarmed":
+            out.free = ability
+            continue
+        if ability.effect == "hook_topple":
+            out.hook = ability
+            continue
+        if ability.effect in ("no_defence", "master"):
+            out.no_defence = out.no_defence or ability.effect == "no_defence"
+            out.master = ability if ability.effect == "master" else out.master
+            continue
         out.boons.append("sneak attack" if ability.effect == "sneak" else ability.name)
         if ability.effect == "sneak":
             out.sneak = ability
-    if short := wp_short(char, out.now + out.on_hit, " and ".join(a.name for a in used)):
+    feint = out.feint.wp if out.feint else 0
+    if short := wp_short(char, out.now + out.on_hit + feint, " and ".join(a.name for a in used)):
         raise IntentError(short)
     return out
 
@@ -493,7 +601,7 @@ def keeps_grudges(table: dict[str, Ability], char: JSON) -> bool:
 
 
 def defence_combos(
-    table: dict[str, Ability], char: JSON, how: str, shot: bool
+    table: dict[str, Ability], char: JSON, how: str, shot: bool, armor: int = 0
 ) -> list[list[Ability]]:
     """The ability combinations that fit a parry or dodge: at most one free one, a boon,
     and for a parry against a shot the ranged parry; each combination the user can pay."""
@@ -501,8 +609,17 @@ def defence_combos(
     kind = "dodge" if how == "dodge" else "shield"
     pool = [a for a in mine if a.effect == f"free_{how}"][:1]
     pool += [a for a in mine if a.effect == "defence_boon" and a.when == kind][:1]
+    if how == "parry":
+        pool += [
+            a
+            for a in mine
+            if a.effect == "defence_boon" and a.when == "armored" and armor >= a.amount
+        ][:1]
     if how == "parry" and shot:
         pool += [a for a in mine if a.effect == "parry_ranged"][:1]
+    if how == "parry" and not shot:
+        pool += [a for a in mine if a.effect == "riposte"][:1]
+        pool += [a for a in mine if a.effect == "shield_bash" and char.get("shield")][:1]
     combos = [[a for i, a in enumerate(pool) if mask >> i & 1] for mask in range(1, 2 ** len(pool))]
     return [c for c in combos if not wp_short(char, sum(a.wp for a in c), "")]
 

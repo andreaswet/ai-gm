@@ -68,6 +68,7 @@ from aigm.session import (
     read_portrait,
     read_rules_picture,
     remove_portrait,
+    rules_picture_sizes,
     rules_pictures,
     save_portrait,
 )
@@ -486,7 +487,7 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
         if latest and latest.turn == rules_turn:
             notice = RULES_ERROR_MESSAGE
         elif latest and latest.turn == intent_turn:
-            notice = INTENT_ERROR_MESSAGE
+            notice = session.refusal(intent_turn) or INTENT_ERROR_MESSAGE
         scene = session.scene_snapshot()
         board = session.board_view()
         sea = session.hex_view()
@@ -517,7 +518,7 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
             narrator=session.narrator_input(),
             scene=scene,
             scene_now=scene.display(),
-            has_map=session.setting is not None and session.setting.picture is not None,
+            has_map=session.map_view() is not None,
             portraits=portrait_ids(data_dir, name),
             error=error,
             action=action,
@@ -568,11 +569,16 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
             view = session.creation(pc)
         except KeyError as exc:
             raise HTTPException(404, "No character is being made here.") from exc
-        ids = [s.id for s in view.steps]
+        pages = [s for s in view.steps if not s.summary]
+        ids = [s.id for s in pages]
         step_id = request.query_params.get("step")
         if step_id not in ids:  # the first step with choices left, else the first
-            step_id = next((s.id for s in view.steps if s.open), ids[0])
-        step = view.steps[ids.index(step_id)]
+            step_id = next((s.id for s in pages if s.open), ids[0])
+        step = pages[ids.index(step_id)]
+        # Steps that share a panel show on one page (issue #535); the nav lists the panel once.
+        panel = [s for s in pages if s.panel and s.panel == step.panel] or [step]
+        nav = [s for i, s in enumerate(pages) if not s.panel or s.panel not in
+               {o.panel for o in pages[:i]}]  # fmt: skip
         # The facing page shows the option asked for, else the one picked, else the hero so far.
         detailed = {o.id: o for o in step.options if o.description or o.facts}
         pick = request.query_params.get("pick")
@@ -582,20 +588,28 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
             for s in view.steps
         }
         # An option's pictures come from the rules pack, by the option's name (D-121).
-        files = rules_pictures(campaign_rules_pack(existing_campaign_path(name)), data_dir)
+        pack = campaign_rules_pack(existing_campaign_path(name))
+        files, sizes = rules_pictures(pack, data_dir), rules_picture_sizes(pack, data_dir)
         pictures: dict[str, dict[str, object]] = {}
-        for option in step.options:
+        for option in (o for each in panel for o in each.options):
+            # A variant without its own picture uses the picture of its shared name (D-126).
             slug = picture_slug(option.name)
+            if option.variant_of and slug not in files and f"{slug}-card" not in files:
+                slug = picture_slug(option.variant_of)
             large, card = files.get(slug), files.get(f"{slug}-card")
             if large or card:
                 pictures[option.id] = {
                     "large": request.url_for("rules_picture", name=name, file=large or card).path,
                     "card": request.url_for("rules_picture", name=name, file=card or large).path,
-                    "crop": card is None,  # a large picture is cut to its top for the card
+                    "size": sizes.get(slug, 1.0),
                 }
-        # The hero's numbers: the first step that only shows facts.
-        stats = next(
-            (s.facts for s in view.steps if s.facts and not s.options and not s.picked), ()
+        # Card pictures keep their sizes to each other; the largest fills its frame (D-131).
+        largest = max((p["size"] for p in pictures.values()), default=1.0)
+        for each in pictures.values():
+            each["scale"] = round(each.pop("size") / largest, 3)
+        # The hero's numbers: the summary step, else the first step that only shows facts.
+        stats = next((s.facts for s in view.steps if s.summary), ()) or next(
+            (s.facts for s in pages if s.facts and not s.options and not s.picked), ()
         )
         return render(
             request,
@@ -603,6 +617,8 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
             name=name,
             view=view,
             step=step,
+            panel=panel,
+            nav=nav,
             shown=shown,
             picked_names=picked_names,
             pictures=pictures,
@@ -656,9 +672,9 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
         return Response(data, media_type=media_type, headers=headers)
 
     @app.get("/campaigns/{name}/map")
-    def campaign_map(request: Request, name: str) -> Response:
+    def campaign_map(request: Request, name: str, whole: bool = False) -> Response:
         with open_campaign(existing_campaign_path(name)) as session:
-            view = session.map_view()
+            view = session.map_view(whole=whole)
         if view is None:
             raise HTTPException(404, "This campaign has no map.")
         return render(
@@ -669,15 +685,20 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
     def campaign_people(request: Request, name: str) -> Response:
         with open_campaign(existing_campaign_path(name)) as session:
             people = session.people()
-            has_map = session.setting is not None and session.setting.picture is not None
+            has_map = session.map_view() is not None
         return render(
             request, "people.html", name=name, people=people, active_tab="people", has_map=has_map
         )
 
     @app.get("/campaigns/{name}/map/picture")
-    def map_picture(name: str) -> Response:
+    def map_picture(name: str, place: str | None = None) -> Response:
+        """The setting's map, or with ``place`` that site's map (D-130)."""
         with open_campaign(existing_campaign_path(name)) as session:
-            picture = session.setting.read_picture() if session.setting is not None else None
+            setting = session.setting
+            if setting is None:
+                picture = None
+            else:
+                picture = setting.read_picture() if place is None else setting.read_place_map(place)
         if picture is None:
             raise HTTPException(404, "This campaign has no map picture.")
         data, media_type = picture
@@ -786,7 +807,7 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
             story = session.story(max(page, 1), STORY_PAGE_SIZE)
             if story.page > story.pages:
                 story = session.story(story.pages, STORY_PAGE_SIZE)
-            has_map = session.setting is not None and session.setting.picture is not None
+            has_map = session.map_view() is not None
             return render(
                 request,
                 "story.html",

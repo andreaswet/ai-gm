@@ -100,3 +100,20 @@ def test_a_paid_healer_succeeds_and_too_much_cider_muddles() -> None:
     cider = _set(_deal(_state(), item="Mug of cider", count=3))
     assert cider[("pc", "conditions")] == ["muddled"]
     assert cider[("pc", trade.DRINKS)] == {"shift": 0, "count": 3}
+
+
+def test_the_drinker_picks_the_condition_from_the_packs_list() -> None:  # issue #459
+    from dataclasses import replace
+
+    rs = D20(replace(RS.pack, trade=replace(RS.pack.trade, drunk=("muddled", "clumsy"))))
+
+    def drink(**params: object):
+        action = Action("buy", "pc", {"trader": "osk", "item": "Mug of cider", **params})
+        return rs.resolve(action, _state(), Dice(1))
+
+    assert _set(drink(count=3, condition="clumsy"))[("pc", "conditions")] == ["clumsy"]
+    assert _set(drink(count=3))[("pc", "conditions")] == ["muddled"]
+    with pytest.raises(IntentError, match="one of: muddled, clumsy"):
+        drink(count=3, condition="worn")
+    buy = next(a for a in rs.action_schema()["oneOf"] if a["properties"]["kind"]["const"] == "buy")
+    assert buy["properties"]["params"]["properties"]["condition"]["enum"] == ["muddled", "clumsy"]

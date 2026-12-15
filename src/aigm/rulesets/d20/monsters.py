@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 from aigm.core.names import entity_title
 from aigm.dice import Dice
 from aigm.ruleset import JSON, Action, IntentError, Resolution
+from aigm.rulesets.d20 import treasure
 from aigm.rulesets.d20.pack import ANY_CONDITION, FoeSheet, MonsterAttack
 
 if TYPE_CHECKING:
@@ -52,19 +53,26 @@ def blow(
     hurls the victim (the damage is the same number). ``prone`` counts the row's own
     knock-down. A ``magic`` row rolls one damage die fewer for each power level of a ward
     on the target and of a counter-spell cast against it (``fewer``, issue #418)."""
-    from aigm.rulesets.d20 import lasting
+    from aigm.rulesets.d20 import _damage_roll, _penetrates, lasting
 
     meters = 0
     rolled = 0
+    weapon = (
+        rules.pack.weapons[attacker["weapon"]]
+        if row.weapon and has_weapon(rules, attacker)
+        else None
+    )
     if row.thrown is not None:
         meters = sum(dice.roll(*row.thrown, label=f"{name} throw"))
         rolled = meters
-    if row.weapon and has_weapon(rules, attacker):
-        weapon = rules.pack.weapons[attacker["weapon"]]
+    if weapon is not None and not weapon.harmless:  # the weapon's own rules (D-140)
         count, sides = weapon.damage
-        rolled += sum(dice.roll(count * row.weapon_times, sides, label=f"{name} weapon damage"))
+        net = weapon.damage_boon - _penetrates(weapon, row.type or next(iter(weapon.types), None))
+        rolled += _damage_roll(
+            (count * row.weapon_times, sides), net, dice, f"{name} weapon damage"
+        )
     if row.damage is not None:
-        count, sides = row.damage
+        count, sides = attacker.get("attack_dice") or row.damage  # arcana.ATTACK_DICE
         count -= lasting.ward(target) + fewer if row.magic else 0
         if count > 0:
             rolled += sum(dice.roll(count, sides, label=f"{name} damage"))
@@ -76,7 +84,12 @@ def blow(
     if row.weapon and kind is None and has_weapon(rules, attacker):
         types = rules.pack.weapons[attacker["weapon"]].types
         kind = types[0] if types else None
-    cut = 0 if row.ignore_armor else rules._armor(target, kind)
+    if row.ignore_armor:
+        cut = 0
+    elif weapon is not None:
+        cut = rules._armor_against(target, kind, weapon, 0, 1)
+    else:
+        cut = rules._armor(target, kind)
     return max(0, rolled - cut), meters
 
 
@@ -399,7 +412,8 @@ def grip(
         if row.avoid is not None:
             attribute, chance = rules._target(char, row.avoid, name, npc=not pc)
             banes = rules._condition_banes(char, attribute, row.avoid)
-            roll = roll_under(chance, [], banes, dice, f"{name} {row.avoid} to avoid it")
+            boons = treasure.item_boons(char, row.avoid, changes.found)
+            roll = roll_under(chance, boons, banes, dice, f"{name} {row.avoid} to avoid it")
             out.setdefault("slip", []).append([name, f"{row.avoid} {roll.kept} against {chance}"])
             if roll.success:
                 log.append(f"{name} slips aside and isn't caught")
@@ -553,7 +567,8 @@ def thaw(rules: D20, state: JSON, changes: _Changes, dice: Dice) -> list[str]:
         name = changes.name(eid)
         attribute, chance = rules._target(char, skill, name, npc=True)
         banes = rules._condition_banes(char, attribute, skill)
-        if roll_under(chance, [], banes, dice, f"{name} {skill} to move").success:
+        boons = treasure.item_boons(char, skill, changes.found)  # D-137
+        if roll_under(chance, boons, banes, dice, f"{name} {skill} to move").success:
             changes.set(eid, FROZEN, None)
             lines.append(f"{name} shakes off the chill")
         else:
@@ -659,7 +674,8 @@ def climb(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
     skill = falling.skill
     attribute, chance = rules._target(char, skill, name)
     banes = [*rules._condition_banes(char, attribute, skill), "climbing a moving foe"]
-    roll = roll_under(chance, [], banes, dice, f"{name} {skill} to climb on")
+    boons = treasure.item_boons(char, skill, changes.found)
+    roll = roll_under(chance, boons, banes, dice, f"{name} {skill} to climb on")
     if roll.success:
         changes.set(action.actor, CLIMBED, target)
     line = f"{skill} {roll.kept} against {chance}"
@@ -691,7 +707,8 @@ def hang_on(rules: D20, state: JSON, changes: _Changes, dice: Dice, harm: list[J
         name = changes.name(eid)
         attribute, chance = rules._target(char, falling.skill, name)
         banes = rules._condition_banes(char, attribute, falling.skill)
-        if roll_under(chance, [], banes, dice, f"{name} {falling.skill} to hang on").success:
+        boons = treasure.item_boons(char, falling.skill, changes.found)
+        if roll_under(chance, boons, banes, dice, f"{name} {falling.skill} to hang on").success:
             continue
         changes.set(eid, CLIMBED, None)
         damage = sum(dice.roll(*foe["high_spot"], label=f"{name} falls off"))

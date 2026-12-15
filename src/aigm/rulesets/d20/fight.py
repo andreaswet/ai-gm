@@ -448,6 +448,25 @@ def _with_more(fight: JSON, dice: Dice) -> JSON:
     return {**fight, "cards": cards, **({"more": more} if more else {})}
 
 
+def slow_cards(fight: JSON, slow: list[str], dice: Dice) -> JSON:
+    """A bane on initiative (D-140): each fighter in ``slow`` draws a second card from those
+    left and keeps the worse; the other goes back. Common foes sharing a card are left be."""
+    cards, more = dict(fight["cards"]), dict(fight.get("more", {}))
+    for eid in slow:
+        if eid not in cards or eid in fight.get("groups", {}):
+            continue
+        taken = {*cards.values(), *(n for m in more.values() for n in m)}
+        deck = [n for n in range(1, CARDS + 1) if n not in taken]
+        if not deck:
+            continue
+        (pick,) = dice.roll(1, len(deck), label="initiative bane")
+        mine = sorted([max(cards[eid], deck[pick - 1]), *more.get(eid, [])])
+        cards[eid] = mine[0]  # extra cards stay in order, the first used first
+        if mine[1:]:
+            more[eid] = mine[1:]
+    return {**fight, "cards": cards, **({"more": more} if more else {})}
+
+
 def all_cards(fight: JSON, eid: str) -> list[int]:
     """The cards ``eid`` still has to use this round, the next one first."""
     card = fight["cards"].get(eid)

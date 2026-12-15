@@ -46,6 +46,7 @@ from aigm.core.clock import clock_label
 from aigm.core.delta import apply_recorded_delta
 from aigm.core.hexes import HexBoard
 from aigm.dice import BACKGROUND, Dice
+from aigm.finds import IN_USE, in_use
 from aigm.llm import load_prompt
 from aigm.memory import MemoryStore
 from aigm.pipeline import (
@@ -59,9 +60,12 @@ from aigm.pipeline import (
 )
 from aigm.pipeline.bonds import LINE_WORDS, bonds_of, set_bond
 from aigm.pipeline.companions import BOND, COMPANION
+from aigm.pipeline.deaths import dead
 from aigm.pipeline.extraction import LAST_PLACE
-from aigm.pipeline.items import carried
+from aigm.pipeline.intent import START_FOE
+from aigm.pipeline.items import ITEMS, carried
 from aigm.pipeline.jobs import STATUSES, jobs
+from aigm.pipeline.prepared import heard_rumors, start_goal, start_rumors
 from aigm.pipeline.relations import relationship, step
 from aigm.ruleset import (
     JSON,
@@ -82,15 +86,27 @@ from aigm.ruleset import (
     Resolution,
     RollCard,
     Ruleset,
+    SheetFacts,
     StateDelta,
 )
-from aigm.session.settings import SettingPack, load_setting, place_position, rules_pack_folder
+from aigm.session.loot import FindView, LootView, carried_finds, loot_view
+from aigm.session.settings import (
+    SettingPack,
+    load_setting,
+    place_position,
+    rules_pack_folder,
+    start_foes,
+    without_pace,
+)
 
+HERO = "Your hero"
+"""What the creator calls a character before the Name step (issue #535)."""
 CREATION = "creation"
 """A player character's unfinished creation: the ruleset's draft and the dice used (#223)."""
 HIDDEN = (
     "notes",
     "sheet",
+    "sheet_tries",
     "relationship",
     "knows_player",
     "companionship",
@@ -108,6 +124,14 @@ companion's record (D-067)."""
 
 INTENT_ERROR_MESSAGE = "I couldn't resolve that action. Try rephrasing or naming your target."
 RULES_ERROR_MESSAGE = "The rules couldn't resolve that action, so it was narrated without dice."
+
+
+def refusal_message(reason: str) -> str:
+    """The rules' reason for refusing an action, as a sentence for the player (#559)."""
+    reason = reason.strip().rstrip(".")
+    return f"Not possible now. {reason[:1].upper()}{reason[1:]}."
+
+
 WAITING_MESSAGE = "Your last roll is waiting: choose what to do, or continue."
 OPENING_SCENE = "Your adventure begins. What do you do?"
 PLAYER_ID = "player"
@@ -168,6 +192,8 @@ class TurnView:
     """The dice panel's cards for this turn's rolls (D-065)."""
     item_changes: tuple[ItemChange, ...] = ()
     """What the party gained or lost this turn, from the deltas code applied (issue #283)."""
+    actor_name: str | None = None
+    """Who acted this turn, for the story's turn heading (#565)."""
 
 
 @dataclass(frozen=True)
@@ -240,6 +266,10 @@ class EntityView:
     """Current and max HP from the ruleset, where the snapshot asked for it (D-033)."""
     bars: tuple[Bar, ...] = ()
     """More pools for a party member's plate, such as willpower (issue #282)."""
+    foe: bool = False
+    """Fighting the party now, or waiting to as a start's foe (issue #537)."""
+    companion: bool = False
+    """Travels with the party (D-067), so the bar lists them with it (issue #537)."""
 
     @property
     def title(self) -> str:
@@ -294,7 +324,8 @@ class CreationView:
 
     @property
     def open(self) -> int:
-        return sum(s.open for s in self.steps)
+        """Steps with a choice left, not the picks in them (issue #535)."""
+        return sum(1 for s in self.steps if s.open)
 
 
 @dataclass(frozen=True)
@@ -367,6 +398,15 @@ class MapView:
     points: tuple[MapPoint, ...]
     marker: MapPoint | None
     show_dots: bool = True
+    place: str | None = None
+    """The site whose map this is (D-130), or None for the setting's map."""
+    other: str | None = None
+    """The name of the other map the player can switch to, if there is one."""
+    found: tuple[MapPoint, ...] = ()
+    """Beyond the map (D-141): the places found there, the current one first, then newest
+    first. Their ``x`` and ``y`` are unused. Empty on a map."""
+    beyond: bool = False
+    """Whether the party is beyond the map, so the setting's map links back to the list."""
 
 
 @dataclass(frozen=True)
@@ -415,12 +455,20 @@ class SessionSummary:
     player_id: str = ""
     item_hints: dict[str, str] = field(default_factory=dict)
     """How a player would use each carried item, where the ruleset says (issue #229)."""
+    sheet_facts: dict[str, tuple[tuple[str, str], ...]] = field(default_factory=dict)
+    """Each player character's figures the rules work out, such as damage bonuses (#565)."""
     jobs: tuple[JobView, ...] = ()
     """The party's jobs, open ones first (D-064)."""
+    rumors: tuple[tuple[str, str], ...] = ()
+    """``(text, site)`` of each rumor the party has heard, in order (D-127)."""
     abilities: tuple[tuple[str, str, int | None, tuple[AbilityRow, ...]], ...] = ()
     """``(id, name, WP, rows)`` for each party member with abilities (D-093)."""
     bonds: tuple[tuple[str, str, str, str, str], ...] = ()
     """``(PC, other PC, other's name, level, line)`` for each pair in the party (D-102)."""
+    loot: LootView | None = None
+    """What the party can take here (issue #569), or ``None``."""
+    special_items: dict[str, FindView] = field(default_factory=dict)
+    """The special finds the party carries, by item name (D-134)."""
 
 
 @dataclass(frozen=True)
@@ -498,6 +546,7 @@ def _initialize_campaign(
     ]
     if build and isinstance(ruleset, CharacterCreation) and ruleset.creation_steps({}):
         for member in members:  # each is made step by step before the first turn (#223)
+            # The name typed on the form fills the Name step; the player may change it (#564).
             draft = {"name": member.attrs["name"], "party_size": len(members)}
             member.attrs[CREATION] = {"draft": draft, "n": 0, "rolls": []}
     scene = Scene(present=[m.id for m in members], summary=OPENING_SCENE)
@@ -512,7 +561,20 @@ def _initialize_campaign(
             scene.location = chosen.place
             scene.present += [p for p in chosen.people if p not in scene.present]
             scene.summary = chosen.summary
+            for foe in start_foes(chosen, len(members)):
+                state.add(foe)
+                scene.present.append(foe.id)
         state.has_map = setting.picture is not None
+        # A prepared campaign's hidden record, rolled from the campaign seed (D-127).
+        dice = Dice(turn_seed(seed, 0))
+        record = {
+            "rumors": start_rumors(setting.rumors, dice),
+            "goal": start_goal(setting.goal, dice),
+        }
+        state.campaign = {k: v for k, v in record.items() if v is not None} or None
+        if setting.goal is not None and setting.goal.given:  # pieces the party starts with
+            items = player.attrs.setdefault(ITEMS, {})
+            items[setting.goal.item] = items.get(setting.goal.item, 0) + setting.goal.given
     with _campaign_lock(path):
         # Reserve the path exclusively so creating can never overwrite a campaign.
         path.touch(exist_ok=False)
@@ -532,9 +594,45 @@ def _initialize_campaign(
     return state
 
 
+def new_pack_entities(setting: SettingPack, known: dict[str, bool]) -> list[Entity]:
+    """The pack's places and people whose IDs the campaign never had, parents first, so a
+    pack that grew gives running campaigns its new lands (D-141). Places already in the
+    campaign, and IDs it made up in play, are left as they are; a new pack place whose
+    parent's ID the campaign made up beyond the map is left out, with what is in it."""
+    places = {p.id: p for p in setting.places if p.id not in known}
+    ordered: list[Entity] = []
+    done: set[str] = set()
+    added: set[str] = set()
+
+    def visit(place: Entity) -> None:
+        if place.id in done:
+            return
+        done.add(place.id)
+        inside = place.attrs.get("inside", "")
+        if (parent := places.get(inside)) is not None:
+            visit(parent)
+            if parent.id not in added:
+                return
+        elif known.get(inside):  # the campaign made up a place beyond the map with this ID
+            return
+        added.add(place.id)
+        ordered.append(place)
+
+    for place in places.values():
+        visit(place)
+    people = [
+        p
+        for p in setting.people
+        if p.id not in known and (p.attrs.get("home") not in places or p.attrs["home"] in added)
+    ]
+    return ordered + people
+
+
 _locks: dict[Path, threading.RLock] = {}
 _locks_guard = threading.Lock()
 _waiting: dict[Path, Waiting] = {}
+_refusals: dict[Path, tuple[int, str]] = {}
+"""The rules' reason for the latest refused turn, shown after the page reloads (#559)."""
 """Turns paused at a waiting roll, by campaign file. Kept in memory only, under the
 campaign's lock: a restart drops them and the player sends the action again (D-038)."""
 
@@ -595,6 +693,7 @@ def delete_campaign(path: Path) -> None:
             raise
         shutil.rmtree(staging)
         _waiting.pop(path.resolve(), None)
+        _refusals.pop(path.resolve(), None)
     finally:
         lock.release()
 
@@ -616,13 +715,17 @@ class CampaignSession:
         self.path = path
         self.ruleset = ruleset
         self.setting = setting
-        self._map_points: dict[str, MapPoint] = {}
-        if setting is not None and setting.picture is not None:
+        # Plotted places by the map they sit on: the site map of the nearest place above
+        # them that has one, else the setting's map (None) (D-030, D-130).
+        self._map_points: dict[str | None, dict[str, MapPoint]] = {}
+        if setting is not None and setting.has_map_tab:
             # At this point state still holds only the player and copied places.
             for place in state.entities.values():
                 position = place_position(place.attrs.get("position"))
                 if place.kind == "place" and position is not None:
-                    self._map_points[place.id] = MapPoint(
+                    above = state.place_chain(place.id)[1:]
+                    holder = next((p.id for p in above if p.id in setting.place_maps), None)
+                    self._map_points.setdefault(holder, {})[place.id] = MapPoint(
                         place.id,
                         entity_title(place.attrs) or place.id,
                         place.place_description or "",
@@ -654,6 +757,10 @@ class CampaignSession:
             setting_id = store.campaign_setting_id()
             setting = load_setting(setting_id, data_dir) if setting_id is not None else None
             state.has_map = setting is not None and setting.picture is not None
+            if setting is not None and (added := new_pack_entities(setting, store.entity_ids())):
+                store.add_to_initial_state(added)  # the pack grew since (D-141)
+                for entity in added:
+                    state.add(copy.deepcopy(entity))
             session = cls(
                 path, ruleset, campaign_seed, player_id, state, providers_factory, setting=setting
             )
@@ -707,7 +814,7 @@ class CampaignSession:
             steps = tuple(self.ruleset.creation_steps(record["draft"]))
             pcs = [pc] if successor else self._state.party or [self._player_id]
             return CreationView(
-                pc, record["draft"].get("name") or pc, steps, pcs.index(pc) + 1, len(pcs)
+                pc, record["draft"].get("name") or HERO, steps, pcs.index(pc) + 1, len(pcs)
             )
 
     def _successor_record(self, store: MemoryStore, pc: str) -> JSON | None:
@@ -811,12 +918,21 @@ class CampaignSession:
                 record["draft"] = self.ruleset.roll_rest(record["draft"], dice)
             elif action == "start_over":
                 old = record["draft"]
+                named = any(s.id == "name" for s in self.ruleset.creation_steps({}))
+                name = old.get("name") or (None if named else entity.attrs["name"])
                 record["draft"] = {
-                    "name": old.get("name") or entity.attrs["name"],
+                    **({"name": name} if name else {}),
                     **({"party_size": old["party_size"]} if "party_size" in old else {}),
                 }
             elif action == "finish":
+                # Pieces the setting gave at the start stay (D-127); the rest of the
+                # provisional sheet is replaced by the finished character.
+                goal = self.setting.goal if self.setting is not None else None
+                given = carried(entity.attrs).get(goal.item, 0) if goal is not None else 0
                 entity.attrs = self.ruleset.finish(record["draft"])
+                if goal is not None and given:
+                    items = entity.attrs.setdefault(ITEMS, {})
+                    items[goal.item] = items.get(goal.item, 0) + min(given, goal.given)
                 store.replace_initial_state(self._state)
                 return
             else:
@@ -1020,7 +1136,19 @@ class CampaignSession:
             pipeline.names = self.setting.names
             pipeline.job_examples = self.setting.job_examples
             pipeline.boards = self.setting.boards
+            pipeline.place_notes = self.setting.place_notes
+            pipeline.background = self.setting.background
+            pipeline.rumors = self.setting.rumors
+            pipeline.goal = self.setting.goal
+            pipeline.gates = self.setting.gates
+            pipeline.encounters = self.setting.encounters
+            pipeline.omens = self.setting.omens
         return pipeline
+
+    def refusal(self, turn: int) -> str | None:
+        """The rules' reason the action of ``turn`` was refused, if this server saw it."""
+        kept = _refusals.get(self.path.resolve())
+        return kept[1] if kept and kept[0] == turn else None
 
     def _waiting_turn(self) -> Waiting | None:
         """The waiting turn, if it still follows the latest saved turn. Call under the lock."""
@@ -1051,19 +1179,27 @@ class CampaignSession:
                 roll.results for roll in result.event.rolls[result.pre_rolls : result.action_rolls]
             ),
         )
-        if result.intent_error is not None:
+        _refusals.pop(key, None)  # a turn number can come back after an undo
+        if result.refusal:
+            _refusals[key] = (result.event.turn, refusal_message(result.refusal))
+            view = replace(view, intent_error=_refusals[key][1])
+        elif result.intent_error is not None:
             view = replace(view, intent_error=INTENT_ERROR_MESSAGE)
         elif result.resolution_failed:
             view = replace(view, intent_error=RULES_ERROR_MESSAGE)
         return view
 
     def _waiting_view(self, waiting: Waiting) -> WaitingView:
+        resolution = waiting.resolution
+        if waiting.phase == "before":  # only the foes who go first have rolled (#565)
+            details = {**resolution.details, "pre_rolls": len(waiting.dice.log)}
+            resolution = replace(resolution, details=details)
         so_far = Event(
             turn=waiting.turn,
             seed=waiting.seed,
             player_input=waiting.player_input,
             action=waiting.action,
-            resolution=waiting.resolution,
+            resolution=resolution,
             rolls=list(waiting.dice.log),
             llm_calls=waiting.calls,
         )
@@ -1145,16 +1281,28 @@ class CampaignSession:
         pcs = state.party or [self._player_id]
         extra = self.ruleset if isinstance(self.ruleset, ExtraBars) else None
 
+        fight = state.fight if isinstance(state.fight, dict) else {}
+        fighters = [*fight.get("fighters", []), *fight.get("joining", [])]  # joiners too
+
         def view(eid: str) -> EntityView:
             entity = state.entities.get(eid)
             health = self.ruleset.health(entity.to_json()) if entity else None
             bars = extra.bars(entity.to_json()) if extra and entity and eid in pcs else ()
-            return replace(_entity_view(state, eid), health=health, bars=bars)
+            ally = bool(entity and entity.attrs.get(COMPANION) is True)
+            marked = bool(entity and START_FOE in entity.attrs)
+            foe = eid not in pcs and not ally and (eid in fighters or marked)
+            return replace(
+                _entity_view(state, eid), health=health, bars=bars, foe=foe, companion=ally
+            )
+
+        def shown(eid: str) -> bool:
+            """The dead leave the bar once they are out of the fight (issue #537)."""
+            return eid in pcs or eid in fighters or not dead(state, eid)
 
         return SceneSnapshot(
             turn=state.turn,
             location=None if location is None else _entity_view(state, location),
-            present=tuple(view(eid) for eid in state.scene.present),
+            present=tuple(view(eid) for eid in state.scene.present if shown(eid)),
             entities=tuple(view(eid) for eid in state.entities),
             place_chain=_place_views(state),
             place_ancestors={
@@ -1233,18 +1381,45 @@ class CampaignSession:
     def board_picture(self, board_id: str) -> tuple[bytes, str] | None:
         return self.setting.read_board_picture(board_id) if self.setting is not None else None
 
-    def map_view(self) -> MapView | None:
-        """Return the campaign's original plotted places and its current marker."""
+    def map_view(self, *, whole: bool = False) -> MapView | None:
+        """The map of the site the party is at, or the setting's map when there is none or
+        ``whole`` asks for it (D-030, D-130), with its plotted places and current marker."""
         setting = self.setting
-        if setting is None or setting.picture is None:
+        if setting is None or not setting.has_map_tab:
             return None
         with self._open():
             chain = self._state.place_chain(self._state.scene.location)
-            marker = next(
-                (self._map_points[place.id] for place in chain if place.id in self._map_points),
+            beyond = self._state.beyond_map()
+            found = [
+                MapPoint(e.id, entity_title(e.attrs) or e.id, e.place_description or "", 0, 0)
+                for e in self._state.entities.values()
+                if e.kind == "place" and e.attrs.get("beyond") is True
+            ]
+        beyond = beyond and setting.picture is not None  # past the setting's map (D-141)
+        if beyond and not whole:
+            here = chain[0].id
+            found = sorted(found[::-1], key=lambda p: p.id != here)  # here, then newest
+            return MapView("Beyond the map", (), None, other=setting.name, found=tuple(found))
+        site = next((place for place in chain if place.id in setting.place_maps), None)
+        if site is None and setting.picture is None:
+            return None
+        shown = None if site is None or (whole and setting.picture is not None) else site
+        points = self._map_points.get(shown.id if shown else None, {})
+        marker = next((points[place.id] for place in chain if place.id in points), None)
+        if shown is None:
+            other = entity_title(site.attrs) or site.id if site is not None else None
+            return MapView(
+                setting.name,
+                tuple(points.values()),
+                marker,
+                setting.show_dots,
                 None,
+                None if beyond else other,
+                beyond=beyond,
             )
-        return MapView(setting.name, tuple(self._map_points.values()), marker, setting.show_dots)
+        other = setting.name if setting.picture is not None else None
+        name = entity_title(shown.attrs) or shown.id
+        return MapView(name, tuple(points.values()), marker, True, shown.id, other)
 
     def people(self) -> list[PersonView]:
         """Everyone the player has met, newest first: anyone who has been in the scene with
@@ -1286,19 +1461,28 @@ class CampaignSession:
                 for item in carried(state.entities[pc].attrs):
                     if (line := self.ruleset.item_hint(item)) is not None:
                         hints[item] = line
+        facts = {
+            pc: self.ruleset.sheet_facts(state.entities[pc].attrs)
+            for pc in state.pcs(self._player_id)
+            if isinstance(self.ruleset, SheetFacts)
+        }
         return SessionSummary(
             item_hints=hints,
+            sheet_facts=facts,
             ruleset_id=self.ruleset.id,
             ruleset_name=self.ruleset.name,
             turn=state.turn,
-            scene=state.scene.summary,
+            scene=without_pace(state.scene.summary),
             player_name=entity_title(sheet) or lead,
             sheet=sheet,
             party=tuple(self._party(state)) if state.party else (),
             player_id=lead,
             jobs=_job_views(state),
+            rumors=tuple(heard_rumors(state, self.setting.rumors if self.setting else ())),
             abilities=self._abilities(state),
             bonds=_bond_views(state),
+            loot=loot_view(state, self.ruleset, state.pcs(self._player_id), lead),
+            special_items=carried_finds(state, self.ruleset, state.pcs(self._player_id)),
         )
 
     def _abilities(
@@ -1369,6 +1553,7 @@ class CampaignSession:
             )
             key = self.path.resolve()
             _undos[key] = _undos.get(key, 0) + 1
+            _refusals.pop(key, None)
             self._restart(store)
 
     def _catch_up(self, store: MemoryStore) -> None:
@@ -1395,7 +1580,15 @@ class CampaignSession:
         roll_success = None
         combat_test = None
         slip: tuple[tuple[str, str], ...] = ()
-        if event.rolls and resolution and event.action is not None:
+        # The foes who went first rolled before the action (initiative cards included):
+        # the action's own test comes after them (#565).
+        own = event.rolls[resolution.details.get("pre_rolls", 0) :] if resolution else []
+        if (
+            own
+            and resolution
+            and event.action is not None
+            and not resolution.details.get("refused")
+        ):
             # Without a player action, the rolls are only the foes' attacks (D-033).
             roll_success = resolution.success
             odds = resolution.details.get("odds")
@@ -1403,10 +1596,18 @@ class CampaignSession:
             slip = _slip(resolution.details.get("slip"))
             if foe_attacks and player_attack is None and (roll_odds is not None or slip):
                 # A test or flee in a fight: the player's roll comes before the attacks.
-                combat_test = event.rolls[0].label
+                combat_test = own[0].label
+            if isinstance(test := resolution.details.get("test_label"), str):
+                combat_test = test  # the ruleset names its main roll, which may not be first
+            if combat_test is None and not (player_attack or foe_attacks):
+                combat_test = own[0].label  # the action's own roll, after the foes' (#565)
         chain = self._locations.get(event.turn, ())
+        actor = event.action.actor if event.action is not None else None
+        actor = (resolution.details.get("actor") if resolution else None) or actor
+        known = self._state.entities.get(actor) if isinstance(actor, str) else None
         return TurnView(
             turn=event.turn,
+            actor_name=entity_title(known.attrs) if known else None,
             player_input=event.player_input,
             narration=event.narration,
             outcome=self.ruleset.narration_brief(resolution) if resolution else None,
@@ -1536,7 +1737,7 @@ def _bond_views(state: GameState) -> tuple[tuple[str, str, str, str, str], ...]:
 
 def _bond_side(attrs: JSON) -> str:
     """Who a player character is, for a bond suggestion: their name and public text."""
-    keys = ("kin", "profession", "age", "looks", "weakness", "memento", "description")
+    keys = ("kin", "profession", "age", "gender", "looks", "weakness", "memento", "description")
     parts = [f"{k}: {attrs[k]}" for k in keys if isinstance(attrs.get(k), str)]
     return "; ".join([entity_title(attrs) or "unnamed", *parts])
 
@@ -1544,7 +1745,10 @@ def _bond_side(attrs: JSON) -> str:
 def _for_player(attrs: JSON) -> JSON:
     """A copy of a character's attributes the player may see: hidden ``notes`` and the
     ``sheet`` are only for the AI and never reach the browser (D-032, D-068)."""
-    return {k: copy.deepcopy(v) for k, v in attrs.items() if k not in HIDDEN}
+    shown = {k: copy.deepcopy(v) for k, v in attrs.items() if k not in HIDDEN and k != IN_USE}
+    for slot, row in in_use(attrs).items():  # a special find by its name (D-136)
+        shown[slot] = row["find"]
+    return shown
 
 
 def _job_views(state: GameState) -> tuple[JobView, ...]:

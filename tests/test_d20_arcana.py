@@ -157,3 +157,100 @@ def test_permanence_keeps_a_running_spell() -> None:
     result = _cast(state, Scripted(5), "Set in stone", target="kerri", keep="Tide shell")
     (entry,) = _sets(result)[("kerri", lasting.LASTING)]
     assert entry["until"] is None
+
+
+def _scaled(**spells: dict) -> D20:
+    from dataclasses import replace
+
+    table = {**RS.pack.spells}
+    for name, fields in spells.items():
+        table[name] = replace(table[name], **fields)
+    return D20(replace(RS.pack, spells=table))
+
+
+def test_a_per_level_table_sets_wp_moved_and_a_helpers_damage() -> None:  # issue #458
+    from aigm.rulesets.d20 import monsters
+
+    rs = _scaled(
+        **{
+            "Share strength": {"level_dice": ((4, 1), (8, 1), (12, 1))},
+            "Call the hound": {"summons": "bog-wyrm", "level_dice": ((1, 6), (2, 6), (3, 6))},
+        }
+    )
+    for power, moved in ((1, 4), (2, 8), (3, 12)):
+        state = _state(wp=8, max_wp=30, spells=[*SPELLS, "Share strength"],
+                       prepared=[*SPELLS, "Share strength"])  # fmt: skip
+        state["entities"]["kerri"].update(dead=False, hp=5, wp=15, max_wp=15)
+        action = Action(
+            "cast", "pc", {"spell": "Share strength", "target": "kerri", "direction": "take",
+                           "power": power}
+        )  # fmt: skip
+        result = rs.resolve(action, state, Scripted(5))
+        assert result.details["spell_rows"][0]["moved"] == moved
+    helpers = {}
+    for power in (1, 3):
+        action = Action("cast", "pc", {"spell": "Call the hound", "power": power})
+        result = rs.resolve(action, _state(fight=True), Scripted(5))
+        helpers[power] = next(d.value for d in result.deltas if d.op == "create")
+    assert helpers[1][arcana.ATTACK_DICE] == [1, 6] and helpers[3][arcana.ATTACK_DICE] == [3, 6]
+    teeth = rs.pack.foes["bog-wyrm"].attacks[2]  # needle teeth: 1D10 on the sheet
+    target = {"name": "Orc", "hp": 20}
+    for power, count in ((1, 1), (3, 3)):
+        dice = Dice(1)
+        monsters.blow(rs, teeth, helpers[power], target, dice, "Bog wyrm", False)
+        assert [len(r.results) for r in dice.log if r.label == "Bog wyrm damage"] == [count]
+
+
+def test_resurrection_windows_and_a_rolled_loss_in_named_skills() -> None:  # issue #458
+    from aigm.rulesets.d20 import DAY
+
+    rs = _scaled(
+        **{
+            "Turn back the tide": {
+                "within": ("shift", "day", "week"),
+                "loss_dice": (1, 3),
+                "loss_skills": ("MIG",),
+                "loss_floor": 3,
+            }
+        }
+    )
+
+    def raise_(clock: int, power: int, *rolls: int) -> Resolution:
+        state = {**_state(), "clock": clock}
+        state["entities"]["kerri"]["skills"] = {"Blades": 12, "Brawling": 4, "Sneaking": 5}
+        action = Action("cast", "pc", {"spell": "Turn back the tide", "target": "kerri",
+                                       "power": power})  # fmt: skip
+        return rs.resolve(action, state, Scripted(5, *rolls))
+
+    late = raise_(2 * DAY, 2)
+    assert "too long" in late.details["spell_rows"][0]["note"]
+    week = raise_(2 * DAY, 3, 2)
+    assert _sets(week)[("kerri", "skills")] == {"Blades": 10, "Brawling": 3, "Sneaking": 5}
+    again = raise_(2 * DAY, 3, 2)
+    assert _sets(again) == _sets(week)  # replayable from the same rolls
+
+
+def test_a_pack_spell_can_give_level_dice_without_dice(tmp_path: Path) -> None:  # issue #458
+    from aigm.rulesets.d20.pack import load_rules_pack
+
+    text = (SAMPLE / "rules.toml").read_text()
+    old = 'effect = "transfer"\ncreatures = ["humanoid"]\ndice = [1, 6]'
+    assert old in text
+    new = 'effect = "transfer"\ncreatures = ["humanoid"]\nlevel_dice = [[4, 1], [8, 1], [12, 1]]'
+    (tmp_path / "rules.toml").write_text(text.replace(old, new))
+    spell = load_rules_pack(tmp_path).spells["Share strength"]
+    assert spell.dice is None and spell.level_dice == ((4, 1), (8, 1), (12, 1))
+
+    shatter = text.replace(
+        old, 'effect = "shatter"\ncreatures = ["humanoid"]\nlevel_dice = [[1, 6]]'
+    )
+    (tmp_path / "rules.toml").write_text(shatter)
+    with pytest.raises(ValueError, match="shatter needs dice"):
+        load_rules_pack(tmp_path)
+
+    hound = text.replace(
+        'summons = "marsh-hound"', 'summons = "marsh-hound"\nlevel_dice = [[1, 6]]'
+    )
+    (tmp_path / "rules.toml").write_text(hound)
+    with pytest.raises(ValueError, match="summons with attacks"):
+        load_rules_pack(tmp_path)

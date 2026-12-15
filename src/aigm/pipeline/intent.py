@@ -5,12 +5,13 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import Sequence
+from dataclasses import replace
 from typing import Any
 
 from aigm.core import GameState
 from aigm.pipeline.companions import COMPANION
 from aigm.pipeline.minds import MINDS_SCHEMA
-from aigm.ruleset import CREATURE_WORDS, DANGER_WORDS, JSON, Action, Foe
+from aigm.ruleset import CREATURE_WORDS, DANGER_WORDS, JSON, START_FOE, Action, Foe
 
 log = logging.getLogger("aigm.pipeline.turn")  # one logger for the whole turn, as before
 
@@ -19,7 +20,62 @@ FREEFORM = "freeform"
 _NOT_JSON = object()
 
 
-def _intent_schema(environments: Sequence[str] = ()) -> JSON:
+_ARTICLES = ("the ", "a ", "an ")
+
+
+def _words(text: str) -> str:
+    """``text`` lowercased, with ``-`` and ``_`` as spaces and no leading article."""
+    text = " ".join(text.lower().replace("-", " ").replace("_", " ").split())
+    for article in _ARTICLES:
+        text = text.removeprefix(article)
+    return text
+
+
+def loose_id(name: object, state: GameState, ids: Sequence[str]) -> str | None:
+    """The one entity among ``ids`` that ``name`` names loosely, or ``None`` (issue #532).
+
+    ``name`` may be an exact ID, an ID or name in other case or spelling ("Goblin-archer",
+    "the goblin archer"), or words all found in one name ("the goblin"). Two or more
+    matches give ``None``: code never guesses between them.
+    """
+    if not isinstance(name, str) or not name.strip():
+        return None
+    if name in ids:
+        return name
+    wanted = _words(name)
+    if not wanted:
+        return None
+    labels = {
+        eid: (_words(eid), _words(str(state.entities[eid].attrs.get("name", ""))))
+        for eid in ids
+        if eid in state.entities
+    }
+    exact = [eid for eid, both in labels.items() if wanted in both]
+    if len(exact) == 1:
+        return exact[0]
+    words = set(wanted.split())
+    loose = [eid for eid, (_, title) in labels.items() if words <= set(title.split())]
+    return loose[0] if len(loose) == 1 and not exact else None
+
+
+def with_loose_target(action: Action, state: GameState) -> Action:
+    """``action`` with a loosely named ``target`` swapped for the present character's ID.
+
+    The intent model sometimes writes "goblin" for ``goblin_archer``; the ruleset needs the
+    exact ID (issue #532). A target no present character fits is left for the ruleset.
+    """
+    target = action.params.get("target")
+    if not isinstance(target, str) or target in state.entities:
+        return action
+    present = [e for e in state.scene.present if e != action.actor]
+    found = loose_id(target, state, present)
+    if found is None:
+        return action
+    log.info("intent target %r read as %r", target, found)
+    return replace(action, params={**action.params, "target": found})
+
+
+def _intent_schema(environments: Sequence[str] = (), omen: JSON | None = None) -> JSON:
     """The shape every intent answer must have, whatever the ruleset.
 
     The ruleset's own ``action_schema()`` goes into the prompt text, not
@@ -28,7 +84,8 @@ def _intent_schema(environments: Sequence[str] = ()) -> JSON:
     Whether an action is legal is still decided by ``ruleset.resolve``.
 
     ``environments`` are the kinds of fight board the setting offers when a fight here
-    would need one (D-120); the ``board`` field is offered only then.
+    would need one (D-120); the ``board`` field is offered only then. ``omen`` is the
+    ``omen`` field's schema, offered only while the GM may ask for an omen (D-128).
     """
     board: JSON = {
         "board": {
@@ -44,7 +101,7 @@ def _intent_schema(environments: Sequence[str] = ()) -> JSON:
     }
     return {
         "type": "object",
-        "required": ["kind", "foes"],
+        "required": ["kind", "foes", "surprise"],
         "properties": {
             "kind": {
                 "type": "string",
@@ -83,10 +140,12 @@ def _intent_schema(environments: Sequence[str] = ()) -> JSON:
             "surprise": {
                 "type": "array",
                 "description": "When a fight begins this turn: the IDs of the characters "
-                "who attack by surprise, all on one side.",
+                "who attack by surprise, all on one side: player characters the foe has "
+                "not noticed, or foes who ambush. An empty list otherwise.",
                 "items": {"type": "string"},
             },
             **(board if environments else {}),
+            **({"omen": omen} if omen else {}),
         },
     }
 
@@ -169,9 +228,14 @@ def _parse_foes(data: Any, state: GameState, defender: str, turn: int) -> tuple[
         log.warning("turn %d: dropped intent foes, not a list: %r", turn, raw)
         return ()
     params = data.get("params") if isinstance(data.get("params"), dict) else {}
+    target = params.get("target")
+    if isinstance(target, str) and target not in state.entities:  # as the action reads it
+        target = loose_id(target, state, state.scene.present) or target
     foes: dict[str, Foe] = {}
     for item in raw:
         eid = item.get("id") if isinstance(item, dict) else None
+        if isinstance(eid, str) and eid not in state.entities:
+            eid = loose_id(eid, state, state.scene.present) or eid
         if not isinstance(eid, str):
             reason = "no ID"
         elif eid not in state.entities:
@@ -184,7 +248,7 @@ def _parse_foes(data: Any, state: GameState, defender: str, turn: int) -> tuple[
             reason = "not a fighter"
         elif eid in state.party:
             reason = "in the party"
-        elif state.entities[eid].attrs.get(COMPANION) is True and params.get("target") != eid:
+        elif state.entities[eid].attrs.get(COMPANION) is True and target != eid:
             reason = "a companion the player isn't attacking"
         else:
             danger = item.get("danger")
@@ -199,10 +263,25 @@ def _parse_foes(data: Any, state: GameState, defender: str, turn: int) -> tuple[
             if kind is not None and not (isinstance(kind, str) and kind.strip()):
                 log.warning("turn %d: dropped foe kind %r for foe %r", turn, kind, eid)
                 kind = None
-            foes.setdefault(eid, Foe(eid, danger, creature, kind and kind.strip()))
+            kind = state.entities[eid].attrs.get(START_FOE) or (kind and kind.strip())
+            foes.setdefault(eid, Foe(eid, danger, creature, kind))
             continue
         log.warning("turn %d: dropped intent foe %r: %s", turn, item, reason)
     return tuple(foes.values())
+
+
+def start_foes_in(state: GameState, foes: tuple[Foe, ...]) -> tuple[Foe, ...]:
+    """``foes`` with the start's foes added on the first turn, so an opening attack is
+    a real fight even when the intent model leaves them out (D-129)."""
+    if state.turn != 0 or state.fight:
+        return foes
+    named = {f.id for f in foes}
+    more = tuple(
+        Foe(eid, kind=state.entities[eid].attrs[START_FOE])
+        for eid in state.scene.present
+        if eid not in named and START_FOE in state.entities[eid].attrs
+    )
+    return (*foes, *more)
 
 
 def _parse_surprise(

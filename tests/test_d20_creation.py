@@ -24,10 +24,25 @@ def test_every_step_in_order_and_open_counts() -> None:
     assert isinstance(RS, CharacterCreation)
     steps = [s.id for s in RS.creation_steps({})]
     assert steps == [
-        "ready", "kin", "profession", "age", "name", "nickname", "attributes", "derived",
-        "skills", "ability", "weakness", "gear", "picks", "memento", "look",
-    ]  # fmt: skip
+        "ready",
+        "kin",
+        "profession",
+        "age",
+        "name",
+        "gender",
+        "nickname",
+        "attributes",
+        "derived",
+        "skills",
+        "ability",
+        "weakness",
+        "gear",
+        "memento",
+        "look",
+    ]  # fmt: skip  (gear choices show only once a kit has some, issue #535)
     assert sum(_open({}).values()) == 11  # every step but the derived ratings
+    kitted = [s.id for s in RS.creation_steps({"profession": "ferryhand", "kit": "kit2"})]
+    assert "picks" in kitted
     draft = {"profession": "ferryhand", "age": "adult"}
     assert _open(draft)["skills"] == 6  # four from the profession plus two for an adult
 
@@ -133,3 +148,148 @@ def test_a_ready_made_character_is_taken_whole() -> None:
     assert not any(_open(draft).values())
     sheet = RS.finish(draft)
     assert sheet["name"] == "Pell" and sheet["weapon"] == "Sword" and sheet["FIN"] == 15
+
+
+def test_professions_in_a_group_are_variants_of_one_choice(tmp_path: Path) -> None:
+    """D-126: a profession's ``group`` names the one card its variants share."""
+    import shutil
+
+    pack = tmp_path / "sample"
+    shutil.copytree(SAMPLE, pack)
+    rules = pack / "rules.toml"
+    text = rules.read_text()
+    for job in ("ferryhand", "tide-witch"):
+        head = f"[creation.professions.{job}]\n"
+        text = text.replace(head, head + 'group = "River"\n')
+    rules.write_text(text)
+    rs = registry.load("d20", pack)
+    step = next(s for s in rs.creation_steps({}) if s.id == "profession")
+    variants = {o.id: o.variant_of for o in step.options}
+    assert variants["ferryhand"] == variants["tide-witch"] == "River"
+    assert variants["drifter"] == ""
+
+
+def test_a_kin_can_give_several_abilities(tmp_path: Path) -> None:  # issue #455
+    import shutil
+
+    pack = tmp_path / "sample"
+    shutil.copytree(SAMPLE, pack)
+    rules = pack / "rules.toml"
+    text = rules.read_text().replace(
+        'ability = "Sure-footed"\nmovement = 8',
+        'abilities = ["Sure-footed", "Reed-sense"]\nmovement = 8',
+    )
+    rules.write_text(text)
+    rs = registry.load("d20", pack)
+    kin = next(s for s in rs.creation_steps({}) if s.id == "kin")
+    hill = next(o for o in kin.options if o.id == "hill-folk")
+    assert {"Sure-footed", "Reed-sense"} <= set(hill.facts)
+    draft = rs.roll_rest({"name": "Hedda", "kin": "hill-folk", "ability": "River-wise"}, Dice(5))
+    abilities = rs.finish(draft)["abilities"]
+    assert abilities[:2] == ["Sure-footed", "Reed-sense"]
+    both = 'ability = "Sure-footed"\nabilities = ["Sure-footed", "Reed-sense"]'
+    rules.write_text(text.replace('abilities = ["Sure-footed", "Reed-sense"]', both))
+    with pytest.raises(ValueError, match="not both"):
+        registry.load("d20", pack)
+
+
+def test_a_kit_can_offer_a_choice_of_weapon(tmp_path: Path) -> None:  # issue #457
+    import shutil
+
+    pack = tmp_path / "sample"
+    shutil.copytree(SAMPLE, pack)
+    rules = pack / "rules.toml"
+    rules.write_text(
+        rules.read_text().replace(
+            '{ weapon = "Club", items = ["Rope", "Lantern"], armor = "Plate" }',
+            '{ weapons = [["Club", "Sword", "Greataxe"], "Spear"], items = ["Rope"] }',
+        )
+    )
+    rs = registry.load("d20", pack)
+    draft = {"kin": "marsh-folk", "profession": "ferryhand", "age": "old", "name": "Coll"}
+    gear = next(s for s in rs.creation_steps(draft) if s.id == "gear")
+    assert len(gear.options) == 3  # two kits and the roll: the choice is one kit
+    assert "Club / Sword / Greataxe" in gear.options[0].facts
+    draft = rs.apply_creation_choice(draft, "gear", "kit1", Dice(1))
+    picks = next(s for s in rs.creation_steps(draft) if s.id == "picks")
+    assert {o.id for o in picks.options} == {"0:Club", "0:Sword", "0:Greataxe"}
+    draft = rs.apply_creation_choice(draft, "picks", "0:Sword", Dice(1))
+    sheet = rs.finish(rs.roll_rest(draft, Dice(2)))
+    assert sheet["weapon"] == "Sword" and sheet["at_hand"] == ["Spear"]
+    assert sheet["items"] == {"Rope": 1}
+    held = set()
+    for seed in range(40):
+        rolled = rs.roll_rest(
+            {"name": "Coll", "profession": "ferryhand", "kit": "kit1"}, Dice(seed)
+        )
+        held.add(rs.finish(rolled)["weapon"])
+    assert held == {"Club", "Sword", "Greataxe"}
+
+
+def test_a_mages_school_is_one_of_the_profession_skills() -> None:  # issue #457, D-101
+    def picked(job: str) -> dict:
+        return RS.roll_rest({"name": "Ysolde", "profession": job, "age": "adult"}, Dice(3))
+
+    mage, plain = picked("tide-witch"), picked("ferryhand")
+    assert len(plain["skills"]) == 6  # four from the profession plus two for an adult
+    assert len(mage["skills"]) == 5 and "Tidecraft" not in mage["skills"]
+    assert "Tidecraft" in RS.finish(mage)["skills"]  # the school is the sixth
+
+
+def test_the_creator_is_quicker_on_a_phone() -> None:
+    """Issue #535: one panel for age and name, swaps under each attribute, profession skills
+    first, the hero's numbers with damage bonuses, no empty gear choices."""
+    draft = RS.roll_rest({"party_size": 1}, Dice(5))
+    steps = {s.id: s for s in RS.creation_steps(draft)}
+    assert {steps[k].panel for k in ("age", "name", "gender", "nickname")} == {"Age and name"}
+    assert steps["derived"].summary and "Derived" not in steps["derived"].title
+    fresh = {k: v for k, v in draft.items() if k != "swapped"}
+    swaps = {o.id: o for o in {s.id: s for s in RS.creation_steps(fresh)}["attributes"].options}
+    assert "swap:MIG:FIN" in swaps and "swap:FIN:MIG" in swaps
+    assert swaps["swap:FIN:MIG"].variant_of == "FIN"
+    swapped = RS.apply_creation_choice(fresh, "attributes", "swap:FIN:MIG", Dice(1))
+    assert swapped["rolled"]["MIG"] == fresh["rolled"]["FIN"]
+    families = [o.family for o in steps["skills"].options]
+    assert families == sorted(families, key=lambda f: f != "profession")
+    bonus = RS.creation_steps({**draft, "rolled": {**draft["rolled"], "MIG": 18}})
+    summary = next(s for s in bonus if s.summary)
+    assert any(f.startswith("Damage bonus MIG: +D") for f in summary.facts)
+
+
+def test_an_overloaded_hero_is_warned_on_the_last_step() -> None:
+    draft = RS.roll_rest({"party_size": 1}, Dice(5))
+    weak = {**draft, "rolled": {**draft["rolled"], "MIG": 3}, "coins": 5000}
+    assert any("Too much to carry" in f for f in RS.creation_steps(weak)[-1].facts)
+    assert not any("Too much to carry" in f for f in RS.creation_steps(draft)[-1].facts)
+
+
+def test_gender_is_an_optional_choice_on_the_age_and_name_panel() -> None:
+    """The player may pick or type a gender; it goes on the sheet for the narrator."""
+    draft = RS.roll_rest({"party_size": 1}, Dice(5))
+    step = {s.id: s for s in RS.creation_steps(draft)}["gender"]
+    assert step.open == 0 and step.free_text and step.panel == "Age and name"
+    assert [o.id for o in step.options] == ["Female", "Male"]
+    assert "gender" not in RS.finish(draft)
+    picked = RS.apply_creation_choice(draft, "gender", "Female", Dice(1))
+    assert RS.finish(picked)["gender"] == "Female"
+    typed = RS.apply_creation_choice(draft, "gender", "  non-binary ", Dice(1))
+    assert RS.finish(typed)["gender"] == "non-binary"
+
+
+def test_a_kit_lists_repeated_items_once_with_a_count(tmp_path: Path) -> None:  # #565
+    import shutil
+
+    pack = tmp_path / "sample"
+    shutil.copytree(SAMPLE, pack)
+    rules = pack / "rules.toml"
+    rules.write_text(
+        rules.read_text().replace(
+            '{ weapon = "Club", items = ["Rope", "Lantern"], armor = "Plate" }',
+            '{ weapon = "Club", items = ["Rope", "Lantern", "Rope", "Rope"], armor = "Plate" }',
+        )
+    )
+    rs = registry.load("d20", pack)
+    draft = {"kin": "marsh-folk", "profession": "ferryhand", "age": "old", "name": "Coll"}
+    gear = next(s for s in rs.creation_steps(draft) if s.id == "gear")
+    facts = [f for o in gear.options for f in o.facts]
+    assert "Rope × 3" in facts and "Rope" not in facts and "Lantern" in facts

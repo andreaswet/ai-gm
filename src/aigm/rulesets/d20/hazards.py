@@ -459,7 +459,7 @@ def upkeep(rules: D20, state: JSON, changes: _Changes, dice: Dice, harm: list[JS
 def cannot_act(char: JSON) -> str | None:
     who = entity_title(char) or "they"
     if char.get("asleep"):
-        return f"{who} is asleep"
+        return f"{who} is {'knocked out' if char['asleep'].get('knocked_out') else 'asleep'}"
     if (char.get("poisoned") or {}).get("stuck"):
         return f"{who} is frozen by poison this round"
     running = char.get("lasting") if isinstance(char.get("lasting"), list) else []
@@ -480,3 +480,31 @@ def cure(changes: _Changes, eid: str) -> bool:
         changes.set(eid, "asleep", None)
         cured = True
     return cured
+
+
+def spring_trap(rules: D20, trap: JSON, victim: str, state: JSON, dice: Dice) -> Resolution:
+    """A treasure's trap (issue #593): the victim rolls the trap's skill; on a failure they
+    take its damage, which armor doesn't stop, or a poison rolled among the trap's."""
+    from aigm.rulesets.d20 import _Changes, roll_under
+
+    changes = _Changes(state)
+    char, name = changes[victim], changes.name(victim)
+    what = f"a trap on the {trap['item']}" if trap.get("item") else "a hidden trap"
+    skill = str(trap.get("skill"))
+    attribute, chance = rules._target(char, skill, name)
+    banes = rules._condition_banes(char, attribute, skill)
+    roll = roll_under(chance, [], banes, dice, f"{name} {skill} roll to avoid {what}")
+    details: JSON = {"skill": skill, "target": chance, "roll": roll.kept, "natural": roll.natural}
+    rolled = f"{skill} {roll.kept} against {chance}"
+    if roll.success:
+        return Resolution(True, f"{name} avoids {what} ({rolled})", [], details)
+    if trap.get("damage"):
+        damage = sum(dice.roll(*trap["damage"], label="trap damage"))
+        harm: list[JSON] = []
+        rules._hurt(changes, victim, damage, True, False, harm)  # armor doesn't help
+        line = f"{damage} damage, armor doesn't help"
+    else:
+        poisons = list(trap.get("poisons") or [])
+        (pick,) = dice.roll(1, len(poisons), label="trap poison")
+        line = apply_poison(rules, changes, victim, poisons[pick - 1], dice, True)["line"]
+    return Resolution(False, f"{name} springs {what} ({rolled}): {line}", changes.deltas, details)

@@ -139,6 +139,11 @@ def test_the_play_page_shows_the_panel_and_a_press_plays_a_turn(
         token = re.search(r'name="csrf" value="([^"]+)"', client.get("/").text)[1]
         page = client.get("/campaigns/fight")
         assert "Fight · Round 1" in page.text and "End turn" in page.text
+        assert '<details class="fight-panel" open>' in page.text
+        # One target: no dropdown, the button carries it and names it (Shorten the action list).
+        assert "<select" not in page.text.split('class="fight-actions"')[1].split("</div>")[0]
+        assert '<input type="hidden" name="option" value="orc">' in page.text
+        assert '<span class="fight-target">Orc</span>' in page.text
         assert (
             "Attack" in page.text and "Requires an armed foe" in page.text
         )  # no dropped weapon, not prone, and the orc is already close
@@ -226,3 +231,34 @@ def test_status_rows_show_outside_a_fight(tmp_path: Path, monkeypatch: pytest.Mo
         page = client.get("/campaigns/fight").text
     assert "Stretch rest" in page and "Who is here" in page
     assert 'class="fight-name">Wren<' in page
+    assert '<details class="fight-panel">' in page  # folded outside a fight (#533)
+
+
+def test_a_button_with_several_targets_opens_one_button_per_target(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path, data = _campaign(tmp_path)
+    with sqlite3.connect(path) as db:
+        (raw,) = db.execute("SELECT initial_state FROM campaign").fetchone()
+        state = json.loads(raw)
+        state["entities"]["imp"] = dict(ORC, name="Imp")
+        state["scene"]["present"].append("imp")
+        state["fight"] = fights.join(None, ["player", "orc", "imp"], ["player"], Dice(1))
+        db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
+    monkeypatch.setenv("AIGM_PASSWORD", "pw")
+    monkeypatch.setenv("AIGM_SECRET_KEY", "key")
+    monkeypatch.setenv("AIGM_DATA_DIR", str(data))
+    monkeypatch.setenv("AIGM_CONFIG", str(tmp_path / "web" / "aigm.toml"))
+    with TestClient(
+        create_app(providers_factory=fake_providers), base_url="https://testserver"
+    ) as client:
+        import re
+
+        token = re.search(r'name="csrf" value="([^"]+)"', client.get("/login").text)[1]
+        client.post("/login", data={"password": "pw", "csrf": token})
+        page = client.get("/campaigns/fight").text
+    attack = page.split('<details class="fight-pick" name="fight-pick">')[1].split("</details>")[0]
+    assert '<summary class="button secondary">Attack</summary>' in attack
+    assert attack.count('<input type="hidden" name="button" value="attack">') == 2
+    assert '<input type="hidden" name="option" value="orc">' in attack
+    assert '<input type="hidden" name="option" value="imp">' in attack

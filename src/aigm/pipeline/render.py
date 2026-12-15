@@ -123,6 +123,27 @@ def _render_intent_entities(state: GameState, memory: RetrievedMemory) -> str:
     return json.dumps(listed, indent=1)
 
 
+def _here_and_now(memory: RetrievedMemory, state: GameState, said: str) -> RetrievedMemory:
+    """Drop remembered people and places that are elsewhere, unless ``said`` names them.
+
+    The narrator needs what is here: the scene's places, who is present and past turns.
+    A far-off person or place it was not asked about wastes tokens and risks spoilers
+    (issue #534). Past turns stay.
+    """
+    chain, nearby = _scene_places(state)
+    here = {*state.scene.present, *(p.id for p in (*chain, *nearby))}
+    words = said.lower()
+
+    def keep(hit: EventRecord | EntityRecord) -> bool:
+        if isinstance(hit, EventRecord) or hit.entity.id in here:
+            return True
+        attrs = hit.entity.attrs
+        names = (attrs.get("name"), attrs.get("label"), hit.entity.id)  # any way it is called
+        return any(isinstance(n, str) and n.strip() and n.lower() in words for n in names)
+
+    return RetrievedMemory(memory.scene_entities, tuple(h for h in memory.hits if keep(h)))
+
+
 def _without_turns(memory: RetrievedMemory, turns: set[int]) -> RetrievedMemory:
     """Drop event hits for ``turns``, which the narrator sees as recent turns instead."""
     hits = tuple(

@@ -19,12 +19,15 @@ GitHub, except the made-up sample pack used by tests.
 
 from __future__ import annotations
 
+import math
 import tomllib
+from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
 from aigm.ruleset import RulesPackError
+from aigm.rulesets.d20 import treasure
 from aigm.rulesets.d20.abilities import Ability
 from aigm.rulesets.d20.abilities import parse as parse_abilities
 from aigm.rulesets.d20.camp import Camp
@@ -32,7 +35,16 @@ from aigm.rulesets.d20.camp import read as read_camp
 from aigm.rulesets.d20.crafts import Thing, read_objects
 from aigm.rulesets.d20.crafts import check as check_crafts
 from aigm.rulesets.d20.creation import Creation, parse_creation
-from aigm.rulesets.d20.equipment import MASTERCRAFTED, GearRules, mastercrafted, read_gear
+from aigm.rulesets.d20.equipment import (
+    MASTERCRAFTED,
+    GearRules,
+    made_armor,
+    made_weapons,
+    mastercrafted,
+    read_gear,
+    read_materials,
+    read_properties,
+)
 from aigm.rulesets.d20.experience import Experience
 from aigm.rulesets.d20.experience import read as read_experience
 from aigm.rulesets.d20.fear import FearRow, read_table
@@ -91,6 +103,41 @@ class Weapon:
     improvised: bool = False
     """Found in the scene rather than carried: the GM says one is there and a character
     grabs it (issue #372)."""
+    # Weapon features from the expanded weapon rules (D-140, issue #596).
+    small: bool = False
+    """Two of the same small weapon share one place at hand."""
+    penetrating: tuple[str, ...] | None = None
+    """Halves the target's armor, with a bane on damage: on every hit (``()``) or only with
+    the damage types listed; ``None`` for a weapon that doesn't."""
+    wounding: bool = False
+    """Armor counts double against it; a hit that harms makes the target bleed."""
+    heavy: str | None = None
+    """An attribute the target rolls on a hit or falls prone; the wielder draws initiative
+    with a bane."""
+    articulated: bool = False
+    """A parry against it has a bane."""
+    entangling: bool = False
+    """A hit holds the target (not a monster) until they break free with an evade roll."""
+    inferior: bool = False
+    """Sells for a tenth of its price."""
+    reload: bool = False
+    """After each shot, the next action reloads it."""
+    harmless: bool = False
+    """Its hit deals no damage (a net, a blowpipe): only its other effects count."""
+    unarmed: bool = False
+    """Counts as an unarmed strike, such as knuckledusters."""
+    bonus_from: tuple[str, ...] = ()
+    """Attributes whose damage bonus it adds, instead of its skill's (both when two)."""
+    parry_dragon: int = 1
+    """The highest roll that counts as a dragon when parrying with it."""
+    no_shot_parry: bool = False
+    """Can't parry a shot or a throw."""
+    damage_boon: int = 0
+    """A boon (1) or bane (-1) on its damage roll."""
+    armor_plus: int = 0
+    """Armor counts this much more against it (only when the target wears some)."""
+    armor_times: int = 1
+    """Armor counts this many times against it."""
 
 
 @dataclass(frozen=True)
@@ -102,6 +149,14 @@ class Armor:
     bane: tuple[str, ...] = ()
     """Skills that get a bane when this piece is worn."""
     metal: bool = False
+    slow: bool = False
+    """A bane on initiative: draw two cards and keep the worse (D-140)."""
+    unarmed_die: int = 0
+    """Sides of an extra die on the wearer's unarmed hits (D-140)."""
+    boon: str | None = None
+    """An attribute: once a session, a boon on a skill of it while worn (D-140)."""
+    visor: str | None = None
+    """A helmet with a visor: the helmet it counts as while the visor is lowered (D-140)."""
 
 
 @dataclass(frozen=True)
@@ -146,9 +201,10 @@ class Injury:
     days: tuple[int, int] | None = None
     """Dice of healing time as (count, sides), or ``None`` for a lasting injury."""
     bane: tuple[str, ...] = ()
-    """Attributes whose rolls (and their skills') get a bane until the injury heals."""
+    """Attributes whose rolls (and their skills') get a bane until the injury heals, or
+    single skills that do (#454)."""
     loss: dict[str, int] = field(default_factory=dict)
-    """Permanent reductions to attributes or maximum resources."""
+    """Permanent reductions to attributes, maximum resources or skill levels (#454)."""
     play: str | None = None
     """An effect the narrator needs to carry into later scenes."""
     hurt: tuple[int, int] | None = None
@@ -413,8 +469,11 @@ class ItemRule:
     burns a dose of each time it is lit."""
     fire: bool = False
     """It lights a light, such as flint and tinder (issue #411)."""
-    daily: tuple[str, int] | None = None
-    """An animal that gives this many of an item each day, such as milk (ch6-63)."""
+    daily: tuple[str, int, int] | None = None
+    """An animal that gives an item each day, such as milk (ch6-63): the item, then the
+    dice and sides rolled each day (a fixed ``count`` is that many one-sided dice, #459)."""
+    counts_as: tuple[str, ...] = ()
+    """Other items it also counts as when one matters, such as better lockpicks (#459)."""
     saddle_bag: int = 0
     """Rows it adds on an animal; at most two bags an animal count (issue #413)."""
     cuts: bool = False
@@ -457,8 +516,9 @@ class Trade:
     """Percent a won roll takes off a price (or adds when selling)."""
     sell: int = 100
     """Percent of the price a character gets when selling."""
-    drunk: str | None = None
-    """The condition each drink past a service's limit in a shift gives."""
+    drunk: tuple[str, ...] = ()
+    """Conditions each drink past a service's limit in a shift may give; the drinker picks
+    one, the first by default (#459)."""
 
 
 @dataclass(frozen=True)
@@ -595,6 +655,8 @@ class RulesPack:
     magic: Magic | None = None
     """Schools and casting rules (D-101), or ``None`` for a pack without magic."""
     spells: dict[str, Spell] = field(default_factory=dict)
+    treasures: tuple[treasure.Card, ...] = ()
+    """The treasure deck (D-134), private to the pack."""
 
     @property
     def schools(self) -> tuple[str, ...]:
@@ -612,6 +674,11 @@ class RulesPack:
     def base(self, value: int) -> int:
         """The base chance of a skill whose attribute is ``value``."""
         return next(chance for up_to, chance in self.base_chance if value <= up_to)
+
+
+def shields(weapons: Mapping[str, Weapon], unarmed: str | None) -> set[str]:
+    """What can be held as a shield: a one-handed parrying item, never bare hands."""
+    return {k for k, w in weapons.items() if k != unarmed and w.grip == 1 and not w.no_parry}
 
 
 def load_rules_pack(folder: Path) -> RulesPack:
@@ -721,12 +788,24 @@ def _pack(data: dict[str, Any]) -> RulesPack:
         combat, data, attributes, skills
     )
     gear = read_gear(data.get("gear"))
+    materials = read_materials(data.get("weapon_materials"), weapons, SUPPLY)
+    of_material = made_weapons(materials, weapons)
+    weapons = {**weapons, **{k: w for k, (_, _, w) in of_material.items()}}
     weapons = {**weapons, **mastercrafted(gear, weapons)}
     death = _death(data.get("death"), attributes, skills)
     unarmed = combat.get("unarmed")
     if unarmed is not None and unarmed not in weapons:
         raise ValueError("combat.unarmed must name a weapon in the pack's list")
     helmets = _armor(data.get("helmets", {}), skills)
+    if any(a.visor is not None for a in armor.values()) or any(
+        h.visor is not None and h.visor not in helmets for h in helmets.values()
+    ):
+        raise ValueError("only a helmet has a visor, naming another helmet in the pack")
+    properties = read_properties(data.get("armor_properties"), attributes)
+    worked = made_armor(properties, armor, False)
+    worked_helmets = made_armor(properties, helmets, True)
+    armor = {**armor, **{k: v[2] for k, v in worked.items()}}
+    helmets = {**helmets, **{k: v[2] for k, v in worked_helmets.items()}}
     foes = {
         _text(kind, "foes"): _foe(
             kind, row, attributes, skills, weapons, armor, helmets, top, conditions
@@ -765,10 +844,22 @@ def _pack(data: dict[str, Any]) -> RulesPack:
     kindle = (data.get("lights") or {}).get("kindle_skill")
     if kindle is not None and kindle not in skills:
         raise ValueError("lights.kindle_skill must come from the skill list")
+    for made_of, (of, word, _) in of_material.items():  # another material (D-140)
+        base, mat = items.get(of), materials[word]
+        if base and base.price is not None and made_of not in items:
+            price = math.ceil(base.price * mat.price)
+            items[made_of] = replace(base, price=price, supply=mat.supply or base.supply)
     for made in mastercrafted(gear, weapons):  # ten times the price, or the pack's (#408)
         base = items.get(made.removeprefix(MASTERCRAFTED))
         if gear.mastercrafted and base and base.price is not None and made not in items:
             items[made] = replace(base, price=base.price * gear.mastercrafted[0])
+    for piece, (of, times, _) in {
+        **worked,
+        **worked_helmets,
+    }.items():  # armor made with a property (D-140)
+        base = items.get(of)
+        if base and base.price is not None and piece not in items:
+            items[piece] = replace(base, price=base.price * times)
     for item, rule in items.items():  # item skills and reach must be the pack's own (#327)
         named = (*rule.boon, *rule.bane, *rule.needed, *rule.required)
         if any(s not in skills and s not in attributes for s in named):
@@ -782,6 +873,9 @@ def _pack(data: dict[str, Any]) -> RulesPack:
     for spell in spells.values():
         if spell.summons is not None and spell.summons not in foes:
             raise ValueError(f"spells.{spell.name}.summons must be a foe sheet")
+        if spell.summons in foes and spell.level_dice and not foes[spell.summons].attacks:
+            # Only a monster's attack table reads the helper's attack dice (#458).
+            raise ValueError(f"spells.{spell.name}: level_dice needs a summons with attacks")
     for kind, sheet in foes.items():
         if any(s not in spells for s in sheet.spells):
             raise ValueError(f"foe {kind}: spells must be spells from the pack")
@@ -847,6 +941,17 @@ def _pack(data: dict[str, Any]) -> RulesPack:
         ),
         magic=magic,
         spells=spells,
+        treasures=treasure.read(
+            data.get("treasures"),
+            treasure.Known(
+                weapons,
+                {*armor, *helmets, *shields(weapons, unarmed)},
+                spells,
+                skills,
+                {k for k, r in items.items() if r.heal},
+                set(data.get("poisons") or {}),
+            ),
+        ),
         falling=read_falling(data.get("falling"), skills),
         water=read_water(data.get("water"), skills, armor),
         **dict(zip(("hunger", "cold", "sleep"), read_needs(data, skills, items), strict=True)),
@@ -940,6 +1045,11 @@ def _combat(
     weapons = {
         name: _weapon(name, row, skills, strength) for name, row in data.get("weapons", {}).items()
     }
+    for name, w in weapons.items():
+        if w.heavy is not None and w.heavy not in attributes:
+            raise ValueError(f"weapon {name}: heavy must name an attribute")
+        if not set(w.bonus_from) <= set(bonus_attributes):
+            raise ValueError(f"weapon {name}: bonus_from must name combat.bonus_attributes")
     armor = _armor(data.get("armor", {}), skills)
     mishaps, ranged = (
         tuple(
@@ -955,7 +1065,8 @@ def _combat(
 
 def _weapon(name: str, row: dict[str, Any], skills: dict[str, str], strength: str | None) -> Weapon:
     where = f"weapon {name}"
-    skill, damage, requires = row["skill"], row["damage"], row.get("requires", 0)
+    skill, requires = row["skill"], row.get("requires", 0)
+    damage = row.get("damage", [1, 1] if row.get("harmless") is True else None)
     if skill not in skills:
         raise ValueError(f"{where}: skill must come from the skill list")
     if type(damage) is int:
@@ -991,6 +1102,26 @@ def _weapon(name: str, row: dict[str, Any], skills: dict[str, str], strength: st
         raise ValueError(f"{where}: thrown needs a positive multiple and combat.strength")
     if ammo is not None:
         ammo = _text(ammo, f"{where} ammo")
+    pen = row.get("penetrating")
+    if pen is not None and not (
+        pen is True or (isinstance(pen, list) and pen and all(k in kinds for k in pen))
+    ):
+        raise ValueError(f"{where}: penetrating must be true or a list of its damage types")
+    numbers = {
+        k: row.get(k, d) for k, d in (("parry_dragon", 1), ("armor_plus", 0), ("armor_times", 1))
+    }
+    if any(type(n) is not int or n < 0 for n in numbers.values()) or not (
+        numbers["parry_dragon"] >= 1 and numbers["armor_times"] >= 1
+    ):
+        raise ValueError(f"{where}: parry_dragon, armor_plus and armor_times must be whole numbers")
+    boon = row.get("damage_boon", 0)
+    if boon not in (-1, 0, 1) or type(boon) is not int:
+        raise ValueError(f"{where}: damage_boon must be -1, 0 or 1")
+    heavy, bonus_from = row.get("heavy"), row.get("bonus_from", [])
+    if heavy is not None:
+        heavy = _text(heavy, f"{where} heavy")
+    if not isinstance(bonus_from, list) or not all(isinstance(a, str) for a in bonus_from):
+        raise ValueError(f"{where}: bonus_from must list attributes")
     return Weapon(
         skill=skill,
         damage=(damage[0], damage[1]),
@@ -1015,8 +1146,22 @@ def _weapon(name: str, row: dict[str, Any], skills: dict[str, str], strength: st
                 "brawl",
                 "improvised",
                 "mounted",
+                "small",
+                "wounding",
+                "articulated",
+                "entangling",
+                "inferior",
+                "reload",
+                "harmless",
+                "unarmed",
+                "no_shot_parry",
             )
         },
+        penetrating=None if pen is None else (() if pen is True else tuple(pen)),
+        heavy=heavy,
+        bonus_from=tuple(bonus_from),
+        damage_boon=boon,
+        **numbers,
     )
 
 
@@ -1035,11 +1180,13 @@ def _armor(rows: dict[str, Any], skills: dict[str, str]) -> dict[str, Armor]:
             raise ValueError(f"{where}: bane must list skills from the skill list")
         if len(set(bane)) != len(bane):
             raise ValueError(f"{where}: bane must list distinct skills")
+        visor = row.get("visor")
         armor[name] = Armor(
             value,
             {_text(k, where): v for k, v in extra.items()},
             tuple(bane),
             _flag(row, "metal", where),
+            visor=None if visor is None else _text(visor, f"{where} visor"),
         )
     return armor
 
@@ -1121,6 +1268,7 @@ def _item(name: str, row: object) -> ItemRule:
         fire=row.get("fire") is True,
         cuts=row.get("cuts") is True,
         daily=_daily(name, row.get("daily")),
+        counts_as=tuple(_text(v, f"items.{name}.counts_as") for v in row.get("counts_as", [])),
         saddle_bag=_whole_at_least(row.get("saddle_bag", 0), 0, f"items.{name}.saddle_bag"),
         halves=_text(row["halves"], f"items.{name}.halves") if "halves" in row else None,
         mends=_mends(name, row.get("mends")),
@@ -1129,17 +1277,17 @@ def _item(name: str, row: object) -> ItemRule:
     )
 
 
-def _daily(name: str, row: object) -> tuple[str, int] | None:
+def _daily(name: str, row: object) -> tuple[str, int, int] | None:
     if row is None:
         return None
-    if not (
-        isinstance(row, dict)
-        and isinstance(row.get("item"), str)
-        and type(row.get("count")) is int
-        and row["count"] > 0
-    ):
-        raise ValueError(f"items.{name}.daily needs an item and a count")
-    return row["item"], row["count"]
+    where = f"items.{name}.daily"
+    if not isinstance(row, dict) or not isinstance(row.get("item"), str):
+        raise ValueError(f"{where} needs an item and a count or dice")
+    if "dice" in row and "count" not in row:
+        return (row["item"], *_dice_pair(row["dice"], f"{where}.dice"))
+    if "dice" in row or type(row.get("count")) is not int or row["count"] < 1:
+        raise ValueError(f"{where} needs an item and a count or dice")
+    return row["item"], row["count"], 1
 
 
 def _whole_at_least(value: object, low: int, where: str) -> int:
@@ -1198,8 +1346,9 @@ def _trade(table: object, skills: dict[str, str], conditions: dict[str, str]) ->
     skill, drunk = table.get("skill"), table.get("drunk")
     if skill is not None and skill not in skills:
         raise ValueError("trade.skill must be a skill")
-    if drunk is not None and drunk not in conditions:
-        raise ValueError("trade.drunk must be a condition")
+    drunk = (drunk,) if isinstance(drunk, str) else tuple(drunk or ())
+    if any(c not in conditions for c in drunk):
+        raise ValueError("trade.drunk must be a condition or a list of them")
     haggle, sell = table.get("haggle", 0), table.get("sell", 100)
     if type(haggle) is not int or not 0 <= haggle <= 100 or type(sell) is not int or sell < 0:
         raise ValueError("trade.haggle and trade.sell are whole percents")
@@ -1234,18 +1383,20 @@ def _death(
         if type(up_to) is not int or up_to <= (injuries[-1].up_to if injuries else 0):
             raise ValueError("death.injuries rows must rise from an up_to of at least 1")
         bane = tuple(row.get("bane", []))
-        if not all(a in attributes for a in bane):
-            raise ValueError("an injury's bane must name attributes")
+        if not all(a in attributes or a in skills for a in bane):
+            raise ValueError("an injury's bane must name attributes or skills")
         loss, play = row.get("loss", {}), row.get("play")
         if (
             not isinstance(loss, dict)
             or (loss and days is not None)
             or any(
-                key not in (*attributes, "max_hp", "max_wp") or type(n) is not int or n < 1
+                key not in (*attributes, *skills, "max_hp", "max_wp") or type(n) is not int or n < 1
                 for key, n in loss.items()
             )
         ):
-            raise ValueError("injury loss must reduce attributes or maxima on a lasting injury")
+            raise ValueError(
+                "injury loss must reduce attributes, maxima or skills on a lasting injury"
+            )
         hurt, movement = row.get("hurt"), row.get("movement")
         if hurt is not None and not bane:
             raise ValueError("an injury that hurts needs the bane attributes it hurts on")

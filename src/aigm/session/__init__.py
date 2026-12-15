@@ -69,6 +69,7 @@ from aigm.session.settings import (
     load_setting_pack,
     picture_slug,
     read_rules_picture,
+    rules_picture_sizes,
     rules_pictures,
 )
 
@@ -134,6 +135,7 @@ __all__ = [
     "read_portrait",
     "read_rules_picture",
     "remove_portrait",
+    "rules_picture_sizes",
     "rules_pictures",
     "save_portrait",
 ]

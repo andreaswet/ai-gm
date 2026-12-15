@@ -42,7 +42,10 @@ position = { x = 30, y = 45 }
   without a set location.
 - **Picture** is optional. Give the filename of a PNG, JPEG, GIF, or WebP map
   picture in the pack folder. With a picture, the game allows new locations
-  and areas during play and rejects new regions.
+  and areas during play and rejects new regions, except beyond the map: when
+  the party travels past the lands in the pack, new places there are marked
+  beyond the map, kept apart from the pack's places, and listed on the Map tab
+  under "Beyond the map" (D-141). The map gives no help on journeys there.
 - **Dots** is optional. `dots = false` hides the place dots on the Map tab,
   for a map picture that already prints its place names. The dots can still
   be tapped, and the "you are here" pin still shows (D-103). Put it near the
@@ -57,13 +60,107 @@ position = { x = 30, y = 45 }
   pack. For example, Alderbank is inside Mereward. An area can link directly
   to a region. Containment cannot form a loop.
 - **Position** is optional. Set both `x` and `y` to percentages between 0 and
-  100. The top-left corner is `{ x = 0, y = 0 }`.
+  100. The top-left corner is `{ x = 0, y = 0 }`. A place sits on the map of
+  the nearest place above it that has a site map, otherwise on the pack's
+  picture.
+- **Map** is optional on a place: the filename of a site map picture in the
+  pack folder, such as a player map of a dungeon. While the party is at that
+  place or inside it, the Map tab shows the site map, with a link to the
+  pack's picture (D-130). Use a map without secrets: the player sees all of it.
+
+- **Notes** are optional on a place: hidden text of at most 200 words that only
+  the AI reads, such as what is there, foes, traps, treasure and secrets. The
+  narrator gets the notes of the place the party is at and of the places it is
+  inside, never other places' notes, so it can't spoil a site the party hasn't
+  reached. Notes stay in the pack and never show to the player (D-127).
+- **Background** is optional: hidden text of at most 300 words about the whole
+  campaign, which the narrator gets every turn and the player never sees. Put it
+  near the top, before the first `[[places]]` block (D-127).
+
+```toml
+background = "Long ago a sorcerer broke his crown into four pieces."
+
+[[places]]
+id = "old_mill"
+name = "The Old Mill"
+scale = "location"
+description = "A ruined water mill above the ford."
+notes = "Goblins sleep in the loft by day. A loose stone by the wheel hides a silver key."
+```
+
+- **Rumors** are optional, one `[[rumors]]` block each, with a unique `id`, a
+  `text` of at most 60 words and the `site` it points to (a place ID in the
+  pack). When a campaign starts, code shuffles them with the campaign's dice and
+  opens three. While someone other than the party is present, the narrator is
+  offered one open rumor to tell if it fits; once told it shows on the Jobs tab.
+  When every open rumor is heard, or its site already reached, the next three
+  open (D-127).
+
+```toml
+[[rumors]]
+id = "mill_goblins"
+text = "Goblins have been seen carrying sacks up to the old mill."
+site = "old_mill"
+```
+
+- **Goal** is optional: a `[goal]` table for a campaign goal made of hidden
+  pieces. `item` is the piece's item name, `pieces` how many there are, `sites`
+  the places that may hold one, and `given` (optional, default 0) how many the
+  party starts with. When the campaign is created, code picks the holding sites
+  with the campaign's dice; neither the player nor the narrator knows them. When
+  the party is at a holding site, the narrator is told a piece is hidden there.
+  A character takes it as an ordinary item; it can't be gained anywhere else
+  (D-127).
+- **Gate** is optional on a place: a table of item names and counts the party
+  must carry before it can go in, such as `gate = { "crown piece" = 4 }`. The
+  narrator is told the place is shut, and a move into it (or a place inside it)
+  is refused until the party holds the items (D-127).
+
+```toml
+[goal]
+item = "crown piece"
+pieces = 4
+sites = ["old_mill", "barrow", "tower", "fen_hut", "chapel"]
+given = 1
+```
+
+- **Encounters** are optional, one `[[encounters]]` block per region: a
+  `region` (a region's place ID) and `rows`, each a `text` of at most 150 words
+  and an optional `weight`, how many faces of the book's die the row covers
+  (default 1). Leave out rows where nothing happens: the rules' encounter die
+  already decides whether something turns up (D-119). When it does, code rolls
+  about one chance in two to take a row from the table of the region the party
+  is in; otherwise, or in a region without a table, the GM makes one up (D-128).
+- **Omens** are optional: `[[omens]]` rows, each a `text` and an optional
+  `weight`. The GM may ask for an omen at most once a game day, and code rolls
+  which. They stop once the `[goal]` is reached. Any roll an omen asks for, such
+  as resisting fear, is made with the rules as usual (D-128).
+
+```toml
+[[encounters]]
+region = "mereward"
+rows = [
+  { text = "A pedlar with a lame mule asks the way to Reedcross.", weight = 2 },
+  { text = "A heron-masked hunter watches from the reeds." },
+]
+
+[[omens]]
+text = "The river runs red for an hour."
+```
 
 - **Kin** is optional on a place: a table of the ruleset's kin names and
   whole-number weights, such as `kin = { dwarf = 7, human = 3 }`, for a
   mostly-dwarf town. People first named there (or in a place inside it) pick
   their kin with these weights; kin a place doesn't list keep the rules pack's
   weight, and a weight of 0 rules one out (D-068).
+- **Items** are optional on a place: a table of item names and counts, coins
+  included, such as `items = { Chainmail = 1, silver = 12 }`. They lie there
+  from the start, kept by code like a dropped item (D-087): the party can pick
+  up what is listed and nothing else (issue #569).
+- **Treasure** is optional on a place: `treasure = 2` draws two cards from the
+  rules pack's treasure deck the first time the party is there, with the
+  turn's seeded dice, and lays them there as items (D-134). A special card
+  lies there as "unusual <item>" until the story names it.
 - **Personalities** are optional. Each `[[personalities]]` block has a `name`,
   what they `wants`, what `wins_over` them, and a `rarity` of `common`,
   `less common` or `rare`. A pack that lists any replaces the built-in types
@@ -113,6 +210,18 @@ job_examples = ["clear a lair", "hunt a beast", "lay a ghost to rest"]
   present (person IDs from the pack, may be empty) and a `pace`: `relaxed`
   (look around first) or `action` (straight into it). The new-campaign form
   lists them; the player can still write their own start.
+- A start may also list **foes** present when play begins (D-129): a `kind`
+  from the rules pack's foe sheets, a `count` (1 to 12, or `"party"` for one
+  per player character) and an optional `name`. Several of one kind are
+  numbered ("Goblin archer 1", "Goblin archer 2"). They join the fight on the
+  first turn and get their sheet from the rules pack then.
+
+```toml
+[[starts.foes]]
+kind = "cutpurse"
+count = "party"
+name = "River thief"
+```
 
 ```toml
 [[starts]]
@@ -125,7 +234,27 @@ pace = "relaxed"
 ```
 
 The campaign copies the places and people when you create it. Keep the pack folder
-installed to reopen that campaign. The game reads the pack without modifying it.
+installed to reopen that campaign.
+
+### Add a region to a pack
+
+A pack can grow over time: add new lands to the same pack rather than making a
+second one (a campaign uses one setting, D-141).
+
+1. Add a `[[places]]` block with `scale = "region"`, a new ID, a name and a
+   description. Leave out `position` if the region is off the pack's picture.
+2. Give it its own map if you like: put the picture in the pack folder and set
+   `map = "saltmarch.jpg"` on the region. Places inside it with a `position` sit
+   on that map.
+3. Add its towns, sites and people with `inside` (or `home`) pointing at the new
+   region.
+4. Say how to get there in the hidden `notes` of the border regions next to it,
+   for example "Two days east along the coast road lies the Saltmarch."
+
+When a running campaign is opened, it copies in every pack place and person whose
+ID it does not have yet. It never changes places it already has, so renaming or
+rewriting an old place in the pack only affects new campaigns. Don't reuse an
+old ID for a new place. The game reads the pack without modifying it.
 Lore files can live alongside the manifest, for example in a `lore` folder.
 The game does not load lore files yet.
 
@@ -150,6 +279,7 @@ The ZIP and its unpacked files must each fit within 20 MB. Include
 of an upload for now.
 
 Uploading a folder with the same name replaces that pack. Existing campaigns
-keep the places they copied when they began. New campaigns will use the
+keep the places they copied when they began, and gain the pack's new places the
+next time they open. New campaigns will use the
 replacement pack. The app briefly pauses pack reads during replacement and
 restores the previous pack if installing the new one fails.

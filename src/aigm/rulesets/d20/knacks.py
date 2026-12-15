@@ -16,7 +16,9 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from aigm.core.names import entity_title
+from aigm.finds import records
 from aigm.ruleset import JSON, Action, IntentError, Resolution, StateDelta
+from aigm.rulesets.d20 import treasure
 
 if TYPE_CHECKING:
     from aigm.dice import Dice
@@ -124,7 +126,8 @@ def see_through(rules: D20, action: Action, state: JSON, dice: Dice) -> Resoluti
     who = entity_title(chars[target]) or target
     attribute, chance = rules._target(watcher, skill, name, npc=True)
     banes = rules._condition_banes(watcher, attribute, skill)
-    roll = roll_under(chance, [], banes, dice, f"{name} {skill} to see through")
+    boons = treasure.item_boons(watcher, skill, records(state))  # D-137
+    roll = roll_under(chance, boons, banes, dice, f"{name} {skill} to see through")
     slip = [["Why", reason], *(["Bane", b] for b in banes)]
     slip.append([name, f"{skill} {roll.kept} against {chance}"])
     deltas = [StateDelta("set", target, DISGUISE, None)] if roll.success else []

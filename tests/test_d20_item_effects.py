@@ -54,3 +54,21 @@ def test_a_hook_reaches_by_an_attribute() -> None:
 def test_the_schema_lists_items_that_change_rolls() -> None:
     test = RS.action_schema()["oneOf"][0]["properties"]["params"]["properties"]
     assert "Lockpicks" in test["items"]["items"]["enum"] and "meters" in test
+
+
+def test_a_better_tool_stands_in_for_a_needed_one() -> None:  # issue #459
+    from dataclasses import replace
+
+    items = dict(RS.pack.items)
+    items["Fur cloak"] = replace(items["Lockpicks"], boon=(), counts_as=("Wool blanket",))
+    rs = D20(replace(RS.pack, items=items))
+    pc = {"kind": "character", **rs.new_character({"name": "Wren"}), "items": {"Fur cloak": 1}}
+    state = {"scene": {"location": None, "present": ["pc"], "summary": ""}, "entities": {"pc": pc}}
+    action = Action("test", "pc", {"skill": "GRT", "items": ["Wool blanket"]})
+    assert ["Bane", "no Wool blanket"] not in _slip(rs.resolve(action, state, Dice(2)))
+    items["Fine lockpicks"] = replace(items["Lockpicks"], counts_as=("Lockpicks",))
+    rs = D20(replace(RS.pack, items=items))
+    pc["items"] = {"Fine lockpicks": 1}
+    action = Action("test", "pc", {"skill": "Sneaking", "items": ["Fine lockpicks", "Lockpicks"]})
+    boons = [r for r in _slip(rs.resolve(action, state, Dice(2))) if r[0] == "Boon"]
+    assert boons == [["Boon", "Fine lockpicks"]]  # the stand-in gives no second boon

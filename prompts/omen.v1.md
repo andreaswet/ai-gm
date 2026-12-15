@@ -1,0 +1,1 @@
+A dark omen happens now (D-128), from the setting's omen table: $text Narrate it as it begins. If it calls for a roll, such as resisting fear or taking damage, end by asking the player characters to make it; the rules settle it on their next action.

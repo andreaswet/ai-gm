@@ -41,6 +41,9 @@ lower case, with spaces and other signs turned into hyphens. A kin called
 - PNG, JPEG, GIF and WebP files work. Keep each file small (a few hundred KB),
   because a step can show many at once.
 - An option without a picture shows its initial.
+- To show sizes on the cards, such as small halflings and tall elves, add
+  `pictures/sizes.toml` with one line per picture: `halfling = 0.8`. A picture
+  not listed has size 1, and the largest size on a page fills its card (D-131).
 
 ## What goes in rules.toml
 
@@ -155,9 +158,9 @@ lower case, with spaces and other signs turned into hyphens. A kin called
   Optional `teacher` (issue #367) is the least skill a teacher needs, and
   `lesson` what a shift of lessons costs in the smallest coin.
 - A severe injury in `[death]` can give `days = [dice, sides]` for its duration,
-  `bane` for the affected attributes, and `play` for a narrator-facing effect.
+  `bane` for the affected attributes or single skills (#454), and `play` for a narrator-facing effect.
   A lasting injury can also give `loss` as a table of positive reductions to
-  attributes, `max_hp` or `max_wp`. Optional effects (issue #407): `hurt =
+  attributes, `max_hp`, `max_wp` or skill levels (#454). Optional effects (issue #407): `hurt =
   [dice, sides]` (damage on every roll of a `bane` attribute or its skills),
   `movement` (`"half"` or meters lost), `one_hand` (no two-handed or second
   weapon), `nightmares` (a fear roll each shift slept) and `weakness` (lasting:
@@ -256,6 +259,9 @@ ingredient is used up), and `prerequisite` (spells or schools). Effects not buil
 show on the spell as "needs rules the game doesn't have yet". A creation profession
 with `schools` (and no `abilities`) makes a mage: a school, `start_spells` rank 1
 spells and `start_tricks` tricks from it or general magic, and the grimoire.
+Professions with the same `group` (such as `group = "Mage"` on one profession per
+school) show in the creator as one card named after the group, with each profession as
+a variant on the facing page (D-126). A `<group>` picture serves every variant without its own.
 `[magic] mishaps` is the magical mishap table (D-081): a natural 20 on a casting roll,
 first try or pushed, rolls one row. Each row has `text` and an `effect`: `none` (only
 told), `condition`, `damage` or `wp_loss` (`dice` per power level), `disease` (`dice`
@@ -305,7 +311,12 @@ companion (`amount` HP a power level); it leaves when the duration ends or the c
 concentration breaks. `resurrect` brings back someone dead no longer than `within` allows
 for the power level (code records when a character dies); each body gets one try, the
 caster loses a point of the WP attribute and the raised lose `amount` levels in each
-skill. `bind` ties another spell the caster knows into a carried item, to be cast later
+skill. Per-level numbers (#458): `level_dice` lists the dice for each power level
+instead of `dice` plus a die a level (for `transfer`, damage and healing; on a `summon`
+of a sheet with an `attacks` table it replaces the `damage` dice of each attack row;
+thrown, weapon and prone-damage dice stay as the sheet gives them); `within` can also say `day` or `week`;
+`loss_dice` rolls the levels lost once, `loss_skills` limits them to listed skills or the
+skills of listed attributes, and `loss_floor` is the lowest a skill drops to. `bind` ties another spell the caster knows into a carried item, to be cast later
 with `from_item` and no WP or roll; `charge` stores WP in an item (`amount` a power level),
 spent with `wp_from`; `permanence` makes a running spell on the target last for good.
 
@@ -354,11 +365,13 @@ action (#324). What is dropped in a fight lies in the fight's `ground` list.
 `[creation]` (D-055) also takes, for issue #325: a `weight` on any kin,
 profession or age (the "Roll for it" option and Roll the rest use it); per-kin
 `names`, `movement` and `languages`; per-profession `nicknames`; kits with
-`weapons` (first in hand, the rest at hand), `helmet`, `choose` (lines to pick one
+`weapons` (first in hand, the rest at hand; an entry that is a list is a choice of one
+weapon, picked like a `choose` line, #457), `helmet`, `choose` (lines to pick one
 item from), and `food` and `coins` dice; `attribute_floor`; `food_item` and
 `coin` (what kit food and coins are); `movement.attribute` with `movement.rows`
 of `up_to` and `change`; and `[creation.ready.<name>]` drafts the player can take
-whole as ready-made characters.
+whole as ready-made characters. A kin gives its kin ability as `ability = "<name>"`,
+or several as `abilities = [...]` (#455); a character of that kin starts with all of them.
 
 Trade (D-092, #326): an item can give `price` (in the smallest coin) and
 `supply` (`common`, `uncommon`, `rare` or `unique`). `[services."<name>"]` have
@@ -367,14 +380,17 @@ or `effect = "drink"` with a `limit` a shift, or `effect = "groom"` (a bath or
 haircut: heals one condition, at most once in `limit` days, issue #407), or
 `effect = "bodyguard"` with a foe `sheet` for the guard's stats and `limit` days a payment
 (the guard travels as a companion until the hire ends). An item's `daily = { item, count }`
-gives that item each new day, such as a goat's milk. `[trade]` gives the haggling
+gives that item each new day, such as a goat's milk; `daily = { item, dice = [n, sides] }`
+rolls the amount each day instead (#459). `[trade]` gives the haggling
 `skill`, `haggle` (percent a won roll moves the next price), `sell` (percent of
-the price a seller gets) and `drunk` (the condition past the drink limit).
+the price a seller gets) and `drunk` (the condition past the drink limit, or a list the drinker picks from,
+the first by default, #459).
 
 Items that change rolls (#327): an item can give `boon` and `bane` (skills or
 attributes it helps or hinders when it matters and is carried), `needed` (a bane
 without it), `required` (no roll without it) and `reach` (an attribute: it works
-up to that many meters, with a bane up to twice as far). The intent AI names the
+up to that many meters, with a bane up to twice as far). `counts_as` lists items it also counts as, so a
+better tool meets another's `needed` or `required` (#459). The intent AI names the
 items that matter on a test; code checks what is carried. `[death] bandage`
 names the item a life-saving try uses up; without one the try has a bane, and
 carried items with a `boon` on the healing skill help it.
@@ -416,7 +432,8 @@ rest, as before.
 ## Food in the wild (issue #375)
 
 An optional `[food]` table runs the `forage` action: `skill` (tracking,
-gathering and cooking), the `ration`, `raw_meat` and `plants` items, `gather`
+gathering and cooking; `skills` can name another one for `hunt`, `fish`, `gather`
+or `cook`, #456), the `ration`, `raw_meat` and `plants` items, `gather`
 dice, `cook_most` (raw rations cooked in a shift without a proper kitchen),
 `kitchen` items (a boon on cooking), `seasons` with `bane_season` and
 `boon_season` for gathering, `traps` (item = whether one is used up),
@@ -442,3 +459,32 @@ shield parries with the best strength-based melee skill and can strike; piercing
 blows never break a parry; a melee blow armor stops whole can break the weapon;
 a failed grapple knocks the grappler down; and the holder's unarmed blow has a
 boon and can't be parried or dodged.
+
+## Treasure deck (D-134, D-135, issue #569)
+
+A pack may hold a private `[[treasures]]` deck. A setting place with
+`treasure = N` gets N cards, drawn with the seeded dice the first time the party
+is there.
+
+- A plain card has an `id`, an `item` (any gear, or a coin name) and a `count`:
+  a whole number or dice such as `"2d6"`, or dice times a number such as
+  `"2d6x10"`. It goes back into the deck.
+- Instead of an `item`, a card may list a `table` of 2 to 20 items; code rolls one
+  die the size of the list. A plain card's entry may start with its own count,
+  such as `"10 silver"`; a special card's entries are base items only.
+- A special card has `special = true`, an `id` and a `category`: `weapon`,
+  `armor`, `worn`, `carried`, `potion` or `clue`. It may also name the base
+  `item` (a weapon or an armor or helmet the pack knows, for those two) and one
+  `effect` from its category's list, with the `spell` or `skill` that effect
+  needs. Whatever it leaves open, the AI picks when the find is first named,
+  and code refuses a pick off the list.
+  - weapon: `mastercrafted`, `spell`, `damage_bonus`
+  - armor: `mastercrafted`, `spell`, `armor_bonus`
+  - worn: `store_wp`, `spell`, `skill_boon`
+  - carried: `spell`, `skill_boon`, `scroll`
+  - potion: `heal`, `cure`, `spell_once`
+  - clue: `clue`
+- A drawn special card does not come back in the same game. A scroll and every
+  potion are gone after one use; other special finds are never used up.
+
+Keep card text from a published game in the private pack (golden rule 5).

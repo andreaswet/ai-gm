@@ -1,0 +1,331 @@
+"""Treasure drawn at places and special finds named once (D-134, D-135, issue #569).
+
+A setting place may say ``treasure = N``. The first time the party is there, code draws N
+cards from the rules pack's deck with the turn's dice and lays them in the place's
+``items`` (D-087). A special find lies there as "unusual <item>" until the narration gives
+it a name and a one-line history; the extractor reports them in ``named_finds`` and code
+keeps both on the campaign record, renaming the item once. Effects and worth come from the
+card, checked by the ruleset; the name and history are flavour only and never change.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Collection
+from string import Template
+
+from aigm.core import CAMPAIGN_TARGET, GameState, apply_delta, display_name, entity_title
+from aigm.dice import Dice
+from aigm.finds import FINDS, GRIMOIRES, HIDDEN, IN_USE, in_use
+from aigm.pipeline.items import BORROWED, ITEMS, borrowed, carried, coin
+from aigm.ruleset import JSON, Coins, StateDelta, Traps, TreasureDeck
+
+TREASURE = "treasure"
+"""A setting place's count of treasure cards still to draw."""
+SPECIALS = "specials"
+"""A setting place's named treasures placed by hand, laid there on first entry (D-138)."""
+TRAPS = "traps"
+"""A place's traps still to spring on the first character to search it (issue #593)."""
+POINTS_TO = "points_to"
+"""A clue's place ID: where it leads (D-138)."""
+FIELDS = ("category", "item", "effect", "spell", "skill", "name", "history")
+"""What a hand-placed treasure names."""
+DRAWN = "drawn"
+"""The campaign record's special cards drawn this game."""
+NAME_WORDS = 6
+HISTORY_WORDS = 30
+PICKS = {"base": "item", "effect": "effect", "spell": "spell", "skill": "skill"}
+"""What the AI may fill in when the card left it open (D-135): the report's field and the
+find's own."""
+
+NAMED_SCHEMA: JSON = {
+    "type": "array",
+    "description": "Special finds the narration named for the first time: the item as the "
+    "items list shows it, the name and the one-line history the narration gave, and for a "
+    "find whose item or effect is still open, the base item and effect the narration "
+    "describes.",
+    "items": {
+        "type": "object",
+        "required": ["item", "name", "history"],
+        "properties": {
+            "item": {"type": "string"},
+            "name": {"type": "string"},
+            "history": {"type": "string"},
+            **{k: {"type": "string"} for k in PICKS},
+        },
+    },
+}
+
+
+def finds(state: GameState) -> dict[str, JSON]:
+    record = (state.campaign or {}).get(FINDS)
+    return dict(record) if isinstance(record, dict) else {}
+
+
+def used_up(state: GameState, deck: object) -> dict[str, bool]:
+    """Every special find by lower-case name, and whether one use spends it."""
+    spent = deck.used_up if isinstance(deck, TreasureDeck) else (lambda _f: False)
+    return {k.lower(): spent(f) for k, f in finds(state).items()}
+
+
+def draw_deltas(state: GameState, deck: object, dice: Dice) -> list[StateDelta]:
+    """The cards of the place the party is at, drawn the first time they are there, and the
+    named treasures the setting placed there by hand (D-134)."""
+    place = state.entities.get(state.scene.location or "")
+    if not isinstance(deck, TreasureDeck) or place is None:
+        return []
+    count, placed = place.attrs.get(TREASURE), place.attrs.get(SPECIALS)
+    count = count if type(count) is int and count >= 1 else 0
+    if not count and not placed:
+        return []
+    record = dict(state.campaign or {})
+    known, drawn = finds(state), list(record.get(DRAWN) or [])
+    items = carried(place.attrs)
+    hidden, books = dict(record.get(HIDDEN) or {}), dict(record.get(GRIMOIRES) or {})
+    traps = list(place.attrs.get(TRAPS) or [])
+    for find in deck.draw_treasure(count, drawn, dice) if count else ():
+        if find.special is None:
+            taken = {*_names(state), *known, *items, *hidden, *books}
+            key = next((k for k in items if k.lower() == find.item.lower()), find.item)
+            if find.hidden is not None:  # it lies as an unknown thing (issue #593)
+                key = _free(f"unknown {find.hidden['name'].lower()}", taken)
+                hidden[key] = {**find.hidden, "item": find.item}
+            elif find.spells is not None or find.item in books:
+                key = _free(find.item, taken)
+                books[key] = list(find.spells or ())
+            if find.trap is not None:
+                traps.append({**find.trap, "item": key or None})
+            if key and find.count:
+                items[key] = items.get(key, 0) + find.count
+            continue
+        name = f"unusual {(find.item or find.special['category']).lower()}"
+        key = _free(name, {*_names(state), *known, *items})
+        known[key] = {**find.special, "name": None, "history": None}
+        if find.special.get("category") == "clue" and (site := _site(state, dice)):
+            known[key][POINTS_TO] = site  # code picks where it leads (D-138)
+        drawn.append(find.special["card"])
+        items[key] = 1
+    taken = {*_names(state), *known, *items, *(n.lower() for n in deck.item_names())}
+    units = deck.coin_units() if isinstance(deck, Coins) else {}
+    for row in placed if isinstance(placed, list) else []:
+        name = row.get("name") if isinstance(row, dict) else None
+        if not isinstance(name, str) or name.lower() in {t.lower() for t in taken}:
+            continue  # a name already in play stays the one it names
+        if coin(name, units):
+            continue  # a coin's name would turn the find into money
+        find = {k: row[k] for k in (*FIELDS, POINTS_TO) if k in row}
+        if deck.check_find(find) is None and _leads(state, find):
+            known[name] = {**find, "card": f"{place.id}:{name}"}
+            items[name] = 1
+            taken.add(name)
+    deltas = [StateDelta("set", place.id, ITEMS, items)]
+    deltas += [
+        StateDelta("set", place.id, k, None) for k in (TREASURE, SPECIALS) if k in place.attrs
+    ]
+    if traps:
+        deltas.append(StateDelta("set", place.id, TRAPS, traps))
+    before = (finds(state), record.get(HIDDEN) or {}, record.get(GRIMOIRES) or {})
+    if (known, hidden, books) != before:
+        record.update({FINDS: known, DRAWN: drawn})
+        record.update({k: v for k, v in ((HIDDEN, hidden), (GRIMOIRES, books)) if v})
+        deltas.append(StateDelta("set", CAMPAIGN_TARGET, "", record))
+    return deltas
+
+
+def trap_deltas(
+    state: GameState, deck: object, dice: Dice, pcs: Collection[str]
+) -> tuple[list[StateDelta], list[str]]:
+    """The traps lying where the party is spring on the first player character there, who
+    rolls to avoid each (issue #593); the summaries are for the narrator."""
+    place = state.entities.get(state.scene.location or "")
+    traps = place.attrs.get(TRAPS) if place is not None else None
+    victim = next((p for p in pcs if p in state.scene.present), None)
+    if not traps or not isinstance(deck, Traps) or victim is None:
+        return [], []
+    deltas, lines, now = [StateDelta("set", place.id, TRAPS, None)], [], state
+    for trap in traps if isinstance(traps, list) else []:
+        result = deck.spring_trap(trap, victim, now.to_json(), dice)
+        for delta in result.deltas:
+            now = apply_delta(now, delta)
+        deltas += result.deltas
+        lines.append(result.summary)
+    return deltas, lines
+
+
+def grimoires_brief(state: GameState, pcs: Collection[str], guide: str) -> str:
+    """The found grimoires the party carries and the spells in each, for the narrator."""
+    books, lines = (state.campaign or {}).get(GRIMOIRES) or {}, []
+    for pc in pcs:
+        for key in carried(state.entities[pc].attrs) if pc in state.entities else ():
+            if isinstance(books.get(key), list):
+                spells = ", ".join(books[key]) or "no spell the party can use"
+                lines.append(Template(guide).safe_substitute(item=key, spells=spells))
+    return "".join(f"\n{line}" for line in lines)
+
+
+def _site(state: GameState, dice: Dice) -> str | None:
+    """A site a drawn clue leads to: a location the party is not in, picked with ``dice``."""
+    here = {p.id for p in state.place_chain(state.scene.location)}
+    sites = sorted(
+        eid
+        for eid, e in state.entities.items()
+        if e.kind == "place" and e.scale == "location" and eid not in here
+    )
+    if not sites:
+        return None
+    (pick,) = dice.roll(1, len(sites), label="where the clue leads")
+    return sites[pick - 1]
+
+
+def _leads(state: GameState, find: JSON) -> bool:
+    """A clue's place, if it names one, is a place in the setting."""
+    site = find.get(POINTS_TO)
+    return site is None or (site in state.entities and state.entities[site].kind == "place")
+
+
+def clues_brief(state: GameState, pcs: Collection[str], guide: str) -> str:
+    """The clues the party holds and the place each leads to, for the narrator."""
+    known, lines = finds(state), []
+    for pc in pcs:
+        for key in carried(state.entities[pc].attrs) if pc in state.entities else ():
+            site = state.entities.get(str((known.get(key) or {}).get(POINTS_TO)))
+            if site is not None:
+                place = display_name(site.id, entity_title(site.attrs))
+                lines.append(Template(guide).safe_substitute(item=key, place=place))
+    return "".join(f"\n{line}" for line in lines)
+
+
+def _free(name: str, taken: Collection[str]) -> str:
+    used = {k.lower() for k in taken}
+    if name not in used:
+        return name
+    return next(f"{name} {n}" for n in range(2, len(used) + 3) if f"{name} {n}" not in used)
+
+
+def _holder(state: GameState, key: str, pcs: Collection[str]) -> str | None:
+    """Who has the find where the party can see it: the place here, or a PC present, in
+    their pack or in a slot."""
+    here = [state.scene.location or "", *(p for p in pcs if p in state.scene.present)]
+    return next((e for e in here if e in state.entities and key in _has(state, e)), None)
+
+
+def _has(state: GameState, eid: str) -> set[str]:
+    """What ``eid`` carries or wields and wears, by name."""
+    attrs = state.entities[eid].attrs
+    return {*carried(attrs), *(r["find"] for r in in_use(attrs).values())}
+
+
+def unnamed(state: GameState, pcs: Collection[str], deck: object) -> list[tuple[str, str]]:
+    """The special finds the party can see that have no name yet, each with its words."""
+    if not isinstance(deck, TreasureDeck):
+        return []
+    return [
+        (key, deck.describe_find(find))
+        for key, find in finds(state).items()
+        if find.get("name") is None and _holder(state, key, pcs) is not None
+    ]
+
+
+def finds_brief(state: GameState, pcs: Collection[str], deck: object, guide: str) -> str:
+    """The special finds here still waiting for a name, for the narrator."""
+    lines = [Template(guide).safe_substitute(item=k, what=w) for k, w in unnamed(state, pcs, deck)]
+    return "".join(f"\n{line}" for line in lines)
+
+
+def named_prompt(state: GameState, pcs: Collection[str], deck: object, guide: str) -> str:
+    """The extractor's part on naming finds, or nothing while none waits for a name."""
+    rows = unnamed(state, pcs, deck)
+    if not rows:
+        return ""
+    return Template(guide).safe_substitute(finds="\n".join(f'- "{k}": {w}' for k, w in rows))
+
+
+def named_deltas(
+    report: object,
+    state: GameState,
+    pcs: Collection[str],
+    deck: object,
+    seen: GameState | None = None,
+) -> tuple[list[StateDelta], list[tuple[object, str]]]:
+    """The names and histories the narration gave special finds here, each kept once.
+
+    A find may be named when the party saw it this turn (``seen``, the state before items
+    moved); the name then follows it to whoever holds it now, or stays on the record alone
+    once it was used up."""
+    rows = report.get("named_finds") if isinstance(report, dict) else None
+    if not rows or not isinstance(deck, TreasureDeck):
+        return [], []
+    known, bad = finds(state), []
+    used = _names(state) | {n.lower() for n in deck.item_names()}
+    units = deck.coin_units() if isinstance(deck, Coins) else {}
+    holdings: dict[str, dict[str, int]] = {}
+    loans: dict[str, list[JSON]] = {}
+    slots: dict[str, JSON] = {}
+    named = False
+    for row in rows if isinstance(rows, list) else [rows]:
+        data = row if isinstance(row, dict) else {}
+        item = data.get("item") if isinstance(data.get("item"), str) else ""
+        key = next((k for k in known if k.lower() == item.strip().lower()), None)
+        name, history = _text(data.get("name")), _text(data.get("history"))
+        if key is None or _holder(seen or state, key, pcs) is None:
+            bad.append((row, "only a special find the party has found here can be named"))
+        elif known[key].get("name") is not None:
+            bad.append((row, f"{key} already has its name and history"))
+        elif (
+            not name
+            or len(name.split()) > NAME_WORDS
+            or name.lower() in used
+            or coin(name, units)  # a coin's name would turn the find into money
+        ):
+            bad.append((row, f"a find needs a new name of up to {NAME_WORDS} words"))
+        elif not history or len(history.split()) > HISTORY_WORDS:
+            bad.append((row, f"a find needs a one-line history of up to {HISTORY_WORDS} words"))
+        else:
+            picked = {
+                own: _text(data.get(field))
+                for field, own in PICKS.items()
+                if known[key].get(own) is None
+            }
+            find = {**known[key], **{k: v for k, v in picked.items() if v}}
+            if why := deck.check_find(find):
+                bad.append((row, why))
+                continue
+            del known[key]
+            known[name] = {**find, "name": name, "history": history}
+            used.add(name.lower())
+            named = True
+            for eid, entity in state.entities.items():  # the name follows it, loans too
+                worn = slots.get(eid, entity.attrs.get(IN_USE))
+                if isinstance(worn, dict) and any(
+                    isinstance(r, dict) and r.get("find") == key for r in worn.values()
+                ):
+                    slots[eid] = {
+                        s: {**r, "find": name} if r.get("find") == key else r
+                        for s, r in worn.items()
+                    }
+                held = holdings.get(eid, carried(entity.attrs))
+                if key in held:
+                    holdings[eid] = held
+                    held[name] = held.pop(key)
+                owed = loans.get(eid, borrowed(entity.attrs))
+                if any(str(r.get("item", "")).lower() == key.lower() for r in owed):
+                    loans[eid] = [
+                        {**r, "item": name} if str(r.get("item", "")).lower() == key.lower() else r
+                        for r in owed
+                    ]
+    if not named:
+        return [], bad
+    record = {**(state.campaign or {}), FINDS: known}
+    deltas = [StateDelta("set", eid, ITEMS, items) for eid, items in holdings.items()]
+    deltas += [StateDelta("set", eid, BORROWED, rows) for eid, rows in loans.items()]
+    deltas += [StateDelta("set", eid, IN_USE, table) for eid, table in slots.items()]
+    return [*deltas, StateDelta("set", CAMPAIGN_TARGET, "", record)], bad
+
+
+def _text(value: object) -> str:
+    return " ".join(value.split()) if isinstance(value, str) else ""
+
+
+def _names(state: GameState) -> set[str]:
+    """Every item name in play, so a new name is never one already used."""
+    names = {k.lower() for e in state.entities.values() for k in carried(e.attrs)}
+    return names | {k.lower() for k in finds(state)}

@@ -433,7 +433,18 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 }
 .name-plate.in-party { min-inline-size: 8.5rem; }
 .name-plate > :is(.face, .plate-portrait) { grid-row: 1 / span 3; align-self: center; }
-.name-plate strong { align-self: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.name-plate strong {
+  align-self: center;
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: break-word; /* inside a word only when the word alone can't fit (#563) */
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+.name-plate.foe { border-color: var(--bad); }
+.foe-tag { color: var(--bad); font-weight: 700; }
+.cast-divider { flex: none; align-self: center; padding-inline: var(--space-2); }
 .plate-role { letter-spacing: .06em; font-size: .68rem; }
 
 .face, .plate-portrait {
@@ -451,6 +462,11 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
   font: 700 1.25rem/1 var(--display);
 }
 .in-party > :is(.face, .plate-portrait) { border-radius: var(--radius); }
+/* A hero's bars run under the portrait and name, at full width, so HP and WP read in full
+   in a narrow rail (#563). */
+.name-plate.in-party > :is(.face, .plate-portrait) { grid-row: auto; }
+.name-plate.in-party > .cast-health { grid-column: 1 / -1; }
+.name-plate.in-party strong { -webkit-line-clamp: 3; line-clamp: 3; }
 
 .cast-health {
   display: flex;
@@ -1003,6 +1019,8 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
   font-size: .9rem;
 }
 
+.map-switch { margin-block-start: var(--space-2); font-size: .9rem; }
+
 .map-picture { position: relative; }
 .map-picture img {
   display: block;
@@ -1059,6 +1077,8 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 .map-details:not(:has(.map-place:target)) .map-place[data-current] { display: block; }
 .map-details:has(.map-place:target, [data-current]) .map-instructions { display: none; }
 .map-place p { margin-block-start: var(--space-2); }
+.map-places .map-place { display: block; margin-block-start: var(--space-4); overflow-wrap: anywhere; }
+.map-switch a { display: inline-flex; align-items: center; min-block-size: 2.75rem; }
 
 @media (max-width: 43rem) {
   .map-page .wrapper { padding: 0 max(env(safe-area-inset-left), env(safe-area-inset-right)); }
@@ -1103,6 +1123,7 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 .board-svg .b-tag { fill: var(--facing-paper); }
 .board-svg .b-hatch { stroke: var(--rule); stroke-width: 1.5; }
 .board-svg .b-art { fill: transparent; }
+.board-svg .b-art-wall { fill: transparent; }
 .board-svg .b-grid { fill: none; stroke: var(--paper-edge); stroke-width: 1; }
 .board-svg .b-reach { fill: var(--gold); fill-opacity: .18; }
 .board-svg .b-party { fill: #34567a; stroke: var(--ink); stroke-width: 1.5; }
@@ -1171,18 +1192,32 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
   gap: var(--space-2);
   max-inline-size: 36rem;
 }
-.fight-button { display: flex; align-items: center; gap: var(--space-2); min-inline-size: 0; }
-.fight-button .button { flex: 1; padding-inline: var(--space-3); white-space: nowrap; }
-.fight-button.has-target { grid-column: 1 / -1; }
-.fight-button.has-target .button { flex: 0 0 8.5rem; }
-.fight-at { color: var(--muted); font-style: italic; font-size: .9rem; }
-.fight-button select {
+.fight-button { display: flex; min-inline-size: 0; }
+.fight-button .button, .fight-pick > summary {
   flex: 1;
-  min-inline-size: 0;
   min-block-size: 2.75rem;
-  margin: 0;
-  font-size: .94rem;
+  padding: var(--space-1) var(--space-2);
+  line-height: 1.2;
+  text-wrap: balance;
 }
+.fight-button .button { flex-direction: column; }
+.fight-target { display: block; color: var(--muted); font-size: .8rem; font-weight: 400; }
+.fight-pick { display: flex; flex-direction: column; min-inline-size: 0; }
+.fight-pick > summary { display: flex; align-items: center; justify-content: center; list-style: none; }
+.fight-pick > summary::-webkit-details-marker { display: none; }
+.fight-pick > summary::after { content: "▾"; margin-inline-start: var(--space-1); font-size: .8em; }
+.fight-pick[open] { grid-column: 1 / -1; }
+.fight-pick[open] > summary { background: var(--card); box-shadow: inset 0 0 0 var(--stroke) var(--red); }
+.fight-pick[open] > summary::after { content: "▴"; }
+.fight-targets {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 8rem), 1fr));
+  gap: var(--space-1);
+  padding: var(--space-2) 0 var(--space-1) var(--space-3);
+  border-inline-start: 2px solid var(--rule);
+  margin-block-start: var(--space-1);
+}
+.fight-targets .button { font-size: .9rem; }
 
 .fight-locked > summary, .fight-status > summary { font-size: .86rem; color: var(--muted); }
 .fight-locked ul { margin: var(--space-2) 0 0; padding: 0; list-style: none; font-size: .86rem; }
@@ -1216,7 +1251,6 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
   .fight-panel > summary { padding-inline: var(--space-3); }
   .fight-body { max-block-size: 34dvh; padding-inline: var(--space-3); }
   .single-page .margin-note { inline-size: auto; margin-inline-start: 0; }
-  .fight-button.has-target .button { flex-basis: 7rem; }
 }
 
 /* Wide screens: three columns. The scene rail sits on the left, the story and the text box keep
@@ -1271,12 +1305,7 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
   .web-play .cast-list { flex-direction: column; gap: 0; overflow: visible; }
   .web-play .name-plate { max-inline-size: none; padding: var(--space-2) 0; border: 0; border-radius: 0; background: none; }
   .web-play .name-plate + .name-plate { border-block-start: var(--stroke) solid var(--paper-edge); }
-  .web-play .in-party > :is(.face, .plate-portrait) { inline-size: 3.25rem; }
-  .web-play .fight-actions { grid-template-columns: minmax(0, 1fr); }
-  .web-play .fight-button.has-target { flex-wrap: wrap; row-gap: 0; }
-  .web-play .fight-button.has-target select { margin-block-start: -1px; }
-  .web-play .fight-button.has-target .button { flex: 1 0 100%; }
-  .web-play .fight-at { display: none; }
+  .web-play .fight-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   /* Docked dice (D-076): the latest turn's roll cards at the foot of the fight panel's column.
      The fight panel keeps the rest of the column and scrolls inside it, so its buttons stay
      reachable. */
@@ -1474,19 +1503,27 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 .option.picked { background: var(--card); border-color: var(--gold); box-shadow: 0 1px 2px var(--shadow); }
 .glyph { color: var(--ink); font: 500 3rem/1.05 var(--display); }
 /* A picture from the rules pack (D-121) stands in for the initial; creator.js drops one that fails. */
-.card-picture { display: block; inline-size: 4.5rem; aspect-ratio: 1; overflow: hidden; }
-.card-picture img { display: block; inline-size: 100%; block-size: 100%; object-fit: contain; }
-.card-picture.crop img { inline-size: 170%; max-inline-size: none; block-size: auto; margin-inline-start: -35%; }
-.card-picture + .glyph, .option-portrait + .plate { display: none; }
-.detail-head:has(.option-portrait) { grid-template-columns: minmax(7rem, 44%) minmax(0, 1fr); }
+/* Every picture sits in a frame of one size: scaled to fit whole, standing on the frame's
+   bottom, and fading out over its own bottom 10%, whatever its shape. A card picture may be
+   drawn smaller by its pack's sizes (D-131). */
+.card-picture, .portrait-frame { display: flex; align-items: flex-end; justify-content: center; aspect-ratio: 3 / 4; }
+.card-picture { inline-size: 4.5rem; }
+.card-picture img { max-inline-size: calc(var(--scale, 1) * 100%); max-block-size: calc(var(--scale, 1) * 100%); }
 .option-portrait {
-  justify-self: center;
-  inline-size: 100%;
-  max-block-size: 24rem;
-  object-fit: contain;
-  -webkit-mask-image: linear-gradient(#000 82%, transparent);
-  mask-image: linear-gradient(#000 82%, transparent);
+  max-inline-size: 100%;
+  max-block-size: 100%;
 }
+.card-picture img, .option-portrait {
+  display: block;
+  inline-size: auto;
+  block-size: auto;
+  min-block-size: 0;
+  -webkit-mask-image: linear-gradient(#000 90%, transparent);
+  mask-image: linear-gradient(#000 90%, transparent);
+}
+.card-picture + .glyph, .portrait-frame + .plate { display: none; }
+.detail-head:has(.portrait-frame) { grid-template-columns: minmax(7rem, 44%) minmax(0, 1fr); }
+.portrait-frame { justify-self: center; inline-size: min(100%, 18rem); }
 .option.picked .glyph, .option[aria-current] .glyph { color: var(--red); }
 .option-name::first-letter, .creator-right dd::first-letter, .detail-head h2::first-letter, .chip::first-letter { text-transform: uppercase; }
 .option-note { color: var(--muted); font-size: .8rem; font-style: italic; font-weight: 400; }
@@ -1522,10 +1559,28 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 .stats div { display: grid; grid-template-columns: 8.5rem minmax(0, 1fr); gap: var(--space-3); padding-block: .3rem; }
 .stats dt, .creator-right .ledger dt { color: var(--red); font-size: .74rem; font-weight: 600; letter-spacing: .1em; line-height: 2; text-transform: uppercase; }
 .stats dd, .creator-right .ledger dd { margin: 0; color: var(--ink); text-align: start; }
+@media (max-width: 43rem) {
+  /* On a phone the portrait gets the full width above the name, instead of a
+     narrow column that squeezes both the picture and the stats beside it. */
+  .detail-head:has(.portrait-frame) { grid-template-columns: minmax(0, 1fr); }
+  .detail-head .portrait-frame { inline-size: min(100%, 20rem); }
+  .stats div { grid-template-columns: 7rem minmax(0, 1fr); }
+}
 .detail-choose { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); margin-block: var(--space-5); }
 .chosen { color: var(--good); font: italic 600 1.4rem/1 var(--display); }
 .chosen::before { content: "✓ "; }
 .drop-cap { font-size: 1.05rem; line-height: 1.7; }
+/* Variants of one choice, such as a mage's schools (D-126). */
+.variant-name { margin: 0; color: var(--red); font-variant: small-caps; letter-spacing: .06em; font-size: 1.15rem; }
+.variant-name::first-letter { text-transform: uppercase; }
+.variants { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: var(--space-2); margin: 0 0 var(--space-4); padding: 0; list-style: none; }
+.variant { display: grid; grid-template-columns: auto 1fr; column-gap: var(--space-2); padding: var(--space-3); border: 1px solid transparent; border-radius: var(--radius); color: var(--ink); text-decoration: none; }
+.variant::before { content: "◇"; grid-row: span 2; color: var(--red); }
+.variant b::first-letter { text-transform: uppercase; }
+.variant span { grid-column: 2; color: var(--muted); font-size: .92rem; line-height: 1.45; }
+.variant:hover { border-color: var(--paper-edge); }
+.variant[aria-current] { background: var(--card); border-color: var(--gold); box-shadow: 0 1px 2px var(--shadow); }
+.variant.picked::before { content: "◆"; }
 .drop-cap::first-letter { float: inline-start; padding-inline-end: var(--space-2); color: var(--red); font: 600 4.6rem/.82 var(--display); }
 .flourish { display: block; inline-size: 100%; max-block-size: 2rem; margin-block: var(--space-5) var(--space-2); fill: none; stroke: var(--rule); }
 .traits { list-style: none; padding: 0; }
@@ -1617,3 +1672,32 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 .undo-turn { margin-block-start: var(--space-2); color: var(--muted); font-size: .85rem; }
 .undo-turn summary { cursor: pointer; }
 .undo-turn form { margin-block-start: var(--space-2); }
+
+/* Things to take (issue #569): special finds as cards under the story, then the plain finds. */
+.finds { margin-block-start: var(--space-4); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
+.finds .fight-actions { align-items: start; }
+.find-card {
+  border: var(--stroke) solid var(--paper-edge);
+  background: var(--facing-paper);
+  border-radius: var(--radius);
+  padding: var(--space-2) var(--space-3);
+  font-size: .86rem;
+  overflow-wrap: anywhere;
+}
+.find-card > summary { min-block-size: 2.75rem; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); cursor: pointer; }
+.finds .roll-badge, .inventory .roll-badge, .attributes .roll-badge { font-size: .8125rem; }
+.find-effect { margin: var(--space-1) 0 0; }
+.find-card > summary .muted { color: var(--muted); }
+.find-compare { display: grid; grid-template-columns: auto 1fr; gap: var(--space-1) var(--space-3); margin: var(--space-2) 0; }
+.find-compare dt { color: var(--muted); }
+.find-compare dd { margin: 0; }
+.find-line { margin: 0; overflow-wrap: anywhere; }
+.find-pick { display: flex; gap: var(--space-2); flex-wrap: wrap; }
+.find-pick select { min-block-size: 2.75rem; max-inline-size: 100%; }
+.find-base { display: block; color: var(--muted); font-size: .86rem; }
+@media (max-width: 43rem) {
+  .find-compare { grid-template-columns: 1fr; }
+  .find-compare dd { margin-block-end: var(--space-1); }
+}
+
+.attributes details p { font-size: 1rem; }

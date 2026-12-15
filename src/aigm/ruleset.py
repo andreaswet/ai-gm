@@ -6,13 +6,16 @@ Core code must depend on these types only, never on a concrete ruleset.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Protocol, runtime_checkable
 
 from aigm.dice import Dice
 
 JSON = dict[str, Any]
+
+START_FOE = "start_foe"
+"""The attribute holding a start foe's kind from the rules pack (D-129)."""
 
 DANGER_WORDS = ("weak", "normal", "tough")
 """How dangerous a character is the first time it fights, in words (D-033)."""
@@ -99,6 +102,10 @@ class Resolution:
     ``details["acting"]`` may list the IDs of other characters who took part in the
     action, such as a group making one attempt together; the narrator is not told that
     they did nothing this turn.
+
+    ``details["encounter"]`` is ``True`` when the ruleset rolled that a random encounter
+    happens (D-119). The pipeline then writes ``details["encounter_source"]``: ``"table"``
+    when the setting's encounter table gave it, else ``"made up"`` (D-128).
 
     ``details["picks"]`` is written by the pipeline, not the ruleset: the
     player's picks at a waiting roll, in order, so the turn can be replayed (D-038).
@@ -377,6 +384,14 @@ class ExtraBars(Protocol):
     def bars(self, character: JSON) -> tuple[Bar, ...]: ...
 
 
+@runtime_checkable
+class SheetFacts(Protocol):
+    """Optional: figures the rules work out from a player character's sheet, such as a
+    damage bonus, shown on the character sheet as ``(label, value)`` rows (#565)."""
+
+    def sheet_facts(self, character: JSON) -> tuple[tuple[str, str], ...]: ...
+
+
 @dataclass(frozen=True)
 class AbilityRow:
     """One line of the Abilities drawer (D-093): what the ability costs and does, and its
@@ -448,6 +463,94 @@ class Coins(Protocol):
 
 
 @runtime_checkable
+class Loot(Protocol):
+    """Optional: whether the party may take what someone carries (issue #569)."""
+
+    def loot_refusal(self, holder: str, state: JSON) -> str | None:
+        """Why nothing can be taken from ``holder`` yet, or ``None`` once they are beaten.
+        Without this protocol only the dead can be looted."""
+        ...
+
+    def worn_gear(self, holder: str, state: JSON) -> dict[str, list[StateDelta]]:
+        """What ``holder`` has in hand or on, kept in the ruleset's own fields rather than
+        in ``items``: each item's name with one delta per copy, each taking one off them."""
+        ...
+
+
+@dataclass(frozen=True)
+class Find:
+    """One card drawn from a treasure deck (D-134): a plain item and how many, or a special
+    find. ``special`` holds what code knows of it: ``card``, ``category``, the base ``item``
+    and the ``effect`` (``None`` when the card leaves the pick to the AI), and the effect's
+    ``spell`` or ``skill``. A special find's ``item`` is empty until the AI picks one."""
+
+    item: str
+    count: int = 1
+    special: JSON | None = None
+    trap: JSON | None = None
+    """A catch the finder may spring (issue #593): what to roll and the harm, for the rules'
+    :meth:`Traps.spring_trap`. A trap with no ``item`` lays nothing."""
+    hidden: JSON | None = None
+    """Contents that show only once identified: ``{"name", "skill", "table"}``, with
+    ``item`` the true contents (issue #593)."""
+    spells: tuple[str, ...] | None = None
+    """The spells a rolled grimoire holds (issue #593), maybe none; ``None`` for anything
+    that is not a grimoire."""
+
+
+@dataclass(frozen=True)
+class FindLines:
+    """A special find in the player's words (issue #569): ``kind`` ("Weapon · Sword"),
+    ``effect`` in one line, and for a weapon or armor ``compare``: this find and what the
+    hero has now, each "name · one number"."""
+
+    kind: str
+    effect: str
+    compare: tuple[str, str] | None = None
+
+
+@runtime_checkable
+class TreasureDeck(Protocol):
+    """Optional: a rules pack's treasure deck and the qualities a special find may have
+    (D-134, D-135)."""
+
+    def draw_treasure(self, count: int, drawn: Sequence[str], dice: Dice) -> list[Find]:
+        """``count`` cards; special cards in ``drawn`` are out of the deck for this game."""
+        ...
+
+    def check_find(self, special: JSON) -> str | None:
+        """Why a special find's item and effect are not allowed, or ``None``."""
+        ...
+
+    def used_up(self, special: JSON) -> bool:
+        """Whether a special find is gone once used, such as a scroll or a potion."""
+        ...
+
+    def find_lines(self, special: JSON, character: JSON | None) -> FindLines:
+        """What the player sees of a special find, next to ``character``'s own gear."""
+        ...
+
+    def describe_find(self, special: JSON) -> str:
+        """A special find in a few words for the models: what code knows of it, and the
+        choices it still leaves open."""
+        ...
+
+    def item_names(self) -> Collection[str]:
+        """Every item the rules know by name, plain treasure cards included: a special
+        find's name is never one of them, so it can't be mistaken for ordinary gear."""
+        ...
+
+
+@runtime_checkable
+class Traps(Protocol):
+    """Optional: springing a trap a treasure card laid (issue #593)."""
+
+    def spring_trap(self, trap: JSON, victim: str, state: JSON, dice: Dice) -> Resolution:
+        """The roll to avoid ``trap`` and its harm to ``victim`` on a failure."""
+        ...
+
+
+@runtime_checkable
 class Sessions(Protocol):
     """Optional: the play session a player character is in, counted from 1, or ``None``
     when the rules keep no sessions (D-099). Bond scenes come at most once a session."""
@@ -471,6 +574,9 @@ class CreationOption:
     """Short words a filter chip matches."""
     description: str = ""
     facts: tuple[str, ...] = ()
+    variant_of: str = ""
+    """A shared name for options that are one choice with variants, such as one profession
+    with several schools: the creator shows them as one card (D-126)."""
 
 
 @dataclass(frozen=True)
@@ -488,6 +594,10 @@ class CreationStep:
     """True when the player may type their own answer instead of picking an option."""
     facts: tuple[str, ...] = ()
     """What the step shows besides its options, such as rolled numbers."""
+    panel: str | None = None
+    """Steps with the same panel show together on one page under this title (issue #535)."""
+    summary: bool = False
+    """Only carries the hero's numbers for the creator's summary; it is no page of its own."""
 
 
 @runtime_checkable

@@ -34,6 +34,7 @@ CODE_ONLY = (
     LAST_PLACE,
     "founder",
     "sheet",
+    "sheet_tries",
     "knows_player",
     "relationship",
     "companion",
@@ -48,8 +49,12 @@ CODE_ONLY = (
     "talk",
     "bonds",
     "bond_scene",
+    "treasure",
+    "specials",
+    "traps",
 )
-"""Fields only code writes: the last known place, a faction's founder, a person's sheet,
+"""Fields only code writes: the last known place, a place's treasure cards (D-134),
+a faction's founder, a person's sheet,
 what they know about the player, how they feel about them, whether and how they travel
 with the party, and the promises between them and the player (D-032, D-059, D-067, D-068,
 D-070, D-079), and a group's standing with the player and its past goals (D-080),
@@ -162,6 +167,8 @@ def check_extracted(
     if delta.op == "set" and (place := state.entities.get(delta.target)) is not None:
         if place.kind == "place":
             return _check_place_rewrite(delta, place.attrs)
+    if delta.path.split(".")[0] == "beyond" and delta.target in state.entities:
+        return "whether a place is beyond the map is set when it is made (D-141)"
     if delta.op == "set":
         entity = state.entities.get(delta.target)
         if delta.path not in (*TEXT_LIMITS, HOME):
@@ -204,7 +211,7 @@ def check_extracted(
 
 PLACE_LIMIT = 60
 """Word limit of a place's description (D-030)."""
-PLACE_FIXED = ("scale", "inside", "name", "label", "items")
+PLACE_FIXED = ("scale", "inside", "beyond", "name", "label", "items")
 
 
 def _check_place_rewrite(delta: StateDelta, attrs: JSON) -> str | None:

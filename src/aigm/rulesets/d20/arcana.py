@@ -9,10 +9,13 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING
 
-from aigm.core.delta import SCENE_TARGET
-from aigm.ruleset import JSON, Action, IntentError, StateDelta
+from aigm.core.delta import CAMPAIGN_TARGET, SCENE_TARGET
+from aigm.core.names import entity_title
+from aigm.dice import BACKGROUND
+from aigm.finds import HIDDEN, records
+from aigm.ruleset import JSON, Action, IntentError, Resolution, StateDelta
 from aigm.rulesets.d20 import fight as fights
-from aigm.rulesets.d20 import lasting, magic
+from aigm.rulesets.d20 import lasting, magic, treasure
 from aigm.rulesets.d20.magic import Spell
 
 if TYPE_CHECKING:
@@ -20,11 +23,13 @@ if TYPE_CHECKING:
     from aigm.rulesets.d20 import D20, _Changes
 
 SUMMONED = "summoned"
+ATTACK_DICE = "attack_dice"
+"""A summoned helper's damage dice on each attack that deals damage, set by power (#458)."""
 BOUND = "bound_items"
 STORES = "wp_stores"
 FADES = "wp_stores_fade"
 """Sheet entry: when each item's stored WP fades on the clock (``None``: kept for good)."""
-FIELDS = (SUMMONED, BOUND, STORES, FADES, "died_at", "raised")
+FIELDS = (SUMMONED, ATTACK_DICE, BOUND, STORES, FADES, "died_at", "raised")
 EFFECTS = ("summon", "resurrect", "bind", "charge", "permanence")
 
 
@@ -63,7 +68,7 @@ def land(
     if spell.effect == "summon":
         return _summon(rules, spell, changes, caster, state, power, fight, dice, row)
     if spell.effect == "resurrect":
-        row.update(_resurrect(rules, spell, changes, caster, eid, power))
+        row.update(_resurrect(rules, spell, changes, caster, eid, power, dice))
     elif spell.effect == "bind":
         item, inner = params.get("item"), params.get("bound_spell")
         _held(changes[caster], item)
@@ -73,6 +78,10 @@ def land(
         table[str(item)] = {"spell": inner, "power": power}
         changes.set(caster, BOUND, table)
         row["bound"] = {"item": item, "spell": inner}
+    elif spell.effect == "charge" and (
+        find := treasure.mine(changes[caster], params.get("item"), records(state))
+    ):
+        _charge_find(spell, changes, caster, state, find, power, params.get("amount"), row)
     elif spell.effect == "charge":
         item = params.get("item")
         _held(changes[caster], item)
@@ -107,6 +116,134 @@ def land(
             row["permanent"] = name
         row["will_lost"] = _lose_will(rules, changes, caster)
     return fight
+
+
+def _charge_find(
+    spell: Spell,
+    changes: _Changes,
+    caster: str,
+    state: JSON,
+    find: str,
+    power: int,
+    amount: object,
+    row: JSON,
+) -> None:
+    """Charge fills a special find that stores WP, up to what it holds; it never fades."""
+    found = records(state)[find]
+    if found.get("effect") != "store_wp":
+        raise IntentError(f"{find} can't store WP")
+    have = changes[caster].get("wp", 0)
+    if type(amount) is not int or not 0 < amount <= have:
+        raise IntentError(f"store a number of WP the caster has (up to {have})")
+    now = treasure.stored(found)
+    room = min(treasure.STORE - now, spell.amount * power if spell.amount else have)
+    amount = max(0, min(amount, room))
+    changes.set(caster, "wp", have - amount)
+    changes.deltas.append(treasure.record(state, {find: {treasure.STORED: now + amount}}))
+    row["charged"] = {"item": find, "wp": now + amount}
+
+
+def identify(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
+    """Roll the study skill or a school to learn the spell a special find holds (p. 59): on
+    a success it is known for good, to whoever holds it (D-137)."""
+    from aigm.rulesets.d20 import roll_under
+
+    char, actor = state["entities"][action.actor], action.actor
+    who = entity_title(char) or actor
+    if unknown := treasure.mine(char, action.params.get("item"), unknowns(state)):
+        return _examine(rules, action, state, dice, unknown)
+    found = records(state)
+    key = treasure.mine(char, action.params.get("item"), found)
+    if key is None:
+        raise IntentError(f"{who} holds no special find called {action.params.get('item')!r}")
+    row = found[key]
+    if row.get("effect") not in treasure.SPELL_EFFECTS or not row.get("spell"):
+        raise IntentError(f"{key} holds no spell to identify")
+    if row.get(treasure.IDENTIFIED):
+        raise IntentError(f"{key} is already identified: it holds {row['spell']}")
+    magic_rules = rules.pack.magic
+    if magic_rules is None:
+        raise IntentError("these rules have no magic")
+    owned = char.get("skills") if isinstance(char.get("skills"), dict) else {}
+    tries = [magic_rules.study_skill, *(s for s in magic_rules.schools if s in owned)]
+    chances = []
+    for skill in (s for s in tries if s):
+        try:
+            chances.append((rules._target(char, skill, who)[1], skill))
+        except IntentError:
+            continue
+    if not chances:
+        raise IntentError(f"{who} has no skill to identify magic with")
+    chance, skill = max(chances)
+    banes = rules._condition_banes(char, rules._target(char, skill, who)[0], skill)
+    boons = treasure.item_boons(char, skill, found)  # a held find's boon (D-137)
+    roll = roll_under(chance, boons, banes, dice, f"{skill} roll to identify {key}")
+    details: JSON = {
+        "skill": skill,
+        "target": chance,
+        "roll": roll.kept,
+        "natural": roll.natural,
+        "slip": [
+            *(["Boon", b] for b in boons),
+            *(["Bane", b] for b in banes),
+            ["Roll", f"{skill} {roll.kept} against {chance}"],
+        ],
+    }
+    if not roll.success:
+        return Resolution(False, f"{who} can't make out the magic in {key}", [], details)
+    delta = treasure.record(state, {key: {treasure.IDENTIFIED: True}})
+    return Resolution(
+        True, f"{who} identifies the spell in {key}: {row['spell']}", [delta], details
+    )
+
+
+def unknowns(state: JSON) -> dict[str, JSON]:
+    """Unknown contents on the campaign record, by item name (issue #593)."""
+    table = (state.get("campaign") or {}).get(HIDDEN)
+    return {k: v for k, v in table.items() if isinstance(v, dict)} if table else {}
+
+
+def reveal(state: JSON, holder: str, key: str) -> tuple[str, list[StateDelta]]:
+    """The true contents of the unknown ``key`` the holder carries, and the deltas that
+    name it so: the item renamed, the record's entry gone."""
+    true = str(unknowns(state)[key]["item"])
+    items = dict(state["entities"][holder].get("items") or {})
+    count = items.pop(key, 0)
+    match = next((k for k in items if k.lower() == true.lower()), true)
+    items[match] = items.get(match, 0) + count
+    campaign = dict(state.get("campaign") or {})
+    campaign[HIDDEN] = {k: v for k, v in unknowns(state).items() if k != key}
+    return match, [
+        StateDelta("set", holder, "items", items),
+        StateDelta("set", CAMPAIGN_TARGET, "", campaign),
+    ]
+
+
+def _examine(rules: D20, action: Action, state: JSON, dice: Dice, key: str) -> Resolution:
+    """A roll of the card's skill tells what an unknown find holds (issue #593); on a
+    failure the GM's secret roll on the card's table says what it seems to be."""
+    from aigm.rulesets.d20 import roll_under
+
+    char, actor = state["entities"][action.actor], action.actor
+    who = entity_title(char) or actor
+    row = unknowns(state)[key]
+    if row.get("guess"):
+        raise IntentError(f"{who} already thinks the {key} is {row['guess']}")
+    skill = str(row.get("skill"))
+    attribute, chance = rules._target(char, skill, who)
+    banes = rules._condition_banes(char, attribute, skill)
+    roll = roll_under(chance, [], banes, dice, f"{skill} roll to tell what the {key} holds")
+    details: JSON = {"skill": skill, "target": chance, "roll": roll.kept, "natural": roll.natural}
+    if roll.success:
+        true, deltas = reveal(state, actor, key)
+        return Resolution(True, f"{who} sees what the {key} is: {true}", deltas, details)
+    table = [str(t) for t in row.get("table") or [row["item"]]]
+    (pick,) = dice.roll(1, len(table), label=f"{BACKGROUND}the GM's secret roll")
+    guess = table[pick - 1]
+    campaign = dict(state.get("campaign") or {})
+    campaign[HIDDEN] = {**unknowns(state), key: {**row, "guess": guess}}
+    delta = StateDelta("set", CAMPAIGN_TARGET, "", campaign)
+    return Resolution(False, f"{who} thinks the {key} is {guess}", [delta], details)
 
 
 def _lasting_item(changes: _Changes, caster: str, item: object, power: int) -> str:
@@ -182,6 +319,8 @@ def _summon(
     }
     if spell.amount:
         value.update(hp=spell.amount * power, max_hp=spell.amount * power)
+    if spell.level_dice:  # its attacks hit harder at higher power (#458)
+        value[ATTACK_DICE] = list(spell.level_dice[min(power, len(spell.level_dice)) - 1])
     changes.deltas.append(StateDelta("create", eid, "", value))
     changes.deltas.append(StateDelta("add", SCENE_TARGET, "present", eid))
     row["summoned"] = value["name"]
@@ -191,11 +330,11 @@ def _summon(
 
 
 def _resurrect(
-    rules: D20, spell: Spell, changes: _Changes, caster: str, eid: str, power: int
+    rules: D20, spell: Spell, changes: _Changes, caster: str, eid: str, power: int, dice: Dice
 ) -> JSON:
     """Bring back someone dead within the time the power level allows, one try each: the
     caster gives up a point of the WP attribute for good and the raised lose skill levels."""
-    from aigm.rulesets.d20 import ACTIVITY_TIME, ROUND
+    from aigm.rulesets.d20 import DAY, ROUND, SHIFT, STRETCH
 
     char, who = changes[eid], changes.name(eid)
     if not char.get("dead"):
@@ -205,11 +344,22 @@ def _resurrect(
     changes.set(eid, "raised", True)
     died = char.get("died_at")
     window = spell.within[min(power, len(spell.within)) - 1] if spell.within else "round"
-    limit = ACTIVITY_TIME.get(window, ROUND)
+    limit = {"round": ROUND, "stretch": STRETCH, "shift": SHIFT, "day": DAY, "week": 7 * DAY}[
+        window
+    ]
     if not isinstance(died, int) or changes.clock - died > limit:
         return {"note": f"{who} has been dead too long for this power"}
     _lose_will(rules, changes, caster)
-    skills = {k: max(1, v - spell.amount) for k, v in (char.get("skills") or {}).items()}
+    lost = spell.amount
+    if spell.loss_dice:  # one roll, taken from each skill in the group (#458)
+        lost = sum(dice.roll(*spell.loss_dice, label=f"{who} skill levels lost"))
+    group = spell.loss_skills
+    skills = {
+        k: max(min(v, spell.loss_floor), v - lost)
+        if not group or k in group or rules.pack.skills.get(k) in group
+        else v
+        for k, v in (char.get("skills") or {}).items()
+    }
     for key, value in (("dead", None), ("died_at", None), ("death", None), ("hp", 1)):
         changes.set(eid, key, value)
     if skills:

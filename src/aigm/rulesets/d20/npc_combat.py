@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from aigm.core.names import entity_title
+from aigm.finds import records
 from aigm.ruleset import JSON, Action, FoeTurn, Pick
 from aigm.rulesets.d20 import abilities, equipment, lasting, magic, maneuvers, spell_effects
 from aigm.rulesets.d20 import fight as fights
@@ -14,6 +15,7 @@ from aigm.rulesets.d20.magic import Spell
 if TYPE_CHECKING:
     from aigm.dice import Dice
     from aigm.rulesets.d20 import D20, D20Roll
+    from aigm.rulesets.d20.pack import Weapon
 
 
 @dataclass(frozen=True)
@@ -142,8 +144,8 @@ def options_for(
         if not attacker_is_monster:
             options.extend(
                 (f"parry:{w}", f"Parry with {w}")
-                for w in equipment.parries(rules, char)
-                if not ranged or w == char.get("shield")
+                for w, weapon in equipment.parries(rules, char).items()
+                if not ranged or (w == char.get("shield") and not weapon.no_shot_parry)
             )
     return (("take", "Take the blow"), *options) if options else ()
 
@@ -166,14 +168,20 @@ def free_defences(
         if ability.effect == "free_parry" and not attacker_is_monster:
             out.extend(
                 (f"parry+{ability.name}:{w}", f"Parry with {w} ({ability.name})")
-                for w in equipment.parries(rules, char)
-                if not ranged or w == char.get("shield")
+                for w, weapon in equipment.parries(rules, char).items()
+                if not ranged or (w == char.get("shield") and not weapon.no_shot_parry)
             )
     return (("take", "Take the blow"), *out) if out else ()
 
 
 def defend(
-    rules: D20, action: Action, state: JSON, target: str, dice: Dice
+    rules: D20,
+    action: Action,
+    state: JSON,
+    target: str,
+    dice: Dice,
+    feint: list[str] | None = None,
+    used: Weapon | None = None,
 ) -> tuple[str, D20Roll, str, abilities.Ability | None] | None:
     if not isinstance(action, DefendedAttack) or action.defence == "take":
         return None
@@ -182,11 +190,25 @@ def defend(
         return None
     how, _, item = action.defence.partition(":")
     how, _, name = how.partition("+")
+    struck = used or rules._wielded(state["entities"][action.actor])
+    if how == "parry" and struck is not None and struck.no_parry:
+        return None  # a blow that can't be parried (D-140)
     foe = state["entities"][target]
     weapon = rules.pack.weapons.get(item)
     banes = rules._song(state, target, True)
+    banes += rules._parry_banes(how, struck)
+    if action.params.get("drop") and rules.pack.gear.special_attacks:
+        banes.append("a drop strike")  # D-140
+    banes += feint or []
     reaction = rules._defend(
-        how, foe, entity_title(foe) or target, dice, weapon, npc=True, banes=banes
+        how,
+        foe,
+        entity_title(foe) or target,
+        dice,
+        weapon,
+        npc=True,
+        banes=banes,
+        found=records(state),
     )
     free = rules.pack.abilities.get(name) if name else None
     return (how, reaction, item, free) if reaction else None

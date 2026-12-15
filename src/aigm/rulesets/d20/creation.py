@@ -1,17 +1,20 @@
 """d20 character creation, one step at a time (D-055, issue #223).
 
 The steps, in order: a ready-made character (optional), kin, profession, age, name,
-nickname (optional), attributes, derived ratings, trained skills, heroic ability, weakness,
-gear, gear choices, memento, appearance. Every list comes from the rules pack's
-``[creation]`` table, never from code (golden rule 5). A draft is plain JSON: ``{"ready",
-"kin", "profession", "age", "name", "nickname", "rolled", "swapped", "skills", "ability",
-"weakness", "kit", "picks", "food", "coins", "memento", "look"}``, each set once chosen.
+gender (optional), nickname (optional), attributes, derived ratings, trained skills, heroic
+ability, weakness, gear, gear choices, memento, appearance. Every list comes from the rules
+pack's ``[creation]`` table, never from code (golden rule 5), except a plain default for
+gender. A draft is plain JSON: ``{"ready", "kin", "profession", "age", "name", "gender",
+"nickname", "rolled", "swapped", "skills", "ability", "weakness", "kit", "picks", "food",
+"coins", "memento", "look"}``, each set once chosen.
 Any list step can be rolled on its own (the ``roll`` option), weighted where the pack
 gives weights (issue #325).
 """
 
 from __future__ import annotations
 
+from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -22,6 +25,8 @@ if TYPE_CHECKING:
     from aigm.dice import Dice
     from aigm.rulesets.d20.pack import RulesPack
 
+GENDERS = ("Female", "Male")
+"""The gender step's options when the pack lists none; the player may also type their own."""
 TEXT_LIMIT = 30
 """Most words in a typed name, memento or appearance."""
 NONE = "none"
@@ -36,7 +41,8 @@ ROLLED = ("kin", "profession", "age", "name", "weakness", "gear", "memento", "lo
 class Kin:
     description: str = ""
     facts: tuple[str, ...] = ()
-    ability: str = ""
+    abilities: tuple[str, ...] = ()
+    """Kin abilities every character of this kin starts with (``ability`` or ``abilities``)."""
     weight: int = 1
     names: tuple[str, ...] = ()
     movement: int | None = None
@@ -46,8 +52,9 @@ class Kin:
 
 @dataclass(frozen=True)
 class Kit:
-    weapons: tuple[str, ...] = ()
-    """The first is in hand, the rest at hand."""
+    weapons: tuple[tuple[str, ...], ...] = ()
+    """The first is in hand, the rest at hand. An entry with several weapons is a choice
+    of one (#457), picked as a gear line after the ``choose`` lines."""
     armor: str | None = None
     items: tuple[str, ...] = ()
     helmet: str | None = None
@@ -57,6 +64,22 @@ class Kit:
     """Dice of food rations, rolled when the kit is picked."""
     coins: tuple[int, int] | None = None
     """Dice of the creation table's ``coin``, rolled when the kit is picked."""
+
+    @property
+    def lines(self) -> tuple[tuple[str, ...], ...]:
+        """Gear lines to pick one from: item lines, then weapon choices."""
+        return self.choose + tuple(w for w in self.weapons if len(w) > 1)
+
+    def armed(self, picks: dict[str, str]) -> list[str]:
+        """The kit's weapons, with each choice replaced by its pick."""
+        out, line = [], len(self.choose)
+        for options in self.weapons:
+            if len(options) == 1:
+                out.append(options[0])
+            elif str(line) in picks:
+                out.append(picks[str(line)])
+            line += len(options) > 1
+        return out
 
 
 @dataclass(frozen=True)
@@ -70,6 +93,8 @@ class Profession:
     nicknames: tuple[str, ...] = ()
     schools: tuple[str, ...] = ()
     """A mage's schools to pick from (D-101): a mage gets magic instead of an ability."""
+    group: str = ""
+    """Professions that share a group are shown as one choice with variants (D-126)."""
 
 
 @dataclass(frozen=True)
@@ -91,6 +116,7 @@ class Creation:
     mementos: tuple[str, ...] = ()
     looks: tuple[str, ...] = ()
     names: tuple[str, ...] = ()
+    genders: tuple[str, ...] = GENDERS
     attribute_floor: int = 1
     movement_attribute: str | None = None
     movement_rows: tuple[tuple[int, int], ...] = ()
@@ -157,10 +183,15 @@ def parse_creation(
         movement = row.get("movement")
         if movement is not None and (type(movement) is not int or movement < 1):
             raise ValueError(f"{where}.movement must be a positive whole number")
+        if "ability" in row and "abilities" in row:
+            raise ValueError(f"{where} needs ability or abilities, not both")
+        one = str(row.get("ability", ""))
         kins[k] = Kin(
             str(row.get("description", "")),
             _texts(row.get("facts", []), f"{where}.facts"),
-            str(row.get("ability", "")),
+            _texts(row["abilities"], f"{where}.abilities")
+            if "abilities" in row
+            else ((one,) if one else ()),
             _weight(row, where),
             _texts(row.get("names", []), f"{where}.names"),
             movement,
@@ -177,10 +208,13 @@ def parse_creation(
             raise ValueError(f"{where}.skills needs at least {count} of the pack's skills")
         kits = []
         for kit in row.get("kits", []):
-            held = kit.get("weapons", [kit["weapon"]] if kit.get("weapon") else [])
+            held = [
+                (w,) if isinstance(w, str) else _texts(w, f"{where}.kits.weapons")
+                for w in kit.get("weapons", [kit["weapon"]] if kit.get("weapon") else [])
+            ]
             worn, helmet = kit.get("armor"), kit.get("helmet")
             if (
-                any(w not in weapons for w in held)
+                any(w not in weapons for options in held for w in options)
                 or (worn is not None and worn not in armor)
                 or (helmet is not None and helmet not in (helmets or {}))
             ):
@@ -212,6 +246,7 @@ def parse_creation(
             _weight(row, where),
             _texts(row.get("nicknames", []), f"{where}.nicknames"),
             schools,
+            str(row.get("group", "")),
         )
     ages = {}
     for name, row in _table(data.get("ages"), "creation.ages").items():
@@ -225,6 +260,7 @@ def parse_creation(
         key: _texts(data.get(key, []), f"creation.{key}")
         for key in ("weaknesses", "mementos", "looks", "names")
     }
+    genders = _texts(data["genders"], "creation.genders") if "genders" in data else GENDERS
     floor = data.get("attribute_floor", 1)
     if type(floor) is not int or floor < 1:
         raise ValueError("creation.attribute_floor must be a positive whole number")
@@ -242,6 +278,7 @@ def parse_creation(
         professions,
         ages,
         **lists,
+        genders=genders,
         attribute_floor=floor,
         movement_attribute=by,
         movement_rows=rows,
@@ -298,6 +335,10 @@ def _needed(creation: Creation, draft: JSON) -> int:
     return _own(creation, draft) + (age.extra_skills if age else 0)
 
 
+WHO = "Age and name"
+"""The panel that shows age, name, gender and nickname together (issue #535)."""
+
+
 def steps(pack: RulesPack, draft: JSON) -> list[CreationStep]:
     creation = pack.creation
     if creation is None:
@@ -312,9 +353,7 @@ def steps(pack: RulesPack, draft: JSON) -> list[CreationStep]:
         return tuple(CreationOption(n, n) for n in names)
 
     kins = tuple(
-        CreationOption(
-            k, k, description=v.description, facts=(*v.facts, v.ability) if v.ability else v.facts
-        )
+        CreationOption(k, k, description=v.description, facts=(*v.facts, *v.abilities))
         for k, v in creation.kins.items()
     )
     professions = tuple(
@@ -324,6 +363,7 @@ def steps(pack: RulesPack, draft: JSON) -> list[CreationStep]:
             tags=(v.key,),
             description=v.description,
             facts=(f"Key attribute: {v.key}", f"Skills: {', '.join(v.skills)}"),
+            variant_of=v.group,
         )
         for k, v in creation.professions.items()
     )
@@ -341,11 +381,18 @@ def steps(pack: RulesPack, draft: JSON) -> list[CreationStep]:
     attributes = _attributes(pack, draft)
     rolled = draft.get("rolled")
     attribute_facts = tuple(f"{a} {rolled[a]}" for a in pack.attributes) if rolled else ()
+    # Tap an attribute, then pick its partner (issue #535): each swap under both of its two.
     swaps = (
         tuple(
-            CreationOption(f"swap:{a}:{b}", f"Swap {a} and {b}", family="swap")
-            for i, a in enumerate(pack.attributes)
-            for b in pack.attributes[i + 1 :]
+            CreationOption(
+                f"swap:{a}:{b}",
+                f"{a} {b}",
+                description=f"Swap {a} ({rolled[a]}) and {b} ({rolled[b]})",
+                variant_of=a,
+            )
+            for a in pack.attributes
+            for b in pack.attributes
+            if a != b
         )
         if rolled and not draft.get("swapped")
         else ()
@@ -354,20 +401,27 @@ def steps(pack: RulesPack, draft: JSON) -> list[CreationStep]:
     kin = creation.kins.get(draft.get("kin") or "")
     if attributes:
         movement = _movement(creation, kin, attributes)
+        bonuses = {
+            a: next((d for up_to, d in pack.bonus if attributes[a] <= up_to), 0)
+            for a in pack.bonus_attributes
+            if a in attributes
+        }
         derived = (
             f"HP {attributes[pack.hp_attribute]}",
             f"WP {attributes[pack.wp_attribute]}",
             *((f"Movement {movement}",) if movement is not None else ()),
             *(f"{a} {attributes[a]}" for a in pack.attributes),
+            *(f"Damage bonus {a}: +D{d}" for a, d in bonuses.items() if d),
         )
     kit = _kit(creation, draft)
     picks = draft.get("picks") or {}
-    lines = kit.choose if kit else ()
+    lines = kit.lines if kit else ()
     roll = (CreationOption(ROLL, "Roll for it", family="roll"),)
 
     def kit_facts(k: Kit) -> tuple[str, ...]:
         return (
-            *(x for x in (*k.weapons, k.armor, k.helmet, *k.items) if x),
+            *(" / ".join(w) for w in k.weapons),
+            *_counted(x for x in (k.armor, k.helmet, *k.items) if x),
             *(f"One of: {' / '.join(line)}" for line in k.choose),
             *((f"{k.food[0]}D{k.food[1]} {creation.food_item}",) if k.food else ()),
             *((f"{k.coins[0]}D{k.coins[1]} {creation.coin}",) if k.coins else ()),
@@ -375,13 +429,18 @@ def steps(pack: RulesPack, draft: JSON) -> list[CreationStep]:
 
     chosen = tuple(draft.get("skills", []))
     skills = tuple(
-        CreationOption(
-            s,
-            s,
-            family="profession" if profession and s in profession.skills else "other",
-            tags=(a,),
+        sorted(  # the profession's skills first (issue #535)
+            (
+                CreationOption(
+                    s,
+                    s,
+                    family="profession" if profession and s in profession.skills else "other",
+                    tags=(a,),
+                )
+                for s, a in pack.common_skills().items()
+            ),
+            key=lambda o: o.family != "profession",
         )
-        for s, a in pack.common_skills().items()
     )
     names = kin.names if kin and kin.names else creation.names
     nicknames = profession.nicknames if profession else ()
@@ -394,12 +453,32 @@ def steps(pack: RulesPack, draft: JSON) -> list[CreationStep]:
         *ready,
         CreationStep("kin", "Kin", kins + roll, *one("kin")),
         CreationStep("profession", "Profession", professions + roll, *one("profession")),
-        CreationStep("age", "Age", ages + roll, *one("age")),
+        CreationStep("age", "Age", ages + roll, *one("age"), panel=WHO),
         CreationStep(
-            "name", "Name", listed(names) + (roll if names else ()), *one("name"), free_text=True
+            "name",
+            "Name",
+            listed(names) + (roll if names else ()),
+            *one("name"),
+            free_text=True,
+            panel=WHO,
         ),
         CreationStep(
-            "nickname", "Nickname", listed(nicknames), 0, one("nickname")[1], free_text=True
+            "gender",
+            "Gender",
+            listed(creation.genders),
+            0,
+            one("gender")[1],
+            free_text=True,
+            panel=WHO,
+        ),
+        CreationStep(
+            "nickname",
+            "Nickname",
+            listed(nicknames),
+            0,
+            one("nickname")[1],
+            free_text=True,
+            panel=WHO,
         ),
         CreationStep(
             "attributes",
@@ -409,7 +488,7 @@ def steps(pack: RulesPack, draft: JSON) -> list[CreationStep]:
             (("swapped",) if draft.get("swapped") else ()),
             facts=attribute_facts,
         ),
-        CreationStep("derived", "Derived ratings", facts=derived),
+        CreationStep("derived", "Your hero", facts=derived, summary=True),
         CreationStep(
             "skills",
             "Trained skills",
@@ -451,26 +530,33 @@ def steps(pack: RulesPack, draft: JSON) -> list[CreationStep]:
             "gear",
             "Gear",
             tuple(
-                CreationOption(f"kit{i + 1}", f"Kit {i + 1}", facts=kit_facts(k))
+                # Named by what is in it, so "Picked so far" says more than "Kit 3" (#535).
+                CreationOption(f"kit{i + 1}", ", ".join(kit_facts(k)[:3]), facts=kit_facts(k))
                 for i, k in enumerate(profession.kits)
             )
             + roll
             if profession
             else (),
             *one("kit"),
-        ),
-        CreationStep(
-            "picks",
-            "Gear choices",
-            tuple(
-                CreationOption(f"{i}:{item}", item, family=f"Line {i + 1}")
-                for i, line in enumerate(lines)
-                for item in line
-            ),
-            sum(str(i) not in picks for i in range(len(lines))),
-            tuple(f"{i}:{item}" for i, item in sorted(picks.items())),
             facts=tuple(f"{draft['food']} {creation.food_item}" for _ in [0] if draft.get("food"))
             + tuple(f"{draft['coins']} {creation.coin}" for _ in [0] if draft.get("coins")),
+        ),
+        *(
+            [  # only when the kit has something to choose (issue #535)
+                CreationStep(
+                    "picks",
+                    "Gear choices",
+                    tuple(
+                        CreationOption(f"{i}:{item}", item, family=f"Line {i + 1}")
+                        for i, line in enumerate(lines)
+                        for item in line
+                    ),
+                    sum(str(i) not in picks for i in range(len(lines))),
+                    tuple(f"{i}:{item}" for i, item in sorted(picks.items())),
+                )
+            ]
+            if lines
+            else []
         ),
         CreationStep(
             "memento",
@@ -700,6 +786,29 @@ def roll_rest(pack: RulesPack, draft: JSON, dice: Dice) -> JSON:
     raise CreationError("creation did not finish")
 
 
+def _counted(items: Iterable[str]) -> list[str]:
+    """Items in order, each once, with "× N" when listed more than once (#565)."""
+    counts = Counter(items)
+    return [f"{item} × {n}" if n > 1 else item for item, n in counts.items()]
+
+
+def with_load_warning(pack: RulesPack, draft: JSON, out: list[CreationStep]) -> list[CreationStep]:
+    """The steps, with a warning on the last one when the finished hero carries more than
+    they can (issue #535)."""
+    from dataclasses import replace
+
+    from aigm.rulesets.d20 import carry
+
+    if not out or any(s.open for s in out) or pack.creation is None:
+        return out
+    sheet = finish(pack, draft)
+    if not carry.over(pack, sheet):
+        return out
+    room = carry.capacity(pack, sheet)
+    warning = f"Too much to carry: load {carry.load(pack, sheet)} of {room}. Drop something."
+    return [*out[:-1], replace(out[-1], facts=(*out[-1].facts, warning))]
+
+
 def finish(pack: RulesPack, draft: JSON) -> JSON:
     """The finished sheet, in the same shape as ``new_character``."""
     open_steps = [s.title for s in steps(pack, draft) if s.open > 0]
@@ -733,13 +842,15 @@ def finish(pack: RulesPack, draft: JSON) -> JSON:
         "profession": draft["profession"],
         "age": draft["age"],
         "abilities": [
-            x for x in (kin.ability, draft.get("ability"), draft.get("solo_ability")) if x
+            x for x in (*kin.abilities, draft.get("ability"), draft.get("solo_ability")) if x
         ],
         "memento": draft["memento"],
         "looks": draft["look"],
     }
     if draft["weakness"] != NONE:
         sheet["weakness"] = draft["weakness"]
+    if draft.get("gender"):
+        sheet["gender"] = draft["gender"]  # the narrator's pronouns follow it
     if draft.get("nickname"):
         sheet["nickname"] = draft["nickname"]
     movement = _movement(creation, kin, values)
@@ -747,15 +858,17 @@ def finish(pack: RulesPack, draft: JSON) -> JSON:
         sheet["movement"] = movement
     if kin.languages:
         sheet["languages"] = list(kin.languages)
-    if kit.weapons:
-        sheet["weapon"] = kit.weapons[0]
-    if kit.weapons[1:]:
-        sheet["at_hand"] = list(kit.weapons[1 : pack.at_hand])
+    picks = draft.get("picks") or {}
+    weapons = kit.armed(picks)
+    if weapons:
+        sheet["weapon"] = weapons[0]
+    if weapons[1:]:
+        sheet["at_hand"] = weapons[1 : pack.at_hand]
     for slot in ("armor", "helmet"):
         if getattr(kit, slot):
             sheet[slot] = getattr(kit, slot)
     items: dict[str, int] = {}
-    for item in (*kit.items, *(draft.get("picks") or {}).values()):
+    for item in (*kit.items, *(v for k, v in picks.items() if int(k) < len(kit.choose))):
         items[item] = items.get(item, 0) + 1
     if draft.get("food") and creation.food_item:
         items[creation.food_item] = items.get(creation.food_item, 0) + draft["food"]

@@ -1,6 +1,7 @@
 """core — ruleset-agnostic game state. See docs/design/01-architecture.md."""
 
 from aigm.core.delta import (
+    CAMPAIGN_TARGET,
     CLOCK_TARGET,
     FIGHT_TARGET,
     PARTY_TARGET,
@@ -21,6 +22,7 @@ from aigm.core.names import (
 from aigm.core.state import Entity, GameState, Scene
 
 __all__ = [
+    "CAMPAIGN_TARGET",
     "CLOCK_TARGET",
     "FIGHT_TARGET",
     "PARTY_TARGET",

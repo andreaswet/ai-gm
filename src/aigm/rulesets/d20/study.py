@@ -6,8 +6,9 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from aigm.core.names import entity_title
+from aigm.finds import GRIMOIRES, records
 from aigm.ruleset import JSON, Action, IntentError, Resolution
-from aigm.rulesets.d20 import magic
+from aigm.rulesets.d20 import magic, treasure
 
 if TYPE_CHECKING:
     from aigm.dice import Dice
@@ -24,6 +25,13 @@ WEEK_DAYS = 7
 def unrecorded(char: JSON) -> list[str]:
     value = char.get(UNRECORDED)
     return [s for s in value if isinstance(s, str)] if isinstance(value, list) else []
+
+
+def _found_grimoires(char: JSON, state: JSON) -> dict[str, list[str]]:
+    """The rolled grimoires the character carries and their spells (issue #593)."""
+    table = (state.get("campaign") or {}).get(GRIMOIRES) or {}
+    items = char.get("items") if isinstance(char.get("items"), dict) else {}
+    return {k: list(v) for k, v in table.items() if items.get(k) and isinstance(v, list)}
 
 
 def _present(state: JSON, eid: object, actor: str) -> JSON:
@@ -60,6 +68,10 @@ def learn_spell(rules: D20, action: Action, state: JSON, dice: Dice) -> Resoluti
     source = params.get("source")
     if source not in ("teacher", "grimoire"):
         raise IntentError("learn from a teacher or a grimoire")
+    books = _found_grimoires(char, state)
+    if source == "grimoire" and books and not any(name in held for held in books.values()):
+        listed = "; ".join(f"{k}: {', '.join(v) or 'nothing'}" for k, v in books.items())
+        raise IntentError(f"{name} is not in a grimoire {who} carries ({listed})")
     boons: list[str] = []
     if source == "teacher":
         teacher = _present(state, params.get("teacher"), actor)
@@ -81,6 +93,7 @@ def learn_spell(rules: D20, action: Action, state: JSON, dice: Dice) -> Resoluti
         skill = pack.magic.attribute if source == "teacher" else pack.magic.study_skill
         _, chance = rules._target(char, skill, who)
         banes = rules._condition_banes(char, pack.skills.get(skill, skill), skill)
+        boons = [*boons, *treasure.item_boons(char, skill, records(state))]  # D-137
         roll = roll_under(chance, boons, banes, dice, f"{who} {skill} roll")
         success = roll.success
         slip += [["Mark used", school], *(["Boon", b] for b in boons)]

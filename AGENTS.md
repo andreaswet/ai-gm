@@ -42,6 +42,11 @@ The human is not a programmer. Don't ask them to approve technical fixes.
 - Keep modules small. Prefer pure functions; side effects at the edges (DB, network).
 - Prompts live in `prompts/` as versioned text files, not inline strings.
 
+## Screens the player sees (D-132)
+- Every change to what the player sees follows `docs/ui-guide.md`.
+- Claude runs the `ui-ux` agent (`.claude/agents/ui-ux.md`) in plan mode before building a new or changed screen, and in check mode before opening a PR that changes `src/aigm/web/` or text a ruleset shows the player. The PR's "How I tested it" gives the verdict. No PR opens while it says FIX FIRST.
+- Codex reviews screen changes against the same guide.
+
 ## Commands
 ```bash
 pip install -e ".[dev]"

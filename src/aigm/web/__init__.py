@@ -517,7 +517,7 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
             narrator=session.narrator_input(),
             scene=scene,
             scene_now=scene.display(),
-            has_map=session.setting is not None and session.setting.has_map_tab,
+            has_map=session.map_view() is not None,
             portraits=portrait_ids(data_dir, name),
             error=error,
             action=action,
@@ -678,7 +678,7 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
     def campaign_people(request: Request, name: str) -> Response:
         with open_campaign(existing_campaign_path(name)) as session:
             people = session.people()
-            has_map = session.setting is not None and session.setting.has_map_tab
+            has_map = session.map_view() is not None
         return render(
             request, "people.html", name=name, people=people, active_tab="people", has_map=has_map
         )
@@ -800,7 +800,7 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
             story = session.story(max(page, 1), STORY_PAGE_SIZE)
             if story.page > story.pages:
                 story = session.story(story.pages, STORY_PAGE_SIZE)
-            has_map = session.setting is not None and session.setting.has_map_tab
+            has_map = session.map_view() is not None
             return render(
                 request,
                 "story.html",

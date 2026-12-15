@@ -616,6 +616,16 @@ def test_map_tab_shows_the_site_map_while_the_party_is_there(
     page = client.get("/campaigns/mapped/map").text
     assert "<h1>Alderbank</h1>" in page and "You are here · East Landing" in page
 
+    # Without a setting map, the tab shows only while the party is at a mapped site.
+    manifest.write_text(manifest.read_text().replace('picture = "map.png"\n', ""))
+    assert '<a href="/campaigns/mapped/map">Map</a>' in client.get("/campaigns/mapped").text
+    with MemoryStore(mapped_campaign) as store:
+        store.save_event(
+            Event(2, 2, extracted=[StateDelta("set", SCENE_TARGET, "location", "reedcross")])
+        )
+    assert "/campaigns/mapped/map" not in client.get("/campaigns/mapped").text
+    assert client.get("/campaigns/mapped/map").status_code == 404
+
 
 def test_map_picture_requires_login_and_is_never_publicly_cached(
     client: TestClient, mapped_campaign: Path

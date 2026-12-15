@@ -6156,11 +6156,11 @@ class D20:
             banes = self._condition_banes(changes[eid], attribute, weapon.skill)
             hit = roll_under(chance, [], banes, dice, f"{name} {ability.name}")
             if not hit.success:
-                log.append(f"{name} thrusts at {foe_name} as it comes in, and misses")
+                log.append(f"{name} thrusts at {foe_name} as they come in, and misses")
                 return fight
             damage = self._counter(changes[eid], changes[foe], dice, name, weapon)
             self._hurt(changes, foe, damage, False, before, harm)
-            log.append(f"{name} strikes {foe_name} as it comes in, for {damage} damage")
+            log.append(f"{name} strikes {foe_name} as they come in, for {damage} damage")
             slip: list = []
             return self._counter_effects(changes, fight, eid, foe, weapon, damage, dice, slip)
         return fight
@@ -7107,7 +7107,7 @@ class D20:
         name = entity_title(char) or action.actor
         count = action.params.get("throws")
         if count not in (2, 3):
-            raise IntentError(f"{ability.name} throws 2 or 3 weapons (throws)")
+            raise IntentError(f"{ability.name} throws 2 or 3 weapons: say how many")
         if weapon.thrown is None or char.get("weapon") is None:
             raise IntentError(f"{ability.name} needs a throwing weapon in hand")
         spare = [w for w in gear.ready(char) if (rule := self.pack.weapons.get(w)) and rule.thrown]
@@ -7311,7 +7311,10 @@ class D20:
         if not master or feature not in MASTER_FEATURES:
             raise IntentError(
                 f"{name} lends a weapon a feature with a weapon-mastery ability: one of "
-                + ", ".join(MASTER_FEATURES)
+                + ", ".join(
+                    "can't be parried" if f == "no_parry" else f.replace("_", " ")
+                    for f in MASTER_FEATURES
+                )
             )
         if feature == "penetrating":
             return replace(weapon, penetrating=weapon.types)

@@ -111,6 +111,7 @@ from aigm.core.board import Board, parse_square
 from aigm.core.delta import CLOCK_TARGET, FIGHT_TARGET, SCENE_TARGET
 from aigm.core.names import entity_label, entity_name, entity_title
 from aigm.dice import BACKGROUND, Dice
+from aigm.finds import IN_USE
 from aigm.ruleset import (
     CREATURE_WORDS,
     DANGER_WORDS,
@@ -310,6 +311,7 @@ CODE_ONLY = (
     riding.RIDING,
     riding.MOUNT_HP,
     *arcana.FIELDS,
+    IN_USE,
 )
 """Sheet entries the rules write; the extractor may not create them (D-036). The pack's
 attributes are code-only too (issue #315)."""
@@ -5015,6 +5017,7 @@ class D20:
         worn = (natural if _whole(natural, 0) else 0) + sum(
             armor.value + armor.bonus.get(kind or "", 0) for _, _, armor in self._worn_armor(char)
         )
+        worn += treasure.bonus(char, "armor_bonus")  # a special armor's +1 (D-135)
         return lasting.armor(char, worn)
 
     @staticmethod
@@ -6207,6 +6210,8 @@ class D20:
         base = sum(dice.roll(*weapon.damage, label=f"{name} damage"))
         crit = sum(dice.roll(*weapon.damage, label=f"{name} critical")) if double else 0
         extra = self._bonus(char, weapon, dice, name)
+        if weapon is self._weapon(char):  # a special weapon's +1 (D-135)
+            extra += treasure.bonus(char, "damage_bonus")
         if weapon is self.pack.weapons.get(self.pack.unarmed or ""):
             extra += lasting.unarmed(char, dice, name)
         if prone and self.pack.prone_damage:
@@ -7057,7 +7062,7 @@ class D20:
                 ),
             ),
             *free,
-            *gear.buttons(self, char, fight, up and not partner, acts and not partner, why),
+            *gear.buttons(self, char, state, up and not partner, acts and not partner, why),
             Button(
                 "wait",
                 "Wait",
@@ -7240,7 +7245,7 @@ class D20:
         if button in FREE_ACTIONS:
             return Action(button, actor, foes=foes)
         if button in (*gear.FREE, "pick_up_item", "take_off", "put_on"):
-            kind, params = gear.press(self, actor, button, option)
+            kind, params = gear.press(self, actor, button, option, state)
             return Action(kind, actor, params, foes)
         ability = None
         also = None
@@ -7864,6 +7869,11 @@ class D20:
             )
         if path == carry.CARRYING:
             return value is None or (isinstance(value, str) and value in state["entities"])
+        if path == IN_USE:  # special finds in a slot, kept by code (D-136)
+            return isinstance(value, dict) and all(
+                k in ("weapon", "armor", "helmet") and isinstance(r, dict) and r.get("find")
+                for k, r in value.items()
+            )
         if path == "items":  # kept by code (issue #271)
             return isinstance(value, dict) and all(
                 isinstance(k, str) and _whole(n, 1) for k, n in value.items()

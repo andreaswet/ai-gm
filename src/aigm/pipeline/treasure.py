@@ -15,13 +15,12 @@ from string import Template
 
 from aigm.core import CAMPAIGN_TARGET, GameState
 from aigm.dice import Dice
+from aigm.finds import FINDS, IN_USE, in_use
 from aigm.pipeline.items import BORROWED, ITEMS, borrowed, carried, coin
 from aigm.ruleset import JSON, Coins, StateDelta, TreasureDeck
 
 TREASURE = "treasure"
 """A setting place's count of treasure cards still to draw."""
-FINDS = "finds"
-"""The campaign record's special finds, by item name."""
 DRAWN = "drawn"
 """The campaign record's special cards drawn this game."""
 NAME_WORDS = 6
@@ -97,12 +96,16 @@ def _free(name: str, taken: Collection[str]) -> str:
 
 
 def _holder(state: GameState, key: str, pcs: Collection[str]) -> str | None:
-    """Who has the find where the party can see it: the place here, or a PC present."""
+    """Who has the find where the party can see it: the place here, or a PC present, in
+    their pack or in a slot."""
     here = [state.scene.location or "", *(p for p in pcs if p in state.scene.present)]
-    return next(
-        (e for e in here if e in state.entities and key in carried(state.entities[e].attrs)),
-        None,
-    )
+    return next((e for e in here if e in state.entities and key in _has(state, e)), None)
+
+
+def _has(state: GameState, eid: str) -> set[str]:
+    """What ``eid`` carries or wields and wears, by name."""
+    attrs = state.entities[eid].attrs
+    return {*carried(attrs), *(r["find"] for r in in_use(attrs).values())}
 
 
 def unnamed(state: GameState, pcs: Collection[str], deck: object) -> list[tuple[str, str]]:
@@ -150,6 +153,7 @@ def named_deltas(
     units = deck.coin_units() if isinstance(deck, Coins) else {}
     holdings: dict[str, dict[str, int]] = {}
     loans: dict[str, list[JSON]] = {}
+    slots: dict[str, JSON] = {}
     named = False
     for row in rows if isinstance(rows, list) else [rows]:
         data = row if isinstance(row, dict) else {}
@@ -184,6 +188,14 @@ def named_deltas(
             used.add(name.lower())
             named = True
             for eid, entity in state.entities.items():  # the name follows it, loans too
+                worn = slots.get(eid, entity.attrs.get(IN_USE))
+                if isinstance(worn, dict) and any(
+                    isinstance(r, dict) and r.get("find") == key for r in worn.values()
+                ):
+                    slots[eid] = {
+                        s: {**r, "find": name} if r.get("find") == key else r
+                        for s, r in worn.items()
+                    }
                 held = holdings.get(eid, carried(entity.attrs))
                 if key in held:
                     holdings[eid] = held
@@ -199,6 +211,7 @@ def named_deltas(
     record = {**(state.campaign or {}), FINDS: known}
     deltas = [StateDelta("set", eid, ITEMS, items) for eid, items in holdings.items()]
     deltas += [StateDelta("set", eid, BORROWED, rows) for eid, rows in loans.items()]
+    deltas += [StateDelta("set", eid, IN_USE, table) for eid, table in slots.items()]
     return [*deltas, StateDelta("set", CAMPAIGN_TARGET, "", record)], bad
 
 

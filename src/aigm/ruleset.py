@@ -14,6 +14,9 @@ from aigm.dice import Dice
 
 JSON = dict[str, Any]
 
+START_FOE = "start_foe"
+"""The attribute holding a start foe's kind from the rules pack (D-129)."""
+
 DANGER_WORDS = ("weak", "normal", "tough")
 """How dangerous a character is the first time it fights, in words (D-033)."""
 

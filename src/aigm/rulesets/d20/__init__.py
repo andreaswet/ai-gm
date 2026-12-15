@@ -115,6 +115,7 @@ from aigm.ruleset import (
     CREATURE_WORDS,
     DANGER_WORDS,
     JSON,
+    START_FOE,
     AbilityRow,
     Action,
     AttackRecord,
@@ -7339,10 +7340,25 @@ class D20:
             return "The character cannot rest now."
         if (unit == "round") != bool(state.get("fight")):
             return "Round rests are for fights. Stretch and shift rests are outside fights."
+        if unit != "round" and (foe := self._foe_nearby(state)):
+            return f"No rest with {foe} close by."
         shift = (state.get("clock", 0) if start is None else start) // SHIFT
         if char.get("rested", {}).get(unit) == shift:
             return f"The character already took a {unit} rest this shift."
         return ""
+
+    @staticmethod
+    def _foe_nearby(state: JSON) -> str | None:
+        """The name of a foe the start placed here who still fights: up, and neither
+        surrendered nor a prisoner (#561, D-129)."""
+        chars = state["entities"]
+        for eid in (state.get("scene") or {}).get("present", []):
+            char = chars.get(eid) or {}
+            if START_FOE not in char or char.get("surrendered") or char.get("prisoner_of"):
+                continue
+            if not char.get("dead") and char.get("hp", 1) > 0:  # no HP yet before a fight
+                return str(char.get("name") or eid)
+        return None
 
     def _rest_button(self, actor: str, unit: str, state: JSON, why: str = "") -> Button:
         reason = why or self._rest_reason(actor, unit, state)

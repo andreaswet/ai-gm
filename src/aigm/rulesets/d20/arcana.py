@@ -179,7 +179,7 @@ def identify(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
         "target": chance,
         "roll": roll.kept,
         "natural": roll.natural,
-        "slip": [*(["Bane", b] for b in banes), ["Roll", f"{skill} {roll.kept} vs {chance}"]],
+        "slip": [*(["Bane", b] for b in banes), ["Roll", f"{skill} {roll.kept} against {chance}"]],
     }
     if not roll.success:
         return Resolution(False, f"{who} can't make out the magic in {key}", [], details)

@@ -139,3 +139,12 @@ def test_a_boon_find_helps_identify_and_cast_with_its_skill() -> None:
     wren["items"]["Tide charm"] = 1
     cast = _do(state, "cast", Scripted(5, 5), spell="Read the tide")
     assert "Tide charm" in cast.details["boons"]
+
+
+def test_a_boon_find_helps_a_dodge() -> None:
+    state = _state(**{"Fox charm": {**CHARM, "skill": RS.pack.evade_skill}})
+    wren = state["entities"]["pc"]
+    rolled = RS._defend("dodge", wren, "Wren", Dice(1), found=state["campaign"][FINDS])
+    assert rolled is not None and len(rolled.dice) == 2
+    plain = RS._defend("dodge", wren, "Wren", Dice(1))
+    assert plain is not None and len(plain.dice) == 1

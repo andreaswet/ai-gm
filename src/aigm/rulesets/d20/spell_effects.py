@@ -222,7 +222,7 @@ def _defend(
     weapon = rules.pack.weapons.get(item) if how == "parry" else None
     if how == "parry" and (weapon is None or item != char.get("shield")):
         return fight, None
-    rolled = rules._defend(how, char, name, dice, weapon, npc=npc)
+    rolled = rules._defend(how, char, name, dice, weapon, npc=npc, found=changes.found)
     if rolled is None:
         return fight, None
     fight = fights.use_card(fight, eid) or {**fight, "reacted": [*fight.get("reacted", []), eid]}

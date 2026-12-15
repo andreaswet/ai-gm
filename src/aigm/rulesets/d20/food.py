@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 
 from aigm.core.names import entity_title
 from aigm.ruleset import JSON, Action, IntentError, Resolution
+from aigm.rulesets.d20 import treasure
 
 if TYPE_CHECKING:
     from aigm.dice import Dice
@@ -221,6 +222,7 @@ def resolve(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
     def roll(skill: str, boons: list[str], banes: list[str], what: str):  # noqa: ANN202
         attribute, chance = rules._target(char, skill, name)
         banes = [*banes, *rules._condition_banes(char, attribute, skill)]
+        boons = [*boons, *treasure.item_boons(char, skill, changes.found)]  # D-137
         result = roll_under(chance, boons, banes, dice, f"{name} {skill} {what}")
         slip.extend([["Boon", b] for b in boons] + [["Bane", b] for b in banes])
         slip.append([name, f"{skill} {result.kept} against {chance} {what}"])

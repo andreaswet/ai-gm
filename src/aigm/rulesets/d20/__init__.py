@@ -645,6 +645,7 @@ class _Changes:
         self._copies: dict[str, JSON] = {}
         self.deltas: list[StateDelta] = []
         self.clock: int = state.get("clock", 0)
+        self.found: dict[str, JSON] = records(state)  # special finds, for held boons (D-137)
 
     def __getitem__(self, entity_id: str) -> JSON:
         if entity_id not in self._copies:
@@ -1833,7 +1834,7 @@ class D20:
             if rerolls:
                 slip.append(["Re-rolls", f"{rerolls}, after a tie in an open roll"])
         if group:
-            rows = self._group_rolls(group, entities, skill, shared, theirs, dice)
+            rows = self._group_rolls(group, entities, skill, shared, theirs, dice, records(state))
             details["group"] = rows
             details["acting"] = group
             for row in rows:
@@ -2118,6 +2119,7 @@ class D20:
         shared: tuple[list[str], list[str]],
         theirs: D20Roll | None,
         dice: Dice,
+        found: Mapping[str, JSON] | None = None,
     ) -> list[JSON]:
         """Each group member rolls the same skill with the scene's boons and banes and their
         own conditions; against an opponent, each must beat the opponent's one roll."""
@@ -2127,7 +2129,8 @@ class D20:
             name = entity_title(char) or eid
             attribute, target = self._target(char, skill, name)
             banes = self._condition_banes(char, attribute, skill)
-            roll = roll_under(target, shared[0], [*shared[1], *banes], dice, f"{name} {skill} roll")
+            boons = [*shared[0], *treasure.item_boons(char, skill, found or {})]  # D-137
+            roll = roll_under(target, boons, [*shared[1], *banes], dice, f"{name} {skill} roll")
             ok = roll.success if theirs is None else _wins(roll, theirs)
             rows.append(
                 {
@@ -3509,6 +3512,7 @@ class D20:
                         parrying,
                         boons=[a.name for a in used if a.effect == "defence_boon"]
                         + self._song(state, target, False),
+                        found=changes.found,
                     )
                     if defence in ("parry", "dodge")
                     else None
@@ -5232,8 +5236,10 @@ class D20:
         npc: bool = False,
         boons: list[str] | None = None,
         banes: list[str] | None = None,
+        found: Mapping[str, JSON] | None = None,
     ) -> D20Roll | None:
-        """Roll a parry (the weapon's skill) or a dodge (the pack's evade skill)."""
+        """Roll a parry (the weapon's skill) or a dodge (the pack's evade skill); ``found``
+        lets a held special find's boon count (D-137)."""
         if npc and char.get("creature") == "monster":
             fixed = self.pack.npc.monster_evade if self.pack.npc else None
             if fixed is None:
@@ -5246,6 +5252,7 @@ class D20:
         if skill is None:
             return None
         attribute, chance = self._target(char, skill, name, npc=npc)
+        boons = [*(boons or []), *treasure.item_boons(char, skill, found or {})]
         banes = self._condition_banes(char, attribute, skill) + list(banes or [])
         banes += riding.banes(self, char) if skill == riding.skill(self, char) else []
         dragon = NATURAL_SUCCESS
@@ -5253,7 +5260,7 @@ class D20:
             banes += self._weapon_banes(char, weapon)
             held = next((k for k, w in self.pack.weapons.items() if w is weapon), None)
             dragon = lasting.dragon(char, held)
-        return roll_under(chance, list(boons or []), banes, dice, f"{name} {how}", dragon)
+        return roll_under(chance, boons, banes, dice, f"{name} {how}", dragon)
 
     def _foe_specials(
         self,
@@ -6307,6 +6314,7 @@ class D20:
         )
 
         boons = [*(["Toppling weapon"] if move == "topple" and weapon.toppling else []), *help_boon]
+        boons += treasure.item_boons(char, weapon.skill, records(state))  # D-137
         legs = self.pack.gear.many_legs
         if move == "topple" and legs and legs in (foe.get("nature") or []):
             banes.append(f"{foe_name} stands on many legs")  # issue #408

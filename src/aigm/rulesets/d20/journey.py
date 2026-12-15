@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 
 from aigm.core.delta import SCENE_TARGET
 from aigm.ruleset import JSON, Action, IntentError, Resolution, StateDelta
+from aigm.rulesets.d20 import treasure
 
 if TYPE_CHECKING:
     from aigm.dice import Dice
@@ -608,6 +609,7 @@ def _rolls(
         attribute, chance = rules._target(changes[eid], skill, name)
         banes = rules._condition_banes(changes[eid], attribute, skill)
         boons = ["help"] if helped else []
+        boons += treasure.item_boons(changes[eid], skill, changes.found)  # D-137
         result = roll_under(chance, boons, banes, dice, f"{name} {skill} against the mishap")
         slip.append([name, f"{skill} {result.kept} against {chance}"])
         return result.success

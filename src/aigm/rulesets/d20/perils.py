@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 from aigm.dice import Dice
 from aigm.ruleset import JSON, Action, IntentError, Resolution
-from aigm.rulesets.d20 import lasting
+from aigm.rulesets.d20 import lasting, treasure
 
 if TYPE_CHECKING:
     from aigm.rulesets.d20 import D20, _Changes
@@ -217,6 +217,7 @@ def _swim(rules: D20, changes: _Changes, eid: str, dice: Dice) -> bool:
     if _heavy(rules, char):
         banes.append("heavy armor")
     boons = [ability.name] if (ability := _ability(rules, char, "water")) else []
+    boons += treasure.item_boons(char, water.skill, changes.found)  # D-137
     return roll_under(chance, boons, banes, dice, f"{name} {water.skill} to stay afloat").success
 
 

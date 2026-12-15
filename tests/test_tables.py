@@ -133,7 +133,19 @@ class _Meets:
         return replace(result, details={**result.details, "encounter": True})
 
 
-def _turn(seed: int, intent: dict, state: GameState, **tables: object) -> tuple[str, object]:
+class _Coined(_Meets):
+    """A ruleset with coins and a clock, as d20 has: the omen's day uses the clock."""
+
+    def coin_units(self) -> dict[str, int]:
+        return {"silver": 1, "gold": 10}
+
+    def clock_units(self) -> tuple[ClockUnit, ...]:
+        return UNITS
+
+
+def _turn(
+    seed: int, intent: dict, state: GameState, rules: object = None, **tables: object
+) -> tuple[str, object]:
     narrator = FakeProvider([Completion("Something stirs.", USAGE)])
     providers = Providers(
         FakeProvider([Completion(json.dumps(intent), USAGE)]),
@@ -141,7 +153,7 @@ def _turn(seed: int, intent: dict, state: GameState, **tables: object) -> tuple[
         FakeProvider([Completion('{"deltas": []}', USAGE)]),
     )
     with MemoryStore(":memory:") as memory:
-        pipeline = TurnPipeline(_Meets(), providers, memory, TurnPrompts.load(), "pc")
+        pipeline = TurnPipeline(rules or _Meets(), providers, memory, TurnPrompts.load(), "pc")
         for key, value in tables.items():
             setattr(pipeline, key, value)
         result = pipeline.run("I walk on.", state, seed)
@@ -169,3 +181,10 @@ def test_the_gm_may_ask_for_one_omen_and_a_second_is_refused() -> None:
     assert result.state.campaign == {"omen_day": 0}
     sent, _ = _turn(2, ask, result.state, omens=OMENS)  # no clock: one day, one omen
     assert "A dark omen happens now" not in sent
+
+
+def test_an_omen_under_a_ruleset_with_coins_marks_the_clock_day() -> None:
+    ask = {"kind": "freeform", "omen": {"reason": "the mood darkens"}}
+    sent, result = _turn(1, ask, _state(), _Coined(), omens=OMENS)
+    assert "A dark omen happens now" in sent
+    assert result.state.campaign == {"omen_day": 0}

@@ -1652,7 +1652,7 @@ class TurnPipeline:
             dropped,
         )
         if omen is not None:  # no second omen today (D-128)
-            marked = [omen_mark(new_state, units)]
+            marked = [omen_mark(new_state, self.ruleset.clock_units())]
             new_state = _apply_scene(self.ruleset, new_state, marked, turn, extracted, dropped)
         # Appointments the brief showed as passed are missed now, unless closed above.
         missed = missed_deltas(new_state)

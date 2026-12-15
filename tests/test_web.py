@@ -578,6 +578,45 @@ def test_map_with_no_plotted_ancestor_has_no_marker(
     assert 'class="map-marker"' not in page
 
 
+def test_map_tab_shows_the_site_map_while_the_party_is_there(
+    client: TestClient, mapped_campaign: Path
+) -> None:
+    pack = mapped_campaign.parent / "settings" / SETTING_SAMPLE.name
+    manifest = pack / "setting.toml"
+    site_map = b"\x89PNG\r\n\x1a\n site map"
+    (pack / "alderbank-map.png").write_bytes(site_map)
+    manifest.write_text(
+        manifest.read_text().replace(
+            "x = 30, y = 45 }", 'x = 30, y = 45 }\nmap = "alderbank-map.png"', 1
+        )
+    )
+    page = client.get("/campaigns/mapped/map").text
+    assert "<h1>Alderbank</h1>" in page
+    assert 'src="/campaigns/mapped/map/picture?place=alderbank"' in page
+    assert re.findall(r'class="map-dot" href="#map-place-([\w]+)"', page) == ["east_landing"]
+    assert '<a href="/campaigns/mapped/map?whole=true">Show the map of Brackenreach</a>' in page
+
+    page = client.get("/campaigns/mapped/map?whole=true").text
+    assert "<h1>Brackenreach</h1>" in page and "You are here · Alderbank" in page
+    assert re.findall(r'class="map-dot" href="#map-place-([\w]+)"', page) == [
+        "mereward",
+        "alderbank",
+        "reedcross",
+    ]
+    assert '<a href="/campaigns/mapped/map">Show the map of Alderbank</a>' in page
+
+    response = client.get("/campaigns/mapped/map/picture?place=alderbank")
+    assert response.status_code == 200 and response.content == site_map
+    assert client.get("/campaigns/mapped/map/picture?place=reedcross").status_code == 404
+
+    with MemoryStore(mapped_campaign) as store:
+        store.save_event(
+            Event(1, 1, extracted=[StateDelta("set", SCENE_TARGET, "location", "east_landing")])
+        )
+    page = client.get("/campaigns/mapped/map").text
+    assert "<h1>Alderbank</h1>" in page and "You are here · East Landing" in page
+
+
 def test_map_picture_requires_login_and_is_never_publicly_cached(
     client: TestClient, mapped_campaign: Path
 ) -> None:

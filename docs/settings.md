@@ -57,7 +57,13 @@ position = { x = 30, y = 45 }
   pack. For example, Alderbank is inside Mereward. An area can link directly
   to a region. Containment cannot form a loop.
 - **Position** is optional. Set both `x` and `y` to percentages between 0 and
-  100. The top-left corner is `{ x = 0, y = 0 }`.
+  100. The top-left corner is `{ x = 0, y = 0 }`. A place sits on the map of
+  the nearest place above it that has a site map, otherwise on the pack's
+  picture.
+- **Map** is optional on a place: the filename of a site map picture in the
+  pack folder, such as a player map of a dungeon. While the party is at that
+  place or inside it, the Map tab shows the site map, with a link to the
+  pack's picture (D-130). Use a map without secrets: the player sees all of it.
 
 - **Notes** are optional on a place: hidden text of at most 200 words that only
   the AI reads, such as what is there, foes, traps, treasure and secrets. The

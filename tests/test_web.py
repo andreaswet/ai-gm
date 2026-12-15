@@ -2353,9 +2353,9 @@ def test_a_board_with_artwork_draws_it_under_the_markers(
     login(client)
     page = client.get("/campaigns/road")
     assert '<image href="/campaigns/road/board/rutted_road/picture"' in page.text
-    # Walls only grey the art out, so the picture shows through (no solid wall squares).
+    # The picture alone shows the walls: no wall fill and no wall legend key.
     assert 'class="b-art-wall"' in page.text and 'class="b-wall"' not in page.text
-    assert '<i class="key art-wall"></i>wall' in page.text
+    assert "key wall" not in page.text
     art = client.get("/campaigns/road/board/rutted_road/picture")
     assert art.status_code == 200 and art.content == PNG
 

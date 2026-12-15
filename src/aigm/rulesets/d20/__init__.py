@@ -5966,8 +5966,9 @@ class D20:
         if roll.success and (not stopped or (parrying and parrying.durability is not None)):
             dealt = weapon if use.unarmed is None else replace(weapon, damage=use.unarmed.dice)
             weapon_dice, doubled, extra = self._weapon_damage(
-                char, dealt, dice, name, prone, roll.natural == NATURAL_SUCCESS
-            )
+                char, dealt, dice, name, prone, roll.natural == NATURAL_SUCCESS,
+                bare=use.unarmed is not None,
+            )  # fmt: skip
             if stopped and not weapon.piercing:  # piercing never harms a parry (#408)
                 if broken := equipment.break_parry(
                     target, foe, item, parrying, weapon_dice + doubled + extra
@@ -6234,12 +6235,20 @@ class D20:
         )
 
     def _weapon_damage(
-        self, char: JSON, weapon: Weapon, dice: Dice, name: str, prone: bool, double: bool
+        self,
+        char: JSON,
+        weapon: Weapon,
+        dice: Dice,
+        name: str,
+        prone: bool,
+        double: bool,
+        bare: bool = False,
     ) -> tuple[int, int, int]:
+        """``bare``: an unarmed strike whose dice an ability changed."""
         base = sum(dice.roll(*weapon.damage, label=f"{name} damage"))
         crit = sum(dice.roll(*weapon.damage, label=f"{name} critical")) if double else 0
         extra = self._bonus(char, weapon, dice, name)
-        if weapon is self.pack.weapons.get(self.pack.unarmed or ""):
+        if bare or weapon is self.pack.weapons.get(self.pack.unarmed or ""):
             extra += lasting.unarmed(char, dice, name)
             for piece, _, armor in self._worn_armor(char):  # spikes on armor (D-140)
                 if armor.unarmed_die:

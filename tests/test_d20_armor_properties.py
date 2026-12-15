@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -157,3 +158,12 @@ def test_a_new_place_keeps_the_decorated_mark(tmp_path: Path) -> None:
     result = rules.resolve(plead, state, Dice(2))
     last = [d.value for d in result.deltas if d.path == "session"][-1]
     assert last["finery"] is True and last["new_place"] is True
+
+
+def test_spikes_add_to_an_unarmed_blow_an_ability_changed(tmp_path: Path) -> None:
+    rules = _rules(tmp_path)
+    fists = rules.pack.weapons[rules.pack.unarmed or ""]
+    stone = replace(fists, damage=(2, 6))
+    dice = Dice(4)
+    rules._weapon_damage({"armor": "Spiky Leather"}, stone, dice, "Wren", False, False, bare=True)
+    assert dice.log[-1].label == "Wren Spiky Leather"

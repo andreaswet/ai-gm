@@ -552,7 +552,8 @@ class TurnPipeline:
                 action = replace(action, foes=foes, surprise=surprise)
         else:
             # A button press: the ruleset already made the action, so there is no intent step.
-            acting, action, foes, surprise = pressed.actor, pressed, pressed.foes, ()
+            acting, foes, surprise = pressed.actor, start_foes_in(state, pressed.foes), ()
+            action = replace(pressed, foes=foes) if foes != pressed.foes else pressed
         board = self._fight_board(state, foes, dice, data, turn)
         if action is not None and board is not None:
             action = replace(action, board=board)

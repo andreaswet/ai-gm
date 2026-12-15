@@ -134,3 +134,26 @@ def test_stabbing_the_goblin_on_turn_one_starts_the_fight_with_dice(tmp_path: Pa
     assert result.event.action is not None and result.event.action.params["target"] == "t_foe_1"
     assert result.event.rolls and result.state.fight is not None
     assert result.state.entities["t_foe_1"].attrs["foe_kind"] == "cutpurse"
+
+
+def test_a_button_on_turn_one_also_starts_the_fight(tmp_path: Path) -> None:
+    rules = with_rules_pack(RULES_SAMPLE)
+    state = GameState()
+    state.add(Entity("p", "character", rules.new_character({"name": "Qwucksum"})))
+    state.add(Entity("t_foe_1", "character", {"name": "Goblin archer", START_FOE: "cutpurse"}))
+    state.scene.present = ["p", "t_foe_1"]
+    state.party = ["p"]
+    pressed = Action("attack", "p", {"target": "t_foe_1"})
+    for seed in range(1, 40):
+        gm = FakeProvider([Completion('{"target":"p"}', USAGE)] * 20)
+        narrator = FakeProvider([Completion("Steel flashes.", USAGE)] * 5)
+        extractor = FakeProvider([Completion('{"deltas":[]}', USAGE)] * 5)
+        with MemoryStore(tmp_path / f"b{seed}.sqlite") as store:
+            pipeline = TurnPipeline(
+                rules, Providers(gm, narrator, extractor), store, TurnPrompts.load(), "p"
+            )
+            result = pipeline.start("Attack", state, seed, pressed=pressed)
+        if isinstance(result, TurnResult):
+            break
+    assert isinstance(result, TurnResult) and result.state.fight is not None
+    assert result.state.entities["t_foe_1"].attrs["foe_kind"] == "cutpurse"

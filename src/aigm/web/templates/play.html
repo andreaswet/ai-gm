@@ -25,7 +25,8 @@
     {% if coins %}<p class="coins">Coins: {% for coin, count in coins.items() %}{{ count }} {{ coin }}{% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
     <ul>
       {% for item, count in items.items() %}
-      <li>{% if summary.item_hints.get(item) %}<details><summary>{{ item }}{% if count > 1 %} × {{ count }}{% endif %}</summary><p class="item-say">“{{ summary.item_hints[item] }}”</p></details>{% else %}{{ item }}{% if count > 1 %} × {{ count }}{% endif %}{% endif %}</li>
+      {% set find = summary.special_items.get(item) %}
+      <li>{% if find %}<details><summary>{{ item }} <span class="roll-badge">Special</span><span class="find-base">{{ find.kind }}</span></summary><p class="find-effect">{{ find.effect }}</p>{% if summary.item_hints.get(item) %}<p class="item-say">“{{ summary.item_hints[item] }}”</p>{% endif %}{% if find.history %}<p class="item-say">{{ find.history }}</p>{% endif %}</details>{% elif summary.item_hints.get(item) %}<details><summary>{{ item }}{% if count > 1 %} × {{ count }}{% endif %}</summary><p class="item-say">“{{ summary.item_hints[item] }}”</p></details>{% else %}{{ item }}{% if count > 1 %} × {{ count }}{% endif %}{% endif %}</li>
       {% endfor %}
     </ul>
   </section>
@@ -180,6 +181,54 @@
             <article class="turn waiting-turn" aria-label="Turn {{ waiting.turn.turn }}, waiting" id="latest-turn">
               {{ story_turn(waiting.turn, summary.player_name, dice=true) }}
             </article>
+          {% endif %}
+          {% set loot = summary.loot %}
+          {% if loot and not waiting and not ended and not turn_of %}
+          <section class="finds" aria-label="Things to take">
+            {% for find in loot.specials %}
+            <details class="find-card" name="find"{% if loop.first %} data-wide-open{% endif %}>
+              <summary><strong>{{ find.title }}</strong> <span class="roll-badge">Special</span> <span class="muted">{{ find.kind }}</span></summary>
+              {% if find.history %}<p class="item-say">{{ find.history }}</p>{% endif %}
+              <p class="find-kind">{{ find.kind }}</p>
+              <p class="find-effect">{{ find.effect }}</p>
+              {% if find.compare %}
+              <dl class="find-compare">
+                <dt>This</dt><dd>{{ find.compare[0] }}</dd>
+                <dt>{{ summary.player_name }} has</dt><dd>{{ find.compare[1] }}</dd>
+              </dl>
+              {% endif %}
+              <div class="fight-actions">
+                <form class="fight-button" method="post" action="{{ url_for('turn', name=name).path }}" data-turn>
+                  <input type="hidden" name="csrf" value="{{ session.csrf }}">
+                  <input type="hidden" name="action" value="{{ find.take }}">
+                  <button class="button" type="submit">Take</button>
+                </form>
+                <button type="button" class="button secondary" data-leave>Leave it</button>
+              </div>
+            </details>
+            {% endfor %}
+            {% if loot.lines %}
+            {% for where, things in loot.lines %}
+            <p class="find-line">{{ where }}: {{ things|join(", ") }}</p>
+            {% endfor %}
+            <div class="fight-actions">
+              <form class="fight-button" method="post" action="{{ url_for('turn', name=name).path }}" data-turn>
+                <input type="hidden" name="csrf" value="{{ session.csrf }}">
+                <input type="hidden" name="action" value="{{ loot.take_all }}">
+                <button class="button" type="submit">Take all</button>
+              </form>
+              {% if loot.picks|length > 1 %}
+              <form class="fight-button find-pick" method="post" action="{{ url_for('turn', name=name).path }}" data-turn>
+                <input type="hidden" name="csrf" value="{{ session.csrf }}">
+                <select name="action" aria-label="Take one thing">
+                  {% for thing, words in loot.picks %}<option value="{{ words }}">{{ thing }}</option>{% endfor %}
+                </select>
+                <button class="button secondary" type="submit">Take</button>
+              </form>
+              {% endif %}
+            </div>
+            {% endif %}
+          </section>
           {% endif %}
         </section>
         {% if testing %}

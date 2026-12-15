@@ -125,6 +125,7 @@ from aigm.ruleset import (
     ClockUnit,
     CreationStep,
     Find,
+    FindLines,
     Foe,
     FoeTurn,
     IntentError,
@@ -752,6 +753,9 @@ class D20:
 
     def used_up(self, special: JSON) -> bool:
         return special.get("effect") in treasure.USED_UP
+
+    def find_lines(self, special: JSON, character: JSON | None) -> FindLines:
+        return treasure.lines(self.pack, special, character or {})
 
     def describe_find(self, special: JSON) -> str:
         return treasure.describe(special)

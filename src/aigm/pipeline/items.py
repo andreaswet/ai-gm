@@ -299,17 +299,18 @@ def item_deltas(
                 move(place, eid, name, count)
         elif change == "taken":
             slot = _key(on(source), name)
-            if held(source).get(_key(held(source), name), 0) >= count:
-                move(source, eid, name, count)
-            elif count <= len(on(source).get(slot, [])):
-                offs = on(source)[slot]  # one delta per copy: off their hands or back
-                stripped += offs[:count]
-                on(source)[slot] = offs[count:]
-                mine = held(eid)
-                key = _key(mine, slot)
-                mine[key] = mine.get(key, 0) + count
-            else:
+            bag = min(count, held(source).get(_key(held(source), name), 0))
+            offs = on(source).get(slot, [])  # one delta per copy: off their hands or back
+            if bag + len(offs) < count:
                 bad.append((row, f"{_title(state, source)} doesn't carry {count} {name}"))
+            else:
+                key = move(source, eid, name, bag) if bag else slot
+                if worn_count := count - bag:
+                    stripped += offs[:worn_count]
+                    on(source)[slot] = offs[worn_count:]
+                    mine = held(eid)
+                    key = _key(mine, key)
+                    mine[key] = mine.get(key, 0) + worn_count
         elif held(eid).get(_key(held(eid), name), 0) < count:
             bad.append((row, f"{eid} doesn't carry {count} {name}"))
         elif change == "returned":

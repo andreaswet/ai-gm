@@ -377,9 +377,12 @@ def test_campaign_records_its_pack_and_rolls_a_skill(tmp_path: Path) -> None:
     assert view.roll_odds is None and view.slip[0] == ("Bane", "gravel")
     assert view.intent_error is None
 
-    for bad in ('{"skill":"Juggling"}', '{"skill":"Sneaking","helper":"nobody"}'):
+    for bad, message in (
+        ('{"skill":"Juggling"}', "Not possible now. Unknown skill 'Juggling'."),  # #559
+        ('{"skill":"Sneaking","helper":"nobody"}', INTENT_ERROR_MESSAGE),
+    ):
         failed = session.play_turn(f'{{"kind":"test","params":{bad}}}')
-        assert failed.intent_error == INTENT_ERROR_MESSAGE and failed.rolls == ()
+        assert failed.intent_error == message and failed.rolls == ()
 
     reopened = CampaignSession.open(path, providers_factory=fake_providers, data_dir=data)
     assert reopened.ruleset.name == "d20 roll-under (Sample rules)"

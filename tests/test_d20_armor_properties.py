@@ -9,7 +9,7 @@ import pytest
 
 from aigm.dice import Dice
 from aigm.ruleset import JSON, Action, Foe, IntentError
-from aigm.rulesets.d20 import D20
+from aigm.rulesets.d20 import D20, roll_under
 from aigm.rulesets.d20 import fight as fights
 from aigm.rulesets.d20.pack import load_rules_pack
 
@@ -167,3 +167,12 @@ def test_spikes_add_to_an_unarmed_blow_an_ability_changed(tmp_path: Path) -> Non
     dice = Dice(4)
     rules._weapon_damage({"armor": "Spiky Leather"}, stone, dice, "Wren", False, False, bare=True)
     assert dice.log[-1].label == "Wren Spiky Leather"
+
+
+def test_spikes_add_to_an_npc_unarmed_hit(tmp_path: Path) -> None:
+    rules = _rules(tmp_path)
+    foe = {"name": "Brute", "armor": "Spiky Leather", "attributes": {"MIG": 10}}
+    roll = roll_under(10, [], [], Dice(2), "Brute attack")
+    dice = Dice(4)
+    rules._foe_damage(foe, {"name": "Wren"}, roll, dice, "Brute", raw=True)
+    assert dice.log[-1].label == "Brute Spiky Leather"

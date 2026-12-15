@@ -111,6 +111,7 @@ from aigm.core.board import Board, parse_square
 from aigm.core.delta import CLOCK_TARGET, FIGHT_TARGET, SCENE_TARGET
 from aigm.core.names import entity_label, entity_name, entity_title
 from aigm.dice import BACKGROUND, Dice
+from aigm.finds import DROPPED, IN_USE, SLOTS, in_use
 from aigm.ruleset import (
     CREATURE_WORDS,
     DANGER_WORDS,
@@ -310,6 +311,7 @@ CODE_ONLY = (
     riding.RIDING,
     riding.MOUNT_HP,
     *arcana.FIELDS,
+    IN_USE,
 )
 """Sheet entries the rules write; the extractor may not create them (D-036). The pack's
 attributes are code-only too (issue #315)."""
@@ -789,9 +791,11 @@ class D20:
         if char.get("creature", "humanoid") != "humanoid":
             return {}  # a beast's fangs and hide are not gear
         gear: dict[str, list[StateDelta]] = {}
+        named = in_use(char)
         for slot in ("weapon", "shield", "armor", "helmet"):
             name = char.get(slot)
             if isinstance(name, str) and name and name != self.pack.unarmed:
+                name = named[slot]["find"] if slot in named else name  # by its name (D-136)
                 gear.setdefault(name, []).append(StateDelta("set", holder, slot, None))
         return gear
 
@@ -4378,6 +4382,10 @@ class D20:
         if weapon is not None:
             damage += self._bonus(char, weapon, dice, name)
             kind = next(iter(weapon.types), None)
+            if weapon is self.pack.weapons.get(self.pack.unarmed or ""):
+                for piece, _, armor in self._worn_armor(char):  # spikes on armor (D-140)
+                    if armor.unarmed_die:
+                        damage += sum(dice.roll(1, armor.unarmed_die, label=f"{name} {piece}"))
         if prone and self.pack.prone_damage:
             damage += sum(dice.roll(1, self.pack.prone_damage, label=f"{name} prone damage"))
         for more in extra_dice:  # an NPC's extra-damage ability (D-093)
@@ -5047,6 +5055,7 @@ class D20:
         worn = (natural if _whole(natural, 0) else 0) + sum(
             armor.value + armor.bonus.get(kind or "", 0) for _, _, armor in self._worn_armor(char)
         )
+        worn += treasure.bonus(char, "armor_bonus")  # a special armor's +1 (D-135)
         return lasting.armor(char, worn)
 
     @staticmethod
@@ -6248,6 +6257,9 @@ class D20:
         base = sum(dice.roll(*weapon.damage, label=f"{name} damage"))
         crit = sum(dice.roll(*weapon.damage, label=f"{name} critical")) if double else 0
         extra = self._bonus(char, weapon, dice, name)
+        held = self._weapon(char)  # the weapon in hand, thrown too (D-135)
+        if held is not None and (weapon is held or replace(held, thrown=weapon.thrown) == weapon):
+            extra += treasure.bonus(char, "damage_bonus")
         if bare or weapon is self.pack.weapons.get(self.pack.unarmed or ""):
             extra += lasting.unarmed(char, dice, name)
             for piece, _, armor in self._worn_armor(char):  # spikes on armor (D-140)
@@ -6538,6 +6550,10 @@ class D20:
             StateDelta("set", action.actor, "weapon", dropped),
             StateDelta("set", action.actor, "dropped_weapon", None),
         ]
+        row = (char.get(IN_USE) or {}).get(DROPPED)
+        if isinstance(row, dict) and row.get("item") == dropped:  # the find again (D-136)
+            table = {k: v for k, v in char[IN_USE].items() if k != DROPPED}
+            deltas.append(StateDelta("set", action.actor, IN_USE, {**table, "weapon": row}))
         if away:
             deltas.append(StateDelta("set", action.actor, "weapon_away", None))
         if char.get("weapon_stuck") and self.pack.strength:
@@ -7101,7 +7117,7 @@ class D20:
                 ),
             ),
             *free,
-            *gear.buttons(self, char, fight, up and not partner, acts and not partner, why),
+            *gear.buttons(self, char, state, up and not partner, acts and not partner, why),
             Button(
                 "wait",
                 "Wait",
@@ -7284,7 +7300,7 @@ class D20:
         if button in FREE_ACTIONS:
             return Action(button, actor, foes=foes)
         if button in (*gear.FREE, "pick_up_item", "take_off", "put_on"):
-            kind, params = gear.press(self, actor, button, option)
+            kind, params = gear.press(self, actor, button, option, state)
             return Action(kind, actor, params, foes)
         ability = None
         also = None
@@ -7908,6 +7924,11 @@ class D20:
             )
         if path == carry.CARRYING:
             return value is None or (isinstance(value, str) and value in state["entities"])
+        if path == IN_USE:  # special finds in a slot, kept by code (D-136)
+            return isinstance(value, dict) and all(
+                k in (*SLOTS, DROPPED) and isinstance(r, dict) and r.get("find")
+                for k, r in value.items()
+            )
         if path == "items":  # kept by code (issue #271)
             return isinstance(value, dict) and all(
                 isinstance(k, str) and _whole(n, 1) for k, n in value.items()

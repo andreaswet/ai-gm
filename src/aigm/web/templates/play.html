@@ -483,7 +483,7 @@
             <div><dt>HP</dt><dd>{{ health[0] }} / {{ health[1] }}</dd></div>
           {% endif %}
           {% for key, value in summary.sheet.items() if key not in ("name", "label", "role", "items", "coins", "bonds", "bond_scene") and (health is none or key not in ("hp", "max_hp")) %}
-            <div><dt>{{ "HP" if key == "hp" else key|capitalize }}</dt><dd>{% if value is mapping %}{% for name, item in value.items() %}{{ name }} {{ item }}{{ ", " if not loop.last }}{% endfor %}{% elif value is iterable and value is not string %}{{ value|join(", ") or "None" }}{% else %}{{ value }}{% endif %}</dd></div>
+            <div><dt>{{ "HP" if key == "hp" else key|capitalize }}</dt><dd>{% set find = summary.special_items.get(value) if value is string else none %}{% if find %}<details><summary>{{ value }} <span class="roll-badge">Special</span><span class="find-base">{{ find.kind }}</span></summary><p class="find-effect">{{ find.effect }}</p>{% if find.history %}<p class="item-say">{{ find.history }}</p>{% endif %}</details>{% elif value is mapping %}{% for name, item in value.items() %}{{ name }} {{ item }}{{ ", " if not loop.last }}{% endfor %}{% elif value is iterable and value is not string %}{{ value|join(", ") or "None" }}{% else %}{{ value }}{% endif %}</dd></div>
           {% endfor %}
           {% for label, value in summary.sheet_facts.get(summary.player_id, ()) %}<div><dt>{{ label }}</dt><dd>{{ value }}</dd></div>{% endfor %}
         </dl>
@@ -494,7 +494,7 @@
         {{ portrait_controls(pc_id, pc_name) }}
         <dl class="attributes">
           {% for key, value in pc_sheet.items() if key not in ("name", "label", "role", "items", "coins", "bonds", "bond_scene") %}
-            <div><dt>{{ "HP" if key == "hp" else key|capitalize }}</dt><dd>{% if value is mapping %}{% for name, item in value.items() %}{{ name }} {{ item }}{{ ", " if not loop.last }}{% endfor %}{% elif value is iterable and value is not string %}{{ value|join(", ") or "None" }}{% else %}{{ value }}{% endif %}</dd></div>
+            <div><dt>{{ "HP" if key == "hp" else key|capitalize }}</dt><dd>{% set find = summary.special_items.get(value) if value is string else none %}{% if find %}<details><summary>{{ value }} <span class="roll-badge">Special</span><span class="find-base">{{ find.kind }}</span></summary><p class="find-effect">{{ find.effect }}</p>{% if find.history %}<p class="item-say">{{ find.history }}</p>{% endif %}</details>{% elif value is mapping %}{% for name, item in value.items() %}{{ name }} {{ item }}{{ ", " if not loop.last }}{% endfor %}{% elif value is iterable and value is not string %}{{ value|join(", ") or "None" }}{% else %}{{ value }}{% endif %}</dd></div>
           {% endfor %}
           {% for label, value in summary.sheet_facts.get(pc_id, ()) %}<div><dt>{{ label }}</dt><dd>{{ value }}</dd></div>{% endfor %}
         </dl>

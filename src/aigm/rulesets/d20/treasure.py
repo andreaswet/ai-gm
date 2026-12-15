@@ -16,7 +16,9 @@ from dataclasses import dataclass
 from typing import Any
 
 from aigm.dice import Dice
+from aigm.finds import in_use
 from aigm.ruleset import JSON, Find, FindLines
+from aigm.rulesets.d20.equipment import MASTERCRAFTED
 
 EFFECTS: dict[str, tuple[str, ...]] = {
     "weapon": ("mastercrafted", "spell", "damage_bonus"),
@@ -146,6 +148,8 @@ def check(found: Mapping[str, Any], known: Known, whole: bool = True) -> str | N
         return f"{item} is not a weapon the rules know"
     if category == "armor" and item and item not in known.armor:
         return f"{item} is not armor the rules know"
+    if category == "armor" and effect == "mastercrafted" and item and item not in known.weapons:
+        return "only a weapon or a shield can be mastercrafted"  # the book's rule (p. 74)
     spell, skill = found.get("spell"), found.get("skill")
     if effect in SPELL_EFFECTS and (whole or spell) and spell not in known.spells:
         return "the spell must be one the rules know"
@@ -154,6 +158,30 @@ def check(found: Mapping[str, Any], known: Known, whole: bool = True) -> str | N
     if (spell and effect not in SPELL_EFFECTS) or (skill and effect != "skill_boon"):
         return "one effect per item"
     return None
+
+
+def slot_for(pack: Any, found: Mapping[str, Any]) -> tuple[str, str] | None:
+    """Where a special weapon or armor goes and the pack's key it holds there (D-136): a
+    weapon in hand, a shield in the shield hand, armor or a helmet worn; a mastercrafted one
+    as the pack's mastercrafted weapon. ``None`` for other finds, and while the item or
+    effect is open."""
+    item, effect = found.get("item"), found.get("effect")
+    if found.get("category") not in ("weapon", "armor") or not item or not effect:
+        return None
+    if item in pack.weapons:  # armor that is a weapon is a shield, held as one
+        made = MASTERCRAFTED + item
+        slot = "shield" if found.get("category") == "armor" else "weapon"
+        return slot, made if effect == "mastercrafted" and made in pack.weapons else item
+    if item in pack.armor:
+        return "armor", item
+    if item in pack.helmets:
+        return "helmet", item
+    return None
+
+
+def bonus(char: Mapping[str, Any], effect: str) -> int:
+    """+1 for each special find in the character's slots with this effect (D-135)."""
+    return sum(row.get("effect") == effect for row in in_use(char).values())
 
 
 def draw(cards: Sequence[Card], count: int, drawn: Collection[str], dice: Dice) -> list[Find]:

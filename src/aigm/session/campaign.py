@@ -46,6 +46,7 @@ from aigm.core.clock import clock_label
 from aigm.core.delta import apply_recorded_delta
 from aigm.core.hexes import HexBoard
 from aigm.dice import BACKGROUND, Dice
+from aigm.finds import IN_USE, in_use
 from aigm.llm import load_prompt
 from aigm.memory import MemoryStore
 from aigm.pipeline import (
@@ -1684,7 +1685,10 @@ def _bond_side(attrs: JSON) -> str:
 def _for_player(attrs: JSON) -> JSON:
     """A copy of a character's attributes the player may see: hidden ``notes`` and the
     ``sheet`` are only for the AI and never reach the browser (D-032, D-068)."""
-    return {k: copy.deepcopy(v) for k, v in attrs.items() if k not in HIDDEN}
+    shown = {k: copy.deepcopy(v) for k, v in attrs.items() if k not in HIDDEN and k != IN_USE}
+    for slot, row in in_use(attrs).items():  # a special find by its name (D-136)
+        shown[slot] = row["find"]
+    return shown
 
 
 def _job_views(state: GameState) -> tuple[JobView, ...]:

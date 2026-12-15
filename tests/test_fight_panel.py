@@ -139,6 +139,7 @@ def test_the_play_page_shows_the_panel_and_a_press_plays_a_turn(
         token = re.search(r'name="csrf" value="([^"]+)"', client.get("/").text)[1]
         page = client.get("/campaigns/fight")
         assert "Fight · Round 1" in page.text and "End turn" in page.text
+        assert '<details class="fight-panel" open>' in page.text
         assert (
             "Attack" in page.text and "Requires an armed foe" in page.text
         )  # no dropped weapon, not prone, and the orc is already close
@@ -226,3 +227,4 @@ def test_status_rows_show_outside_a_fight(tmp_path: Path, monkeypatch: pytest.Mo
         page = client.get("/campaigns/fight").text
     assert "Stretch rest" in page and "Who is here" in page
     assert 'class="fight-name">Wren<' in page
+    assert '<details class="fight-panel">' in page  # folded outside a fight (#533)

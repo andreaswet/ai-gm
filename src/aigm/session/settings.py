@@ -54,6 +54,15 @@ PACES = {
 """A start's pace and what it tells the narrator (issue #233)."""
 
 
+def without_pace(summary: str) -> str:
+    """``summary`` without a start's pace hint: the hint is for the narrator, not the
+    player (issue #533)."""
+    for hint in PACES.values():
+        if summary.endswith(hint):
+            return summary[: -len(hint)].rstrip()
+    return summary
+
+
 @dataclass(frozen=True)
 class Start:
     """A ready-made starting situation, not a plot (issue #233)."""

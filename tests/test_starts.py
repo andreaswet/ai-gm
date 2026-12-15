@@ -84,3 +84,10 @@ def test_the_opening_uses_the_chosen_place_situation_and_people(tmp_path: Path) 
     assert "You wake on the riverbank" in sent and "Start gently" in sent
     plain = _create(tmp_path, None)._state.scene
     assert plain.location == "alderbank" and plain.present == ["player"]
+
+
+def test_the_player_reads_the_situation_without_the_pace_hint(tmp_path: Path) -> None:
+    game = _create(tmp_path, "ferry_brawl")
+    shown = game.summary().scene
+    assert shown and PACES["action"] not in shown
+    assert game._state.scene.summary.endswith(PACES["action"])  # the narrator still gets it

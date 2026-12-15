@@ -301,7 +301,7 @@
       {% set me = panel_actor or turn_of %}
       {% set heading = ("Fight · " if turn_of else "") ~ panel.heading %}
       {% set my_hp = panel.rows|selectattr("id", "equalto", me)|selectattr("hp")|first %}
-      <details class="fight-panel" open>
+      <details class="fight-panel"{% if turn_of %} open{% endif %}>
         <summary>{{ heading }}{% if my_hp %}<span class="fight-summary-hp">{{ my_hp.name }} {{ my_hp.hp[0] }} / {{ my_hp.hp[1] }} HP</span>{% endif %}</summary>
         <div class="fight-body">
         <section class="fight-controls" aria-labelledby="fight-heading">

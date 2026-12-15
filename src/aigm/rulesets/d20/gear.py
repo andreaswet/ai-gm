@@ -88,12 +88,17 @@ def _uses(char: JSON, slot: str, row: JSON | None) -> dict[str, JSON]:
 
 
 def _hands_free(rules: D20, char: JSON, name: str) -> bool:
-    """A free hand for the weapon ``name``, and room for one more weapon at hand."""
+    """A free hand for the weapon ``name``, and room at hand with it in hand (two of the
+    same small weapon share a place, D-140)."""
     weapon = rules.pack.weapons.get(name)
+    kept = ready(char)
+    if name in kept:
+        kept.remove(name)
+    after = {**char, AT_HAND: kept, "weapon": name}
     return (
         not rules._weapon(char)
         and not (weapon and weapon.grip == 2 and char.get("shield"))
-        and count(rules, char) < rules.pack.at_hand
+        and count(rules, after) <= rules.pack.at_hand
     )
 
 

@@ -4845,6 +4845,8 @@ class D20:
         elif roll.success:
             changes = _Changes(state)
             details["saved"] = self._recover(changes, target, dice)
+            if chars[target].get(equipment.BLEEDING):  # saving a life stanches it (D-140)
+                changes.set(target, equipment.BLEEDING, None)
             deltas = [*used, *changes.deltas]
         details["tend"] = {"name": name, "target": theirs, "rally": rally, "ok": roll.success}
         word = "succeeds" if roll.success else "fails"
@@ -6252,6 +6254,8 @@ class D20:
         weapon = self._wielded(char)
         if weapon is None:
             raise IntentError(f"{name} has no weapon for {ability.name}")
+        if weapon.reload:  # one shot, then a reload (D-140)
+            raise IntentError(f"{ability.name} can't be used with a weapon that needs reloading")
         if ability.skills and weapon.skill not in ability.skills:
             raise IntentError(f"{ability.name} works only with {', '.join(ability.skills)}")
         target = action.params.get("target")

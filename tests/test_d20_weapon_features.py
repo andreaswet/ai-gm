@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from aigm.dice import Dice, Roll
-from aigm.ruleset import Action, Foe, StateDelta
+from aigm.ruleset import Action, Foe, IntentError, StateDelta
 from aigm.rulesets.d20 import D20, _damage_roll, equipment, gear, lasting
 from aigm.rulesets.d20 import fight as fights
 from aigm.rulesets.d20.pack import load_rules_pack
@@ -338,3 +338,36 @@ def test_bleeding_at_zero_hp_counts_before_the_death_roll(rules: D20) -> None:
     assert upkeep is not None
     deaths = [d.value for d in upkeep.deltas if d.target == "pc" and d.path == "death"]
     assert deaths[-1]["fail"] == 2
+
+
+def test_a_two_shot_ability_refuses_a_weapon_that_reloads(rules: D20) -> None:
+    state = _state(rules, "Arbalest", skills={"Slings": 14})
+    pc = state["entities"]["pc"]
+    pc.update(items={"Quiver": 1}, abilities=["Two stones"], wp=10)
+    act = Action("attack", "pc", {"target": "orc", "abilities": ["Two stones"]})
+    with pytest.raises(IntentError, match="reloading"):
+        rules.resolve(act, state, Dice(1))
+
+
+def test_a_second_small_weapon_fits_when_it_shares_a_place(rules: D20) -> None:
+    char = {"weapon": None, "at_hand": ["Dusters", "Sword", "Sword"]}
+    assert gear._hands_free(rules, char, "Dusters")
+    assert not gear._hands_free(rules, char, "Rapier")
+
+
+def test_saving_a_downed_life_also_stanches_the_bleeding(rules: D20) -> None:
+    state = _state(rules, "Sword")
+    state["fight"] = None
+    state["entities"]["orc"]["dead"] = True
+    state["entities"]["ash"] = {
+        **state["entities"]["pc"],
+        "name": "Ash",
+        "hp": 0,
+        "bleeding": 3,
+        "death": {"ok": 0, "fail": 0, "fresh": False},
+    }
+    state["party"].append("ash")
+    state["scene"]["present"].append("ash")
+    tend = rules.resolve(Action("save_life", "pc", {"target": "ash"}), state, Scripted(1, 1, 1))
+    assert tend.success
+    assert StateDelta("set", "ash", equipment.BLEEDING, None) in tend.deltas

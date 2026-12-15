@@ -6,7 +6,7 @@ Core code must depend on these types only, never on a concrete ruleset.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Protocol, runtime_checkable
 
@@ -524,6 +524,11 @@ class TreasureDeck(Protocol):
     def describe_find(self, special: JSON) -> str:
         """A special find in a few words for the models: what code knows of it, and the
         choices it still leaves open."""
+        ...
+
+    def item_names(self) -> Collection[str]:
+        """Every item the rules know by name, plain treasure cards included: a special
+        find's name is never one of them, so it can't be mistaken for ordinary gear."""
         ...
 
 

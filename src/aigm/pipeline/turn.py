@@ -1745,6 +1745,7 @@ class TurnPipeline:
         # Here at the start of the turn: died since, or left behind as the party moved on.
         bodies = [e for e in was_here if e not in new_state.scene.present]
         special = used_up(new_state, self.ruleset)
+        seen = new_state  # where finds lay before items moved, for naming them below
         moved, bad_items = item_deltas(
             output, new_state, pcs, units, spent, earned, beaten, gear, bodies, special
         )
@@ -1799,7 +1800,7 @@ class TurnPipeline:
         new_state = _apply_scene(self.ruleset, new_state, missed, turn, extracted, dropped)
 
         # Special finds named by the narration, once, after the items moved (D-134).
-        named, bad_named = named_deltas(output, new_state, pcs, self.ruleset)
+        named, bad_named = named_deltas(output, new_state, pcs, self.ruleset, seen)
         dropped += [DroppedDelta(row, reason) for row, reason in bad_named]
         new_state = _apply_scene(self.ruleset, new_state, named, turn, extracted, dropped)
 

@@ -762,6 +762,11 @@ class D20:
     def describe_find(self, special: JSON) -> str:
         return treasure.describe(special)
 
+    def item_names(self) -> set[str]:
+        pack = self.pack
+        plain = {c.item for c in pack.treasures if c.category is None and c.item}
+        return {*pack.weapons, *pack.armor, *pack.helmets, *pack.items, *pack.objects, *plain}
+
     def loot_refusal(self, holder: str, state: JSON) -> str | None:
         """Beaten means dead, down at 0 HP, out of the fight, surrendered or a prisoner
         (issue #569); anyone else keeps what they carry."""

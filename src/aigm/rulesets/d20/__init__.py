@@ -749,13 +749,19 @@ class D20:
         return dict(self.pack.money)
 
     def draw_treasure(self, count: int, drawn: Sequence[str], dice: Dice) -> list[Find]:
-        return treasure.draw(self.pack.treasures, count, drawn, dice)
+        pack = self.pack
+        schools = pack.magic.schools if pack.magic else ()
+        return treasure.draw(pack.treasures, count, drawn, dice, pack.spells, schools)
+
+    def spring_trap(self, trap: JSON, victim: str, state: JSON, dice: Dice) -> Resolution:
+        return hazards.spring_trap(self, trap, victim, state, dice)
 
     def check_find(self, special: JSON) -> str | None:
         pack = self.pack
         wear = {*pack.armor, *pack.helmets, *shields(pack.weapons, pack.unarmed)}
         healers = {k for k, r in pack.items.items() if r.heal}
-        known = treasure.Known(pack.weapons, wear, pack.spells, pack.skills, healers)
+        poisons = pack.poison.poisons if pack.poison else ()
+        known = treasure.Known(pack.weapons, wear, pack.spells, pack.skills, healers, poisons)
         return treasure.check(special, known)
 
     def used_up(self, special: JSON) -> bool:
@@ -1116,13 +1122,14 @@ class D20:
                         _action_spec(
                             "identify",
                             "Roll to identify the spell a special find the character holds "
-                            "(a magic weapon, ring, staff, scroll, potion): needed before "
-                            "casting it with cast from_item.",
+                            "(a magic weapon, ring, staff, scroll, potion), needed before "
+                            "casting it with cast from_item; or to tell what an unknown find "
+                            "(such as an unknown bottle) holds.",
                             {"item": {"type": "string", "description": "The find's name."}},
                             "item",
                         )
                     ]
-                    if self.pack.magic and self.pack.treasures
+                    if self.pack.treasures
                     else []
                 ),
                 _action_spec(
@@ -6730,6 +6737,8 @@ class D20:
         wanted = str(action.params.get("item", ""))
         if key := treasure.mine(chars[action.actor], wanted, records(state)):
             return self._drink(action, state, dice, key)
+        if key := treasure.mine(chars[action.actor], wanted, arcana.unknowns(state)):
+            return self._open_unknown(action, state, dice, key)
         rule = next((r for k, r in self.pack.items.items() if k.lower() == wanted.lower()), None)
         antidote = self.pack.poison.antidote if self.pack.poison else None
         if antidote and antidote.lower() == wanted.lower():
@@ -6792,6 +6801,20 @@ class D20:
             params["target"] = whom[0]  # the one it is given to (use_item's targets)
         params.update(spell=found[key].get("spell"), from_item=key)
         return replace(action, kind="cast", params=params)
+
+    def _open_unknown(self, action: Action, state: JSON, dice: Dice, key: str) -> Resolution:
+        """Using an unknown find shows what it is, then uses it as that (issue #593)."""
+        true, shown = arcana.reveal(state, action.actor, key)
+        after = _applied(state, shown)
+        name = entity_title(state["entities"][action.actor]) or action.actor
+        try:
+            used = self._use_item(
+                replace(action, params={**action.params, "item": true}), after, dice
+            )
+        except IntentError:
+            return Resolution(False, f"{name} opens the {key}: it is {true}", shown)
+        summary = f"{name} opens the {key}: it is {true}. {used.summary}"
+        return Resolution(used.success, summary, [*shown, *used.deltas], used.details)
 
     def _drink(self, action: Action, state: JSON, dice: Dice, key: str) -> Resolution:
         """A special potion (D-135): heals as its base item, cures a poison or else one

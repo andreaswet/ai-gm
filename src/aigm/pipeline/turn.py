@@ -199,8 +199,10 @@ from aigm.pipeline.treasure import (
     clues_brief,
     draw_deltas,
     finds_brief,
+    grimoires_brief,
     named_deltas,
     named_prompt,
+    trap_deltas,
     used_up,
 )
 from aigm.pipeline.wants import want_deltas
@@ -334,6 +336,10 @@ class TurnPrompts:
     """The extractor's part on naming special finds, added while one waits (D-134)."""
     clue: str = field(default_factory=lambda: load_fragment("clue", 1))
     """A clue the party holds and where it leads, added to the narrator's brief (D-138)."""
+    grimoire: str = field(default_factory=lambda: load_fragment("grimoire", 1))
+    """A found grimoire the party carries and its spells, for the narrator (issue #593)."""
+    trap: str = field(default_factory=lambda: load_fragment("trap", 1))
+    """A treasure's trap that code sprang this turn, added to the narrator's brief (#593)."""
     bonds: str = field(default_factory=lambda: "\n\n" + load_fragment("bonds", 1))
     """How to report acts between player characters, added to the extractor's message on
     turns where one may have acted toward another (D-102)."""
@@ -1473,9 +1479,15 @@ class TurnPipeline:
         laid: list[StateDelta] = []
         drawn = draw_deltas(new_state, self.ruleset, dice)
         new_state = _apply_scene(self.ruleset, new_state, drawn, turn, laid, dropped)
+        # A trap among them springs on the first player character here (issue #593).
+        sprung, caught = trap_deltas(new_state, self.ruleset, dice, new_state.pcs(self.player_id))
+        new_state = _apply_scene(self.ruleset, new_state, sprung, turn, laid, dropped)
 
         # 4. Retrieve memory for this scene
         brief = self.ruleset.narration_brief(resolution) if resolution else NO_MECHANICS
+        brief += "".join(
+            "\n" + Template(self.prompts.trap).safe_substitute(what=line) for line in caught
+        )
         if parts:
             names = [a.actor for a in (action, *(a for a, _ in also)) if a is not None]
             brief = "\n\n".join([brief, *(self.ruleset.narration_brief(r) for r in parts)])
@@ -1515,6 +1527,7 @@ class TurnPipeline:
         )
         brief += finds_brief(new_state, pcs_now, self.ruleset, self.prompts.find)
         brief += clues_brief(new_state, pcs_now, self.prompts.clue)
+        brief += grimoires_brief(new_state, pcs_now, self.prompts.grimoire)
         brief += talk_brief(new_state)
         brief += notes_brief(new_state, self.place_notes, self.background, self.prompts.gm_notes)
         rumor = offered_rumor(new_state, self.rumors, new_state.pcs(self.player_id))

@@ -24,6 +24,11 @@ SLOTS = ("weapon", "shield", "armor", "helmet")
 DROPPED = "dropped_weapon"
 """The row of a find knocked from the hand once another weapon is taken up: it waits with
 the dropped weapon until that is picked up again."""
+HIDDEN = "hidden"
+"""The campaign record's unknown contents, by item name: the true ``item``, the ``skill``
+that reveals it and the card's ``table`` for the GM's secret roll (issue #593)."""
+GRIMOIRES = "grimoires"
+"""The campaign record's found grimoires, by item name: the spells each holds (#593)."""
 
 
 def records(state: JSON) -> dict[str, JSON]:

@@ -190,3 +190,18 @@ def test_a_spent_spell_potion_still_counts_as_a_cast_after_the_turn() -> None:
     state["entities"]["pc"]["items"] = {}  # drunk this turn
     action = Action("use_item", "pc", {"item": "grey vial"})
     assert RS._potion_cast(action, state).kind == "cast"
+
+
+def test_a_spent_potion_cannot_be_used_again_even_by_a_caster_who_knows_it() -> None:
+    state = _state(**{"Grey vial": {**SPELL, deck.IDENTIFIED: True}})
+    wren = state["entities"]["pc"]
+    wren.update(items={}, spells=["Read the tide"], skills={**wren["skills"], "Tidecraft": 15})
+    with pytest.raises(IntentError):
+        _use(state, "Grey vial")
+
+
+def test_a_bound_prisoner_cannot_drink_a_spell_potion() -> None:
+    state = _state(**{"Grey vial": {**SPELL, deck.IDENTIFIED: True}})
+    state["entities"]["pc"]["prisoner_of"] = "foe"
+    action = Action("use_item", "pc", {"item": "Grey vial"})
+    assert RS.cannot_act(action, state)

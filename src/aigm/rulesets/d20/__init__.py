@@ -1591,7 +1591,6 @@ class D20:
 
     def resolve(self, action: Action, state: JSON, dice: Dice) -> Resolution:
         """Resolve an action; a dragon or demon marks the skill rolled (D-099)."""
-        action = self._potion_cast(action, state)
         held = lasting.concentrating(state, action.actor) if action.kind in ACTIONS else []
         result = self._resolve(action, state, dice)
         result = lasting.after_action(self, action, state, held, result)
@@ -4931,7 +4930,6 @@ class D20:
 
     def cannot_act(self, action: Action, state: JSON) -> str | None:
         """A dead character, or one at 0 HP who hasn't rallied, can only rally or be tended."""
-        action = self._potion_cast(action, state)  # a spell potion is a cast
         if action.kind in ("fear", *GM_CALLS):
             return None
         actor = state["entities"].get(action.actor)

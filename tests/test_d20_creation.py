@@ -274,3 +274,22 @@ def test_gender_is_an_optional_choice_on_the_age_and_name_panel() -> None:
     assert RS.finish(picked)["gender"] == "Female"
     typed = RS.apply_creation_choice(draft, "gender", "  non-binary ", Dice(1))
     assert RS.finish(typed)["gender"] == "non-binary"
+
+
+def test_a_kit_lists_repeated_items_once_with_a_count(tmp_path: Path) -> None:  # #565
+    import shutil
+
+    pack = tmp_path / "sample"
+    shutil.copytree(SAMPLE, pack)
+    rules = pack / "rules.toml"
+    rules.write_text(
+        rules.read_text().replace(
+            '{ weapon = "Club", items = ["Rope", "Lantern"], armor = "Plate" }',
+            '{ weapon = "Club", items = ["Rope", "Lantern", "Rope", "Rope"], armor = "Plate" }',
+        )
+    )
+    rs = registry.load("d20", pack)
+    draft = {"kin": "marsh-folk", "profession": "ferryhand", "age": "old", "name": "Coll"}
+    gear = next(s for s in rs.creation_steps(draft) if s.id == "gear")
+    facts = [f for o in gear.options for f in o.facts]
+    assert "Rope × 3" in facts and "Rope" not in facts and "Lantern" in facts

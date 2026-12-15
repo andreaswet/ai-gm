@@ -59,7 +59,9 @@ from aigm.pipeline import (
 )
 from aigm.pipeline.bonds import LINE_WORDS, bonds_of, set_bond
 from aigm.pipeline.companions import BOND, COMPANION
+from aigm.pipeline.deaths import dead
 from aigm.pipeline.extraction import LAST_PLACE
+from aigm.pipeline.intent import START_FOE
 from aigm.pipeline.items import ITEMS, carried
 from aigm.pipeline.jobs import STATUSES, jobs
 from aigm.pipeline.prepared import heard_rumors, start_goal, start_rumors
@@ -249,6 +251,8 @@ class EntityView:
     """Current and max HP from the ruleset, where the snapshot asked for it (D-033)."""
     bars: tuple[Bar, ...] = ()
     """More pools for a party member's plate, such as willpower (issue #282)."""
+    foe: bool = False
+    """Fighting the party now, or waiting to as a start's foe (issue #537)."""
 
     @property
     def title(self) -> str:
@@ -1183,16 +1187,23 @@ class CampaignSession:
         pcs = state.party or [self._player_id]
         extra = self.ruleset if isinstance(self.ruleset, ExtraBars) else None
 
+        fighters = (state.fight or {}).get("fighters", []) if isinstance(state.fight, dict) else []
+
         def view(eid: str) -> EntityView:
             entity = state.entities.get(eid)
             health = self.ruleset.health(entity.to_json()) if entity else None
             bars = extra.bars(entity.to_json()) if extra and entity and eid in pcs else ()
-            return replace(_entity_view(state, eid), health=health, bars=bars)
+            foe = eid not in pcs and (eid in fighters or bool(entity and START_FOE in entity.attrs))
+            return replace(_entity_view(state, eid), health=health, bars=bars, foe=foe)
+
+        def shown(eid: str) -> bool:
+            """The dead leave the bar once they are out of the fight (issue #537)."""
+            return eid in pcs or eid in fighters or not dead(state, eid)
 
         return SceneSnapshot(
             turn=state.turn,
             location=None if location is None else _entity_view(state, location),
-            present=tuple(view(eid) for eid in state.scene.present),
+            present=tuple(view(eid) for eid in state.scene.present if shown(eid)),
             entities=tuple(view(eid) for eid in state.entities),
             place_chain=_place_views(state),
             place_ancestors={

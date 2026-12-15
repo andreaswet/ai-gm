@@ -433,7 +433,18 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 }
 .name-plate.in-party { min-inline-size: 8.5rem; }
 .name-plate > :is(.face, .plate-portrait) { grid-row: 1 / span 3; align-self: center; }
-.name-plate strong { align-self: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.name-plate strong {
+  align-self: center;
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+.name-plate.foe { border-color: var(--bad); }
+.foe-tag { color: var(--bad); font-weight: 700; }
+.cast-divider { flex: none; align-self: center; padding-inline: var(--space-2); }
 .plate-role { letter-spacing: .06em; font-size: .68rem; }
 
 .face, .plate-portrait {

@@ -32,11 +32,12 @@
   {% endif %}
 {% endmacro %}
 {% macro name_plate(entity, in_party) %}
-  <li class="name-plate{% if in_party %} in-party{% endif %}">
+  <li class="name-plate{% if in_party %} in-party{% endif %}{% if entity.foe %} foe{% endif %}">
     {% if entity.id in portraits %}<img class="plate-portrait" src="{{ url_for('portrait', name=name, character=entity.id).path }}" alt="">
     {% else %}<span class="face" aria-hidden="true">{{ entity.title[:1] }}</span>{% endif %}
     <strong>{{ entity.title }}</strong>
-    {% if entity.role and not in_party %}<span class="plate-role">{{ entity.role }}</span>{% endif %}
+    {% if entity.foe %}<span class="plate-role foe-tag">Foe</span>
+    {% elif entity.role and not in_party %}<span class="plate-role">{{ entity.role }}</span>{% endif %}
     {{ health_bar(entity) }}
   </li>
 {% endmacro %}
@@ -111,9 +112,14 @@
         <h2 class="kicker" id="cast-heading">In this scene</h2>
         <ul class="cast-list">
           {% if scene.player and scene.player.health is not none %}{{ name_plate(scene.player, true) }}{% endif %}
+          {% set others = [] %}
           {% for entity in scene.present if not scene.player or scene.player.health is none or entity.id != scene.player.id %}
-          {{ name_plate(entity, entity.id in party_ids) }}
+          {% if entity.id in party_ids or (scene.player and entity.id == scene.player.id) %}{{ name_plate(entity, true) }}{% else %}{% set _ = others.append(entity) %}{% endif %}
           {% endfor %}
+          {% if others %}
+          <li class="cast-divider kicker" aria-hidden="true">Also here</li>
+          {% for entity in others %}{{ name_plate(entity, false) }}{% endfor %}
+          {% endif %}
         </ul>
       </aside>
       {% endif %}

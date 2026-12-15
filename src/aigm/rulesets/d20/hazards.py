@@ -459,7 +459,7 @@ def upkeep(rules: D20, state: JSON, changes: _Changes, dice: Dice, harm: list[JS
 def cannot_act(char: JSON) -> str | None:
     who = entity_title(char) or "they"
     if char.get("asleep"):
-        return f"{who} is asleep"
+        return f"{who} is {'knocked out' if char['asleep'].get('knocked_out') else 'asleep'}"
     if (char.get("poisoned") or {}).get("stuck"):
         return f"{who} is frozen by poison this round"
     running = char.get("lasting") if isinstance(char.get("lasting"), list) else []

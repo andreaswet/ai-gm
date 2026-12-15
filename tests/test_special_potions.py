@@ -161,3 +161,14 @@ def test_a_spell_potion_can_be_paid_from_a_find_that_stores_wp() -> None:
     state["entities"]["pc"]["wp"] = 0
     drunk = _use(state, "Blue vial", wp_from="Moonring")
     assert drunk.success and ("pc", "wp") in _sets(drunk)
+
+
+def test_a_spell_potion_keeps_the_spell_own_arguments() -> None:
+    share = {**SPELL, "spell": "Share strength", deck.IDENTIFIED: True}
+    state = _state(**{"Red vial": share})
+    ally = {"kind": "character", **RS.new_character({"name": "Bram"}), "wp": 8}
+    state["entities"]["ally"] = ally
+    state["scene"]["present"].append("ally")
+    state["party"].append("ally")
+    drunk = _use(state, "Red vial", targets=["ally"], direction="take")
+    assert _sets(drunk)[("ally", "wp")] < 8

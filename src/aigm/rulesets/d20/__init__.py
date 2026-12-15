@@ -1087,6 +1087,13 @@ class D20:
                                             "description": "For a spell potion: a carried "
                                             "find that stores WP, to pay from.",
                                         },
+                                        "spell_item": {
+                                            "type": "string",
+                                            "description": "For a spell potion whose spell "
+                                            "works on an item: that item. Any other field "
+                                            "of the cast action (power, target, direction, "
+                                            "keep...) is passed to the spell as is.",
+                                        },
                                         "targets": {
                                             "type": "array",
                                             "items": {"type": "string"},
@@ -6760,8 +6767,10 @@ class D20:
         find = records(state)[key]
         effect = find.get("effect")
         if effect == "spell_once":
-            keep = ("power", "target", "targets", "also", "indoors", "sparing", "wp_from")
-            params = {k: v for k, v in action.params.items() if k in keep}
+            skip = ("item", "condition", "spell", "from_item", "spell_item")
+            params = {k: v for k, v in action.params.items() if k not in skip}
+            if "spell_item" in action.params:  # the spell's own item, not the potion
+                params["item"] = action.params["spell_item"]
             whom = action.params.get("targets")
             if "target" not in params and isinstance(whom, list) and len(whom) == 1:
                 params["target"] = whom[0]  # the one it is given to (use_item's targets)

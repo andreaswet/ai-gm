@@ -473,7 +473,7 @@ class Loot(Protocol):
 
     def worn_gear(self, holder: str, state: JSON) -> dict[str, list[StateDelta]]:
         """What ``holder`` has in hand or on, kept in the ruleset's own fields rather than
-        in ``items``: each item's name with the deltas that take it off them."""
+        in ``items``: each item's name with one delta per copy, each taking one off them."""
         ...
 
 

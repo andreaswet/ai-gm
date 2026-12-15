@@ -211,10 +211,11 @@ in `from`. Changes:
 - `lent`: handed over to be given back; code remembers the owner.
 - `returned`: a borrowed item given back to its owner (`to`).
 Use the item's name as the character's or the place's items list shows it.
-Worn armor and the weapon in hand are not items here. Coins are items too: the
-coin's name as the character's coins show it, such as `silver`, and the number
-of coins as `count`; a payment is `given` to whoever is paid. Code keeps items
-and coins and makes change; never write `items`, `coins` or `borrowed` yourself.
+Worn armor and the weapon in hand are not items here, except when `taken` from
+a beaten foe. Coins are items too: the coin's name as the character's coins
+show it, such as `silver`, and the number of coins as `count`; a payment is
+`given` to whoever is paid. Code keeps items and coins and makes change; never
+write `items`, `coins` or `borrowed` yourself.
 
 ## Jobs
 

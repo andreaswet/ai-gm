@@ -301,11 +301,13 @@ def item_deltas(
             slot = _key(on(source), name)
             if held(source).get(_key(held(source), name), 0) >= count:
                 move(source, eid, name, count)
-            elif count == 1 and slot in on(source):
-                stripped += on(source).pop(slot)  # off their hands or back, into the PC's
+            elif count <= len(on(source).get(slot, [])):
+                offs = on(source)[slot]  # one delta per copy: off their hands or back
+                stripped += offs[:count]
+                on(source)[slot] = offs[count:]
                 mine = held(eid)
                 key = _key(mine, slot)
-                mine[key] = mine.get(key, 0) + 1
+                mine[key] = mine.get(key, 0) + count
             else:
                 bad.append((row, f"{_title(state, source)} doesn't carry {count} {name}"))
         elif held(eid).get(_key(held(eid), name), 0) < count:

@@ -188,3 +188,21 @@ def test_a_place_in_the_setting_starts_with_its_treasure(tmp_path: Path) -> None
     assert state.entities["alderbank"].attrs[ITEMS] == {}
     assert state.entities[player].attrs[ITEMS]["Rope"] == 2
     assert state.entities[player].attrs[COINS]["mark"] >= 5
+
+
+def test_two_of_the_same_weapon_are_two_things_to_take() -> None:
+    state = _state(weapon="Sword", shield="Sword", dead=True, **{ITEMS: {}})
+    plain = state.to_json()
+    assert len(RS.worn_gear("thug", plain)["Sword"]) == 2
+    one = [{"id": "pc", "item": "Sword", "change": "taken", "from": "thug"}]
+    deltas, bad = item_deltas({"items": one}, state, ["pc"], UNITS, gear=_gear(state))
+    after = _apply(state, deltas)
+    assert bad == [] and after.entities["pc"].attrs[ITEMS]["Sword"] == 1
+    held = after.entities["thug"].attrs
+    assert [held.get("weapon"), held.get("shield")].count("Sword") == 1
+    two = [{**one[0], "count": 2}]
+    deltas, bad = item_deltas({"items": two}, state, ["pc"], UNITS, gear=_gear(state))
+    after = _apply(state, deltas)
+    assert bad == [] and after.entities["pc"].attrs[ITEMS]["Sword"] == 2
+    assert after.entities["thug"].attrs["weapon"] is None
+    assert after.entities["thug"].attrs["shield"] is None

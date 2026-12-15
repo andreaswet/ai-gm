@@ -50,6 +50,7 @@
         {% if error %}<p role="alert" class="notice">{{ error }}</p>{% endif %}
         {% for step in panel %}
         {% if not loop.first %}<hr class="group-rule">{% endif %}
+        <div class="creator-step" data-step="{{ step.id }}">
         <header class="page-head">
           <div>
             <h2{% if loop.first %} id="step-heading"{% endif %}>{{ step.title }}</h2>
@@ -129,6 +130,7 @@
             <button class="button secondary">Use this</button>
           </form>
         {% endif %}
+        </div>
         {% endfor %}
       </section>
       <section class="creator-right" id="detail" aria-label="Details">

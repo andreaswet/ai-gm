@@ -1,24 +1,27 @@
 // Character creator: search and family tabs filter the option cards (#223, #470).
 (() => {
-  const items = [...document.querySelectorAll(".option-grid li")];
-  const groups = [...document.querySelectorAll(".option-group")];
-  const search = document.querySelector("[data-filter]");
-  const chips = [...document.querySelectorAll(".chip")];
-  let family = "";
-  const apply = () => {
-    const text = (search?.value || "").toLowerCase();
-    for (const li of items) {
-      li.hidden = !li.dataset.text.includes(text) || (family !== "" && li.dataset.family !== family);
+  // Each step on a page (a panel can hold several) filters only its own cards.
+  for (const block of document.querySelectorAll("[data-step]")) {
+    const items = [...block.querySelectorAll(".option-grid li")];
+    const groups = [...block.querySelectorAll(".option-group")];
+    const search = block.querySelector("[data-filter]");
+    const chips = [...block.querySelectorAll(".chip")];
+    let family = "";
+    const apply = () => {
+      const text = (search?.value || "").toLowerCase();
+      for (const li of items) {
+        li.hidden = !li.dataset.text.includes(text) || (family !== "" && li.dataset.family !== family);
+      }
+      for (const group of groups) group.hidden = !group.querySelector("li:not([hidden])");
+    };
+    search?.addEventListener("input", apply);
+    for (const chip of chips) {
+      chip.addEventListener("click", () => {
+        family = chip.dataset.family;
+        for (const c of chips) c.setAttribute("aria-pressed", c === chip ? "true" : "false");
+        apply();
+      });
     }
-    for (const group of groups) group.hidden = !group.querySelector("li:not([hidden])");
-  };
-  search?.addEventListener("input", apply);
-  for (const chip of chips) {
-    chip.addEventListener("click", () => {
-      family = chip.dataset.family;
-      for (const c of chips) c.setAttribute("aria-pressed", c === chip ? "true" : "false");
-      apply();
-    });
   }
   // A picture that fails to load gives way to the option's initial.
   for (const img of document.querySelectorAll("[data-picture]")) {

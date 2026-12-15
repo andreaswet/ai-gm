@@ -836,8 +836,10 @@ class CampaignSession:
                 record["draft"] = self.ruleset.roll_rest(record["draft"], dice)
             elif action == "start_over":
                 old = record["draft"]
+                named = any(s.id == "name" for s in self.ruleset.creation_steps({}))
+                name = old.get("name") or (None if named else entity.attrs["name"])
                 record["draft"] = {
-                    "name": old.get("name") or entity.attrs["name"],
+                    **({"name": name} if name else {}),
                     **({"party_size": old["party_size"]} if "party_size" in old else {}),
                 }
             elif action == "finish":

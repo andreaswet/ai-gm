@@ -400,3 +400,22 @@ def test_ignoring_armor_on_a_critical_hit_can_open_a_wound(rules: D20) -> None:
         assert any(d.path == equipment.BLEEDING for d in done.deltas)
     finally:
         rules.pack.weapons["Kris"] = old
+
+
+def test_a_free_blow_with_a_wounding_weapon_bleeds(rules: D20) -> None:
+    from aigm.rulesets.d20 import _Changes
+
+    state = _state(rules, "Sword")
+    orc = state["entities"]["orc"]
+    del orc["damage"]
+    orc.update(weapon="Kris", foe_kind="orc")
+    changes = _Changes(state)
+    rules._free_blow(changes, state, state["fight"], "orc", "pc", Scripted(1, 8, 3), [], {})
+    assert any(d.target == "pc" and d.path == equipment.BLEEDING for d in changes.deltas)
+
+
+def test_the_panel_offers_to_stanch_a_bleeding_friend(rules: D20) -> None:
+    state = _state(rules, "Sword")
+    state["entities"]["pc"]["bleeding"] = 2
+    buttons = {b.id: b for b in rules._death_buttons("pc", state)}
+    assert buttons["save_life"].enabled and ("pc", "Wren") in buttons["save_life"].options

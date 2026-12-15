@@ -4651,6 +4651,18 @@ class D20:
         else:
             hit = self._foe_roll(char, [], dice, name, f"{name} free attack")
             damage = self._foe_damage(char, victim, hit, dice, name) if hit.success else 0
+            used = (
+                None if "damage" in char and not char.get("dropped_weapon") else self._wielded(char)
+            )
+            if hit.success and used is not None and fight is not None:  # D-140
+                slip = details.setdefault("slip", [])
+                for d in self._weapon_effects(
+                    attacker, target, victim, used, damage, dice, slip, fight
+                ):
+                    if d.target == FIGHT_TARGET:
+                        fight = d.value
+                    else:
+                        changes.set(d.target, d.path, d.value)
         self._hurt(changes, target, damage, self._party(fight, target, victim), True, harm)
         blow: JSON = {"name": name, "hit": hit.success, "damage": damage}
         if effects:
@@ -4747,15 +4759,25 @@ class D20:
         )
 
     def _death_buttons(self, actor: str, state: JSON) -> tuple[Button, ...]:
-        """Rally and Save life, offered while someone is at 0 HP."""
+        """Rally and Save life, offered while someone is at 0 HP or bleeding (D-140)."""
         downed = self._downed(state)
-        if not downed or self.pack.death is None:
-            return ()
         chars, me = state["entities"], state["entities"][actor]
+        present = (state.get("scene") or {}).get("present", [])
+        bleeding = [
+            e
+            for e in present
+            if e in chars
+            and e not in downed
+            and chars[e].get(equipment.BLEEDING)
+            and (e in state.get("party", []) or chars[e].get("companion") is True)
+        ]
+        if not (downed or bleeding) or self.pack.death is None:
+            return ()
         acts = fights.can_fight(state.get("fight"), actor, me)
         alone = self._alone(state, actor)
         rally = [t for t in downed if not chars[t].get("rallied") and (t == actor or acts)]
         save = [t for t in downed if (t == actor and alone) or (t != actor and acts)]
+        save += [t for t in bleeding if acts]  # stanch a bleeding wound
         who = entity_title(me) or actor
 
         def named(ids: list[str]) -> tuple[tuple[str, str], ...]:

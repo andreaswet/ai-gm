@@ -10,10 +10,11 @@ from pathlib import Path
 import pytest
 from test_foe_morale import RS, Scripted
 
-from aigm.core import CLOCK_TARGET
+from aigm.core import CLOCK_TARGET, Entity, GameState, Scene
 from aigm.dice import Dice
 from aigm.llm import Completion, FakeProvider, Usage
-from aigm.pipeline import Providers
+from aigm.memory import MemoryStore
+from aigm.pipeline import Providers, TurnPipeline, TurnPrompts
 from aigm.ruleset import Action, IntentError
 from aigm.rulesets.d20 import DAY, SHIFT, journey
 from aigm.session import CampaignSession, fake_providers
@@ -328,3 +329,35 @@ def test_the_extractor_does_not_leave_a_travelling_companion_behind(tmp_path: Pa
     session.play_turn(TRIP)
     assert session._state.scene.location == "outskirt"
     assert session._state.scene.present == ["player", "bo"]
+
+
+def test_a_second_journey_starts_from_where_a_gated_first_one_left_the_party() -> None:
+    """A lead's move to a shut place doesn't count for the next character either (#560)."""
+    state = GameState()
+    for eid in ("pc", "pc2"):
+        sheet = {**RS.new_character({"name": eid.upper()}), "hp": 10, "max_hp": 10}
+        state.entities[eid] = Entity(eid, "character", sheet)
+    for eid in ("gate", "home", "open_"):
+        state.entities[eid] = Entity(eid, "place", {"name": eid})
+    state.entities["npc"] = Entity("npc", "character", {"name": "Drigel"})
+    state.scene = Scene(location="home", present=["pc", "pc2", "npc"])
+    state.party = ["pc", "pc2"]
+    trip = {"km": 5, "reason": "near", "terrain": "road"}
+    intent = {
+        "kind": "travel",
+        "actor": "pc",
+        "params": {"to": "gate", **trip},
+        "also": [{"kind": "travel", "actor": "pc2", "params": {"to": "open_", **trip}}],
+    }
+    usage = Usage(0, 0, 0)
+    providers = Providers(
+        FakeProvider([Completion(json.dumps(intent), usage)]),
+        FakeProvider([Completion("You go.", usage)]),
+        FakeProvider([Completion('{"deltas": []}', usage)]),
+    )
+    with MemoryStore(":memory:") as memory:
+        pipeline = TurnPipeline(RS, providers, memory, TurnPrompts.load(), "pc")
+        pipeline.gates = {"gate": {"crown piece": 3}}
+        after = pipeline.run("We set off.", state, 1).state
+    assert after.scene.location == "open_"
+    assert "npc" not in after.scene.present

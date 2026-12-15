@@ -896,7 +896,8 @@ class TurnPipeline:
         earlier = []
         for resolution in before:  # the lead's result, then the others' already settled
             earlier.append((scratch.to_json(), resolution))
-            scratch, _ = self._apply_resolution(scratch, resolution.deltas, turn)
+            gated = self._gated(resolution, scratch, [])  # as it will be applied (#560)
+            scratch, _ = self._apply_resolution(scratch, gated.deltas, turn)
         ruleset = self.ruleset
         for action in actions:
             rolled = len(dice.log)
@@ -908,7 +909,8 @@ class TurnPipeline:
                     result = ruleset.resolve_followup(action, before, dice, earlier)
                 else:
                     result = ruleset.resolve(action, before, dice)
-                scratch, _ = self._apply_resolution(scratch, result.deltas, turn)
+                gated = self._gated(result, scratch, [])
+                scratch, _ = self._apply_resolution(scratch, gated.deltas, turn)
             except (IntentError, UnknownTargetError) as exc:
                 log.warning("turn %d: dropped also action %r: %s", turn, action, exc)
             except TurnError:

@@ -156,3 +156,33 @@ def test_the_sheet_keeps_a_wielded_finds_effect() -> None:
     state.entities["pc"].attrs.update(weapon="Sword", **{IN_USE: {"weapon": row}})
     view = carried_finds(state, RS, ["pc"])["Thorn"]
     assert view.effect == "+1 damage" and view.history == "Old."
+
+
+def test_swapping_from_a_find_puts_it_in_the_pack_by_name() -> None:
+    state = _state(weapon=None, items={"Thorn": 1}, at_hand=["Club"])
+    _after(state, _do(state, "pick_up", item="Thorn"))
+    swap = _set(_do(state, "draw", item="Club"))
+    assert swap[("pc", "weapon")] == "Club" and swap[("pc", "at_hand")] == []
+    assert swap[("pc", "items")] == {"Thorn": 1} and swap[("pc", IN_USE)] == {}
+
+
+def test_another_sword_taken_up_after_a_disarm_is_not_the_find() -> None:
+    row = {"find": "Thorn", "item": "Sword", "effect": "damage_bonus"}
+    state = _state(
+        weapon=None, dropped_weapon="Sword", items={"Sword": 1}, **{IN_USE: {"weapon": row}}
+    )
+    wren = _after(state, _do(state, "pick_up", item="Sword"))
+    assert wren["weapon"] == "Sword" and in_use(wren) == {}
+    assert (
+        RS._weapon_damage(wren, RS.pack.weapons["Sword"], Dice(5), "W", False, False)[2]
+        == (
+            RS._weapon_damage(
+                {**wren, IN_USE: {}}, RS.pack.weapons["Sword"], Dice(5), "W", False, False
+            )[2]
+        )
+    )
+    stowed = _set(_do(state, "stow"))
+    assert ("pc", "items") not in stowed and stowed[("pc", "at_hand")] == ["Sword"]
+    wren.update(weapon=None, at_hand=["Sword"])
+    back = _after(state, _do(state, "pick_up"))  # the dropped weapon: Thorn again
+    assert in_use(back)["weapon"]["find"] == "Thorn"

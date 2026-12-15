@@ -111,7 +111,7 @@ from aigm.core.board import Board, parse_square
 from aigm.core.delta import CLOCK_TARGET, FIGHT_TARGET, SCENE_TARGET
 from aigm.core.names import entity_label, entity_name, entity_title
 from aigm.dice import BACKGROUND, Dice
-from aigm.finds import IN_USE
+from aigm.finds import AWAY, IN_USE
 from aigm.ruleset import (
     CREATURE_WORDS,
     DANGER_WORDS,
@@ -6499,6 +6499,10 @@ class D20:
             StateDelta("set", action.actor, "weapon", dropped),
             StateDelta("set", action.actor, "dropped_weapon", None),
         ]
+        row = (char.get(IN_USE) or {}).get("weapon")
+        if isinstance(row, dict) and row.get("item") == dropped:  # the find again (D-136)
+            back = {k: v for k, v in row.items() if k != AWAY}
+            deltas.append(StateDelta("set", action.actor, IN_USE, {**char[IN_USE], "weapon": back}))
         if away:
             deltas.append(StateDelta("set", action.actor, "weapon_away", None))
         if char.get("weapon_stuck") and self.pack.strength:

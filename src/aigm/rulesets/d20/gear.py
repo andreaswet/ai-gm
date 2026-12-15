@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING
 
 from aigm.core.delta import FIGHT_TARGET
 from aigm.core.names import entity_title
-from aigm.finds import IN_USE, in_use, records
+from aigm.finds import AWAY, IN_USE, in_use, records
 from aigm.ruleset import JSON, Action, Button, IntentError, Resolution, StateDelta
 from aigm.rulesets.d20 import treasure
 
@@ -89,6 +89,10 @@ def resolve(rules: D20, action: Action, state: JSON) -> Resolution:
     special = in_use(char).get("weapon", {}).get("find") if held else None
 
     def done(summary: str, **fields: object) -> Resolution:
+        row = (char.get(IN_USE) or {}).get("weapon")
+        if fields.get("weapon") and IN_USE not in fields and isinstance(row, dict):
+            # another weapon in hand: a disarmed find stays with the dropped weapon (D-136)
+            fields[IN_USE] = _uses(char, "weapon", {**row, AWAY: True})
         deltas = [StateDelta("set", action.actor, k, v) for k, v in fields.items()]
         return Resolution(True, summary, deltas)
 
@@ -98,7 +102,17 @@ def resolve(rules: D20, action: Action, state: JSON) -> Resolution:
         weapon = rules.pack.weapons[thing]
         if weapon.grip == 2 and char.get("shield"):
             raise IntentError(f"the {thing} needs both hands, and {who} holds a shield")
-        rest = [w for w in kept if w != thing] + ([held] if held else [])
+        rest = _without(kept, thing)
+        if special:  # a special find goes back in the pack, never at hand (D-136)
+            items[special] = items.get(special, 0) + 1
+            fields = {"items": items, IN_USE: _uses(char, "weapon", None)}
+            return done(
+                f"{who} puts {special} in the pack and draws the {thing}",
+                weapon=thing,
+                at_hand=rest,
+                **fields,
+            )
+        rest += [held] if held else []
         verb = f"swaps the {held} for" if held else "draws"
         return done(f"{who} {verb} the {thing}", weapon=thing, at_hand=rest)
     if action.kind == "stow":

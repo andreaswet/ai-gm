@@ -248,3 +248,43 @@ def test_the_ai_names_its_stacked_powers_when_the_card_leaves_them_open() -> Non
     numbers = {**report["named_finds"][0], "more": [{"effect": "slayer", "against": "undead"}]}
     _, refused = named_deltas({"named_finds": [numbers]}, state, ["pc"], RS)
     assert refused and "slayer names" in refused[0][1]
+
+
+def test_a_power_with_numbers_must_name_them_even_while_the_card_is_open() -> None:
+    open_card = {"card": "bare", "category": "weapon", "effect": "slayer"}
+    assert "against" in (deck.check(open_card, _known(), whole=False) or "")
+
+
+def test_effects_read_only_first_are_never_stacked() -> None:
+    spell = {**GRAVE, "more": [{"effect": "spell", "spell": "Tide shell"}]}
+    assert "first effect" in (RS.check_find(spell) or "")
+
+
+def test_a_hold_spell_cannot_be_bound() -> None:
+    hold = {**HELM, "more": [{"effect": "bound_spell", "spell": "Kelp snare", "power": 1}]}
+    assert "bound" in (RS.check_find(hold) or "")
+    assert RS.check_find(HELM) is None
+
+
+def test_a_poisoned_blade_does_not_poison_the_slain() -> None:
+    state = _state(weapon=None, items={"Sting": 1})
+    state["entities"]["bones"]["hp"] = 1
+    _wield(state, "Sting")
+    hit = RS.resolve(Action("attack", "pc", {"target": "bones"}), state, Scripted(3))
+    assert not any(s[0] == "Sting" for s in hit.details["slip"])
+
+
+def test_a_recall_mark_ends_with_the_fight() -> None:
+    from aigm.rulesets.d20 import _fight_marks_end, gear
+
+    state = _state()
+    state["entities"]["pc"][gear.RECALLED] = 1
+    changes = _Changes(state)
+    _fight_marks_end(changes, state["fight"])
+    assert any(d.path == gear.RECALLED and d.value is None for d in changes.deltas)
+
+
+def _known() -> deck.Known:
+    pack = RS.pack
+    natures = {n for f in pack.foes.values() for n in f.nature}
+    return deck.Known(pack.weapons, pack.armor, pack.spells, pack.skills, natures=natures)

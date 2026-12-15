@@ -670,10 +670,11 @@ def _condition(char: JSON) -> str:
 
 
 def _fight_marks_end(changes: _Changes, fight: JSON) -> None:
-    """A guard, an order, a daze or a barb lasts no longer than the fight (D-140)."""
+    """A guard, an order, a daze, a barb or a recall lasts no longer than the fight."""
     for eid in dict.fromkeys([*fight["pcs"], *fight["fighters"]]):
         if eid in changes._entities:
-            for key in (abilities.WARDING, abilities.ORDERED, abilities.DAZED, kit.BARBED):
+            marks = (abilities.WARDING, abilities.ORDERED, abilities.DAZED, kit.BARBED)
+            for key in (*marks, gear.RECALLED):
                 if changes[eid].get(key):
                     changes.set(eid, key, None)
 
@@ -5675,12 +5676,14 @@ class D20:
         on the target, and a kill drains life back into the wielder."""
         char = state["entities"][actor]
         changes = _Changes(state)
+        hit = state["entities"][target]
+        down = bool(hit.get("dead")) or hit.get("hp", 1) <= 0  # the state after the blow
         for found, power in treasure.named_powers(char, "poison"):
-            if power["slot"] == "weapon" and self.pack.poison is not None:
+            if power["slot"] == "weapon" and self.pack.poison is not None and not down:
                 pc = target in (state.get("party") or [])
                 row = hazards.apply_poison(self, changes, target, power["poison"], dice, pc)
                 slip.append([found, row["line"]])
-        killed = foe.get("hp", 0) > 0 and foe.get("hp", 0) - damage <= 0
+        killed = foe.get("hp", 0) > 0 and down
         for found, power in treasure.named_powers(char, "life_drain") if killed else []:
             if power["slot"] != "weapon":
                 continue
@@ -5998,7 +6001,7 @@ class D20:
         if not fights.can_fight(fight, other, changes[other]) or _hp(changes[other], other) == 0:
             return None
         holder = {"redirect": target, "guard": other}.get(ability.effect)
-        if holder is None or ability.name not in (changes[holder].get("abilities") or []):
+        if holder is None or ability not in abilities.held(self.pack.abilities, changes[holder]):
             return None
         if abilities.wp_short(changes[holder], ability.wp, ability.name):
             return None
@@ -7053,7 +7056,8 @@ class D20:
                     )
                 deltas += self._hit_deltas(target, foe, damage, brawl)
                 if own and damage:  # a legendary weapon's poison and life drain (D-140)
-                    deltas += self._find_hit(action.actor, target, foe, damage, dice, slip, state)
+                    after = _applied(state, deltas)
+                    deltas += self._find_hit(action.actor, target, foe, damage, dice, slip, after)
                 now = next((d.value for d in reversed(deltas) if d.target == FIGHT_TARGET), fight)
                 deltas += self._weapon_effects(
                     action.actor, target, foe, weapon, damage, dice, slip, now
@@ -7141,7 +7145,11 @@ class D20:
                 if (hit or a.effect not in abilities.ON_HIT) and (a.effect != "feint" or feinted)
             ]
             cost = use.now + (use.on_hit if hit else 0) + (use.feint.wp if feinted else 0)
-            deltas += abilities.pay(action.actor, char, cost)
+            wp_now = next(  # after a life drain on this blow (D-140)
+                (d.value for d in reversed(deltas) if d.target == action.actor and d.path == "wp"),
+                char["wp"],
+            )
+            deltas += abilities.pay(action.actor, {**char, "wp": wp_now}, cost)
             if spent:
                 details.update(abilities=abilities.record(spent), ability_user=name)
                 slip.extend(["Ability", f"{a.name} ({a.wp} WP)" if a.wp else a.name] for a in spent)

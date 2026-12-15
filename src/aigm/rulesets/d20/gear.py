@@ -21,6 +21,7 @@ from aigm.core.names import entity_title
 from aigm.finds import DROPPED, IN_USE, in_use, records
 from aigm.ruleset import JSON, Action, Button, IntentError, Resolution, StateDelta
 from aigm.rulesets.d20 import equipment, kit, lasting, riding, treasure
+from aigm.rulesets.d20 import fight as fights
 
 if TYPE_CHECKING:
     from aigm.rulesets.d20 import D20
@@ -355,9 +356,11 @@ def _recall(rules: D20, action: Action, state: JSON, char: JSON, who: str) -> Re
     power = next((p for p in (row or {}).get("powers") or [] if p.get("effect") == "recall"), None)
     if row is None or power is None:
         raise IntentError(f"{who} has no weapon lying apart that can be called back")
-    if rules._weapon(char):
+    if not _hands_free(rules, char, row["item"]):
         raise IntentError(f"{who} needs a free hand to catch the {row['find']}")
     fight = state.get("fight") or {}
+    if fight and not fights.can_fight(fight, action.actor, char):
+        raise IntentError(f"{who} can't act now")
     if fight and char.get(RECALLED) == fight.get("round"):
         raise IntentError(f"the {row['find']} can be called back once a round")
     if char.get("wp", 0) < power["wp"]:
@@ -381,7 +384,7 @@ def _row(rules: D20, state: JSON, name: str, key: str) -> JSON:
     ready to run while it is in the slot (D-140)."""
     found = records(state)[name]
     row: JSON = {"find": name, "item": key, "effect": found.get("effect")}
-    powers = treasure.effects(found)
+    powers = [dict(p) for p in treasure.effects(found)]  # never the record itself
     for power in powers:
         spell = rules.pack.spells.get(power.get("spell") or "")
         if power["effect"] == "bound_spell" and spell is not None:

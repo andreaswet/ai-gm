@@ -64,6 +64,8 @@ POWERS_NAMING = (
 )  # fmt: skip
 """The newer effects, checked in full by ``_named`` when a find's first effect is one."""
 SPELL_EFFECTS = ("spell", "scroll", "spell_once")
+FIRST_ONLY = (*SPELL_EFFECTS, "heal", "cure", "store_wp", "mastercrafted")
+"""Effects code reads only as a find's first, so never among its further effects."""
 USED_UP = ("scroll", "heal", "cure", "spell_once")
 """Effects that are gone after one use: a scroll and every potion (D-135)."""
 IDENTIFIED = "identified"
@@ -307,6 +309,8 @@ def _more_check(found: Mapping[str, Any], known: Known) -> str | None:
         effect = row.get("effect")
         if effect not in EFFECTS.get(str(category), ()):
             return f"a {category} may only have {', '.join(EFFECTS.get(str(category), ()))}"
+        if effect in FIRST_ONLY:
+            return f"{effect} can only be an item's first effect"
         if set(row) - {"effect", *NEEDS.get(effect, ())} or any(
             row.get(k) is None for k in NEEDS.get(effect, ())
         ):
@@ -333,6 +337,13 @@ def _dice_ok(value: object) -> bool:
     )
 
 
+def _bindable(spell: Any) -> bool:
+    """Whether a spell can be bound into an item for good: one that only runs on the
+    wearer, as code reads running spells (D-140)."""
+    effect = getattr(spell, "effect", None)
+    return effect in ("ward", "gm") or (effect == "boost" and spell.boost != "dragon")
+
+
 def _named(row: Mapping[str, Any], known: Known) -> str | None:
     """Why what a further effect names is unknown, or ``None``."""
     effect = row["effect"]
@@ -354,6 +365,10 @@ def _named(row: Mapping[str, Any], known: Known) -> str | None:
         return "the spell must be one the rules know"
     if effect == "bound_spell" and (type(row["power"]) is not int or not 1 <= row["power"] <= 3):
         return "a bound spell works at power 1 to 3"
+    spells = known.spells if isinstance(known.spells, Mapping) else {}
+    bound = spells.get(row["spell"]) if effect == "bound_spell" else None
+    if bound is not None and not _bindable(bound):
+        return "only a ward, a boost on the wearer or a spell the GM rules can be bound"
     return None
 
 
@@ -385,10 +400,11 @@ def check(found: Mapping[str, Any], known: Known, whole: bool = True) -> str | N
         return "one effect per item"
     first = effects(found)[0] if effect else {}
     extra = set(NEEDS.get(str(effect), ())) if effect in POWERS_NAMING else set()
-    if extra and (whole or any(k in found for k in extra)):
-        if any(found.get(k) is None for k in extra):
+    fixed = extra - {"spell", "skill"}  # the AI fills only a spell or a skill
+    if extra and (whole or fixed or any(k in found for k in extra)):
+        if any(found.get(k) is None for k in (extra if whole else fixed)):
             return f"{effect} names {', '.join(NEEDS[str(effect)])}"
-        if why := _named(first, known):
+        if all(found.get(k) is not None for k in extra) and (why := _named(first, known)):
             return why
     return _more_check(found, known) if found.get(MORE) is not None else None
 

@@ -146,9 +146,28 @@ def test_the_fight_is_state_the_extractor_cannot_write() -> None:
     assert not RS.validate_delta(StateDelta("set", FIGHT_TARGET, "", [1]), {})
 
 
-def test_a_peaceful_turn_ends_a_fight_left_over() -> None:
+def test_a_turn_naming_no_foes_keeps_the_fight_while_a_foe_is_up() -> None:
+    """D-133: the fight goes on; the orc still up keeps fighting."""
     state = _state()
     state["fight"] = fights.join(None, ["pc", "orc"], ["pc"], Dice(1))
+    result = RS.resolve_attacks(Action("freeform", "pc"), None, state, Dice(1))
+    assert result.details.get("outcome") is None
+    assert _fight_delta(result).value is not None
+    assert {a["attacker"] for a in result.details["attacks"]} <= {"orc"}
+
+
+def test_a_peaceful_turn_ends_a_fight_with_no_foe_left_up() -> None:
+    for gone in ({"hp": 0, "dead": True}, {"present": False}):
+        state = _state()
+        state["fight"] = fights.join(None, ["pc", "orc"], ["pc"], Dice(1))
+        if gone.pop("present", True) is False:
+            state["scene"]["present"] = ["pc", "imp"]  # the orc left the scene (D-075)
+        state["entities"]["orc"].update(gone)
+        result = RS.resolve_attacks(Action("freeform", "pc"), None, state, Dice(1))
+        assert result.details["outcome"] == "ended" and _fight_delta(result).value is None
+    state = _state()
+    state["fight"] = fights.join(None, ["pc", "orc"], ["pc"], Dice(1))
+    state["entities"]["orc"].update(hp=0, dead=True)
     result = RS.resolve_attacks(Action("freeform", "pc"), None, state, Dice(1))
     assert result.details["outcome"] == "ended" and _fight_delta(result).value is None
     assert "The fight has ended" in RS.narration_brief(result)
@@ -181,3 +200,23 @@ def test_nobody_attacks_a_defender_who_has_fled_or_surrendered() -> None:
         assert result.details["attacks"] == []
         assert not [d for d in result.deltas if d.target == "pc"]  # no damage
         assert result.details["fight"][0]["state"] == word
+
+
+def test_a_foe_on_an_earlier_card_acts_first_even_when_no_foe_is_named() -> None:
+    """D-133: the foes still up keep their place in the order (D-041)."""
+    state = _state()
+    fight = fights.join(None, ["pc", "orc"], ["pc"], Dice(1))
+    state["fight"] = {**fight, "cards": {"orc": 1, "pc": 10}}
+    result = RS.resolve_attacks(Action("freeform", "pc"), None, state, Dice(1), "before")
+    assert {a["attacker"] for a in result.details.get("attacks", [])} == {"orc"}
+
+
+def test_a_foe_waiting_to_join_keeps_the_fight_going() -> None:
+    state = _state()
+    state["entities"]["orc"].update(hp=0, dead=True)
+    running = fights.join(None, ["pc", "orc"], ["pc"], Dice(1))
+    state["fight"] = fights.join(running, ["pc", "orc", "imp"], ["pc"], Dice(1))
+    assert state["fight"]["joining"] == ["imp"]
+    result = RS.resolve_attacks(Action("freeform", "pc"), None, state, Dice(1))
+    assert result.details.get("outcome") != "ended"
+    assert "imp" in _fight_delta(result).value["fighters"]

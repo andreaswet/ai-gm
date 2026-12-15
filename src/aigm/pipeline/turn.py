@@ -790,17 +790,23 @@ class TurnPipeline:
                     recent,
                     acting_state=acting_state,
                 )
-        waiting, chosen = self._defence(
-            player_input,
-            state,
-            seed,
-            action or Action(FREEFORM, acting, foes=foes, board=plan.board),
-            resolution or Resolution(True, ""),
-            foes,
-            dice,
-            calls,
-            recent,
-            acting_state=acting_state,
+        # A refused action mid-fight leaves the fight as it was: no foe acts after it (D-133).
+        refused = (intent_error is not None or resolution_failed) and resolution is None
+        waiting, chosen = (
+            (None, Resolution(True, ""))
+            if refused and state.fight
+            else self._defence(
+                player_input,
+                state,
+                seed,
+                action or Action(FREEFORM, acting, foes=foes, board=plan.board),
+                resolution or Resolution(True, ""),
+                foes,
+                dice,
+                calls,
+                recent,
+                acting_state=acting_state,
+            )
         )
         if waiting is not None:
             return waiting
@@ -1402,7 +1408,9 @@ class TurnPipeline:
         new_state, resolution = self._upkeep(new_state, resolution, dice, turn)
 
         # 3b. The foes' attacks, after the player's action (D-033)
-        if foes or new_state.fight:  # a fight in progress is reconciled even with no foes
+        # A refused action leaves the fight and the hero's turn as they were (D-133).
+        refused = (intent_error is not None or resolution_failed) and resolution is None
+        if (foes or new_state.fight) and not (refused and state.fight):
             new_state, resolution = self._resolve_attacks(
                 action or Action(FREEFORM, defender, foes=foes, board=board),
                 resolution,

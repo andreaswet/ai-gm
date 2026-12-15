@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from aigm.finds import in_use
 from aigm.ruleset import JSON, Action, IntentError, Resolution, StateDelta
 from aigm.rulesets.d20 import magic, treasure
 from aigm.rulesets.d20.magic import Spell
@@ -27,6 +28,12 @@ STUNNED = "stunned"
 def entries(char: JSON) -> list[JSON]:
     value = char.get(LASTING)
     return [e for e in value if isinstance(e, dict)] if isinstance(value, list) else []
+
+
+def running(char: JSON) -> list[JSON]:
+    """The spells working on the character: cast ones and those bound into what they wield
+    or wear (D-140). Only cast ones are kept on the sheet, so writers use ``entries``."""
+    return entries(char) + bound(char)
 
 
 def until(spell: Spell, clock: int) -> int | None:
@@ -51,7 +58,7 @@ def boost_total(char: JSON, kind: str) -> int:
     """What running boosts of ``kind`` add, leaving out armor that doesn't stack."""
     return sum(
         e.get("base", 0) + e["amount"] * e["power"]
-        for e in entries(char)
+        for e in running(char)
         if e.get("boost") == kind and not e.get("instead")
     )
 
@@ -61,7 +68,7 @@ def armor(char: JSON, worn: int) -> int:
     stack counts only when it is higher (issue #419)."""
     alone = [
         e.get("base", 0) + e["amount"] * e["power"]
-        for e in entries(char)
+        for e in running(char)
         if e.get("boost") == "armor" and e.get("instead")
     ]
     return max([worn, *alone]) + boost_total(char, "armor")
@@ -70,7 +77,7 @@ def armor(char: JSON, worn: int) -> int:
 def movement(char: JSON, own: int) -> int:
     """Movement with running spells: added meters, then doubled by a ``double`` boost."""
     meters = own + boost_total(char, "movement")
-    doubled = any(e.get("boost") == "movement" and e.get("double") for e in entries(char))
+    doubled = any(e.get("boost") == "movement" and e.get("double") for e in running(char))
     return meters * 2 if doubled else meters
 
 
@@ -78,7 +85,7 @@ def spared(char: JSON, what: str) -> str | None:
     """The running spell that keeps the character safe from ``what`` (a fall or the cold),
     or ``None`` (issue #439)."""
     return next(
-        (e["spell"] for e in entries(char) if e.get("boost") == "spare" and what in e["spares"]),
+        (e["spell"] for e in running(char) if e.get("boost") == "spare" and what in e["spares"]),
         None,
     )
 
@@ -89,7 +96,7 @@ def dragon(char: JSON, weapon: str | None) -> int:
     return max(
         (
             1 + e["power"]
-            for e in entries(char)
+            for e in running(char)
             if e.get("boost") == "dragon" and weapon and e.get("weapon") == weapon
         ),
         default=1,
@@ -98,13 +105,13 @@ def dragon(char: JSON, weapon: str | None) -> int:
 
 def boons(char: JSON, skill: str) -> list[str]:
     """The boons running spells give a roll of ``skill``."""
-    return [e["spell"] for e in entries(char) if e.get("boost") == "boon" and skill in e["boosts"]]
+    return [e["spell"] for e in running(char) if e.get("boost") == "boon" and skill in e["boosts"]]
 
 
 def unarmed(char: JSON, dice: Dice, name: str) -> int:
     """Extra damage on an unarmed hit from a running spell."""
     total = 0
-    for e in entries(char):
+    for e in running(char):
         if e.get("boost") == "unarmed":
             count, sides = e["dice"]
             total += sum(dice.roll(count + e["power"] - 1, sides, label=f"{name} {e['spell']}"))
@@ -113,11 +120,46 @@ def unarmed(char: JSON, dice: Dice, name: str) -> int:
 
 def ward(char: JSON) -> int:
     """How much a running ward lowers the power of a spell cast at the character."""
-    return max((e["power"] for e in entries(char) if e["effect"] == "ward"), default=0)
+    return max((e["power"] for e in running(char) if e["effect"] == "ward"), default=0)
 
 
 def held(char: JSON) -> JSON | None:
-    return next((e for e in entries(char) if e["effect"] == "hold"), None)
+    return next((e for e in running(char) if e["effect"] == "hold"), None)
+
+
+def make_entry(spell: Spell, power: int, caster: str, end: int | None) -> JSON:
+    """A running spell's entry on its target's sheet."""
+    entry: JSON = {
+        "spell": spell.name,
+        "effect": spell.effect,
+        "power": power,
+        "caster": caster,
+        "until": end,
+        **({"concentration": True} if spell.duration == "concentration" else {}),
+    }
+    if spell.effect == "boost":
+        entry.update(boost=spell.boost, amount=spell.amount, boosts=list(spell.boosts))
+        if spell.dice:
+            entry["dice"] = list(spell.dice)
+        entry.update({k: True for k in ("instead", "double") if getattr(spell, k)})
+        if spell.base:
+            entry["base"] = spell.base
+        if spell.spares:
+            entry["spares"] = list(spell.spares)
+    if spell.effect == "hold":
+        entry.update(skill=spell.skill, escape=spell.escape)
+    return entry
+
+
+def bound(char: JSON) -> list[JSON]:
+    """Spells bound for good into a special find in the character's slots (D-140): they
+    run while it is wielded or worn."""
+    return [
+        e["entry"]
+        for row in in_use(char).values()
+        for e in row.get("powers") or []
+        if isinstance(e, dict) and isinstance(e.get("entry"), dict)
+    ]
 
 
 def land(
@@ -140,31 +182,14 @@ def land(
         return fight
     if spell.effect == "resist":
         return _resisted(rules, spell, changes, caster, eid, power, fight, dice, row, pc)
-    entry: JSON = {
-        "spell": spell.name,
-        "effect": spell.effect,
-        "power": power,
-        "caster": caster,
-        "until": until(spell, changes.clock),
-        **({"concentration": True} if spell.duration == "concentration" else {}),
-    }
-    if spell.effect == "boost":
-        entry.update(boost=spell.boost, amount=spell.amount, boosts=list(spell.boosts))
-        if spell.dice:
-            entry["dice"] = list(spell.dice)
-        entry.update({k: True for k in ("instead", "double") if getattr(spell, k)})
-        if spell.base:
-            entry["base"] = spell.base
-        if spell.spares:
-            entry["spares"] = list(spell.spares)
-        if spell.boost == "dragon":
-            weapon = char.get("weapon")
-            if not isinstance(weapon, str) or weapon == rules.pack.unarmed:
-                row["note"] = f"{changes.name(eid)} holds no weapon for {spell.name}"
-                return fight
-            entry["weapon"] = weapon
+    entry = make_entry(spell, power, caster, until(spell, changes.clock))
+    if spell.effect == "boost" and spell.boost == "dragon":
+        weapon = char.get("weapon")
+        if not isinstance(weapon, str) or weapon == rules.pack.unarmed:
+            row["note"] = f"{changes.name(eid)} holds no weapon for {spell.name}"
+            return fight
+        entry["weapon"] = weapon
     if spell.effect == "hold":
-        entry.update(skill=spell.skill, escape=spell.escape)
         row["held"] = True
     kept = [e for e in entries(char) if not (e["spell"] == spell.name and e["caster"] == caster)]
     changes.set(eid, LASTING, [*kept, entry])

@@ -22,15 +22,43 @@ from aigm.ruleset import JSON, Find, FindLines, StateDelta
 from aigm.rulesets.d20.equipment import MASTERCRAFTED
 from aigm.rulesets.d20.magic import GENERAL
 
+POWERS = ("ability", "immune", "skill_bane", "bound_spell")
+"""Powers a legendary weapon or armor may add (D-140, issue #601)."""
 EFFECTS: dict[str, tuple[str, ...]] = {
-    "weapon": ("mastercrafted", "spell", "damage_bonus"),
-    "armor": ("mastercrafted", "spell", "armor_bonus"),
+    "weapon": (
+        "mastercrafted",
+        "spell",
+        "damage_bonus",
+        "slayer",
+        "life_drain",
+        "recall",
+        "poison",
+        *POWERS,
+    ),
+    "armor": ("mastercrafted", "spell", "armor_bonus", *POWERS),
     "worn": ("store_wp", "spell", "skill_boon"),
     "carried": ("spell", "skill_boon", "scroll"),
     "potion": ("heal", "cure", "spell_once"),
     "clue": ("clue",),
 }
-"""Each category and the only effects code allows for it (D-135)."""
+"""Each category and the only effects code allows for it (D-135, D-140)."""
+NEEDS: dict[str, tuple[str, ...]] = {
+    "spell": ("spell",),
+    "scroll": ("spell",),
+    "spell_once": ("spell",),
+    "skill_boon": ("skill",),
+    "ability": ("ability",),
+    "slayer": ("against", "dice"),
+    "life_drain": ("dice",),
+    "recall": ("wp",),
+    "poison": ("poison",),
+    "immune": ("immune",),
+    "skill_bane": ("skill",),
+    "bound_spell": ("spell", "power"),
+}
+"""What each effect names besides itself: a spell, a skill, dice and the like."""
+MORE = "more"
+"""A find's further effects after its first: ``[{"effect", ...}]`` (D-140)."""
 SPELL_EFFECTS = ("spell", "scroll", "spell_once")
 USED_UP = ("scroll", "heal", "cure", "spell_once")
 """Effects that are gone after one use: a scroll and every potion (D-135)."""
@@ -69,6 +97,13 @@ class Card:
     grimoire: JSON | None = None
     """``{"ranks", "spells"}``: a grimoire whose school, rank and number of spells are
     rolled: a school or general magic, one of ``ranks`` (0: tricks), ``spells`` dice."""
+    more: tuple[JSON, ...] = ()
+    """A special card's further effects, each checked like the first (D-140)."""
+    params: JSON | None = None
+    """What a special card's first effect names besides a spell or skill (D-140)."""
+    name: str | None = None
+    history: str | None = None
+    """A legendary card's own name and history, kept as written (D-140)."""
 
 
 @dataclass(frozen=True)
@@ -84,6 +119,12 @@ class Known:
     """Items with a healing rule: a healing potion heals as its base item does."""
     poisons: Collection[str] = ()
     """The pack's poisons, for a trap's."""
+    abilities: Collection[str] = ()
+    """Heroic abilities a legendary item may grant."""
+    natures: Collection[str] = ()
+    """Foe natures, such as undead, a slayer may be against."""
+    diseases: Collection[str] = ()
+    """The pack's diseases, which an item may make its bearer immune to."""
 
 
 def read(rows: object, known: Known) -> tuple[Card, ...]:
@@ -131,7 +172,17 @@ def _card(index: int, row: object, known: Known) -> Card:
         raise ValueError(f"{where}: a special card has no trap, hidden contents or grimoire")
     if any(n is not None for _, n in table):
         raise ValueError(f"{where}: a special card's table names items only, no counts")
-    card = Card(row["id"], **texts, table=table)
+    more = row.get(MORE, [])
+    if not isinstance(more, list) or any(not isinstance(m, dict) for m in more):
+        raise ValueError(f"{where}: more lists further effects as tables")
+    told = {k: row.get(k) for k in ("name", "history")}
+    if any(v is not None and not (isinstance(v, str) and v.strip()) for v in told.values()):
+        raise ValueError(f"{where}: name and history must be words")
+    if (told["name"] is None) != (told["history"] is None) or (told["name"] and table):
+        raise ValueError(f"{where}: a named card has both a name and a history, and one item")
+    named = {k for e in NEEDS.values() for k in e} - {"spell", "skill"}
+    params = {k: row[k] for k in named if k in row} or None
+    card = Card(row["id"], **texts, table=table, more=tuple(more), params=params, **told)
     for item in [i for i, _ in table] or [card.item]:
         if why := check({**_record(card), "item": item}, known, whole=False):
             raise ValueError(f"{where}: {why}")
@@ -217,7 +268,89 @@ def _record(card: Card) -> JSON:
     found: JSON = {"card": card.id, "category": card.category, "item": card.item}
     found["effect"] = card.effect
     found.update({k: v for k, v in (("spell", card.spell), ("skill", card.skill)) if v})
+    found.update(card.params or {})
+    if card.more:
+        found[MORE] = [dict(m) for m in card.more]
+    if card.name:
+        found.update(name=card.name, history=card.history)
     return found
+
+
+def effects(found: Mapping[str, Any]) -> list[JSON]:
+    """Every effect of a special find, its first and any more (D-140), each with what it
+    names."""
+    first = {"effect": found.get("effect")}
+    first.update({k: found[k] for k in NEEDS.get(str(first["effect"]), ()) if k in found})
+    more = found.get(MORE)
+    rest = [m for m in more if isinstance(m, dict)] if isinstance(more, list) else []
+    return [first, *rest] if first["effect"] else rest
+
+
+def has(found: Mapping[str, Any], effect: str) -> JSON | None:
+    """The find's effect of this kind, or ``None``."""
+    return next((e for e in effects(found) if e.get("effect") == effect), None)
+
+
+def _more_check(found: Mapping[str, Any], known: Known) -> str | None:
+    """Why a find's further effects break the rules, or ``None`` (D-140): each on the
+    category's list, none twice, at most one spell held, and what each names known."""
+    category = found.get("category")
+    rows = effects(found)
+    if found.get(MORE) is not None and not isinstance(found.get(MORE), list):
+        return "more must list further effects"
+    seen = set()
+    for row in rows[1:] if found.get("effect") else rows:
+        effect = row.get("effect")
+        if effect not in EFFECTS.get(str(category), ()):
+            return f"a {category} may only have {', '.join(EFFECTS.get(str(category), ()))}"
+        if set(row) - {"effect", *NEEDS.get(effect, ())} or any(
+            row.get(k) is None for k in NEEDS.get(effect, ())
+        ):
+            return f"{effect} names {', '.join(NEEDS.get(effect, ())) or 'nothing more'}"
+        if why := _named(row, known):
+            return why
+    for row in rows:
+        mark = (row.get("effect"), *(str(row.get(k)) for k in NEEDS.get(row.get("effect"), ())))
+        if mark in seen or (row.get("effect"), None) in seen:
+            return "no effect twice on one item"
+        seen.add(mark if row.get("effect") == "bound_spell" else (row.get("effect"), None))
+    if sum(r.get("effect") in SPELL_EFFECTS for r in rows) > 1:
+        return "an item holds at most one spell to cast"
+    if rows and rows[0].get("effect") != found.get("effect"):
+        return "a find with more effects names its first as effect"
+    return None
+
+
+def _dice_ok(value: object) -> bool:
+    return (
+        isinstance(value, list)
+        and len(value) == 2
+        and all(type(n) is int and n >= 1 for n in value)
+    )
+
+
+def _named(row: Mapping[str, Any], known: Known) -> str | None:
+    """Why what a further effect names is unknown, or ``None``."""
+    effect = row["effect"]
+    if effect == "ability" and row["ability"] not in known.abilities:
+        return "the ability must be one the rules know"
+    if effect == "slayer" and (row["against"] not in known.natures or not _dice_ok(row["dice"])):
+        return "a slayer is against a foe nature the rules know, with dice like [1, 10]"
+    if effect == "life_drain" and not _dice_ok(row["dice"]):
+        return "life drain heals dice like [1, 2]"
+    if effect == "recall" and (type(row["wp"]) is not int or row["wp"] < 0):
+        return "recall costs a whole number of WP"
+    if effect == "poison" and row["poison"] not in known.poisons:
+        return "the poison must be one the rules know"
+    if effect == "immune" and row["immune"] not in (*known.poisons, *known.diseases):
+        return "immunity is to a poison or disease the rules know"
+    if effect in ("skill_bane", "skill_boon") and row["skill"] not in known.skills:
+        return "the skill must be one the rules know"
+    if effect in (*SPELL_EFFECTS, "bound_spell") and row["spell"] not in known.spells:
+        return "the spell must be one the rules know"
+    if effect == "bound_spell" and (type(row["power"]) is not int or not 1 <= row["power"] <= 3):
+        return "a bound spell works at power 1 to 3"
+    return None
 
 
 def check(found: Mapping[str, Any], known: Known, whole: bool = True) -> str | None:
@@ -245,7 +378,14 @@ def check(found: Mapping[str, Any], known: Known, whole: bool = True) -> str | N
         return "the boon must be to a skill the rules know"
     if (spell and effect not in SPELL_EFFECTS) or (skill and effect != "skill_boon"):
         return "one effect per item"
-    return None
+    first = effects(found)[0] if effect else {}
+    extra = set(NEEDS.get(str(effect), ())) - {"spell", "skill"}
+    if extra and (whole or any(k in found for k in extra)):
+        if any(found.get(k) is None for k in extra):
+            return f"{effect} names {', '.join(NEEDS[str(effect)])}"
+        if why := _named(first, known):
+            return why
+    return _more_check(found, known) if found.get(MORE) is not None else None
 
 
 def slot_for(pack: Any, found: Mapping[str, Any]) -> tuple[str, str] | None:
@@ -267,9 +407,30 @@ def slot_for(pack: Any, found: Mapping[str, Any]) -> tuple[str, str] | None:
     return None
 
 
+def _slot_effects(row: Mapping[str, Any]) -> list[JSON]:
+    kept = row.get("powers")
+    return [e for e in kept if isinstance(e, dict)] if isinstance(kept, list) else effects(row)
+
+
 def bonus(char: Mapping[str, Any], effect: str) -> int:
     """+1 for each special find in the character's slots with this effect (D-135)."""
-    return sum(row.get("effect") == effect for row in in_use(char).values())
+    return len(powers(char, effect))
+
+
+def powers(char: Mapping[str, Any], effect: str) -> list[JSON]:
+    """The effects of this kind on special finds in the character's slots (D-140)."""
+    return [e for _, e in named_powers(char, effect)]
+
+
+def named_powers(char: Mapping[str, Any], effect: str) -> list[tuple[str, JSON]]:
+    """The effects of this kind on special finds in the character's slots, each with the
+    find's name and slot as ``(name, effect)``; the effect also carries ``slot``."""
+    return [
+        (row["find"], {**e, "slot": slot})
+        for slot, row in in_use(char).items()
+        for e in _slot_effects(row)
+        if e.get("effect") == effect
+    ]
 
 
 def held(char: Mapping[str, Any]) -> set[str]:
@@ -291,13 +452,14 @@ def item_boons(char: Mapping[str, Any], skill: str, found: Mapping[str, JSON]) -
     return sorted(
         k
         for k in held(char)
-        if (f := found.get(k)) and f.get("effect") == "skill_boon" and f.get("skill") == skill
+        if (f := found.get(k))
+        and any(e["effect"] == "skill_boon" and e.get("skill") == skill for e in effects(f))
     )
 
 
 def stored(found: Mapping[str, Any]) -> int:
     """The WP in a ``store_wp`` find; 0 for any other."""
-    if found.get("effect") != "store_wp":
+    if has(found, "store_wp") is None:
         return 0
     value = found.get(STORED, STORE)
     return value if type(value) is int and value >= 0 else 0
@@ -396,7 +558,13 @@ def describe(found: Mapping[str, Any]) -> str:
         detail = found.get("spell") or found.get("skill")
         parts.append(f"effect {effect}" + (f" ({detail})" if detail else ""))
     else:
-        parts.append(f"effect: open, one of {', '.join(EFFECTS.get(category, ()))}")
+        parts.append(
+            f"effect: open, one of {', '.join(EFFECTS.get(category, ()))}; up to two more "
+            "may be stacked on it, each named once"
+        )
+    for row in effects(found)[1:] if effect else []:
+        named = [str(v) for k, v in row.items() if k != "effect"]
+        parts.append(f"also {row['effect']}" + (f" ({', '.join(named)})" if named else ""))
     if effect in SPELL_EFFECTS and not found.get("spell"):
         parts.append("spell: open, one the rules know")
     if effect == "skill_boon" and not found.get("skill"):
@@ -437,7 +605,9 @@ def lines(pack: Any, found: Mapping[str, Any], hero: Mapping[str, Any]) -> FindL
     elif effect == "skill_boon":
         says = f"A boon to {found['skill']}" if found.get("skill") else "A boon to one skill"
     else:
-        says = SAYS.get(str(effect), "Its power is not yet known")
+        says = _power_words(effects(found)[0]) if effect else "Its power is not yet known"
+    more = [_power_words(row) for row in effects(found)[1:]] if effect else []
+    says = "; ".join([says, *more])
     if effect == "scroll" or category == "potion":
         says += "; gone after one use"
     compare = None
@@ -459,6 +629,28 @@ def lines(pack: Any, found: Mapping[str, Any], hero: Mapping[str, Any]) -> FindL
                 f"{mine} · armor {table[mine].value}" if mine in table else "nothing",
             )
     return FindLines(kind, says, compare)
+
+
+def _power_words(row: Mapping[str, Any]) -> str:
+    """One effect of a special find in the player's words (D-140)."""
+    effect = row.get("effect")
+    if effect == "skill_boon":
+        return f"A boon to {row['skill']}" if row.get("skill") else "A boon to one skill"
+    if effect in SPELL_EFFECTS:
+        return "Holds a spell, not yet known"
+    dice = row.get("dice")
+    roll = f"{dice[0]}d{dice[1]}" if isinstance(dice, list) and len(dice) == 2 else ""
+    words = {
+        "ability": f"Grants the ability {row.get('ability')}",
+        "slayer": f"+{roll} damage against {row.get('against')}",
+        "life_drain": f"Each kill heals {roll} HP and WP",
+        "recall": f"Flies back to hand for {row.get('wp')} WP",
+        "poison": f"Coated with {row.get('poison')}",
+        "immune": f"Keeps its bearer safe from {row.get('immune')}",
+        "skill_bane": f"A bane to {row.get('skill')}",
+        "bound_spell": f"{row.get('spell')} works on its bearer",
+    }
+    return words.get(str(effect)) or SAYS.get(str(effect), "Its power is not yet known")
 
 
 def _hits(name: str, weapon: Any, bonus: int) -> str:

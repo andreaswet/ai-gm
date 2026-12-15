@@ -283,6 +283,7 @@ CODE_ONLY = (
     "coins",
     carry.CARRYING,
     gear.AT_HAND,
+    gear.RECALLED,
     trade.BARGAIN,
     trade.PAID_CARE,
     trade.DRINKS,
@@ -810,7 +811,11 @@ class D20:
         wear = {*pack.armor, *pack.helmets, *shields(pack.weapons, pack.unarmed)}
         healers = {k for k, r in pack.items.items() if r.heal}
         poisons = pack.poison.poisons if pack.poison else ()
-        known = treasure.Known(pack.weapons, wear, pack.spells, pack.skills, healers, poisons)
+        natures = {n for f in pack.foes.values() for n in f.nature}
+        known = treasure.Known(
+            pack.weapons, wear, pack.spells, pack.skills, healers, poisons,
+            pack.abilities, natures, pack.disease.diseases if pack.disease else (),
+        )  # fmt: skip
         return treasure.check(special, known)
 
     def used_up(self, special: JSON) -> bool:
@@ -1687,6 +1692,11 @@ class D20:
             ]
             + monsters.sun_banes(char)
             + ([f"dazed ({char[abilities.DAZED]})"] if char.get(abilities.DAZED) else [])
+            + [  # a legendary item's drawback, such as a blade's glow (D-140)
+                name
+                for name, p in treasure.named_powers(char, "skill_bane")
+                if skill and p.get("skill") == skill
+            ]
         )
 
     def _present(self, state: JSON, eid: object, role: str, taken: tuple[str, ...]) -> str:
@@ -5651,6 +5661,36 @@ class D20:
         slip.append(["Drop strike", f"{more} more damage; the fall's {fall} damage is shared"])
         return damage + more + half, deltas
 
+    def _find_hit(
+        self,
+        actor: str,
+        target: str,
+        foe: JSON,
+        damage: int,
+        dice: Dice,
+        slip: list,
+        state: JSON,
+    ) -> list[StateDelta]:
+        """What the special find in hand does on a hit that harms (D-140): its poison works
+        on the target, and a kill drains life back into the wielder."""
+        char = state["entities"][actor]
+        changes = _Changes(state)
+        for found, power in treasure.named_powers(char, "poison"):
+            if power["slot"] == "weapon" and self.pack.poison is not None:
+                pc = target in (state.get("party") or [])
+                row = hazards.apply_poison(self, changes, target, power["poison"], dice, pc)
+                slip.append([found, row["line"]])
+        killed = foe.get("hp", 0) > 0 and foe.get("hp", 0) - damage <= 0
+        for found, power in treasure.named_powers(char, "life_drain") if killed else []:
+            if power["slot"] != "weapon":
+                continue
+            back = sum(dice.roll(*power["dice"], label=f"{found} drains life"))
+            me = changes[actor]
+            changes.set(actor, "hp", min(me.get("max_hp", me["hp"]), me["hp"] + back))
+            changes.set(actor, "wp", min(me.get("max_wp", me.get("wp", 0)), me.get("wp", 0) + back))
+            slip.append([found, f"drains {back} HP and WP from the slain"])
+        return changes.deltas
+
     def _stun_shot(
         self, target: str, foe: JSON, total: int, dice: Dice, slip: list, fight: JSON
     ) -> list[StateDelta]:
@@ -6943,6 +6983,10 @@ class D20:
                     extra += sum(dice.roll(1, weapon.damage[1], label=f"{name} sneak attack"))
                 through = 0  # extra damage that armor doesn't stop (D-140)
                 extra += fit_damage
+                own = weapon is self._weapon(char)  # the find in hand, not a shield or fists
+                for found, power in treasure.named_powers(char, "slayer") if own else []:
+                    if power["slot"] == "weapon" and power["against"] in (foe.get("nature") or []):
+                        extra += sum(dice.roll(*power["dice"], label=f"{name} {found}"))
                 for more in use.extra:
                     assert more.dice is not None
                     rolled = sum(dice.roll(*more.dice, label=f"{name} {more.name}"))
@@ -7008,6 +7052,8 @@ class D20:
                         )
                     )
                 deltas += self._hit_deltas(target, foe, damage, brawl)
+                if own and damage:  # a legendary weapon's poison and life drain (D-140)
+                    deltas += self._find_hit(action.actor, target, foe, damage, dice, slip, state)
                 now = next((d.value for d in reversed(deltas) if d.target == FIGHT_TARGET), fight)
                 deltas += self._weapon_effects(
                     action.actor, target, foe, weapon, damage, dice, slip, now

@@ -603,7 +603,7 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
                     "card": request.url_for("rules_picture", name=name, file=card or large).path,
                     "size": sizes.get(slug, 1.0),
                 }
-        # Card pictures keep their sizes to each other; the largest fills its frame (D-130).
+        # Card pictures keep their sizes to each other; the largest fills its frame (D-131).
         largest = max((p["size"] for p in pictures.values()), default=1.0)
         for each in pictures.values():
             each["scale"] = round(each.pop("size") / largest, 3)

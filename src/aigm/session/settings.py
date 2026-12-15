@@ -222,7 +222,7 @@ PICTURE_SIZES = "sizes.toml"
 
 
 def parse_picture_sizes(text: str) -> dict[str, float]:
-    """A rules pack's ``pictures/sizes.toml`` (D-130): picture name to a size between 0.25
+    """A rules pack's ``pictures/sizes.toml`` (D-131): picture name to a size between 0.25
     and 4, such as ``halfling = 0.8``. Raises RulesPackError when it can't be used."""
     try:
         table = tomllib.loads(text)
@@ -239,7 +239,7 @@ def parse_picture_sizes(text: str) -> dict[str, float]:
 
 
 def rules_picture_sizes(pack_id: str | None, data_dir: Path | None = None) -> dict[str, float]:
-    """The sizes in a rules pack's ``pictures/sizes.toml`` (D-130); empty if it has none."""
+    """The sizes in a rules pack's ``pictures/sizes.toml`` (D-131); empty if it has none."""
     if pack_id is None:
         return {}
     path = rules_pack_folder(pack_id, data_dir) / "pictures" / PICTURE_SIZES

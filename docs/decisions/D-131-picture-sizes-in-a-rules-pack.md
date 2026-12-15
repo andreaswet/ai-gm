@@ -1,4 +1,4 @@
-# D-130 · Picture sizes in a rules pack
+# D-131 · Picture sizes in a rules pack
 
 **Date:** 2026-12-15
 

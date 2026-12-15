@@ -2046,7 +2046,7 @@ def test_the_creator_shows_pictures_from_the_rules_pack(client: TestClient, tmp_
 
 
 def test_card_pictures_keep_their_pack_sizes(client: TestClient, tmp_path: Path) -> None:
-    """D-130: ``pictures/sizes.toml`` sets each card picture's size; the largest fills its frame."""
+    """D-131: ``pictures/sizes.toml`` sets each card picture's size; the largest fills its frame."""
     pack = tmp_path / "campaigns" / "rules" / "sample"
     shutil.copytree(Path(__file__).parents[1] / "playtests" / "rules" / "sample", pack)
     (pack / "pictures").mkdir()

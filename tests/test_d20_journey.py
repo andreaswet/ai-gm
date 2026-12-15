@@ -334,20 +334,23 @@ def test_the_extractor_does_not_leave_a_travelling_companion_behind(tmp_path: Pa
 def test_a_second_journey_starts_from_where_a_gated_first_one_left_the_party() -> None:
     """A lead's move to a shut place doesn't count for the next character either (#560)."""
     state = GameState()
-    for eid in ("pc", "pc2"):
+    for eid in ("pc", "pc2", "pc3"):
         sheet = {**RS.new_character({"name": eid.upper()}), "hp": 10, "max_hp": 10}
         state.entities[eid] = Entity(eid, "character", sheet)
     for eid in ("gate", "home", "open_"):
         state.entities[eid] = Entity(eid, "place", {"name": eid})
     state.entities["npc"] = Entity("npc", "character", {"name": "Drigel"})
-    state.scene = Scene(location="home", present=["pc", "pc2", "npc"])
-    state.party = ["pc", "pc2"]
+    state.scene = Scene(location="home", present=["pc", "pc2", "pc3", "npc"])
+    state.party = ["pc", "pc2", "pc3"]
     trip = {"km": 5, "reason": "near", "terrain": "road"}
     intent = {
         "kind": "travel",
         "actor": "pc",
         "params": {"to": "gate", **trip},
-        "also": [{"kind": "travel", "actor": "pc2", "params": {"to": "open_", **trip}}],
+        "also": [
+            {"kind": "travel", "actor": "pc2", "params": {"to": "open_", **trip}},
+            {"kind": "test", "actor": "pc3", "params": {"skill": "Sneaking"}},
+        ],
     }
     usage = Usage(0, 0, 0)
     providers = Providers(

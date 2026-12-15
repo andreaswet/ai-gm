@@ -676,6 +676,8 @@ class TurnPipeline:
                 if resolution is None and action is not None:
                     prepared = self._prepare_action(action, acting_state, calls)
                     resolution = self.ruleset.resolve(prepared, state_json, dice)
+                if resolution is not None:
+                    resolution = self._gated(resolution, acting_state)
             except UnknownTargetError as exc:
                 intent_error = f"unknown target ID {exc}"
             except IntentError as exc:
@@ -902,8 +904,7 @@ class TurnPipeline:
         earlier = []
         for resolution in before:  # the lead's result, then the others' already settled
             earlier.append((scratch.to_json(), resolution))
-            gated = self._gated(resolution, scratch, [])  # as it will be applied (#560)
-            scratch, _ = self._apply_resolution(scratch, gated.deltas, turn)
+            scratch, _ = self._apply_resolution(scratch, resolution.deltas, turn)
         ruleset = self.ruleset
         for action in actions:
             rolled = len(dice.log)
@@ -915,8 +916,8 @@ class TurnPipeline:
                     result = ruleset.resolve_followup(action, before, dice, earlier)
                 else:
                     result = ruleset.resolve(action, before, dice)
-                gated = self._gated(result, scratch, [])
-                scratch, _ = self._apply_resolution(scratch, gated.deltas, turn)
+                result = self._gated(result, scratch)
+                scratch, _ = self._apply_resolution(scratch, result.deltas, turn)
             except (IntentError, UnknownTargetError) as exc:
                 log.warning("turn %d: dropped also action %r: %s", turn, action, exc)
             except TurnError:
@@ -1290,11 +1291,11 @@ class TurnPipeline:
         }
         return describe(Board.from_json(data), positions, names, int(data.get("size", 2)))
 
-    def _gated(
-        self, resolution: Resolution, state: GameState, dropped: list[DroppedDelta]
-    ) -> Resolution:
+    def _gated(self, resolution: Resolution, state: GameState) -> Resolution:
         """The rules' result without its scene changes when it moves the party to a place
-        that is still shut (D-127): a journey can't walk past a gate either (#560)."""
+        that is still shut (D-127): a journey can't walk past a gate either (#560). Done once,
+        as the ruleset returns it, so every later step sees the result as it will be saved;
+        ``shut`` in the details keeps the reason for the dropped list."""
         moves = [
             d.value
             for d in resolution.deltas
@@ -1306,8 +1307,8 @@ class TurnPipeline:
         if shut is None:
             return resolution
         kept = [d for d in resolution.deltas if d.target != SCENE_TARGET]
-        dropped.append(DroppedDelta({"location": moves[-1]}, shut))
-        return replace(resolution, deltas=kept)
+        details = {**resolution.details, "shut": {"location": moves[-1], "reason": shut}}
+        return replace(resolution, deltas=kept, details=details)
 
     def _with_items(self, output: Any, state: GameState, was_at: str | None) -> GameState:
         """``state`` with the hidden pieces the party takes this turn, for checking a gate
@@ -1390,13 +1391,14 @@ class TurnPipeline:
         # 3. Apply resolution deltas
         new_state = state.copy()
         new_state.turn = turn
+        for part in (resolution, *(extra for _, extra in also)):
+            if part is not None and (shut := part.details.get("shut")):
+                dropped.append(DroppedDelta({"location": shut["location"]}, shut["reason"]))
         if resolution is not None:
-            resolution = self._gated(resolution, new_state, dropped)
             new_state, committed = self._apply_resolution(new_state, resolution.deltas, turn)
             resolution = replace(resolution, deltas=committed)
         parts: list[Resolution] = []
         for _, extra in also:  # the other characters' results (issue 164)
-            extra = self._gated(extra, new_state, dropped)
             new_state, committed = self._apply_resolution(new_state, extra.deltas, turn)
             parts.append(replace(extra, deltas=committed))
         if resolution is not None and parts:  # saved in order, so a reopened campaign restores them

@@ -544,8 +544,7 @@ def test_a_journey_cannot_walk_past_a_gate() -> None:
             RS, Providers(*[FakeProvider([])] * 3), memory, TurnPrompts.load(), "pc"
         )
         pipeline.gates = GATES
-        dropped: list = []
-        kept = pipeline._gated(Resolution(True, "They reach Reedcross", move), state, dropped)
-        assert kept.deltas == move[1:] and "shut" in dropped[0].reason
+        kept = pipeline._gated(Resolution(True, "They reach Reedcross", move), state)
+        assert kept.deltas == move[1:] and "shut" in kept.details["shut"]["reason"]
         pipeline.gates = {}
-        assert pipeline._gated(Resolution(True, "", move), state, []).deltas == move
+        assert pipeline._gated(Resolution(True, "", move), state).deltas == move

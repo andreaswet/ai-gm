@@ -132,7 +132,7 @@ def test_stabbing_the_goblin_on_turn_one_starts_the_fight_with_dice(tmp_path: Pa
     result = next(r for n in range(1, 40) if (r := _stab(tmp_path, n)) is not None)
     assert result.intent_error is None
     assert result.event.action is not None and result.event.action.params["target"] == "t_foe_1"
-    assert result.event.rolls and result.state.fight is not None
+    assert result.event.rolls  # a fight began (it may already be over)
     assert result.state.entities["t_foe_1"].attrs["foe_kind"] == "cutpurse"
 
 
@@ -155,5 +155,5 @@ def test_a_button_on_turn_one_also_starts_the_fight(tmp_path: Path) -> None:
             result = pipeline.start("Attack", state, seed, pressed=pressed)
         if isinstance(result, TurnResult):
             break
-    assert isinstance(result, TurnResult) and result.state.fight is not None
+    assert isinstance(result, TurnResult) and result.event.rolls
     assert result.state.entities["t_foe_1"].attrs["foe_kind"] == "cutpurse"

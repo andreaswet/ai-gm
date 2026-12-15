@@ -1,9 +1,10 @@
 """SQLite storage and retrieval for a single campaign."""
 
+import copy
 import json
 import re
 import sqlite3
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Sequence
 from pathlib import Path
 from types import TracebackType
 from typing import Any, Self
@@ -96,6 +97,26 @@ class MemoryStore:
             )
             for entity in state.entities.values():
                 self._write_entity(entity, state.turn)
+
+    def entity_ids(self) -> set[str]:
+        """The IDs of every record the campaign has written, including removed ones."""
+        return {row[0] for row in self._connection.execute("SELECT id FROM entities")}
+
+    def add_to_initial_state(self, entities: Sequence[Entity]) -> None:
+        """Add new records to the starting state and index them, in one transaction:
+        pack places that joined the setting after the campaign began (D-141)."""
+        with self._connection:
+            row = self._connection.execute(
+                "SELECT initial_state FROM campaign WHERE id = 1"
+            ).fetchone()
+            state = GameState.from_json(json.loads(row["initial_state"]))
+            for entity in entities:
+                state.add(copy.deepcopy(entity))
+                self._write_entity(entity, 0)
+            self._connection.execute(
+                "UPDATE campaign SET initial_state = ? WHERE id = 1",
+                (json.dumps(state.to_json()),),
+            )
 
     def successor_draft(self) -> dict[str, Any] | None:
         """The new player character being made after the party fell (issue #406), if any.

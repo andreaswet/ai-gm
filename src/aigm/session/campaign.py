@@ -589,6 +589,28 @@ def _initialize_campaign(
     return state
 
 
+def new_pack_entities(setting: SettingPack, known: set[str]) -> list[Entity]:
+    """The pack's places and people whose IDs the campaign never had, parents first, so a
+    pack that grew gives running campaigns its new lands (D-141). Places already in the
+    campaign, and IDs it made up in play, are left as they are."""
+    places = {p.id: p for p in setting.places if p.id not in known}
+    ordered: list[Entity] = []
+    done: set[str] = set()
+
+    def visit(place: Entity) -> None:
+        if place.id in done:
+            return
+        done.add(place.id)
+        parent = places.get(place.attrs.get("inside", ""))
+        if parent is not None:
+            visit(parent)
+        ordered.append(place)
+
+    for place in places.values():
+        visit(place)
+    return ordered + [p for p in setting.people if p.id not in known]
+
+
 _locks: dict[Path, threading.RLock] = {}
 _locks_guard = threading.Lock()
 _waiting: dict[Path, Waiting] = {}
@@ -718,6 +740,10 @@ class CampaignSession:
             setting_id = store.campaign_setting_id()
             setting = load_setting(setting_id, data_dir) if setting_id is not None else None
             state.has_map = setting is not None and setting.picture is not None
+            if setting is not None and (added := new_pack_entities(setting, store.entity_ids())):
+                store.add_to_initial_state(added)  # the pack grew since (D-141)
+                for entity in added:
+                    state.add(copy.deepcopy(entity))
             session = cls(
                 path, ruleset, campaign_seed, player_id, state, providers_factory, setting=setting
             )

@@ -1973,8 +1973,8 @@ def test_the_creator_shows_pictures_from_the_rules_pack(client: TestClient, tmp_
     url = "/campaigns/made/create/player"
     picture = "/campaigns/made/rules/pictures/marsh-folk.png"
     page = client.get(f"{url}?step=kin&pick=marsh-folk").text
-    # With no card picture, the card shows the top of the large one.
-    assert f'<span class="card-picture crop"><img src="{picture}"' in page
+    # With no card picture, the card shows the large one, scaled down whole.
+    assert f'<span class="card-picture"><img src="{picture}"' in page
     assert f'<img class="option-portrait" src="{picture}"' in page
     assert page.count("card-picture") == 1  # the other kin keep their initial
     shown = client.get(picture)

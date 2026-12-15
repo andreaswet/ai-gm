@@ -41,10 +41,11 @@ def ready(char: JSON) -> list[str]:
 def count(rules: D20, char: JSON) -> int:
     """Places at hand used: the rest, plus the one in hand and the shield. Two of the same
     small weapon share a place (D-140)."""
-    kept = ready(char)
+    hand = char.get("weapon") if rules._weapon(char) else None
+    kept = [*ready(char), *([hand] if isinstance(hand, str) else [])]
     small = [w for w in kept if (rule := rules.pack.weapons.get(w)) and rule.small]
     pairs = sum(-(-small.count(w) // 2) for w in set(small))
-    return len(kept) - len(small) + pairs + bool(rules._weapon(char)) + bool(char.get("shield"))
+    return len(kept) - len(small) + pairs + bool(char.get("shield"))
 
 
 def _items(char: JSON) -> dict[str, int]:

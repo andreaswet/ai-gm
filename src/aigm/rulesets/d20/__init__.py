@@ -3188,6 +3188,13 @@ class D20:
                 if shot is not None:
                     if apart > 2 * shot:
                         continue
+                    held_key, now = changes[foe.id].get("weapon"), self._weapon(changes[foe.id])
+                    loaded = changes[foe.id].get(equipment.UNLOADED) or []
+                    if now is not None and now.reload and held_key in loaded:  # D-140
+                        left = [w for w in loaded if w != held_key]
+                        changes.set(foe.id, equipment.UNLOADED, left or None)
+                        log.append(f"{name} reloads the {held_key}")
+                        continue
                     reach = apart  # in range: it shoots from where it stands
                 elif apart > reach and stride is not None:
                     # A foe out of reach closes in on each of its turns; it attacks only if it
@@ -3678,6 +3685,9 @@ class D20:
             if shot is not None:
                 attacks[-1]["shot"] = apart
                 thrown = self._weapon(changes[foe.id])
+                if thrown is not None and thrown.reload:  # it needs reloading (D-140)
+                    loaded = changes[foe.id].get(equipment.UNLOADED) or []
+                    changes.set(foe.id, equipment.UNLOADED, [*loaded, changes[foe.id]["weapon"]])
                 if thrown is not None and thrown.thrown is not None:  # it lands by the target
                     changes.set(foe.id, "dropped_weapon", changes[foe.id]["weapon"])
                     changes.set(foe.id, "weapon", None)
@@ -5896,8 +5906,8 @@ class D20:
                         {"blind": True, "slip": [["Roll", line]]},
                     )
         held_key = char.get("weapon")
-        if ranged and weapon.reload and held_key in char.get(equipment.UNLOADED, []):
-            left = [w for w in char[equipment.UNLOADED] if w != held_key]  # D-140
+        if ranged and weapon.reload and held_key in (char.get(equipment.UNLOADED) or []):
+            left = [w for w in char[equipment.UNLOADED] or [] if w != held_key]  # D-140
             return Resolution(
                 True,
                 f"{name} reloads the {held_key} instead of shooting",
@@ -6188,7 +6198,7 @@ class D20:
             if apart:
                 deltas.append(StateDelta("set", action.actor, "weapon_away", apart))
         if ranged and weapon.reload and isinstance(held_key, str):  # it needs reloading
-            emptied = [*char.get(equipment.UNLOADED, []), held_key]
+            emptied = [*(char.get(equipment.UNLOADED) or []), held_key]
             deltas.append(StateDelta("set", action.actor, equipment.UNLOADED, emptied))
         hit = roll.success and not stopped
         shaken = _Changes(_applied(state, deltas))  # a torch that hits, a candle (#411)

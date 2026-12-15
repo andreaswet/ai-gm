@@ -251,6 +251,25 @@ def test_a_reload_weapon_spends_the_next_action_reloading(rules: D20) -> None:
     again = rules.resolve(Action("attack", "pc", {"target": "orc"}), state, Dice(3))
     assert "reloads the Arbalest" in again.summary
     assert again.deltas == [StateDelta("set", "pc", equipment.UNLOADED, None)]
+    state["entities"]["pc"][equipment.UNLOADED] = None  # reloaded: shoots again
+    third = rules.resolve(Action("attack", "pc", {"target": "orc"}), state, Dice(3))
+    assert StateDelta("set", "pc", equipment.UNLOADED, ["Arbalest"]) in third.deltas
+
+
+def test_a_foe_with_a_reload_weapon_reloads_between_shots(rules: D20) -> None:
+    state = _state(rules, "Sword", skills={"Slings": 18})
+    orc = state["entities"]["orc"]
+    del orc["damage"], orc["attack"]
+    orc.update(weapon="Arbalest", items={"Quiver": 1}, foe_kind="orc")
+    state["fight"]["cards"] = {"orc": 1, "pc": 2}
+    state["fight"] = fights.with_distance(state["fight"], "orc", 10)
+    act = Action("test", "pc", {"skill": "Climbing"}, foes=(Foe("orc"),))
+    shot = rules.resolve_attacks(act, None, state, Dice(2), phase="before")
+    assert StateDelta("set", "orc", equipment.UNLOADED, ["Arbalest"]) in shot.deltas
+    orc[equipment.UNLOADED] = ["Arbalest"]
+    again = rules.resolve_attacks(act, None, state, Dice(2), phase="before")
+    assert StateDelta("set", "orc", equipment.UNLOADED, None) in again.deltas
+    assert not again.details.get("attacks")
 
 
 def test_small_weapons_share_a_place_at_hand(rules: D20) -> None:
@@ -258,6 +277,7 @@ def test_small_weapons_share_a_place_at_hand(rules: D20) -> None:
     assert gear.count(rules, char) == 1
     assert gear.count(rules, {**char, "at_hand": ["Dusters", "Dusters", "Dusters"]}) == 2
     assert gear.count(rules, {**char, "at_hand": ["Sword", "Dusters"]}) == 2
+    assert gear.count(rules, {"weapon": "Dusters", "at_hand": ["Dusters"]}) == 1
 
 
 def test_an_inferior_weapon_sells_for_a_tenth(rules: D20) -> None:

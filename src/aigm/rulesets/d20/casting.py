@@ -6,6 +6,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from aigm.core.names import entity_title
+from aigm.finds import records
 from aigm.ruleset import JSON, Action, Button, Choice, IntentError, Pick, Resolution, StateDelta
 from aigm.rulesets.d20 import (
     abilities,
@@ -18,6 +19,7 @@ from aigm.rulesets.d20 import (
     magic,
     spell_effects,
     study,
+    treasure,
 )
 from aigm.rulesets.d20 import fight as fights
 from aigm.rulesets.d20.magic import Spell
@@ -143,15 +145,36 @@ def check(rules: D20, actor: str, spell_name: object, state: JSON, *, grimoire: 
     return spell
 
 
+def _find_spell(rules: D20, char: JSON, params: JSON, found: dict[str, JSON]) -> JSON | None:
+    """The spell a special find the caster holds lets them cast (D-137): identified first,
+    at the power level asked for, paid in WP like any spell."""
+    key = treasure.mine(char, params.get("from_item"), found)
+    row = found.get(key) if key else None
+    if row is None or row.get("effect") not in treasure.SPELL_EFFECTS:
+        return None
+    if row.get("spell") != params.get("spell") or row["spell"] not in rules.pack.spells:
+        raise IntentError(f"{key} holds no spell {params.get('spell')!r}")
+    if not row.get(treasure.IDENTIFIED):
+        raise IntentError(f"{key}'s spell must be identified first")
+    assert rules.pack.magic is not None
+    spell = rules.pack.spells[row["spell"]]
+    return {
+        "spell": spell.name,
+        "power": magic.power_level(rules.pack.magic, spell, params.get("power")),
+        "find": key,
+    }
+
+
 def cast(rules: D20, action: Action, state: JSON, dice: Dice, hold: bool = False) -> Resolution:
     """Cast a spell; ``hold`` leaves a spell that works waiting to land (issue #418)."""
     from aigm.rulesets.d20 import ACTIVITY_TIME, SIDES, _Changes, roll_under
 
     pack, params, actor = rules.pack, action.params, action.actor
     grimoire = params.get("grimoire") is True
+    found = records(state)
     item_spell = arcana.bound(
         state["entities"][actor], params.get("from_item"), str(params.get("spell"))
-    )
+    ) or _find_spell(rules, state["entities"][actor], params, found)
     if item_spell is not None:  # a spell bound into an item: no roll (D-101)
         spell = pack.spells[item_spell["spell"]]
     else:
@@ -199,11 +222,32 @@ def cast(rules: D20, action: Action, state: JSON, dice: Dice, hold: bool = False
         power = item_spell["power"]
         wp_cost = magic.cost(pack.magic, spell, power)
         item = str(params["from_item"])
-        if not item_spell.get("permanent"):  # used up, unless made permanent
+        if item_spell.get("find"):  # a special find (D-137): a scroll or potion is spent
+            item = item_spell["find"]
+            if found[item].get("effect") in treasure.USED_UP:
+                items[item] = items.get(item, 0) - 1
+                changes.set(actor, "items", {k: n for k, n in items.items() if n > 0})
+        elif not item_spell.get("permanent"):  # used up, unless made permanent
             rest = {k: v for k, v in (char.get(arcana.BOUND) or {}).items() if k != item}
             changes.set(actor, arcana.BOUND, rest)
         slip.append(["Item", f"{spell.name} released from the {item}"])
-    if (store := arcana.stored(char, params.get("wp_from"))) > 0:
+    from_find: JSON = {}
+    source = treasure.mine(char, params.get("wp_from"), found)
+    if (
+        source
+        and spell.effect == "charge"
+        and source == treasure.mine(char, params.get("item"), found)
+    ):
+        raise IntentError(f"{source} can't pay to charge itself")
+    if source and (
+        store := treasure.stored(found[source])
+    ):  # a special find that stores WP (D-137)
+        drawn = min(store, wp_cost)
+        changes.deltas.append(treasure.record(state, {source: {treasure.STORED: store - drawn}}))
+        from_find = {"item": source, "wp": drawn}
+        wp_cost -= drawn
+        slip.append(["Item", f"{drawn} WP drawn from {source}"])
+    elif (store := arcana.stored(char, params.get("wp_from"))) > 0:
         drawn = min(store, wp_cost)
         item = str(params["wp_from"])
         changes.set(actor, arcana.STORES, {**(char.get(arcana.STORES) or {}), item: store - drawn})
@@ -239,7 +283,7 @@ def cast(rules: D20, action: Action, state: JSON, dice: Dice, hold: bool = False
             f"{spell.name} needs {wp_cost} WP; {who} has {wp}"
             + (". At 0 WP, power can be drawn from the body (pick a die)." if wp == 0 else "")
         )
-    if spell.ingredient is not None:
+    if spell.ingredient is not None and item_spell is None:  # an item holds its own magic
         left = items[spell.ingredient] - 1
         changes.set(
             actor, "items", {k: v for k, v in {**items, spell.ingredient: left}.items() if v}
@@ -257,6 +301,7 @@ def cast(rules: D20, action: Action, state: JSON, dice: Dice, hold: bool = False
         },
         "caster": who,
         **({"free_cast": free} if free else {}),
+        **({"wp_from_find": from_find} if from_find else {}),
         **({"spell_target": changes.name(target)} if target else {}),
         **({"aimed": aimed} if aimed else {}),
     }
@@ -284,9 +329,10 @@ def cast(rules: D20, action: Action, state: JSON, dice: Dice, hold: bool = False
             banes.append("an unwilling target")
         if spell.area and params.get("sparing") is True:  # issue #419
             banes.append("sparing someone in the area")
-        roll = roll_under(target, [], banes, dice, f"{school} roll")
+        boons = treasure.item_boons(char, school, found)  # a held find's boon (D-137)
+        roll = roll_under(target, boons, banes, dice, f"{school} roll")
         success = roll.success
-        slip += [["Bane", b] for b in banes]
+        slip += [["Boon", b] for b in boons] + [["Bane", b] for b in banes]
         slip.append(["Roll", f"{school} {roll.kept} against {target}"])
         summary += (
             f" and {'succeeds' if success else 'fails'} (rolled {roll.kept} against {target})"
@@ -294,7 +340,7 @@ def cast(rules: D20, action: Action, state: JSON, dice: Dice, hold: bool = False
         details.update(
             skill=school,
             target=target,
-            boons=[],
+            boons=boons,
             banes=banes,
             roll=roll.kept,
             dice=list(roll.dice),
@@ -348,6 +394,7 @@ def resolve(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
         if caster in (*fight.get("acted", []), *fight.get("reacted", [])):
             raise IntentError(f"{who} has had their turn this round")
     keep = ("spell", "power", "target", "also", "targets", "dodging", "sparing", "indoors")
+    keep += ("from_item", "wp_from")  # a find the NPC holds (D-137)
     cast_action = Action("cast", caster, {k: params[k] for k in keep if k in params})
     held = lasting.concentrating(state, caster)
     result = cast(rules, cast_action, state, dice, hold=True)
@@ -514,6 +561,14 @@ def choose(
         if key == "free":
             refund = [d for d in deltas if d.target == action.actor and d.path == "wp"]
             deltas = [d for d in deltas if d not in refund]
+            if back := details.get("wp_from_find"):  # the find's WP comes back too (D-137)
+                now = records(_applied(state, deltas)).get(back["item"]) or {}
+                stored = min(treasure.STORE, treasure.stored(now) + back["wp"])
+                deltas.append(
+                    treasure.record(
+                        _applied(state, deltas), {back["item"]: {treasure.STORED: stored}}
+                    )
+                )
             summary += ". The spell costs no WP"
         elif key == "again":
             round_now = (state.get("fight") or {}).get("round")
@@ -828,7 +883,10 @@ def schema(rules: D20) -> list[JSON]:
         ),
     }
     aim = {
-        k: cast[k] for k in ("power", "target", "also", "targets", "dodging", "sparing", "indoors")
+        k: cast[k]
+        for k in ("power", "target", "also", "targets", "dodging", "sparing", "indoors")
+        + ("from_item", "wp_from")
+        if k in cast
     }
     return [
         {

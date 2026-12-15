@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 from aigm.core.delta import FIGHT_TARGET
 from aigm.ruleset import JSON, Action, IntentError, Resolution, StateDelta
-from aigm.rulesets.d20 import arcana, hazards, lasting
+from aigm.rulesets.d20 import arcana, hazards, lasting, treasure
 from aigm.rulesets.d20 import fight as fights
 from aigm.rulesets.d20.magic import Spell
 
@@ -151,7 +151,8 @@ def apply(
             banes = rules._condition_banes(char, rules.pack.skills.get(skill, ""), skill)
             from aigm.rulesets.d20 import roll_under
 
-            test = roll_under(chance, [], banes, dice, f"{name} {skill}")
+            boons = treasure.item_boons(char, skill, changes.found)
+            test = roll_under(chance, boons, banes, dice, f"{name} {skill}")
             row["test"] = {"skill": skill, "roll": test.kept, "target": chance}
             if test.success:
                 continue
@@ -222,7 +223,7 @@ def _defend(
     weapon = rules.pack.weapons.get(item) if how == "parry" else None
     if how == "parry" and (weapon is None or item != char.get("shield")):
         return fight, None
-    rolled = rules._defend(how, char, name, dice, weapon, npc=npc)
+    rolled = rules._defend(how, char, name, dice, weapon, npc=npc, found=changes.found)
     if rolled is None:
         return fight, None
     fight = fights.use_card(fight, eid) or {**fight, "reacted": [*fight.get("reacted", []), eid]}

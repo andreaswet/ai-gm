@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 
 from aigm.core.delta import SCENE_TARGET
 from aigm.ruleset import JSON, Action, IntentError, Resolution, StateDelta
+from aigm.rulesets.d20 import treasure
 
 if TYPE_CHECKING:
     from aigm.dice import Dice
@@ -402,14 +403,14 @@ def travel(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
     if trip.get("lost"):
         km = 0
         roll = guided = _guide_roll(
-            rules, gchar, gname, rule, terrain, dice, slip, roll_under, mapped
+            rules, gchar, gname, rule, terrain, dice, slip, roll_under, mapped, changes.found
         )
         shown = len(slip)
         trip = {**trip, "lost": not roll.success}
         lines.append(f"Still lost: {gname} {'finds' if roll.success else 'does not find'} the way")
     elif not terrain.path:
         roll = guided = _guide_roll(
-            rules, gchar, gname, rule, terrain, dice, slip, roll_under, mapped
+            rules, gchar, gname, rule, terrain, dice, slip, roll_under, mapped, changes.found
         )
         shown = len(slip)
         if roll.natural == 1:
@@ -479,13 +480,14 @@ def _why(params: JSON) -> str:
     return reason
 
 
-def _guide_roll(rules, char, name, rule, terrain, dice, slip, roll_under, mapped=False):  # noqa: ANN001, ANN202
+def _guide_roll(rules, char, name, rule, terrain, dice, slip, roll_under, mapped=False, found=None):  # noqa: ANN001, ANN202, E501
     """The pathfinder's roll. ``mapped``: the setting's map counts as the party's (D-129)."""
     boons, banes = [], []
     if rule.map and not mapped and not has(char, rule.map):
         banes.append(f"no {rule.map}")
     if rule.spyglass and has(char, rule.spyglass):
         boons.append(rule.spyglass)
+    boons += treasure.item_boons(char, rule.skill, found or {})  # D-137
     if terrain.bane:
         banes.append("hard terrain")
     attribute, chance = rules._target(char, rule.skill, name)
@@ -525,6 +527,7 @@ def _mishap_effects(  # noqa: PLR0912, PLR0913
             slip,
             roll_under,
             mapped,
+            changes.found,
         )
         if not roll.success:
             trip = {**trip, "lost": True}
@@ -608,6 +611,7 @@ def _rolls(
         attribute, chance = rules._target(changes[eid], skill, name)
         banes = rules._condition_banes(changes[eid], attribute, skill)
         boons = ["help"] if helped else []
+        boons += treasure.item_boons(changes[eid], skill, changes.found)  # D-137
         result = roll_under(chance, boons, banes, dice, f"{name} {skill} against the mishap")
         slip.append([name, f"{skill} {result.kept} against {chance}"])
         return result.success

@@ -6,8 +6,9 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from aigm.core.names import entity_title
+from aigm.finds import records
 from aigm.ruleset import JSON, Action, IntentError, Resolution
-from aigm.rulesets.d20 import magic
+from aigm.rulesets.d20 import magic, treasure
 
 if TYPE_CHECKING:
     from aigm.dice import Dice
@@ -81,6 +82,7 @@ def learn_spell(rules: D20, action: Action, state: JSON, dice: Dice) -> Resoluti
         skill = pack.magic.attribute if source == "teacher" else pack.magic.study_skill
         _, chance = rules._target(char, skill, who)
         banes = rules._condition_banes(char, pack.skills.get(skill, skill), skill)
+        boons = [*boons, *treasure.item_boons(char, skill, records(state))]  # D-137
         roll = roll_under(chance, boons, banes, dice, f"{who} {skill} roll")
         success = roll.success
         slip += [["Mark used", school], *(["Boon", b] for b in boons)]

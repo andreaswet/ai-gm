@@ -14,7 +14,9 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from aigm.core.names import entity_title
+from aigm.finds import records
 from aigm.ruleset import JSON, Action, IntentError, Resolution, StateDelta
+from aigm.rulesets.d20 import treasure
 
 if TYPE_CHECKING:
     from aigm.dice import Dice
@@ -109,7 +111,8 @@ def resolve(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
             raise IntentError("lighting it by hand takes a stretch: not in a fight")
         attribute, chance = rules._target(char, skill, name)
         banes = rules._condition_banes(char, attribute, skill)
-        roll = roll_under(chance, [], banes, dice, f"{name} {skill} to make fire")
+        boons = treasure.item_boons(char, skill, records(state))
+        roll = roll_under(chance, boons, banes, dice, f"{name} {skill} to make fire")
         details.update(rules._elapse(state, changes, STRETCH, dice, action.actor))
         details.update(skill=skill, roll=roll.kept, chance=chance)
         if not roll.success:

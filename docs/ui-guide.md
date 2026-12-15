@@ -1,0 +1,113 @@
+# UI guide: how the game shows things to the player
+
+Every screen change follows this guide (D-132). The `ui-ux` agent in
+`.claude/agents/ui-ux.md` plans and checks changes against it, and Codex reviews
+against it. It builds on D-028 (book theme), D-065 and D-076 (dice), D-074
+(theme tokens, light and dark) and the UI critiques of 8 and 10 December.
+
+When a rule here and a decision in `docs/decisions/` differ, the decision wins.
+Then fix this guide in the same PR.
+
+## 1. The story comes first
+
+- The story column is the game. Every other part of the page serves it.
+- On a phone, the story keeps **at least half the screen height** in every
+  state: a fight, a rest, a roll waiting for a choice, an open fold.
+- Nothing floats over story text or over a button. Panels dock beside or below
+  the story (D-035, D-040), never on top of it.
+- After a result, the player reads what happened first and acts second. A panel
+  that reopens after each turn starts folded to one summary line on a phone,
+  for example "Fight · Round 2 · your move".
+
+## 2. Order of information
+
+Each panel, card and sheet uses the same order, top to bottom:
+
+1. **What just happened:** the result, damage, a changed condition.
+2. **What I can do now:** the actions open to this player at this moment.
+3. **Reference:** order of turns, past rolls, rules details, full lists.
+
+Within a sheet, the fixed order is: health (HP, WP, conditions), attributes in
+one row, skills, abilities, weapons, items, then anything else. Settings and
+uploads go last.
+
+## 3. Shown or folded
+
+- **Show** what the player needs to decide this turn.
+- **Fold** reference and rarely used actions behind a labelled fold that says
+  how much is inside: "More actions (7)", "Not possible now (12)".
+- Actions that are not possible now are plain text with a short reason, inside
+  their own fold. They are not disabled buttons.
+- A fold remembers nothing between turns unless the player would be annoyed to
+  reopen it every turn. Say which in the PR.
+- One thing in one place. Show a value once per screen: one target picker that
+  all actions share, one HP bar per creature.
+
+## 4. Length limits
+
+These are limits, not targets. A screen that hits one must change its layout
+(group, fold or move content), not shrink the text.
+
+| What | Limit |
+|---|---|
+| Buttons shown at once in one panel | 6. More go into groups or a "More actions (N)" fold. |
+| Inner scrolling | None for 8 items or fewer. Never two scroll areas stacked on a phone. |
+| Panel open by default on a phone | At most 40% of the screen height. |
+| One line of a list row | Name, one number, one state word. Details open on tap. |
+| Choice explanation | One line per choice. |
+| Cut-off content | Never. If something can overflow, it scrolls with a visible edge, or it folds. |
+
+Always check the **worst case**, not the usual one: 4 or more foes, 20 or more
+actions, 14 skills, long names and long item notes, a party of several
+characters.
+
+## 5. Words the player reads
+
+- Player words only. Never show internal keys or codes (`max_wp`, `kit1`,
+  `new_place`), folder names, file sizes or raw field dumps.
+- Rules words come from the ruleset or the pack, never from core or a template
+  (golden rule 2). A template shows what the ruleset gives it.
+- Verb first, then the target: "Attack [Marsh orc]".
+- Each choice says in one plain line what it does and what it costs. The safe
+  or usual choice looks like the default button; the risky one does not.
+- Each condition or effect says what it harms: "Worn: Might rolls".
+- Name each thing the same way on every screen.
+- A button press shows in the story as a small label ("Wren · Turn 3 ·
+  Attack"), not in the big italic used for typed words.
+
+## 6. Phone and desktop
+
+- Check every changed screen at **390 × 844** (phone) and **1440 × 900**
+  (desktop). The phone layout starts at `max-width: 43rem`; the docked rolls
+  start at `min-width: 80rem` (D-076).
+- On a phone, buttons that open drawers sit in one row. No floating edge tabs.
+- Maps and boards open full-screen on a tap on a phone.
+
+## 7. Light and dark
+
+- Every colour, corner and shadow comes from the tokens at the top of
+  `theme.css` (D-074). No new rule names a colour.
+- Check every changed screen in both themes.
+
+## 8. Readable and reachable
+
+- Contrast (WCAG 2.1 AA): text 4.5:1, large text, field borders and icons 3:1,
+  in both themes.
+- Tap targets at least 44 px tall (`2.75rem`).
+- Smallest text 13 px (`0.8125rem`) on a phone.
+- Every control works with the keyboard and has a label. After a button
+  press, focus goes to the latest turn, so its result is read out first.
+- Headings sit outside clickable fold summaries.
+- Respect reduced motion.
+
+## 9. Before a screen change opens as a PR
+
+The `ui-ux` agent checks this list and gives a verdict:
+
+- [ ] Story keeps half the phone screen in every state the change touches.
+- [ ] Order is: what happened, what I can do, reference.
+- [ ] Length limits hold in the worst case.
+- [ ] No internal words; rules words come from the ruleset.
+- [ ] Each choice explains itself in one line.
+- [ ] Phone and desktop, light and dark, all checked with screenshots.
+- [ ] Contrast, tap size, text size and keyboard checked.

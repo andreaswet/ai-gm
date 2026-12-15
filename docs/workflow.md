@@ -59,4 +59,5 @@ Claude merges a PR only when every line is true. If any line fails, it is "not y
 4. **Not a draft, no merge conflicts, no `needs:human` or `blocked` label.**
 5. **One issue:** the body says `Closes #N` and the changes match that issue. A Ravenseat batch PR lists one `Closes #N` per issue, and the changes match those issues.
 6. **Decisions fit:** nothing contradicts `docs/design/` or `docs/decisions/`. A changed decision is a new `D-NNN` file that says `Supersedes D-NNN`, and its number is not taken on `main` or by another open PR.
-7. **Explained in the PR body:** any new dependency, and any change over about 500 lines of non-test code.
+7. **Screens checked:** a PR that changes what the player sees gives a `ui-ux` PASS verdict in its body (D-132).
+8. **Explained in the PR body:** any new dependency, and any change over about 500 lines of non-test code.

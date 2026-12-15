@@ -9,6 +9,7 @@ Closes #
 - [ ] Randomness goes through `aigm.dice.Dice`
 - [ ] No network calls in tests
 - [ ] Added a file in `docs/decisions/` if I made a design decision
+- [ ] Changed what the player sees: `ui-ux` check says PASS (verdict under "How I tested it", D-132)
 
 ## Ready to merge
 Claude merges using the merge checklist in `docs/workflow.md`. Before asking for review:

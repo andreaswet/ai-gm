@@ -761,17 +761,23 @@ class TurnPipeline:
                     recent,
                     acting_state=acting_state,
                 )
-        waiting, chosen = self._defence(
-            player_input,
-            state,
-            seed,
-            action or Action(FREEFORM, acting, foes=foes, board=plan.board),
-            resolution or Resolution(True, ""),
-            foes,
-            dice,
-            calls,
-            recent,
-            acting_state=acting_state,
+        # A refused action mid-fight leaves the fight as it was: no foe acts after it (D-133).
+        refused = (intent_error is not None or resolution_failed) and resolution is None
+        waiting, chosen = (
+            (None, Resolution(True, ""))
+            if refused and state.fight
+            else self._defence(
+                player_input,
+                state,
+                seed,
+                action or Action(FREEFORM, acting, foes=foes, board=plan.board),
+                resolution or Resolution(True, ""),
+                foes,
+                dice,
+                calls,
+                recent,
+                acting_state=acting_state,
+            )
         )
         if waiting is not None:
             return waiting

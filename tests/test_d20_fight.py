@@ -200,3 +200,12 @@ def test_nobody_attacks_a_defender_who_has_fled_or_surrendered() -> None:
         assert result.details["attacks"] == []
         assert not [d for d in result.deltas if d.target == "pc"]  # no damage
         assert result.details["fight"][0]["state"] == word
+
+
+def test_a_foe_on_an_earlier_card_acts_first_even_when_no_foe_is_named() -> None:
+    """D-133: the foes still up keep their place in the order (D-041)."""
+    state = _state()
+    fight = fights.join(None, ["pc", "orc"], ["pc"], Dice(1))
+    state["fight"] = {**fight, "cards": {"orc": 1, "pc": 10}}
+    result = RS.resolve_attacks(Action("freeform", "pc"), None, state, Dice(1), "before")
+    assert {a["attacker"] for a in result.details.get("attacks", [])} == {"orc"}

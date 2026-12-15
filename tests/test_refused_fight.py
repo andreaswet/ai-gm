@@ -50,7 +50,14 @@ def test_a_refused_action_leaves_the_fight_as_it_was(tmp_path: Path) -> None:
 
     refused = session.play_turn("juggle")
     assert refused.intent_error
-    assert session._state.fight == before  # same round, same cards, same turn
+    after = session._state.fight
+    assert after is not None
+    # Same round, cards and hero's turn. Foes whose card comes first still act (D-041).
+    for key in ("round", "cards"):
+        assert after.get(key) == before.get(key)
+    assert "player" not in after.get("acted", [])
+    assert not (after.get("turn") or {}).get("action")  # the hero has not acted yet
+    assert session.turn_of() == "player"
 
     session.play_turn("wait")  # names no foes: the brute is still up, so the fight goes on
     assert session._state.fight is not None

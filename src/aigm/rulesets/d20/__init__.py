@@ -2829,7 +2829,7 @@ class D20:
         foes = [f for f in action.foes if changes[f.id].get("kind") not in NOT_FIGHTERS]
         if state.get("fight"):
             foes = self._newcomers(action, state, foes)
-            if not foes and not before:  # naming no foes doesn't end a fight (D-133)
+            if not foes:  # naming no foes doesn't end a fight (D-133)
                 foes = [Foe(e) for e in self._still_up(state)]
         fighting = foes
         for foe in foes:

@@ -10,6 +10,7 @@ from threading import Lock
 from aigm.core.board import Board, BoardError, parse_board
 from aigm.core.delta import DeltaError, validate_place
 from aigm.core.state import PLACE_SCALES, Entity, GameState
+from aigm.pipeline.intent import START_FOE
 from aigm.pipeline.items import NAME_LIMIT
 from aigm.pipeline.people import PERSONALITIES, Personality
 from aigm.pipeline.prepared import RUMOR_LIMIT, Goal, Rumor
@@ -53,6 +54,19 @@ PACES = {
 }
 """A start's pace and what it tells the narrator (issue #233)."""
 
+PARTY = "party"
+"""A start foe count of one per player character (D-129)."""
+
+
+@dataclass(frozen=True)
+class StartFoe:
+    """Foes present when play begins, by a foe kind from the rules pack (D-129)."""
+
+    kind: str
+    count: int | str
+    """A number, or :data:`PARTY` for one per player character."""
+    name: str
+
 
 def without_pace(summary: str) -> str:
     """``summary`` without a start's pace hint: the hint is for the narrator, not the
@@ -73,6 +87,8 @@ class Start:
     place: str
     people: tuple[str, ...]
     pace: str
+    foes: tuple[StartFoe, ...] = ()
+    """Foes present when play begins (D-129)."""
 
     @property
     def summary(self) -> str:
@@ -528,14 +544,14 @@ def _boards(folder: Path, rows: object, state: GameState, errors: list[str]) -> 
 
 
 def _starts(rows: object, state: GameState, errors: list[str]) -> tuple[Start, ...]:
-    """Optional ``[[starts]]``: id, title, situation, place, people and pace (#233)."""
+    """Optional ``[[starts]]``: id, title, situation, place, people, pace and foes (#233, D-129)."""
     if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
         errors.append("starts must be a list of start tables")
         return ()
     starts: list[Start] = []
     for index, row in enumerate(rows, 1):
         label = str(row.get("id") or f"start {index}")
-        unknown = row.keys() - {"id", "title", "situation", "place", "people", "pace"}
+        unknown = row.keys() - {"id", "title", "situation", "place", "people", "pace", "foes"}
         if unknown:
             errors.append(f"{label}: unknown fields {', '.join(sorted(unknown))}")
         texts = {k: _text(row.get(k), f"{label} {k}", errors) for k in ("id", "title", "situation")}
@@ -551,6 +567,7 @@ def _starts(rows: object, state: GameState, errors: list[str]) -> tuple[Start, .
             people = []
         if row.get("pace") not in PACES:
             errors.append(f"{label}: pace must be one of {', '.join(PACES)}")
+        foes = _start_foes(row.get("foes", []), label, errors)
         if any(s.id == texts["id"] for s in starts):
             errors.append(f"{label}: start IDs must be unique")
         if None not in texts.values() and place is not None and row.get("pace") in PACES:
@@ -562,9 +579,56 @@ def _starts(rows: object, state: GameState, errors: list[str]) -> tuple[Start, .
                     place.id,
                     tuple(people),
                     row["pace"],
+                    foes,
                 )
             )
     return tuple(starts)
+
+
+def start_foes(start: Start, party_size: int) -> list[Entity]:
+    """The characters a start's foes are, present when play begins (D-129).
+
+    Each keeps its foe kind under :data:`START_FOE`, so the first fight gives it the rules
+    pack's sheet. Several of one kind are numbered.
+    """
+    made: list[Entity] = []
+    for foe in start.foes:
+        count = party_size if foe.count == PARTY else int(foe.count)
+        for n in range(1, count + 1):
+            name = f"{foe.name} {n}" if count > 1 else foe.name
+            made.append(
+                Entity(
+                    f"{start.id}_foe_{len(made) + 1}",
+                    "character",
+                    {"name": name, START_FOE: foe.kind},
+                )
+            )
+    return made
+
+
+def _start_foes(rows: object, label: str, errors: list[str]) -> tuple[StartFoe, ...]:
+    """A start's ``foes``: each a ``kind``, a ``count`` and an optional ``name`` (D-129).
+
+    The kind is the rules pack's; the ruleset checks it when the fight begins.
+    """
+    if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+        errors.append(f"{label}: foes must be a list of tables")
+        return ()
+    foes: list[StartFoe] = []
+    for row in rows:
+        if row.keys() - {"kind", "count", "name"}:
+            errors.append(f"{label}: a foe has unknown fields")
+            continue
+        kind = _text(row.get("kind"), f"{label} foe kind", errors)
+        count = row.get("count", 1)
+        if count != PARTY and not (type(count) is int and 1 <= count <= 12):
+            errors.append(f"{label}: foe count must be 1 to 12 or {PARTY!r}")
+            continue
+        name = row.get("name") or (kind or "").replace("-", " ").replace("_", " ").capitalize()
+        name = _text(name, f"{label} foe name", errors)
+        if kind is not None and name is not None:
+            foes.append(StartFoe(kind, count, name))
+    return tuple(foes)
 
 
 def _names(table: object, errors: list[str]) -> dict[str, tuple[str, ...]]:

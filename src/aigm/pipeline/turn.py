@@ -98,6 +98,9 @@ from aigm.pipeline.intent import (
     _parse_also,
     _parse_foes,
     _parse_surprise,
+    loose_id,
+    start_foes_in,
+    with_loose_target,
 )
 from aigm.pipeline.items import earned_by_rules, item_deltas, items_brief, spent_by_rules
 from aigm.pipeline.jobs import job_deltas, jobs_brief
@@ -537,9 +540,13 @@ class TurnPipeline:
             action = _parse_action(data, acting)
             if action is not None and actor is not None:
                 action = replace(action, actor=actor)  # the player's choice, not the model's
+            elif action is not None and action.actor not in state.entities:
+                action = replace(action, actor=loose_id(action.actor, state, pcs) or action.actor)
+            if action is not None:
+                action = with_loose_target(action, state)
             # Foes fight the acting player; an unknown actor becomes freeform below.
             defender = action.actor if action and action.actor in state.entities else acting
-            foes = _parse_foes(data, state, defender, turn)
+            foes = start_foes_in(state, _parse_foes(data, state, defender, turn))
             surprise = _parse_surprise(data, state, pcs, foes, turn)
             if action is not None:
                 action = replace(action, foes=foes, surprise=surprise)

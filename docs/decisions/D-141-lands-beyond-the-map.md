@@ -14,4 +14,4 @@
 
 **Why:** Andreas wants the party to be able to travel off the map and to add more regions over time (2026-12-15). Before this, a party that left the Misty Vale was still treated as inside it: a far-off town was linked into a vale region, the Map tab pinned it there, and the vale's map still gave a journey boon. Growing one pack keeps one background, one goal and one set of place IDs, so nothing in the core has to merge packs. This rules out new regions inside a mapped setting's own lands, and campaigns built from several packs.
 
-**Status:** proposed
+**Status:** accepted (Andreas chose to grow one pack, 2026-12-15)

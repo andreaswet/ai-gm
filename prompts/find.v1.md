@@ -1,0 +1,1 @@
+A special find lies here or is in the party's hands (D-134): "$item" ($what). When the party first sees it, give it a name of a few words and a one-line history that fit the setting and the scene, both new to the game. They are flavour only: its rules and worth come from code, so never add a power or price of your own.

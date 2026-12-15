@@ -149,6 +149,7 @@ def item_deltas(
     beaten: Beaten | None = None,
     gear: Gear | None = None,
     bodies: Collection[str] = (),
+    finds: Mapping[str, bool] | None = None,
 ) -> tuple[list[StateDelta], list[tuple[object, str]]]:
     """Code's changes from the extractor's ``items`` report, and the rejected rows with why.
 
@@ -163,7 +164,9 @@ def item_deltas(
     beaten foe present carries (``beaten`` says who is, :func:`dead_only` by default),
     their ``gear`` in hand or on included. ``bodies`` were present at the start of
     the turn and are no longer, because they died or the party moved on: if beaten, they
-    can still be searched."""
+    can still be searched. ``finds`` are the special finds by lower-case name, each with
+    whether one use spends it (D-134): one is never ``gained`` out of nothing, and only a
+    spent one is ``used``."""
     rows = report.get(ITEMS) if isinstance(report, dict) else None
     if rows is None:
         return [], []
@@ -247,6 +250,10 @@ def item_deltas(
             bad.append((row, "count must be a whole number, at least 1"))
         elif change in ("given", "lent", "returned") and (not person(to) or to == eid):
             bad.append((row, f"an item is {change} to someone else who is present"))
+        elif change == "gained" and name.lower() in (finds or {}):
+            bad.append((row, f"{name} is a special find: pick it up or take it where it lies"))
+        elif change == "used" and (finds or {}).get(name.lower()) is False:
+            bad.append((row, f"{name} is not used up"))
         elif change == "taken" and (why := loot(source, eid)):
             bad.append((row, why))
         elif unit := coin(name, units):

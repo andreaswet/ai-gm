@@ -477,6 +477,41 @@ class Loot(Protocol):
         ...
 
 
+@dataclass(frozen=True)
+class Find:
+    """One card drawn from a treasure deck (D-134): a plain item and how many, or a special
+    find. ``special`` holds what code knows of it: ``card``, ``category``, the base ``item``
+    and the ``effect`` (``None`` when the card leaves the pick to the AI), and the effect's
+    ``spell`` or ``skill``. A special find's ``item`` is empty until the AI picks one."""
+
+    item: str
+    count: int = 1
+    special: JSON | None = None
+
+
+@runtime_checkable
+class TreasureDeck(Protocol):
+    """Optional: a rules pack's treasure deck and the qualities a special find may have
+    (D-134, D-135)."""
+
+    def draw_treasure(self, count: int, drawn: Sequence[str], dice: Dice) -> list[Find]:
+        """``count`` cards; special cards in ``drawn`` are out of the deck for this game."""
+        ...
+
+    def check_find(self, special: JSON) -> str | None:
+        """Why a special find's item and effect are not allowed, or ``None``."""
+        ...
+
+    def used_up(self, special: JSON) -> bool:
+        """Whether a special find is gone once used, such as a scroll or a potion."""
+        ...
+
+    def describe_find(self, special: JSON) -> str:
+        """A special find in a few words for the models: what code knows of it, and the
+        choices it still leaves open."""
+        ...
+
+
 @runtime_checkable
 class Sessions(Protocol):
     """Optional: the play session a player character is in, counted from 1, or ``None``

@@ -808,6 +808,11 @@ def _place(index: int, row: dict[str, object], errors: list[str]) -> Entity | No
             errors.append(f"{label}: items needs a whole-number count of 1 or more by item name")
         else:
             attrs["items"] = {" ".join(k.split()): n for k, n in items.items()}
+    if "treasure" in row:  # cards drawn from the rules pack's deck on first entry (D-134)
+        if type(row["treasure"]) is not int or not 1 <= row["treasure"] <= 10:
+            errors.append(f"{label}: treasure needs a whole number of cards from 1 to 10")
+        else:
+            attrs["treasure"] = row["treasure"]
     return Entity(place_id, "place", attrs) if place_id is not None else None
 
 

@@ -459,3 +459,28 @@ shield parries with the best strength-based melee skill and can strike; piercing
 blows never break a parry; a melee blow armor stops whole can break the weapon;
 a failed grapple knocks the grappler down; and the holder's unarmed blow has a
 boon and can't be parried or dodged.
+
+## Treasure deck (D-134, D-135, issue #569)
+
+A pack may hold a private `[[treasures]]` deck. A setting place with
+`treasure = N` gets N cards, drawn with the seeded dice the first time the party
+is there.
+
+- A plain card has an `id`, an `item` (any gear, or a coin name) and a `count`:
+  a whole number or dice such as `"2d6"`. It goes back into the deck.
+- A special card has `special = true`, an `id` and a `category`: `weapon`,
+  `armor`, `worn`, `carried`, `potion` or `clue`. It may also name the base
+  `item` (a weapon or an armor or helmet the pack knows, for those two) and one
+  `effect` from its category's list, with the `spell` or `skill` that effect
+  needs. Whatever it leaves open, the AI picks when the find is first named,
+  and code refuses a pick off the list.
+  - weapon: `mastercrafted`, `spell`, `damage_bonus`
+  - armor: `mastercrafted`, `spell`, `armor_bonus`
+  - worn: `store_wp`, `spell`, `skill_boon`
+  - carried: `spell`, `skill_boon`, `scroll`
+  - potion: `heal`, `cure`, `spell_once`
+  - clue: `clue`
+- A drawn special card does not come back in the same game. A scroll and every
+  potion are gone after one use; other special finds are never used up.
+
+Keep card text from a published game in the private pack (golden rule 5).

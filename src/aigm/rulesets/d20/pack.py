@@ -20,11 +20,13 @@ GitHub, except the made-up sample pack used by tests.
 from __future__ import annotations
 
 import tomllib
+from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
 from aigm.ruleset import RulesPackError
+from aigm.rulesets.d20 import treasure
 from aigm.rulesets.d20.abilities import Ability
 from aigm.rulesets.d20.abilities import parse as parse_abilities
 from aigm.rulesets.d20.camp import Camp
@@ -600,6 +602,8 @@ class RulesPack:
     magic: Magic | None = None
     """Schools and casting rules (D-101), or ``None`` for a pack without magic."""
     spells: dict[str, Spell] = field(default_factory=dict)
+    treasures: tuple[treasure.Card, ...] = ()
+    """The treasure deck (D-134), private to the pack."""
 
     @property
     def schools(self) -> tuple[str, ...]:
@@ -617,6 +621,11 @@ class RulesPack:
     def base(self, value: int) -> int:
         """The base chance of a skill whose attribute is ``value``."""
         return next(chance for up_to, chance in self.base_chance if value <= up_to)
+
+
+def shields(weapons: Mapping[str, Weapon], unarmed: str | None) -> set[str]:
+    """What can be held as a shield: a one-handed parrying item, never bare hands."""
+    return {k for k, w in weapons.items() if k != unarmed and w.grip == 1 and not w.no_parry}
 
 
 def load_rules_pack(folder: Path) -> RulesPack:
@@ -855,6 +864,10 @@ def _pack(data: dict[str, Any]) -> RulesPack:
         ),
         magic=magic,
         spells=spells,
+        treasures=treasure.read(
+            data.get("treasures"),
+            treasure.Known(weapons, {*armor, *helmets, *shields(weapons, unarmed)}, spells, skills),
+        ),
         falling=read_falling(data.get("falling"), skills),
         water=read_water(data.get("water"), skills, armor),
         **dict(zip(("hunger", "cold", "sleep"), read_needs(data, skills, items), strict=True)),

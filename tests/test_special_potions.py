@@ -1,0 +1,135 @@
+"""Potions, clues and treasure placed by hand (D-138, issue #589)."""
+
+from __future__ import annotations
+
+import shutil
+from pathlib import Path
+
+import pytest
+
+from aigm import registry
+from aigm.core import Entity, GameState, Scene, apply_delta
+from aigm.dice import Dice
+from aigm.finds import FINDS
+from aigm.pipeline.treasure import POINTS_TO, clues_brief, draw_deltas, finds
+from aigm.ruleset import Action, IntentError, StateDelta
+from aigm.rulesets.d20 import D20
+from aigm.rulesets.d20 import treasure as deck
+from aigm.session.loot import carried_finds
+from aigm.session.settings import SettingPackError, load_setting_pack
+
+SAMPLE = Path(__file__).resolve().parents[1] / "playtests" / "rules" / "sample"
+SETTING = Path(__file__).parents[1] / "playtests" / "settings" / "brackenreach"
+RS = registry.load("d20", SAMPLE)
+assert isinstance(RS, D20)
+HEAL = {"category": "potion", "item": "Healing draught", "effect": "heal"}
+CURE = {"category": "potion", "item": "Vial", "effect": "cure"}
+SPELL = {"category": "potion", "item": "Vial", "effect": "spell_once", "spell": "Read the tide"}
+
+
+def _state(**found: dict) -> dict:
+    wren = {"kind": "character", **RS.new_character({"name": "Wren"}), "wp": 10}
+    wren.update(items={k: 1 for k in found}, hp=2, conditions=["worn", "glum"])
+    return {
+        "scene": {"location": None, "present": ["pc"], "summary": ""},
+        "party": ["pc"],
+        "entities": {"pc": wren},
+        "campaign": {FINDS: {k: {**v, "name": k, "history": "Old."} for k, v in found.items()}},
+    }
+
+
+def _use(state: dict, item: str, **params: object):
+    return RS.resolve(Action("use_item", "pc", {"item": item, **params}), state, Dice(2))
+
+
+def _sets(result) -> dict:
+    return {(d.target, d.path): d.value for d in result.deltas}
+
+
+def test_a_healing_potion_heals_as_its_base_item_and_is_gone() -> None:
+    sets = _sets(_use(_state(**{"Red phial": HEAL}), "red phial"))
+    assert 3 <= sets[("pc", "hp")] <= 8 and sets[("pc", "items")] == {}
+
+
+def test_a_healing_potion_must_heal_as_an_item_the_rules_heal_with() -> None:
+    known = deck.Known((), (), (), (), {"Healing draught"})
+    assert "heals as an item" in deck.check({**HEAL, "item": "Vial"}, known)
+    assert deck.check(HEAL, known) is None
+
+
+def test_a_curing_potion_ends_a_poison_or_else_the_condition_named() -> None:
+    state = _state(**{"Clear vial": CURE})
+    state["entities"]["pc"]["poisoned"] = {"potency": 9}
+    assert _sets(_use(state, "Clear vial"))[("pc", "poisoned")] is None
+    del state["entities"]["pc"]["poisoned"]
+    sets = _sets(_use(state, "Clear vial", condition="glum"))
+    assert sets[("pc", "conditions")] == ["worn"] and sets[("pc", "items")] == {}
+
+
+def test_a_spell_potion_casts_its_spell_once_after_it_is_identified() -> None:
+    state = _state(**{"Blue vial": SPELL})
+    with pytest.raises(IntentError, match="identified first"):
+        _use(state, "Blue vial")
+    state["campaign"][FINDS]["Blue vial"][deck.IDENTIFIED] = True
+    drunk = _use(state, "Blue vial")
+    assert drunk.success and _sets(drunk)[("pc", "items")] == {}
+
+
+def test_a_lasting_find_is_not_drunk() -> None:
+    ring = {"category": "worn", "item": "Ring", "effect": "store_wp"}
+    with pytest.raises(IntentError, match="works while held"):
+        _use(_state(**{"Ring": ring}), "Ring")
+
+
+def _place_state(**attrs: object) -> GameState:
+    state = GameState(scene=Scene("vault", ["pc"]))
+    state.add(Entity("vault", "place", {"name": "Vault", "scale": "location", **attrs}))
+    state.add(Entity("mill", "place", {"name": "Old Mill", "scale": "location"}))
+    state.add(Entity("pc", "character", {"name": "Wren"}))
+    return state
+
+
+def _apply(state: GameState, deltas: list[StateDelta]) -> GameState:
+    for delta in deltas:
+        state = apply_delta(state, delta)
+    return state
+
+
+def test_hand_placed_treasure_is_laid_once_by_its_name_and_a_bad_one_is_left_out() -> None:
+    key = {"name": "Mill key", "history": "Cut for the miller.", "category": "clue"}
+    key.update(item="Key", effect="clue", points_to="mill")
+    bad = {"name": "Odd ring", "history": "Odd.", "category": "worn", "item": "Ring"}
+    bad["effect"] = "damage_bonus"
+    state = _place_state(specials=[key, bad])
+    state = _apply(state, draw_deltas(state, RS, Dice(1)))
+    assert state.entities["vault"].attrs["items"] == {"Mill key": 1}
+    assert finds(state)["Mill key"]["history"] == "Cut for the miller."
+    assert draw_deltas(state, RS, Dice(1)) == []
+    state.entities["pc"].attrs["items"] = {"Mill key": 1}
+    brief = clues_brief(state, ["pc"], 'Holds "$item", to $place.')
+    assert "Mill key" in brief and "Old Mill" in brief
+    view = carried_finds(state, RS, ["pc"])["Mill key"]
+    assert view.effect == "Points the way to Old Mill"
+
+
+def test_a_drawn_clue_leads_to_a_place_code_picks(monkeypatch: pytest.MonkeyPatch) -> None:
+    clue = deck.Card("map", item="Map", category="clue", effect="clue")
+    monkeypatch.setattr(RS, "pack", RS.pack.__class__(**{**RS.pack.__dict__, "treasures": (clue,)}))
+    state = _place_state(treasure=1)
+    state = _apply(state, draw_deltas(state, RS, Dice(3)))
+    (found,) = finds(state).values()
+    assert found[POINTS_TO] == "mill"  # the only location the party is not in
+
+
+def test_a_setting_place_may_list_hand_placed_treasure(tmp_path: Path) -> None:
+    pack = shutil.copytree(SETTING, tmp_path / "brackenreach")
+    manifest = pack / "setting.toml"
+    anchor = "x = 30, y = 45 }"
+    row = '\nspecials = [{ name = "Thorn", history = "Old.", category = "weapon", '
+    row += 'item = "Sword", effect = "damage_bonus" }]'
+    manifest.write_text(manifest.read_text().replace(anchor, anchor + row, 1))
+    places = {p.id: p for p in load_setting_pack(pack).places}
+    assert places["alderbank"].attrs["specials"][0]["name"] == "Thorn"
+    manifest.write_text(manifest.read_text().replace('history = "Old.", ', "", 1))
+    with pytest.raises(SettingPackError, match="needs name, history"):
+        load_setting_pack(pack)

@@ -196,6 +196,7 @@ from aigm.pipeline.tables import (
 from aigm.pipeline.talk import talk_brief, talk_deltas
 from aigm.pipeline.treasure import (
     NAMED_SCHEMA,
+    clues_brief,
     draw_deltas,
     finds_brief,
     named_deltas,
@@ -331,6 +332,8 @@ class TurnPrompts:
     """A special find here still waiting for its name and history (D-134)."""
     named: str = field(default_factory=lambda: load_fragment("named", 1))
     """The extractor's part on naming special finds, added while one waits (D-134)."""
+    clue: str = field(default_factory=lambda: load_fragment("clue", 1))
+    """A clue the party holds and where it leads, added to the narrator's brief (D-138)."""
     bonds: str = field(default_factory=lambda: "\n\n" + load_fragment("bonds", 1))
     """How to report acts between player characters, added to the extractor's message on
     turns where one may have acted toward another (D-102)."""
@@ -1511,6 +1514,7 @@ class TurnPipeline:
             new_state, pcs_now, self._beaten(new_state), units, self._gear(new_state)
         )
         brief += finds_brief(new_state, pcs_now, self.ruleset, self.prompts.find)
+        brief += clues_brief(new_state, pcs_now, self.prompts.clue)
         brief += talk_brief(new_state)
         brief += notes_brief(new_state, self.place_notes, self.background, self.prompts.gm_notes)
         rumor = offered_rumor(new_state, self.rumors, new_state.pcs(self.player_id))

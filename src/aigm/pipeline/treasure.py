@@ -13,7 +13,7 @@ from __future__ import annotations
 from collections.abc import Collection
 from string import Template
 
-from aigm.core import CAMPAIGN_TARGET, GameState
+from aigm.core import CAMPAIGN_TARGET, GameState, display_name, entity_title
 from aigm.dice import Dice
 from aigm.finds import FINDS, IN_USE, in_use
 from aigm.pipeline.items import BORROWED, ITEMS, borrowed, carried, coin
@@ -21,6 +21,12 @@ from aigm.ruleset import JSON, Coins, StateDelta, TreasureDeck
 
 TREASURE = "treasure"
 """A setting place's count of treasure cards still to draw."""
+SPECIALS = "specials"
+"""A setting place's named treasures placed by hand, laid there on first entry (D-138)."""
+POINTS_TO = "points_to"
+"""A clue's place ID: where it leads (D-138)."""
+FIELDS = ("category", "item", "effect", "spell", "skill", "name", "history")
+"""What a hand-placed treasure names."""
 DRAWN = "drawn"
 """The campaign record's special cards drawn this game."""
 NAME_WORDS = 6
@@ -60,15 +66,19 @@ def used_up(state: GameState, deck: object) -> dict[str, bool]:
 
 
 def draw_deltas(state: GameState, deck: object, dice: Dice) -> list[StateDelta]:
-    """The cards of the place the party is at, drawn the first time they are there."""
+    """The cards of the place the party is at, drawn the first time they are there, and the
+    named treasures the setting placed there by hand (D-134)."""
     place = state.entities.get(state.scene.location or "")
-    count = place.attrs.get(TREASURE) if place is not None else None
-    if not isinstance(deck, TreasureDeck) or type(count) is not int or count < 1:
+    if not isinstance(deck, TreasureDeck) or place is None:
+        return []
+    count, placed = place.attrs.get(TREASURE), place.attrs.get(SPECIALS)
+    count = count if type(count) is int and count >= 1 else 0
+    if not count and not placed:
         return []
     record = dict(state.campaign or {})
     known, drawn = finds(state), list(record.get(DRAWN) or [])
     items = carried(place.attrs)
-    for find in deck.draw_treasure(count, drawn, dice):
+    for find in deck.draw_treasure(count, drawn, dice) if count else ():
         if find.special is None:
             key = next((k for k in items if k.lower() == find.item.lower()), find.item)
             items[key] = items.get(key, 0) + find.count
@@ -76,16 +86,60 @@ def draw_deltas(state: GameState, deck: object, dice: Dice) -> list[StateDelta]:
         name = f"unusual {(find.item or find.special['category']).lower()}"
         key = _free(name, {*_names(state), *known, *items})
         known[key] = {**find.special, "name": None, "history": None}
+        if find.special.get("category") == "clue" and (site := _site(state, dice)):
+            known[key][POINTS_TO] = site  # code picks where it leads (D-138)
         drawn.append(find.special["card"])
         items[key] = 1
-    deltas = [
-        StateDelta("set", place.id, ITEMS, items),
-        StateDelta("set", place.id, TREASURE, None),
+    taken = {*_names(state), *known, *items, *(n.lower() for n in deck.item_names())}
+    for row in placed if isinstance(placed, list) else []:
+        name = row.get("name") if isinstance(row, dict) else None
+        if not isinstance(name, str) or name.lower() in {t.lower() for t in taken}:
+            continue  # a name already in play stays the one it names
+        find = {k: row[k] for k in (*FIELDS, POINTS_TO) if k in row}
+        if deck.check_find(find) is None and _leads(state, find):
+            known[name] = {**find, "card": f"{place.id}:{name}"}
+            items[name] = 1
+            taken.add(name)
+    deltas = [StateDelta("set", place.id, ITEMS, items)]
+    deltas += [
+        StateDelta("set", place.id, k, None) for k in (TREASURE, SPECIALS) if k in place.attrs
     ]
     if known != finds(state):
         record.update({FINDS: known, DRAWN: drawn})
         deltas.append(StateDelta("set", CAMPAIGN_TARGET, "", record))
     return deltas
+
+
+def _site(state: GameState, dice: Dice) -> str | None:
+    """A site a drawn clue leads to: a location the party is not in, picked with ``dice``."""
+    here = {p.id for p in state.place_chain(state.scene.location)}
+    sites = sorted(
+        eid
+        for eid, e in state.entities.items()
+        if e.kind == "place" and e.scale == "location" and eid not in here
+    )
+    if not sites:
+        return None
+    (pick,) = dice.roll(1, len(sites), label="where the clue leads")
+    return sites[pick - 1]
+
+
+def _leads(state: GameState, find: JSON) -> bool:
+    """A clue's place, if it names one, is a place in the setting."""
+    site = find.get(POINTS_TO)
+    return site is None or (site in state.entities and state.entities[site].kind == "place")
+
+
+def clues_brief(state: GameState, pcs: Collection[str], guide: str) -> str:
+    """The clues the party holds and the place each leads to, for the narrator."""
+    known, lines = finds(state), []
+    for pc in pcs:
+        for key in carried(state.entities[pc].attrs) if pc in state.entities else ():
+            site = state.entities.get(str((known.get(key) or {}).get(POINTS_TO)))
+            if site is not None:
+                place = display_name(site.id, entity_title(site.attrs))
+                lines.append(Template(guide).safe_substitute(item=key, place=place))
+    return "".join(f"\n{line}" for line in lines)
 
 
 def _free(name: str, taken: Collection[str]) -> str:

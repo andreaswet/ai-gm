@@ -140,6 +140,7 @@ def test_only_the_loaded_prompt_versions_are_kept() -> None:
         "shut.v1.md",
         "find.v1.md",
         "named.v1.md",
+        "clue.v1.md",
         "encounter.v1.md",
         "omen.v1.md",
     }

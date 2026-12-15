@@ -1,0 +1,1 @@
+The party holds "$item", a clue that leads to $place (D-138). When they study it or ask where it points, it shows the way there: describe how, in the setting's words, without adding anything that place holds.

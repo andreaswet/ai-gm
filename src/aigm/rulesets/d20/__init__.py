@@ -740,6 +740,33 @@ class D20:
     def coin_units(self) -> dict[str, int]:
         return dict(self.pack.money)
 
+    def loot_refusal(self, holder: str, state: JSON) -> str | None:
+        """Beaten means dead, down at 0 HP, out of the fight, surrendered or a prisoner
+        (issue #569); anyone else keeps what they carry."""
+        char, fight = state["entities"].get(holder) or {}, state.get("fight")
+        down = char.get("hp", 1) <= 0 and char.get("rallied") is not True
+        if down or char.get("dead") or char.get("surrendered") or char.get("prisoner_of"):
+            return None
+        if fight and fights.is_out(fight, holder):
+            return None
+        name = entity_title(char) or holder
+        if fight and holder in fight["fighters"]:
+            return f"{name} is still fighting"
+        return f"{name} is not beaten"
+
+    def worn_gear(self, holder: str, state: JSON) -> dict[str, list[StateDelta]]:
+        """A person's weapon, shield, armor and helmet: taking one empties its slot, so a
+        looted foe is disarmed and stripped, not left with a copy (issue #569)."""
+        char = state["entities"].get(holder) or {}
+        if char.get("creature", "humanoid") != "humanoid":
+            return {}  # a beast's fangs and hide are not gear
+        gear: dict[str, list[StateDelta]] = {}
+        for slot in ("weapon", "shield", "armor", "helmet"):
+            name = char.get(slot)
+            if isinstance(name, str) and name and name != self.pack.unarmed:
+                gear.setdefault(name, []).append(StateDelta("set", holder, slot, None))
+        return gear
+
     def person_stats_schema(self) -> JSON | None:
         return person_stats.schema(self.pack)
 

@@ -800,6 +800,14 @@ def _place(index: int, row: dict[str, object], errors: list[str]) -> Entity | No
             errors.append(f"{label}: kin needs whole-number weights of 0 or more by kin name")
         else:
             attrs["kin"] = dict(kin)
+    if "items" in row:  # what lies here from the start, kept by code (D-087, issue #569)
+        items = row["items"]
+        if not isinstance(items, dict) or not all(
+            isinstance(k, str) and k.strip() and type(n) is int and n >= 1 for k, n in items.items()
+        ):
+            errors.append(f"{label}: items needs a whole-number count of 1 or more by item name")
+        else:
+            attrs["items"] = {" ".join(k.split()): n for k, n in items.items()}
     return Entity(place_id, "place", attrs) if place_id is not None else None
 
 

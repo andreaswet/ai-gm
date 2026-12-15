@@ -83,6 +83,8 @@ def coin(name: str, units: Mapping[str, int]) -> str | None:
 
 Beaten = Callable[[str], "str | None"]
 """Why nothing can be taken from a holder yet, or ``None`` once they are beaten."""
+Gear = Callable[[str], "dict[str, list[StateDelta]]"]
+"""What a holder has in hand or on, with the ruleset's deltas that take each off them."""
 
 
 def dead_only(state: GameState) -> Beaten:
@@ -145,6 +147,8 @@ def item_deltas(
     spent: Mapping[str, Mapping[str, int]] | None = None,
     earned: Mapping[str, Mapping[str, int]] | None = None,
     beaten: Beaten | None = None,
+    gear: Gear | None = None,
+    bodies: Collection[str] = (),
 ) -> tuple[list[StateDelta], list[tuple[object, str]]]:
     """Code's changes from the extractor's ``items`` report, and the rejected rows with why.
 
@@ -156,7 +160,9 @@ def item_deltas(
     ``used`` row for the same item counts that first, so nothing is taken twice. ``earned``
     is the coin the rules already paid this turn (:func:`earned_by_rules`): a ``gained`` row
     for the same coin counts that first, so nothing is paid twice. ``taken`` moves what a
-    beaten foe present carries (``beaten`` says who is, :func:`dead_only` by default)."""
+    beaten foe present carries (``beaten`` says who is, :func:`dead_only` by default),
+    their ``gear`` in hand or on included. ``bodies`` are those who died here this turn
+    and left the scene: they can still be searched."""
     rows = report.get(ITEMS) if isinstance(report, dict) else None
     if rows is None:
         return [], []
@@ -170,6 +176,8 @@ def item_deltas(
     purses: dict[str, dict[str, int]] = {}
     bad: list[tuple[object, str]] = []
     beaten = beaten or dead_only(state)
+    worn: dict[str, dict[str, list[StateDelta]]] = {}
+    stripped: list[StateDelta] = []
     unspent = {eid: dict(items) for eid, items in (spent or {}).items()}
     unpaid = {eid: dict(coins) for eid, coins in (earned or {}).items()}
 
@@ -201,9 +209,14 @@ def item_deltas(
 
     def loot(holder: object, eid: object) -> str | None:
         """Why nothing can be taken from ``holder``, or ``None``."""
-        if not person(holder) or holder == eid or holder in pcs:
+        entity = state.entities.get(holder) if isinstance(holder, str) else None
+        body = holder in bodies and entity is not None and entity.kind == "character"
+        if not (person(holder) or body) or holder == eid or holder in pcs:
             return "taken needs from: a beaten foe who is present"
         return beaten(holder)
+
+    def on(holder: str) -> dict[str, list[StateDelta]]:
+        return worn.setdefault(holder, dict(gear(holder)) if gear else {})
 
     def lying(unit: str) -> str | None:
         """The place's key for coins of ``unit`` lying there, if any."""
@@ -278,10 +291,16 @@ def item_deltas(
             else:
                 move(place, eid, name, count)
         elif change == "taken":
-            if held(source).get(_key(held(source), name), 0) < count:
-                bad.append((row, f"{_title(state, source)} doesn't carry {count} {name}"))
-            else:
+            slot = _key(on(source), name)
+            if held(source).get(_key(held(source), name), 0) >= count:
                 move(source, eid, name, count)
+            elif count == 1 and slot in on(source):
+                stripped += on(source).pop(slot)  # off their hands or back, into the PC's
+                mine = held(eid)
+                key = _key(mine, slot)
+                mine[key] = mine.get(key, 0) + 1
+            else:
+                bad.append((row, f"{_title(state, source)} doesn't carry {count} {name}"))
         elif held(eid).get(_key(held(eid), name), 0) < count:
             bad.append((row, f"{eid} doesn't carry {count} {name}"))
         elif change == "returned":
@@ -321,7 +340,7 @@ def item_deltas(
         for eid, held in purses.items()
         if held != purse(state.entities[eid].attrs, units)
     ]
-    return deltas, bad
+    return deltas + stripped, bad
 
 
 def items_brief(
@@ -329,6 +348,7 @@ def items_brief(
     pcs: Collection[str] = (),
     beaten: Beaten | None = None,
     units: Mapping[str, int] | None = None,
+    gear: Gear | None = None,
 ) -> str:
     """Narrator context: items lying where the player is, what beaten foes here carry, and
     loans between people here."""
@@ -339,7 +359,8 @@ def items_brief(
         if entity is None or entity.kind != "character" or eid in pcs or beaten(eid):
             continue
         cash = purse(entity.attrs, units) if units else {}
-        loot = [f"{k} ({v})" if v > 1 else k for k, v in carried(entity.attrs).items()]
+        loot = list(gear(eid)) if gear else []
+        loot += [f"{k} ({v})" if v > 1 else k for k, v in carried(entity.attrs).items()]
         loot += [f"{v} {k}" for k, v in cash.items() if v > 0]
         if loot:
             lines.append(

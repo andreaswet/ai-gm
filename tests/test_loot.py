@@ -10,7 +10,7 @@ from aigm.coins import COINS
 from aigm.core import Entity, GameState, Scene, apply_delta
 from aigm.dice import Dice
 from aigm.memory import MemoryStore
-from aigm.pipeline.items import ITEMS, item_deltas, items_brief
+from aigm.pipeline.items import ITEMS, Gear, item_deltas, items_brief
 from aigm.ruleset import Foe
 from aigm.rulesets.d20 import D20, _Changes
 from aigm.session import CampaignSession, fake_providers
@@ -98,15 +98,60 @@ def test_the_brief_lists_what_a_beaten_foe_carries() -> None:
     assert "Thug" not in items_brief(up, ["pc"], lambda h: RS.loot_refusal(h, plain), UNITS)
 
 
-def test_a_foe_person_carries_its_gear_as_items() -> None:
-    state = GameState(scene=Scene("road", ["pc", "c1", "w1"]))
+def test_taking_a_foes_weapon_and_armor_takes_them_off_the_foe() -> None:
+    state = GameState(scene=Scene("road", ["pc", "c1", "h1"]))
+    state.add(Entity("road", "place", {"name": "The Road", "scale": "location"}))
+    state.add(Entity("pc", "character", {"name": "Wren"}))
     state.add(Entity("c1", "character", {"name": "Cutpurse", ITEMS: {"Purse": 1}}))
-    state.add(Entity("w1", "character", {"name": "Hound"}))
+    state.add(Entity("h1", "character", {"name": "Hound"}))
     changes = _Changes(state.to_json())
     RS._first_fight(changes, Foe("c1", kind="cutpurse"), Dice(1))
-    RS._first_fight(changes, Foe("w1", kind="marsh-hound"), Dice(1))
-    assert changes["c1"]["items"] == {"Purse": 1, "Club": 1, "Leather": 1}
-    assert "items" not in changes["w1"]
+    RS._first_fight(changes, Foe("h1", kind="marsh-hound"), Dice(1))
+    for eid in ("c1", "h1"):
+        state.entities[eid].attrs.update(changes[eid], hp=0)
+    plain = state.to_json()
+    assert RS.worn_gear("h1", plain) == {}  # a beast's fangs are not gear
+    brief = items_brief(state, ["pc"], lambda h: RS.loot_refusal(h, plain), UNITS, _gear(state))
+    assert "Cutpurse is beaten and carries: Club, Leather, Purse." in brief
+    rows = [
+        {"id": "pc", "item": "club", "change": "taken", "from": "c1"},
+        {"id": "pc", "item": "Leather", "change": "taken", "from": "c1"},
+        {"id": "pc", "item": "Club", "change": "taken", "from": "c1"},
+    ]
+    deltas, bad = item_deltas(
+        {"items": rows},
+        state,
+        ["pc"],
+        UNITS,
+        beaten=lambda h: RS.loot_refusal(h, plain),
+        gear=_gear(state),
+    )
+    state = _apply(state, deltas)
+    assert [why for _, why in bad] == ["Cutpurse doesn't carry 1 Club"]  # one club only
+    assert state.entities["pc"].attrs[ITEMS] == {"Club": 1, "Leather": 1}
+    foe = state.entities["c1"].attrs
+    assert foe.get("weapon") is None and foe.get("armor") is None and foe[ITEMS] == {"Purse": 1}
+
+
+def test_a_body_that_died_here_this_turn_can_be_searched() -> None:
+    state = _state(dead=True)
+    state.scene = Scene("road", ["pc"])  # the death took them out of the scene
+    rows = [{"id": "pc", "item": "Sword", "change": "taken", "from": "thug"}]
+    _, bad = item_deltas({"items": rows}, state, ["pc"], UNITS)
+    assert "a beaten foe who is present" in bad[0][1]
+    deltas, bad = item_deltas({"items": rows}, state, ["pc"], UNITS, bodies=["thug"])
+    assert bad == [] and _apply(state, deltas).entities["pc"].attrs[ITEMS]["Sword"] == 1
+
+
+def _gear(state: GameState) -> Gear:
+    plain = state.to_json()
+    return lambda holder: RS.worn_gear(holder, plain)
+
+
+def _apply(state: GameState, deltas: list) -> GameState:
+    for delta in deltas:
+        state = apply_delta(state, delta)
+    return state
 
 
 def test_a_place_in_the_setting_starts_with_its_treasure(tmp_path: Path) -> None:

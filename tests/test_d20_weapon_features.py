@@ -315,3 +315,26 @@ def test_a_foes_wounding_weapon_makes_a_player_character_bleed(rules: D20) -> No
     act = Action("test", "pc", {"skill": "Climbing"}, foes=(Foe("orc"),))
     result = rules.resolve_attacks(act, None, state, Scripted(1, 8, 3), phase="before")
     assert any(d.target == "pc" and d.path == equipment.BLEEDING for d in result.deltas)
+
+
+def test_a_critical_hit_counted_once_that_no_longer_harms_does_not_bleed(rules: D20) -> None:
+    state = _state(rules, "Kris")
+    state["entities"]["orc"]["armor"] = "Plate"
+    act = Action("attack", "pc", {"target": "orc"})
+    result = rules.resolve(act, state, Scripted(1, 4, 4, 1, 3))
+    assert any(d.path == equipment.BLEEDING for d in result.deltas)
+    single = rules._single(rules.pack.weapons["Kris"], result, state)
+    assert single.details["attack"]["damage"] == 0
+    assert not any(d.path == equipment.BLEEDING for d in single.deltas)
+
+
+def test_bleeding_at_zero_hp_counts_before_the_death_roll(rules: D20) -> None:
+    state = _state(rules, "Sword")
+    state["fight"] = None
+    state["entities"]["orc"]["dead"] = True
+    pc = state["entities"]["pc"]
+    pc.update(hp=0, bleeding=2, death={"ok": 0, "fail": 1, "fresh": False})
+    upkeep = rules.upkeep(state, Scripted(1))
+    assert upkeep is not None
+    deaths = [d.value for d in upkeep.deltas if d.target == "pc" and d.path == "death"]
+    assert deaths[-1]["fail"] == 2

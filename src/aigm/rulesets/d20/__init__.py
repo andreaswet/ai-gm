@@ -4987,7 +4987,9 @@ class D20:
         poisoned += equipment.bleed(self, state, changes, harm)
         poisoned += needs.upkeep(self, state, changes)
         for eid in self._downed(state) if rules else []:
-            char, name = state["entities"][eid], changes.name(eid)
+            char, name = changes[eid], changes.name(eid)  # after bleeding this turn (D-140)
+            if char.get("dead"):
+                continue
             death = char["death"]
             if death.get("fresh"):
                 changes.set(eid, "death", {**death, "fresh": False})
@@ -6599,6 +6601,7 @@ class D20:
             d
             for d in resolution.deltas
             if not (d.target == target and d.path in ("hp", "dead", fights.KNOCKED_OUT))
+            and not (not damage and d.target == target and d.path == equipment.BLEEDING)
         ] + self._hit_deltas(target, foe, damage, _brawl_after(resolution, state))
         new: JSON = {
             "harm": self._killed(deltas, entity_title(foe) or target),

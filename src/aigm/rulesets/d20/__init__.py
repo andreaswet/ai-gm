@@ -5575,10 +5575,14 @@ class D20:
     def _counter(self, char: JSON, foe: JSON, dice: Dice, name: str, weapon: Weapon) -> int:
         """A parry's dragon counterattack: the weapon's dice and bonus against the attacker,
         with no attack roll and nothing to parry or dodge."""
+        if weapon.harmless:  # a net or a dart (D-140)
+            return 0
         kind = next(iter(weapon.types), None)
-        rolled = sum(dice.roll(*weapon.damage, label=f"{name} counterattack"))
+        net = weapon.damage_boon - _penetrates(weapon, kind)  # boons on damage (D-140)
+        rolled = _damage_roll(weapon.damage, net, dice, f"{name} counterattack")
         rolled += self._bonus(char, weapon, dice, name)
-        return self._resisted(foe, kind, max(0, rolled - self._armor(foe, kind)))
+        armor = self._armor_against(foe, kind, weapon, 0, 1)
+        return self._resisted(foe, kind, max(0, rolled - armor))
 
     @staticmethod
     def _one_hand(char: JSON) -> str:
@@ -6576,6 +6580,13 @@ class D20:
             for d in resolution.deltas
             if not (d.target == target and d.path in ("hp", "dead", fights.KNOCKED_OUT))
         ] + self._hit_deltas(target, foe, damage, _brawl_after(resolution, state))
+        bled = any(d.target == target and d.path == equipment.BLEEDING for d in deltas)
+        if weapon.wounding and damage and not bled and state.get("fight"):  # D-140
+            slip = details.get("slip", [])
+            wound = replace(weapon, heavy=None, entangling=False)
+            deltas += self._weapon_effects(
+                action.actor, target, foe, wound, damage, dice, slip, state["fight"]
+            )
         new: JSON = {
             "harm": self._killed(deltas, entity_title(foe) or target),
             "crit": False,

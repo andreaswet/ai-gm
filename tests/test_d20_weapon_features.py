@@ -373,3 +373,30 @@ def test_saving_a_downed_life_also_stanches_the_bleeding(rules: D20) -> None:
     tend = rules.resolve(Action("save_life", "pc", {"target": "ash"}), state, Scripted(1, 1, 1))
     assert tend.success
     assert StateDelta("set", "ash", equipment.BLEEDING, None) in tend.deltas
+
+
+def test_a_counterattack_follows_the_weapons_damage_rules(rules: D20) -> None:
+    net = rules.pack.weapons["Net"]
+    assert rules._counter({"name": "Wren"}, {"name": "Orc"}, Dice(1), "Wren", net) == 0
+    pick = rules.pack.weapons["Pick"]  # penetrating against pierce: a bane on damage
+    dice = Scripted(6, 2, 1)
+    rules._counter({"name": "Wren"}, {"name": "Orc"}, dice, "Wren", pick)
+    assert dice.log[0].label == "Wren counterattack" and len(dice.log[0].results) == 2
+
+
+def test_ignoring_armor_on_a_critical_hit_can_open_a_wound(rules: D20) -> None:
+    from aigm.ruleset import Pick as Picked
+
+    piercing_kris = replace(rules.pack.weapons["Kris"], piercing=True)
+    rules.pack.weapons["Kris"], old = piercing_kris, rules.pack.weapons["Kris"]
+    try:
+        state = _state(rules, "Kris")
+        state["entities"]["orc"]["armor"] = "Plate"
+        act = Action("attack", "pc", {"target": "orc"})
+        hit = rules.resolve(act, state, Scripted(1, 2, 2, 1))
+        assert not any(d.path == equipment.BLEEDING for d in hit.deltas)
+        done = rules._crit(act, hit, Picked("crit_armor", None), state, Scripted(3))
+        assert done.details["attack"]["damage"] > 0
+        assert any(d.path == equipment.BLEEDING for d in done.deltas)
+    finally:
+        rules.pack.weapons["Kris"] = old

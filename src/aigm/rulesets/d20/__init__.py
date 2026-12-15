@@ -3974,12 +3974,13 @@ class D20:
 
     @staticmethod
     def _still_up(state: JSON) -> list[str]:
-        """The foes still up and in the scene in the fight going on (D-133)."""
+        """The foes still up and in the scene in the fight going on, those waiting to join
+        included (D-133)."""
         fight, chars = state["fight"], state["entities"]
         here = (state.get("scene") or {}).get("present", [])
         return [
             e
-            for e in fight["fighters"]
+            for e in dict.fromkeys([*fight["fighters"], *fight.get("joining", [])])
             if e not in fight["pcs"]
             and e in chars
             and e in here

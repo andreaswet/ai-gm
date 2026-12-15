@@ -209,3 +209,14 @@ def test_a_foe_on_an_earlier_card_acts_first_even_when_no_foe_is_named() -> None
     state["fight"] = {**fight, "cards": {"orc": 1, "pc": 10}}
     result = RS.resolve_attacks(Action("freeform", "pc"), None, state, Dice(1), "before")
     assert {a["attacker"] for a in result.details.get("attacks", [])} == {"orc"}
+
+
+def test_a_foe_waiting_to_join_keeps_the_fight_going() -> None:
+    state = _state()
+    state["entities"]["orc"].update(hp=0, dead=True)
+    running = fights.join(None, ["pc", "orc"], ["pc"], Dice(1))
+    state["fight"] = fights.join(running, ["pc", "orc", "imp"], ["pc"], Dice(1))
+    assert state["fight"]["joining"] == ["imp"]
+    result = RS.resolve_attacks(Action("freeform", "pc"), None, state, Dice(1))
+    assert result.details.get("outcome") != "ended"
+    assert "imp" in _fight_delta(result).value["fighters"]

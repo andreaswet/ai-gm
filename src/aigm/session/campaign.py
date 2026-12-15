@@ -1196,7 +1196,8 @@ class CampaignSession:
         pcs = state.party or [self._player_id]
         extra = self.ruleset if isinstance(self.ruleset, ExtraBars) else None
 
-        fighters = (state.fight or {}).get("fighters", []) if isinstance(state.fight, dict) else []
+        fight = state.fight if isinstance(state.fight, dict) else {}
+        fighters = [*fight.get("fighters", []), *fight.get("joining", [])]  # joiners too
 
         def view(eid: str) -> EntityView:
             entity = state.entities.get(eid)

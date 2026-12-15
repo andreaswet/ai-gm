@@ -32,6 +32,8 @@ def test_a_fighter_is_a_foe_and_the_dead_leave_after_the_fight(tmp_path: Path) -
     game = _game(tmp_path)
     state = game._state
     del state.entities["goblin"].attrs[START_FOE]
+    state.fight = {"fighters": ["player"], "joining": ["goblin"]}
+    assert _present(game)["goblin"] is True  # joining mid-round
     state.fight = {"fighters": ["player", "goblin"]}
     assert _present(game)["goblin"] is True
     state.entities["goblin"].attrs["dead"] = True

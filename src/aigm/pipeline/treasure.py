@@ -36,6 +36,11 @@ HISTORY_WORDS = 30
 PICKS = {"base": "item", "effect": "effect", "spell": "spell", "skill": "skill"}
 """What the AI may fill in when the card left it open (D-135): the report's field and the
 find's own."""
+MORE = "more"
+MORE_MOST = 2
+"""Further effects the AI may stack on a find whose effect it picks (D-140)."""
+MORE_FIELDS = ("effect", "spell", "skill", "ability", "poison", "immune")
+"""What one stacked effect may name: words only, never numbers the AI would set."""
 
 NAMED_SCHEMA: JSON = {
     "type": "array",
@@ -51,6 +56,16 @@ NAMED_SCHEMA: JSON = {
             "name": {"type": "string"},
             "history": {"type": "string"},
             **{k: {"type": "string"} for k in PICKS},
+            MORE: {
+                "type": "array",
+                "description": f"Up to {MORE_MOST} further effects from the same category's "
+                "list, only for a find whose effect the narration picks.",
+                "items": {
+                    "type": "object",
+                    "required": ["effect"],
+                    "properties": {k: {"type": "string"} for k in MORE_FIELDS},
+                },
+            },
         },
     },
 }
@@ -98,8 +113,13 @@ def draw_deltas(state: GameState, deck: object, dice: Dice) -> list[StateDelta]:
                 items[key] = items.get(key, 0) + find.count
             continue
         name = f"unusual {(find.item or find.special['category']).lower()}"
+        if find.special.get("name") and find.special.get("history"):  # a legendary card
+            name = find.special["name"]  # (D-140): its own name and history, as written
         key = _free(name, {*_names(state), *known, *items})
-        known[key] = {**find.special, "name": None, "history": None}
+        if key == find.special.get("name"):
+            known[key] = dict(find.special)
+        else:
+            known[key] = {**find.special, "name": None, "history": None}
         if find.special.get("category") == "clue" and (site := _site(state, dice)):
             known[key][POINTS_TO] = site  # code picks where it leads (D-138)
         drawn.append(find.special["card"])
@@ -286,6 +306,13 @@ def named_deltas(
                 if known[key].get(own) is None
             }
             find = {**known[key], **{k: v for k, v in picked.items() if v}}
+            more = data.get(MORE)
+            if picked.get("effect") and isinstance(more, list) and more:  # stacked (D-140)
+                find[MORE] = [
+                    {k: v for k in MORE_FIELDS if isinstance(v := m.get(k), str)}
+                    for m in more[:MORE_MOST]
+                    if isinstance(m, dict)
+                ]
             if why := deck.check_find(find):
                 bad.append((row, why))
                 continue

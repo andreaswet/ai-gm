@@ -10,6 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from aigm.finds import in_use
 from aigm.ruleset import JSON, IntentError, StateDelta
 from aigm.rulesets.d20.crafts import Craft, read_craft
 from aigm.rulesets.d20.fight import CARDS
@@ -282,11 +283,17 @@ def _flag(row: dict[str, Any], key: str, where: str) -> bool:
 
 
 def held(table: dict[str, Ability], char: JSON) -> list[Ability]:
-    """The pack abilities on a sheet, in sheet order. Names the pack lacks are skipped."""
+    """The pack abilities on a sheet, in sheet order, then any a special find in a slot
+    grants. Names the pack lacks are skipped."""
     names = char.get("abilities")
-    if not isinstance(names, list):
-        return []
-    return [table[n] for n in dict.fromkeys(names) if isinstance(n, str) and n in table]
+    own = list(names) if isinstance(names, list) else []
+    lent = [  # granted by a legendary item while wielded or worn (D-140)
+        e.get("ability")
+        for row in in_use(char).values()
+        for e in row.get("powers") or []
+        if isinstance(e, dict) and e.get("effect") == "ability"
+    ]
+    return [table[n] for n in dict.fromkeys(own + lent) if isinstance(n, str) and n in table]
 
 
 def grant(table: dict[str, Ability], sheet: JSON, names: list[str]) -> JSON:

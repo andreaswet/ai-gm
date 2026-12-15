@@ -20,7 +20,8 @@ from aigm.core.delta import FIGHT_TARGET
 from aigm.core.names import entity_title
 from aigm.finds import DROPPED, IN_USE, in_use, records
 from aigm.ruleset import JSON, Action, Button, IntentError, Resolution, StateDelta
-from aigm.rulesets.d20 import equipment, kit, riding, treasure
+from aigm.rulesets.d20 import equipment, kit, lasting, riding, treasure
+from aigm.rulesets.d20 import fight as fights
 
 if TYPE_CHECKING:
     from aigm.rulesets.d20 import D20
@@ -28,7 +29,7 @@ if TYPE_CHECKING:
 
 AT_HAND = "at_hand"
 GROUND = "ground"
-FREE = ("draw", "stow", "drop", "visor")
+FREE = ("draw", "stow", "drop", "visor", "recall")
 """Gear actions that are free on the character's own turn."""
 SLOTS = ("armor", "helmet")
 MOUNT = "mount"
@@ -185,7 +186,7 @@ def resolve(rules: D20, action: Action, state: JSON) -> Resolution:
             place = _slot(rules, state, thing)
             if place and place[0] in ("weapon", "shield") and _free(rules, char, *place):
                 fields[place[0]] = place[1]
-                fields[IN_USE] = _uses(char, place[0], _row(state, thing, place[1]))
+                fields[IN_USE] = _uses(char, place[0], _row(rules, state, thing, place[1]))
             elif thing in rules.pack.weapons and _hands_free(rules, char, thing):
                 fields["weapon"] = thing
             else:
@@ -207,7 +208,7 @@ def resolve(rules: D20, action: Action, state: JSON) -> Resolution:
                 raise IntentError(f"{who} has no free hand for {key}")
             _take(items, key)
             fields = {"shield": place[1], "items": items}
-            fields[IN_USE] = _uses(char, "shield", _row(state, key, place[1]))
+            fields[IN_USE] = _uses(char, "shield", _row(rules, state, key, place[1]))
             return done(f"{who} takes up {key}", **fields)
         weapon = place[1] if place and place[0] == "weapon" else key
         if key is None or weapon not in rules.pack.weapons:
@@ -218,10 +219,12 @@ def resolve(rules: D20, action: Action, state: JSON) -> Resolution:
             )
         _take(items, key)
         if weapon != key:  # a special find, wielded as its pack weapon (D-136)
-            row = _row(state, key, weapon)
+            row = _row(rules, state, key, weapon)
             fields = {"weapon": weapon, "items": items, IN_USE: _uses(char, "weapon", row)}
             return done(f"{who} takes {key} out of the pack", **fields)
         return done(f"{who} takes the {key} out of the pack", weapon=key, items=items)
+    if action.kind == "recall":  # a legendary weapon flies back to hand (D-140)
+        return _recall(rules, action, state, char, who)
     if action.kind == "visor":  # a two-mode helmet (D-140)
         helmet = rules.pack.helmets.get(char.get("helmet") or "")
         if helmet is None or helmet.visor is None:
@@ -270,7 +273,7 @@ def resolve(rules: D20, action: Action, state: JSON) -> Resolution:
     _take(items, key)
     if place is not None:  # a special find, worn as its pack armor (D-136)
         fields = {slot: place[1], "items": items}
-        fields[IN_USE] = _uses(char, slot, _row(state, key, place[1]))
+        fields[IN_USE] = _uses(char, slot, _row(rules, state, key, place[1]))
         busy = _donning(rules, action, state, slot, table.get(place[1]), on=True)
         return done(f"{who} puts on {key}{busy[1]}", **fields, **busy[0])
     busy = _donning(rules, action, state, slot, table[key], on=True)
@@ -334,9 +337,61 @@ def _mount_armor(
     return Resolution(True, f"{who} puts the {key} on the {mount.lower()}", deltas)
 
 
-def _row(state: JSON, name: str, key: str) -> JSON:
-    effect = records(state)[name].get("effect")
-    return {"find": name, "item": key, "effect": effect}
+RECALLED = "recalled"
+"""The fight round a special weapon was last recalled in: once a round (D-140)."""
+
+
+def _recall(rules: D20, action: Action, state: JSON, char: JSON, who: str) -> Resolution:
+    """The dropped or thrown special weapon whose power calls it back comes to hand, for
+    its WP, once a round, wherever it lies (D-140)."""
+    table = char.get(IN_USE) if isinstance(char.get(IN_USE), dict) else {}
+    row = next(
+        (
+            r
+            for r in (table.get("weapon"), table.get(DROPPED))
+            if isinstance(r, dict) and r.get("item") == char.get("dropped_weapon")
+        ),
+        None,
+    )
+    power = next((p for p in (row or {}).get("powers") or [] if p.get("effect") == "recall"), None)
+    if row is None or power is None:
+        raise IntentError(f"{who} has no weapon lying apart that can be called back")
+    if not _hands_free(rules, char, row["item"]):
+        raise IntentError(f"{who} needs a free hand to catch the {row['find']}")
+    fight = state.get("fight") or {}
+    if fight and not fights.can_fight(fight, action.actor, char):
+        raise IntentError(f"{who} can't act now")
+    if fight and char.get(RECALLED) == fight.get("round"):
+        raise IntentError(f"the {row['find']} can be called back once a round")
+    if char.get("wp", 0) < power["wp"]:
+        raise IntentError(f"{who} needs {power['wp']} WP to call the {row['find']} back")
+    rest = {k: v for k, v in table.items() if k not in ("weapon", DROPPED)}
+    sets: JSON = {
+        "weapon": row["item"],
+        "dropped_weapon": None,
+        "weapon_away": None,
+        "weapon_stuck": None,
+        "wp": char.get("wp", 0) - power["wp"],
+        IN_USE: {**rest, "weapon": row},
+        RECALLED: fight.get("round") if fight else None,
+    }
+    deltas = [StateDelta("set", action.actor, k, v) for k, v in sets.items()]
+    return Resolution(True, f"The {row['find']} flies back to {who}'s hand", deltas)
+
+
+def _row(rules: D20, state: JSON, name: str, key: str) -> JSON:
+    """A special find's slot row: its effects copied once, with a spell bound into it made
+    ready to run while it is in the slot (D-140)."""
+    found = records(state)[name]
+    row: JSON = {"find": name, "item": key, "effect": found.get("effect")}
+    powers = [dict(p) for p in treasure.effects(found)]  # never the record itself
+    for power in powers:
+        spell = rules.pack.spells.get(power.get("spell") or "")
+        if power["effect"] == "bound_spell" and spell is not None:
+            power["entry"] = lasting.make_entry(spell, power["power"], name, None)
+    if len(powers) > 1 or any(set(p) - {"effect"} for p in powers):
+        row["powers"] = powers
+    return row
 
 
 def _without(names: list[str], name: str) -> list[str]:
@@ -416,6 +471,14 @@ def schema(rules: D20) -> list[JSON]:
             "item",
         ),
         *([spec("visor", "Raise or lower the helmet's visor (free).", {})] if visor else []),
+        *(
+            [spec("recall", "Call a special weapon that can be recalled back to hand (free).", {})]
+            if any(
+                c.effect == "recall" or any(m.get("effect") == "recall" for m in c.more)
+                for c in rules.pack.treasures
+            )
+            else []
+        ),
     ]
 
 

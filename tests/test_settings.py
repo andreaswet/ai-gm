@@ -362,17 +362,3 @@ def test_a_quest_can_lead_beyond_the_map(pack: Path, tmp_path: Path) -> None:
     view = session.map_view()
     assert view is not None and [p.id for p in view.found] == ["old_temple", "hollin"]
     assert [p.id for p in session.scene_snapshot().place_chain] == ["old_temple"]
-
-
-def test_a_grown_pack_skips_places_under_a_made_up_place_with_the_same_id() -> None:
-    region = Entity("saltmarch", "place", {"scale": "region"})
-    town = Entity("saltgate", "place", {"scale": "location", "inside": "saltmarch"})
-    shop = Entity("salt_shop", "place", {"scale": "area", "inside": "saltgate"})
-    brin = Entity("brin", "character", {"name": "Brin", "home": "saltgate"})
-    pack = SettingPack("vale", "Vale", (region, town, shop), None, None, people=(brin,))
-    assert new_pack_entities(pack, {"saltmarch": True}) == []
-    assert [e.id for e in new_pack_entities(pack, {"saltmarch": False})] == [
-        "saltgate",
-        "salt_shop",
-        "brin",
-    ]

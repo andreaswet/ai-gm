@@ -1,0 +1,56 @@
+"""A refused action, or a turn naming no foes, doesn't end a fight (D-133, issue #566)."""
+
+from __future__ import annotations
+
+import json
+import shutil
+from pathlib import Path
+
+from aigm.llm import Completion, FakeProvider, Usage
+from aigm.memory import MemoryStore
+from aigm.pipeline import Providers
+from aigm.session import CampaignSession
+
+SAMPLE = Path(__file__).resolve().parents[1] / "playtests" / "rules" / "sample"
+INTENTS = {
+    "fight": '{"kind":"freeform","foes":[{"id":"brute"}]}',
+    "juggle": '{"kind":"test","params":{"skill":"Juggling"}}',  # refused by the rules
+}
+
+
+def _providers(text: str) -> Providers:
+    usage = Usage(0, 0, 0)
+    brute = {"kind": "character", "label": "brute"}
+    create = {"op": "create", "target": "brute", "path": "", "value": brute}
+    scene = {"came_along": [], "arrived": ["brute"]}
+    extracted = {"deltas": [create], "scene": scene} if text == "look" else {"deltas": []}
+    return Providers(
+        FakeProvider([Completion(INTENTS.get(text, "{}"), usage)]),
+        FakeProvider([Completion("The brute swings.", usage)]),
+        FakeProvider([Completion(json.dumps(extracted), usage)]),
+    )
+
+
+def _fight(path: Path) -> dict | None:
+    with MemoryStore(path) as store:
+        return store.load_campaign()[3].fight
+
+
+def test_a_refused_action_leaves_the_fight_as_it_was(tmp_path: Path) -> None:
+    data = tmp_path / "data"
+    shutil.copytree(SAMPLE, data / "rules" / "sample")
+    path = tmp_path / "c.sqlite3"
+    session = CampaignSession.create(
+        path, "d20", "Wren", 4, providers_factory=_providers, rules_pack="sample", data_dir=data
+    )
+    session.play_turn("look")
+    session.play_turn("fight")
+    before = session._state.fight
+    assert before is not None
+
+    refused = session.play_turn("juggle")
+    assert refused.intent_error
+    assert session._state.fight == before  # same round, same cards, same turn
+
+    session.play_turn("wait")  # names no foes: the brute is still up, so the fight goes on
+    assert session._state.fight is not None

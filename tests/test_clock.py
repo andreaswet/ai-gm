@@ -135,4 +135,4 @@ def test_time_survives_save_reopen_and_replay(tmp_path: Path) -> None:
             )
             assert again.event == event
             state = again.state
-    assert state.clock == 2
+    assert state.clock == 3  # "wait" is a third round: the brute is still up (D-133)

@@ -2829,6 +2829,8 @@ class D20:
         foes = [f for f in action.foes if changes[f.id].get("kind") not in NOT_FIGHTERS]
         if state.get("fight"):
             foes = self._newcomers(action, state, foes)
+            if not foes and not before:  # naming no foes doesn't end a fight (D-133)
+                foes = [Foe(e) for e in self._still_up(state)]
         fighting = foes
         for foe in foes:
             self._first_fight(changes, foe, dice)
@@ -3968,6 +3970,20 @@ class D20:
             if group is not None:
                 dealt[group] = chosen[foe]
         return chosen, None
+
+    @staticmethod
+    def _still_up(state: JSON) -> list[str]:
+        """The foes still up and in the scene in the fight going on (D-133)."""
+        fight, chars = state["fight"], state["entities"]
+        here = (state.get("scene") or {}).get("present", [])
+        return [
+            e
+            for e in fight["fighters"]
+            if e not in fight["pcs"]
+            and e in chars
+            and e in here
+            and fights.can_fight(fight, e, chars[e])
+        ]
 
     @staticmethod
     def _newcomers(action: Action, state: JSON, foes: list[Foe]) -> list[Foe]:

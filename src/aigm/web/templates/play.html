@@ -189,7 +189,6 @@
             <details class="find-card" name="find"{% if loop.first %} data-wide-open{% endif %}>
               <summary><strong>{{ find.title }}</strong> <span class="roll-badge">Special</span> <span class="muted">{{ find.kind }}</span></summary>
               {% if find.history %}<p class="item-say">{{ find.history }}</p>{% endif %}
-              <p class="find-kind">{{ find.kind }}</p>
               <p class="find-effect">{{ find.effect }}</p>
               {% if find.compare %}
               <dl class="find-compare">

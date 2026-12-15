@@ -87,7 +87,9 @@ openOnWide();
 document.querySelectorAll("[data-leave]").forEach((button) => {
   button.addEventListener("click", () => {
     const card = button.closest("details");
-    if (card) card.open = false;
+    if (!card) return;
+    card.open = false;
+    card.querySelector("summary").focus();
   });
 });
 

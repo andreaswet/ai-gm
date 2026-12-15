@@ -467,7 +467,11 @@ A pack may hold a private `[[treasures]]` deck. A setting place with
 is there.
 
 - A plain card has an `id`, an `item` (any gear, or a coin name) and a `count`:
-  a whole number or dice such as `"2d6"`. It goes back into the deck.
+  a whole number or dice such as `"2d6"`, or dice times a number such as
+  `"2d6x10"`. It goes back into the deck.
+- Instead of an `item`, a card may list a `table` of 2 to 20 items; code rolls one
+  die the size of the list. A plain card's entry may start with its own count,
+  such as `"10 silver"`; a special card's entries are base items only.
 - A special card has `special = true`, an `id` and a `category`: `weapon`,
   `armor`, `worn`, `carried`, `potion` or `clue`. It may also name the base
   `item` (a weapon or an armor or helmet the pack knows, for those two) and one

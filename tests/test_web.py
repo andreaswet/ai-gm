@@ -2453,5 +2453,5 @@ def test_party_bar_keeps_names_whole_and_bars_full_width() -> None:
     """Issue #563: names break only between words; a hero's bars run under the portrait."""
     css = (Path(__file__).parents[1] / "src" / "aigm" / "web" / "static" / "theme.css").read_text()
     plate = css.split(".name-plate strong {", 1)[1].split("}", 1)[0]
-    assert "overflow-wrap: anywhere" not in plate and "overflow-wrap: normal" in plate
+    assert "overflow-wrap: anywhere" not in plate and "overflow-wrap: break-word" in plate
     assert ".name-plate.in-party > .cast-health { grid-column: 1 / -1; }" in css

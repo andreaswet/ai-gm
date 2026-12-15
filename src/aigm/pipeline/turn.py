@@ -350,7 +350,7 @@ class TurnPrompts:
         *,
         intent: int = 12,
         narrator: int = 8,
-        extractor: int = 19,
+        extractor: int = 20,
         judge: int = 1,
         foe: int = 3,
         foe_choice: int = 3,

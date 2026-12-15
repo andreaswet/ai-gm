@@ -320,3 +320,59 @@ def test_a_grown_pack_skips_places_under_a_made_up_place_with_the_same_id() -> N
         "salt_shop",
         "brin",
     ]
+
+
+def test_a_quest_can_lead_beyond_the_map(pack: Path, tmp_path: Path) -> None:
+    """Andreas's example (D-141): from a border town, travel days away to an old temple,
+    passing a small village on the way. Both are saved beyond the map."""
+    path = tmp_path / "campaign.sqlite3"
+    CampaignSession.create(
+        path,
+        "simple_d6",
+        "Ash",
+        providers_factory=fake_providers,
+        setting_id=pack.name,
+        data_dir=tmp_path,
+    )
+    new = {"kind": "place", "scale": "location", "beyond": True}
+    steps = [
+        ("hollin", "A small village on the road east.", "hollin"),
+        ("old_temple", "A ruined temple four days east.", "old_temple"),
+    ]
+
+    def scripted(_text: str) -> Providers:
+        usage = Usage(0, 0, 0)
+        pid, description, where = steps.pop(0)
+        extraction = {
+            "deltas": [
+                {"op": "create", "target": pid, "value": {**new, "description": description}}
+            ],
+            "scene": {"location": where, "came_along": []},
+        }
+        return Providers(
+            FakeProvider([Completion('{"kind":"freeform"}', usage)]),
+            FakeProvider([Completion("The road runs on.", usage)]),
+            FakeProvider([Completion(json.dumps(extraction), usage)]),
+        )
+
+    session = CampaignSession.open(path, providers_factory=scripted, data_dir=tmp_path)
+    assert session.play_turn("We set out east.").location.id == "hollin"
+    result = session.play_turn("We go on to the temple.")
+    assert result.location.id == "old_temple" and result.rejected == ()
+    view = session.map_view()
+    assert view is not None and [p.id for p in view.found] == ["old_temple", "hollin"]
+    assert [p.id for p in session.scene_snapshot().place_chain] == ["old_temple"]
+
+
+def test_a_grown_pack_skips_places_under_a_made_up_place_with_the_same_id() -> None:
+    region = Entity("saltmarch", "place", {"scale": "region"})
+    town = Entity("saltgate", "place", {"scale": "location", "inside": "saltmarch"})
+    shop = Entity("salt_shop", "place", {"scale": "area", "inside": "saltgate"})
+    brin = Entity("brin", "character", {"name": "Brin", "home": "saltgate"})
+    pack = SettingPack("vale", "Vale", (region, town, shop), None, None, people=(brin,))
+    assert new_pack_entities(pack, {"saltmarch": True}) == []
+    assert [e.id for e in new_pack_entities(pack, {"saltmarch": False})] == [
+        "saltgate",
+        "salt_shop",
+        "brin",
+    ]

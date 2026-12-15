@@ -55,6 +55,13 @@ inside a forest). If both places are new, put the parent creation before the
 child. Omit `inside` when the parent is unclear or an existing parent has
 no `scale`.
 
+Give a new place `"beyond": true` when it lies in lands far from the known
+ones in `entities`, such as a temple days away, even when it is only spoken
+of, or a village the party comes upon on the road there. Such a place may be a
+new region; give it no `inside` unless its parent is also beyond. While the
+party is beyond, code marks new places beyond too; give `"beyond": false` only
+to a new place back in the known lands.
+
 Include a `description` in the value of every new place, including a region.
 In at most 60 words, describe the place using the narration. Save later
 changes as details on the place. When a lasting change makes a saved detail

@@ -402,6 +402,11 @@ class MapView:
     """The site whose map this is (D-130), or None for the setting's map."""
     other: str | None = None
     """The name of the other map the player can switch to, if there is one."""
+    found: tuple[MapPoint, ...] = ()
+    """Beyond the map (D-141): the places found there, the current one first, then newest
+    first. Their ``x`` and ``y`` are unused. Empty on a map."""
+    beyond: bool = False
+    """Whether the party is beyond the map, so the setting's map links back to the list."""
 
 
 @dataclass(frozen=True)
@@ -1384,6 +1389,17 @@ class CampaignSession:
             return None
         with self._open():
             chain = self._state.place_chain(self._state.scene.location)
+            beyond = self._state.beyond_map()
+            found = [
+                MapPoint(e.id, entity_title(e.attrs) or e.id, e.place_description or "", 0, 0)
+                for e in self._state.entities.values()
+                if e.kind == "place" and e.attrs.get("beyond") is True
+            ]
+        beyond = beyond and setting.picture is not None  # past the setting's map (D-141)
+        if beyond and not whole:
+            here = chain[0].id
+            found = sorted(found[::-1], key=lambda p: p.id != here)  # here, then newest
+            return MapView("Beyond the map", (), None, other=setting.name, found=tuple(found))
         site = next((place for place in chain if place.id in setting.place_maps), None)
         if site is None and setting.picture is None:
             return None
@@ -1393,7 +1409,13 @@ class CampaignSession:
         if shown is None:
             other = entity_title(site.attrs) or site.id if site is not None else None
             return MapView(
-                setting.name, tuple(points.values()), marker, setting.show_dots, None, other
+                setting.name,
+                tuple(points.values()),
+                marker,
+                setting.show_dots,
+                None,
+                None if beyond else other,
+                beyond=beyond,
             )
         other = setting.name if setting.picture is not None else None
         name = entity_title(shown.attrs) or shown.id

@@ -42,7 +42,10 @@ position = { x = 30, y = 45 }
   without a set location.
 - **Picture** is optional. Give the filename of a PNG, JPEG, GIF, or WebP map
   picture in the pack folder. With a picture, the game allows new locations
-  and areas during play and rejects new regions.
+  and areas during play and rejects new regions, except beyond the map: when
+  the party travels past the lands in the pack, new places there are marked
+  beyond the map, kept apart from the pack's places, and listed on the Map tab
+  under "Beyond the map" (D-141). The map gives no help on journeys there.
 - **Dots** is optional. `dots = false` hides the place dots on the Map tab,
   for a map picture that already prints its place names. The dots can still
   be tapped, and the "you are here" pin still shows (D-103). Put it near the

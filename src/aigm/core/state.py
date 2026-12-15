@@ -127,6 +127,12 @@ class GameState:
             raise ValueError(f"entity {entity.id!r} already exists")
         self.entities[entity.id] = entity
 
+    def beyond_map(self) -> bool:
+        """Whether the scene is at a place beyond the setting's map, where the map does not
+        help (D-141). Code marks every place inside one beyond as beyond too."""
+        here = self.entities.get(self.scene.location or "")
+        return here is not None and here.attrs.get("beyond") is True
+
     def place_chain(self, entity_id: str | None) -> tuple[Entity, ...]:
         """A place and its ancestors, from the most specific to the broadest."""
         chain: list[Entity] = []
@@ -152,7 +158,7 @@ class GameState:
     def to_json(self) -> JSON:
         return {
             "turn": self.turn,
-            **({"has_map": True} if self.has_map else {}),
+            **({"has_map": True} if self.has_map and not self.beyond_map() else {}),
             **({"clock": self.clock} if self.clock else {}),
             **({"party": list(self.party)} if self.party else {}),
             **({"fight": copy.deepcopy(self.fight)} if self.fight else {}),

@@ -2533,3 +2533,34 @@ def test_things_to_take_show_under_the_story_and_in_the_inventory(
     assert 'Varga&#39;s Thorn <span class="roll-badge">Special</span>' in page
     assert "Holds a spell, not yet known" in page and "Still water" not in page
     assert "It broke the siege of the mill." in page
+
+
+def test_map_tab_lists_the_places_beyond_the_map(client: TestClient, mapped_campaign: Path) -> None:
+    def place(pid: str, name: str, **more: object) -> StateDelta:
+        value = {"kind": "place", "name": name, "description": f"{name} text.", **more}
+        return StateDelta("create", pid, "", {"scale": "location", **value})
+
+    with MemoryStore(mapped_campaign) as store:
+        store.save_event(
+            Event(
+                1,
+                1,
+                extracted=[
+                    place("hamlet", "Thornby", beyond=True),
+                    place("temple", "Old Temple", beyond=True),
+                    StateDelta("set", SCENE_TARGET, "location", "temple"),
+                ],
+            )
+        )
+    page = client.get("/campaigns/mapped/map").text
+    assert "<h1>Beyond the map</h1>" in page and "You are here · Old Temple" in page
+    assert "<img" not in page and 'class="map-marker"' not in page
+    assert re.findall(r"<h2>(?:<span[^>]*></span> )?([\w ]+)</h2>", page) == [
+        "Old Temple",
+        "Thornby",
+    ]
+    assert '<a href="/campaigns/mapped/map?whole=true">Show the map of Brackenreach</a>' in page
+
+    page = client.get("/campaigns/mapped/map?whole=true").text
+    assert "<h1>Brackenreach</h1>" in page and 'class="map-marker"' not in page
+    assert '<a href="/campaigns/mapped/map">Show the places beyond the map</a>' in page

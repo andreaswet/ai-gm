@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import shutil
 import sqlite3
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -364,3 +366,15 @@ def test_a_second_journey_starts_from_where_a_gated_first_one_left_the_party() -
         after = pipeline.run("We set off.", state, 1).state
     assert after.scene.location == "open_"
     assert "npc" not in after.scene.present
+
+
+def test_a_mishap_ending_in_a_full_stop_gives_no_double_period() -> None:
+    """Issue #565: "walks in circles.." in the journey line."""
+    rules = copy.copy(RS)
+    rule = RS.pack.journey
+    assert rule is not None
+    texts = [replace(m, text=m.text + ".") for m in rule.mishaps]
+    rules.pack = replace(RS.pack, journey=replace(rule, mishaps=tuple(texts)))
+    state = _state(items={"Chart": 1})
+    lost = _go(state, Scripted(20, 2, 20), rules=rules, terrain="open", **_start())
+    assert "Going round in circles" in lost.summary and ".." not in lost.summary

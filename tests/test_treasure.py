@@ -229,6 +229,33 @@ def test_a_turn_at_a_treasure_place_draws_and_names_the_find(rs: D20) -> None:
     assert after.campaign[FINDS]["Varga's Thorn"]["name"] == "Varga's Thorn"
 
 
+def test_walking_into_a_treasure_place_lays_it_out_on_that_turn(rs: D20) -> None:
+    rs.pack = replace(rs.pack, treasures=tuple(c for c in rs.pack.treasures if c.id == "blade"))
+    state = _state(1)
+    state.add(Entity("hall", "place", {"name": "Hall", "scale": "area"}))
+    state.scene = Scene("hall", ["pc"])
+    report = {
+        "deltas": [],
+        "scene": {"location": "vault", "came_along": []},
+        "items": [{"id": "pc", "item": "unusual sword", "change": "picked up"}],
+    }
+    providers = Providers(
+        FakeProvider([Completion('{"kind":"freeform"}', USAGE)]),
+        FakeProvider([Completion("You step into the vault; a sword lies there.", USAGE)]),
+        FakeProvider([Completion(json.dumps(report), USAGE)]),
+    )
+    with MemoryStore(":memory:") as memory:
+        pipeline = TurnPipeline(rs, providers, memory, TurnPrompts.load(), "pc")
+        result = pipeline.run("I go into the vault.", state, 7)
+    after = result.state
+    assert after.scene.location == "vault" and after.entities["vault"].attrs["treasure"] is None
+    assert after.entities["pc"].attrs[ITEMS].get("unusual sword") == 1
+    assert (
+        _replayed(state, result.event).entities["pc"].attrs[ITEMS]
+        == after.entities["pc"].attrs[ITEMS]
+    )
+
+
 def test_a_draw_left_unnamed_is_kept_when_the_campaign_reopens(rs: D20) -> None:
     rs.pack = replace(rs.pack, treasures=tuple(c for c in rs.pack.treasures if c.id == "blade"))
     narrator = FakeProvider([Completion("Something glints in the dust.", USAGE)])

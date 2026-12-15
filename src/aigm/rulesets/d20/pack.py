@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import Any
 
 from aigm.ruleset import RulesPackError
-from aigm.rulesets.d20 import treasure
+from aigm.rulesets.d20 import kit, treasure
 from aigm.rulesets.d20.abilities import Ability
 from aigm.rulesets.d20.abilities import parse as parse_abilities
 from aigm.rulesets.d20.camp import Camp
@@ -53,6 +53,7 @@ from aigm.rulesets.d20.food import read as read_food
 from aigm.rulesets.d20.hazards import DiseaseRules, PoisonRules, read_disease, read_poison
 from aigm.rulesets.d20.journey import Journey, Mount, read_mounts
 from aigm.rulesets.d20.journey import read as read_journey
+from aigm.rulesets.d20.kit import Fitting, Oil, Shot
 from aigm.rulesets.d20.magic import Magic, MagicMishap, Spell
 from aigm.rulesets.d20.magic import parse as parse_magic
 from aigm.rulesets.d20.magic import parse_mishap as parse_curse
@@ -482,6 +483,16 @@ class ItemRule:
     """A task it halves the time of, such as digging for a shovel (issue #412)."""
     mends: dict[str, str] = field(default_factory=dict)
     """A needle: torn items it mends back, each into the item it was (issue #412)."""
+    shot: Shot | None = None
+    """A special arrow or bolt, used up one by one (D-140, issue #600)."""
+    holds: int = 0
+    """A holder for special shots: how many it holds."""
+    armor_plus: int = 0
+    """Ammo: armor counts this much more against its shots, such as stone heads."""
+    oil: Oil | None = None
+    """An oil for worn armor or the weapon in hand."""
+    fitting: Fitting | None = None
+    """Something fixed to a weapon or shield, such as a spike or a chain."""
     """Shots using it as ammo count the target's armor this many times (issue #372)."""
 
 
@@ -1228,7 +1239,15 @@ def _item(name: str, row: object) -> ItemRule:
         numbers["price"] = row["price"]
     numbers |= {
         k: row[k]
-        for k in ("per_row", "capacity", "armor_times", "inspire_wp", "inspire_reach")
+        for k in (
+            "per_row",
+            "capacity",
+            "armor_times",
+            "inspire_wp",
+            "inspire_reach",
+            "holds",
+            "armor_plus",
+        )
         if k in row
     }
     for key, value in numbers.items():
@@ -1272,6 +1291,9 @@ def _item(name: str, row: object) -> ItemRule:
         saddle_bag=_whole_at_least(row.get("saddle_bag", 0), 0, f"items.{name}.saddle_bag"),
         halves=_text(row["halves"], f"items.{name}.halves") if "halves" in row else None,
         mends=_mends(name, row.get("mends")),
+        shot=kit.read_shot(name, row.get("shot")),
+        oil=kit.read_oil(name, row.get("oil")),
+        fitting=kit.read_fitting(name, row.get("fitting")),
         **skills,
         **numbers,
     )

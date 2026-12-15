@@ -20,7 +20,7 @@ from aigm.core.delta import FIGHT_TARGET
 from aigm.core.names import entity_title
 from aigm.finds import DROPPED, IN_USE, in_use, records
 from aigm.ruleset import JSON, Action, Button, IntentError, Resolution, StateDelta
-from aigm.rulesets.d20 import equipment, riding, treasure
+from aigm.rulesets.d20 import equipment, kit, riding, treasure
 
 if TYPE_CHECKING:
     from aigm.rulesets.d20 import D20
@@ -260,6 +260,13 @@ def resolve(rules: D20, action: Action, state: JSON) -> Resolution:
     place = _slot(rules, state, key) if key is not None else None
     if key is None or (key not in table and (place is None or place[0] != slot)):
         raise IntentError(f"{who} carries no {thing or slot} to put on")
+    unfitted = list(char.get(kit.UNFITTED) or [])
+    if key in unfitted:
+        raise IntentError(f"the {key} must be refitted for {who} first, with tools and Crafting")
+    if action.params.get("misfit") is True and rules.pack.gear.refit and place is None:
+        line = f"the {key} was made for another body: it must be refitted before {who} wears it"
+        delta = StateDelta("set", action.actor, kit.UNFITTED, [*unfitted, key])
+        return Resolution(False, line[0].upper() + line[1:], [delta])  # D-140, issue #600
     _take(items, key)
     if place is not None:  # a special find, worn as its pack armor (D-136)
         fields = {slot: place[1], "items": items}
@@ -366,6 +373,17 @@ def schema(rules: D20) -> list[JSON]:
         **(
             {"helper": {"type": "string", "description": "Exact ID of someone who helps."}}
             if rules.pack.gear.don_time
+            else {}
+        ),
+        **(
+            {
+                "misfit": {
+                    "type": "boolean",
+                    "description": "As game master: true when found or looted armor was made "
+                    "for another kin or body shape than the wearer's.",
+                }
+            }
+            if rules.pack.gear.refit
             else {}
         ),
     }

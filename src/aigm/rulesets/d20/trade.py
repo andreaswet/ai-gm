@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 from aigm import coins
 from aigm.core.names import entity_title
 from aigm.ruleset import JSON, Action, IntentError, Resolution, StateDelta
+from aigm.rulesets.d20 import kit
 
 if TYPE_CHECKING:
     from aigm.dice import Dice
@@ -122,6 +123,8 @@ def resolve(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
         deltas.append(StateDelta("set", other, coins.COINS, theirs))
         if rule is not None:
             items[name] = items.get(name, 0) + count
+            if full := kit.overfull(rules, items):  # special arrows need room (D-140)
+                raise IntentError(f"{who} has no room for them: {full}")
             deltas.append(StateDelta("set", actor, "items", items))
     else:
         key = next((k for k in items if k.lower() == name.lower()), None)

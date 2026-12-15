@@ -1684,7 +1684,8 @@ class TurnPipeline:
         spent = spent_by_rules(state, new_state)  # not taken twice (issue #491)
         earned = earned_by_rules(state, new_state, units)  # nor paid twice
         beaten, gear = self._beaten(new_state), self._gear(new_state)
-        bodies = [e for e in was_here if dead(new_state, e)]  # died here this turn
+        # Here at the start of the turn: died since, or left behind as the party moved on.
+        bodies = [e for e in was_here if e not in new_state.scene.present]
         moved, bad_items = item_deltas(
             output, new_state, pcs, units, spent, earned, beaten, gear, bodies
         )

@@ -219,3 +219,20 @@ def test_a_carried_and_a_worn_copy_can_be_taken_together() -> None:
     three = [{**two[0], "count": 3}]
     _, bad = item_deltas({"items": three}, state, ["pc"], UNITS, gear=_gear(state))
     assert len(bad) == 1
+
+
+def test_a_beaten_foe_left_behind_this_turn_can_still_be_searched() -> None:
+    for foe, ok in (({"hp": 3, "surrendered": True}, True), ({"hp": 3}, False)):
+        state = _state(**foe)
+        plain = state.to_json()
+        state.scene = Scene("road", ["pc"])  # the party moved on in the same turn
+        rows = [{"id": "pc", "item": "Sword", "change": "taken", "from": "thug"}]
+        _, bad = item_deltas(
+            {"items": rows},
+            state,
+            ["pc"],
+            UNITS,
+            beaten=lambda h, plain=plain: RS.loot_refusal(h, plain),
+            bodies=["thug"],
+        )
+        assert (bad == []) is ok

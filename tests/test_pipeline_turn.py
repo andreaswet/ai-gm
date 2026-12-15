@@ -651,7 +651,7 @@ def test_intent_and_narrator_see_the_place_chain_and_local_destinations() -> Non
 @pytest.mark.parametrize(
     ("intent", "error"),
     [
-        ({"kind": "attack", "actor": "pc", "params": {"target": "guard"}}, "'guard'"),
+        ({"kind": "attack", "actor": "pc", "params": {"target": "troll"}}, "'troll'"),
         ({"kind": "attack", "actor": "guard", "params": {"target": "npc"}}, "actor 'guard'"),
     ],
 )

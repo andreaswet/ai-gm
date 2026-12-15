@@ -1676,6 +1676,10 @@ class TurnPipeline:
         }
         here += faction_upkeep(new_state)  # the dead leave factions (D-059, D-080)
         new_state = _apply_scene(self.ruleset, new_state, here, turn, extracted, dropped)
+        # A place the narration just moved the party to lays out its treasure now (D-134),
+        # so it is there before the items below and in the next turn's brief.
+        drawn = draw_deltas(new_state, self.ruleset, dice)
+        new_state = _apply_scene(self.ruleset, new_state, drawn, turn, extracted, dropped)
         # 6c'. Who now knows the player, and who was told a secret (D-070).
         # How they feel about the player, priced by code (D-067).
         pcs = new_state.pcs(self.player_id)

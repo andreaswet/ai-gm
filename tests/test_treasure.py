@@ -270,6 +270,14 @@ def test_two_finds_cannot_take_the_same_name_in_one_report(rs: D20) -> None:
     assert sum(state.entities["vault"].attrs[ITEMS].values()) == 2
 
 
+def test_a_find_cannot_be_named_after_a_coin(rs: D20) -> None:
+    state = _found(rs, "blade")
+    for name in ("Mark", "marks", "mark coins"):
+        row = {"item": "unusual sword", "name": name, "history": "Old."}
+        deltas, bad = named_deltas({"named_finds": [row]}, state, ["pc"], rs)
+        assert deltas == [] and "new name" in bad[0][1]
+
+
 def test_naming_a_lent_find_renames_the_loan(rs: D20) -> None:
     state = _found(rs, "blade")
     state.add(Entity("ally", "character", {**BASE.new_character({"name": "Bram"})}))

@@ -321,20 +321,32 @@
           {% endfor %}
         </p>
         {% endif %}
-        <div class="fight-actions">
-        {% for button in panel.buttons if button.enabled %}
-        <form class="fight-button{% if button.options %} has-target{% endif %}" method="post" action="{{ url_for('press', name=name).path }}" data-turn>
+        {% macro press_form(button, value=none) %}
+        <form class="fight-button" method="post" action="{{ url_for('press', name=name).path }}" data-turn>
           <input type="hidden" name="csrf" value="{{ session.csrf }}">
           <input type="hidden" name="button" value="{{ button.id }}">
           {% if panel_actor %}<input type="hidden" name="actor" value="{{ panel_actor }}">{% endif %}
-          <button class="button secondary" type="submit">{{ button.label }}</button>
-          {% if button.options %}
-          <span class="fight-at" aria-hidden="true">at</span>
-          <select name="option" aria-label="{{ button.label }} target" required>
-            {% for value, label in button.options %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
-          </select>
-          {% endif %}
+          {% if value is not none %}<input type="hidden" name="option" value="{{ value }}">{% endif %}
+          <button class="button secondary" type="submit">{{ caller() }}</button>
         </form>
+        {% endmacro %}
+        {# One short button per action; one with several targets opens a row of targets below it. #}
+        <div class="fight-actions">
+        {% for button in panel.buttons if button.enabled %}
+        {% if button.options|length > 1 %}
+        <details class="fight-pick" name="fight-pick">
+          <summary class="button secondary">{{ button.label }}</summary>
+          <div class="fight-targets" role="group" aria-label="{{ button.label }}: pick one">
+          {% for value, label in button.options %}
+          {% call press_form(button, value) %}{{ label }}{% endcall %}
+          {% endfor %}
+          </div>
+        </details>
+        {% elif button.options %}
+        {% call press_form(button, button.options[0][0]) %}{{ button.label }}<span class="fight-target">{{ button.options[0][1] }}</span>{% endcall %}
+        {% else %}
+        {% call press_form(button) %}{{ button.label }}{% endcall %}
+        {% endif %}
         {% endfor %}
         </div>
         {% if locked %}

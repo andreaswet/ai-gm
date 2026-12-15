@@ -770,6 +770,19 @@ class D20:
             return f"{name} is still fighting"
         return f"{name} is not beaten"
 
+    def worn_gear(self, holder: str, state: JSON) -> dict[str, list[StateDelta]]:
+        """A person's weapon, shield, armor and helmet: taking one empties its slot, so a
+        looted foe is disarmed and stripped, not left with a copy (issue #569)."""
+        char = state["entities"].get(holder) or {}
+        if char.get("creature", "humanoid") != "humanoid":
+            return {}  # a beast's fangs and hide are not gear
+        gear: dict[str, list[StateDelta]] = {}
+        for slot in ("weapon", "shield", "armor", "helmet"):
+            name = char.get(slot)
+            if isinstance(name, str) and name and name != self.pack.unarmed:
+                gear.setdefault(name, []).append(StateDelta("set", holder, slot, None))
+        return gear
+
     def person_stats_schema(self) -> JSON | None:
         return person_stats.schema(self.pack)
 
@@ -2573,11 +2586,6 @@ class D20:
             values.update(hp=sheet.hp * sheet.flock, max_hp=sheet.hp * sheet.flock)
             optional.update(flock_hp=sheet.hp, ferocity=sheet.flock)
         values.update({k: v for k, v in optional.items() if v is not None})
-        if sheet.creature == "humanoid":  # a person's gear is there to take once beaten (#569)
-            items = dict(changes[eid].get("items") or {})
-            for gear in filter(None, (sheet.weapon, sheet.armor, sheet.helmet)):
-                items[gear] = items.get(gear, 0) + 1
-            values["items"] = items
         for path, value in values.items():
             changes.set(eid, path, value)
 

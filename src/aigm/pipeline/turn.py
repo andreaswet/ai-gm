@@ -105,6 +105,7 @@ from aigm.pipeline.intent import (
 )
 from aigm.pipeline.items import (
     Beaten,
+    Gear,
     earned_by_rules,
     item_deltas,
     items_brief,
@@ -1332,6 +1333,13 @@ class TurnPipeline:
         rules, plain = self.ruleset, state.to_json()
         return lambda holder: rules.loot_refusal(holder, plain)
 
+    def _gear(self, state: GameState) -> Gear | None:
+        """What someone has in hand or on, as the ruleset keeps it (issue #569)."""
+        if not isinstance(self.ruleset, Loot):
+            return None
+        rules, plain = self.ruleset, state.to_json()
+        return lambda holder: rules.worn_gear(holder, plain)
+
     def _environments(self, state: GameState) -> list[str]:
         """The generic boards' environments the AI as GM may name, when a fight here would
         need one: no fight yet, and no board for this place (D-120)."""
@@ -1471,7 +1479,9 @@ class TurnPipeline:
         brief += appointments_brief(new_state, self.ruleset.clock_units())
         units = self.ruleset.coin_units() if isinstance(self.ruleset, Coins) else None
         pcs_now = new_state.pcs(self.player_id)
-        brief += items_brief(new_state, pcs_now, self._beaten(new_state), units)
+        brief += items_brief(
+            new_state, pcs_now, self._beaten(new_state), units, self._gear(new_state)
+        )
         brief += finds_brief(new_state, pcs_now, self.ruleset, self.prompts.find)
         brief += talk_brief(new_state)
         brief += notes_brief(new_state, self.place_notes, self.background, self.prompts.gm_notes)
@@ -1698,10 +1708,11 @@ class TurnPipeline:
         units = self.ruleset.coin_units() if isinstance(self.ruleset, Coins) else None
         spent = spent_by_rules(state, new_state)  # not taken twice (issue #491)
         earned = earned_by_rules(state, new_state, units)  # nor paid twice
-        beaten = self._beaten(new_state)
+        beaten, gear = self._beaten(new_state), self._gear(new_state)
+        bodies = [e for e in was_here if dead(new_state, e)]  # died here this turn
         special = used_up(new_state, self.ruleset)
         moved, bad_items = item_deltas(
-            output, new_state, pcs, units, spent, earned, beaten, special
+            output, new_state, pcs, units, spent, earned, beaten, gear, bodies, special
         )
         found = found_delta(new_state, claims, bad_items)  # only pieces the party got
         new_state = _apply_scene(self.ruleset, new_state, found, turn, extracted, dropped)

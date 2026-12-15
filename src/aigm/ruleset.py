@@ -471,6 +471,11 @@ class Loot(Protocol):
         Without this protocol only the dead can be looted."""
         ...
 
+    def worn_gear(self, holder: str, state: JSON) -> dict[str, list[StateDelta]]:
+        """What ``holder`` has in hand or on, kept in the ruleset's own fields rather than
+        in ``items``: each item's name with the deltas that take it off them."""
+        ...
+
 
 @dataclass(frozen=True)
 class Find:

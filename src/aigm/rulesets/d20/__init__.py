@@ -3075,7 +3075,9 @@ class D20:
                 low = fights.is_prone(fight, target)
                 boons = [f"{target_name} is prone"] if low else []
                 if area_row is None:
-                    roll = self._foe_roll(char, boons, dice, name, f"{name} extra attack")
+                    roll = self._foe_roll(
+                        char, boons, dice, name, f"{name} extra attack", found=records(state)
+                    )
                 else:  # the same row hits everyone caught, without a roll (D-062)
                     roll = D20Roll(SIDES, (), 0, True)
             elif rage_hit is None:
@@ -3297,13 +3299,17 @@ class D20:
                     )
                     if fights.sight(fight, foe.id, target) == "partly":  # D-120
                         shot_banes.append(f"{target_name} is partly hidden behind someone")
-                    roll = self._foe_roll(char, boons, dice, name, f"{name} shot", shot_banes)
+                    roll = self._foe_roll(
+                        char, boons, dice, name, f"{name} shot", shot_banes, records(state)
+                    )
                 elif monster is None:
                     banes = riding.from_ground(self, changes[target], char)
                     banes += self._song(state, foe.id, True) + surroundings.cramped(
                         fight, self._weapon(char), foe.id
                     )
-                    roll = self._foe_roll(char, boons, dice, name, f"{name} attack", banes)
+                    roll = self._foe_roll(
+                        char, boons, dice, name, f"{name} attack", banes, records(state)
+                    )
                 else:  # a monster attack always hits (D-054)
                     roll = D20Roll(SIDES, (), 0, True)
                 if monster is not None and (monster.area or monster.targets > 1):
@@ -4313,6 +4319,7 @@ class D20:
         name: str,
         label: str,
         extra: list[str] | None = None,
+        found: Mapping[str, JSON] | None = None,
     ) -> D20Roll:
         """A foe's attack roll: its stopgap chance (D-033), else its sheet's weapon skill
         with the same banes a player character would get (D-054), plus ``extra``."""
@@ -4325,6 +4332,7 @@ class D20:
         banes = self._condition_banes(char, attribute, weapon.skill)
         banes += self._weapon_banes(char, weapon) + (extra or [])
         banes += perils.melee_banes(char)
+        boons = [*boons, *treasure.item_boons(char, weapon.skill, found or {})]  # D-137
         return roll_under(chance, boons, banes, dice, label)
 
     def _npc_attack_abilities(
@@ -4617,7 +4625,7 @@ class D20:
             effects = [monster.text, *effect.get("log", [])]
             details.setdefault("slip", []).extend(effect.get("slip", []))
         else:
-            hit = self._foe_roll(char, [], dice, name, f"{name} free attack")
+            hit = self._foe_roll(char, [], dice, name, f"{name} free attack", found=changes.found)
             damage = self._foe_damage(char, victim, hit, dice, name) if hit.success else 0
         self._hurt(changes, target, damage, self._party(fight, target, victim), True, harm)
         blow: JSON = {"name": name, "hit": hit.success, "damage": damage}
@@ -5330,7 +5338,9 @@ class D20:
         """A foe strikes a rider's mount (issue #413): its attack roll, then the weapon's
         damage on the mount, which can't parry or dodge."""
         char, name = changes[eid], changes.name(eid)
-        roll = self._foe_roll(char, [], dice, name, f"{name} attack on a mount")
+        roll = self._foe_roll(
+            char, [], dice, name, f"{name} attack on a mount", found=changes.found
+        )
         weapon = self._wielded(char) or self.pack.weapons.get(self.pack.unarmed or "")
         if not roll.success or weapon is None:
             log.append(f"{name} misses {changes.name(rider)}'s mount")

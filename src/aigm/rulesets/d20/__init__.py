@@ -1082,6 +1082,11 @@ class D20:
                                             "description": "For a potion that cures: the "
                                             "condition to end, when not poisoned.",
                                         },
+                                        "wp_from": {
+                                            "type": "string",
+                                            "description": "For a spell potion: a carried "
+                                            "find that stores WP, to pay from.",
+                                        },
                                         "targets": {
                                             "type": "array",
                                             "items": {"type": "string"},
@@ -6755,7 +6760,7 @@ class D20:
         find = records(state)[key]
         effect = find.get("effect")
         if effect == "spell_once":
-            keep = ("power", "target", "targets", "also", "indoors", "sparing")
+            keep = ("power", "target", "targets", "also", "indoors", "sparing", "wp_from")
             params = {k: v for k, v in action.params.items() if k in keep}
             whom = action.params.get("targets")
             if "target" not in params and isinstance(whom, list) and len(whom) == 1:

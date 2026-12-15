@@ -153,3 +153,11 @@ def test_a_spell_potion_given_to_someone_works_on_them() -> None:
     state["party"].append("ally")
     given = _use(state, "Green vial", targets=["ally"])
     assert given.success and given.details["spell_target"] == "Bram"
+
+
+def test_a_spell_potion_can_be_paid_from_a_find_that_stores_wp() -> None:
+    stone = {"category": "worn", "item": "Ring", "effect": "store_wp"}
+    state = _state(**{"Blue vial": {**SPELL, deck.IDENTIFIED: True}, "Moonring": stone})
+    state["entities"]["pc"]["wp"] = 0
+    drunk = _use(state, "Blue vial", wp_from="Moonring")
+    assert drunk.success and ("pc", "wp") in _sets(drunk)

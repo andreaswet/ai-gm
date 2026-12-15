@@ -754,7 +754,8 @@ class D20:
     def check_find(self, special: JSON) -> str | None:
         pack = self.pack
         wear = {*pack.armor, *pack.helmets, *shields(pack.weapons, pack.unarmed)}
-        known = treasure.Known(pack.weapons, wear, pack.spells, pack.skills)
+        healers = {k for k, r in pack.items.items() if r.heal}
+        known = treasure.Known(pack.weapons, wear, pack.spells, pack.skills, healers)
         return treasure.check(special, known)
 
     def used_up(self, special: JSON) -> bool:
@@ -1071,7 +1072,28 @@ class D20:
                                 "params": {
                                     "required": ["item"],
                                     "properties": {
-                                        "item": {"enum": list(self.pack.items)},
+                                        "item": {
+                                            "type": "string",
+                                            "description": "The item's name as carried: "
+                                            "one of the rules' items, or a special find.",
+                                        },
+                                        "condition": {
+                                            "type": "string",
+                                            "description": "For a potion that cures: the "
+                                            "condition to end, when not poisoned.",
+                                        },
+                                        "wp_from": {
+                                            "type": "string",
+                                            "description": "For a spell potion: a carried "
+                                            "find that stores WP, to pay from.",
+                                        },
+                                        "spell_item": {
+                                            "type": "string",
+                                            "description": "For a spell potion whose spell "
+                                            "works on an item: that item. Any other field "
+                                            "of the cast action (power, target, direction, "
+                                            "keep...) is passed to the spell as is.",
+                                        },
                                         "targets": {
                                             "type": "array",
                                             "items": {"type": "string"},
@@ -1086,6 +1108,7 @@ class D20:
                     ]
                     if any(r.heal for r in self.pack.items.values())
                     or (self.pack.poison and self.pack.poison.antidote)
+                    or self.pack.treasures
                     else []
                 ),
                 *(
@@ -2192,6 +2215,7 @@ class D20:
 
     def choices(self, action: Action, resolution: Resolution, state: JSON) -> list[Choice]:
         """Push, under the player's own failed roll that isn't a natural 20."""
+        action = self._potion_cast(action, state)  # a spell potion is a cast
         if action.kind in ("end_session", "train"):
             return experience.choices(self, resolution, state)
         if action.kind == "fear":
@@ -2379,6 +2403,7 @@ class D20:
     def choose(
         self, action: Action, resolution: Resolution, pick: Pick, state: JSON, dice: Dice
     ) -> Resolution:
+        action = self._potion_cast(action, state)  # a spell potion is a cast
         if action.kind in ("end_session", "train"):
             return experience.choose(self, action, resolution, pick, state, dice)
         chosen = self._choose(action, resolution, pick, state, dice)
@@ -2463,6 +2488,7 @@ class D20:
     def decline_choice(
         self, action: Action, resolution: Resolution, state: JSON, dice: Dice
     ) -> Resolution | None:
+        action = self._potion_cast(action, state)  # a spell potion is a cast
         if action.kind == "fear" and "fear_pending" in resolution.details:
             return fear.continue_fear(self, resolution, state, dice)
         if action.kind == "npc_cast" and answers.ANSWER in resolution.details:
@@ -2657,6 +2683,7 @@ class D20:
         dice: Dice,
         phase: str = "after",
     ) -> Resolution:
+        action = self._potion_cast(action, state)  # a spell potion is a cast
         return self._attacks(action, resolution, state, dice, ask=False, phase=phase)[0]
 
     def defence_choices(
@@ -2671,6 +2698,7 @@ class D20:
 
         Plays the attacks on ``dice`` up to that hit; the caller passes a copy (D-035).
         """
+        action = self._potion_cast(action, state)  # a spell potion is a cast
         pending = self._attacks(action, resolution, state, dice, ask=True, phase=phase)[1]
         if pending is not None and pending["kind"] == "card":  # a surprise attack (D-047)
             return [
@@ -2863,6 +2891,7 @@ class D20:
     ) -> FoeTurn | None:
         """The next foe to attack when it has more than one character to choose from and no
         pick yet (D-045). Plays the attacks on ``dice`` up to it; the caller passes a copy."""
+        action = self._potion_cast(action, state)  # a spell potion is a cast
         pending = self._attacks(action, resolution, state, dice, ask=True, phase=phase)[1]
         if pending is None or pending["kind"] not in (
             "target",
@@ -4938,7 +4967,8 @@ class D20:
         if action.kind == "attack" and actor.get(carry.CARRYING):
             return f"{who} is carrying someone and can't fight"
         used = fights.turn_used(state.get("fight"), action.actor)
-        free = action.kind == "cast" and casting.free_cast(self, action.actor, action.params, state)
+        spell = self._potion_cast(action, state, False)  # a spell potion is a cast too
+        free = spell.kind == "cast" and casting.free_cast(self, action.actor, spell.params, state)
         if action.kind in ACTIONS and used["action"] and not free:
             return f"{who} has already used their action this turn"
         if action.kind in FREE_ACTIONS and action.kind in used["free"]:
@@ -5744,6 +5774,7 @@ class D20:
     def action_choice(
         self, action: Action, state: JSON, pick: Pick | None = None
     ) -> FoeTurn | None:
+        action = self._potion_cast(action, state)
         return npc_combat.action_choice(self, action, state, pick)
 
     with_action_choice = staticmethod(npc_combat.with_action_choice)
@@ -6697,6 +6728,8 @@ class D20:
         chars = state["entities"]
         name = entity_title(chars[action.actor]) or action.actor
         wanted = str(action.params.get("item", ""))
+        if key := treasure.mine(chars[action.actor], wanted, records(state)):
+            return self._drink(action, state, dice, key)
         rule = next((r for k, r in self.pack.items.items() if k.lower() == wanted.lower()), None)
         antidote = self.pack.poison.antidote if self.pack.poison else None
         if antidote and antidote.lower() == wanted.lower():
@@ -6735,6 +6768,76 @@ class D20:
             deltas.insert(0, StateDelta("set", action.actor, "items", left))
         details = {"item": key, "used": healed_all}
         return Resolution(bool(healed_all), "; ".join(lines), deltas, details)
+
+    def _potion_cast(self, action: Action, state: JSON, spent_ok: bool = True) -> Action:
+        """A spell potion used with ``use_item`` as the ``cast`` it is (D-138), so foes
+        react to it like any spell; any other action is returned as it is."""
+        if action.kind != "use_item" or action.actor not in state.get("entities", {}):
+            return action
+        found = records(state)
+        wanted = action.params.get("item")
+        key = treasure.mine(state["entities"][action.actor], wanted, found)
+        if key is None and spent_ok:  # after the turn the potion is gone; its record stays
+            key = next(
+                (k for k in found if isinstance(wanted, str) and k.lower() == wanted.lower()), None
+            )
+        if key is None or found[key].get("effect") != "spell_once":
+            return action
+        skip = ("item", "condition", "spell", "from_item", "spell_item")
+        params = {k: v for k, v in action.params.items() if k not in skip}
+        if "spell_item" in action.params:  # the spell's own item, not the potion
+            params["item"] = action.params["spell_item"]
+        whom = action.params.get("targets")
+        if "target" not in params and isinstance(whom, list) and len(whom) == 1:
+            params["target"] = whom[0]  # the one it is given to (use_item's targets)
+        params.update(spell=found[key].get("spell"), from_item=key)
+        return replace(action, kind="cast", params=params)
+
+    def _drink(self, action: Action, state: JSON, dice: Dice, key: str) -> Resolution:
+        """A special potion (D-135): heals as its base item, cures a poison or else one
+        condition, or casts its spell once; then it is gone."""
+        find = records(state)[key]
+        effect = find.get("effect")
+        if effect == "spell_once":
+            return casting.cast(self, self._potion_cast(action, state, False), state, dice)
+        if effect not in ("heal", "cure"):
+            raise IntentError(f"{key} is not drunk or used up: its power works while held")
+        changes = _Changes(state)
+        whom = action.params.get("targets") or [action.actor]
+        if len(whom) > 1:
+            raise IntentError(f"{key} is one potion: name one person to use it on")
+        target = whom[0]
+        target = self._present(state, target, "target", ())
+        name = changes.name(action.actor)
+        whom = "themselves" if target == action.actor else changes.name(target)
+        who, line = changes[target], ""
+        if effect == "heal":
+            rule = self.pack.items.get(str(find.get("item")))
+            if rule is None or rule.heal is None or "hp" not in who:
+                raise IntentError(f"{key} has no healing the rules know")
+            healed = sum(dice.roll(*rule.heal, label=f"{key} for {whom}"))
+            hp = min(who.get("max_hp", who["hp"]), who["hp"] + healed)
+            changes.set(target, "hp", hp)
+            if hp > 0 and who.get("death") is not None:
+                changes.set(target, "death", None)
+            if hp > 0 and who.get(fights.KNOCKED_OUT):
+                changes.set(target, fights.KNOCKED_OUT, False)
+            line = f"{healed} HP back"
+        elif hazards.cure(changes, target):
+            line = "the poison stops working"
+        else:
+            had = [c for c in who.get("conditions") or [] if isinstance(c, str)]
+            pick = action.params.get("condition")
+            gone = pick if pick in had else had[0] if had else None
+            if gone is None:
+                return Resolution(False, f"{whom} has no poison or condition for {key} to cure")
+            changes.set(target, "conditions", [c for c in had if c != gone])
+            line = f"no longer {gone}"
+        items = _items(changes[action.actor])
+        items[key] -= 1
+        changes.set(action.actor, "items", {k: n for k, n in items.items() if n > 0})
+        details = {"item": key, "slip": [["Item", f"{key}: {line}"]]}
+        return Resolution(True, f"{name} uses {key} on {whom}: {line}", changes.deltas, details)
 
     def _antidote(self, action: Action, state: JSON, item: str) -> Resolution:
         """An antidote ends a poison on the person it is given to (issue #363)."""

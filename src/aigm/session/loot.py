@@ -14,7 +14,7 @@ from aigm.core import GameState
 from aigm.core.names import entity_title
 from aigm.finds import in_use
 from aigm.pipeline.items import carried
-from aigm.pipeline.treasure import finds
+from aigm.pipeline.treasure import POINTS_TO, finds
 from aigm.ruleset import Coins, Loot, TreasureDeck
 
 
@@ -58,9 +58,11 @@ def _card(state: GameState, ruleset: object, key: str, lead: str, take: str) -> 
     hero = state.entities.get(lead)
     lines = ruleset.find_lines(find, hero.attrs if hero else None)
     title = find.get("name") or key[:1].upper() + key[1:]
-    return FindView(
-        key, title, find.get("history") or "", lines.kind, lines.effect, lines.compare, take
-    )
+    effect = lines.effect
+    site = state.entities.get(str(find.get(POINTS_TO)))
+    if site is not None and (place := entity_title(site.attrs)):
+        effect = f"Points the way to {place}"  # D-138
+    return FindView(key, title, find.get("history") or "", lines.kind, effect, lines.compare, take)
 
 
 def loot_view(

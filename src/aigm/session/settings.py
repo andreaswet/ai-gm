@@ -813,7 +813,38 @@ def _place(index: int, row: dict[str, object], errors: list[str]) -> Entity | No
             errors.append(f"{label}: treasure needs a whole number of cards from 1 to 10")
         else:
             attrs["treasure"] = row["treasure"]
+    if "specials" in row:  # named treasures placed by hand, checked by the rules (D-138)
+        specials = _specials(row["specials"], label, errors)
+        if specials:
+            attrs["specials"] = specials
     return Entity(place_id, "place", attrs) if place_id is not None else None
+
+
+SPECIAL_KEYS = ("name", "history", "category", "item", "effect", "spell", "skill", "points_to")
+
+
+def _specials(value: object, label: str, errors: list[str]) -> list[dict[str, str]]:
+    """A place's hand-placed treasures: each a name, a one-line history and a category,
+    with the item, effect and what they need. The rules check them when they are laid."""
+    if not isinstance(value, list) or not 1 <= len(value) <= 10:
+        errors.append(f"{label}: specials needs a list of 1 to 10 treasures")
+        return []
+    rows = []
+    for i, row in enumerate(value):
+        where = f"{label} specials[{i}]"
+        if not isinstance(row, dict) or set(row) - set(SPECIAL_KEYS):
+            errors.append(f"{where}: a treasure has only {', '.join(SPECIAL_KEYS)}")
+            continue
+        texts = {k: _text(v, f"{where} {k}", errors) for k, v in row.items()}
+        if any(v is None for v in texts.values()):
+            continue
+        if not all(texts.get(k) for k in ("name", "history", "category", "item", "effect")):
+            errors.append(f"{where}: needs name, history, category, item and effect")
+        elif len(texts["name"].split()) > 6 or len(texts["history"].split()) > 30:
+            errors.append(f"{where}: a name of up to 6 words and a history of up to 30")
+        else:
+            rows.append({k: " ".join(v.split()) for k, v in texts.items() if v})
+    return rows
 
 
 PLACE_NOTES_LIMIT = 200

@@ -71,6 +71,8 @@ class Known:
     armor: Collection[str]
     spells: Collection[str]
     skills: Collection[str]
+    healers: Collection[str] = ()
+    """Items with a healing rule: a healing potion heals as its base item does."""
 
 
 def read(rows: object, known: Known) -> tuple[Card, ...]:
@@ -157,6 +159,8 @@ def check(found: Mapping[str, Any], known: Known, whole: bool = True) -> str | N
         return f"{item} is not armor the rules know"
     if category == "armor" and effect == "mastercrafted" and item and item not in known.weapons:
         return "only a weapon or a shield can be mastercrafted"  # the book's rule (p. 74)
+    if effect == "heal" and item not in known.healers:
+        return f"a healing potion heals as an item the rules heal with: {', '.join(known.healers)}"
     spell, skill = found.get("spell"), found.get("skill")
     if effect in SPELL_EFFECTS and (whole or spell) and spell not in known.spells:
         return "the spell must be one the rules know"

@@ -891,7 +891,13 @@ def _pack(data: dict[str, Any]) -> RulesPack:
         spells=spells,
         treasures=treasure.read(
             data.get("treasures"),
-            treasure.Known(weapons, {*armor, *helmets, *shields(weapons, unarmed)}, spells, skills),
+            treasure.Known(
+                weapons,
+                {*armor, *helmets, *shields(weapons, unarmed)},
+                spells,
+                skills,
+                {k for k, r in items.items() if r.heal},
+            ),
         ),
         falling=read_falling(data.get("falling"), skills),
         water=read_water(data.get("water"), skills, armor),

@@ -61,3 +61,15 @@ def test_the_vale_map_counts_for_pathfinding() -> None:
 
 def test_the_game_state_tells_the_ruleset_about_the_map() -> None:
     assert GameState(has_map=True).to_json()["has_map"] is True
+
+
+def test_no_shove_when_the_hit_takes_the_foe_down() -> None:
+    """Issue #562: the Shove choice needs a foe still standing."""
+    standing = _state(MIG=11)
+    action = RS.press("pc", "attack", "orc", standing)
+    result = RS.resolve(action, standing, Scripted(5, 4, 3))
+    assert "shove" in [c.id for c in RS.choices(action, result, standing)]
+    low = _state(MIG=11, hp=1, max_hp=1)
+    result = RS.resolve(action, low, Scripted(5, 4, 3))
+    assert result.details["attack"]["damage"] >= 1
+    assert RS.choices(action, result, low) == []

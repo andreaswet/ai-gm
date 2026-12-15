@@ -516,3 +516,8 @@ def test_finishing_a_character_keeps_only_the_settings_pieces(tmp_path: Path) ->
     game.create_step("player", "finish")
     items = carried(game._state.entities["player"].attrs)
     assert items["crown piece"] == 1 and "Rope" not in items
+
+
+def test_a_gate_matches_item_names_without_extra_spaces() -> None:
+    state = _goal_state("alderbank", ["mereward"], carried=3)
+    assert gate_refusal(state, {"reedcross": {"crown  piece": 3}}, ["pc"], "reedcross") is None

@@ -219,12 +219,13 @@ def _hidden_here(state: GameState, also_at: str | None = None) -> list[str]:
 
 
 def held(state: GameState, pcs: Collection[str], item: str) -> int:
-    """How many of ``item`` the party carries, matched without case."""
+    """How many of ``item`` the party carries, matched without case or extra spaces."""
     total = 0
+    name = _item_name(item)
     for pc in pcs:
         entity = state.entities.get(pc)
         if entity is not None:
-            total += sum(n for k, n in carried(entity.attrs).items() if k.lower() == item.lower())
+            total += sum(n for k, n in carried(entity.attrs).items() if _item_name(k) == name)
     return total
 
 

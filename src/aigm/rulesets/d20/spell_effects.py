@@ -301,6 +301,9 @@ def _heal(
     hp, most = char.get("hp", 0), char.get("max_hp", char.get("hp", 0))
     healed = max(0, min(most, hp + raw) - hp)
     out: JSON = {"raw": raw, "healed": healed}
+    if char.get("bleeding"):  # healing magic stops a bleeding wound (D-140)
+        changes.set(eid, "bleeding", None)
+        out["stanched"] = True
     if healed:
         changes.set(eid, "hp", hp + healed)
         if char.get("death") is not None:  # back on their feet: no more death rolls

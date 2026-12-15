@@ -19,6 +19,7 @@ GitHub, except the made-up sample pack used by tests.
 
 from __future__ import annotations
 
+import math
 import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
@@ -38,8 +39,10 @@ from aigm.rulesets.d20.equipment import (
     MASTERCRAFTED,
     GearRules,
     made_armor,
+    made_weapons,
     mastercrafted,
     read_gear,
+    read_materials,
     read_properties,
 )
 from aigm.rulesets.d20.experience import Experience
@@ -100,6 +103,41 @@ class Weapon:
     improvised: bool = False
     """Found in the scene rather than carried: the GM says one is there and a character
     grabs it (issue #372)."""
+    # Weapon features from the expanded weapon rules (D-140, issue #596).
+    small: bool = False
+    """Two of the same small weapon share one place at hand."""
+    penetrating: tuple[str, ...] | None = None
+    """Halves the target's armor, with a bane on damage: on every hit (``()``) or only with
+    the damage types listed; ``None`` for a weapon that doesn't."""
+    wounding: bool = False
+    """Armor counts double against it; a hit that harms makes the target bleed."""
+    heavy: str | None = None
+    """An attribute the target rolls on a hit or falls prone; the wielder draws initiative
+    with a bane."""
+    articulated: bool = False
+    """A parry against it has a bane."""
+    entangling: bool = False
+    """A hit holds the target (not a monster) until they break free with an evade roll."""
+    inferior: bool = False
+    """Sells for a tenth of its price."""
+    reload: bool = False
+    """After each shot, the next action reloads it."""
+    harmless: bool = False
+    """Its hit deals no damage (a net, a blowpipe): only its other effects count."""
+    unarmed: bool = False
+    """Counts as an unarmed strike, such as knuckledusters."""
+    bonus_from: tuple[str, ...] = ()
+    """Attributes whose damage bonus it adds, instead of its skill's (both when two)."""
+    parry_dragon: int = 1
+    """The highest roll that counts as a dragon when parrying with it."""
+    no_shot_parry: bool = False
+    """Can't parry a shot or a throw."""
+    damage_boon: int = 0
+    """A boon (1) or bane (-1) on its damage roll."""
+    armor_plus: int = 0
+    """Armor counts this much more against it (only when the target wears some)."""
+    armor_times: int = 1
+    """Armor counts this many times against it."""
 
 
 @dataclass(frozen=True)
@@ -748,6 +786,9 @@ def _pack(data: dict[str, Any]) -> RulesPack:
         combat, data, attributes, skills
     )
     gear = read_gear(data.get("gear"))
+    materials = read_materials(data.get("weapon_materials"), weapons, SUPPLY)
+    of_material = made_weapons(materials, weapons)
+    weapons = {**weapons, **{k: w for k, (_, _, w) in of_material.items()}}
     weapons = {**weapons, **mastercrafted(gear, weapons)}
     death = _death(data.get("death"), attributes, skills)
     unarmed = combat.get("unarmed")
@@ -797,6 +838,11 @@ def _pack(data: dict[str, Any]) -> RulesPack:
     kindle = (data.get("lights") or {}).get("kindle_skill")
     if kindle is not None and kindle not in skills:
         raise ValueError("lights.kindle_skill must come from the skill list")
+    for made_of, (of, word, _) in of_material.items():  # another material (D-140)
+        base, mat = items.get(of), materials[word]
+        if base and base.price is not None and made_of not in items:
+            price = math.ceil(base.price * mat.price)
+            items[made_of] = replace(base, price=price, supply=mat.supply or base.supply)
     for made in mastercrafted(gear, weapons):  # ten times the price, or the pack's (#408)
         base = items.get(made.removeprefix(MASTERCRAFTED))
         if gear.mastercrafted and base and base.price is not None and made not in items:
@@ -986,6 +1032,11 @@ def _combat(
     weapons = {
         name: _weapon(name, row, skills, strength) for name, row in data.get("weapons", {}).items()
     }
+    for name, w in weapons.items():
+        if w.heavy is not None and w.heavy not in attributes:
+            raise ValueError(f"weapon {name}: heavy must name an attribute")
+        if not set(w.bonus_from) <= set(bonus_attributes):
+            raise ValueError(f"weapon {name}: bonus_from must name combat.bonus_attributes")
     armor = _armor(data.get("armor", {}), skills)
     mishaps, ranged = (
         tuple(
@@ -1001,7 +1052,8 @@ def _combat(
 
 def _weapon(name: str, row: dict[str, Any], skills: dict[str, str], strength: str | None) -> Weapon:
     where = f"weapon {name}"
-    skill, damage, requires = row["skill"], row["damage"], row.get("requires", 0)
+    skill, requires = row["skill"], row.get("requires", 0)
+    damage = row.get("damage", [1, 1] if row.get("harmless") is True else None)
     if skill not in skills:
         raise ValueError(f"{where}: skill must come from the skill list")
     if type(damage) is int:
@@ -1037,6 +1089,26 @@ def _weapon(name: str, row: dict[str, Any], skills: dict[str, str], strength: st
         raise ValueError(f"{where}: thrown needs a positive multiple and combat.strength")
     if ammo is not None:
         ammo = _text(ammo, f"{where} ammo")
+    pen = row.get("penetrating")
+    if pen is not None and not (
+        pen is True or (isinstance(pen, list) and pen and all(k in kinds for k in pen))
+    ):
+        raise ValueError(f"{where}: penetrating must be true or a list of its damage types")
+    numbers = {
+        k: row.get(k, d) for k, d in (("parry_dragon", 1), ("armor_plus", 0), ("armor_times", 1))
+    }
+    if any(type(n) is not int or n < 0 for n in numbers.values()) or not (
+        numbers["parry_dragon"] >= 1 and numbers["armor_times"] >= 1
+    ):
+        raise ValueError(f"{where}: parry_dragon, armor_plus and armor_times must be whole numbers")
+    boon = row.get("damage_boon", 0)
+    if boon not in (-1, 0, 1) or type(boon) is not int:
+        raise ValueError(f"{where}: damage_boon must be -1, 0 or 1")
+    heavy, bonus_from = row.get("heavy"), row.get("bonus_from", [])
+    if heavy is not None:
+        heavy = _text(heavy, f"{where} heavy")
+    if not isinstance(bonus_from, list) or not all(isinstance(a, str) for a in bonus_from):
+        raise ValueError(f"{where}: bonus_from must list attributes")
     return Weapon(
         skill=skill,
         damage=(damage[0], damage[1]),
@@ -1061,8 +1133,22 @@ def _weapon(name: str, row: dict[str, Any], skills: dict[str, str], strength: st
                 "brawl",
                 "improvised",
                 "mounted",
+                "small",
+                "wounding",
+                "articulated",
+                "entangling",
+                "inferior",
+                "reload",
+                "harmless",
+                "unarmed",
+                "no_shot_parry",
             )
         },
+        penetrating=None if pen is None else (() if pen is True else tuple(pen)),
+        heavy=heavy,
+        bonus_from=tuple(bonus_from),
+        damage_boon=boon,
+        **numbers,
     )
 
 

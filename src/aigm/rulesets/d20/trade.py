@@ -107,7 +107,8 @@ def resolve(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
     elif haggle == GREAT:
         factor *= 0.5 if buying else 2
     if not buying:
-        factor *= pack.trade.sell / 100
+        poor = (w := pack.weapons.get(name)) is not None and w.inferior  # D-140: a tenth
+        factor *= 0.1 if poor else pack.trade.sell / 100
     total = ceil(base * count * factor) if buying else int(base * count * factor)
     mine = coins.purse(chars[actor], units)
     deltas: list[StateDelta] = []

@@ -142,8 +142,8 @@ def options_for(
         if not attacker_is_monster:
             options.extend(
                 (f"parry:{w}", f"Parry with {w}")
-                for w in equipment.parries(rules, char)
-                if not ranged or w == char.get("shield")
+                for w, weapon in equipment.parries(rules, char).items()
+                if not ranged or (w == char.get("shield") and not weapon.no_shot_parry)
             )
     return (("take", "Take the blow"), *options) if options else ()
 
@@ -166,8 +166,8 @@ def free_defences(
         if ability.effect == "free_parry" and not attacker_is_monster:
             out.extend(
                 (f"parry+{ability.name}:{w}", f"Parry with {w} ({ability.name})")
-                for w in equipment.parries(rules, char)
-                if not ranged or w == char.get("shield")
+                for w, weapon in equipment.parries(rules, char).items()
+                if not ranged or (w == char.get("shield") and not weapon.no_shot_parry)
             )
     return (("take", "Take the blow"), *out) if out else ()
 
@@ -185,6 +185,7 @@ def defend(
     foe = state["entities"][target]
     weapon = rules.pack.weapons.get(item)
     banes = rules._song(state, target, True)
+    banes += rules._parry_banes(how, rules._wielded(state["entities"][action.actor]))
     reaction = rules._defend(
         how, foe, entity_title(foe) or target, dice, weapon, npc=True, banes=banes
     )

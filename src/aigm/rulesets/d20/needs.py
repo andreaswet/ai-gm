@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 from aigm.dice import Dice
 from aigm.ruleset import JSON, Action, IntentError, Resolution
-from aigm.rulesets.d20 import lasting
+from aigm.rulesets.d20 import lasting, treasure
 
 if TYPE_CHECKING:
     from aigm.rulesets.d20 import D20, _Changes
@@ -313,6 +313,7 @@ def _cold(rules: D20, changes: _Changes, eid: str, end: int, dice: Dice) -> list
             banes.append(f"no {cold.blanket}")
         if cold.fur and _carried(changes, eid, (cold.fur,)):
             boons.append(cold.fur)
+        boons += treasure.item_boons(char, cold.skill, changes.found)  # D-137
         roll = roll_under(chance, boons, banes, dice, f"{name} {cold.skill} against the cold")
         if roll.success:
             changes.set(eid, "cold", nxt)

@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from aigm.core.names import entity_title
+from aigm.finds import records
 from aigm.ruleset import JSON, Action, FoeTurn, Pick
 from aigm.rulesets.d20 import abilities, equipment, lasting, magic, maneuvers, spell_effects
 from aigm.rulesets.d20 import fight as fights
@@ -187,7 +188,14 @@ def defend(
     banes = rules._song(state, target, True)
     banes += rules._parry_banes(how, rules._wielded(state["entities"][action.actor]))
     reaction = rules._defend(
-        how, foe, entity_title(foe) or target, dice, weapon, npc=True, banes=banes
+        how,
+        foe,
+        entity_title(foe) or target,
+        dice,
+        weapon,
+        npc=True,
+        banes=banes,
+        found=records(state),
     )
     free = rules.pack.abilities.get(name) if name else None
     return (how, reaction, item, free) if reaction else None

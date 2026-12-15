@@ -15,9 +15,10 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from aigm.core.delta import CAMPAIGN_TARGET
 from aigm.dice import Dice
-from aigm.finds import in_use
-from aigm.ruleset import JSON, Find, FindLines
+from aigm.finds import FINDS, in_use
+from aigm.ruleset import JSON, Find, FindLines, StateDelta
 from aigm.rulesets.d20.equipment import MASTERCRAFTED
 
 EFFECTS: dict[str, tuple[str, ...]] = {
@@ -32,6 +33,12 @@ EFFECTS: dict[str, tuple[str, ...]] = {
 SPELL_EFFECTS = ("spell", "scroll", "spell_once")
 USED_UP = ("scroll", "heal", "cure", "spell_once")
 """Effects that are gone after one use: a scroll and every potion (D-135)."""
+IDENTIFIED = "identified"
+"""A find's entry: its spell was identified by a roll, so anyone holding it can use it."""
+STORED = "wp"
+"""A ``store_wp`` find's entry: the WP in it, full (:data:`STORE`) until first used."""
+STORE = 10
+"""The WP a ``store_wp`` find holds: what one power level of Charge stores (p. 62)."""
 DICE = re.compile(r"([1-9]\d?)d([1-9]\d{0,2})(?:\s*[x×]\s*([1-9]\d{0,3}))?", re.IGNORECASE)
 ENTRY = re.compile(r"(?:([1-9]\d{0,3})\s+)?(\S.*)")
 TABLE_MOST = 20
@@ -184,6 +191,46 @@ def bonus(char: Mapping[str, Any], effect: str) -> int:
     return sum(row.get("effect") == effect for row in in_use(char).values())
 
 
+def held(char: Mapping[str, Any]) -> set[str]:
+    """What a character holds by name: carried, wielded or worn."""
+    items = char.get("items")
+    names = {k for k, n in items.items() if n} if isinstance(items, dict) else set()
+    return names | {row["find"] for row in in_use(char).values()}
+
+
+def mine(char: Mapping[str, Any], name: object, found: Mapping[str, JSON]) -> str | None:
+    """The special find ``name`` the character holds, matched without case, or ``None``."""
+    if not isinstance(name, str):
+        return None
+    return next((k for k in held(char) if k.lower() == name.lower() and k in found), None)
+
+
+def item_boons(char: Mapping[str, Any], skill: str, found: Mapping[str, JSON]) -> list[str]:
+    """The special finds the character holds that give a boon to ``skill`` (D-135)."""
+    return sorted(
+        k
+        for k in held(char)
+        if (f := found.get(k)) and f.get("effect") == "skill_boon" and f.get("skill") == skill
+    )
+
+
+def stored(found: Mapping[str, Any]) -> int:
+    """The WP in a ``store_wp`` find; 0 for any other."""
+    if found.get("effect") != "store_wp":
+        return 0
+    value = found.get(STORED, STORE)
+    return value if type(value) is int and value >= 0 else 0
+
+
+def record(state: Mapping[str, Any], rows: Mapping[str, JSON]) -> StateDelta:
+    """The campaign record with ``rows`` set on these finds."""
+    campaign = dict(state.get("campaign") or {})
+    known = dict(campaign.get(FINDS) or {})
+    for name, fields in rows.items():
+        known[name] = {**known[name], **fields}
+    return StateDelta("set", CAMPAIGN_TARGET, "", {**campaign, FINDS: known})
+
+
 def draw(cards: Sequence[Card], count: int, drawn: Collection[str], dice: Dice) -> list[Find]:
     """``count`` cards, each picked with ``dice``; a special card leaves the deck once drawn
     (here and in ``drawn``), a plain one goes back."""
@@ -255,8 +302,12 @@ def lines(pack: Any, found: Mapping[str, Any], hero: Mapping[str, Any]) -> FindL
     """A special find for the player: its kind, its effect, and next to the hero's gear."""
     category, item, effect = found.get("category"), found.get("item"), found.get("effect")
     kind = KINDS.get(str(category), "Find") + (f" · {item}" if item else "")
-    if effect in SPELL_EFFECTS:
+    if effect in SPELL_EFFECTS and found.get(IDENTIFIED):
+        says = f"Holds the spell {found.get('spell')}"
+    elif effect in SPELL_EFFECTS:
         says = "Holds a spell, not yet known"
+    elif effect == "store_wp":
+        says = f"Stores willpower for spells: {stored(found)} of {STORE} WP"
     elif effect == "skill_boon":
         says = f"A boon to {found['skill']}" if found.get("skill") else "A boon to one skill"
     else:

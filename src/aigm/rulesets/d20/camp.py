@@ -15,7 +15,9 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from aigm.core.names import entity_title
+from aigm.finds import records
 from aigm.ruleset import JSON
+from aigm.rulesets.d20 import treasure
 
 if TYPE_CHECKING:
     from aigm.dice import Dice
@@ -95,6 +97,7 @@ def sleep(
         banes = [] if rule.bedding is None or _has(char, rule.bedding) else [f"no {rule.bedding}"]
         attribute, chance = rules._target(char, rule.skill, name)
         banes += rules._condition_banes(char, attribute, rule.skill)
+        boons += treasure.item_boons(char, rule.skill, records(state))  # D-137
         roll = roll_under(chance, boons, banes, dice, f"{name} {rule.skill} to make camp")
         slip += [["Boon", b] for b in boons] + [["Bane", b] for b in banes]
         slip.append([name, f"{rule.skill} {roll.kept} against {chance} to make camp"])

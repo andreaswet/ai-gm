@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 from aigm.core.names import entity_title
 from aigm.dice import Dice
 from aigm.ruleset import JSON, Action, IntentError, Resolution
+from aigm.rulesets.d20 import treasure
 from aigm.rulesets.d20.pack import ANY_CONDITION, FoeSheet, MonsterAttack
 
 if TYPE_CHECKING:
@@ -411,7 +412,8 @@ def grip(
         if row.avoid is not None:
             attribute, chance = rules._target(char, row.avoid, name, npc=not pc)
             banes = rules._condition_banes(char, attribute, row.avoid)
-            roll = roll_under(chance, [], banes, dice, f"{name} {row.avoid} to avoid it")
+            boons = treasure.item_boons(char, row.avoid, changes.found)
+            roll = roll_under(chance, boons, banes, dice, f"{name} {row.avoid} to avoid it")
             out.setdefault("slip", []).append([name, f"{row.avoid} {roll.kept} against {chance}"])
             if roll.success:
                 log.append(f"{name} slips aside and isn't caught")
@@ -565,7 +567,8 @@ def thaw(rules: D20, state: JSON, changes: _Changes, dice: Dice) -> list[str]:
         name = changes.name(eid)
         attribute, chance = rules._target(char, skill, name, npc=True)
         banes = rules._condition_banes(char, attribute, skill)
-        if roll_under(chance, [], banes, dice, f"{name} {skill} to move").success:
+        boons = treasure.item_boons(char, skill, changes.found)  # D-137
+        if roll_under(chance, boons, banes, dice, f"{name} {skill} to move").success:
             changes.set(eid, FROZEN, None)
             lines.append(f"{name} shakes off the chill")
         else:
@@ -671,7 +674,8 @@ def climb(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
     skill = falling.skill
     attribute, chance = rules._target(char, skill, name)
     banes = [*rules._condition_banes(char, attribute, skill), "climbing a moving foe"]
-    roll = roll_under(chance, [], banes, dice, f"{name} {skill} to climb on")
+    boons = treasure.item_boons(char, skill, changes.found)
+    roll = roll_under(chance, boons, banes, dice, f"{name} {skill} to climb on")
     if roll.success:
         changes.set(action.actor, CLIMBED, target)
     line = f"{skill} {roll.kept} against {chance}"
@@ -703,7 +707,8 @@ def hang_on(rules: D20, state: JSON, changes: _Changes, dice: Dice, harm: list[J
         name = changes.name(eid)
         attribute, chance = rules._target(char, falling.skill, name)
         banes = rules._condition_banes(char, attribute, falling.skill)
-        if roll_under(chance, [], banes, dice, f"{name} {falling.skill} to hang on").success:
+        boons = treasure.item_boons(char, falling.skill, changes.found)
+        if roll_under(chance, boons, banes, dice, f"{name} {falling.skill} to hang on").success:
             continue
         changes.set(eid, CLIMBED, None)
         damage = sum(dice.roll(*foe["high_spot"], label=f"{name} falls off"))

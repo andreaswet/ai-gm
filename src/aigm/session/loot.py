@@ -59,8 +59,9 @@ def _card(state: GameState, ruleset: object, key: str, lead: str, take: str) -> 
     lines = ruleset.find_lines(find, hero.attrs if hero else None)
     title = find.get("name") or key[:1].upper() + key[1:]
     effect = lines.effect
-    if (site := state.entities.get(str(find.get(POINTS_TO)))) is not None:
-        effect = f"Points the way to {entity_title(site.attrs) or site.id}"  # D-138
+    site = state.entities.get(str(find.get(POINTS_TO)))
+    if site is not None and (place := entity_title(site.attrs)):
+        effect = f"Points the way to {place}"  # D-138
     return FindView(key, title, find.get("history") or "", lines.kind, effect, lines.compare, take)
 
 

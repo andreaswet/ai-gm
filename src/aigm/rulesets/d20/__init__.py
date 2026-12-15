@@ -6766,7 +6766,8 @@ class D20:
         changes = _Changes(state)
         target = (action.params.get("targets") or [action.actor])[0]
         target = self._present(state, target, "target", ())
-        name, whom = changes.name(action.actor), changes.name(target)
+        name = changes.name(action.actor)
+        whom = "themselves" if target == action.actor else changes.name(target)
         who, line = changes[target], ""
         if effect == "heal":
             rule = self.pack.items.get(str(find.get("item")))
@@ -6794,7 +6795,7 @@ class D20:
         items[key] -= 1
         changes.set(action.actor, "items", {k: n for k, n in items.items() if n > 0})
         details = {"item": key, "slip": [["Item", f"{key}: {line}"]]}
-        return Resolution(True, f"{name} gives {whom} {key}: {line}", changes.deltas, details)
+        return Resolution(True, f"{name} uses {key} on {whom}: {line}", changes.deltas, details)
 
     def _antidote(self, action: Action, state: JSON, item: str) -> Resolution:
         """An antidote ends a poison on the person it is given to (issue #363)."""

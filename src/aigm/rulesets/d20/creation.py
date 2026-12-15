@@ -1,11 +1,12 @@
 """d20 character creation, one step at a time (D-055, issue #223).
 
 The steps, in order: a ready-made character (optional), kin, profession, age, name,
-nickname (optional), attributes, derived ratings, trained skills, heroic ability, weakness,
-gear, gear choices, memento, appearance. Every list comes from the rules pack's
-``[creation]`` table, never from code (golden rule 5). A draft is plain JSON: ``{"ready",
-"kin", "profession", "age", "name", "nickname", "rolled", "swapped", "skills", "ability",
-"weakness", "kit", "picks", "food", "coins", "memento", "look"}``, each set once chosen.
+gender (optional), nickname (optional), attributes, derived ratings, trained skills, heroic
+ability, weakness, gear, gear choices, memento, appearance. Every list comes from the rules
+pack's ``[creation]`` table, never from code (golden rule 5), except a plain default for
+gender. A draft is plain JSON: ``{"ready", "kin", "profession", "age", "name", "gender",
+"nickname", "rolled", "swapped", "skills", "ability", "weakness", "kit", "picks", "food",
+"coins", "memento", "look"}``, each set once chosen.
 Any list step can be rolled on its own (the ``roll`` option), weighted where the pack
 gives weights (issue #325).
 """
@@ -22,6 +23,8 @@ if TYPE_CHECKING:
     from aigm.dice import Dice
     from aigm.rulesets.d20.pack import RulesPack
 
+GENDERS = ("Female", "Male")
+"""The gender step's options when the pack lists none; the player may also type their own."""
 TEXT_LIMIT = 30
 """Most words in a typed name, memento or appearance."""
 NONE = "none"
@@ -111,6 +114,7 @@ class Creation:
     mementos: tuple[str, ...] = ()
     looks: tuple[str, ...] = ()
     names: tuple[str, ...] = ()
+    genders: tuple[str, ...] = GENDERS
     attribute_floor: int = 1
     movement_attribute: str | None = None
     movement_rows: tuple[tuple[int, int], ...] = ()
@@ -254,6 +258,7 @@ def parse_creation(
         key: _texts(data.get(key, []), f"creation.{key}")
         for key in ("weaknesses", "mementos", "looks", "names")
     }
+    genders = _texts(data["genders"], "creation.genders") if "genders" in data else GENDERS
     floor = data.get("attribute_floor", 1)
     if type(floor) is not int or floor < 1:
         raise ValueError("creation.attribute_floor must be a positive whole number")
@@ -271,6 +276,7 @@ def parse_creation(
         professions,
         ages,
         **lists,
+        genders=genders,
         attribute_floor=floor,
         movement_attribute=by,
         movement_rows=rows,
@@ -328,7 +334,7 @@ def _needed(creation: Creation, draft: JSON) -> int:
 
 
 WHO = "Age and name"
-"""The panel that shows age, name and nickname together (issue #535)."""
+"""The panel that shows age, name, gender and nickname together (issue #535)."""
 
 
 def steps(pack: RulesPack, draft: JSON) -> list[CreationStep]:
@@ -451,6 +457,15 @@ def steps(pack: RulesPack, draft: JSON) -> list[CreationStep]:
             "Name",
             listed(names) + (roll if names else ()),
             *one("name"),
+            free_text=True,
+            panel=WHO,
+        ),
+        CreationStep(
+            "gender",
+            "Gender",
+            listed(creation.genders),
+            0,
+            one("gender")[1],
             free_text=True,
             panel=WHO,
         ),
@@ -826,6 +841,8 @@ def finish(pack: RulesPack, draft: JSON) -> JSON:
     }
     if draft["weakness"] != NONE:
         sheet["weakness"] = draft["weakness"]
+    if draft.get("gender"):
+        sheet["gender"] = draft["gender"]  # the narrator's pronouns follow it
     if draft.get("nickname"):
         sheet["nickname"] = draft["nickname"]
     movement = _movement(creation, kin, values)

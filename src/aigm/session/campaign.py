@@ -1602,7 +1602,7 @@ def _bond_views(state: GameState) -> tuple[tuple[str, str, str, str, str], ...]:
 
 def _bond_side(attrs: JSON) -> str:
     """Who a player character is, for a bond suggestion: their name and public text."""
-    keys = ("kin", "profession", "age", "looks", "weakness", "memento", "description")
+    keys = ("kin", "profession", "age", "gender", "looks", "weakness", "memento", "description")
     parts = [f"{k}: {attrs[k]}" for k in keys if isinstance(attrs.get(k), str)]
     return "; ".join([entity_title(attrs) or "unnamed", *parts])
 

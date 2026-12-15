@@ -29,6 +29,7 @@ def test_every_step_in_order_and_open_counts() -> None:
         "profession",
         "age",
         "name",
+        "gender",
         "nickname",
         "attributes",
         "derived",
@@ -240,7 +241,7 @@ def test_the_creator_is_quicker_on_a_phone() -> None:
     first, the hero's numbers with damage bonuses, no empty gear choices."""
     draft = RS.roll_rest({"party_size": 1}, Dice(5))
     steps = {s.id: s for s in RS.creation_steps(draft)}
-    assert {steps[k].panel for k in ("age", "name", "nickname")} == {"Age and name"}
+    assert {steps[k].panel for k in ("age", "name", "gender", "nickname")} == {"Age and name"}
     assert steps["derived"].summary and "Derived" not in steps["derived"].title
     fresh = {k: v for k, v in draft.items() if k != "swapped"}
     swaps = {o.id: o for o in {s.id: s for s in RS.creation_steps(fresh)}["attributes"].options}
@@ -260,3 +261,16 @@ def test_an_overloaded_hero_is_warned_on_the_last_step() -> None:
     weak = {**draft, "rolled": {**draft["rolled"], "MIG": 3}, "coins": 5000}
     assert any("Too much to carry" in f for f in RS.creation_steps(weak)[-1].facts)
     assert not any("Too much to carry" in f for f in RS.creation_steps(draft)[-1].facts)
+
+
+def test_gender_is_an_optional_choice_on_the_age_and_name_panel() -> None:
+    """The player may pick or type a gender; it goes on the sheet for the narrator."""
+    draft = RS.roll_rest({"party_size": 1}, Dice(5))
+    step = {s.id: s for s in RS.creation_steps(draft)}["gender"]
+    assert step.open == 0 and step.free_text and step.panel == "Age and name"
+    assert [o.id for o in step.options] == ["Female", "Male"]
+    assert "gender" not in RS.finish(draft)
+    picked = RS.apply_creation_choice(draft, "gender", "Female", Dice(1))
+    assert RS.finish(picked)["gender"] == "Female"
+    typed = RS.apply_creation_choice(draft, "gender", "  non-binary ", Dice(1))
+    assert RS.finish(typed)["gender"] == "non-binary"

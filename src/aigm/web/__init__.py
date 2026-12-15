@@ -599,7 +599,6 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
                 pictures[option.id] = {
                     "large": request.url_for("rules_picture", name=name, file=large or card).path,
                     "card": request.url_for("rules_picture", name=name, file=card or large).path,
-                    "crop": card is None,  # a large picture is cut to its top for the card
                 }
         # The hero's numbers: the summary step, else the first step that only shows facts.
         stats = next((s.facts for s in view.steps if s.summary), ()) or next(

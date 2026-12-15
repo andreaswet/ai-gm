@@ -106,7 +106,7 @@
                               aria-pressed="{{ 'true' if picked else 'false' }}">
                     {% endif %}
                       {% set picture = pictures.get(option.id) %}
-                      {% if picture %}<span class="card-picture{% if picture.crop %} crop{% endif %}"><img src="{{ picture.card }}" alt="" data-picture></span>{% endif %}
+                      {% if picture %}<span class="card-picture"><img src="{{ picture.card }}" alt="" data-picture></span>{% endif %}
                       <span class="option-name">{{ label }}</span>
                       {% if picked %}<span class="option-note">Chosen</span>
                       {% elif variants|length > 1 %}<span class="option-note">{{ variants|length }} choices</span>
@@ -142,7 +142,7 @@
           {% set variants = step.options|selectattr('variant_of', 'equalto', shown.variant_of)|list if shown.variant_of else [] %}
           <a class="to-list" href="#step-heading">Back to the list</a>
           <div class="detail-head">
-            {% if picture %}<img class="option-portrait" src="{{ picture.large }}" alt="" data-picture>{% endif %}
+            {% if picture %}<span class="portrait-frame"><img class="option-portrait" src="{{ picture.large }}" alt="" data-picture></span>{% endif %}
             <span class="plate" aria-hidden="true">{{ shown.name[:1]|upper }}</span>
             <div>
               <h2>{{ shown.variant_of or shown.name }}</h2>

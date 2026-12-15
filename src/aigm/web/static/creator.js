@@ -25,7 +25,7 @@
   }
   // A picture that fails to load gives way to the option's initial.
   for (const img of document.querySelectorAll("[data-picture]")) {
-    const drop = () => (img.closest(".card-picture") || img).remove();
+    const drop = () => (img.closest(".card-picture, .portrait-frame") || img).remove();
     if (img.complete && img.naturalWidth === 0) drop();
     else img.addEventListener("error", drop);
   }

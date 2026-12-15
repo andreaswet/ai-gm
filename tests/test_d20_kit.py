@@ -190,7 +190,7 @@ def test_armor_oils_work_for_a_stretch(rules: D20) -> None:
 def test_an_oil_can_clear_a_worn_armors_bane(rules: D20) -> None:
     pc = _state(rules, armor="Plate")["entities"]["pc"]
     assert any("Plate" in b for b in rules._condition_banes(pc, "FIN", "Sneaking"))
-    pc[kit.OILED] = [{"item": "Otter fat", "until": 90}]
+    pc[kit.OILED] = [{"item": "Otter fat", "until": 90, "armor": "Plate"}]
     assert not any("Plate" in b for b in rules._condition_banes(pc, "FIN", "Sneaking"))
 
 
@@ -273,3 +273,48 @@ def test_malformed_kit_rows_are_rejected(tmp_path: Path, bad: str) -> None:
     (tmp_path / "rules.toml").write_text((SAMPLE / "rules.toml").read_text() + "\n" + bad + "\n")
     with pytest.raises(ValueError):
         load_rules_pack(tmp_path)
+
+
+def test_a_stunning_crit_cannot_pierce_harm_back_in(rules: D20) -> None:
+    state = _state(rules, items={"Quiver": 1, "Bolt case": 1, "Knob bolt": 1})
+    result = _shoot(rules, state, Scripted(1, 5, 5, 5, 5, 1, 20), ammo="Knob bolt")
+    act = Action("attack", "pc", {"target": "orc", "ammo": "Knob bolt"})
+    pierce = [c for c in rules.choices(act, result, state) if c.id == "crit_armor"]
+    assert pierce and not pierce[0].enabled
+
+
+def test_a_shot_that_must_be_lit_is_chosen_last(rules: D20) -> None:
+    state = _state(rules, items={"Bolt case": 1, "Torch bolt": 1, "Awl bolt": 1})
+    assert _shoot(rules, state, Scripted(3, 5, 5)).details.get("shot") == "Awl bolt"
+
+
+def test_no_reeling_in_a_fallen_foe(rules: D20) -> None:
+    state = _state(rules, items={"Quiver": 1})
+    state["entities"]["orc"].update({kit.BARBED: "pc", "hp": 0, "dead": True})
+    with pytest.raises(IntentError, match="barbed line"):
+        rules.resolve(Action("reel", "pc", {"target": "orc"}), state, Scripted(1, 20))
+
+
+def test_a_fitting_goes_on_once_and_leaves_with_its_shield(rules: D20) -> None:
+    state = _state(rules, weapon="Sword", shield="Buckler", items={"Boss spike": 1})
+    state["entities"]["pc"][kit.FITTED] = {"Buckler": ["Boss spike"]}
+    with pytest.raises(IntentError, match="already has"):
+        rules.resolve(Action("use_item", "pc", {"item": "Boss spike"}), state, Dice(1))
+    gone = kit.tidy({**state["entities"]["pc"], "shield": None}, "pc")
+    assert gone == [StateDelta("set", "pc", kit.FITTED, None)]
+
+
+def test_an_armor_oil_stays_with_its_armor(rules: D20) -> None:
+    pc = _state(rules, armor="Plate")["entities"]["pc"]
+    pc[kit.OILED] = [{"item": "Otter fat", "until": 90, "armor": "Leather"}]
+    assert any("Plate" in b for b in rules._condition_banes(pc, "FIN", "Sneaking"))
+
+
+def test_a_barb_comes_out_when_the_fight_ends(rules: D20) -> None:
+    from aigm.rulesets.d20 import _Changes, _fight_marks_end
+
+    state = _state(rules)
+    state["entities"]["orc"][kit.BARBED] = "pc"
+    changes = _Changes(state)
+    _fight_marks_end(changes, state["fight"])
+    assert StateDelta("set", "orc", kit.BARBED, None) in changes.deltas

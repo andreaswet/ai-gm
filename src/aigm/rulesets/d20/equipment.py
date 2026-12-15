@@ -330,7 +330,7 @@ def repair(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
     if isinstance(item, str) and carried and dents.get(item):  # worn or carried (D-140)
         slot = "helmet" if item in rules.pack.helmets else "armor"
         return _mend_armor(rules, action, state, dice, slot, item)
-    if item in (char.get(kit.UNFITTED) or []):  # refitting armor for a new body (D-140)
+    if carried and item in (char.get(kit.UNFITTED) or []):  # refitting armor for a new body (D-140)
         slot = "armor" if item in rules.pack.armor else "helmet"
         return _mend_armor(rules, action, state, dice, slot, item, refit=True)
     if not isinstance(item, str) or item not in (char.get("weapon"), char.get("shield")):

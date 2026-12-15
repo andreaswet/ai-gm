@@ -669,10 +669,10 @@ def _condition(char: JSON) -> str:
 
 
 def _fight_marks_end(changes: _Changes, fight: JSON) -> None:
-    """A guard, an order or a daze lasts no longer than the fight (D-140)."""
+    """A guard, an order, a daze or a barb lasts no longer than the fight (D-140)."""
     for eid in dict.fromkeys([*fight["pcs"], *fight["fighters"]]):
         if eid in changes._entities:
-            for key in (abilities.WARDING, abilities.ORDERED, abilities.DAZED):
+            for key in (abilities.WARDING, abilities.ORDERED, abilities.DAZED, kit.BARBED):
                 if changes[eid].get(key):
                     changes.set(eid, key, None)
 
@@ -1124,7 +1124,8 @@ class D20:
                         {
                             "description": "Use up one item the character carries on "
                             "themselves or on someone present, such as drinking or giving "
-                            "a potion.",
+                            "a potion, oiling worn armor or the weapon in hand, or fixing a "
+                            "fitting to the weapon or shield in hand.",
                             "properties": {
                                 "kind": {"const": "use_item"},
                                 "params": {
@@ -1159,12 +1160,17 @@ class D20:
                                             "one each, when not only the actor: one to "
                                             "Kerri and one to Ilse names both.",
                                         },
+                                        **(
+                                            {"fire_near": kit.FIRE_NEAR}
+                                            if any(r.oil for r in self.pack.items.values())
+                                            else {}
+                                        ),
                                     },
                                 },
                             },
                         }
                     ]
-                    if any(r.heal for r in self.pack.items.values())
+                    if any(r.heal or r.oil or r.fitting for r in self.pack.items.values())
                     or (self.pack.poison and self.pack.poison.antidote)
                     or self.pack.treasures
                     else []
@@ -1710,6 +1716,11 @@ class D20:
         if aiming is not None and action.kind not in ("attack", "wait", "move"):  # D-140
             lost = StateDelta("set", action.actor, equipment.AIMING, None)
             result = replace(result, deltas=[*result.deltas, lost])
+        me = state["entities"].get(action.actor) or {}
+        if result.deltas and (me.get(kit.FITTED) or me.get(kit.UNFITTED)):  # D-140
+            now = _applied(state, result.deltas)["entities"].get(action.actor) or {}
+            if gone := kit.tidy(now, action.actor):
+                result = replace(result, deltas=[*result.deltas, *gone])
         return experience.on_roll(self, action, state, result)
 
     def _injury_hurts(
@@ -2522,8 +2533,10 @@ class D20:
                     "crit_armor",
                     "Ignore armor",
                     "The blow goes straight through the foe's armor.",
-                    enabled=bool(weapon and weapon.piercing),
-                    reason="Only a piercing weapon can ignore armor.",
+                    enabled=bool(weapon and weapon.piercing and not details.get("no_harm")),
+                    reason="This blow does no harm."
+                    if details.get("no_harm")
+                    else "Only a piercing weapon can ignore armor.",
                 ),
             ]
         if (
@@ -5356,6 +5369,7 @@ class D20:
             self.pack.experience,
             self.pack.sunlight,
             self.pack.gear.don_time,  # armor half on ticks each round (D-140)
+            any(r.oil for r in self.pack.items.values()),  # flames burn down (D-140)
         )
         if rules is None and not any(extra):
             return None
@@ -6380,7 +6394,7 @@ class D20:
                 found.insert(0, (key, rule.armor_times if rule else 1))
             elif rule and rule.ammo and rule.ammo.lower() == weapon.ammo.lower():
                 found.append((key, rule.armor_times))
-        found.sort(key=lambda f: kit.is_shot(self, f[0]))  # special shots last (D-140)
+        found.sort(key=lambda f: (kit.is_shot(self, f[0]), kit.is_lit(self, f[0])))  # D-140
         return next(iter(found), None)
 
     def _is_ranged(self, char: JSON, params: JSON) -> bool:
@@ -6647,6 +6661,15 @@ class D20:
             only = ammo[0] if kit.is_shot(self, ammo[0]) else None
             asked = {**action.params, "ammo": action.params.get("ammo") or only}
             shot = kit.special_shot(self, char, weapon, asked, name)
+            if shot is not None:  # the shot's own head counts the armor (D-140)
+                times = next(
+                    (
+                        r.armor_times
+                        for k, r in self.pack.items.items()
+                        if k.lower() == shot[0].lower()
+                    ),
+                    times,
+                )
         closed: list[StateDelta] = []
         person = fights.brawler(foe)
         brawl, turned, bare = bool(fight.get("brawl")) and person, "", False
@@ -6963,10 +6986,11 @@ class D20:
                     knocked = self._knock_out(target, foe, out, dice, slip, state)
                     deltas += knocked
                     details["knocked_out"] = bool(knocked)
-                    details["knock_out"] = True
+                    details.update(knock_out=True, no_harm=True)
                     damage = 0
                 if shot and shot[1].stun and foe.get("creature") != "monster":  # D-140
                     deltas += self._stun_shot(target, foe, damage, dice, slip, fight)
+                    details["no_harm"] = True  # a critical pick can't add harm back
                     damage = 0
                 if shot and shot[1].barbed and damage:  # a hunting arrow's barbs stick
                     deltas.append(StateDelta("set", target, kit.BARBED, action.actor))
@@ -7619,8 +7643,8 @@ class D20:
                 summary=f"{resolution.summary}. A critical hit: the weapon's dice are doubled",
                 details={**details, "crit": False, "crit_pick": pick.choice},
             )
-        if not weapon.piercing:
-            raise IntentError("only a piercing weapon can ignore armor")
+        if not weapon.piercing or details.get("no_harm"):
+            raise IntentError("only a piercing weapon that harms can ignore armor")
         weapon_dice, word = details["weapon_dice"], "it pierces the armor"
         foe = state["entities"][target]
         kind = details.get("damage_type", next(iter(weapon.types), None))
@@ -7661,7 +7685,7 @@ class D20:
         damage = self._resisted(
             foe, kind, max(0, details["weapon_dice"] + details["extra"] - armor)
         )
-        damage = 0 if weapon.harmless else damage
+        damage = 0 if weapon.harmless or details.get("no_harm") else damage
         deltas = [
             d
             for d in resolution.deltas

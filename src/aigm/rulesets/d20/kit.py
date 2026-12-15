@@ -216,6 +216,8 @@ def special_shot(
     shot = rule.shot
     if shot.holder and not any(k.lower() == shot.holder.lower() for k in items):
         raise IntentError(f"the {key} must be carried in a {shot.holder}")
+    if why := overfull(rules, items):  # more shots than their holders take
+        raise IntentError(f"the {why}: put the rest away first")
     if shot.lit and not has_fire(rules, char, params):
         raise IntentError(f"lighting the {key} needs a fire at hand")
     return key, shot
@@ -249,29 +251,29 @@ def spend(char: JSON, deltas: list[StateDelta], actor: str, key: str) -> StateDe
     return StateDelta("set", actor, "items", {k: n for k, n in items.items() if n > 0})
 
 
-def oil_armor(rules: D20, char: JSON, kind: str | None) -> int:
-    """More armor from oils working on the worn armor, against this damage type."""
+def _oils(rules: D20, char: JSON) -> list[Oil]:
+    """The oils working on the armor worn now: an oil stays with the armor it was worked
+    into, not with the character."""
     worn = rules.pack.armor.get(char.get("armor") or "")
     if worn is None:
-        return 0
-    total = 0
-    for entry in char.get(OILED) or []:
-        oil = (rule := _rule(rules, entry.get("item", ""))) and rule.oil
-        if not oil or (oil.nonmetal and worn.metal):
-            continue
-        if oil.against is None or oil.against == kind:
-            total += oil.armor
-    return total
+        return []
+    return [
+        oil
+        for entry in char.get(OILED) or []
+        if entry.get("armor") == char.get("armor")
+        and (oil := (rule := _rule(rules, entry.get("item", ""))) and rule.oil)
+        and not (oil.nonmetal and worn.metal)
+    ]
+
+
+def oil_armor(rules: D20, char: JSON, kind: str | None) -> int:
+    """More armor from oils working on the worn armor, against this damage type."""
+    return sum(o.armor for o in _oils(rules, char) if o.against is None or o.against == kind)
 
 
 def cleared(rules: D20, char: JSON) -> set[str]:
     """Skills the worn armor gives no bane on while an oil works."""
-    out = set()
-    for entry in char.get(OILED) or []:
-        rule = _rule(rules, entry.get("item", ""))
-        if rule and rule.oil and rule.oil.clears:
-            out.add(rule.oil.clears)
-    return out
+    return {o.clears for o in _oils(rules, char) if o.clears}
 
 
 def flame_type(char: JSON, held: object) -> str | None:
@@ -291,6 +293,26 @@ def fitted(rules: D20, char: JSON, key: object, weapon: Weapon) -> tuple[Weapon,
     ]  # fmt: skip
     need, more = sum(f.requires for f in fits), sum(f.damage for f in fits)
     return (replace(weapon, requires=weapon.requires + need) if need else weapon), more
+
+
+def tidy(char: JSON, actor: str) -> list[StateDelta]:
+    """Fittings and misfits are kept by item name: once the item is gone from the
+    character (sold, dropped, given), they no longer apply."""
+    from aigm.rulesets.d20 import gear
+
+    have = {*_items(char), *gear.ready(char)}
+    have |= {char.get(s) for s in ("weapon", "shield", "armor", "helmet")}
+    out = []
+    fits = char.get(FITTED) or {}
+    if kept := {k: v for k, v in fits.items() if k in have}:
+        if kept != fits:
+            out.append(StateDelta("set", actor, FITTED, kept))
+    elif fits:
+        out.append(StateDelta("set", actor, FITTED, None))
+    misfits = char.get(UNFITTED) or []
+    if (left := [k for k in misfits if k in have]) != misfits:
+        out.append(StateDelta("set", actor, UNFITTED, left or None))
+    return out
 
 
 def chained(rules: D20, char: JSON, key: object) -> bool:
@@ -320,6 +342,8 @@ def use(
         if not isinstance(held, str) or held not in rules.pack.weapons:
             raise IntentError(f"{who} holds no {slot} to fix the {key} to")
         fits = dict(char.get(FITTED) or {})
+        if key in fits.get(held, []):
+            raise IntentError(f"the {held} already has a {key}")
         fits[held] = [*fits.get(held, []), key]
         sets[FITTED] = fits
         summary = f"{who} fixes the {key} to the {held}"
@@ -341,7 +365,7 @@ def use(
             raise IntentError(f"the {key} works only on armor that isn't metal")
         until = state.get("clock", 0) + STRETCH
         kept = [e for e in char.get(OILED) or [] if e.get("item") != key]
-        sets[OILED] = [*kept, {"item": key, "until": until}]
+        sets[OILED] = [*kept, {"item": key, "until": until, "armor": char["armor"]}]
         summary = f"{who} works the {key} into the {char['armor']}, good for a stretch"
     else:
         raise IntentError(f"the rules give {key} no effect to use")
@@ -437,7 +461,11 @@ def reel(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
     target = action.params.get("target")
     char = chars[action.actor]
     who = entity_title(char) or action.actor
-    if not fight or target not in chars or chars[target].get(BARBED) != action.actor:
+    if (
+        not fight
+        or target not in rules._foes_up(state)
+        or chars[target].get(BARBED) != action.actor
+    ):
         raise IntentError(f"{who} has no barbed line in that foe")
     foe = chars[target]
     foe_name = entity_title(foe) or target
@@ -471,10 +499,23 @@ def is_shot(rules: D20, key: str) -> bool:
     return rule is not None and rule.shot is not None
 
 
+def is_lit(rules: D20, key: str) -> bool:
+    """Whether the item is a special shot that must be lit to shoot."""
+    rule = _rule(rules, key)
+    return rule is not None and rule.shot is not None and rule.shot.lit
+
+
 def ammo_plus(rules: D20, key: str | None) -> int:
     """How much more armor counts against shots of this ammo, such as stone heads."""
     rule = _rule(rules, key) if key else None
     return rule.armor_plus if rule else 0
+
+
+FIRE_NEAR = {
+    "type": "boolean",
+    "description": "As game master: true only when a fire is at hand to light a shot or an "
+    "oil from.",
+}
 
 
 def attack_fields(rules: D20) -> JSON:
@@ -487,11 +528,7 @@ def attack_fields(rules: D20) -> JSON:
             "enum": shots,
             "description": "A special arrow or bolt to shoot, used up; leave out for plain ammo.",
         },
-        "fire_near": {
-            "type": "boolean",
-            "description": "As game master: true only when a fire is at hand to light a shot "
-            "or an oil from.",
-        },
+        "fire_near": FIRE_NEAR,
     }
 
 

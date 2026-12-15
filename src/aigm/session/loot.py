@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from aigm.coins import purse
 from aigm.core import GameState
 from aigm.core.names import entity_title
+from aigm.finds import in_use
 from aigm.pipeline.items import carried
 from aigm.pipeline.treasure import finds
 from aigm.ruleset import Coins, Loot, TreasureDeck
@@ -102,7 +103,7 @@ def loot_view(
                 picks += [(f"{lb} ({who})", f"I take {w} from {who}.") for lb, w in things]
                 every += [f"{w} from {who}" for _, w in things]
             take = f"I take {{}} from {who}."
-            cards += [c for k in held if (c := _card(state, ruleset, k, lead, take.format(k)))]
+            cards += [c for k in counts if (c := _card(state, ruleset, k, lead, take.format(k)))]
     if not lines and not cards:
         return None
     take_all = "I take everything here: " + ", ".join(every) + "." if every else ""
@@ -110,10 +111,11 @@ def loot_view(
 
 
 def carried_finds(state: GameState, ruleset: object, pcs: Collection[str]) -> dict[str, FindView]:
-    """The special finds the party carries, by item name, for the inventory."""
+    """The special finds the party carries, wields or wears, by item name, for the sheet."""
     out = {}
     for pc in pcs:
-        for key in carried(state.entities[pc].attrs):
+        attrs = state.entities[pc].attrs
+        for key in [*carried(attrs), *(r["find"] for r in in_use(attrs).values())]:
             if (card := _card(state, ruleset, key, pc, "")) is not None:
                 out[key] = card
     return out

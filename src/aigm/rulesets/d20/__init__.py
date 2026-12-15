@@ -111,7 +111,7 @@ from aigm.core.board import Board, parse_square
 from aigm.core.delta import CLOCK_TARGET, FIGHT_TARGET, SCENE_TARGET
 from aigm.core.names import entity_label, entity_name, entity_title
 from aigm.dice import BACKGROUND, Dice
-from aigm.finds import AWAY, IN_USE, in_use
+from aigm.finds import DROPPED, IN_USE, SLOTS, in_use
 from aigm.ruleset import (
     CREATURE_WORDS,
     DANGER_WORDS,
@@ -6501,10 +6501,10 @@ class D20:
             StateDelta("set", action.actor, "weapon", dropped),
             StateDelta("set", action.actor, "dropped_weapon", None),
         ]
-        row = (char.get(IN_USE) or {}).get("weapon")
+        row = (char.get(IN_USE) or {}).get(DROPPED)
         if isinstance(row, dict) and row.get("item") == dropped:  # the find again (D-136)
-            back = {k: v for k, v in row.items() if k != AWAY}
-            deltas.append(StateDelta("set", action.actor, IN_USE, {**char[IN_USE], "weapon": back}))
+            table = {k: v for k, v in char[IN_USE].items() if k != DROPPED}
+            deltas.append(StateDelta("set", action.actor, IN_USE, {**table, "weapon": row}))
         if away:
             deltas.append(StateDelta("set", action.actor, "weapon_away", None))
         if char.get("weapon_stuck") and self.pack.strength:
@@ -7877,9 +7877,7 @@ class D20:
             return value is None or (isinstance(value, str) and value in state["entities"])
         if path == IN_USE:  # special finds in a slot, kept by code (D-136)
             return isinstance(value, dict) and all(
-                k in ("weapon", "shield", "armor", "helmet")
-                and isinstance(r, dict)
-                and r.get("find")
+                k in (*SLOTS, DROPPED) and isinstance(r, dict) and r.get("find")
                 for k, r in value.items()
             )
         if path == "items":  # kept by code (issue #271)

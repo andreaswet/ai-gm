@@ -206,3 +206,15 @@ def test_looting_a_beaten_wearer_takes_the_find_by_name() -> None:
     state = _state(**{IN_USE: {"weapon": row}})
     worn = RS.worn_gear("pc", state)
     assert "Thorn" in worn and "Sword" not in worn
+
+
+def test_two_named_weapons_survive_a_disarm_and_a_swap() -> None:
+    row = {"find": "Thorn", "item": "Sword", "effect": "damage_bonus"}
+    state = _state(weapon=None, dropped_weapon="Sword", items={"Fine blade": 1})
+    state["entities"]["pc"][IN_USE] = {"weapon": row}
+    wren = _after(state, _do(state, "pick_up", item="Fine blade"))
+    assert in_use(wren)["weapon"]["find"] == "Fine blade" and wren[IN_USE]["dropped_weapon"] == row
+    wren = _after(state, _do(state, "stow"))
+    assert wren["items"] == {"Fine blade": 1} and wren[IN_USE] == {"dropped_weapon": row}
+    back = _after(state, _do(state, "pick_up"))  # the dropped weapon
+    assert in_use(back)["weapon"]["find"] == "Thorn"

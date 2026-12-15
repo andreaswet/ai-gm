@@ -19,9 +19,11 @@ IN_USE = "finds_in_use"
 The effect is copied once, as a find's effect never changes after it is picked."""
 
 
-AWAY = "away"
-"""A slot row's mark: the find was knocked from the hand and another weapon taken up, so
-the slot's key is not the find until the dropped weapon is picked up again."""
+SLOTS = ("weapon", "shield", "armor", "helmet")
+"""The slots a find may be in."""
+DROPPED = "dropped_weapon"
+"""The row of a find knocked from the hand once another weapon is taken up: it waits with
+the dropped weapon until that is picked up again."""
 
 
 def records(state: JSON) -> dict[str, JSON]:
@@ -38,8 +40,8 @@ def in_use(attrs: JSON) -> dict[str, JSON]:
     return {
         slot: row
         for slot, row in table.items()
-        if isinstance(row, dict)
+        if slot in SLOTS
+        and isinstance(row, dict)
         and isinstance(row.get("find"), str)
         and attrs.get(slot) == row.get("item")
-        and not row.get(AWAY)
     }

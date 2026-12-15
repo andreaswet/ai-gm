@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING
 
 from aigm.core.delta import FIGHT_TARGET
 from aigm.core.names import entity_title
-from aigm.finds import AWAY, IN_USE, in_use, records
+from aigm.finds import DROPPED, IN_USE, in_use, records
 from aigm.ruleset import JSON, Action, Button, IntentError, Resolution, StateDelta
 from aigm.rulesets.d20 import treasure
 
@@ -104,9 +104,16 @@ def resolve(rules: D20, action: Action, state: JSON) -> Resolution:
 
     def done(summary: str, **fields: object) -> Resolution:
         row = (char.get(IN_USE) or {}).get("weapon")
-        if fields.get("weapon") and IN_USE not in fields and isinstance(row, dict):
-            # another weapon in hand: a disarmed find stays with the dropped weapon (D-136)
-            fields[IN_USE] = _uses(char, "weapon", {**row, AWAY: True})
+        if (
+            fields.get("weapon")
+            and isinstance(row, dict)
+            and "weapon" not in in_use(char)
+            and char.get(DROPPED) == row.get("item")
+        ):  # another weapon in hand: a disarmed find waits with the dropped one (D-136)
+            table = dict(fields.get(IN_USE, char.get(IN_USE)) or {})
+            if table.get("weapon") is row or table.get("weapon") == row:
+                del table["weapon"]
+            fields[IN_USE] = {**table, DROPPED: row}
         deltas = [StateDelta("set", action.actor, k, v) for k, v in fields.items()]
         return Resolution(True, summary, deltas)
 

@@ -20,16 +20,19 @@ from aigm.core.delta import FIGHT_TARGET
 from aigm.core.names import entity_title
 from aigm.finds import DROPPED, IN_USE, in_use, records
 from aigm.ruleset import JSON, Action, Button, IntentError, Resolution, StateDelta
-from aigm.rulesets.d20 import treasure
+from aigm.rulesets.d20 import equipment, riding, treasure
 
 if TYPE_CHECKING:
     from aigm.rulesets.d20 import D20
+    from aigm.rulesets.d20.pack import Armor
 
 AT_HAND = "at_hand"
 GROUND = "ground"
-FREE = ("draw", "stow", "drop")
+FREE = ("draw", "stow", "drop", "visor")
 """Gear actions that are free on the character's own turn."""
 SLOTS = ("armor", "helmet")
+MOUNT = "mount"
+"""The slot for armor put on one of the character's mounts (D-140)."""
 
 
 def ready(char: JSON) -> list[str]:
@@ -219,22 +222,40 @@ def resolve(rules: D20, action: Action, state: JSON) -> Resolution:
             fields = {"weapon": weapon, "items": items, IN_USE: _uses(char, "weapon", row)}
             return done(f"{who} takes {key} out of the pack", **fields)
         return done(f"{who} takes the {key} out of the pack", weapon=key, items=items)
+    if action.kind == "visor":  # a two-mode helmet (D-140)
+        helmet = rules.pack.helmets.get(char.get("helmet") or "")
+        if helmet is None or helmet.visor is None:
+            raise IntentError(f"{who} wears no helmet with a visor")
+        down = not char.get(equipment.VISOR)
+        verb = "lowers" if down else "raises"
+        return done(f"{who} {verb} the visor", **{equipment.VISOR: down or None})
     slot = action.params.get("slot")
+    if slot == MOUNT and rules.pack.gear.mount_armor:
+        return _mount_armor(rules, action, char, who, items, thing)
     if slot not in SLOTS:
         raise IntentError("name armor or helmet")
     worn = char.get(slot)
+    table = rules.pack.armor if slot == "armor" else rules.pack.helmets
     if action.kind == "take_off":
         if not worn:
             raise IntentError(f"{who} wears no {slot}")
         if find := in_use(char).get(slot, {}).get("find"):  # back in the pack by its name
             items[find] = items.get(find, 0) + 1
             fields = {slot: None, "items": items, IN_USE: _uses(char, slot, None)}
-            return done(f"{who} takes off {find}", **fields)
+            busy = _donning(rules, action, state, slot, table.get(worn), on=False)
+            extra = {equipment.VISOR: None} if slot == "helmet" else {}
+            return done(f"{who} takes off {find}{busy[1]}", **fields, **busy[0], **extra)
         items[worn] = items.get(worn, 0) + 1
-        return done(f"{who} takes off the {worn}", **{slot: None, "items": items})
+        busy = _donning(rules, action, state, slot, table.get(worn), on=False)
+        extra = {equipment.VISOR: None} if slot == "helmet" else {}
+        return done(
+            f"{who} takes off the {worn}{busy[1]}",
+            **{slot: None, "items": items},
+            **busy[0],
+            **extra,
+        )
     if worn:
         raise IntentError(f"{who} already wears the {worn}")
-    table = rules.pack.armor if slot == "armor" else rules.pack.helmets
     key = next((k for k in items if k.lower() == thing.lower()), None)
     place = _slot(rules, state, key) if key is not None else None
     if key is None or (key not in table and (place is None or place[0] != slot)):
@@ -243,8 +264,58 @@ def resolve(rules: D20, action: Action, state: JSON) -> Resolution:
     if place is not None:  # a special find, worn as its pack armor (D-136)
         fields = {slot: place[1], "items": items}
         fields[IN_USE] = _uses(char, slot, _row(state, key, place[1]))
-        return done(f"{who} puts on {key}", **fields)
-    return done(f"{who} puts on the {key}", **{slot: key, "items": items})
+        busy = _donning(rules, action, state, slot, table.get(place[1]), on=True)
+        return done(f"{who} puts on {key}{busy[1]}", **fields, **busy[0])
+    busy = _donning(rules, action, state, slot, table[key], on=True)
+    return done(f"{who} puts on the {key}{busy[1]}", **{slot: key, "items": items}, **busy[0])
+
+
+def _donning(
+    rules: D20, action: Action, state: JSON, slot: str, piece: Armor | None, on: bool
+) -> tuple[JSON, str]:
+    """In a fight, armor takes a round per point to put on or off, half (rounded up) with
+    a helper present (D-140). The first round is this action; the rest are kept on the
+    sheet and the piece counts only once it is on."""
+    fight = state.get("fight")
+    if not (rules.pack.gear.don_time and fight and piece and piece.value > 1):
+        return {}, ""
+    helper = action.params.get("helper")
+    helped = isinstance(helper, str) and helper in (state.get("scene") or {}).get("present", [])
+    rounds = -(-piece.value // 2) if helped and helper != action.actor else piece.value
+    if rounds <= 1:
+        return {}, ""
+    busy = {"slot": slot, "left": rounds - 1, "on": on}
+    return {equipment.DONNING: busy}, f" (busy {rounds - 1} more round{'s' * (rounds > 2)})"
+
+
+def _mount_armor(
+    rules: D20, action: Action, char: JSON, who: str, items: dict[str, int], thing: str
+) -> Resolution:
+    """Put armor on, or take it off, one of the character's mounts (D-140)."""
+    owned = [k for k in items if k in rules.pack.mounts]
+    ridden = char.get(riding.RIDING)
+    mount = action.params.get("mount") or ridden or (owned[0] if len(owned) == 1 else None)
+    if mount not in rules.pack.mounts or (mount not in owned and mount != ridden):
+        raise IntentError(f"name which of {who}'s mounts")
+    worn = dict(char.get(equipment.MOUNT_ARMOR) or {})
+    if action.kind == "take_off":
+        if mount not in worn:
+            raise IntentError(f"the {mount.lower()} wears no armor")
+        items[worn[mount]] = items.get(worn[mount], 0) + 1
+        piece = worn.pop(mount)
+        fields = {equipment.MOUNT_ARMOR: worn or None, "items": items}
+        deltas = [StateDelta("set", action.actor, k, v) for k, v in fields.items()]
+        return Resolution(True, f"{who} takes the {piece} off the {mount.lower()}", deltas)
+    if mount in worn:
+        raise IntentError(f"the {mount.lower()} already wears the {worn[mount]}")
+    key = next((k for k in items if k in rules.pack.armor and k.lower() == thing.lower()), None)
+    if key is None:
+        raise IntentError(f"{who} carries no {thing or 'armor'} to put on the {mount.lower()}")
+    _take(items, key)
+    worn[mount] = key
+    fields = {equipment.MOUNT_ARMOR: worn, "items": items}
+    deltas = [StateDelta("set", action.actor, k, v) for k, v in fields.items()]
+    return Resolution(True, f"{who} puts the {key} on the {mount.lower()}", deltas)
 
 
 def _row(state: JSON, name: str, key: str) -> JSON:
@@ -274,7 +345,22 @@ def schema(rules: D20) -> list[JSON]:
         }
 
     item = {"type": "string", "description": "Its name as the character's sheet shows it."}
-    slot = {"enum": list(SLOTS)}
+    mount = rules.pack.gear.mount_armor
+    slot = {"enum": [*SLOTS, *([MOUNT] if mount else [])]}
+    fields = {
+        "slot": slot,
+        **(
+            {"mount": {"type": "string", "description": "Which mount, for slot mount."}}
+            if mount
+            else {}
+        ),
+        **(
+            {"helper": {"type": "string", "description": "Exact ID of someone who helps."}}
+            if rules.pack.gear.don_time
+            else {}
+        ),
+    }
+    visor = any(h.visor for h in rules.pack.helmets.values())
     return [
         spec(
             "draw",
@@ -292,16 +378,17 @@ def schema(rules: D20) -> list[JSON]:
         spec(
             "take_off",
             "Take off worn armor or a helmet (an action in a fight).",
-            {"slot": slot},
+            fields,
             "slot",
         ),
         spec(
             "put_on",
             "Put on armor or a helmet the character carries (an action in a fight).",
-            {"slot": slot, "item": item},
+            {**fields, "item": item},
             "slot",
             "item",
         ),
+        *([spec("visor", "Raise or lower the helmet's visor (free).", {})] if visor else []),
     ]
 
 

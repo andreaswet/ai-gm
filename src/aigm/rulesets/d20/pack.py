@@ -155,6 +155,8 @@ class Armor:
     """Sides of an extra die on the wearer's unarmed hits (D-140)."""
     boon: str | None = None
     """An attribute: once a session, a boon on a skill of it while worn (D-140)."""
+    visor: str | None = None
+    """A helmet with a visor: the helmet it counts as while the visor is lowered (D-140)."""
 
 
 @dataclass(frozen=True)
@@ -795,6 +797,10 @@ def _pack(data: dict[str, Any]) -> RulesPack:
     if unarmed is not None and unarmed not in weapons:
         raise ValueError("combat.unarmed must name a weapon in the pack's list")
     helmets = _armor(data.get("helmets", {}), skills)
+    if any(
+        h.visor is not None and h.visor not in helmets for h in (*armor.values(), *helmets.values())
+    ):
+        raise ValueError("a visor must name another helmet in the pack")
     properties = read_properties(data.get("armor_properties"), attributes)
     worked = made_armor(properties, armor, False)
     worked_helmets = made_armor(properties, helmets, True)
@@ -1174,11 +1180,13 @@ def _armor(rows: dict[str, Any], skills: dict[str, str]) -> dict[str, Armor]:
             raise ValueError(f"{where}: bane must list skills from the skill list")
         if len(set(bane)) != len(bane):
             raise ValueError(f"{where}: bane must list distinct skills")
+        visor = row.get("visor")
         armor[name] = Armor(
             value,
             {_text(k, where): v for k, v in extra.items()},
             tuple(bane),
             _flag(row, "metal", where),
+            visor=None if visor is None else _text(visor, f"{where} visor"),
         )
     return armor
 

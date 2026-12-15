@@ -280,11 +280,20 @@ def _donning(
     if not (rules.pack.gear.don_time and fight and piece and piece.value > 1):
         return {}, ""
     helper = action.params.get("helper")
-    helped = isinstance(helper, str) and helper in (state.get("scene") or {}).get("present", [])
-    rounds = -(-piece.value // 2) if helped and helper != action.actor else piece.value
+    friends = [*(state.get("party") or []), *fight.get("pcs", [])]
+    mate = state["entities"].get(helper) if isinstance(helper, str) else None
+    helped = (
+        mate is not None
+        and helper != action.actor
+        and helper in (state.get("scene") or {}).get("present", [])
+        and (helper in friends or mate.get("companion") is True)
+        and not mate.get("dead")
+        and mate.get("hp", 1) > 0
+    )  # an ally up and present, not a foe
+    rounds = -(-piece.value // 2) if helped else piece.value
     if rounds <= 1:
         return {}, ""
-    busy = {"slot": slot, "left": rounds - 1, "on": on}
+    busy = {"slot": slot, "left": rounds, "on": on}  # this turn's upkeep counts the first
     return {equipment.DONNING: busy}, f" (busy {rounds - 1} more round{'s' * (rounds > 2)})"
 
 

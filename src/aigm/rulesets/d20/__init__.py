@@ -3457,6 +3457,7 @@ class D20:
             brawl_blow = capture or (bool(fight and fight.get("brawl")) and fights.brawler(char))
             damage, defence, defended, counter_damage, moved_by = 0, None, False, None, 0
             ward_cut = fewer_dice = 0
+            dent: JSON = {}  # a demon's dent lands after this blow (D-140)
             critical = "double"
             effects: list[str] = []
             broken = None
@@ -3623,11 +3624,9 @@ class D20:
                 )
                 if reaction is not None:
                     defence_slip.extend(["Bane", f"{target_name}: {r}"] for r in reaction.banes)
-                    fight, worn, lines = self._defence_after(
+                    fight, dent, lines = self._defence_after(
                         defence, reaction, changes[target], target, fight
                     )
-                    for path, value in worn.items():
-                        changes.set(target, path, value)
                     defence_slip.extend(["Demon", line] for line in lines)
                     crit = roll.natural == NATURAL_SUCCESS
                     natural = reaction.natural == NATURAL_SUCCESS
@@ -3808,6 +3807,8 @@ class D20:
             if ward_cut and damage:
                 damage = max(0, damage - ward_cut)
                 attacks[-1].update(damage=damage, softened=ward_cut)
+            for path, value in dent.items():
+                changes.set(target, path, value)
             # A fall before this turn's upkeep waits a turn for its first death roll.
             self._hurt(changes, target, damage, True, before, harm, brawl_blow)
             if monster is not None and monster.drain and damage:
@@ -5132,6 +5133,7 @@ class D20:
             self.pack.hunger,
             self.pack.experience,
             self.pack.sunlight,
+            self.pack.gear.don_time,  # armor half on ticks each round (D-140)
         )
         if rules is None and not any(extra):
             return None
@@ -5265,10 +5267,10 @@ class D20:
             if donning.get("slot") == slot and donning.get("on"):
                 continue
             piece = table[name]
-            if piece.visor is not None and char.get(equipment.VISOR):
+            if slot == "helmet" and piece.visor in table and char.get(equipment.VISOR):
                 piece = table[piece.visor]
-            if dents.get(slot):
-                piece = replace(piece, value=max(0, piece.value - dents[slot]))
+            if dents.get(name):
+                piece = replace(piece, value=max(0, piece.value - dents[name]))
             out.append((name, slot, piece))
         return out
 
@@ -5350,7 +5352,7 @@ class D20:
         slot = next((s for s in ("armor", "helmet") if s in worn), None)
         if gear.armor_wear and slot is not None:
             dents = dict(char.get(equipment.DENTS) or {})
-            dents[slot] = dents.get(slot, 0) + 1
+            dents[worn[slot]] = dents.get(worn[slot], 0) + 1  # by the piece, not the slot
             sets[equipment.DENTS] = dents
             lines.append(f"{who}'s {worn[slot].lower()} is dented")
         return fight, sets, lines

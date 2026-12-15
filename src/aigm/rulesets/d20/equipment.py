@@ -315,8 +315,9 @@ def repair(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
     name = entity_title(char) or action.actor
     item = action.params.get("item")
     dents = char.get(DENTS) or {}
-    slot = next((k for k in ("armor", "helmet") if item and char.get(k) == item), None)
-    if slot is not None and dents.get(slot):
+    carried = item in (char.get("items") or {}) or item in (char.get("armor"), char.get("helmet"))
+    if isinstance(item, str) and carried and dents.get(item):  # worn or carried (D-140)
+        slot = "helmet" if item in rules.pack.helmets else "armor"
         return _mend_armor(rules, action, state, dice, slot, item)
     if not isinstance(item, str) or item not in (char.get("weapon"), char.get("shield")):
         raise IntentError("choose a weapon or shield in hand, or dented armor worn, to repair")
@@ -378,7 +379,7 @@ def _mend_armor(
     result = rules.resolve(Action("test", action.actor, test), state, dice)
     if not result.success:
         return result
-    left = {k: v for k, v in (char.get(DENTS) or {}).items() if k != slot}
+    left = {k: v for k, v in (char.get(DENTS) or {}).items() if k != item}
     delta = StateDelta("set", action.actor, DENTS, left or None)
     summary = f"{name} mends the {item} over a {unit}"
     return replace(result, summary=summary, deltas=[*result.deltas, delta])

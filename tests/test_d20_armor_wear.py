@@ -67,7 +67,7 @@ def test_a_demon_on_a_dodge_knocks_down_and_dents_armor(rules: D20) -> None:
     char = state["entities"]["pc"]
     fight, worn, lines = rules._defence_after("dodge", _roll(20), char, "pc", state["fight"])
     assert fights.is_prone(fight, "pc")
-    assert worn == {equipment.DENTS: {"armor": 1}}
+    assert worn == {equipment.DENTS: {"Plate": 1}}
     assert lines == ["Wren stumbles and falls", "Wren's plate is dented"]
     dented = {**char, **worn}
     assert rules._armor(dented, "slash") == rules._armor(char, "slash") - 1
@@ -86,7 +86,7 @@ def test_a_dragon_on_a_dodge_moves_up_to_four_meters(rules: D20) -> None:
 def test_dented_armor_is_mended_with_tools_and_crafting(rules: D20) -> None:
     state = _state(rules, armor="Plate", crafting_tools=True)
     state["fight"] = None
-    state["entities"]["pc"][equipment.DENTS] = {"armor": 2}
+    state["entities"]["pc"][equipment.DENTS] = {"Plate": 2}
     result = rules.resolve(Action("repair", "pc", {"item": "Plate"}), state, Scripted(1))
     assert result.success and "mends the Plate over a shift" in result.summary
     assert StateDelta("set", "pc", equipment.DENTS, None) in result.deltas
@@ -99,24 +99,24 @@ def test_armor_takes_a_round_a_point_to_put_on_in_a_fight(rules: D20) -> None:
     state = _state(rules, items={"Plate": 1})
     put_on = Action("put_on", "pc", {"slot": "armor", "item": "Plate"})
     result = rules.resolve(put_on, state, Dice(1))
-    busy = {"slot": "armor", "left": 2, "on": True}  # Plate is 3
+    busy = {"slot": "armor", "left": 3, "on": True}  # Plate is 3; this turn's upkeep counts one
     assert StateDelta("set", "pc", equipment.DONNING, busy) in result.deltas
+    assert "busy 2 more rounds" in result.summary
     char = {**state["entities"]["pc"], "armor": "Plate", equipment.DONNING: busy}
     assert rules._worn_armor(char) == []
     state["entities"]["pc"].update(armor="Plate", **{equipment.DONNING: busy})
     assert "busy with their armor" in (rules.cannot_act(Action("attack", "pc"), state) or "")
+    upkeep = rules.upkeep(state, Dice(1))  # the same turn's upkeep, as the pipeline runs it
+    assert upkeep is not None
+    assert StateDelta("set", "pc", equipment.DONNING, {**busy, "left": 2}) in upkeep.deltas
     helped = Action("put_on", "pc", {"slot": "armor", "item": "Plate", "helper": "ash"})
     fresh = _state(rules, items={"Plate": 1})
+    fresh["party"].append("ash")
     after = rules.resolve(helped, fresh, Dice(1))
-    assert StateDelta("set", "pc", equipment.DONNING, {**busy, "left": 1}) in after.deltas
-    ticked: list[tuple[str, str, object]] = []
-
-    class Changes:
-        def set(self, eid: str, path: str, value: object) -> None:
-            ticked.append((eid, path, value))
-
-    equipment.don_tick(state, Changes())
-    assert ticked == [("pc", equipment.DONNING, {**busy, "left": 1})]
+    assert StateDelta("set", "pc", equipment.DONNING, {**busy, "left": 2}) in after.deltas
+    by_foe = Action("put_on", "pc", {"slot": "armor", "item": "Plate", "helper": "orc"})
+    alone = rules.resolve(by_foe, _state(rules, items={"Plate": 1}), Dice(1))
+    assert StateDelta("set", "pc", equipment.DONNING, busy) in alone.deltas  # no help
 
 
 def test_a_visor_switches_the_helmet_it_counts_as(rules: D20) -> None:
@@ -139,3 +139,12 @@ def test_armor_on_a_mount_slows_it_and_takes_off_damage(rules: D20) -> None:
     rider = {**state["entities"]["pc"], equipment.MOUNT_ARMOR: {"War pony": "Plate"}}
     assert riding.movement(rules, rider) == 16 - 3
     assert riding.armor(rules, rider) == 3
+
+
+def test_a_dent_stays_with_its_piece_and_is_mended_carried(rules: D20) -> None:
+    state = _state(rules, armor="Leather", items={"Plate": 1}, crafting_tools=True)
+    state["fight"] = None
+    state["entities"]["pc"][equipment.DENTS] = {"Plate": 1}
+    assert rules._armor(state["entities"]["pc"], "slash") == 1  # the leather is whole
+    result = rules.resolve(Action("repair", "pc", {"item": "Plate"}), state, Scripted(1))
+    assert result.success and StateDelta("set", "pc", equipment.DENTS, None) in result.deltas

@@ -797,10 +797,10 @@ def _pack(data: dict[str, Any]) -> RulesPack:
     if unarmed is not None and unarmed not in weapons:
         raise ValueError("combat.unarmed must name a weapon in the pack's list")
     helmets = _armor(data.get("helmets", {}), skills)
-    if any(
-        h.visor is not None and h.visor not in helmets for h in (*armor.values(), *helmets.values())
+    if any(a.visor is not None for a in armor.values()) or any(
+        h.visor is not None and h.visor not in helmets for h in helmets.values()
     ):
-        raise ValueError("a visor must name another helmet in the pack")
+        raise ValueError("only a helmet has a visor, naming another helmet in the pack")
     properties = read_properties(data.get("armor_properties"), attributes)
     worked = made_armor(properties, armor, False)
     worked_helmets = made_armor(properties, helmets, True)

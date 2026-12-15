@@ -15,6 +15,7 @@ from aigm.rulesets.d20.magic import Spell
 if TYPE_CHECKING:
     from aigm.dice import Dice
     from aigm.rulesets.d20 import D20, D20Roll
+    from aigm.rulesets.d20.pack import Weapon
 
 
 @dataclass(frozen=True)
@@ -174,7 +175,13 @@ def free_defences(
 
 
 def defend(
-    rules: D20, action: Action, state: JSON, target: str, dice: Dice
+    rules: D20,
+    action: Action,
+    state: JSON,
+    target: str,
+    dice: Dice,
+    feint: list[str] | None = None,
+    used: Weapon | None = None,
 ) -> tuple[str, D20Roll, str, abilities.Ability | None] | None:
     if not isinstance(action, DefendedAttack) or action.defence == "take":
         return None
@@ -183,12 +190,16 @@ def defend(
         return None
     how, _, item = action.defence.partition(":")
     how, _, name = how.partition("+")
+    struck = used or rules._wielded(state["entities"][action.actor])
+    if how == "parry" and struck is not None and struck.no_parry:
+        return None  # a blow that can't be parried (D-140)
     foe = state["entities"][target]
     weapon = rules.pack.weapons.get(item)
     banes = rules._song(state, target, True)
-    banes += rules._parry_banes(how, rules._wielded(state["entities"][action.actor]))
+    banes += rules._parry_banes(how, struck)
     if action.params.get("drop") and rules.pack.gear.special_attacks:
         banes.append("a drop strike")  # D-140
+    banes += feint or []
     reaction = rules._defend(
         how,
         foe,

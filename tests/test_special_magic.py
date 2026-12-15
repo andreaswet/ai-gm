@@ -173,3 +173,14 @@ def test_no_wp_cost_gives_back_the_wp_drawn_from_a_find() -> None:
     free = RS.choose(action, dragon, Pick("dragon_free"), state, Dice(1))
     rows = [d.value for d in free.deltas if d.target == CAMPAIGN_TARGET]
     assert rows[-1][FINDS]["Moonstone"][deck.STORED] == deck.STORE
+
+
+def test_a_find_cannot_pay_to_charge_itself() -> None:
+    state = _state(**{"Moonstone": STONE})
+    wren = state["entities"]["pc"]
+    wren.update(spells=["Fill the shell"], skills={**wren["skills"], "Tidecraft": 15})
+    with pytest.raises(IntentError, match="charge itself"):
+        _do(
+            state, "cast", Scripted(5), spell="Fill the shell", item="Moonstone",
+            wp_from="Moonstone", amount=2,
+        )  # fmt: skip

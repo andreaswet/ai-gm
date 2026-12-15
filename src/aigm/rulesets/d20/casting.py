@@ -232,7 +232,14 @@ def cast(rules: D20, action: Action, state: JSON, dice: Dice, hold: bool = False
             changes.set(actor, arcana.BOUND, rest)
         slip.append(["Item", f"{spell.name} released from the {item}"])
     from_find: JSON = {}
-    if (source := treasure.mine(char, params.get("wp_from"), found)) and (
+    source = treasure.mine(char, params.get("wp_from"), found)
+    if (
+        source
+        and spell.effect == "charge"
+        and source == treasure.mine(char, params.get("item"), found)
+    ):
+        raise IntentError(f"{source} can't pay to charge itself")
+    if source and (
         store := treasure.stored(found[source])
     ):  # a special find that stores WP (D-137)
         drawn = min(store, wp_cost)
@@ -555,7 +562,7 @@ def choose(
             deltas = [d for d in deltas if d not in refund]
             if back := details.get("wp_from_find"):  # the find's WP comes back too (D-137)
                 now = records(_applied(state, deltas)).get(back["item"]) or {}
-                stored = treasure.stored(now) + back["wp"]
+                stored = min(treasure.STORE, treasure.stored(now) + back["wp"])
                 deltas.append(
                     treasure.record(
                         _applied(state, deltas), {back["item"]: {treasure.STORED: stored}}

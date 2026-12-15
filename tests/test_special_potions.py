@@ -133,3 +133,23 @@ def test_a_setting_place_may_list_hand_placed_treasure(tmp_path: Path) -> None:
     manifest.write_text(manifest.read_text().replace('history = "Old.", ', "", 1))
     with pytest.raises(SettingPackError, match="needs name, history"):
         load_setting_pack(pack)
+
+
+def test_a_coin_name_is_not_a_hand_placed_treasure() -> None:
+    units = RS.coin_units()
+    coin = {"name": next(iter(units)), "history": "Old.", "category": "clue"}
+    coin.update(item="Key", effect="clue", points_to="mill")
+    state = _place_state(specials=[coin])
+    state = _apply(state, draw_deltas(state, RS, Dice(1)))
+    assert not state.entities["vault"].attrs.get("items")
+
+
+def test_a_spell_potion_given_to_someone_works_on_them() -> None:
+    mend = {**SPELL, "spell": "Mend tide", deck.IDENTIFIED: True}
+    state = _state(**{"Green vial": mend})
+    ally = {"kind": "character", **RS.new_character({"name": "Bram"}), "hp": 1}
+    state["entities"]["ally"] = ally
+    state["scene"]["present"].append("ally")
+    state["party"].append("ally")
+    given = _use(state, "Green vial", targets=["ally"])
+    assert given.success and given.details["spell_target"] == "Bram"

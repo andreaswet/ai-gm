@@ -91,10 +91,13 @@ def draw_deltas(state: GameState, deck: object, dice: Dice) -> list[StateDelta]:
         drawn.append(find.special["card"])
         items[key] = 1
     taken = {*_names(state), *known, *items, *(n.lower() for n in deck.item_names())}
+    units = deck.coin_units() if isinstance(deck, Coins) else {}
     for row in placed if isinstance(placed, list) else []:
         name = row.get("name") if isinstance(row, dict) else None
         if not isinstance(name, str) or name.lower() in {t.lower() for t in taken}:
             continue  # a name already in play stays the one it names
+        if coin(name, units):
+            continue  # a coin's name would turn the find into money
         find = {k: row[k] for k in (*FIELDS, POINTS_TO) if k in row}
         if deck.check_find(find) is None and _leads(state, find):
             known[name] = {**find, "card": f"{place.id}:{name}"}

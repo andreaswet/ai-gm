@@ -6757,6 +6757,9 @@ class D20:
         if effect == "spell_once":
             keep = ("power", "target", "targets", "also", "indoors", "sparing")
             params = {k: v for k, v in action.params.items() if k in keep}
+            whom = action.params.get("targets")
+            if "target" not in params and isinstance(whom, list) and len(whom) == 1:
+                params["target"] = whom[0]  # the one it is given to (use_item's targets)
             cast = Action(
                 "cast", action.actor, {**params, "spell": find.get("spell"), "from_item": key}
             )

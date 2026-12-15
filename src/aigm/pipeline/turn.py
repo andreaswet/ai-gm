@@ -233,14 +233,19 @@ def _readable(reason: str, state: GameState) -> str | None:
     """A ruleset's refusal for the player: each entity ID in it replaced by its name.
 
     ``None`` for a model slip not meant for the player: a raw ID still quoted in it, or
-    a reason about the shape of the action's fields (IDs, lists, objects).
+    a field name such as ``instead_of``, or a reason about the shape of the action's
+    fields (IDs, lists, objects).
     """
     for entity_id in sorted(state.entities, key=len, reverse=True):
         if entity_id in reason and (title := entity_title(state.entities[entity_id].attrs)):
             reason = re.sub(
                 rf"(?<![\w-]){re.escape(entity_id)}(?![\w-])", lambda _, t=title: t, reason
             )
-    slip = re.search(r"'[\w-]*[_\d][\w-]*'", reason) or _SHAPE_WORDS.search(reason)
+    slip = (
+        re.search(r"'[\w-]*[_\d][\w-]*'", reason)
+        or re.search(r"\b[a-z]+_\w+", reason)  # a field name, such as instead_of
+        or _SHAPE_WORDS.search(reason)
+    )
     return None if slip or not reason.strip() else reason
 
 

@@ -34,7 +34,11 @@ def test_a_name_is_put_in_as_it_is() -> None:
 def test_a_raw_id_left_in_the_reason_is_a_model_slip() -> None:
     assert _readable("no helper 'npc_7'", _state()) is None
     assert _readable("unknown skill 'Juggling'", _state()) == "unknown skill 'Juggling'"
-    for slip in ("group must be a list of IDs", "the opponent must be an object"):
+    for slip in (
+        "group must be a list of IDs",
+        "the opponent must be an object",
+        "Any port needs the skill it replaces (instead_of)",
+    ):
         assert _readable(slip, _state()) is None
 
 

@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from aigm.dice import Dice, Roll
-from aigm.ruleset import Action, IntentError, StateDelta
+from aigm.ruleset import Action, Foe, IntentError, Resolution, StateDelta
 from aigm.rulesets.d20 import D20, abilities, equipment
 from aigm.rulesets.d20 import fight as fights
 from aigm.rulesets.d20.npc_combat import DefendedAttack
@@ -71,6 +71,59 @@ wp = 2
 [abilities."Master"]
 effect = "master"
 wp = 2
+
+[abilities."Iron skin"]
+effect = "defence_boon"
+when = "armored"
+amount = 3
+wp = 2
+
+[abilities."Elbows"]
+effect = "free_unarmed"
+when = "armored"
+amount = 3
+wp = 3
+
+[abilities."Riposte"]
+effect = "riposte"
+skills = ["Blades"]
+wp = 3
+
+[abilities."Bash back"]
+effect = "shield_bash"
+wp = 3
+
+[abilities."Trip"]
+effect = "hook_topple"
+when = "melee"
+wp = 2
+
+[abilities."Dance"]
+effect = "fence_step"
+when = "melee"
+wp = 1
+
+[abilities."Stone after stone"]
+effect = "quick_shot"
+skills = ["Slings"]
+wp = 3
+
+[abilities."Knife storm"]
+effect = "multi_throw"
+wp = 3
+
+[abilities."Trample"]
+effect = "ram"
+dice = [2, 6]
+wp = 3
+
+[abilities."Spurs"]
+effect = "spur"
+wp = 2
+
+[abilities."Hold the line"]
+effect = "warden"
+wp = 3
 """
 
 
@@ -95,7 +148,9 @@ def rules(tmp_path_factory: pytest.TempPathFactory) -> D20:
 
 
 ALL = ["Steady aim", "Wolf pack", "Crusher", "Hook", "Fake out", "Open vein", "Gut punch"]
-ALL += ["Deadeye", "Old soldier", "Orders", "Master"]
+ALL += ["Deadeye", "Old soldier", "Orders", "Master", "Iron skin", "Elbows", "Riposte"]
+ALL += ["Bash back", "Trip", "Dance", "Stone after stone", "Knife storm", "Trample", "Spurs"]
+ALL += ["Hold the line"]
 
 
 def _state(rules: D20, **pc: object) -> dict:
@@ -224,3 +279,109 @@ def test_weapon_mastery_lends_a_feature(rules: D20) -> None:
     assert any(d.path == equipment.BLEEDING for d in result.deltas)
     with pytest.raises(IntentError, match="weapon-mastery"):
         _attack(rules, state, Dice(1), feature="wounding")
+
+
+def test_heavy_armor_gives_a_parry_boon(rules: D20) -> None:
+    light = _state(rules, armor="Leather")["entities"]["pc"]
+    heavy = _state(rules, armor="Plate")["entities"]["pc"]
+
+    def names(c: dict) -> list[list[str]]:
+        combos = abilities.defence_combos(
+            rules.pack.abilities, c, "parry", False, rules._body_armor(c)
+        )
+        return [[a.name for a in combo] for combo in combos]
+
+    assert ["Iron skin"] in names(heavy) and ["Iron skin"] not in names(light)
+
+
+def test_an_armored_blow_keeps_the_action_and_has_a_bane(rules: D20) -> None:
+    state = _state(rules, weapon=None, armor="Plate")
+    result = _attack(rules, state, Dice(1), "Elbows")
+    assert "Elbows" in result.details["banes"] and result.details["free_ability"]
+    with pytest.raises(IntentError, match="armor of at least"):
+        _attack(rules, _state(rules, weapon=None), Dice(1), "Elbows")
+
+
+def _parried(rules: D20, pick: str, dice: Dice, option: str | None = None, **pc: object):
+    state = _state(rules, weapon="Sword", **pc)
+    state["fight"]["cards"] = {"orc": 1, "pc": 2}
+    act = Action("test", "pc", {"skill": "Climbing"}, foes=(Foe("orc"),))
+    picks = {"picks": [{"choice": pick, "option": option, "phase": "before"}]}
+    return rules.resolve_attacks(act, Resolution(True, "", [], picks), state, dice, phase="before")
+
+
+def test_a_riposte_strikes_back_after_a_parry_that_holds(rules: D20) -> None:
+    # Orc hits on 3, Wren parries on 2, ripostes on 3, sword 5 and bonus 1.
+    result = _parried(rules, "parry+Riposte", Scripted(3, 2, 3, 5, 1))
+    assert any(d.target == "orc" and d.path == "hp" and d.value < 30 for d in result.deltas)
+    assert any(d.target == "pc" and d.path == "wp" and d.value == 17 for d in result.deltas)
+
+
+def test_a_riposte_costs_nothing_when_the_parry_fails(rules: D20) -> None:
+    result = _parried(rules, "parry+Riposte", Scripted(3, 20, 2))
+    assert not any(d.target == "pc" and d.path == "wp" for d in result.deltas)
+
+
+def test_a_shield_bash_follows_a_shield_parry(rules: D20) -> None:
+    result = _parried(rules, "parry+Bash back", Scripted(3, 2, 3, 5, 1), "Sword", shield="Buckler")
+    assert not any(d.target == "orc" and d.path == "hp" for d in result.deltas)
+    dice = Scripted(3, 2, 3, 4, 1)
+    result = _parried(rules, "parry+Bash back", dice, "Buckler", shield="Buckler")
+    assert any(d.target == "orc" and d.path == "hp" and d.value < 30 for d in result.deltas)
+
+
+def test_a_hooking_blow_may_topple_even_when_dodged(rules: D20) -> None:
+    state = _state(rules, weapon="Sword")
+    params = {"target": "orc", "abilities": ["Trip"]}
+    act = DefendedAttack("attack", "pc", params, defence="dodge")
+    result = rules.resolve(act, state, Scripted(5, 3, 20))
+    assert result.details.get("defended")
+    falls = [d for d in result.deltas if d.target == "@fight"]
+    assert falls and fights.is_prone(falls[-1].value, "orc")
+
+
+def test_a_fencing_hit_moves_both(rules: D20) -> None:
+    state = _state(rules, weapon="Sword")
+    result = _attack(rules, state, Scripted(5, 3, 1), "Dance", step=2)
+    moved = [d for d in result.deltas if d.target == "@fight"]
+    assert moved and fights.distance(moved[-1].value, "orc", "pc") == 2
+
+
+def test_two_quick_shots_the_second_with_a_bane(rules: D20) -> None:
+    state = _state(rules, weapon="Sling", items={"Stones": 5})
+    result = _attack(rules, state, Dice(4), "Stone after stone")
+    assert result.details["variant"] == "Stone after stone"
+    assert ["Bane", "Stone after stone"] in result.details["slip"]
+
+
+def test_three_quick_throws_each_with_a_bane(rules: D20) -> None:
+    state = _state(rules, weapon="Javelin", at_hand=["Javelin", "Javelin"])
+    result = _attack(rules, state, Dice(4), "Knife storm", throws=3)
+    assert result.details["slip"].count(["Bane", "Knife storm"]) == 3
+    with pytest.raises(IntentError, match="more throwing weapons"):
+        _attack(rules, _state(rules, weapon="Javelin"), Dice(4), "Knife storm", throws=2)
+
+
+def test_a_ram_needs_a_run_on_a_trained_mount(rules: D20) -> None:
+    state = _state(rules, weapon="Sword", riding="War pony")
+    with pytest.raises(IntentError, match="ride at least"):
+        _attack(rules, state, Dice(1), "Trample")
+    state["fight"]["turn"] = {"pc": "pc", "moved": 12, "action": False, "dash": False, "free": []}
+    result = _attack(rules, state, Dice(3), "Trample")
+    assert result.details["free_ability"] and result.details["variant"] == "Trample"
+
+
+def test_spurs_give_the_mount_another_run(rules: D20) -> None:
+    state = _state(rules, riding="War pony")
+    result = rules.resolve(Action("ability", "pc", {"name": "Spurs"}), state, Dice(1))
+    assert result.details["spurred"] == 16
+
+
+def test_a_guard_strikes_the_foe_that_comes_in(rules: D20) -> None:
+    state = _state(rules, weapon="Hookblade", **{abilities.WARDING: "Hold the line"})
+    state["fight"]["cards"] = {"orc": 1, "pc": 2}
+    state["fight"] = fights.with_distance(state["fight"], "orc", 6)
+    act = Action("test", "pc", {"skill": "Climbing"}, foes=(Foe("orc"),))
+    result = rules.resolve_attacks(act, None, state, Scripted(1, 5, 5), phase="before")
+    assert any(d.target == "orc" and d.path == "hp" and d.value < 30 for d in result.deltas)
+    assert StateDelta("set", "pc", abilities.WARDING, None) in result.deltas

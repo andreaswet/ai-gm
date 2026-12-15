@@ -33,6 +33,8 @@ OWN_ACTION = (
     "animal_companion",
     "disguise",
     "order",
+    "spur",
+    "warden",
 )
 """Used on their own, with the ``ability`` action or the Use button. ``far_shot`` used on its
 own is told by the GM (seeing far); named on a shot it removes the range bane."""
@@ -48,8 +50,11 @@ ON_ATTACK = (
     "bleed",
     "daze",
     "master",
+    "free_unarmed",
+    "hook_topple",
+    "fence_step",
 )
-ON_HIT = ("extra_damage", "unarmed_dice", "extra_die", "bleed", "daze")
+ON_HIT = ("extra_damage", "unarmed_dice", "extra_die", "bleed", "daze", "fence_step")
 """Attack effects paid only on a hit (D-140): more damage dice, the weapon's own die once
 more, a bleeding wound for ``dice`` rounds, a bane on the target's next roll."""
 WHEN = (
@@ -65,6 +70,7 @@ WHEN = (
     "melee",
     "ally_near",
     "aimed",
+    "armored",
 )
 """When an attack ability fits: against a monster, on a sneak attack, with a two-handed
 weapon when the user hasn't moved this round, against someone who has hurt the user, or
@@ -73,15 +79,33 @@ only while no other player character or companion is with the user (the solo rul
 For ``defence_boon``: on a dodge, or on a parry with a
 shield (which may then parry a monster's attack, but not an area attack). ``ranged`` and
 ``melee``: a shot or a blow; ``ally_near``: a blow at a foe next to another of the party;
-``aimed``: a shot at the target the user took aim at (D-140)."""
+``aimed``: a shot at the target the user took aim at; ``armored``: a ``defence_boon`` on any
+parry while the user's worn armor is at least ``amount``, and a ``free_unarmed`` blow the
+same (D-140)."""
 PREY_DAYS = 1
 DAZED = "dazed"
 """Sheet key: a bane on the character's next roll, from a ``daze`` ability (D-140)."""
+WARDING = "warding"
+"""Sheet key: the ``warden`` ability readied: the next foe to step into reach is struck; WP
+is paid then (D-140)."""
 ORDERED = "ordered"
 """Sheet key: a boon on the character's next attack, from an ``order`` ability (D-140)."""
-AT_DEFENCE = ("free_parry", "free_dodge", "defence_boon", "parry_ranged", "redirect", "guard")
+AT_DEFENCE = (
+    "free_parry",
+    "free_dodge",
+    "defence_boon",
+    "parry_ranged",
+    "redirect",
+    "guard",
+    "riposte",
+    "shield_bash",
+)
+STRIKE_BACK = ("riposte", "shield_bash")
+"""After a parry that holds, an attack back as an extra action: ``riposte`` with the parrying
+weapon (of ``skills``, if listed), ``shield_bash`` with the shield, which can't be stopped
+(D-140)."""
 AT_ROUND = ("keep_card", "two_cards")
-VARIANTS = ("cleave", "twin_shot", "dual_wield", "throw_melee")
+VARIANTS = ("cleave", "twin_shot", "dual_wield", "throw_melee", "quick_shot", "multi_throw", "ram")
 """Attacks an ability changes: one roll on two foes, two arrows, a second weapon, a throw."""
 FIGHT_ACTION = ("rally_cry", "inspire", "frenzy", *VARIANTS)
 ELSEWHERE = (
@@ -100,7 +124,7 @@ ELSEWHERE = (
 """``camp``: making camp in the wild needs no roll (named on a shift rest when it costs WP);
 ``cook``: cooking needs no roll (named on the cooking). ``extra_card``: a second initiative
 card, and turn, each round. ``free_push``: a push without a condition, paying the WP."""
-FREE = ("water_safe", "order")
+FREE = ("water_safe", "order", "spur", "warden")
 """Own-action effects that never take the action in a fight."""
 EFFECTS = (
     *PASSIVE,
@@ -439,6 +463,8 @@ class Strike:
     """A shot at a target past the weapon's range, which has a bane."""
     aimed: bool = False
     """A shot at the target the attacker took aim at (D-140)."""
+    armor: int = 0
+    """The attacker's worn armor rating (D-140)."""
 
 
 def attack_reason(ability: Ability, char: JSON, strike: Strike, sneaking: bool = False) -> str:
@@ -452,7 +478,7 @@ def attack_reason(ability: Ability, char: JSON, strike: Strike, sneaking: bool =
         return f"{name} doesn't go with an attack."
     if effect == "far_shot" and not (strike.ranged and strike.beyond):
         return f"{name} is for a shot at a target beyond the weapon's range."
-    if effect in ("unarmed_dice", "daze") and not strike.unarmed:
+    if effect in ("unarmed_dice", "daze", "free_unarmed") and not strike.unarmed:
         return f"{name} works only on an unarmed attack."
     if effect == "sneak":
         if strike.ranged:
@@ -469,6 +495,8 @@ def attack_reason(ability: Ability, char: JSON, strike: Strike, sneaking: bool =
         return f"{name} works only in melee."
     if when == "ally_near" and not strike.ally_near:
         return f"{name} needs someone of the party next to the foe."
+    if when == "armored" and strike.armor < ability.amount:
+        return f"{name} needs worn armor of at least {ability.amount}."
     if when == "aimed" and not strike.aimed:
         return f"{name} works only on a shot at the target you took aim at."
     if effect == "daze" and strike.foe.get("creature") == "monster":
@@ -513,6 +541,10 @@ class AttackUse:
     feint: Ability | None = None
     """A bane on the target's parry or dodge, paid only if it defends (D-140)."""
     master: Ability | None = None
+    free: Ability | None = None
+    """An unarmed blow that doesn't use the action, with a bane (D-140)."""
+    hook: Ability | None = None
+    """A free try to topple the target after a blow that lands or is stopped (D-140)."""
 
 
 def on_attack(
@@ -544,6 +576,12 @@ def on_attack(
         if ability.effect == "far_shot":
             out.far = ability
             continue
+        if ability.effect == "free_unarmed":
+            out.free = ability
+            continue
+        if ability.effect == "hook_topple":
+            out.hook = ability
+            continue
         if ability.effect in ("no_defence", "master"):
             out.no_defence = out.no_defence or ability.effect == "no_defence"
             out.master = ability if ability.effect == "master" else out.master
@@ -563,7 +601,7 @@ def keeps_grudges(table: dict[str, Ability], char: JSON) -> bool:
 
 
 def defence_combos(
-    table: dict[str, Ability], char: JSON, how: str, shot: bool
+    table: dict[str, Ability], char: JSON, how: str, shot: bool, armor: int = 0
 ) -> list[list[Ability]]:
     """The ability combinations that fit a parry or dodge: at most one free one, a boon,
     and for a parry against a shot the ranged parry; each combination the user can pay."""
@@ -571,8 +609,17 @@ def defence_combos(
     kind = "dodge" if how == "dodge" else "shield"
     pool = [a for a in mine if a.effect == f"free_{how}"][:1]
     pool += [a for a in mine if a.effect == "defence_boon" and a.when == kind][:1]
+    if how == "parry":
+        pool += [
+            a
+            for a in mine
+            if a.effect == "defence_boon" and a.when == "armored" and armor >= a.amount
+        ][:1]
     if how == "parry" and shot:
         pool += [a for a in mine if a.effect == "parry_ranged"][:1]
+    if how == "parry" and not shot:
+        pool += [a for a in mine if a.effect == "riposte"][:1]
+        pool += [a for a in mine if a.effect == "shield_bash" and char.get("shield")][:1]
     combos = [[a for i, a in enumerate(pool) if mask >> i & 1] for mask in range(1, 2 ** len(pool))]
     return [c for c in combos if not wp_short(char, sum(a.wp for a in c), "")]
 

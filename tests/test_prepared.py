@@ -1,4 +1,5 @@
-"""A prepared campaign in a setting pack (D-127): hidden GM notes, background and rumors."""
+"""A prepared campaign in a setting pack (D-127): hidden GM notes, background, rumors, and
+hidden pieces with gated places."""
 
 from __future__ import annotations
 
@@ -8,25 +9,35 @@ from pathlib import Path
 
 import pytest
 
+from aigm import registry
 from aigm.core import CAMPAIGN_TARGET, DeltaError, Entity, GameState, Scene, apply_delta
 from aigm.dice import Dice
 from aigm.llm import Completion, FakeProvider, Usage, load_fragment
-from aigm.pipeline import Providers
+from aigm.memory import MemoryStore
+from aigm.pipeline import Providers, TurnPipeline, TurnPrompts
 from aigm.pipeline.extraction import check_extracted
+from aigm.pipeline.items import carried
 from aigm.pipeline.prepared import (
+    Goal,
     Rumor,
+    found_delta,
+    gate_refusal,
+    goal_brief,
     notes_brief,
     offered_rumor,
+    piece_rows,
     rumor_deltas,
     rumors_brief,
+    start_goal,
     start_rumors,
 )
 from aigm.ruleset import StateDelta
-from aigm.session import CampaignSession
+from aigm.session import CampaignSession, fake_providers
 from aigm.session.settings import SettingPackError, load_setting_pack
 
 SAMPLE = Path(__file__).resolve().parents[1] / "playtests" / "settings" / "brackenreach"
 USAGE = Usage(0, 0, 0.0)
+RS = registry.load("simple_d6")
 NOTES = {
     "mereward": "Marsh lights lure travellers off the paths.",
     "alderbank": "The reeve hides smuggled salt.",
@@ -270,3 +281,243 @@ def test_a_told_rumor_shows_on_the_jobs_tab_and_replays_the_same(tmp_path: Path)
         tmp_path / "1.sqlite3", providers_factory=providers, data_dir=tmp_path / "data"
     )
     assert reopened._state.campaign == games[0]._state.campaign
+
+
+GOAL = Goal("crown piece", 3, ("alderbank", "reedcross", "east_landing"), given=1)
+GATES = {"reedcross": {"crown piece": 3}}
+GUIDES = (load_fragment("piece", 1), load_fragment("shut", 1))
+
+
+def test_holding_sites_are_picked_by_seed() -> None:
+    record = start_goal(GOAL, Dice(9))
+    assert record == start_goal(GOAL, Dice(9))
+    assert len(record["sites"]) == 2 and set(record["sites"]) <= set(GOAL.sites)
+    assert len(set(record["sites"])) == 2 and record["found"] == []
+    picks = {tuple(start_goal(GOAL, Dice(seed))["sites"]) for seed in range(20)}
+    assert len(picks) > 1
+    assert start_goal(None, Dice(9)) is None
+
+
+def _goal_state(location: str, sites: list[str], carried: int = 0) -> GameState:
+    state = _talk(location, {"order": [], "open": 0, "heard": [], "reached": []})
+    state.campaign["goal"] = {"sites": sites, "found": []}
+    if carried:
+        state.entities["pc"].attrs["items"] = {"Crown Piece": carried}
+    return state
+
+
+def test_the_brief_tells_of_a_piece_only_at_its_site() -> None:
+    at_site = goal_brief(_goal_state("east_landing", ["alderbank"]), GOAL, {}, ["pc"], GUIDES)
+    assert "Hidden here, placed by code (D-127): 1 crown piece" in at_site
+    elsewhere = goal_brief(_goal_state("reedcross", ["alderbank"]), GOAL, {}, ["pc"], GUIDES)
+    assert "Hidden here" not in elsewhere and "alderbank" not in elsewhere.lower()
+
+
+def test_a_piece_is_gained_only_at_a_holding_site_once() -> None:
+    gained = {"id": "pc", "item": "crown piece", "change": "gained"}
+    other = {"id": "pc", "item": "rope", "change": "gained"}
+    state = _goal_state("east_landing", ["alderbank"])
+    report, claims, bad = piece_rows({"items": [gained, gained, other]}, state, GOAL, ["pc"])
+    assert report["items"] == [gained, other] and len(bad) == 1
+    assert claims == [(gained, "alderbank")]
+    (delta,) = found_delta(state, claims, [])
+    assert delta.value["goal"]["found"] == ["alderbank"]
+    state = apply_delta(state, delta)
+    assert "Hidden here" not in goal_brief(state, GOAL, {}, ["pc"], GUIDES)
+    report, claims, bad = piece_rows({"items": [gained]}, state, GOAL, ["pc"])
+    assert report["items"] == [] and claims == [] and len(bad) == 1
+    _, claims, bad = piece_rows(
+        {"items": [gained]}, _goal_state("reedcross", ["alderbank"]), GOAL, ["pc"]
+    )
+    assert claims == [] and bad[0][1] == "no crown piece is hidden here"
+    given = {"id": "pc", "item": "crown piece", "change": "given", "to": "osk"}
+    report, claims, bad = piece_rows({"items": [given]}, state, GOAL, ["pc"])
+    assert report["items"] == [given] and not claims and not bad  # now an ordinary item
+
+
+def test_a_piece_name_with_odd_spacing_or_count_is_still_checked() -> None:
+    state = _goal_state("reedcross", ["alderbank"])
+    spaced = {"id": "pc", "item": " Crown   Piece ", "change": "gained"}
+    _, claims, bad = piece_rows({"items": [spaced]}, state, GOAL, ["pc"])
+    assert not claims and bad[0][1] == "no crown piece is hidden here"
+    state = _goal_state("alderbank", ["alderbank"])
+    for count in (1.0, True, 2):
+        row = {"id": "pc", "item": "crown piece", "change": "gained", "count": count}
+        _, claims, bad = piece_rows({"items": [row]}, state, GOAL, ["pc"])
+        assert not claims and len(bad) == 1
+
+
+def test_a_piece_taken_before_leaving_its_site_counts() -> None:
+    gained = {"id": "pc", "item": "crown piece", "change": "gained"}
+    moved_on = _goal_state("reedcross", ["alderbank"])
+    _, claims, bad = piece_rows({"items": [gained]}, moved_on, GOAL, ["pc"], "east_landing")
+    assert claims == [(gained, "alderbank")] and not bad
+
+
+def test_a_site_is_marked_found_only_when_the_items_step_accepted_the_row() -> None:
+    gained = {"id": "pc", "item": "crown piece", "change": "gained"}
+    state = _goal_state("alderbank", ["alderbank"])
+    _, claims, _ = piece_rows({"items": [gained]}, state, GOAL, ["pc"])
+    assert found_delta(state, claims, [(gained, "rejected")]) == []
+    assert found_delta(state, claims, [({**gained}, "an equal but other row")]) != []
+
+
+def test_a_gated_place_is_shut_until_the_party_holds_the_items() -> None:
+    shut = _goal_state("alderbank", [], carried=2)
+    assert gate_refusal(shut, GATES, ["pc"], "reedcross") is not None
+    assert "Shut to the party" in goal_brief(shut, GOAL, GATES, ["pc"], GUIDES)
+    opened = _goal_state("alderbank", [], carried=3)
+    assert gate_refusal(opened, GATES, ["pc"], "reedcross") is None
+    assert "Shut" not in goal_brief(opened, GOAL, GATES, ["pc"], GUIDES)
+    assert gate_refusal(shut, GATES, ["pc"], "east_landing") is None
+
+
+def _goal_pack(tmp_path: Path) -> Path:
+    pack = _pack(tmp_path, notes={})
+    text = (pack / "setting.toml").read_text()
+    text = text.replace('id = "reedcross"\n', 'id = "reedcross"\ngate = { "crown piece" = 3 }\n')
+    goal = (
+        '[goal]\nitem = "crown piece"\npieces = 3\ngiven = 1\n'
+        'sites = ["alderbank", "east_landing", "mereward"]\n'
+    )
+    (pack / "setting.toml").write_text(text + "\n" + goal)
+    return pack
+
+
+def test_the_pack_reads_the_goal_and_gates(tmp_path: Path) -> None:
+    pack = load_setting_pack(_goal_pack(tmp_path))
+    assert pack.goal == Goal("crown piece", 3, ("alderbank", "east_landing", "mereward"), 1)
+    assert pack.gates == {"reedcross": {"crown piece": 3}}
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "problem"),
+    [
+        ("pieces = 3", "pieces = 0", "goal pieces must be a whole number"),
+        ("given = 1", "given = 4", "goal given must be"),
+        ('"mereward"]', '"nowhere"]', "goal sites must list different places"),
+        ('"mereward"]', '"alderbank"]', "goal sites must list different places"),
+        ('sites = ["alderbank", "east_landing", "mereward"]', 'sites = ["mereward"]', "one site"),
+        ('"crown piece" = 3 }', '"crown piece" = 0 }', "gate needs item names"),
+    ],
+)
+def test_bad_goals_and_gates_are_refused(tmp_path: Path, old: str, new: str, problem: str) -> None:
+    pack = _goal_pack(tmp_path)
+    text = (pack / "setting.toml").read_text()
+    (pack / "setting.toml").write_text(text.replace(old, new))
+    with pytest.raises(SettingPackError, match=problem):
+        load_setting_pack(pack)
+
+
+def test_a_campaign_hides_its_pieces_and_refuses_a_gated_move(tmp_path: Path) -> None:
+    narrators: list[FakeProvider] = []
+
+    def providers(text: str) -> Providers:
+        narrator = FakeProvider([Completion("You walk.", USAGE)])
+        narrators.append(narrator)
+        extracted = {"deltas": [], "scene": {"location": "reedcross", "came_along": []}}
+        return Providers(
+            FakeProvider([Completion('{"kind":"freeform"}', USAGE)]),
+            narrator,
+            FakeProvider([Completion(json.dumps(extracted), USAGE)]),
+        )
+
+    _goal_pack(tmp_path)
+    game = CampaignSession.create(
+        tmp_path / "c.sqlite3",
+        "simple_d6",
+        "Ash",
+        3,
+        providers_factory=providers,
+        setting_id="brackenreach",
+        data_dir=tmp_path / "data",
+    )
+    sites = game._state.campaign["goal"]["sites"]
+    assert len(sites) == 2
+    assert carried(game._state.entities["player"].attrs) == {"crown piece": 1}
+    view = game.play_turn("I cross to Reedcross")
+    assert game._state.scene.location == "alderbank"  # shut: the move is refused
+    sent = json.dumps(narrators[-1].calls[0].messages)
+    assert "Shut to the party" in sent
+    assert ("Hidden here" in sent) == ("alderbank" in sites or "mereward" in sites)
+    shown = repr(game.summary()) + repr(view)
+    assert "campaign" not in shown and "sites" not in shown and "Hidden here" not in shown
+
+
+def test_a_piece_taken_on_the_way_in_opens_the_gate_the_same_turn() -> None:
+    state = _goal_state("alderbank", ["alderbank"], carried=2)
+    state.entities["pc"].attrs["items"] = {"crown piece": 2}
+    state.scene.present = ["pc"]
+    extracted = {
+        "deltas": [],
+        "items": [{"id": "pc", "item": "crown piece", "change": "gained"}],
+        "scene": {"location": "reedcross", "came_along": []},
+    }
+    providers = Providers(
+        FakeProvider([Completion('{"kind":"freeform"}', USAGE)]),
+        FakeProvider([Completion("You take it and cross.", USAGE)]),
+        FakeProvider([Completion(json.dumps(extracted), USAGE)]),
+    )
+    with MemoryStore(":memory:") as memory:
+        pipeline = TurnPipeline(RS, providers, memory, TurnPrompts.load(), "pc")
+        pipeline.goal, pipeline.gates = GOAL, GATES
+        after = pipeline.run("I grab the piece and cross to Reedcross.", state, 1).state
+    assert after.scene.location == "reedcross"
+    assert after.entities["pc"].attrs["items"] == {"crown piece": 3}
+    assert after.campaign["goal"]["found"] == ["alderbank"]
+
+
+def test_a_piece_picked_up_off_the_ground_does_not_open_the_gate_the_same_turn() -> None:
+    # Ordinary items count for a gate only once held: the items step checks them where
+    # the party ends up, so a pickup on the way in can't open the gate.
+    state = _goal_state("alderbank", ["mereward"])
+    state.entities["pc"].attrs["items"] = {"crown piece": 2}
+    state.entities["alderbank"].attrs["items"] = {"crown piece": 1}
+    state.scene.present = ["pc"]
+    extracted = {
+        "deltas": [],
+        "items": [{"id": "pc", "item": "crown piece", "change": "picked up"}],
+        "scene": {"location": "reedcross", "came_along": []},
+    }
+    providers = Providers(
+        FakeProvider([Completion('{"kind":"freeform"}', USAGE)]),
+        FakeProvider([Completion("You pick it up.", USAGE)]),
+        FakeProvider([Completion(json.dumps(extracted), USAGE)]),
+    )
+    with MemoryStore(":memory:") as memory:
+        pipeline = TurnPipeline(RS, providers, memory, TurnPrompts.load(), "pc")
+        pipeline.goal, pipeline.gates = GOAL, GATES
+        after = pipeline.run("I pick up the piece and cross to Reedcross.", state, 1).state
+    assert after.scene.location == "alderbank"
+    assert carried(after.entities["pc"].attrs)["crown piece"] == 3
+
+
+def test_finishing_a_character_keeps_only_the_settings_pieces(tmp_path: Path) -> None:
+    # The finished sheet replaces the provisional one; only the pieces the setting gave
+    # are carried over, not the rules pack's default items (D-127).
+    _goal_pack(tmp_path)
+    rules = tmp_path / "data" / "rules" / "sample"
+    shutil.copytree(SAMPLE.parents[1] / "rules" / "sample", rules)
+    game = CampaignSession.create(
+        tmp_path / "c.sqlite3",
+        "d20",
+        "Ash",
+        3,
+        providers_factory=fake_providers,
+        rules_pack="sample",
+        setting_id="brackenreach",
+        data_dir=tmp_path / "data",
+        build=True,
+    )
+    provisional = game._state.entities["player"].attrs
+    assert carried(provisional) == {"crown piece": 1}
+    provisional["items"]["Rope"] = 1  # as a pack's default item would be
+    game.create_step("player", "roll_rest")
+    game.create_step("player", "finish")
+    items = carried(game._state.entities["player"].attrs)
+    assert items["crown piece"] == 1 and "Rope" not in items
+
+
+def test_a_gate_matches_item_names_without_extra_spaces() -> None:
+    state = _goal_state("alderbank", ["mereward"], carried=3)
+    assert gate_refusal(state, {"reedcross": {"crown  piece": 3}}, ["pc"], "reedcross") is None

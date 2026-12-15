@@ -60,9 +60,9 @@ from aigm.pipeline import (
 from aigm.pipeline.bonds import LINE_WORDS, bonds_of, set_bond
 from aigm.pipeline.companions import BOND, COMPANION
 from aigm.pipeline.extraction import LAST_PLACE
-from aigm.pipeline.items import carried
+from aigm.pipeline.items import ITEMS, carried
 from aigm.pipeline.jobs import STATUSES, jobs
-from aigm.pipeline.prepared import heard_rumors, start_rumors
+from aigm.pipeline.prepared import heard_rumors, start_goal, start_rumors
 from aigm.pipeline.relations import relationship, step
 from aigm.ruleset import (
     JSON,
@@ -518,8 +518,15 @@ def _initialize_campaign(
             scene.summary = chosen.summary
         state.has_map = setting.picture is not None
         # A prepared campaign's hidden record, rolled from the campaign seed (D-127).
-        rumors = start_rumors(setting.rumors, Dice(turn_seed(seed, 0)))
-        state.campaign = {"rumors": rumors} if rumors else None
+        dice = Dice(turn_seed(seed, 0))
+        record = {
+            "rumors": start_rumors(setting.rumors, dice),
+            "goal": start_goal(setting.goal, dice),
+        }
+        state.campaign = {k: v for k, v in record.items() if v is not None} or None
+        if setting.goal is not None and setting.goal.given:  # pieces the party starts with
+            items = player.attrs.setdefault(ITEMS, {})
+            items[setting.goal.item] = items.get(setting.goal.item, 0) + setting.goal.given
     with _campaign_lock(path):
         # Reserve the path exclusively so creating can never overwrite a campaign.
         path.touch(exist_ok=False)
@@ -823,7 +830,14 @@ class CampaignSession:
                     **({"party_size": old["party_size"]} if "party_size" in old else {}),
                 }
             elif action == "finish":
+                # Pieces the setting gave at the start stay (D-127); the rest of the
+                # provisional sheet is replaced by the finished character.
+                goal = self.setting.goal if self.setting is not None else None
+                given = carried(entity.attrs).get(goal.item, 0) if goal is not None else 0
                 entity.attrs = self.ruleset.finish(record["draft"])
+                if goal is not None and given:
+                    items = entity.attrs.setdefault(ITEMS, {})
+                    items[goal.item] = items.get(goal.item, 0) + min(given, goal.given)
                 store.replace_initial_state(self._state)
                 return
             else:
@@ -1030,6 +1044,8 @@ class CampaignSession:
             pipeline.place_notes = self.setting.place_notes
             pipeline.background = self.setting.background
             pipeline.rumors = self.setting.rumors
+            pipeline.goal = self.setting.goal
+            pipeline.gates = self.setting.gates
         return pipeline
 
     def _waiting_turn(self) -> Waiting | None:

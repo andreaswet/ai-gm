@@ -1,0 +1,1 @@
+Hidden here, placed by code (D-127): $count $item. The party finds it only through play (searching the right spot, a fight, a deal), never in passing. When a character takes it, report it in items as gained, named exactly "$item".

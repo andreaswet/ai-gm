@@ -489,6 +489,17 @@ class Find:
     special: JSON | None = None
 
 
+@dataclass(frozen=True)
+class FindLines:
+    """A special find in the player's words (issue #569): ``kind`` ("Weapon · Sword"),
+    ``effect`` in one line, and for a weapon or armor ``compare``: this find and what the
+    hero has now, each "name · one number"."""
+
+    kind: str
+    effect: str
+    compare: tuple[str, str] | None = None
+
+
 @runtime_checkable
 class TreasureDeck(Protocol):
     """Optional: a rules pack's treasure deck and the qualities a special find may have
@@ -504,6 +515,10 @@ class TreasureDeck(Protocol):
 
     def used_up(self, special: JSON) -> bool:
         """Whether a special find is gone once used, such as a scroll or a potion."""
+        ...
+
+    def find_lines(self, special: JSON, character: JSON | None) -> FindLines:
+        """What the player sees of a special find, next to ``character``'s own gear."""
         ...
 
     def describe_find(self, special: JSON) -> str:

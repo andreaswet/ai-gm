@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from aigm.dice import Dice
-from aigm.ruleset import JSON, Find
+from aigm.ruleset import JSON, Find, FindLines
 
 EFFECTS: dict[str, tuple[str, ...]] = {
     "weapon": ("mastercrafted", "spell", "damage_bonus"),
@@ -166,3 +166,61 @@ def describe(found: Mapping[str, Any]) -> str:
     if effect == "skill_boon" and not found.get("skill"):
         parts.append("skill: open, one the rules know")
     return "; ".join(parts)
+
+
+KINDS = {
+    "weapon": "Weapon",
+    "armor": "Armor",
+    "worn": "Worn item",
+    "carried": "Carried item",
+    "potion": "Potion",
+    "clue": "Clue",
+}
+SAYS = {
+    "mastercrafted": "Mastercrafted: lighter to wield, harder to break",
+    "damage_bonus": "+1 damage",
+    "armor_bonus": "+1 armor",
+    "store_wp": "Stores willpower for spells",
+    "heal": "Heals when drunk",
+    "cure": "Cures poison or an ailment when drunk",
+    "clue": "Points the way to a place",
+}
+"""Each effect in the player's words. A held spell stays unknown until identified."""
+
+
+def lines(pack: Any, found: Mapping[str, Any], hero: Mapping[str, Any]) -> FindLines:
+    """A special find for the player: its kind, its effect, and next to the hero's gear."""
+    category, item, effect = found.get("category"), found.get("item"), found.get("effect")
+    kind = KINDS.get(str(category), "Find") + (f" · {item}" if item else "")
+    if effect in SPELL_EFFECTS:
+        says = "Holds a spell, not yet known"
+    elif effect == "skill_boon":
+        says = f"A boon to {found['skill']}" if found.get("skill") else "A boon to one skill"
+    else:
+        says = SAYS.get(str(effect), "Its power is not yet known")
+    if effect == "scroll" or category == "potion":
+        says += "; gone after one use"
+    compare = None
+    if category == "weapon" and item in pack.weapons:
+        bonus = 1 if effect == "damage_bonus" else 0
+        mine = hero.get("weapon")
+        compare = (
+            _hits(item, pack.weapons[item], bonus),
+            _hits(mine, pack.weapons[mine], 0) if mine in pack.weapons else "nothing",
+        )
+    elif category == "armor" and item:
+        table = pack.helmets if item in pack.helmets else pack.armor
+        slot = "helmet" if item in pack.helmets else "armor"
+        if item in table:
+            bonus = 1 if effect == "armor_bonus" else 0
+            mine = hero.get(slot)
+            compare = (
+                f"{item} · armor {table[item].value + bonus}",
+                f"{mine} · armor {table[mine].value}" if mine in table else "nothing",
+            )
+    return FindLines(kind, says, compare)
+
+
+def _hits(name: str, weapon: Any, bonus: int) -> str:
+    count, sides = weapon.damage
+    return f"{name} · damage {count}d{sides}" + (f"+{bonus}" if bonus else "")

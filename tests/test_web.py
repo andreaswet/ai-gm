@@ -2476,3 +2476,60 @@ def test_party_bar_keeps_names_whole_and_bars_full_width() -> None:
     plate = css.split(".name-plate strong {", 1)[1].split("}", 1)[0]
     assert "overflow-wrap: anywhere" not in plate and "overflow-wrap: break-word" in plate
     assert ".name-plate.in-party > .cast-health { grid-column: 1 / -1; }" in css
+
+
+def test_things_to_take_show_under_the_story_and_in_the_inventory(
+    client: TestClient, tmp_path: Path
+) -> None:
+    """Issue #569: plain finds with Take all and Take one, a special find's card, and a
+    carried special item marked in the inventory."""
+    data = tmp_path / "campaigns"
+    shutil.copytree(
+        Path(__file__).parents[1] / "playtests" / "rules" / "sample", data / "rules" / "sample"
+    )
+    path = data / "loot.sqlite3"
+    CampaignSession.create(
+        path, "d20", "Wren", 3, providers_factory=fake_providers, rules_pack="sample", data_dir=data
+    )
+    with sqlite3.connect(path) as db:
+        (raw,) = db.execute("SELECT initial_state FROM campaign").fetchone()
+        state = json.loads(raw)
+        state["entities"]["camp"] = {
+            "kind": "place",
+            "name": "Camp",
+            "scale": "location",
+            "items": {"Rope": 2, "unusual sword": 1},
+        }
+        state["scene"]["location"] = "camp"
+        state["entities"]["player"]["items"] = {"Varga's Thorn": 1}
+        thug = {"kind": "character", "name": "Thug", "hp": 0, "weapon": "Club"}
+        state["entities"]["thug"] = thug
+        state["scene"]["present"].append("thug")
+        blade = {"category": "weapon", "item": "Sword", "effect": "damage_bonus"}
+        state["campaign"] = {
+            "finds": {
+                "unusual sword": {**blade, "card": "a", "name": None, "history": None},
+                "Varga's Thorn": {
+                    **blade,
+                    "card": "b",
+                    "effect": "spell",
+                    "spell": "Still water",
+                    "name": "Varga's Thorn",
+                    "history": "It broke the siege of the mill.",
+                },
+            }
+        }
+        db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
+    login(client)
+    page = client.get("/campaigns/loot").text
+    assert 'aria-label="Things to take"' in page
+    assert "Found: Rope × 2" in page and "On Thug: Club" in page
+    assert 'value="I take everything here: 2 Rope, the Club from Thug."' in page
+    assert 'value="I pick up 2 Rope."' in page
+    assert ">Take one thing<" not in page and 'aria-label="Take one thing"' in page
+    assert "<strong>Unusual sword</strong>" in page and "Weapon · Sword" in page
+    assert "+1 damage" in page and "Sword · damage" in page and "Leave it" in page
+    # The carried find: its name, the Special mark, its kind, and a spell not yet known.
+    assert 'Varga&#39;s Thorn <span class="roll-badge">Special</span>' in page
+    assert "Holds a spell, not yet known" in page and "Still water" not in page
+    assert "It broke the siege of the mill." in page

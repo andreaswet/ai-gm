@@ -88,6 +88,7 @@ from aigm.ruleset import (
     SheetFacts,
     StateDelta,
 )
+from aigm.session.loot import FindView, LootView, carried_finds, loot_view
 from aigm.session.settings import (
     SettingPack,
     load_setting,
@@ -458,6 +459,10 @@ class SessionSummary:
     """``(id, name, WP, rows)`` for each party member with abilities (D-093)."""
     bonds: tuple[tuple[str, str, str, str, str], ...] = ()
     """``(PC, other PC, other's name, level, line)`` for each pair in the party (D-102)."""
+    loot: LootView | None = None
+    """What the party can take here (issue #569), or ``None``."""
+    special_items: dict[str, FindView] = field(default_factory=dict)
+    """The special finds the party carries, by item name (D-134)."""
 
 
 @dataclass(frozen=True)
@@ -1415,6 +1420,8 @@ class CampaignSession:
             rumors=tuple(heard_rumors(state, self.setting.rumors if self.setting else ())),
             abilities=self._abilities(state),
             bonds=_bond_views(state),
+            loot=loot_view(state, self.ruleset, state.pcs(self._player_id), lead),
+            special_items=carried_finds(state, self.ruleset, state.pcs(self._player_id)),
         )
 
     def _abilities(

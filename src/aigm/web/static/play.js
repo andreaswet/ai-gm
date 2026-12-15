@@ -83,6 +83,16 @@ function openOnWide() {
 wide.addEventListener("change", openOnWide);
 openOnWide();
 
+// Leave it (issue #569): only closes the find's card; nothing changes, so no turn is spent.
+document.querySelectorAll("[data-leave]").forEach((button) => {
+  button.addEventListener("click", () => {
+    const card = button.closest("details");
+    if (!card) return;
+    card.open = false;
+    card.querySelector("summary").focus();
+  });
+});
+
 // The dice panel (D-065): a button opens it, at a turn's first roll when it names one.
 const dicePanel = document.querySelector("#dice-panel");
 document.querySelectorAll("[data-dice-turn]").forEach((button) => {

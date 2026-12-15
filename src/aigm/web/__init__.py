@@ -487,7 +487,7 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
         if latest and latest.turn == rules_turn:
             notice = RULES_ERROR_MESSAGE
         elif latest and latest.turn == intent_turn:
-            notice = INTENT_ERROR_MESSAGE
+            notice = session.refusal(intent_turn) or INTENT_ERROR_MESSAGE
         scene = session.scene_snapshot()
         board = session.board_view()
         sea = session.hex_view()

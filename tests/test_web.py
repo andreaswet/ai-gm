@@ -2353,9 +2353,9 @@ def test_a_board_with_artwork_draws_it_under_the_markers(
     login(client)
     page = client.get("/campaigns/road")
     assert '<image href="/campaigns/road/board/rutted_road/picture"' in page.text
-    # Walls only grey the art out, so the picture shows through (no solid wall squares).
+    # The picture alone shows the walls: no wall fill and no wall legend key.
     assert 'class="b-art-wall"' in page.text and 'class="b-wall"' not in page.text
-    assert '<i class="key art-wall"></i>wall' in page.text
+    assert "key wall" not in page.text
     art = client.get("/campaigns/road/board/rutted_road/picture")
     assert art.status_code == 200 and art.content == PNG
 
@@ -2415,3 +2415,35 @@ def test_the_play_page_draws_a_sea_fight_on_hexes(client: TestClient, tmp_path: 
     assert "The Gull at B4, facing north-east" in page.text
     assert "The Raven at F4, facing south-west" in page.text
     assert "Wind from the south (fog)." in page.text
+
+
+def test_a_refused_action_shows_the_rules_reason(client: TestClient, tmp_path: Path) -> None:
+    """The rules' own reason, not "try rephrasing" (#559); a model slip stays generic."""
+    data = tmp_path / "campaigns"
+    shutil.copytree(
+        Path(__file__).parents[1] / "playtests" / "rules" / "sample", data / "rules" / "sample"
+    )
+    path = data / "mage.sqlite3"
+    CampaignSession.create(
+        path, "d20", "Wren", 3, providers_factory=fake_providers, rules_pack="sample", data_dir=data
+    )
+    with sqlite3.connect(path) as db:
+        (raw,) = db.execute("SELECT initial_state FROM campaign").fetchone()
+        state = json.loads(raw)
+        wren = state["entities"]["player"]
+        wren["skills"]["Tidecraft"] = 12
+        wren.update(spells=["Read the tide"], prepared=["Read the tide"], at_hand=["Hookblade"])
+        wren["items"] = {**wren.get("items", {}), "Hookblade": 1, "Spellbook": 1}
+        db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
+    token = login(client)
+    cast = '{"kind":"cast","params":{"spell":"Read the tide"}}'
+    page = client.post("/campaigns/mage/turn", data={"action": cast, "csrf": token})
+    text = unescape(page.text)
+    assert "Not possible now. Wren: no magic with the Hookblade at hand." in text
+    assert INTENT_ERROR_MESSAGE not in text
+
+    slip = '{"kind":"test","params":{"skill":"Sneaking","helper":"goblin_9"}}'
+    page = client.post("/campaigns/mage/turn", data={"action": slip, "csrf": token})
+    text = unescape(page.text)
+    notice = text.split('class="notice" role="alert">')[1].split("<")[0]
+    assert notice == INTENT_ERROR_MESSAGE

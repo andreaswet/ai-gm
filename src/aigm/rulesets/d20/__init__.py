@@ -909,6 +909,7 @@ class D20:
                                     "description": REASONS.format(verb="help"),
                                 },
                                 **self._roll_ability_fields(),
+                                **self._finery_field(),
                                 "banes": {
                                     "type": "array",
                                     "items": {"type": "string"},
@@ -1739,6 +1740,16 @@ class D20:
         if state.get("fight") and action.actor in state["fight"].get("pcs", []):
             boons += self._song(state, action.actor, False)
         boons += lasting.boons(char, skill)
+        if params.get("finery") is True:  # decorated armor, once a session (D-140)
+            fine = self._finery(char, attribute)
+            if fine is None:
+                raise IntentError(f"{name} wears nothing that gives a boon on {skill}")
+            session = experience.this_session(char)
+            if session.get(equipment.FINERY):
+                raise IntentError(f"{name}'s {fine} has already given its boon this session")
+            boons.append(fine)
+            session[equipment.FINERY] = True
+            helped = [*helped, StateDelta("set", action.actor, "session", session)]
         use = abilities.on_test(
             self.pack.abilities, char, params, skill, attribute, name, opposed=opponent is not None
         )
@@ -2936,6 +2947,9 @@ class D20:
             }
             ferocity |= self._lone_cards(pcs, changes, state)
             fight = fights.join(existing, ids, pcs, dice, groups, taken, ferocity)
+            if existing is None:  # heavy gear draws two cards and keeps the worse (D-140)
+                slow = [e for e in ids if e not in taken and self._slow(changes[e])]
+                fight = fights.slow_cards(fight, slow, dice)
             if existing is None and action.board is not None:  # D-120
                 board = Board.from_json(action.board)
                 fight = fights.on_board(fight, board, self.pack.reach or 2, ids)
@@ -3724,6 +3738,9 @@ class D20:
                 after = (
                     None if result else (fights.next_round(fight, dice) if round_over else fight)
                 )
+                if after is not None and round_over:  # D-140
+                    slow = [e for e in after["fighters"] if self._slow(changes[e])]
+                    after = fights.slow_cards(after, slow, dice)
                 for pc in pcs if after is None else ():  # a fight's sharpening wears off
                     sharp = changes[pc].get(crafts.SHARP)
                     if isinstance(sharp, dict) and sharp.get("used"):
@@ -5008,6 +5025,21 @@ class D20:
             if (name := char.get(slot)) in table
         ]
 
+    def _finery_field(self) -> JSON:
+        if not any(a.boon for a in (*self.pack.armor.values(), *self.pack.helmets.values())):
+            return {}
+        text = "True when the actor's decorated armor or helmet impresses here (once a session)."
+        return {"finery": {"type": "boolean", "description": text}}
+
+    def _finery(self, char: JSON, attribute: str) -> str | None:
+        """The worn decorated piece that gives a boon on a skill of ``attribute`` (D-140)."""
+        worn = self._worn_armor(char)
+        return next((n for n, _, a in worn if a.boon is not None and a.boon == attribute), None)
+
+    def _slow(self, char: JSON) -> bool:
+        """Whether worn gear gives a bane on initiative (D-140)."""
+        return any(armor.slow for _, _, armor in self._worn_armor(char))
+
     def _armor(self, char: JSON, kind: str | None) -> int:
         """What the character's armor takes off a hit of this kind of damage, natural armor
         included (D-054)."""
@@ -6209,6 +6241,9 @@ class D20:
         extra = self._bonus(char, weapon, dice, name)
         if weapon is self.pack.weapons.get(self.pack.unarmed or ""):
             extra += lasting.unarmed(char, dice, name)
+            for piece, _, armor in self._worn_armor(char):  # spikes on armor (D-140)
+                if armor.unarmed_die:
+                    extra += sum(dice.roll(1, armor.unarmed_die, label=f"{name} {piece}"))
         if prone and self.pack.prone_damage:
             extra += sum(dice.roll(1, self.pack.prone_damage, label=f"{name} prone damage"))
         return base, crit, extra

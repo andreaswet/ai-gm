@@ -427,6 +427,11 @@ def memento_used(char: JSON) -> int:
     return _session(char)["n"]
 
 
+def this_session(char: JSON) -> JSON:
+    """The character's record of the session being played; a new session starts it afresh."""
+    return dict(_session(char))
+
+
 def new_weakness_due(char: JSON) -> bool:
     """A full session without a weakness after overcoming one: time to pick a new one."""
     gone = char.get("weakness_gone")

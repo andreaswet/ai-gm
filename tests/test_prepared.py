@@ -537,7 +537,10 @@ def test_a_journey_cannot_walk_past_a_gate() -> None:
     state.entities["pc"].attrs["items"] = {"crown piece": 2}
     move = [
         StateDelta("set", SCENE_TARGET, "location", "reedcross"),
+        StateDelta("remove", SCENE_TARGET, "present", "ferryman"),
         StateDelta("set", "pc", "journey", None),
+        StateDelta("set", "wisp", "summoned", None),
+        StateDelta("remove", SCENE_TARGET, "present", "wisp"),
     ]
     with MemoryStore(":memory:") as memory:
         pipeline = TurnPipeline(
@@ -545,6 +548,7 @@ def test_a_journey_cannot_walk_past_a_gate() -> None:
         )
         pipeline.gates = GATES
         kept = pipeline._gated(Resolution(True, "They reach Reedcross", move), state)
-        assert kept.deltas == move[1:] and "shut" in kept.details["shut"]["reason"]
+        # The move and who it leaves behind go; the helper fading on the way still fades.
+        assert kept.deltas == move[2:] and "shut" in kept.details["shut"]["reason"]
         pipeline.gates = {}
         assert pipeline._gated(Resolution(True, "", move), state).deltas == move

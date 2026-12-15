@@ -1292,7 +1292,7 @@ class TurnPipeline:
         return describe(Board.from_json(data), positions, names, int(data.get("size", 2)))
 
     def _gated(self, resolution: Resolution, state: GameState) -> Resolution:
-        """The rules' result without its scene changes when it moves the party to a place
+        """The rules' result without its move when it moves the party to a place
         that is still shut (D-127): a journey can't walk past a gate either (#560). Done once,
         as the ruleset returns it, so every later step sees the result as it will be saved;
         ``shut`` in the details keeps the reason for the dropped list."""
@@ -1306,7 +1306,7 @@ class TurnPipeline:
         shut = gate_refusal(state, self.gates, state.pcs(self.player_id), moves[-1])
         if shut is None:
             return resolution
-        kept = [d for d in resolution.deltas if d.target != SCENE_TARGET]
+        kept = _without_move(resolution.deltas)
         details = {**resolution.details, "shut": {"location": moves[-1], "reason": shut}}
         return replace(resolution, deltas=kept, details=details)
 
@@ -2047,3 +2047,22 @@ def _hex_text(data: JSON, state: GameState) -> str:
     }
     text = hexes.describe(hexes.HexBoard.from_json(data["board"]), markers, names)
     return text + (f"\n{data['note']}" if data.get("note") else "")
+
+
+def _without_move(deltas: list[StateDelta]) -> list[StateDelta]:
+    """``deltas`` without the scene's moves and the departures listed right after each one.
+
+    A ruleset lists who a move leaves behind straight after the location change; other
+    scene changes in the same result, such as a summoned helper fading away, are kept."""
+    kept: list[StateDelta] = []
+    leaving = False
+    for delta in deltas:
+        scene = delta.target == SCENE_TARGET
+        if scene and delta.path == "location" and delta.op == "set":
+            leaving = True
+            continue
+        if leaving and scene and delta.path == "present" and delta.op == "remove":
+            continue
+        leaving = False
+        kept.append(delta)
+    return kept

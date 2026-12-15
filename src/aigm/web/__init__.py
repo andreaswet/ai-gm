@@ -68,6 +68,7 @@ from aigm.session import (
     read_portrait,
     read_rules_picture,
     remove_portrait,
+    rules_picture_sizes,
     rules_pictures,
     save_portrait,
 )
@@ -587,7 +588,8 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
             for s in view.steps
         }
         # An option's pictures come from the rules pack, by the option's name (D-121).
-        files = rules_pictures(campaign_rules_pack(existing_campaign_path(name)), data_dir)
+        pack = campaign_rules_pack(existing_campaign_path(name))
+        files, sizes = rules_pictures(pack, data_dir), rules_picture_sizes(pack, data_dir)
         pictures: dict[str, dict[str, object]] = {}
         for option in (o for each in panel for o in each.options):
             # A variant without its own picture uses the picture of its shared name (D-126).
@@ -599,7 +601,12 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
                 pictures[option.id] = {
                     "large": request.url_for("rules_picture", name=name, file=large or card).path,
                     "card": request.url_for("rules_picture", name=name, file=card or large).path,
+                    "size": sizes.get(slug, 1.0),
                 }
+        # Card pictures keep their sizes to each other; the largest fills its frame (D-131).
+        largest = max((p["size"] for p in pictures.values()), default=1.0)
+        for each in pictures.values():
+            each["scale"] = round(each.pop("size") / largest, 3)
         # The hero's numbers: the summary step, else the first step that only shows facts.
         stats = next((s.facts for s in view.steps if s.summary), ()) or next(
             (s.facts for s in pages if s.facts and not s.options and not s.picked), ()

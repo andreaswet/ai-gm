@@ -16,8 +16,10 @@ from aigm.session.settings import (
     _PICTURE_FILE,
     _PICTURE_TYPES,
     _SETTINGS_LOCK,
+    PICTURE_SIZES,
     SettingPackError,
     load_setting_pack,
+    parse_picture_sizes,
     picture_media_type,
     validate_setting_id,
 )
@@ -51,10 +53,17 @@ def _check_rules_pack(folder: Path) -> None:
         if registry.uses_rules_pack(ruleset_id):
             try:
                 registry.load(ruleset_id, folder)
-                return
+                break
             except RulesPackError as exc:
                 problems.append(f"{ruleset_id}: {exc}")
-    raise SettingPackError("No ruleset can read this rules.toml", tuple(problems))
+    else:
+        raise SettingPackError("No ruleset can read this rules.toml", tuple(problems))
+    sizes = folder / "pictures" / PICTURE_SIZES
+    if sizes.is_file():
+        try:
+            parse_picture_sizes(sizes.read_text(encoding="utf-8"))
+        except (UnicodeError, RulesPackError) as exc:
+            raise SettingPackError(str(exc)) from exc
 
 
 def _install(
@@ -135,7 +144,9 @@ def _archive_files(
         if info.is_dir() and (not rest or (rules and rest == ["pictures"])):
             continue
         if rules and not info.is_dir() and len(rest) == 2 and rest[0] == "pictures":
-            if not _PICTURE_FILE.fullmatch(rest[1]) or Path(rest[1]).suffix not in _PICTURE_TYPES:
+            if rest[1] == PICTURE_SIZES:
+                pass
+            elif not _PICTURE_FILE.fullmatch(rest[1]) or Path(rest[1]).suffix not in _PICTURE_TYPES:
                 raise SettingPackError(
                     f"Picture {rest[1]!r} can't be used. Name pictures with lower-case letters, "
                     "digits and hyphens, ending in .png, .jpg, .gif or .webp."

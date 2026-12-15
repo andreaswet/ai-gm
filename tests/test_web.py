@@ -880,6 +880,7 @@ def test_upload_rules_pack_with_pictures(client: TestClient, tmp_path: Path) -> 
         client,
         token,
         ("sample/pictures/marsh-folk.png", PNG),
+        ("sample/pictures/sizes.toml", b"marsh-folk = 0.8\n"),
         ("sample/pictures/.DS_Store", b"Finder view settings"),
         ("__MACOSX/sample/pictures/._marsh-folk.png", b"macOS metadata"),
     )
@@ -889,6 +890,7 @@ def test_upload_rules_pack_with_pictures(client: TestClient, tmp_path: Path) -> 
     assert {p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file()} == {
         "sample/rules.toml",
         "sample/pictures/marsh-folk.png",
+        "sample/pictures/sizes.toml",
     }
     form = {"csrf": token, "name": "made", "ruleset": "d20", "character": "Wren", "rules": "sample"}
     client.post("/campaigns", data={**form, "build": "on"})
@@ -919,6 +921,9 @@ def test_a_refused_rules_upload_keeps_the_installed_pack(
         ({"extra": ("sample/pictures/notes.txt", b"text")}, "lower-case letters"),
         ({"extra": ("sample/pictures/reed.png", b"text")}, "does not match its file type"),
         ({"extra": ("sample/pictures/more/reed.png", PNG)}, "pictures in its pictures folder"),
+        ({"extra": ("sample/pictures/sizes.toml", b"reed = 9")}, "from 0.25 to 4"),
+        ({"extra": ("sample/pictures/sizes.toml", b"Reed = 1")}, "not a picture name"),
+        ({"extra": ("sample/pictures/sizes.toml", b"reed =")}, "not valid TOML"),
         ({"extra": ("other/pictures/reed.png", PNG)}, "one pack folder"),
     )
     for how, message in refused:
@@ -2038,6 +2043,31 @@ def test_the_creator_shows_pictures_from_the_rules_pack(client: TestClient, tmp_
     )
     client.post("/logout", data={"csrf": token})
     assert client.get(picture, follow_redirects=False).status_code != 200
+
+
+def test_card_pictures_keep_their_pack_sizes(client: TestClient, tmp_path: Path) -> None:
+    """D-131: ``pictures/sizes.toml`` sets each card picture's size; the largest fills its frame."""
+    pack = tmp_path / "campaigns" / "rules" / "sample"
+    shutil.copytree(Path(__file__).parents[1] / "playtests" / "rules" / "sample", pack)
+    (pack / "pictures").mkdir()
+    for kin in ("marsh-folk", "hill-folk"):
+        (pack / "pictures" / f"{kin}.png").write_bytes(b"\x89PNG\r\n\x1a\n" + b"\0" * 16)
+    (pack / "pictures" / "sizes.toml").write_text("marsh-folk = 0.8\nhill-folk = 1.1\n")
+    token = login(client)
+    form = {"csrf": token, "name": "made", "ruleset": "d20", "character": "Wren", "rules": "sample"}
+    client.post("/campaigns", data={**form, "build": "on"})
+    page = client.get("/campaigns/made/create/player?step=kin&pick=marsh-folk").text
+    pictures = "/campaigns/made/rules/pictures"
+    assert (
+        f'<span class="card-picture" style="--scale: 0.727"><img src="{pictures}/marsh-folk' in page
+    )
+    assert (
+        '<span class="card-picture"><img src="/campaigns/made/rules/pictures/hill-folk.png"' in page
+    )
+    assert "--scale" not in page.split('class="portrait-frame"')[1].split("</span>")[0]
+    (pack / "pictures" / "sizes.toml").write_text("marsh-folk = ")  # unreadable: ignored
+    page = client.get("/campaigns/made/create/player?step=kin").text
+    assert "--scale" not in page
 
 
 def test_the_creator_shows_variants_as_one_card(client: TestClient, tmp_path: Path) -> None:

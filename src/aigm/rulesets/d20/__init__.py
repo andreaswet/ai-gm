@@ -3192,11 +3192,15 @@ class D20:
                     # gets there.
                     if stride and changes[foe.id].get(equipment.MARBLED):
                         changes.set(foe.id, equipment.MARBLED, None)
-                        if not self._keeps_feet(changes[foe.id], name, dice, log):
+                        if not self._keeps_feet(
+                            changes[foe.id], name, dice, log, found=changes.found
+                        ):
                             fight = fights.with_prone(fight, foe.id, True)
                             continue
                     if stride and surroundings.rough(fight, foe.id):  # issue #411
-                        if not self._keeps_feet(changes[foe.id], name, dice, log, footing=True):
+                        if not self._keeps_feet(
+                            changes[foe.id], name, dice, log, footing=True, found=changes.found
+                        ):
                             fight = fights.with_prone(fight, foe.id, True)
                             continue
                     if stride:  # a long-reach row attacks from its reach (D-115)
@@ -5414,7 +5418,7 @@ class D20:
             *([f"a {leap} m leap"] if leap and 4 * leap > full else []),
         ]
         log: list[str] = []
-        if not why or self._keeps_feet(char, name, dice, log, footing=True):
+        if not why or self._keeps_feet(char, name, dice, log, footing=True, found=records(state)):
             return None
         fight = fights.with_prone(fight, action.actor, True)
         return Resolution(
@@ -5425,7 +5429,13 @@ class D20:
         )
 
     def _keeps_feet(
-        self, char: JSON, name: str, dice: Dice, log: list[str], footing: bool = False
+        self,
+        char: JSON,
+        name: str,
+        dice: Dice,
+        log: list[str],
+        footing: bool = False,
+        found: Mapping[str, JSON] | None = None,
     ) -> bool:
         """An evade roll to move over marbles (issue #408), or the pack's footing roll on
         rough ground or a leap (issue #411); a failure is a fall."""
@@ -5433,7 +5443,8 @@ class D20:
         if skill is None:
             return True
         attribute, chance = self._target(char, skill, name, npc=True)
-        roll = roll_under(chance, [], self._condition_banes(char, attribute, skill), dice, name)
+        boons = treasure.item_boons(char, skill, found or {})  # D-137
+        roll = roll_under(chance, boons, self._condition_banes(char, attribute, skill), dice, name)
         log.append(f"{name} {'keeps their feet' if roll.success else 'slips and falls'}")
         return roll.success
 

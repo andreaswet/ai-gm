@@ -555,7 +555,8 @@ def thaw(rules: D20, state: JSON, changes: _Changes, dice: Dice) -> list[str]:
         name = changes.name(eid)
         attribute, chance = rules._target(char, skill, name, npc=True)
         banes = rules._condition_banes(char, attribute, skill)
-        if roll_under(chance, [], banes, dice, f"{name} {skill} to move").success:
+        boons = treasure.item_boons(char, skill, changes.found)  # D-137
+        if roll_under(chance, boons, banes, dice, f"{name} {skill} to move").success:
             changes.set(eid, FROZEN, None)
             lines.append(f"{name} shakes off the chill")
         else:

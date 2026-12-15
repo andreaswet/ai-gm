@@ -644,6 +644,7 @@ def delete_campaign(path: Path) -> None:
             raise
         shutil.rmtree(staging)
         _waiting.pop(path.resolve(), None)
+        _refusals.pop(path.resolve(), None)
     finally:
         lock.release()
 
@@ -1125,6 +1126,7 @@ class CampaignSession:
                 roll.results for roll in result.event.rolls[result.pre_rolls : result.action_rolls]
             ),
         )
+        _refusals.pop(key, None)  # a turn number can come back after an undo
         if result.refusal:
             _refusals[key] = (result.event.turn, refusal_message(result.refusal))
             view = replace(view, intent_error=_refusals[key][1])
@@ -1469,6 +1471,7 @@ class CampaignSession:
             )
             key = self.path.resolve()
             _undos[key] = _undos.get(key, 0) + 1
+            _refusals.pop(key, None)
             self._restart(store)
 
     def _catch_up(self, store: MemoryStore) -> None:

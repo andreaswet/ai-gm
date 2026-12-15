@@ -237,7 +237,9 @@ def _readable(reason: str, state: GameState) -> str | None:
     """
     for entity_id in sorted(state.entities, key=len, reverse=True):
         if entity_id in reason and (title := entity_title(state.entities[entity_id].attrs)):
-            reason = re.sub(rf"(?<![\w-]){re.escape(entity_id)}(?![\w-])", title, reason)
+            reason = re.sub(
+                rf"(?<![\w-]){re.escape(entity_id)}(?![\w-])", lambda _, t=title: t, reason
+            )
     slip = re.search(r"'[\w-]*[_\d][\w-]*'", reason) or _SHAPE_WORDS.search(reason)
     return None if slip or not reason.strip() else reason
 

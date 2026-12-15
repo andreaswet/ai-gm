@@ -3552,6 +3552,11 @@ class D20:
                             harm,
                             brawl_blow and parrying.brawl,
                         )
+                        if fight is not None:  # its hit effects too (D-140)
+                            fight = self._counter_effects(
+                                changes, fight, target, foe.id, parrying, counter_damage,
+                                dice, defence_slip,
+                            )  # fmt: skip
                     foe_weapon = (
                         None
                         if monster is not None
@@ -5594,6 +5599,27 @@ class D20:
         fits = sorted(s for s in melee if pack.skills.get(s) == pack.strength)
         return max(fits, key=lambda s: self._target(char, s, name, npc=npc)[1], default=None)
 
+    def _counter_effects(
+        self,
+        changes: _Changes,
+        fight: JSON,
+        attacker: str,
+        target: str,
+        weapon: Weapon,
+        damage: int,
+        dice: Dice,
+        slip: list,
+    ) -> JSON:
+        """A counterattack's weapon hit effects (D-140); the fight after them."""
+        for d in self._weapon_effects(
+            attacker, target, changes[target], weapon, damage, dice, slip, fight
+        ):
+            if d.target == FIGHT_TARGET:
+                fight = d.value
+            else:
+                changes.set(d.target, d.path, d.value)
+        return fight
+
     def _counter(self, char: JSON, foe: JSON, dice: Dice, name: str, weapon: Weapon) -> int:
         """A parry's dragon counterattack: the weapon's dice and bonus against the attacker,
         with no attack roll and nothing to parry or dodge."""
@@ -6138,7 +6164,13 @@ class D20:
                         bool(foe.get("peacekeeper")) and action.actor not in fight.get("deadly", [])
                     )
                     self._hurt(changes, action.actor, counter, True, True, harm, brawl)
+                    after = self._counter_effects(
+                        changes, fight, target, action.actor, parrying, counter, dice, slip
+                    )
                     deltas.extend(changes.deltas)
+                    if after is not fight:  # its hit effects too (D-140)
+                        fight = after
+                        deltas.append(StateDelta("set", FIGHT_TARGET, "", fight))
                     details["harm"] = harm
                     summary += f"; {foe_name} strikes back"
                 details["defended"] = True

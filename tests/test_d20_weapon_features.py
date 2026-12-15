@@ -419,3 +419,26 @@ def test_the_panel_offers_to_stanch_a_bleeding_friend(rules: D20) -> None:
     state["entities"]["pc"]["bleeding"] = 2
     buttons = {b.id: b for b in rules._death_buttons("pc", state)}
     assert buttons["save_life"].enabled and ("pc", "Wren") in buttons["save_life"].options
+
+
+def test_a_monster_weapon_row_follows_the_weapons_rules(rules: D20) -> None:
+    from aigm.rulesets.d20 import monsters
+    from aigm.rulesets.d20.pack import MonsterAttack
+
+    row = MonsterAttack("It swings its sword.", weapon=True)
+    stone = {"weapon": "Stone Sword"}
+    damage, _ = monsters.blow(rules, row, stone, {"armor": "Plate"}, Scripted(5), "Ogre", False)
+    assert damage == 1  # 5 less plate 3 and the stone's 1
+    dice = Scripted(2, 6)
+    monsters.blow(rules, row, {"weapon": "Trollish Sword"}, {}, dice, "Ogre", False)
+    assert len(dice.log[0].results) == 2  # a boon: one more die, the lowest dropped
+
+
+def test_a_foes_parry_counter_with_a_wounding_weapon_bleeds(rules: D20) -> None:
+    from aigm.rulesets.d20 import _Changes
+
+    state = _state(rules, "Sword")
+    changes = _Changes(state)
+    kris = rules.pack.weapons["Kris"]
+    rules._counter_effects(changes, state["fight"], "orc", "pc", kris, 4, Scripted(2), [])
+    assert any(d.target == "pc" and d.path == equipment.BLEEDING for d in changes.deltas)

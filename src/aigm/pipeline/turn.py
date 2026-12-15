@@ -1357,12 +1357,14 @@ class TurnPipeline:
             resolution = replace(resolution, deltas=committed)
         parts: list[Resolution] = []
         for _, extra in also:  # the other characters' results (issue 164)
+            extra = self._gated(extra, new_state, dropped)
             new_state, committed = self._apply_resolution(new_state, extra.deltas, turn)
             parts.append(replace(extra, deltas=committed))
         if resolution is not None and parts:  # saved in order, so a reopened campaign restores them
             deltas = [*resolution.deltas, *(d for part in parts for d in part.deltas)]
             resolution = replace(resolution, deltas=deltas)
 
+        rules_location = new_state.scene.location
         # 3a. Rules that run every turn, such as death rolls (D-035)
         new_state, resolution = self._upkeep(new_state, resolution, dice, turn)
 
@@ -1551,6 +1553,9 @@ class TurnPipeline:
         report = _scene_report(output.get("scene") if isinstance(output, dict) else None, dropped)
         if blocked is not None:
             report = None
+        # Where the rules left the party (a journey's arrival, #560): the extractor's move and
+        # who comes along are measured from there, so code's travellers stay with the party.
+        ruled = replace(state.scene, location=rules_location)
         if report is not None:
             # The move goes first: who is left behind depends on whether it applied.
             moves = []
@@ -1569,7 +1574,7 @@ class TurnPipeline:
                 else:
                     moves.append(StateDelta("set", SCENE_TARGET, "location", report.location))
             new_state = _apply_scene(self.ruleset, new_state, moves, turn, extracted, dropped)
-            if new_state.scene.location != state.scene.location and report.came_along is None:
+            if new_state.scene.location != ruled.location and report.came_along is None:
                 # Missing or invalid on a move: fall back to D-019's rule. See D-021.
                 log.warning("turn %d: move without a valid came_along list", turn)
                 dropped.append(DroppedDelta(report.raw, MISSING_CAME_ALONG))
@@ -1584,9 +1589,7 @@ class TurnPipeline:
                 if report.came_along is None
                 else [e for e in report.came_along if not dead(new_state, e)],
             )
-            presence = _presence_deltas(
-                state.scene, new_state.scene, report, state.pcs(self.player_id)
-            )
+            presence = _presence_deltas(ruled, new_state.scene, report, state.pcs(self.player_id))
             new_state = _apply_scene(self.ruleset, new_state, presence, turn, extracted, dropped)
         # 6b'. Deaths outside a fight (#305): checked by code, before the upkeep below.
         died, bad_deaths = death_deltas(output, new_state, new_state.pcs(self.player_id))

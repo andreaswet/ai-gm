@@ -12,6 +12,8 @@ from test_foe_morale import RS, Scripted
 
 from aigm.core import CLOCK_TARGET
 from aigm.dice import Dice
+from aigm.llm import Completion, FakeProvider, Usage
+from aigm.pipeline import Providers
 from aigm.ruleset import Action, IntentError
 from aigm.rulesets.d20 import DAY, SHIFT, journey
 from aigm.session import CampaignSession, fake_providers
@@ -277,14 +279,14 @@ def test_an_unfinished_or_lost_journey_leaves_the_party_where_it_is() -> None:
     assert not [d for d in lost.deltas if d.target == "@scene"]
 
 
-def test_a_finished_journey_moves_the_saved_scene_with_no_extractor(tmp_path: Path) -> None:
+def _journey_session(tmp_path: Path, providers=fake_providers) -> CampaignSession:
     data = tmp_path / "data"
     shutil.copytree(
         Path(__file__).parents[1] / "playtests" / "rules" / "sample", data / "rules" / "sample"
     )
     path = tmp_path / "c.sqlite3"
     CampaignSession.create(
-        path, "d20", "Wren", 3, providers_factory=fake_providers, rules_pack="sample", data_dir=data
+        path, "d20", "Wren", 3, providers_factory=providers, rules_pack="sample", data_dir=data
     )
     with sqlite3.connect(path) as db:
         (raw,) = db.execute("SELECT initial_state FROM campaign").fetchone()
@@ -293,12 +295,36 @@ def test_a_finished_journey_moves_the_saved_scene_with_no_extractor(tmp_path: Pa
             pass_={"kind": "place", "name": "Drakmar Pass"},
             outskirt={"kind": "place", "name": "Outskirt"},
             drigel={"kind": "character", "name": "Drigel"},
+            bo={"kind": "character", "name": "Bo", "companion": True},
         )
-        state["scene"].update(location="pass_", present=["player", "drigel"])
+        state["scene"].update(location="pass_", present=["player", "drigel", "bo"])
         db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
-    session = CampaignSession.open(path, providers_factory=fake_providers, data_dir=data)
-    trip = '{"kind":"travel","params":{"to":"outskirt","km":5,"reason":"near","terrain":"road"}}'
-    view = session.play_turn(trip)
+    return CampaignSession.open(path, providers_factory=providers, data_dir=data)
+
+
+TRIP = '{"kind":"travel","params":{"to":"outskirt","km":5,"reason":"near","terrain":"road"}}'
+
+
+def test_a_finished_journey_moves_the_saved_scene_with_no_extractor(tmp_path: Path) -> None:
+    session = _journey_session(tmp_path)
+    view = session.play_turn(TRIP)
     assert view.outcome and "They reach Outskirt" in view.outcome
     assert session._state.scene.location == "outskirt"
-    assert "drigel" not in session._state.scene.present
+    assert session._state.scene.present == ["player", "bo"]  # Drigel stays behind
+
+
+def test_the_extractor_does_not_leave_a_travelling_companion_behind(tmp_path: Path) -> None:
+    scene = {"location": "outskirt", "came_along": [], "arrived": []}
+
+    def providers(text: str) -> Providers:
+        usage = Usage(0, 0, 0)
+        return Providers(
+            FakeProvider([Completion(text, usage)]),
+            FakeProvider([Completion("You arrive.", usage)]),
+            FakeProvider([Completion(json.dumps({"deltas": [], "scene": scene}), usage)]),
+        )
+
+    session = _journey_session(tmp_path, providers)
+    session.play_turn(TRIP)
+    assert session._state.scene.location == "outskirt"
+    assert session._state.scene.present == ["player", "bo"]

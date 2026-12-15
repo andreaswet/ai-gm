@@ -187,6 +187,8 @@ def defend(
     weapon = rules.pack.weapons.get(item)
     banes = rules._song(state, target, True)
     banes += rules._parry_banes(how, rules._wielded(state["entities"][action.actor]))
+    if action.params.get("drop") and rules.pack.gear.special_attacks:
+        banes.append("a drop strike")  # D-140
     reaction = rules._defend(
         how,
         foe,

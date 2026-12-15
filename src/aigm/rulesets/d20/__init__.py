@@ -321,7 +321,7 @@ CODE_ONLY = (
 )
 """Sheet entries the rules write; the extractor may not create them (D-036). The pack's
 attributes are code-only too (issue #315)."""
-DEFENCES = ("parry", "dodge", "take")
+DEFENCES = ("parry", "dodge", "take", "sacrifice")
 ABILITY = "ability:"
 """A push option that uses a ``free_push`` ability instead of a condition (D-108)."""
 CLOSE_SHOT = 2
@@ -1009,6 +1009,7 @@ class D20:
                                 },
                                 "maneuver": {"enum": ["disarm", "grapple", "weak_spot"]},
                                 **self._attack_ability_field(),
+                                **self._special_fields(),
                                 "helper": {
                                     "type": "string",
                                     "description": "One character present, not a foe, who "
@@ -1216,6 +1217,17 @@ class D20:
                                     "description": "True to dash: twice as far, using "
                                     "the character's action.",
                                 },
+                                **(
+                                    {
+                                        "retreat": {
+                                            "type": "boolean",
+                                            "description": "With a shield: back away from "
+                                            "melee as the action, with no free attacks.",
+                                        }
+                                    }
+                                    if self.pack.gear.special_attacks
+                                    else {}
+                                ),
                                 **tools.DOOR_FIELDS,
                                 "leap": {
                                     "type": "integer",
@@ -1624,6 +1636,10 @@ class D20:
         result = self._resolve(action, state, dice)
         result = lasting.after_action(self, action, state, held, result)
         result = self._injury_hurts(action, state, result, dice)
+        aiming = (state["entities"].get(action.actor) or {}).get(equipment.AIMING)
+        if aiming is not None and action.kind not in ("attack", "wait", "move"):  # D-140
+            lost = StateDelta("set", action.actor, equipment.AIMING, None)
+            result = replace(result, deltas=[*result.deltas, lost])
         return experience.on_roll(self, action, state, result)
 
     def _injury_hurts(
@@ -2746,7 +2762,9 @@ class D20:
         char, attacker = pending["defender"], pending["attacker"]
         parries = equipment.parries(self, char)
         if pending.get("shot"):  # only a shield stops a shot (issue #339)
-            parries = {k: w for k, w in parries.items() if k == char.get("shield")}
+            parries = {
+                k: w for k, w in parries.items() if k == char.get("shield") and not w.no_shot_parry
+            }
         weapon = next(iter(parries.values()), None)
         who = entity_title(char) or "The character"
         # Say who is hit when it isn't the character whose turn it is (D-045).
@@ -2797,7 +2815,23 @@ class D20:
                     self, char, pending["target"], state, whom, bool(pending.get("magic"))
                 )
             ),
+            *self._sacrifice_choice(char, pending, whom, no_parry),
             Choice("take", "Take it", f"{whom}Let {attacker}'s blow land."),
+        ]
+
+    def _sacrifice_choice(self, char: JSON, pending: JSON, whom: str, why: str) -> list[Choice]:
+        """Block the blow for sure with a shield that breaks doing it (D-140)."""
+        shield = char.get("shield")
+        if not self.pack.gear.special_attacks or shield not in equipment.parries(self, char):
+            return []
+        return [
+            Choice(
+                "sacrifice",
+                "Sacrifice shield",
+                f"{whom}Your {shield} stops the blow for sure, but breaks and needs repairing.",
+                enabled=not why,
+                reason=why,
+            )
         ]
 
     def _ability_parries(self, char: JSON, pending: JSON, used: list[abilities.Ability]) -> dict:
@@ -3591,13 +3625,23 @@ class D20:
                     shield_block = any(a.effect == "defence_boon" for a in used) and not area
                     if (no_parry and not shield_block) or parrying is None:
                         defence = "take"
+                if defence == "sacrifice":  # the shield takes the blow and breaks (D-140)
+                    parry_item = changes[target].get("shield")
+                    parrying = equipment.parries(self, changes[target]).get(parry_item or "")
+                    if (
+                        not self.pack.gear.special_attacks
+                        or unavailable
+                        or no_parry
+                        or parrying is None
+                    ):
+                        defence, parry_item, parrying = "take", None, None
                 if defence == "take":
                     used = []
                 sharp = changes[target].get(crafts.SHARP)
                 if defence == "parry" and isinstance(sharp, dict) and not sharp.get("used"):
                     if parry_item == sharp.get("weapon"):  # it wears off after this fight
                         changes.set(target, crafts.SHARP, {**sharp, "used": True})
-                if defence in ("parry", "dodge") and not free:
+                if defence in ("parry", "dodge", "sacrifice") and not free:
                     spent.add(target)  # a parry or dodge uses up the character's turn
                     if target in fight["pcs"] and (later := fights.use_card(fight, target)):
                         fight = later  # a lone hero's second card is still to come (D-108)
@@ -3683,6 +3727,15 @@ class D20:
                         )
                         if broken:
                             changes.set(target, broken.path, broken.value)
+                if defence == "sacrifice" and parry_item:
+                    defended = True
+                    broken = StateDelta(
+                        "set",
+                        target,
+                        "broken_weapons",
+                        [*changes[target].get("broken_weapons", []), parry_item],
+                    )
+                    changes.set(target, broken.path, broken.value)
                 if defended:
                     if stepped < len(steps):
                         apart = fights.distance(fight, foe.id, target)
@@ -3694,7 +3747,7 @@ class D20:
                     elif ask:
                         return Resolution(True, ""), {
                             "kind": "step",
-                            "move": defence,
+                            "move": "parry" if defence == "sacrifice" else defence,
                             "attacker": name,
                             "apart": fights.distance(fight, foe.id, target),
                             "far": defence == "dodge"
@@ -4427,6 +4480,8 @@ class D20:
             used["moved"] += details.get("moved", 0)
             if details.get("dash"):
                 used.update(dash=True, action=True)
+            if details.get("retreat"):
+                used["action"] = True
         elif kind == "cast" and details.get("free_cast"):
             if details["free_cast"] == "second":
                 used["second"] = True
@@ -4598,6 +4653,9 @@ class D20:
             raise IntentError(f"{name} is prone: stand up first (a free action)")
         dash = bool(action.params.get("dash"))
         used = fights.turn_used(fight, action.actor)
+        retreat = bool(action.params.get("retreat")) and pack.gear.special_attacks  # D-140
+        if retreat and (not char.get("shield") or used["action"]):
+            raise IntentError(f"{name} needs a shield and their action to retreat")
         if dash and used["action"]:
             raise IntentError(f"{name} has already used their action this turn and can't dash")
         if dash and monsters.blind(char, state.get("clock", 0)):
@@ -4670,7 +4728,7 @@ class D20:
         free: list[JSON] = []
         harm: list[JSON] = []
         details: JSON = {"free": free, "harm": harm, "pc_max": _top(char)}
-        if leaving and (evade := riding.skill(self, char) or pack.evade_skill):
+        if leaving and not retreat and (evade := riding.skill(self, char) or pack.evade_skill):
             attribute, chance = self._target(char, evade, name)
             banes = self._condition_banes(char, attribute, evade) + riding.banes(self, char)
             if banes:
@@ -4718,7 +4776,7 @@ class D20:
             not free,
             f"{name} {word} {target}{failed}",
             [*deltas, StateDelta("set", FIGHT_TARGET, "", fight)],
-            {**details, "moved": meters + door, "dash": dash},
+            {**details, "moved": meters + door, "dash": dash, "retreat": retreat},
         )
 
     @staticmethod
@@ -5284,6 +5342,150 @@ class D20:
         """The worn decorated piece that gives a boon on a skill of ``attribute`` (D-140)."""
         worn = self._worn_armor(char)
         return next((n for n, _, a in worn if a.boon is not None and a.boon == attribute), None)
+
+    def _special_fields(self) -> JSON:
+        """Attack fields for the special attacks a pack switches on (D-140, issue #598)."""
+        if not self.pack.gear.special_attacks:
+            return {}
+        return {
+            "aim": {
+                "type": "boolean",
+                "description": "True to take aim with a ranged weapon instead of shooting "
+                "now: the actor swaps turns with the target and gets a boon on the first shot "
+                "at it, unless they do something else first.",
+            },
+            "drop": {
+                "type": "integer",
+                "description": "Meters the actor drops onto the target from above, as game "
+                "master, for a drop strike.",
+            },
+            "knock_out": {
+                "type": "boolean",
+                "description": "On a sneak attack: try to knock the target out, not harm it.",
+            },
+            "charge": {
+                "type": "boolean",
+                "description": "A mounted charge, after riding at least 10 m this turn.",
+            },
+        }
+
+    def _special_attack(
+        self,
+        action: Action,
+        state: JSON,
+        dice: Dice,
+        char: JSON,
+        ranged: bool,
+        steps: int,
+        sneak: bool,
+    ) -> JSON:
+        """The special attacks a pack switches on (D-140, issue #598): a mounted charge (a
+        bane, one more damage die), a drop strike (a footing roll first: failing it, the
+        attacker falls and takes the whole fall) and knocking out on a sneak attack."""
+        out: JSON = {"banes": []}
+        params, pack = action.params, self.pack
+        if not pack.gear.special_attacks:
+            return out
+        name = entity_title(char) or action.actor
+        fight = state["fight"]
+        if params.get("charge"):
+            animal = riding.mount(self, char)
+            rode = fights.turn_used(fight, action.actor)["moved"] + steps
+            need = pack.movement or 10
+            if ranged or animal is None or not animal.trained or rode < need:
+                raise IntentError(
+                    f"{name} must ride a combat-trained mount at least {need} m this turn"
+                )
+            out["banes"].append("mounted charge")
+            out["charge"] = True
+        if params.get("knock_out"):
+            foe = state["entities"][params["target"]]
+            if not sneak or foe.get("creature") == "monster":
+                raise IntentError("only a sneak attack on someone who isn't a monster knocks out")
+            out["knock_out"] = True
+        drop = params.get("drop")
+        if drop is not None:
+            if ranged or type(drop) is not int or drop < 1 or pack.footing_skill is None:
+                raise IntentError(f"{name} can only drop onto a foe in melee from above")
+            footing = pack.footing_skill
+            attribute, chance = self._target(char, footing, name)
+            banes = self._condition_banes(char, attribute, footing)
+            leap = roll_under(chance, [], banes, dice, f"{name} {footing}")
+            out["drop"] = drop
+            if not leap.success:
+                changes, harm = _Changes(state), []
+                fall = self._fall_total(drop, dice, name)
+                if fall:
+                    self._hurt(changes, action.actor, fall, True, True, harm)
+                down = fights.with_prone(state["fight"], action.actor, True)
+                out["missed"] = Resolution(
+                    False,
+                    f"{name} misjudges the drop and falls, taking {fall} damage",
+                    [*changes.deltas, StateDelta("set", FIGHT_TARGET, "", down)],
+                    {"harm": harm, "slip": [["Roll", f"{footing} {leap.kept} against {chance}"]]},
+                )
+        return out
+
+    def _fall_total(self, meters: int, dice: Dice, name: str) -> int:
+        """The damage of a fall of ``meters``, or 0 without falling rules."""
+        falling = self.pack.falling
+        count = perils.fall_dice(self, meters) if falling else 0
+        return (
+            sum(dice.roll(count, falling.sides, label=f"{name} fall")) if falling and count else 0
+        )
+
+    def _drop_hit(
+        self,
+        actor: str,
+        target: str,
+        foe: JSON,
+        damage: int,
+        meters: int,
+        dice: Dice,
+        slip: list,
+        state: JSON,
+    ) -> tuple[int, list[StateDelta]]:
+        """A drop strike that lands (D-140): a D6 more, the fall shared (each half, rounded
+        up), and the target rolls the evade skill's attribute or falls down."""
+        name = entity_title(state["entities"][actor]) or actor
+        foe_name = entity_title(foe) or target
+        (more,) = dice.roll(1, 6, label=f"{name} drop strike")
+        fall = self._fall_total(meters, dice, name)
+        half = -(-fall // 2)
+        changes, harm = _Changes(state), []
+        if half:
+            self._hurt(changes, actor, half, True, True, harm)
+        deltas = list(changes.deltas)
+        evade = self.pack.evade_skill
+        attribute = self.pack.skills.get(evade or "")
+        if attribute is not None:
+            _, chance = self._target(foe, attribute, foe_name, npc=attribute not in foe)
+            if not roll_under(chance, [], [], dice, f"{foe_name} keeps their feet").success:
+                down = fights.with_prone(state["fight"], target, True)
+                deltas.append(StateDelta("set", FIGHT_TARGET, "", down))
+                slip.append(["Drop strike", f"{foe_name} is knocked down"])
+        slip.append(["Drop strike", f"D6 {more}, the fall {fall} shared"])
+        return damage + more + half, deltas
+
+    def _knock_out(
+        self, target: str, foe: JSON, total: int, dice: Dice, slip: list, state: JSON
+    ) -> list[StateDelta]:
+        """Knocking out (D-140): the blow's damage after armor is the chance, against the
+        target's HP attribute; winning leaves them out for D4 rounds and unhurt."""
+        foe_name = entity_title(foe) or target
+        hp = self.pack.hp_attribute
+        mine = roll_under(max(0, total), [], [], dice, "knock out")
+        _, chance = self._target(foe, hp, foe_name, npc=hp not in foe)
+        theirs = roll_under(chance, [], [], dice, f"{foe_name} {hp}")
+        slip.append(["Knock out", f"{mine.kept} against {total}; {foe_name} {theirs.kept}"])
+        if not _wins(mine, theirs):
+            slip.append(["Knock out", f"{foe_name} shrugs it off"])
+            return []
+        (rounds,) = dice.roll(1, 4, label=f"{foe_name} out")
+        until = state.get("clock", 0) + rounds * ROUND
+        slip.append(["Knock out", f"{foe_name} is knocked out for {rounds} rounds"])
+        out = {"until": until, "deep": True, "knocked_out": True}
+        return [StateDelta("set", target, "asleep", out)]
 
     def _slow(self, char: JSON) -> bool:
         """Whether worn gear or a heavy weapon gives a bane on initiative (D-140)."""
@@ -6146,6 +6348,16 @@ class D20:
                         {"blind": True, "slip": [["Roll", line]]},
                     )
         held_key = char.get("weapon")
+        if action.params.get("aim") and pack.gear.special_attacks:  # D-140
+            if not ranged:
+                raise IntentError(f"{name} can only aim with a shot or a throw")
+            waited = self._wait(Action("wait", action.actor, {"with": target}), state)
+            mark = StateDelta("set", action.actor, equipment.AIMING, target)
+            return replace(
+                waited,
+                summary=f"{name} takes aim at {foe_name} and waits for the moment",
+                deltas=[*waited.deltas, mark],
+            )
         if ranged and weapon.reload and held_key in (char.get(equipment.UNLOADED) or []):
             left = [w for w in char[equipment.UNLOADED] or [] if w != held_key]  # D-140
             return Resolution(
@@ -6288,6 +6500,17 @@ class D20:
         boons += treasure.item_boons(char, weapon.skill, records(state))
         if char.get("frenzy") and not ranged:
             boons.append(str(char["frenzy"]))
+        if (aimed := char.get(equipment.AIMING)) is not None and not again:  # D-140
+            closed.append(StateDelta("set", action.actor, equipment.AIMING, None))
+            if ranged and aimed == target:
+                boons.append("aimed")
+        special = self._special_attack(
+            action, state, dice, char, ranged, steps, stealth or use.sneak is not None
+        )
+        banes += special.pop("banes")
+        if special.get("missed") is not None:  # a drop strike gone wrong (D-140)
+            missed = special["missed"]
+            return self._closed(replace(missed, deltas=[*closed, *missed.deltas]), steps, helper)
         held_name = next((k for k, w in pack.weapons.items() if w is weapon), None)
         roll = roll_as or roll_under(
             chance, boons, banes, dice, f"{weapon.skill} attack", lasting.dragon(char, held_name)
@@ -6367,6 +6590,8 @@ class D20:
                 details["defended"] = True
         if roll.success and (not stopped or (parrying and parrying.durability is not None)):
             dealt = weapon if use.unarmed is None else replace(weapon, damage=use.unarmed.dice)
+            if special.get("charge"):  # one more weapon die (D-140)
+                dealt = replace(dealt, damage=(dealt.damage[0] + 1, dealt.damage[1]))
             weapon_dice, doubled, extra = self._weapon_damage(
                 char, dealt, dice, name, prone, roll.natural == NATURAL_SUCCESS, kind,
                 bare=use.unarmed is not None,
@@ -6391,6 +6616,20 @@ class D20:
                     deltas.append(StateDelta("set", action.actor, crafts.SHARP, used))
                 damage = self._resisted(foe, kind, max(0, weapon_dice + doubled + extra - armor))
                 damage = 0 if weapon.harmless else damage  # a net or a dart (D-140)
+                if special.get("drop"):  # a drop strike: a D6 more and half the fall
+                    damage, more = self._drop_hit(
+                        action.actor, target, foe, damage, special["drop"], dice, slip, state
+                    )
+                    deltas += more
+                if special.get("knock_out"):  # damage as blunt decides, but harms nothing
+                    out = (
+                        weapon_dice
+                        + doubled
+                        + extra
+                        - self._armor_against(foe, self.pack.gear.blunt or kind, weapon, cut, times)
+                    )
+                    deltas += self._knock_out(target, foe, out, dice, slip, state)
+                    damage = 0
                 if monsters.high_hit(char, target, foe, ranged, action.params):
                     damage *= 2  # its weak spot high up (D-113)
                     details["high_spot"] = True

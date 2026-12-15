@@ -39,6 +39,11 @@ class GearRules:
     """In a fight, armor takes a round per point to put on or off, half with help (D-140)."""
     mount_armor: bool = False
     """Armor can be put on a mount: it slows the mount by its armor value (D-140)."""
+    special_attacks: bool = False
+    """Aim, drop strike, knock out, mounted charge, sacrifice a shield and a shield's
+    tactical retreat (D-140, issue #598)."""
+    blunt: str | None = None
+    """The damage type a knock-out blow counts as against armor."""
 
 
 def read_gear(raw: Any) -> GearRules:
@@ -55,15 +60,16 @@ def read_gear(raw: Any) -> GearRules:
         if not isinstance(made, dict) or any(type(made.get(k)) is not int for k in keys):
             raise ValueError("gear.mastercrafted needs whole-number price, requires, durability")
         made = tuple(made[k] for k in keys)
-    words = [raw.get("many_legs"), raw.get("marbles")]
+    words = [raw.get("many_legs"), raw.get("marbles"), raw.get("blunt")]
     if any(w is not None and not (isinstance(w, str) and w.strip()) for w in words):
-        raise ValueError("gear.many_legs and gear.marbles must be words")
-    switches = {
-        k: raw.get(k, False) for k in ("defence_rolls", "armor_wear", "don_time", "mount_armor")
-    }
+        raise ValueError("gear.many_legs, gear.marbles and gear.blunt must be words")
+    keys = ("defence_rolls", "armor_wear", "don_time", "mount_armor", "special_attacks")
+    switches = {k: raw.get(k, False) for k in keys}
     if any(type(v) is not bool for v in switches.values()):
-        raise ValueError("gear: defence_rolls, armor_wear, don_time, mount_armor are booleans")
-    return GearRules(numbers[0], numbers[1], words[0], made, words[1], numbers[2], **switches)
+        raise ValueError("gear: its rule switches must be booleans")
+    return GearRules(
+        numbers[0], numbers[1], words[0], made, words[1], numbers[2], **switches, blunt=words[2]
+    )
 
 
 DENTS = "armor_dents"
@@ -74,6 +80,8 @@ VISOR = "visor_down"
 """Sheet entry: true while a two-mode helmet's visor is lowered (D-140)."""
 MOUNT_ARMOR = "mount_armor"
 """Sheet entry: armor worn by each of the character's mounts, by mount (D-140)."""
+AIMING = "aiming"
+"""Sheet entry: the foe a shooter aims at, for a boon on the next shot at it (D-140)."""
 UNLOADED = "unloaded"
 """Sheet entry: weapons that must be reloaded (an action) before the next shot (D-140)."""
 BLEEDING = "bleeding"

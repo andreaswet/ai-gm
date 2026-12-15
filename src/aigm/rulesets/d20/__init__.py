@@ -3440,11 +3440,11 @@ class D20:
                         fight = fights.with_distance(fight, foe.id, apart)
                         apart = fights.distance(fight, foe.id)  # D-120
                         moves.append({"name": name, "meters": apart})
-                        if barb := kit.barb_hurt(self, changes, foe.id, False, harm):
-                            log.append(barb[0].upper() + barb[1:])  # D-140
                         log.append(
                             f"{name} moves in, now {apart} m away" if apart else f"{name} closes in"
                         )
+                        if barb := kit.barb_hurt(self, changes, foe.id, False, harm):
+                            log.append(barb[0].upper() + barb[1:])  # D-140
                         if apart <= reach:  # a guard's long weapon strikes first (D-140)
                             fight = self._warden(
                                 changes, fight, foe.id, options, dice, log, before, harm

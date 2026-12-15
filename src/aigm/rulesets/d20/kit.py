@@ -332,7 +332,7 @@ def use(
         assert rule.oil.rounds is not None
         rounds = sum(dice.roll(*rule.oil.rounds, label=f"{key} burns"))
         sets[FLAMING] = {"weapon": held, "type": rule.oil.weapon, "left": rounds}
-        summary = f"{who} sets the {held} alight with {key} for {rounds} rounds"
+        summary = f"{who} sets the {held} alight with the {key} for {rounds} rounds"
     elif rule.oil is not None:
         worn = rules.pack.armor.get(char.get("armor") or "")
         if worn is None:
@@ -361,7 +361,8 @@ def expire(rules: D20, changes: _Changes, end: int) -> list[str]:
         if kept != running:
             changes.set(eid, OILED, kept or None)
             done = [e["item"] for e in running if e not in kept]
-            lines.append(f"The {', '.join(done)} on {changes.name(eid)} wears off")
+            verb = "wears" if len(done) == 1 else "wear"
+            lines.append(f"The {' and '.join(done)} on {changes.name(eid)} {verb} off")
     return lines
 
 
@@ -437,7 +438,7 @@ def reel(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
     char = chars[action.actor]
     who = entity_title(char) or action.actor
     if not fight or target not in chars or chars[target].get(BARBED) != action.actor:
-        raise IntentError(f"{who} has no line in that target")
+        raise IntentError(f"{who} has no barbed line in that foe")
     foe = chars[target]
     foe_name = entity_title(foe) or target
     if foe.get("creature") == "monster":

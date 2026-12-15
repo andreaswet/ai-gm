@@ -172,3 +172,14 @@ def test_a_spell_potion_keeps_the_spell_own_arguments() -> None:
     state["party"].append("ally")
     drunk = _use(state, "Red vial", targets=["ally"], direction="take")
     assert _sets(drunk)[("ally", "wp")] < 8
+
+
+def test_a_spell_potion_is_a_cast_for_foe_reactions() -> None:
+    dart = {**SPELL, "spell": "Brine dart", deck.IDENTIFIED: True}
+    state = _state(**{"Grey vial": dart})
+    action = Action("use_item", "pc", {"item": "Grey vial", "target": "foe", "power": 1})
+    cast = RS._potion_cast(action, state)
+    assert cast.kind == "cast" and cast.params["from_item"] == "Grey vial"
+    assert cast.params["spell"] == "Brine dart" and cast.params["target"] == "foe"
+    other = Action("use_item", "pc", {"item": "Healing potion"})
+    assert RS._potion_cast(other, state) is other

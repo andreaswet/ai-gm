@@ -1591,6 +1591,7 @@ class D20:
 
     def resolve(self, action: Action, state: JSON, dice: Dice) -> Resolution:
         """Resolve an action; a dragon or demon marks the skill rolled (D-099)."""
+        action = self._potion_cast(action, state)
         held = lasting.concentrating(state, action.actor) if action.kind in ACTIONS else []
         result = self._resolve(action, state, dice)
         result = lasting.after_action(self, action, state, held, result)
@@ -5767,6 +5768,7 @@ class D20:
     def action_choice(
         self, action: Action, state: JSON, pick: Pick | None = None
     ) -> FoeTurn | None:
+        action = self._potion_cast(action, state)
         return npc_combat.action_choice(self, action, state, pick)
 
     with_action_choice = staticmethod(npc_combat.with_action_choice)
@@ -6761,23 +6763,32 @@ class D20:
         details = {"item": key, "used": healed_all}
         return Resolution(bool(healed_all), "; ".join(lines), deltas, details)
 
+    def _potion_cast(self, action: Action, state: JSON) -> Action:
+        """A spell potion used with ``use_item`` as the ``cast`` it is (D-138), so foes
+        react to it like any spell; any other action is returned as it is."""
+        if action.kind != "use_item" or action.actor not in state.get("entities", {}):
+            return action
+        found = records(state)
+        key = treasure.mine(state["entities"][action.actor], action.params.get("item"), found)
+        if key is None or found[key].get("effect") != "spell_once":
+            return action
+        skip = ("item", "condition", "spell", "from_item", "spell_item")
+        params = {k: v for k, v in action.params.items() if k not in skip}
+        if "spell_item" in action.params:  # the spell's own item, not the potion
+            params["item"] = action.params["spell_item"]
+        whom = action.params.get("targets")
+        if "target" not in params and isinstance(whom, list) and len(whom) == 1:
+            params["target"] = whom[0]  # the one it is given to (use_item's targets)
+        params.update(spell=found[key].get("spell"), from_item=key)
+        return replace(action, kind="cast", params=params)
+
     def _drink(self, action: Action, state: JSON, dice: Dice, key: str) -> Resolution:
         """A special potion (D-135): heals as its base item, cures a poison or else one
         condition, or casts its spell once; then it is gone."""
         find = records(state)[key]
         effect = find.get("effect")
         if effect == "spell_once":
-            skip = ("item", "condition", "spell", "from_item", "spell_item")
-            params = {k: v for k, v in action.params.items() if k not in skip}
-            if "spell_item" in action.params:  # the spell's own item, not the potion
-                params["item"] = action.params["spell_item"]
-            whom = action.params.get("targets")
-            if "target" not in params and isinstance(whom, list) and len(whom) == 1:
-                params["target"] = whom[0]  # the one it is given to (use_item's targets)
-            cast = Action(
-                "cast", action.actor, {**params, "spell": find.get("spell"), "from_item": key}
-            )
-            return casting.cast(self, cast, state, dice)
+            return casting.cast(self, self._potion_cast(action, state), state, dice)
         if effect not in ("heal", "cure"):
             raise IntentError(f"{key} is not drunk or used up: its power works while held")
         changes = _Changes(state)

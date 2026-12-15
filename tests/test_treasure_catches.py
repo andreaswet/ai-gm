@@ -1,0 +1,176 @@
+"""Treasure cards with a catch: traps, hidden contents, rolled grimoires (issue #593)."""
+
+from __future__ import annotations
+
+import copy
+import shutil
+from pathlib import Path
+
+import pytest
+
+from aigm import registry
+from aigm.core import Entity, GameState, Scene, apply_delta
+from aigm.dice import Dice, Roll
+from aigm.finds import GRIMOIRES, HIDDEN
+from aigm.pipeline.treasure import TRAPS, draw_deltas, trap_deltas
+from aigm.ruleset import Action, IntentError, StateDelta
+from aigm.rulesets.d20 import D20
+from aigm.rulesets.d20.pack import load_rules_pack
+
+SAMPLE = Path(__file__).resolve().parents[1] / "playtests" / "rules" / "sample"
+BASE = registry.load("d20", SAMPLE)
+assert isinstance(BASE, D20)
+NAIL = '[[treasures]]\nid = "nail"\ntrap = { skill = "Evading", damage = "1d6" }\n'
+DAGGER = '[[treasures]]\nid = "dagger"\nitem = "Sword"\n'
+DAGGER += 'trap = { skill = "Evading", poisons = ["Adder venom", "Stiffroot"] }\n'
+BOTTLE = '[[treasures]]\nid = "bottle"\nhidden = { name = "bottle", skill = "Mending" }\n'
+BOTTLE += 'table = ["Healing draught", "Antidote", "Rope"]\n'
+BOOK = '[[treasures]]\nid = "book"\nitem = "Grimoire"\n'
+BOOK += 'grimoire = { ranks = [0, 1, 2], spells = "1d4" }\n'
+
+
+class Scripted(Dice):
+    def __init__(self, *results: int) -> None:
+        super().__init__(0)
+        self._results = list(results)
+
+    def roll(self, count: int, sides: int, label: str = "") -> tuple[int, ...]:
+        if not self._results:
+            return super().roll(count, sides, label)
+        rolled = tuple(self._results.pop(0) for _ in range(count))
+        self.log.append(Roll(label, sides, rolled))
+        return rolled
+
+
+def _rules(tmp_path: Path, cards: str) -> D20:
+    folder = shutil.copytree(SAMPLE, tmp_path / "rules")
+    path = folder / "rules.toml"
+    path.write_text(path.read_text() + "\n" + cards)
+    rules = copy.copy(BASE)
+    rules.pack = load_rules_pack(folder)
+    return rules
+
+
+def _state() -> GameState:
+    state = GameState(scene=Scene("vault", ["pc"]))
+    state.add(Entity("vault", "place", {"name": "Vault", "scale": "area", "treasure": 1}))
+    wren = {**BASE.new_character({"name": "Wren"}), "hp": 10, "max_hp": 10}
+    state.add(Entity("pc", "character", wren))
+    state.party = ["pc"]
+    return state
+
+
+def _apply(state: GameState, deltas: list[StateDelta]) -> GameState:
+    for delta in deltas:
+        state = apply_delta(state, delta)
+    return state
+
+
+@pytest.mark.parametrize(
+    ("card", "error"),
+    [
+        ('trap = { skill = "Juggling", damage = "1d6" }', "skill must be one"),
+        ('trap = { skill = "Evading" }', "damage or a poison"),
+        ('trap = { skill = "Evading", poisons = ["Moonshine"] }', "pack's poisons"),
+        ('item = "Rope"\nhidden = { name = "coil", skill = "Mending" }', "on a card with a table"),
+        ('item = "Book"\ngrimoire = { ranks = [-1], spells = 2 }', "grimoire has ranks"),
+    ],
+)
+def test_a_card_with_a_bad_catch_is_refused(tmp_path: Path, card: str, error: str) -> None:
+    with pytest.raises(ValueError, match=error):
+        _rules(tmp_path, f'[[treasures]]\nid = "bad"\n{card}\n')
+
+
+def test_a_sprung_trap_hurts_through_armor_and_lays_nothing(tmp_path: Path) -> None:
+    rules = _rules(tmp_path, NAIL)
+    state = _apply(_state(), draw_deltas(_state(), rules, Dice(1)))
+    assert state.entities["vault"].attrs.get("items") == {}
+    assert state.entities["vault"].attrs[TRAPS] == [
+        {"skill": "Evading", "damage": [1, 6], "item": None}
+    ]
+    deltas, lines = trap_deltas(state, rules, Scripted(20, 5), ["pc"])
+    state = _apply(state, deltas)
+    assert state.entities["pc"].attrs["hp"] == 5  # all 5: armor doesn't help
+    assert (
+        "springs a hidden trap" in lines[0]
+        and TRAPS not in state.entities["vault"].attrs
+        or (state.entities["vault"].attrs[TRAPS] is None)
+    )
+    assert trap_deltas(state, rules, Dice(1), ["pc"]) == ([], [])
+
+
+def test_a_dodged_trap_does_nothing(tmp_path: Path) -> None:
+    rules = _rules(tmp_path, NAIL)
+    state = _apply(_state(), draw_deltas(_state(), rules, Dice(1)))
+    deltas, lines = trap_deltas(state, rules, Scripted(1), ["pc"])
+    assert "avoids" in lines[0]
+    assert all(d.target == "vault" for d in deltas)
+
+
+def test_a_poison_trap_poisons_with_a_rolled_poison(tmp_path: Path) -> None:
+    rules = _rules(tmp_path, DAGGER)
+    state = _apply(_state(), draw_deltas(_state(), rules, Dice(1)))
+    assert state.entities["vault"].attrs["items"] == {"Sword": 1}
+    deltas, lines = trap_deltas(state, rules, Scripted(20, 1, 20, 1), ["pc"])
+    state = _apply(state, deltas)
+    assert "springs the Sword" in lines[0]
+    assert state.entities["pc"].attrs["poisoned"]["kind"] == "lethal"
+
+
+def _bottle(tmp_path: Path, pick: int) -> tuple[D20, dict]:
+    rules = _rules(tmp_path, BOTTLE)
+    state = _apply(_state(), draw_deltas(_state(), rules, Scripted(1, pick)))
+    assert state.entities["vault"].attrs["items"] == {"unknown bottle": 1}
+    state.entities["pc"].attrs.update(items={"unknown bottle": 1}, hp=2)
+    return rules, state.to_json()
+
+
+def test_a_hidden_find_is_told_by_a_roll(tmp_path: Path) -> None:
+    rules, state = _bottle(tmp_path, 1)
+    assert state["campaign"][HIDDEN]["unknown bottle"]["item"] == "Healing draught"
+    known = rules.resolve(Action("identify", "pc", {"item": "unknown bottle"}), state, Scripted(1))
+    sets = {(d.target, d.path): d.value for d in known.deltas}
+    assert sets[("pc", "items")] == {"Healing draught": 1}
+    assert sets[("@campaign", "")][HIDDEN] == {}
+
+
+def test_a_failed_roll_gives_the_gms_secret_guess_once(tmp_path: Path) -> None:
+    rules, state = _bottle(tmp_path, 1)
+    guess = rules.resolve(
+        Action("identify", "pc", {"item": "unknown bottle"}), state, Scripted(20, 3)
+    )
+    assert not guess.success and guess.summary.endswith("for Rope")
+    state["campaign"] = next(d.value for d in guess.deltas if d.target == "@campaign")
+    with pytest.raises(IntentError, match="already took"):
+        rules.resolve(Action("identify", "pc", {"item": "unknown bottle"}), state, Dice(1))
+
+
+def test_using_a_hidden_find_shows_what_it_is_and_uses_it(tmp_path: Path) -> None:
+    rules, state = _bottle(tmp_path, 1)
+    drunk = rules.resolve(Action("use_item", "pc", {"item": "unknown bottle"}), state, Dice(2))
+    assert "it is Healing draught" in drunk.summary
+    sets = {(d.target, d.path): d.value for d in drunk.deltas}
+    assert sets[("pc", "items")] == {} and sets[("pc", "hp")] > 2
+
+
+def test_a_grimoire_rolls_its_school_rank_and_spells(tmp_path: Path) -> None:
+    rules = _rules(tmp_path, BOOK)
+    # school 1 of Tidecraft, Emberlore, general; rank 2 of [0, 1, 2]; 2 spells
+    state = _apply(_state(), draw_deltas(_state(), rules, Scripted(1, 1, 2, 2)))
+    ((key, spells),) = state.campaign[GRIMOIRES].items()
+    assert key == "Grimoire of Tidecraft" and len(spells) == 2
+    assert all(rules.pack.spells[s].school == "Tidecraft" for s in spells)
+    assert all(rules.pack.spells[s].rank == 1 and not rules.pack.spells[s].trick for s in spells)
+    wren = state.entities["pc"].attrs
+    wren.update(items={key: 1}, skills={**wren["skills"], "Tidecraft": 12}, marks=["Tidecraft"])
+    other = next(
+        n
+        for n, s in rules.pack.spells.items()
+        if s.school == "Tidecraft" and n not in spells and s.rank == 1 and not s.trick
+    )
+    with pytest.raises(IntentError, match="not in a grimoire"):
+        rules.resolve(
+            Action("learn_spell", "pc", {"spell": other, "source": "grimoire"}),
+            state.to_json(),
+            Dice(1),
+        )

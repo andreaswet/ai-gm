@@ -9,9 +9,9 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING
 
-from aigm.core.delta import SCENE_TARGET
+from aigm.core.delta import CAMPAIGN_TARGET, SCENE_TARGET
 from aigm.core.names import entity_title
-from aigm.finds import records
+from aigm.finds import HIDDEN, records
 from aigm.ruleset import JSON, Action, IntentError, Resolution, StateDelta
 from aigm.rulesets.d20 import fight as fights
 from aigm.rulesets.d20 import lasting, magic, treasure
@@ -149,6 +149,8 @@ def identify(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
 
     char, actor = state["entities"][action.actor], action.actor
     who = entity_title(char) or actor
+    if unknown := treasure.mine(char, action.params.get("item"), unknowns(state)):
+        return _examine(rules, action, state, dice, unknown)
     found = records(state)
     key = treasure.mine(char, action.params.get("item"), found)
     if key is None:
@@ -192,6 +194,55 @@ def identify(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
     return Resolution(
         True, f"{who} identifies the spell in {key}: {row['spell']}", [delta], details
     )
+
+
+def unknowns(state: JSON) -> dict[str, JSON]:
+    """Unknown contents on the campaign record, by item name (issue #593)."""
+    table = (state.get("campaign") or {}).get(HIDDEN)
+    return {k: v for k, v in table.items() if isinstance(v, dict)} if table else {}
+
+
+def reveal(state: JSON, holder: str, key: str) -> tuple[str, list[StateDelta]]:
+    """The true contents of the unknown ``key`` the holder carries, and the deltas that
+    name it so: the item renamed, the record's entry gone."""
+    true = str(unknowns(state)[key]["item"])
+    items = dict(state["entities"][holder].get("items") or {})
+    count = items.pop(key, 0)
+    match = next((k for k in items if k.lower() == true.lower()), true)
+    items[match] = items.get(match, 0) + count
+    campaign = dict(state.get("campaign") or {})
+    campaign[HIDDEN] = {k: v for k, v in unknowns(state).items() if k != key}
+    return match, [
+        StateDelta("set", holder, "items", items),
+        StateDelta("set", CAMPAIGN_TARGET, "", campaign),
+    ]
+
+
+def _examine(rules: D20, action: Action, state: JSON, dice: Dice, key: str) -> Resolution:
+    """A roll of the card's skill tells what an unknown find holds (issue #593); on a
+    failure the GM's secret roll on the card's table says what it seems to be."""
+    from aigm.rulesets.d20 import roll_under
+
+    char, actor = state["entities"][action.actor], action.actor
+    who = entity_title(char) or actor
+    row = unknowns(state)[key]
+    if row.get("guess"):
+        raise IntentError(f"{who} already took the {key} for {row['guess']}")
+    skill = str(row.get("skill"))
+    attribute, chance = rules._target(char, skill, who)
+    banes = rules._condition_banes(char, attribute, skill)
+    roll = roll_under(chance, [], banes, dice, f"{skill} roll to tell the {key}")
+    details: JSON = {"skill": skill, "target": chance, "roll": roll.kept, "natural": roll.natural}
+    if roll.success:
+        true, deltas = reveal(state, actor, key)
+        return Resolution(True, f"{who} knows the {key} for what it is: {true}", deltas, details)
+    table = [str(t) for t in row.get("table") or [row["item"]]]
+    (pick,) = dice.roll(1, len(table), label="the GM's secret roll")
+    guess = table[pick - 1]
+    campaign = dict(state.get("campaign") or {})
+    campaign[HIDDEN] = {**unknowns(state), key: {**row, "guess": guess}}
+    delta = StateDelta("set", CAMPAIGN_TARGET, "", campaign)
+    return Resolution(False, f"{who} takes the {key} for {guess}", [delta], details)
 
 
 def _lasting_item(changes: _Changes, caster: str, item: object, power: int) -> str:

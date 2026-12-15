@@ -487,6 +487,14 @@ class Find:
     item: str
     count: int = 1
     special: JSON | None = None
+    trap: JSON | None = None
+    """A catch the finder may spring (issue #593): what to roll and the harm, for the rules'
+    :meth:`Traps.spring_trap`. A trap with no ``item`` lays nothing."""
+    hidden: JSON | None = None
+    """Contents that show only once identified: ``{"name", "skill", "table"}``, with
+    ``item`` the true contents (issue #593)."""
+    spells: tuple[str, ...] = ()
+    """The spells a rolled grimoire holds (issue #593)."""
 
 
 @dataclass(frozen=True)
@@ -529,6 +537,15 @@ class TreasureDeck(Protocol):
     def item_names(self) -> Collection[str]:
         """Every item the rules know by name, plain treasure cards included: a special
         find's name is never one of them, so it can't be mistaken for ordinary gear."""
+        ...
+
+
+@runtime_checkable
+class Traps(Protocol):
+    """Optional: springing a trap a treasure card laid (issue #593)."""
+
+    def spring_trap(self, trap: JSON, victim: str, state: JSON, dice: Dice) -> Resolution:
+        """The roll to avoid ``trap`` and its harm to ``victim`` on a failure."""
         ...
 
 

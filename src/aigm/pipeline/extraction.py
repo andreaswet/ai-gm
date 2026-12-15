@@ -51,6 +51,7 @@ CODE_ONLY = (
     "bond_scene",
     "treasure",
     "specials",
+    "traps",
 )
 """Fields only code writes: the last known place, a place's treasure cards (D-134),
 a faction's founder, a person's sheet,

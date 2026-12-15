@@ -13,16 +13,18 @@ from __future__ import annotations
 from collections.abc import Collection
 from string import Template
 
-from aigm.core import CAMPAIGN_TARGET, GameState, display_name, entity_title
+from aigm.core import CAMPAIGN_TARGET, GameState, apply_delta, display_name, entity_title
 from aigm.dice import Dice
-from aigm.finds import FINDS, IN_USE, in_use
+from aigm.finds import FINDS, GRIMOIRES, HIDDEN, IN_USE, in_use
 from aigm.pipeline.items import BORROWED, ITEMS, borrowed, carried, coin
-from aigm.ruleset import JSON, Coins, StateDelta, TreasureDeck
+from aigm.ruleset import JSON, Coins, StateDelta, Traps, TreasureDeck
 
 TREASURE = "treasure"
 """A setting place's count of treasure cards still to draw."""
 SPECIALS = "specials"
 """A setting place's named treasures placed by hand, laid there on first entry (D-138)."""
+TRAPS = "traps"
+"""A place's traps still to spring on the first character to search it (issue #593)."""
 POINTS_TO = "points_to"
 """A clue's place ID: where it leads (D-138)."""
 FIELDS = ("category", "item", "effect", "spell", "skill", "name", "history")
@@ -78,10 +80,22 @@ def draw_deltas(state: GameState, deck: object, dice: Dice) -> list[StateDelta]:
     record = dict(state.campaign or {})
     known, drawn = finds(state), list(record.get(DRAWN) or [])
     items = carried(place.attrs)
+    hidden, books = dict(record.get(HIDDEN) or {}), dict(record.get(GRIMOIRES) or {})
+    traps = list(place.attrs.get(TRAPS) or [])
     for find in deck.draw_treasure(count, drawn, dice) if count else ():
         if find.special is None:
+            taken = {*_names(state), *known, *items, *hidden, *books}
             key = next((k for k in items if k.lower() == find.item.lower()), find.item)
-            items[key] = items.get(key, 0) + find.count
+            if find.hidden is not None:  # it lies as an unknown thing (issue #593)
+                key = _free(f"unknown {find.hidden['name'].lower()}", taken)
+                hidden[key] = {**find.hidden, "item": find.item}
+            elif find.spells or find.item in books:
+                key = _free(find.item, taken)
+                books[key] = list(find.spells)
+            if find.trap is not None:
+                traps.append({**find.trap, "item": key or None})
+            if key and find.count:
+                items[key] = items.get(key, 0) + find.count
             continue
         name = f"unusual {(find.item or find.special['category']).lower()}"
         key = _free(name, {*_names(state), *known, *items})
@@ -107,10 +121,45 @@ def draw_deltas(state: GameState, deck: object, dice: Dice) -> list[StateDelta]:
     deltas += [
         StateDelta("set", place.id, k, None) for k in (TREASURE, SPECIALS) if k in place.attrs
     ]
-    if known != finds(state):
+    if traps:
+        deltas.append(StateDelta("set", place.id, TRAPS, traps))
+    before = (finds(state), record.get(HIDDEN) or {}, record.get(GRIMOIRES) or {})
+    if (known, hidden, books) != before:
         record.update({FINDS: known, DRAWN: drawn})
+        record.update({k: v for k, v in ((HIDDEN, hidden), (GRIMOIRES, books)) if v})
         deltas.append(StateDelta("set", CAMPAIGN_TARGET, "", record))
     return deltas
+
+
+def trap_deltas(
+    state: GameState, deck: object, dice: Dice, pcs: Collection[str]
+) -> tuple[list[StateDelta], list[str]]:
+    """The traps lying where the party is spring on the first player character there, who
+    rolls to avoid each (issue #593); the summaries are for the narrator."""
+    place = state.entities.get(state.scene.location or "")
+    traps = place.attrs.get(TRAPS) if place is not None else None
+    victim = next((p for p in pcs if p in state.scene.present), None)
+    if not traps or not isinstance(deck, Traps) or victim is None:
+        return [], []
+    deltas, lines, now = [StateDelta("set", place.id, TRAPS, None)], [], state
+    for trap in traps if isinstance(traps, list) else []:
+        result = deck.spring_trap(trap, victim, now.to_json(), dice)
+        for delta in result.deltas:
+            now = apply_delta(now, delta)
+        deltas += result.deltas
+        lines.append(result.summary)
+    return deltas, lines
+
+
+def grimoires_brief(state: GameState, pcs: Collection[str], guide: str) -> str:
+    """The found grimoires the party carries and the spells in each, for the narrator."""
+    books, lines = (state.campaign or {}).get(GRIMOIRES) or {}, []
+    for pc in pcs:
+        for key in carried(state.entities[pc].attrs) if pc in state.entities else ():
+            if isinstance(books.get(key), list):
+                spells = ", ".join(books[key]) or "no spell the party can use"
+                lines.append(Template(guide).safe_substitute(item=key, spells=spells))
+    return "".join(f"\n{line}" for line in lines)
 
 
 def _site(state: GameState, dice: Dice) -> str | None:

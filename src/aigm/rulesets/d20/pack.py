@@ -897,6 +897,7 @@ def _pack(data: dict[str, Any]) -> RulesPack:
                 spells,
                 skills,
                 {k for k, r in items.items() if r.heal},
+                set(data.get("poisons") or {}),
             ),
         ),
         falling=read_falling(data.get("falling"), skills),

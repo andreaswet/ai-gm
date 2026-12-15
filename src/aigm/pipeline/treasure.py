@@ -131,23 +131,32 @@ def named_prompt(state: GameState, pcs: Collection[str], deck: object, guide: st
 
 
 def named_deltas(
-    report: object, state: GameState, pcs: Collection[str], deck: object
+    report: object,
+    state: GameState,
+    pcs: Collection[str],
+    deck: object,
+    seen: GameState | None = None,
 ) -> tuple[list[StateDelta], list[tuple[object, str]]]:
-    """The names and histories the narration gave special finds here, each kept once."""
+    """The names and histories the narration gave special finds here, each kept once.
+
+    A find may be named when the party saw it this turn (``seen``, the state before items
+    moved); the name then follows it to whoever holds it now, or stays on the record alone
+    once it was used up."""
     rows = report.get("named_finds") if isinstance(report, dict) else None
     if not rows or not isinstance(deck, TreasureDeck):
         return [], []
-    known, bad, used = finds(state), [], _names(state)
+    known, bad = finds(state), []
+    used = _names(state) | {n.lower() for n in deck.item_names()}
     units = deck.coin_units() if isinstance(deck, Coins) else {}
     holdings: dict[str, dict[str, int]] = {}
     loans: dict[str, list[JSON]] = {}
+    named = False
     for row in rows if isinstance(rows, list) else [rows]:
         data = row if isinstance(row, dict) else {}
         item = data.get("item") if isinstance(data.get("item"), str) else ""
         key = next((k for k in known if k.lower() == item.strip().lower()), None)
         name, history = _text(data.get("name")), _text(data.get("history"))
-        holder = _holder(state, key, pcs) if key else None
-        if key is None or holder is None:
+        if key is None or _holder(seen or state, key, pcs) is None:
             bad.append((row, "only a special find the party has found here can be named"))
         elif known[key].get("name") is not None:
             bad.append((row, f"{key} already has its name and history"))
@@ -172,17 +181,20 @@ def named_deltas(
                 continue
             del known[key]
             known[name] = {**find, "name": name, "history": history}
-            held = holdings.setdefault(holder, carried(state.entities[holder].attrs))
-            held[name] = held.pop(key)
             used.add(name.lower())
-            for eid, entity in state.entities.items():  # a loan of it keeps up with the name
-                rows = loans.get(eid, borrowed(entity.attrs))
-                if any(str(r.get("item", "")).lower() == key.lower() for r in rows):
+            named = True
+            for eid, entity in state.entities.items():  # the name follows it, loans too
+                held = holdings.get(eid, carried(entity.attrs))
+                if key in held:
+                    holdings[eid] = held
+                    held[name] = held.pop(key)
+                owed = loans.get(eid, borrowed(entity.attrs))
+                if any(str(r.get("item", "")).lower() == key.lower() for r in owed):
                     loans[eid] = [
                         {**r, "item": name} if str(r.get("item", "")).lower() == key.lower() else r
-                        for r in rows
+                        for r in owed
                     ]
-    if not holdings:
+    if not named:
         return [], bad
     record = {**(state.campaign or {}), FINDS: known}
     deltas = [StateDelta("set", eid, ITEMS, items) for eid, items in holdings.items()]

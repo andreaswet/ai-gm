@@ -308,6 +308,34 @@ def test_a_shield_can_be_an_armor_find(tmp_path: Path) -> None:
     assert rules.check_find({**find, "item": "Hookblade"}) is not None
 
 
+def test_a_find_cannot_take_the_name_of_ordinary_gear(rs: D20) -> None:
+    state = _found(rs, "blade")
+    for name in ("mark", "healing draught", "Sword"):  # a plain card, an item, a weapon
+        row = {"item": "unusual sword", "name": name, "history": "Old."}
+        deltas, bad = named_deltas({"named_finds": [row]}, state, ["pc"], rs)
+        assert deltas == [] and "new name" in bad[0][1]
+
+
+def test_a_find_named_as_it_changes_hands_or_is_used_keeps_its_name(rs: D20) -> None:
+    for card, change in (("blade", "given"), ("scroll", "used")):
+        state = _found(rs, card)
+        state.add(Entity("ally", "character", {"name": "Bram"}))
+        state.scene.present.append("ally")
+        key = next(iter(finds(state)))
+        rows = [{"id": "pc", "item": key, "change": "picked up"}]
+        rows.append({"id": "pc", "item": key, "change": change, "to": "ally"})
+        seen = state
+        deltas, bad = item_deltas({"items": rows}, state, ["pc"], finds=used_up(state, rs))
+        state = _apply(state, deltas)
+        assert bad == []
+        row = {"item": key, "name": "Thorn", "history": "Old."}
+        deltas, bad = named_deltas({"named_finds": [row]}, state, ["pc"], rs, seen)
+        state = _apply(state, deltas)
+        assert bad == [] and "Thorn" in finds(state) and key not in finds(state)
+        if change == "given":
+            assert state.entities["ally"].attrs[ITEMS] == {"Thorn": 1}
+
+
 def test_a_find_cannot_be_named_after_a_coin(rs: D20) -> None:
     state = _found(rs, "blade")
     for name in ("Mark", "marks", "mark coins"):

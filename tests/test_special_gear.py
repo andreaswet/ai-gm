@@ -186,3 +186,23 @@ def test_another_sword_taken_up_after_a_disarm_is_not_the_find() -> None:
     wren.update(weapon=None, at_hand=["Sword"])
     back = _after(state, _do(state, "pick_up"))  # the dropped weapon: Thorn again
     assert in_use(back)["weapon"]["find"] == "Thorn"
+
+
+def test_a_special_shield_goes_in_the_shield_hand_and_is_dropped_by_name() -> None:
+    guard = {"card": "d", "category": "armor", "item": "Buckler", "effect": "armor_bonus"}
+    state = _state(items={"Wall": 1})
+    state["campaign"][FINDS]["Wall"] = {**guard, "name": "Wall", "history": "Old."}
+    wren = _after(state, _do(state, "pick_up", item="Wall"))
+    assert wren["shield"] == "Buckler" and wren["weapon"] == "Sword"
+    assert RS._armor(wren, None) == 2  # leather 1, the shield's +1
+    dropped = _set(_do(state, "drop", item="Wall"))
+    assert dropped[("pc", "shield")] is None and dropped[(FIGHT_TARGET, "")][gear.GROUND] == [
+        "Wall"
+    ]
+
+
+def test_looting_a_beaten_wearer_takes_the_find_by_name() -> None:
+    row = {"find": "Thorn", "item": "Sword", "effect": "damage_bonus"}
+    state = _state(**{IN_USE: {"weapon": row}})
+    worn = RS.worn_gear("pc", state)
+    assert "Thorn" in worn and "Sword" not in worn

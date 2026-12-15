@@ -111,7 +111,7 @@ from aigm.core.board import Board, parse_square
 from aigm.core.delta import CLOCK_TARGET, FIGHT_TARGET, SCENE_TARGET
 from aigm.core.names import entity_label, entity_name, entity_title
 from aigm.dice import BACKGROUND, Dice
-from aigm.finds import AWAY, IN_USE
+from aigm.finds import AWAY, IN_USE, in_use
 from aigm.ruleset import (
     CREATURE_WORDS,
     DANGER_WORDS,
@@ -791,9 +791,11 @@ class D20:
         if char.get("creature", "humanoid") != "humanoid":
             return {}  # a beast's fangs and hide are not gear
         gear: dict[str, list[StateDelta]] = {}
+        named = in_use(char)
         for slot in ("weapon", "shield", "armor", "helmet"):
             name = char.get(slot)
             if isinstance(name, str) and name and name != self.pack.unarmed:
+                name = named[slot]["find"] if slot in named else name  # by its name (D-136)
                 gear.setdefault(name, []).append(StateDelta("set", holder, slot, None))
         return gear
 
@@ -7875,7 +7877,9 @@ class D20:
             return value is None or (isinstance(value, str) and value in state["entities"])
         if path == IN_USE:  # special finds in a slot, kept by code (D-136)
             return isinstance(value, dict) and all(
-                k in ("weapon", "armor", "helmet") and isinstance(r, dict) and r.get("find")
+                k in ("weapon", "shield", "armor", "helmet")
+                and isinstance(r, dict)
+                and r.get("find")
                 for k, r in value.items()
             )
         if path == "items":  # kept by code (issue #271)

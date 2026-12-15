@@ -8,7 +8,8 @@ action. What is dropped in a fight lies in the fight's ``ground`` list until pic
 
 A special weapon or armor (D-136) goes in its slot as the pack's own item, with an
 ``finds_in_use`` row naming the find; put away, dropped or taken off, it is the find again.
-A special weapon is never kept at hand: putting it away puts it in the pack.
+A special weapon is never kept at hand: putting it away puts it in the pack. A special
+shield goes in the shield slot when picked up, if a hand is free for it.
 """
 
 from __future__ import annotations
@@ -62,6 +63,18 @@ def _slot(rules: D20, state: JSON, name: str) -> tuple[str, str] | None:
     return treasure.slot_for(rules.pack, found) if found else None
 
 
+def _free(rules: D20, char: JSON, slot: str, key: str) -> bool:
+    """Room for a special weapon in hand, or a special shield in the other hand."""
+    if slot == "weapon":
+        return _hands_free(rules, char, key)
+    weapon = rules._weapon(char)
+    return (
+        not char.get("shield")
+        and not (weapon and weapon.grip == 2)
+        and count(rules, char) < rules.pack.at_hand
+    )
+
+
 def _uses(char: JSON, slot: str, row: JSON | None) -> dict[str, JSON]:
     """The character's ``finds_in_use`` with ``slot`` set to ``row`` or emptied."""
     table = char.get(IN_USE)
@@ -87,6 +100,7 @@ def resolve(rules: D20, action: Action, state: JSON) -> Resolution:
     kept, items = ready(char), _items(char)
     held = char.get("weapon") if rules._weapon(char) else None
     special = in_use(char).get("weapon", {}).get("find") if held else None
+    guard = in_use(char).get("shield", {}).get("find")
 
     def done(summary: str, **fields: object) -> Resolution:
         row = (char.get(IN_USE) or {}).get("weapon")
@@ -131,6 +145,9 @@ def resolve(rules: D20, action: Action, state: JSON) -> Resolution:
         if special and thing.lower() in (special.lower(), held.lower()):
             thing, fields["weapon"] = special, None
             fields[IN_USE] = _uses(char, "weapon", None)
+        elif guard and thing.lower() in (guard.lower(), str(char.get("shield")).lower()):
+            thing, fields["shield"] = guard, None
+            fields[IN_USE] = _uses(char, "shield", None)
         elif thing and thing == held:
             fields["weapon"] = None
         elif thing and thing == char.get("shield"):
@@ -149,9 +166,9 @@ def resolve(rules: D20, action: Action, state: JSON) -> Resolution:
             fight = {**fight, GROUND: _without(ground, thing)}
             fields = {}
             place = _slot(rules, state, thing)
-            if place and place[0] == "weapon" and _hands_free(rules, char, place[1]):
-                fields["weapon"] = place[1]
-                fields[IN_USE] = _uses(char, "weapon", _row(state, thing, place[1]))
+            if place and place[0] in ("weapon", "shield") and _free(rules, char, *place):
+                fields[place[0]] = place[1]
+                fields[IN_USE] = _uses(char, place[0], _row(state, thing, place[1]))
             elif thing in rules.pack.weapons and _hands_free(rules, char, thing):
                 fields["weapon"] = thing
             else:
@@ -168,6 +185,13 @@ def resolve(rules: D20, action: Action, state: JSON) -> Resolution:
                 raise IntentError(f"{who} has no free hand for the {found}")
             return done(f"{who} grabs the {found}", weapon=found)
         place = _slot(rules, state, key) if key is not None else None
+        if key is not None and place and place[0] == "shield":  # a special shield (D-136)
+            if not _free(rules, char, *place):
+                raise IntentError(f"{who} has no free hand for {key}")
+            _take(items, key)
+            fields = {"shield": place[1], "items": items}
+            fields[IN_USE] = _uses(char, "shield", _row(state, key, place[1]))
+            return done(f"{who} takes up {key}", **fields)
         weapon = place[1] if place and place[0] == "weapon" else key
         if key is None or weapon not in rules.pack.weapons:
             raise IntentError(f"there is no {thing or 'such weapon'} to pick up")
@@ -273,12 +297,17 @@ def buttons(rules: D20, char: JSON, state: JSON, up: bool, acts: bool, why: str)
     kept, items = ready(char), _items(char)
     held = char.get("weapon") if rules._weapon(char) else None
     held = in_use(char).get("weapon", {}).get("find", held) if held else None
+    shield = in_use(char).get("shield", {}).get("find", char.get("shield"))
     slots = {k: _slot(rules, state, k) for k in items}
     loose = [
         *(fight.get(GROUND) or []),
-        *(k for k in items if k in rules.pack.weapons or (slots[k] or ("",))[0] == "weapon"),
+        *(
+            k
+            for k in items
+            if k in rules.pack.weapons or (slots[k] or ("",))[0] in ("weapon", "shield")
+        ),
     ]
-    droppable = [x for x in (held, char.get("shield"), *kept, *items) if x]
+    droppable = [x for x in (held, shield, *kept, *items) if x]
     wearable = [
         k
         for k in items

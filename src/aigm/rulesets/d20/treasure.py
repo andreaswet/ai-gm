@@ -162,14 +162,16 @@ def check(found: Mapping[str, Any], known: Known, whole: bool = True) -> str | N
 
 def slot_for(pack: Any, found: Mapping[str, Any]) -> tuple[str, str] | None:
     """Where a special weapon or armor goes and the pack's key it holds there (D-136): a
-    weapon or shield in hand, armor or a helmet worn; a mastercrafted one as the pack's
-    mastercrafted weapon. ``None`` for other finds, and while the item or effect is open."""
+    weapon in hand, a shield in the shield hand, armor or a helmet worn; a mastercrafted one
+    as the pack's mastercrafted weapon. ``None`` for other finds, and while the item or
+    effect is open."""
     item, effect = found.get("item"), found.get("effect")
     if found.get("category") not in ("weapon", "armor") or not item or not effect:
         return None
-    if item in pack.weapons:
+    if item in pack.weapons:  # armor that is a weapon is a shield, held as one
         made = MASTERCRAFTED + item
-        return "weapon", made if effect == "mastercrafted" and made in pack.weapons else item
+        slot = "shield" if found.get("category") == "armor" else "weapon"
+        return slot, made if effect == "mastercrafted" and made in pack.weapons else item
     if item in pack.armor:
         return "armor", item
     if item in pack.helmets:

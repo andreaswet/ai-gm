@@ -103,7 +103,7 @@ def loot_view(
                 picks += [(f"{lb} ({who})", f"I take {w} from {who}.") for lb, w in things]
                 every += [f"{w} from {who}" for _, w in things]
             take = f"I take {{}} from {who}."
-            cards += [c for k in held if (c := _card(state, ruleset, k, lead, take.format(k)))]
+            cards += [c for k in counts if (c := _card(state, ruleset, k, lead, take.format(k)))]
     if not lines and not cards:
         return None
     take_all = "I take everything here: " + ", ".join(every) + "." if every else ""

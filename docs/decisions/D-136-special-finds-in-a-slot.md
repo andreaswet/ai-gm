@@ -9,7 +9,9 @@
 - **The character keeps a small map.** `finds_in_use` maps the slot to the find's name, the key in the slot and its effect. A row counts only while the slot still holds that key, so a disarmed weapon picked up again is the same find again.
 - **Leaving the slot gives the name back.** Putting the weapon away, dropping it in a fight or taking the armor off puts the find back as itself, by its name, never as a plain longsword. A special weapon is not kept "at hand": putting it away puts it in the pack.
 - **A disarmed find stays with the dropped weapon.** If another weapon is taken up meanwhile, the find's row is marked away and gives nothing; picking the dropped weapon up again makes it the find again. Swapping to a weapon at hand puts the find in the pack.
-- **Bonuses come from the map.** +1 damage adds 1 to the wielded weapon's damage; +1 armor adds 1 to the wearer's armor (a shield too, while held).
+- **A special shield** (armor that is a shield) goes in the shield slot, beside a one-handed weapon, and is dropped by its name.
+- **Looting a beaten wearer** offers the find by its name, and takes it as itself.
+- **Bonuses come from the map.** +1 damage adds 1 to the wielded weapon's damage; +1 armor adds 1 to the wearer's armor (a shield too, while in the shield hand).
 - **Mastercrafted is for weapons and shields only**, as in the book (p. 74): code refuses a mastercrafted helmet or body armor.
 - The sheet shows the slot by the find's name, with the same Special fold as the Items list (kind, base item, effect, history).
 

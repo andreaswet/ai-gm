@@ -3632,8 +3632,8 @@ class D20:
                     )
                     if used_weapon is not None and fight is not None:  # D-140
                         for d in self._weapon_effects(
-                            foe.id, target, changes[target], used_weapon, damage, dice,
-                            defence_slip, fight,
+                            foe.id, target, changes[target], used_weapon,
+                            max(0, damage - ward_cut), dice, defence_slip, fight,
                         ):  # fmt: skip
                             if d.target == FIGHT_TARGET:
                                 fight = d.value

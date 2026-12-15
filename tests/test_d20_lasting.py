@@ -257,3 +257,31 @@ def test_a_reaction_spell_softens_a_blow() -> None:
     cut = next(int(v.split()[3]) for k, v in slip if v.startswith("Spray shield takes"))
     before = taken.details["attacks"][0]["damage"]
     assert softened.details["attacks"][0]["damage"] == max(0, before - cut)
+
+
+def test_a_blow_a_reaction_spell_absorbs_whole_does_not_wound(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from dataclasses import replace
+
+    from aigm.rulesets.d20 import equipment
+
+    club = RS.pack.weapons["Club"]
+    monkeypatch.setitem(RS.pack.weapons, "Club", replace(club, wounding=True))  # D-140
+    state = _foe_turn_state()
+    at_pc = {"targets": [{"foe": "foe1", "target": "pc", "phase": "before"}]}
+    rows = [{"choice": "spell:Spray shield", "option": None, "text": "", "phase": "before"}]
+    base = Resolution(True, "", [], {"picks": rows, **at_pc})
+    seen = False
+    for seed in range(200):
+        if not RS.defence_choices(
+            HOLD, Resolution(True, "", [], at_pc), state, Dice(seed), "before"
+        ):
+            continue
+        softened = RS.resolve_attacks(HOLD, base, state, Dice(seed), phase="before")
+        attack = softened.details["attacks"][0]
+        if attack.get("softened") and attack["damage"] == 0:
+            assert not any(d.path == equipment.BLEEDING for d in softened.deltas)
+            seen = True
+            break
+    assert seen

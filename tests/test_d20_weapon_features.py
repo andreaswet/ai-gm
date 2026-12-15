@@ -353,6 +353,8 @@ def test_a_second_small_weapon_fits_when_it_shares_a_place(rules: D20) -> None:
     char = {"weapon": None, "at_hand": ["Dusters", "Sword", "Sword"]}
     assert gear._hands_free(rules, char, "Dusters")
     assert not gear._hands_free(rules, char, "Rapier")
+    full = {"weapon": None, "at_hand": ["Sword", "Sword", "Sword"]}
+    assert not gear._hands_free(rules, full, "Sword")  # a pickup adds one, it isn't a draw
 
 
 def test_saving_a_downed_life_also_stanches_the_bleeding(rules: D20) -> None:

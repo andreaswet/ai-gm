@@ -615,6 +615,10 @@ def _rage(
         return Resolution(False, f"{name} tries to strike the source in a rage. {exc}")
 
     deltas = [d for d in strike.deltas if d.target == eid]
+    if strike.details.get("reloaded"):  # an unloaded weapon spends the rage reloading (D-140)
+        return Resolution(
+            True, f"{name} reloads the {strike.details['reloaded']} in a rage", deltas
+        )
     if fight and strike.details.get("closed"):
         start = fights.distance(fight, mover)
         end = fights.distance(fight, source if npc else eid)

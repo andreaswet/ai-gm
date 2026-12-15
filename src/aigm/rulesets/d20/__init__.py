@@ -3662,6 +3662,15 @@ class D20:
                     )  # fmt: skip
                     effects = effect.get("log", [])
                     defence_slip.extend(effect.get("slip", []))
+                    if monster.weapon and monsters.has_weapon(self, char) and fight is not None:
+                        for d in self._weapon_effects(  # an armed row's weapon (D-140)
+                            foe.id, target, changes[target], self._wielded(char),
+                            max(0, damage - ward_cut), dice, defence_slip, fight,
+                        ):  # fmt: skip
+                            if d.target == FIGHT_TARGET:
+                                fight = d.value
+                            else:
+                                changes.set(d.target, d.path, d.value)
                 elif not defended:  # the defence is declared before the damage roll
                     damage = self._foe_damage(
                         char,

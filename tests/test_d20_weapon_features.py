@@ -442,3 +442,27 @@ def test_a_foes_parry_counter_with_a_wounding_weapon_bleeds(rules: D20) -> None:
     kris = rules.pack.weapons["Kris"]
     rules._counter_effects(changes, state["fight"], "orc", "pc", kris, 4, Scripted(2), [])
     assert any(d.target == "pc" and d.path == equipment.BLEEDING for d in changes.deltas)
+
+
+def test_a_rage_with_an_unloaded_reload_weapon_spends_it_reloading(rules: D20) -> None:
+    from aigm.rulesets.d20 import fear
+
+    state = _state(rules, "Arbalest")
+    state["entities"]["pc"].update(items={"Quiver": 1}, unloaded=["Arbalest"])
+    result = fear._rage(rules, state, "pc", "orc", Dice(1), npc=False, defer_damage=False)
+    assert result.success and "reloads the Arbalest in a rage" in result.summary
+    assert StateDelta("set", "pc", equipment.UNLOADED, None) in result.deltas
+
+
+def test_an_armed_monster_row_carries_its_weapons_hit_effects(rules: D20) -> None:
+    state = _state(rules, "Sword", skills={"Blades": 18})
+    state["entities"]["pc"].update(hp=30, max_hp=30)
+    state["entities"]["orc"] = {
+        "kind": "character", "name": "Ogre", "foe_kind": "thorn-ogre", "creature": "monster",
+        "weapon": "Kris", "hp": 24, "max_hp": 24,
+    }  # fmt: skip
+    state["fight"]["cards"] = {"orc": 1, "pc": 2}
+    act = Action("test", "pc", {"skill": "Climbing"}, foes=(Foe("orc"),))
+    result = rules.resolve_attacks(act, None, state, Dice(1), phase="before")
+    assert "axe down" in result.details["attacks"][0]["move"]  # the weapon row
+    assert any(d.target == "pc" and d.path == equipment.BLEEDING for d in result.deltas)

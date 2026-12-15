@@ -162,10 +162,11 @@ def item_deltas(
     is the coin the rules already paid this turn (:func:`earned_by_rules`): a ``gained`` row
     for the same coin counts that first, so nothing is paid twice. ``taken`` moves what a
     beaten foe present carries (``beaten`` says who is, :func:`dead_only` by default),
-    their ``gear`` in hand or on included. ``bodies`` are those who died here this turn
-    and left the scene: they can still be searched. ``finds`` are the special finds by
-    lower-case name, each with whether one use spends it (D-134): one is never ``gained``
-    out of nothing, and only a spent one is ``used``."""
+    their ``gear`` in hand or on included. ``bodies`` were present at the start of
+    the turn and are no longer, because they died or the party moved on: if beaten, they
+    can still be searched. ``finds`` are the special finds by lower-case name, each with
+    whether one use spends it (D-134): one is never ``gained`` out of nothing, and only a
+    spent one is ``used``."""
     rows = report.get(ITEMS) if isinstance(report, dict) else None
     if rows is None:
         return [], []

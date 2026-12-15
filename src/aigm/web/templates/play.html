@@ -155,7 +155,7 @@
             <figcaption class="board-legend">
               <span><i class="key party"></i>party</span>
               <span><i class="key foe"></i>foes</span>
-              <span><i class="key {{ 'art-wall' if board.picture else 'wall' }}"></i>wall</span>
+              {% if not board.picture %}<span><i class="key wall"></i>wall</span>{% endif %}
               {% for tag in board_tags %}<span><i class="key {{ 'rough' if tag == 'rough' else 'tag' }}"></i>{{ tag }}</span>{% endfor %}
               {% if board.reach %}<span><i class="key reach"></i>can reach this turn</span>{% endif %}
             </figcaption>

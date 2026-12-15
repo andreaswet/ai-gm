@@ -1116,7 +1116,7 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 .board-svg .b-tag { fill: var(--facing-paper); }
 .board-svg .b-hatch { stroke: var(--rule); stroke-width: 1.5; }
 .board-svg .b-art { fill: transparent; }
-.board-svg .b-art-wall { fill: #6f6a66; fill-opacity: .6; }
+.board-svg .b-art-wall { fill: transparent; }
 .board-svg .b-grid { fill: none; stroke: var(--paper-edge); stroke-width: 1; }
 .board-svg .b-reach { fill: var(--gold); fill-opacity: .18; }
 .board-svg .b-party { fill: #34567a; stroke: var(--ink); stroke-width: 1.5; }
@@ -1130,7 +1130,6 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 .board-legend .key.party { border-radius: 50%; background: #34567a; }
 .board-legend .key.foe { border-radius: 3px; background: #7b2c2d; }
 .board-legend .key.wall { background: var(--binding); }
-.board-legend .key.art-wall { background: color-mix(in srgb, #6f6a66 60%, var(--card)); }
 .board-legend .key.tag { background: var(--facing-paper); }
 .board-legend .key.rough { background: repeating-linear-gradient(45deg, var(--card) 0 3px, var(--rule) 3px 4px); }
 .board-legend .key.reach { background: color-mix(in srgb, var(--gold) 30%, var(--card)); }

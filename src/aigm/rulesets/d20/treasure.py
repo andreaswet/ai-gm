@@ -30,7 +30,9 @@ EFFECTS: dict[str, tuple[str, ...]] = {
 SPELL_EFFECTS = ("spell", "scroll", "spell_once")
 USED_UP = ("scroll", "heal", "cure", "spell_once")
 """Effects that are gone after one use: a scroll and every potion (D-135)."""
-DICE = re.compile(r"([1-9]\d?)d([1-9]\d{0,2})")
+DICE = re.compile(r"([1-9]\d?)d([1-9]\d{0,2})(?:\s*[x×]\s*([1-9]\d{0,3}))?", re.IGNORECASE)
+ENTRY = re.compile(r"(?:([1-9]\d{0,3})\s+)?(\S.*)")
+TABLE_MOST = 20
 
 
 @dataclass(frozen=True)
@@ -39,6 +41,11 @@ class Card:
     item: str | None = None
     count: int | tuple[int, int] = 1
     """A plain card's count: a whole number, or dice as (how many, sides)."""
+    times: int = 1
+    """What a rolled count is multiplied by ("2d6x10")."""
+    table: tuple[tuple[str, int | None], ...] = ()
+    """Items to roll among, one die the size of the list: each with its own count, or
+    ``None`` to use the card's."""
     category: str | None = None
     """A special card's category, ``None`` for a plain card."""
     effect: str | None = None
@@ -76,22 +83,46 @@ def _card(index: int, row: object, known: Known) -> Card:
     texts = {k: row.get(k) for k in ("item", "category", "effect", "spell", "skill")}
     if any(v is not None and not (isinstance(v, str) and v.strip()) for v in texts.values()):
         raise ValueError(f"{where}: item, category, effect, spell and skill must be words")
+    table = _table(row.get("table"), where)
+    if table and texts["item"] is not None:
+        raise ValueError(f"{where}: a card names an item or a table, not both")
     if not row.get("special"):
-        if texts["item"] is None or any(texts[k] for k in ("category", "effect", "spell")):
-            raise ValueError(f"{where}: a plain card names an item and a count only")
-        return Card(row["id"], texts["item"], _count(row.get("count", 1), where))
-    card = Card(row["id"], **texts)
-    if why := check(_record(card), known, whole=False):
-        raise ValueError(f"{where}: {why}")
+        if not (texts["item"] or table) or any(texts[k] for k in ("category", "effect", "spell")):
+            raise ValueError(f"{where}: a plain card names an item or a table, and a count")
+        count, times = _count(row.get("count", 1), where)
+        return Card(row["id"], texts["item"], count, times, table)
+    if any(n is not None for _, n in table):
+        raise ValueError(f"{where}: a special card's table names items only, no counts")
+    card = Card(row["id"], **texts, table=table)
+    for item in [i for i, _ in table] or [card.item]:
+        if why := check({**_record(card), "item": item}, known, whole=False):
+            raise ValueError(f"{where}: {why}")
     return card
 
 
-def _count(value: object, where: str) -> int | tuple[int, int]:
+def _table(value: object, where: str) -> tuple[tuple[str, int | None], ...]:
+    """``["dagger", "10 silver"]``: what a roll on the card may give, with its count."""
+    if value is None:
+        return ()
+    if not isinstance(value, list) or not 2 <= len(value) <= TABLE_MOST:
+        raise ValueError(f"{where}: table must list 2 to {TABLE_MOST} items")
+    rows = []
+    for entry in value:
+        if not isinstance(entry, str) or not (m := ENTRY.fullmatch(entry.strip())):
+            raise ValueError(f"{where}: table entries are words, such as 'dagger' or '10 silver'")
+        rows.append((m[2], int(m[1]) if m[1] else None))
+    return tuple(rows)
+
+
+def _count(value: object, where: str) -> tuple[int | tuple[int, int], int]:
+    """The count and what a rolled count is multiplied by."""
     if type(value) is int and value >= 1:
-        return value
+        return value, 1
     if isinstance(value, str) and (m := DICE.fullmatch(value.strip())):
-        return int(m[1]), int(m[2])
-    raise ValueError(f"{where}: count must be a whole number of at least 1 or dice like 2d6")
+        return (int(m[1]), int(m[2])), int(m[3] or 1)
+    raise ValueError(
+        f"{where}: count must be a whole number of at least 1 or dice like 2d6 or 2d6x10"
+    )
 
 
 def _record(card: Card) -> JSON:
@@ -136,14 +167,18 @@ def draw(cards: Sequence[Card], count: int, drawn: Collection[str], dice: Dice) 
             break
         (pick,) = dice.roll(1, len(deck), label="treasure card")
         card = deck[pick - 1]
+        item, number = card.item, None
+        if card.table:
+            (row,) = dice.roll(1, len(card.table), label=f"treasure table: {card.id}")
+            item, number = card.table[row - 1]
         if card.category is not None:
             out.add(card.id)
-            finds.append(Find(card.item or "", 1, _record(card)))
+            finds.append(Find(item or "", 1, {**_record(card), "item": item}))
             continue
-        number = card.count
-        if isinstance(number, tuple):
-            number = sum(dice.roll(number[0], number[1], label=f"treasure: {card.item}"))
-        finds.append(Find(card.item or "", number))
+        if number is None and isinstance(card.count, tuple):
+            rolled = dice.roll(card.count[0], card.count[1], label=f"treasure: {item}")
+            number = sum(rolled) * card.times
+        finds.append(Find(item or "", number if number is not None else int(card.count)))
     return finds
 
 

@@ -765,6 +765,7 @@ class D20:
     def item_names(self) -> set[str]:
         pack = self.pack
         plain = {c.item for c in pack.treasures if c.category is None and c.item}
+        plain |= {i for c in pack.treasures if c.category is None for i, _ in c.table}
         return {*pack.weapons, *pack.armor, *pack.helmets, *pack.items, *pack.objects, *plain}
 
     def loot_refusal(self, holder: str, state: JSON) -> str | None:

@@ -125,6 +125,43 @@ def test_a_place_draws_its_cards_once_and_the_same_for_the_same_seed(rs: D20) ->
     assert sum(draws[0][0].values()) >= 2
 
 
+def test_a_card_may_roll_on_a_table_and_multiply_its_count(tmp_path: Path) -> None:
+    cards = """
+[[treasures]]
+id = "purse"
+item = "mark"
+count = "2d6x10"
+
+[[treasures]]
+id = "gem"
+table = ["2 mark", "Rope", "Sword"]
+
+[[treasures]]
+id = "fine"
+special = true
+category = "weapon"
+effect = "mastercrafted"
+table = ["Sword", "Club"]
+"""
+    rules = copy.copy(BASE)
+    rules.pack = load_rules_pack(_rules(tmp_path, cards))
+    purse, gem, fine = rules.pack.treasures
+    assert (purse.count, purse.times) == ((2, 6), 10)
+    assert gem.table == (("mark", 2), ("Rope", None), ("Sword", None))
+    for seed in range(12):
+        for find in rules.draw_treasure(3, [], Dice(seed)):
+            if find.special is not None:
+                assert find.item in ("Sword", "Club") and find.special["item"] == find.item
+            elif find.item == "mark":
+                assert find.count == 2 or find.count % 10 == 0
+            else:
+                assert find.item in ("Rope", "Sword") and find.count == 1
+    bad = '\n[[treasures]]\nid = "x"\nspecial = true\ncategory = "weapon"\n'
+    bad += 'table = ["Plate", "Sword"]\n'
+    with pytest.raises(Exception, match="not a weapon the rules know"):
+        load_rules_pack(_rules(tmp_path / "bad", bad))
+
+
 def test_a_drawn_special_card_does_not_come_back(rs: D20) -> None:
     seen: list[str] = []
     for _ in range(3):

@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 from aigm.core.names import entity_title
 from aigm.ruleset import JSON, Action, IntentError, Resolution, StateDelta
+from aigm.rulesets.d20 import kit
 
 if TYPE_CHECKING:
     from aigm.dice import Dice
@@ -44,6 +45,8 @@ class GearRules:
     tactical retreat (D-140, issue #598)."""
     blunt: str | None = None
     """The damage type a knock-out blow counts as against armor."""
+    refit: bool = False
+    """Armor made for another body must be refitted before it is worn (D-140, #600)."""
 
 
 def read_gear(raw: Any) -> GearRules:
@@ -63,7 +66,7 @@ def read_gear(raw: Any) -> GearRules:
     words = [raw.get("many_legs"), raw.get("marbles"), raw.get("blunt")]
     if any(w is not None and not (isinstance(w, str) and w.strip()) for w in words):
         raise ValueError("gear.many_legs, gear.marbles and gear.blunt must be words")
-    keys = ("defence_rolls", "armor_wear", "don_time", "mount_armor", "special_attacks")
+    keys = ("defence_rolls", "armor_wear", "don_time", "mount_armor", "special_attacks", "refit")
     switches = {k: raw.get(k, False) for k in keys}
     if any(type(v) is not bool for v in switches.values()):
         raise ValueError("gear: its rule switches must be booleans")
@@ -327,6 +330,9 @@ def repair(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
     if isinstance(item, str) and carried and dents.get(item):  # worn or carried (D-140)
         slot = "helmet" if item in rules.pack.helmets else "armor"
         return _mend_armor(rules, action, state, dice, slot, item)
+    if item in (char.get(kit.UNFITTED) or []):  # refitting armor for a new body (D-140)
+        slot = "armor" if item in rules.pack.armor else "helmet"
+        return _mend_armor(rules, action, state, dice, slot, item, refit=True)
     if not isinstance(item, str) or item not in (char.get("weapon"), char.get("shield")):
         raise IntentError("choose a weapon or shield in hand, or dented armor worn, to repair")
     broken = char.get("broken_weapons", [])
@@ -365,10 +371,11 @@ def repair(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
 
 
 def _mend_armor(
-    rules: D20, action: Action, state: JSON, dice: Dice, slot: str, item: str
+    rules: D20, action: Action, state: JSON, dice: Dice, slot: str, item: str, refit: bool = False
 ) -> Resolution:
-    """Dented armor is mended with tools and a crafting roll over a shift, or a stretch for
-    someone whose crafting ability works that kind (metal, or hides) (D-140)."""
+    """Dented armor is mended, or armor made for another body refitted, with tools and a
+    crafting roll over a shift, or a stretch for someone whose crafting ability works that
+    kind (metal, or hides) (D-140)."""
     from aigm.rulesets.d20 import abilities
 
     char = state["entities"][action.actor]
@@ -379,14 +386,21 @@ def _mend_armor(
     crafts = [a.craft for a in abilities.held(rules.pack.abilities, char) if a.craft]
     items = char.get("items") or {}
     tools = char.get("crafting_tools") is True or any(c.tools in items for c in crafts)
+    verb = "refit" if refit else "mend"
     if not skill or not tools:
-        raise IntentError("mending armor requires Crafting and tools")
+        raise IntentError(f"{verb}ing armor requires Crafting and tools")
     fast = any((c.metal if metal else bool(c.tanned)) and c.tools in items for c in crafts)
     unit = "stretch" if fast else "shift"
-    test = {"skill": skill, "time": {"unit": unit, "reason": f"mending the {item}"}}
+    test = {"skill": skill, "time": {"unit": unit, "reason": f"{verb}ing the {item}"}}
     result = rules.resolve(Action("test", action.actor, test), state, dice)
     if not result.success:
         return result
+    if refit:
+        rest = list(char.get(kit.UNFITTED) or [])
+        rest.remove(item)
+        delta = StateDelta("set", action.actor, kit.UNFITTED, rest or None)
+        summary = f"{name} refits the {item} over a {unit}"
+        return replace(result, summary=summary, deltas=[*result.deltas, delta])
     left = {k: v for k, v in (char.get(DENTS) or {}).items() if k != item}
     delta = StateDelta("set", action.actor, DENTS, left or None)
     summary = f"{name} mends the {item} over a {unit}"

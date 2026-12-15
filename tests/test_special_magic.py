@@ -184,3 +184,17 @@ def test_a_find_cannot_pay_to_charge_itself() -> None:
             state, "cast", Scripted(5), spell="Fill the shell", item="Moonstone",
             wp_from="Moonstone", amount=2,
         )  # fmt: skip
+
+
+def test_an_npc_casts_from_an_identified_find() -> None:
+    state = _state()
+    watcher = {"kind": "character", **RS.new_character({"name": "Watcher"}), "wp": 10}
+    watcher["items"] = {"Tide ring": 1}
+    state["entities"]["npc"] = watcher
+    state["scene"]["present"].append("npc")
+    state["campaign"][FINDS] = {
+        "Tide ring": {**RING, deck.IDENTIFIED: True, "name": "Tide ring", "history": "Old."}
+    }
+    params = {"caster": "npc", "spell": "Read the tide", "from_item": "Tide ring", "reason": "x"}
+    cast = RS.resolve(Action("npc_cast", "npc", params), state, Dice(1))
+    assert cast.success and "from the item" in cast.summary

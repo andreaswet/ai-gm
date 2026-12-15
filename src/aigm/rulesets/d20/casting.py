@@ -394,6 +394,7 @@ def resolve(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
         if caster in (*fight.get("acted", []), *fight.get("reacted", [])):
             raise IntentError(f"{who} has had their turn this round")
     keep = ("spell", "power", "target", "also", "targets", "dodging", "sparing", "indoors")
+    keep += ("from_item", "wp_from")  # a find the NPC holds (D-137)
     cast_action = Action("cast", caster, {k: params[k] for k in keep if k in params})
     held = lasting.concentrating(state, caster)
     result = cast(rules, cast_action, state, dice, hold=True)
@@ -882,7 +883,10 @@ def schema(rules: D20) -> list[JSON]:
         ),
     }
     aim = {
-        k: cast[k] for k in ("power", "target", "also", "targets", "dodging", "sparing", "indoors")
+        k: cast[k]
+        for k in ("power", "target", "also", "targets", "dodging", "sparing", "indoors")
+        + ("from_item", "wp_from")
+        if k in cast
     }
     return [
         {

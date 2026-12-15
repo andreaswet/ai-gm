@@ -24,10 +24,24 @@ def test_every_step_in_order_and_open_counts() -> None:
     assert isinstance(RS, CharacterCreation)
     steps = [s.id for s in RS.creation_steps({})]
     assert steps == [
-        "ready", "kin", "profession", "age", "name", "nickname", "attributes", "derived",
-        "skills", "ability", "weakness", "gear", "picks", "memento", "look",
-    ]  # fmt: skip
+        "ready",
+        "kin",
+        "profession",
+        "age",
+        "name",
+        "nickname",
+        "attributes",
+        "derived",
+        "skills",
+        "ability",
+        "weakness",
+        "gear",
+        "memento",
+        "look",
+    ]  # fmt: skip  (gear choices show only once a kit has some, issue #535)
     assert sum(_open({}).values()) == 11  # every step but the derived ratings
+    kitted = [s.id for s in RS.creation_steps({"profession": "ferryhand", "kit": "kit2"})]
+    assert "picks" in kitted
     draft = {"profession": "ferryhand", "age": "adult"}
     assert _open(draft)["skills"] == 6  # four from the profession plus two for an adult
 
@@ -219,3 +233,30 @@ def test_a_mages_school_is_one_of_the_profession_skills() -> None:  # issue #457
     assert len(plain["skills"]) == 6  # four from the profession plus two for an adult
     assert len(mage["skills"]) == 5 and "Tidecraft" not in mage["skills"]
     assert "Tidecraft" in RS.finish(mage)["skills"]  # the school is the sixth
+
+
+def test_the_creator_is_quicker_on_a_phone() -> None:
+    """Issue #535: one panel for age and name, swaps under each attribute, profession skills
+    first, the hero's numbers with damage bonuses, no empty gear choices."""
+    draft = RS.roll_rest({"party_size": 1}, Dice(5))
+    steps = {s.id: s for s in RS.creation_steps(draft)}
+    assert {steps[k].panel for k in ("age", "name", "nickname")} == {"Age and name"}
+    assert steps["derived"].summary and "Derived" not in steps["derived"].title
+    fresh = {k: v for k, v in draft.items() if k != "swapped"}
+    swaps = {o.id: o for o in {s.id: s for s in RS.creation_steps(fresh)}["attributes"].options}
+    assert "swap:MIG:FIN" in swaps and "swap:FIN:MIG" in swaps
+    assert swaps["swap:FIN:MIG"].variant_of == "FIN"
+    swapped = RS.apply_creation_choice(fresh, "attributes", "swap:FIN:MIG", Dice(1))
+    assert swapped["rolled"]["MIG"] == fresh["rolled"]["FIN"]
+    families = [o.family for o in steps["skills"].options]
+    assert families == sorted(families, key=lambda f: f != "profession")
+    bonus = RS.creation_steps({**draft, "rolled": {**draft["rolled"], "MIG": 18}})
+    summary = next(s for s in bonus if s.summary)
+    assert any(f.startswith("Damage bonus MIG: +D") for f in summary.facts)
+
+
+def test_an_overloaded_hero_is_warned_on_the_last_step() -> None:
+    draft = RS.roll_rest({"party_size": 1}, Dice(5))
+    weak = {**draft, "rolled": {**draft["rolled"], "MIG": 3}, "coins": 5000}
+    assert any("Too much to carry" in f for f in RS.creation_steps(weak)[-1].facts)
+    assert not any("Too much to carry" in f for f in RS.creation_steps(draft)[-1].facts)

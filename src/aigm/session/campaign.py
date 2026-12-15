@@ -96,6 +96,8 @@ from aigm.session.settings import (
     without_pace,
 )
 
+HERO = "Your hero"
+"""What the creator calls a character before the Name step (issue #535)."""
 CREATION = "creation"
 """A player character's unfinished creation: the ruleset's draft and the dice used (#223)."""
 HIDDEN = (
@@ -309,7 +311,8 @@ class CreationView:
 
     @property
     def open(self) -> int:
-        return sum(s.open for s in self.steps)
+        """Steps with a choice left, not the picks in them (issue #535)."""
+        return sum(1 for s in self.steps if s.open)
 
 
 @dataclass(frozen=True)
@@ -516,6 +519,8 @@ def _initialize_campaign(
     if build and isinstance(ruleset, CharacterCreation) and ruleset.creation_steps({}):
         for member in members:  # each is made step by step before the first turn (#223)
             draft = {"name": member.attrs["name"], "party_size": len(members)}
+            if any(s.id == "name" for s in ruleset.creation_steps({})):
+                del draft["name"]  # named at its own step; the form's name is a stand-in (#535)
             member.attrs[CREATION] = {"draft": draft, "n": 0, "rolls": []}
     scene = Scene(present=[m.id for m in members], summary=OPENING_SCENE)
     state = GameState(entities={m.id: m for m in members}, scene=scene)
@@ -737,7 +742,7 @@ class CampaignSession:
             steps = tuple(self.ruleset.creation_steps(record["draft"]))
             pcs = [pc] if successor else self._state.party or [self._player_id]
             return CreationView(
-                pc, record["draft"].get("name") or pc, steps, pcs.index(pc) + 1, len(pcs)
+                pc, record["draft"].get("name") or HERO, steps, pcs.index(pc) + 1, len(pcs)
             )
 
     def _successor_record(self, store: MemoryStore, pc: str) -> JSON | None:
@@ -841,8 +846,10 @@ class CampaignSession:
                 record["draft"] = self.ruleset.roll_rest(record["draft"], dice)
             elif action == "start_over":
                 old = record["draft"]
+                named = any(s.id == "name" for s in self.ruleset.creation_steps({}))
+                name = old.get("name") or (None if named else entity.attrs["name"])
                 record["draft"] = {
-                    "name": old.get("name") or entity.attrs["name"],
+                    **({"name": name} if name else {}),
                     **({"party_size": old["party_size"]} if "party_size" in old else {}),
                 }
             elif action == "finish":

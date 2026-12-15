@@ -1892,8 +1892,8 @@ def test_characters_are_made_step_by_step_before_the_first_turn(
     play = client.get(created.headers["location"], follow_redirects=False)
     assert play.status_code == 303 and play.headers["location"] == "/campaigns/made/create/player"
     page = client.get("/campaigns/made/create/player").text
-    assert "Colour" in page and "character 1 of 2" in page and "2 choices left" in page
-    assert 'aria-label="1 choices left">1</span>' in page
+    assert "Colour" in page and "character 1 of 2" in page and "2 steps left" in page
+    assert 'aria-label="1 step left">1</span>' in page
     assert "card-picture" not in page  # no rules pack, no pictures (D-121)
     url = "/campaigns/made/create/player"
     refused = client.post(
@@ -1908,7 +1908,7 @@ def test_characters_are_made_step_by_step_before_the_first_turn(
         token = login(again)
         page = again.get(f"{url}?step=motto").text
         # Picked options go by their name, never their id (#449).
-        assert "<dt>Colour</dt><dd>Red</dd>" in page and "1 choice left" in page
+        assert "<dt>Colour</dt><dd>Red</dd>" in page and "1 step left" in page
         # An option with details opens on the facing page, where it is chosen (#470).
         colour = again.get(f"{url}?step=colour&pick=blue").text
         assert 'pick=red#detail"' in colour and '<p class="chosen">' not in colour
@@ -1938,13 +1938,20 @@ def test_a_d20_character_from_the_sample_pack(client: TestClient, tmp_path: Path
     client.post("/campaigns", data={**form, "build": "on"})
     url = "/campaigns/made/create/player"
     page = client.get(url).text
-    assert "marsh-folk" in page and "11 choices left" in page  # the name is typed
+    # Steps left, not picks; the form's name is a stand-in until the Name step (#535).
+    assert "marsh-folk" in page and "12 steps left" in page and "Your hero" in page
+    assert "Age and name" in page and "Derived ratings" not in page
     assert "Starting alone" in page  # a party of one (D-108)
+    # Each step on a panel is its own block, so a search filters only its own cards.
+    who = client.get(f"{url}?step=name").text
+    assert 'data-step="age"' in who and 'data-step="name"' in who
+    # Starting over before naming keeps the hero unnamed, not the form's stand-in.
+    client.post(url, data={"csrf": token, "action": "start_over"})
+    assert "12 steps left" in client.get(url).text
     client.post(url, data={"csrf": token, "action": "roll_rest"})
     assert "Ready" in client.get(url).text
     client.post(url, data={"csrf": token, "action": "finish"})
-    sheet = client.get("/campaigns/made").text
-    assert "Wren" in sheet
+    assert client.get("/campaigns/made").status_code == 200
     assert client.get(url).status_code == 404
 
 

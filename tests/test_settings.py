@@ -6,11 +6,19 @@ from pathlib import Path
 
 import pytest
 
+from aigm.core import Entity
 from aigm.llm import Completion, FakeProvider, Usage
 from aigm.memory import MemoryStore
 from aigm.pipeline import Providers
 from aigm.session import CampaignSession, fake_providers
-from aigm.session.settings import SettingPackError, list_settings, load_setting, load_setting_pack
+from aigm.session.campaign import new_pack_entities
+from aigm.session.settings import (
+    SettingPack,
+    SettingPackError,
+    list_settings,
+    load_setting,
+    load_setting_pack,
+)
 
 SAMPLE = Path(__file__).parents[1] / "playtests" / "settings" / "brackenreach"
 
@@ -298,3 +306,17 @@ def test_running_campaign_gains_new_pack_places_on_load(pack: Path, tmp_path: Pa
         assert state.entities["alderbank"].attrs["name"] == "Alderbank"  # left as it was
     reopened = CampaignSession.open(path, providers_factory=fake_providers, data_dir=tmp_path)
     assert [p.id for p in reopened.scene_snapshot().place_chain] == ["saltgate", "saltmarch"]
+
+
+def test_a_grown_pack_skips_places_under_a_made_up_place_with_the_same_id() -> None:
+    region = Entity("saltmarch", "place", {"scale": "region"})
+    town = Entity("saltgate", "place", {"scale": "location", "inside": "saltmarch"})
+    shop = Entity("salt_shop", "place", {"scale": "area", "inside": "saltgate"})
+    brin = Entity("brin", "character", {"name": "Brin", "home": "saltgate"})
+    pack = SettingPack("vale", "Vale", (region, town, shop), None, None, people=(brin,))
+    assert new_pack_entities(pack, {"saltmarch": True}) == []
+    assert [e.id for e in new_pack_entities(pack, {"saltmarch": False})] == [
+        "saltgate",
+        "salt_shop",
+        "brin",
+    ]

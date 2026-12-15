@@ -98,9 +98,11 @@ class MemoryStore:
             for entity in state.entities.values():
                 self._write_entity(entity, state.turn)
 
-    def entity_ids(self) -> set[str]:
-        """The IDs of every record the campaign has written, including removed ones."""
-        return {row[0] for row in self._connection.execute("SELECT id FROM entities")}
+    def entity_ids(self) -> dict[str, bool]:
+        """The IDs of every record the campaign has written, including removed ones, each
+        with whether it is a place beyond the setting's map (D-141)."""
+        rows = self._connection.execute("SELECT id, attributes FROM entities")
+        return {row[0]: json.loads(row[1]).get("beyond") is True for row in rows}
 
     def add_to_initial_state(self, entities: Sequence[Entity]) -> None:
         """Add new records to the starting state and index them, in one transaction:

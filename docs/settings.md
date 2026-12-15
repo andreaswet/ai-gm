@@ -193,6 +193,18 @@ job_examples = ["clear a lair", "hunt a beast", "lay a ghost to rest"]
   present (person IDs from the pack, may be empty) and a `pace`: `relaxed`
   (look around first) or `action` (straight into it). The new-campaign form
   lists them; the player can still write their own start.
+- A start may also list **foes** present when play begins (D-129): a `kind`
+  from the rules pack's foe sheets, a `count` (1 to 12, or `"party"` for one
+  per player character) and an optional `name`. Several of one kind are
+  numbered ("Goblin archer 1", "Goblin archer 2"). They join the fight on the
+  first turn and get their sheet from the rules pack then.
+
+```toml
+[[starts.foes]]
+kind = "cutpurse"
+count = "party"
+name = "River thief"
+```
 
 ```toml
 [[starts]]

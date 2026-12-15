@@ -236,3 +236,13 @@ def test_a_beaten_foe_left_behind_this_turn_can_still_be_searched() -> None:
             bodies=["thug"],
         )
         assert (bad == []) is ok
+
+
+def test_the_loot_list_counts_every_copy_a_foe_has() -> None:
+    from aigm.session.loot import loot_view
+
+    state = _state(weapon="Sword", shield="Sword", dead=True, **{ITEMS: {"Sword": 1}})
+    view = loot_view(state, RS, ["pc"], "pc")
+    assert view is not None
+    assert "Sword × 3" in dict(view.lines)["On Thug"]
+    assert "3 Sword from Thug" in view.take_all

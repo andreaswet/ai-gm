@@ -91,8 +91,11 @@ def loot_view(
                 continue
             who = entity_title(entity.attrs) or eid
             held = carried(entity.attrs)
-            things = [(g, f"the {g}") for g in ruleset.worn_gear(eid, plain)]
-            things += _things(held, special)
+            counts = dict(held)  # carried and worn copies of a thing count together
+            for gear, offs in ruleset.worn_gear(eid, plain).items():
+                key = next((k for k in counts if k.lower() == gear.lower()), gear)
+                counts[key] = counts.get(key, 0) + len(offs)
+            things = _things(counts, special)
             things += [(f"{n} {c}", f"{n} {c}") for c, n in purse(entity.attrs, units).items()]
             if things:
                 lines.append((f"On {who}", tuple(label for label, _ in things)))

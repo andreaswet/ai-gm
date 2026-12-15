@@ -384,6 +384,14 @@ class ExtraBars(Protocol):
     def bars(self, character: JSON) -> tuple[Bar, ...]: ...
 
 
+@runtime_checkable
+class SheetFacts(Protocol):
+    """Optional: figures the rules work out from a player character's sheet, such as a
+    damage bonus, shown on the character sheet as ``(label, value)`` rows (#565)."""
+
+    def sheet_facts(self, character: JSON) -> tuple[tuple[str, str], ...]: ...
+
+
 @dataclass(frozen=True)
 class AbilityRow:
     """One line of the Abilities drawer (D-093): what the ability costs and does, and its

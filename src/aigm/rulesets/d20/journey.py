@@ -422,7 +422,9 @@ def travel(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
         lines.append(met)
         details["encounter"] = True
     success = guided.success if guided is not None else True  # the card shows the roll
-    return Resolution(success, ". ".join(lines), changes.deltas, details)
+    return Resolution(
+        success, ". ".join(line.rstrip(".") for line in lines), changes.deltas, details
+    )
 
 
 def encounter(rules: D20, dice: Dice, slip: list[list[str]], when: str) -> str | None:

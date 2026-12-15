@@ -13,6 +13,8 @@ gives weights (issue #325).
 
 from __future__ import annotations
 
+from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -419,7 +421,7 @@ def steps(pack: RulesPack, draft: JSON) -> list[CreationStep]:
     def kit_facts(k: Kit) -> tuple[str, ...]:
         return (
             *(" / ".join(w) for w in k.weapons),
-            *(x for x in (k.armor, k.helmet, *k.items) if x),
+            *_counted(x for x in (k.armor, k.helmet, *k.items) if x),
             *(f"One of: {' / '.join(line)}" for line in k.choose),
             *((f"{k.food[0]}D{k.food[1]} {creation.food_item}",) if k.food else ()),
             *((f"{k.coins[0]}D{k.coins[1]} {creation.coin}",) if k.coins else ()),
@@ -782,6 +784,12 @@ def roll_rest(pack: RulesPack, draft: JSON, dice: Dice) -> JSON:
             choice = pick(step.options, f"{step.id} pick")
         draft = apply(pack, draft, step.id, choice, dice)
     raise CreationError("creation did not finish")
+
+
+def _counted(items: Iterable[str]) -> list[str]:
+    """Items in order, each once, with "× N" when listed more than once (#565)."""
+    counts = Counter(items)
+    return [f"{item} × {n}" if n > 1 else item for item, n in counts.items()]
 
 
 def with_load_warning(pack: RulesPack, draft: JSON, out: list[CreationStep]) -> list[CreationStep]:

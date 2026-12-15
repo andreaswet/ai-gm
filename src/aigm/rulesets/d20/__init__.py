@@ -4888,6 +4888,15 @@ class D20:
     def _reach(self, weapon: Weapon | None) -> int:
         return weapon.reach if weapon is not None and weapon.reach is not None else self.pack.reach
 
+    def sheet_facts(self, character: JSON) -> tuple[tuple[str, str], ...]:
+        """The damage bonus each attribute gives, as the creator shows it (#565)."""
+        bonuses = [
+            f"{a} +D{sides}"
+            for a in self.pack.bonus_attributes
+            if (sides := self._bonus_sides(character, a))
+        ]
+        return (("Damage bonus", ", ".join(bonuses)),) if bonuses else ()
+
     def _bonus_sides(self, char: JSON, attribute: str | None) -> int | None:
         """The sides of the damage bonus die an attribute gives (0 for none), or ``None`` when
         the character has no such attribute or it gives no bonus."""
@@ -7694,6 +7703,8 @@ class D20:
 
     def health(self, character: JSON) -> tuple[int, int] | None:
         hp = character.get("hp")
+        if hp is None and (sheet := self.pack.foes.get(character.get(START_FOE) or "")):
+            return sheet.hp, sheet.hp  # a start's foe, before its first fight copies it (#565)
         if not isinstance(hp, int):
             return None
         max_hp = character.get("max_hp")

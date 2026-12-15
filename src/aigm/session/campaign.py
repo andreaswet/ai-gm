@@ -85,6 +85,7 @@ from aigm.ruleset import (
     Resolution,
     RollCard,
     Ruleset,
+    SheetFacts,
     StateDelta,
 )
 from aigm.session.settings import (
@@ -189,6 +190,8 @@ class TurnView:
     """The dice panel's cards for this turn's rolls (D-065)."""
     item_changes: tuple[ItemChange, ...] = ()
     """What the party gained or lost this turn, from the deltas code applied (issue #283)."""
+    actor_name: str | None = None
+    """Who acted this turn, for the story's turn heading (#565)."""
 
 
 @dataclass(frozen=True)
@@ -445,6 +448,8 @@ class SessionSummary:
     player_id: str = ""
     item_hints: dict[str, str] = field(default_factory=dict)
     """How a player would use each carried item, where the ruleset says (issue #229)."""
+    sheet_facts: dict[str, tuple[tuple[str, str], ...]] = field(default_factory=dict)
+    """Each player character's figures the rules work out, such as damage bonuses (#565)."""
     jobs: tuple[JobView, ...] = ()
     """The party's jobs, open ones first (D-064)."""
     rumors: tuple[tuple[str, str], ...] = ()
@@ -1387,8 +1392,14 @@ class CampaignSession:
                 for item in carried(state.entities[pc].attrs):
                     if (line := self.ruleset.item_hint(item)) is not None:
                         hints[item] = line
+        facts = {
+            pc: self.ruleset.sheet_facts(state.entities[pc].attrs)
+            for pc in state.pcs(self._player_id)
+            if isinstance(self.ruleset, SheetFacts)
+        }
         return SessionSummary(
             item_hints=hints,
+            sheet_facts=facts,
             ruleset_id=self.ruleset.id,
             ruleset_name=self.ruleset.name,
             turn=state.turn,
@@ -1498,7 +1509,15 @@ class CampaignSession:
         roll_success = None
         combat_test = None
         slip: tuple[tuple[str, str], ...] = ()
-        if event.rolls and resolution and event.action is not None:
+        # The foes who went first rolled before the action (initiative cards included):
+        # the action's own test comes after them (#565).
+        own = event.rolls[resolution.details.get("pre_rolls", 0) :] if resolution else []
+        if (
+            own
+            and resolution
+            and event.action is not None
+            and not resolution.details.get("refused")
+        ):
             # Without a player action, the rolls are only the foes' attacks (D-033).
             roll_success = resolution.success
             odds = resolution.details.get("odds")
@@ -1506,12 +1525,16 @@ class CampaignSession:
             slip = _slip(resolution.details.get("slip"))
             if foe_attacks and player_attack is None and (roll_odds is not None or slip):
                 # A test or flee in a fight: the player's roll comes before the attacks.
-                combat_test = event.rolls[0].label
+                combat_test = own[0].label
             if isinstance(test := resolution.details.get("test_label"), str):
                 combat_test = test  # the ruleset names its main roll, which may not be first
         chain = self._locations.get(event.turn, ())
+        actor = event.action.actor if event.action is not None else None
+        actor = (resolution.details.get("actor") if resolution else None) or actor
+        known = self._state.entities.get(actor) if isinstance(actor, str) else None
         return TurnView(
             turn=event.turn,
+            actor_name=entity_title(known.attrs) if known else None,
             player_input=event.player_input,
             narration=event.narration,
             outcome=self.ruleset.narration_brief(resolution) if resolution else None,

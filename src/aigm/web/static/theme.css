@@ -1077,6 +1077,8 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 .map-details:not(:has(.map-place:target)) .map-place[data-current] { display: block; }
 .map-details:has(.map-place:target, [data-current]) .map-instructions { display: none; }
 .map-place p { margin-block-start: var(--space-2); }
+.map-places .map-place { display: block; margin-block-start: var(--space-4); overflow-wrap: anywhere; }
+.map-switch a { display: inline-flex; align-items: center; min-block-size: 2.75rem; }
 
 @media (max-width: 43rem) {
   .map-page .wrapper { padding: 0 max(env(safe-area-inset-left), env(safe-area-inset-right)); }

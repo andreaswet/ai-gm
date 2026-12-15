@@ -131,9 +131,9 @@ def apply_delta(state: GameState, delta: StateDelta) -> GameState:
 
     entity = new.entities.get(delta.target)
     before = state.entities.get(delta.target)
-    if new.has_map and entity is not None and entity.scale == "region":
+    if new.has_map and entity is not None and entity.scale == "region" and not beyond(entity):
         if before is None or before.scale != "region":
-            raise DeltaError("a mapped setting cannot add a region")
+            raise DeltaError("a mapped setting cannot add a region, except beyond the map")
     if delta.op == "create" and not delta.path:
         assert entity is not None
         if entity.kind not in ENTITY_KINDS:
@@ -219,7 +219,12 @@ def apply_recorded_delta(state: GameState, delta: StateDelta) -> GameState:
 def _place_fields(entity: Entity | None) -> JSON | None:
     if entity is None or entity.kind != "place":
         return None
-    return {key: entity.attrs[key] for key in ("scale", "inside") if key in entity.attrs}
+    return {key: entity.attrs[key] for key in ("scale", "inside", "beyond") if key in entity.attrs}
+
+
+def beyond(place: Entity) -> bool:
+    """Whether a place lies beyond the setting's map (D-141)."""
+    return place.attrs.get("beyond") is True
 
 
 def _fill_place(state: GameState, place: Entity) -> None:
@@ -229,12 +234,18 @@ def _fill_place(state: GameState, place: Entity) -> None:
         scale = place.scale if "scale" in attrs else "area"
         larger = PLACE_SCALES[: PLACE_SCALES.index(scale)] if scale is not None else ()
         for previous in state.place_chain(state.scene.location):
+            if beyond(place) and not beyond(previous):
+                break  # never linked into the lands on the map (D-141)
             if previous.id != place.id and previous.scale in larger:
                 attrs["inside"] = previous.id
                 break
+    inside = attrs.get("inside")
+    parent = state.entities.get(inside) if isinstance(inside, str) else None
+    if parent is not None and beyond(parent):
+        attrs["beyond"] = True  # a place inside one beyond the map is beyond it too
+    elif parent is None and "beyond" not in attrs and state.beyond_map():
+        attrs["beyond"] = True  # made beyond the map, unless said to be back on it
     if "scale" not in attrs:
-        inside = attrs.get("inside")
-        parent = state.entities.get(inside) if isinstance(inside, str) else None
         parent_scale = parent.scale if parent is not None else None
         if parent_scale == "area":
             raise DeltaError("an area cannot contain new places")
@@ -250,12 +261,16 @@ def validate_place(state: GameState, place: Entity) -> None:
     scale = place.scale
     if scale is None:
         raise DeltaError(f"invalid place scale {place.attrs.get('scale')!r}")
+    if not isinstance(place.attrs.get("beyond", False), bool):
+        raise DeltaError("beyond is true or false")
     if "inside" not in place.attrs:
         return
     inside = place.attrs["inside"]
     parent = state.entities.get(inside) if isinstance(inside, str) else None
     if parent is None or parent.kind != "place":
         raise PlaceLinkError(f"inside must reference an existing place, got {inside!r}")
+    if beyond(place) != beyond(parent):
+        raise PlaceLinkError("a place beyond the map and one on it can't be inside each other")
     if place.id in {ancestor.id for ancestor in state.place_chain(parent.id)}:
         raise PlaceLinkError(f"inside would form a loop for {place.id!r}")
     if parent.scale == scale == "area":

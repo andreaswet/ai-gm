@@ -39,8 +39,13 @@ def ready(char: JSON) -> list[str]:
 
 
 def count(rules: D20, char: JSON) -> int:
-    """Weapons at hand: the rest, plus the one in hand and the shield."""
-    return len(ready(char)) + bool(rules._weapon(char)) + bool(char.get("shield"))
+    """Places at hand used: the rest, plus the one in hand and the shield. Two of the same
+    small weapon share a place (D-140)."""
+    hand = char.get("weapon") if rules._weapon(char) else None
+    kept = [*ready(char), *([hand] if isinstance(hand, str) else [])]
+    small = [w for w in kept if (rule := rules.pack.weapons.get(w)) and rule.small]
+    pairs = sum(-(-small.count(w) // 2) for w in set(small))
+    return len(kept) - len(small) + pairs + bool(char.get("shield"))
 
 
 def _items(char: JSON) -> dict[str, int]:
@@ -83,12 +88,14 @@ def _uses(char: JSON, slot: str, row: JSON | None) -> dict[str, JSON]:
 
 
 def _hands_free(rules: D20, char: JSON, name: str) -> bool:
-    """A free hand for the weapon ``name``, and room for one more weapon at hand."""
+    """A free hand for the weapon ``name``, and room at hand with it in hand (two of the
+    same small weapon share a place, D-140)."""
     weapon = rules.pack.weapons.get(name)
+    after = {**char, "weapon": name}  # taken up, so at hand keeps what it holds
     return (
         not rules._weapon(char)
         and not (weapon and weapon.grip == 2 and char.get("shield"))
-        and count(rules, char) < rules.pack.at_hand
+        and count(rules, after) <= rules.pack.at_hand
     )
 
 

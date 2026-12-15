@@ -53,17 +53,24 @@ def blow(
     hurls the victim (the damage is the same number). ``prone`` counts the row's own
     knock-down. A ``magic`` row rolls one damage die fewer for each power level of a ward
     on the target and of a counter-spell cast against it (``fewer``, issue #418)."""
-    from aigm.rulesets.d20 import lasting
+    from aigm.rulesets.d20 import _damage_roll, _penetrates, lasting
 
     meters = 0
     rolled = 0
+    weapon = (
+        rules.pack.weapons[attacker["weapon"]]
+        if row.weapon and has_weapon(rules, attacker)
+        else None
+    )
     if row.thrown is not None:
         meters = sum(dice.roll(*row.thrown, label=f"{name} throw"))
         rolled = meters
-    if row.weapon and has_weapon(rules, attacker):
-        weapon = rules.pack.weapons[attacker["weapon"]]
+    if weapon is not None and not weapon.harmless:  # the weapon's own rules (D-140)
         count, sides = weapon.damage
-        rolled += sum(dice.roll(count * row.weapon_times, sides, label=f"{name} weapon damage"))
+        net = weapon.damage_boon - _penetrates(weapon, row.type or next(iter(weapon.types), None))
+        rolled += _damage_roll(
+            (count * row.weapon_times, sides), net, dice, f"{name} weapon damage"
+        )
     if row.damage is not None:
         count, sides = attacker.get("attack_dice") or row.damage  # arcana.ATTACK_DICE
         count -= lasting.ward(target) + fewer if row.magic else 0
@@ -77,7 +84,12 @@ def blow(
     if row.weapon and kind is None and has_weapon(rules, attacker):
         types = rules.pack.weapons[attacker["weapon"]].types
         kind = types[0] if types else None
-    cut = 0 if row.ignore_armor else rules._armor(target, kind)
+    if row.ignore_armor:
+        cut = 0
+    elif weapon is not None:
+        cut = rules._armor_against(target, kind, weapon, 0, 1)
+    else:
+        cut = rules._armor(target, kind)
     return max(0, rolled - cut), meters
 
 

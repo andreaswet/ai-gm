@@ -52,6 +52,10 @@ def read_gear(raw: Any) -> GearRules:
     return GearRules(numbers[0], numbers[1], words[0], made, words[1], numbers[2])
 
 
+UNLOADED = "unloaded"
+"""Sheet entry: weapons that must be reloaded (an action) before the next shot (D-140)."""
+BLEEDING = "bleeding"
+"""Sheet entry: rounds left of bleeding from a wounding weapon (D-140)."""
 FINERY = "finery"
 """Mark in the session record: a decorated piece's boon was used this session (D-140)."""
 ARMOR_EFFECTS = ("reinforced", "remove_bane", "spiky", "decorated")
@@ -131,6 +135,95 @@ def made_armor(
                 "decorated": {"boon": prop.attribute},
             }[prop.effect]
             made[f"{word} {name}"] = (name, prop.price, replace(piece, **changed))
+    return made
+
+
+@dataclass(frozen=True)
+class Material:
+    """What a pack's ``[weapon_materials]`` row makes of the weapons it lists (D-140, #596):
+    stone, wood, a rare metal."""
+
+    weapons: tuple[str, ...]
+    price: float
+    """The base weapon's price times this, rounded up."""
+    supply: str | None = None
+    requires: int = 0
+    """Strength needed, more (or less, negative)."""
+    durability: int = 0
+    """Durability more (or less, negative), at least 1."""
+    half_durability: bool = False
+    armor_plus: int = 0
+    armor_times: int = 1
+    metal: bool | None = None
+    """Whether it is metal; ``None`` keeps the base weapon's."""
+    damage_boon: int = 0
+
+
+def read_materials(raw: Any, weapons: dict[str, Weapon], supplies: Any) -> dict[str, Material]:
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict):
+        raise ValueError("weapon_materials must be a table")
+    out: dict[str, Material] = {}
+    for name, row in raw.items():
+        where = f"weapon_materials.{name}"
+        listed = row.get("weapons") if isinstance(row, dict) else None
+        if not isinstance(listed, list) or not listed or any(w not in weapons for w in listed):
+            raise ValueError(f"{where}.weapons must list the pack's weapons")
+        price = row.get("price")
+        if type(price) not in (int, float) or price <= 0:
+            raise ValueError(f"{where}.price must be a positive number")
+        ints = {
+            k: row.get(k, d)
+            for k, d in (
+                ("requires", 0),
+                ("durability", 0),
+                ("armor_plus", 0),
+                ("armor_times", 1),
+                ("damage_boon", 0),
+            )
+        }
+        if any(type(v) is not int for v in ints.values()) or ints["armor_plus"] < 0:
+            raise ValueError(f"{where}: its numbers must be whole numbers")
+        if ints["armor_times"] < 1 or ints["damage_boon"] not in (-1, 0, 1):
+            raise ValueError(f"{where}: armor_times at least 1, damage_boon -1, 0 or 1")
+        half, metal, supply = row.get("half_durability", False), row.get("metal"), row.get("supply")
+        if type(half) is not bool or (metal is not None and type(metal) is not bool):
+            raise ValueError(f"{where}: half_durability and metal must be booleans")
+        if supply is not None and supply not in supplies:
+            raise ValueError(f"{where}.supply must be one of {', '.join(supplies)}")
+        out[name] = Material(
+            tuple(listed), float(price), supply, half_durability=half, metal=metal, **ints
+        )
+    return out
+
+
+def made_weapons(
+    materials: dict[str, Material], weapons: dict[str, Weapon]
+) -> dict[str, tuple[str, str, Weapon]]:
+    """Each listed weapon made of each material: "Stone Knife", with its base weapon's name
+    and the material's."""
+    made: dict[str, tuple[str, str, Weapon]] = {}
+    for word, m in materials.items():
+        for name in m.weapons:
+            w = weapons[name]
+            durability = w.durability
+            if durability is not None:
+                durability = -(-durability // 2) if m.half_durability else durability
+                durability = max(1, durability + m.durability)
+            made[f"{word} {name}"] = (
+                name,
+                word,
+                replace(
+                    w,
+                    requires=max(0, w.requires + m.requires),
+                    durability=durability,
+                    armor_plus=w.armor_plus + m.armor_plus,
+                    armor_times=w.armor_times * m.armor_times,
+                    metal=w.metal if m.metal is None else m.metal,
+                    damage_boon=max(-1, min(1, w.damage_boon + m.damage_boon)),
+                ),
+            )
     return made
 
 
@@ -284,3 +377,18 @@ def marbles(rules: D20, action: Action, state: JSON) -> Resolution:
         f"{name} scatters {gear.marbles} under {foe_name}'s feet",
         [StateDelta("set", action.actor, "items", items), StateDelta("set", target, MARBLED, True)],
     )
+
+
+def bleed(rules: D20, state: JSON, changes: Any, harm: list[JSON]) -> list[str]:
+    """Each turn (each round in a fight): a bleeding character loses 1 HP, armor no help,
+    until the rounds run out (D-140)."""
+    lines = []
+    for eid, char in state["entities"].items():
+        rounds = char.get(BLEEDING)
+        if type(rounds) is not int or rounds < 1 or char.get("dead"):
+            continue
+        pc = eid in state.get("party", []) or char.get("companion") is True
+        rules._hurt(changes, eid, 1, pc, True, harm)
+        changes.set(eid, BLEEDING, rounds - 1 or None)
+        lines.append(f"{changes.name(eid)} bleeds for 1 damage")
+    return lines

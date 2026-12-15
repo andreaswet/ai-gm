@@ -53,6 +53,23 @@ fake = true
 The scripted fake provider exercises the runner and reports without API keys. Prose
 leaves the scene at its starting state, so some smoke checks will fail.
 
+## The browser check
+
+Every pull request also runs `tests/test_browser.py` in a real Chromium, at a desktop
+(1440×900) and a phone (390×844) size, with the fake models and a fixed campaign seed. It
+makes a hero, fights the made-up setting's cutpurse, undoes a turn, opens the dice, sheet,
+People and Map, and takes a journey. A server error, a missing file or a script error in
+the page fails it. The screenshots are kept as the `browser-screenshots` artifact of the CI
+run. To run it locally:
+
+```sh
+pip install -e ".[dev,browser]"
+playwright install chromium
+AIGM_SCREENSHOTS=shots pytest tests/test_browser.py
+```
+
+A plain `pytest` skips it when Playwright or Chromium is missing.
+
 ## Write a scenario
 
 Bring the people you speak to into the scene first. Introduce them in the same

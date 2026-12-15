@@ -16,11 +16,14 @@ from aigm.dice import Dice
 from aigm.llm import Completion, FakeProvider, Usage
 from aigm.memory import MemoryStore
 from aigm.pipeline import Providers, TurnPipeline, TurnPrompts
+from aigm.pipeline.extraction import check_extracted
 from aigm.pipeline.items import ITEMS, item_deltas
 from aigm.pipeline.treasure import FINDS, draw_deltas, finds, named_deltas, used_up
+from aigm.ruleset import StateDelta
 from aigm.rulesets.d20 import D20
 from aigm.rulesets.d20 import treasure as deck
 from aigm.rulesets.d20.pack import load_rules_pack
+from aigm.session.campaign import _replayed
 from aigm.session.settings import SettingPackError, load_setting_pack
 
 SAMPLE = Path(__file__).resolve().parents[1] / "playtests" / "rules" / "sample"
@@ -224,6 +227,75 @@ def test_a_turn_at_a_treasure_place_draws_and_names_the_find(rs: D20) -> None:
     assert "unusual sword" in call.messages[-1]["content"]
     assert after.entities["pc"].attrs[ITEMS]["Varga's Thorn"] == 1
     assert after.campaign[FINDS]["Varga's Thorn"]["name"] == "Varga's Thorn"
+
+
+def test_a_draw_left_unnamed_is_kept_when_the_campaign_reopens(rs: D20) -> None:
+    rs.pack = replace(rs.pack, treasures=tuple(c for c in rs.pack.treasures if c.id == "blade"))
+    narrator = FakeProvider([Completion("Something glints in the dust.", USAGE)])
+    extractor = FakeProvider([Completion('{"deltas": []}', USAGE)])
+    providers = Providers(
+        FakeProvider([Completion('{"kind":"freeform"}', USAGE)]), narrator, extractor
+    )
+    with MemoryStore(":memory:") as memory:
+        pipeline = TurnPipeline(rs, providers, memory, TurnPrompts.load(), "pc")
+        result = pipeline.run("I search the vault.", _state(1), 7)
+    replayed = _replayed(_state(1), result.event)
+    assert replayed.entities["vault"].attrs[ITEMS] == {"unusual sword": 1}
+    assert replayed.entities["vault"].attrs["treasure"] is None
+    assert finds(replayed) == finds(result.state)
+
+
+def test_a_drawn_find_never_takes_the_key_of_an_item_already_there(rs: D20) -> None:
+    full = load_rules_pack(_FOLDER[0]).treasures
+    rs.pack = replace(rs.pack, treasures=tuple(c for c in full if c.id == "blade"))
+    state = _state(1)
+    state.entities["vault"].attrs[ITEMS] = {"Unusual sword": 3}
+    state = _apply(state, draw_deltas(state, rs, Dice(1)))
+    assert state.entities["vault"].attrs[ITEMS] == {"Unusual sword": 3, "unusual sword 2": 1}
+    assert list(finds(state)) == ["unusual sword 2"]
+
+
+def test_two_finds_cannot_take_the_same_name_in_one_report(rs: D20) -> None:
+    full = load_rules_pack(_FOLDER[0]).treasures
+    rs.pack = replace(rs.pack, treasures=tuple(c for c in full if c.id in ("blade", "scroll")))
+    state = _state(2)
+    state = _apply(state, draw_deltas(state, rs, Dice(1)))
+    rows = [
+        {"item": key, "name": "Same Name", "history": "Old."}
+        for key in ("unusual sword", "unusual scroll")
+    ]
+    deltas, bad = named_deltas({"named_finds": rows}, state, ["pc"], rs)
+    state = _apply(state, deltas)
+    assert len(bad) == 1 and "new name" in bad[0][1]
+    assert sum(state.entities["vault"].attrs[ITEMS].values()) == 2
+
+
+def test_naming_a_lent_find_renames_the_loan(rs: D20) -> None:
+    state = _found(rs, "blade")
+    state.add(Entity("ally", "character", {**BASE.new_character({"name": "Bram"})}))
+    state.scene.present.append("ally")
+    rows = [
+        {"id": "pc", "item": "unusual sword", "change": "picked up"},
+        {"id": "pc", "item": "unusual sword", "change": "lent", "to": "ally"},
+    ]
+    deltas, bad = item_deltas({"items": rows}, state, ["pc", "ally"])
+    state = _apply(state, deltas)
+    assert bad == []
+    row = {"item": "unusual sword", "name": "Thorn", "history": "Old."}
+    deltas, bad = named_deltas({"named_finds": [row]}, state, ["pc", "ally"], rs)
+    state = _apply(state, deltas)
+    assert bad == [] and state.entities["ally"].attrs[ITEMS] == {"Thorn": 1}
+    back = [{"id": "ally", "item": "Thorn", "change": "returned", "to": "pc"}]
+    deltas, bad = item_deltas({"items": back}, state, ["pc", "ally"])
+    assert bad == [] and _apply(state, deltas).entities["pc"].attrs[ITEMS] == {"Thorn": 1}
+
+
+def test_the_extractor_cannot_make_a_place_with_treasure() -> None:
+    state = _state(1)
+    place = {"kind": "place", "name": "Hoard", "scale": "area", "treasure": 100}
+    assert check_extracted(StateDelta("create", "hoard", "", place), state, ["pc"])
+    more = StateDelta("create", "vault", "treasure", 5)
+    assert check_extracted(more, state, ["pc"])
 
 
 def test_a_setting_place_may_hold_treasure_cards(tmp_path: Path) -> None:

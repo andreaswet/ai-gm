@@ -15,7 +15,7 @@ from string import Template
 
 from aigm.core import CAMPAIGN_TARGET, GameState
 from aigm.dice import Dice
-from aigm.pipeline.items import ITEMS, carried
+from aigm.pipeline.items import BORROWED, ITEMS, borrowed, carried
 from aigm.ruleset import JSON, StateDelta, TreasureDeck
 
 TREASURE = "treasure"
@@ -74,7 +74,8 @@ def draw_deltas(state: GameState, deck: object, dice: Dice) -> list[StateDelta]:
             key = next((k for k in items if k.lower() == find.item.lower()), find.item)
             items[key] = items.get(key, 0) + find.count
             continue
-        key = _free(f"unusual {(find.item or find.special['category']).lower()}", known)
+        name = f"unusual {(find.item or find.special['category']).lower()}"
+        key = _free(name, {*_names(state), *known, *items})
         known[key] = {**find.special, "name": None, "history": None}
         drawn.append(find.special["card"])
         items[key] = 1
@@ -136,8 +137,9 @@ def named_deltas(
     rows = report.get("named_finds") if isinstance(report, dict) else None
     if not rows or not isinstance(deck, TreasureDeck):
         return [], []
-    known, bad = finds(state), []
+    known, bad, used = finds(state), [], _names(state)
     holdings: dict[str, dict[str, int]] = {}
+    loans: dict[str, list[JSON]] = {}
     for row in rows if isinstance(rows, list) else [rows]:
         data = row if isinstance(row, dict) else {}
         item = data.get("item") if isinstance(data.get("item"), str) else ""
@@ -148,7 +150,7 @@ def named_deltas(
             bad.append((row, "only a special find the party has found here can be named"))
         elif known[key].get("name") is not None:
             bad.append((row, f"{key} already has its name and history"))
-        elif not name or len(name.split()) > NAME_WORDS or name.lower() in _names(state):
+        elif not name or len(name.split()) > NAME_WORDS or name.lower() in used:
             bad.append((row, f"a find needs a new name of up to {NAME_WORDS} words"))
         elif not history or len(history.split()) > HISTORY_WORDS:
             bad.append((row, f"a find needs a one-line history of up to {HISTORY_WORDS} words"))
@@ -166,10 +168,19 @@ def named_deltas(
             known[name] = {**find, "name": name, "history": history}
             held = holdings.setdefault(holder, carried(state.entities[holder].attrs))
             held[name] = held.pop(key)
+            used.add(name.lower())
+            for eid, entity in state.entities.items():  # a loan of it keeps up with the name
+                rows = loans.get(eid, borrowed(entity.attrs))
+                if any(str(r.get("item", "")).lower() == key.lower() for r in rows):
+                    loans[eid] = [
+                        {**r, "item": name} if str(r.get("item", "")).lower() == key.lower() else r
+                        for r in rows
+                    ]
     if not holdings:
         return [], bad
     record = {**(state.campaign or {}), FINDS: known}
     deltas = [StateDelta("set", eid, ITEMS, items) for eid, items in holdings.items()]
+    deltas += [StateDelta("set", eid, BORROWED, rows) for eid, rows in loans.items()]
     return [*deltas, StateDelta("set", CAMPAIGN_TARGET, "", record)], bad
 
 

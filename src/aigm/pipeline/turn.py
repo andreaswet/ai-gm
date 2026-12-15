@@ -1440,8 +1440,10 @@ class TurnPipeline:
             resolution = replace(resolution, details={**resolution.details, "also": rows})
 
         # 3c. Treasure cards at a place the party is at for the first time (D-134).
+        # Saved with the turn's extracted deltas, so a reopened campaign keeps the draw.
+        laid: list[StateDelta] = []
         drawn = draw_deltas(new_state, self.ruleset, dice)
-        new_state = _apply_scene(self.ruleset, new_state, drawn, turn, [], dropped)
+        new_state = _apply_scene(self.ruleset, new_state, drawn, turn, laid, dropped)
 
         # 4. Retrieve memory for this scene
         brief = self.ruleset.narration_brief(resolution) if resolution else NO_MECHANICS
@@ -1567,7 +1569,7 @@ class TurnPipeline:
                 "properties": {**schema["properties"], "rumors_heard": rumors_heard_schema(rumor)},
             }
         extraction = self._call("extractor", extractor_messages, calls, json_schema=schema)
-        extracted: list[StateDelta] = []
+        extracted: list[StateDelta] = laid
         past_goals: list[StateDelta] = []  # a group's replaced goals (D-080)
         output = _extractor_output(extraction.text, dropped)
         facts_saved = 0

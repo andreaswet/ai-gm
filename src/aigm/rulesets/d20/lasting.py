@@ -9,7 +9,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from aigm.ruleset import JSON, Action, IntentError, Resolution, StateDelta
-from aigm.rulesets.d20 import magic
+from aigm.rulesets.d20 import magic, treasure
 from aigm.rulesets.d20.magic import Spell
 
 if TYPE_CHECKING:
@@ -464,7 +464,8 @@ def react(
     if school is not None and not spell.trick:
         attribute, chance = rules._target(char, school, who, npc=not pc)
         banes = rules._condition_banes(char, attribute, school)
-        roll = roll_under(chance, [], banes, dice, f"{who} {school} roll")
+        boons = treasure.item_boons(char, school, changes.found)
+        roll = roll_under(chance, boons, banes, dice, f"{who} {school} roll")
         slip.append(["Roll", f"{school} {roll.kept} against {chance}"])
         if not roll.success:
             return {"cut": 0, "slip": slip, "failed": name}

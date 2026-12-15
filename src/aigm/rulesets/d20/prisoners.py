@@ -14,8 +14,10 @@ from typing import TYPE_CHECKING
 from aigm import coins
 from aigm.core.delta import SCENE_TARGET
 from aigm.core.names import entity_title
+from aigm.finds import records
 from aigm.ruleset import JSON, Action, IntentError, Resolution, StateDelta
 from aigm.rulesets.d20 import fight as fights
+from aigm.rulesets.d20 import treasure
 
 if TYPE_CHECKING:
     from aigm.dice import Dice
@@ -115,7 +117,8 @@ def free(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
             raise IntentError("name the skill used to slip free")
         attribute, chance = rules._target(char, skill, name)
         banes = rules._condition_banes(char, attribute, skill)
-        roll = roll_under(chance, [], banes, dice, f"{name} {skill} to slip free")
+        boons = treasure.item_boons(char, skill, records(state))
+        roll = roll_under(chance, boons, banes, dice, f"{name} {skill} to slip free")
         word = "slips free" if roll.success else "fails to slip free"
         details = {
             "skill": skill,

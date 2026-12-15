@@ -160,7 +160,8 @@ def fall(
         return {**out, "line": f"{name} drifts down gently ({spell}) and lands unhurt"}
     attribute, chance = rules._target(char, falling.skill, name, npc=True)
     banes = rules._condition_banes(char, attribute, falling.skill)
-    roll = roll_under(chance, [], banes, dice, f"{name} {falling.skill} to land well")
+    boons = treasure.item_boons(char, falling.skill, changes.found)
+    roll = roll_under(chance, boons, banes, dice, f"{name} {falling.skill} to land well")
     out["slip"].append([name, f"{falling.skill} {roll.kept} against {chance}"])
     if roll.success:
         count = (count + 1) // 2

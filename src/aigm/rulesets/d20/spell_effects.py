@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 from aigm.core.delta import FIGHT_TARGET
 from aigm.ruleset import JSON, Action, IntentError, Resolution, StateDelta
-from aigm.rulesets.d20 import arcana, hazards, lasting
+from aigm.rulesets.d20 import arcana, hazards, lasting, treasure
 from aigm.rulesets.d20 import fight as fights
 from aigm.rulesets.d20.magic import Spell
 
@@ -151,7 +151,8 @@ def apply(
             banes = rules._condition_banes(char, rules.pack.skills.get(skill, ""), skill)
             from aigm.rulesets.d20 import roll_under
 
-            test = roll_under(chance, [], banes, dice, f"{name} {skill}")
+            boons = treasure.item_boons(char, skill, changes.found)
+            test = roll_under(chance, boons, banes, dice, f"{name} {skill}")
             row["test"] = {"skill": skill, "roll": test.kept, "target": chance}
             if test.success:
                 continue

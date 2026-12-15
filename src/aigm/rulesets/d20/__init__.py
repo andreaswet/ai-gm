@@ -1976,7 +1976,13 @@ class D20:
             skill = ability.roll
             attribute, target = self._target(char, skill, name)
             banes = self._condition_banes(char, attribute, skill)
-            roll = roll_under(target, [], banes, dice, f"{skill} roll")
+            roll = roll_under(
+                target,
+                treasure.item_boons(char, skill, records(state)),
+                banes,
+                dice,
+                f"{skill} roll",
+            )
             success = roll.success
             slip += [["Bane", b] for b in banes]
             slip.append(["Roll", f"{roll.kept} against {target}"])
@@ -3973,7 +3979,8 @@ class D20:
             name = entity_title(char) or pc
             attribute, chance = self._target(char, skill, name)
             banes = self._condition_banes(char, attribute, skill)
-            roll = roll_under(chance, [], banes, dice, f"{name} {skill} to sneak up")
+            boons = treasure.item_boons(char, skill, records(state))
+            roll = roll_under(chance, boons, banes, dice, f"{name} {skill} to sneak up")
             if roll.success:
                 kept.append(pc)
             rolls.append(
@@ -3995,7 +4002,8 @@ class D20:
             char, name = changes[pc], changes.name(pc)
             attribute, chance = self._target(char, look, name)
             banes = self._condition_banes(char, attribute, look)
-            roll = roll_under(chance, [], banes, dice, f"{name} {look} to notice an ambush")
+            boons = treasure.item_boons(char, look, changes.found)
+            roll = roll_under(chance, boons, banes, dice, f"{name} {look} to notice an ambush")
             rolls.append(
                 {"name": name, "roll": roll.kept, "chance": chance, "success": roll.success}
             )
@@ -4507,7 +4515,13 @@ class D20:
             banes = self._condition_banes(char, attribute, evade) + riding.banes(self, char)
             if banes:
                 details["slip"] = [["Bane", r] for r in banes]
-            roll = roll_under(chance, [], banes, dice, f"{evade} roll")
+            roll = roll_under(
+                chance,
+                treasure.item_boons(char, evade, records(state)),
+                banes,
+                dice,
+                f"{evade} roll",
+            )
             if not roll.success:
                 # Each foe left behind gets a free attack that can't be parried or dodged.
                 changes = _Changes(state)
@@ -5755,7 +5769,8 @@ class D20:
                 attribute, chance = self._target(char, look, name)
                 banes = self._condition_banes(char, attribute, look)
                 why = "in the dark" if dark else "while blinded"
-                seen = roll_under(chance, [], banes, dice, f"{name} {look} {why}")
+                boons = treasure.item_boons(char, look, records(state))
+                seen = roll_under(chance, boons, banes, dice, f"{name} {look} {why}")
                 if not seen.success:
                     line = f"{look} {seen.kept} against {chance}"
                     return Resolution(
@@ -7748,7 +7763,8 @@ class D20:
         skill = rules.heal_skill
         attribute, chance = self._target(char, skill, name, npc=True)
         banes = self._condition_banes(char, attribute, skill)
-        roll = roll_under(chance, [], banes, dice, f"{name} {skill} care")
+        boons = treasure.item_boons(char, skill, records(state))
+        roll = roll_under(chance, boons, banes, dice, f"{name} {skill} care")
         slip.extend(["Bane", reason] for reason in banes)
         slip.append([name, f"{skill} {roll.kept} against {chance}"])
         return roll

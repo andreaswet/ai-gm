@@ -340,7 +340,8 @@ def draw(
             finds.append(Find(item or "", 1, {**_record(card), "item": item}))
             continue
         if number is None and isinstance(card.count, tuple):
-            rolled = dice.roll(card.count[0], card.count[1], label=f"treasure: {item}")
+            shown = card.hidden["name"] if card.hidden else item  # never the true contents
+            rolled = dice.roll(card.count[0], card.count[1], label=f"treasure: {shown}")
             number = sum(rolled) * card.times
         number = number if number is not None else int(card.count)
         hidden = None

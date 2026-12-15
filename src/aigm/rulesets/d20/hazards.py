@@ -489,22 +489,22 @@ def spring_trap(rules: D20, trap: JSON, victim: str, state: JSON, dice: Dice) ->
 
     changes = _Changes(state)
     char, name = changes[victim], changes.name(victim)
-    what = f"the {trap['item']}" if trap.get("item") else "a hidden trap"
+    what = f"a trap on the {trap['item']}" if trap.get("item") else "a hidden trap"
     skill = str(trap.get("skill"))
     attribute, chance = rules._target(char, skill, name)
     banes = rules._condition_banes(char, attribute, skill)
-    roll = roll_under(chance, [], banes, dice, f"{name} {skill} roll against {what}")
+    roll = roll_under(chance, [], banes, dice, f"{name} {skill} roll to avoid {what}")
     details: JSON = {"skill": skill, "target": chance, "roll": roll.kept, "natural": roll.natural}
     rolled = f"{skill} {roll.kept} against {chance}"
     if roll.success:
         return Resolution(True, f"{name} avoids {what} ({rolled})", [], details)
     if trap.get("damage"):
-        damage = sum(dice.roll(*trap["damage"], label=f"{what} damage"))
+        damage = sum(dice.roll(*trap["damage"], label="trap damage"))
         harm: list[JSON] = []
         rules._hurt(changes, victim, damage, True, False, harm)  # armor doesn't help
-        line = f"{damage} damage, armor no help"
+        line = f"{damage} damage, armor doesn't help"
     else:
         poisons = list(trap.get("poisons") or [])
-        (pick,) = dice.roll(1, len(poisons), label=f"{what} poison")
+        (pick,) = dice.roll(1, len(poisons), label="trap poison")
         line = apply_poison(rules, changes, victim, poisons[pick - 1], dice, True)["line"]
     return Resolution(False, f"{name} springs {what} ({rolled}): {line}", changes.deltas, details)

@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 
 from aigm.core.delta import CAMPAIGN_TARGET, SCENE_TARGET
 from aigm.core.names import entity_title
+from aigm.dice import BACKGROUND
 from aigm.finds import HIDDEN, records
 from aigm.ruleset import JSON, Action, IntentError, Resolution, StateDelta
 from aigm.rulesets.d20 import fight as fights
@@ -227,22 +228,22 @@ def _examine(rules: D20, action: Action, state: JSON, dice: Dice, key: str) -> R
     who = entity_title(char) or actor
     row = unknowns(state)[key]
     if row.get("guess"):
-        raise IntentError(f"{who} already took the {key} for {row['guess']}")
+        raise IntentError(f"{who} already thinks the {key} is {row['guess']}")
     skill = str(row.get("skill"))
     attribute, chance = rules._target(char, skill, who)
     banes = rules._condition_banes(char, attribute, skill)
-    roll = roll_under(chance, [], banes, dice, f"{skill} roll to tell the {key}")
+    roll = roll_under(chance, [], banes, dice, f"{skill} roll to tell what the {key} holds")
     details: JSON = {"skill": skill, "target": chance, "roll": roll.kept, "natural": roll.natural}
     if roll.success:
         true, deltas = reveal(state, actor, key)
-        return Resolution(True, f"{who} knows the {key} for what it is: {true}", deltas, details)
+        return Resolution(True, f"{who} sees what the {key} is: {true}", deltas, details)
     table = [str(t) for t in row.get("table") or [row["item"]]]
-    (pick,) = dice.roll(1, len(table), label="the GM's secret roll")
+    (pick,) = dice.roll(1, len(table), label=f"{BACKGROUND}the GM's secret roll")
     guess = table[pick - 1]
     campaign = dict(state.get("campaign") or {})
     campaign[HIDDEN] = {**unknowns(state), key: {**row, "guess": guess}}
     delta = StateDelta("set", CAMPAIGN_TARGET, "", campaign)
-    return Resolution(False, f"{who} takes the {key} for {guess}", [delta], details)
+    return Resolution(False, f"{who} thinks the {key} is {guess}", [delta], details)
 
 
 def _lasting_item(changes: _Changes, caster: str, item: object, power: int) -> str:

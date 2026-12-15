@@ -113,7 +113,7 @@ def test_a_poison_trap_poisons_with_a_rolled_poison(tmp_path: Path) -> None:
     assert state.entities["vault"].attrs["items"] == {"Sword": 1}
     deltas, lines = trap_deltas(state, rules, Scripted(20, 1, 20, 1), ["pc"])
     state = _apply(state, deltas)
-    assert "springs the Sword" in lines[0]
+    assert "springs a trap on the Sword" in lines[0]
     assert state.entities["pc"].attrs["poisoned"]["kind"] == "lethal"
 
 
@@ -139,9 +139,9 @@ def test_a_failed_roll_gives_the_gms_secret_guess_once(tmp_path: Path) -> None:
     guess = rules.resolve(
         Action("identify", "pc", {"item": "unknown bottle"}), state, Scripted(20, 3)
     )
-    assert not guess.success and guess.summary.endswith("for Rope")
+    assert not guess.success and guess.summary.endswith("is Rope")
     state["campaign"] = next(d.value for d in guess.deltas if d.target == "@campaign")
-    with pytest.raises(IntentError, match="already took"):
+    with pytest.raises(IntentError, match="already thinks"):
         rules.resolve(Action("identify", "pc", {"item": "unknown bottle"}), state, Dice(1))
 
 

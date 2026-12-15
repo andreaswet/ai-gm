@@ -215,7 +215,8 @@ def apply(rules: D20, changes: _Changes, fight: JSON, foe: str, pick: JSON, dice
             char, who = changes[eid], changes.name(eid)
             if char.get("hp") == 0 and not char.get(fights.KNOCKED_OUT) and skill:
                 attribute, chance = rules._target(changes[foe], skill, name, npc=True)
-                roll = roll_under(chance, [], [], dice, f"{name} {skill} to keep {who} alive")
+                boons = treasure.item_boons(changes[foe], skill, changes.found)  # D-137
+                roll = roll_under(chance, boons, [], dice, f"{name} {skill} to keep {who} alive")
                 if not roll.success:
                     lines.append(f"{name} fails to keep {who} alive to take ({roll.kept})")
                     continue

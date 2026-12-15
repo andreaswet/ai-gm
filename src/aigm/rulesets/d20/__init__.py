@@ -2435,7 +2435,11 @@ class D20:
             while theirs_json["open"] and _ties(roll, theirs):
                 rerolls += 1
                 roll = roll_under(target, boons, banes, dice, f"{skill} roll")
-                theirs = roll_under(theirs.target, [], theirs_json["banes"], dice, f"{oname} roll")
+                found = records(state)  # the opponent keeps a held find's boon (D-137)
+                held = treasure.item_boons(entities[theirs_json["id"]], theirs_json["skill"], found)
+                theirs = roll_under(
+                    theirs.target, held, theirs_json["banes"], dice, f"{oname} roll"
+                )
             success = _wins(roll, theirs)
             outcome = f"{'wins' if success else 'loses'} against {oname}"
             slip.append(["Re-roll", f"{skill} {roll.kept} against {target}"])
@@ -3302,7 +3306,9 @@ class D20:
                 if monster is None and surroundings.in_dark(
                     fight, char, monsters.sheet(self, char)
                 ):
-                    if shot is not None or not self._sees(changes[foe.id], name, dice, log):
+                    if shot is not None or not self._sees(
+                        changes[foe.id], name, dice, log, changes.found
+                    ):
                         log.append(f"{name} can't find {target_name} in the dark")  # #411
                         groping.append(name)
                         continue
@@ -4823,6 +4829,7 @@ class D20:
             skill, banes = rules.rally_skill, []
         attribute, chance = self._target(actor, skill, name)
         banes += self._condition_banes(actor, attribute, skill)
+        boons = [*boons, *treasure.item_boons(actor, skill, records(state))]  # D-137
         roll = roll_under(chance, boons, banes, dice, f"{name} {'rally' if rally else 'save'} roll")
         slip = [["Boon", r] for r in boons] + [["Bane", r] for r in banes]
         slip.append(["Roll", f"{roll.kept} against {chance}"])
@@ -5441,14 +5448,17 @@ class D20:
             )
         )
 
-    def _sees(self, char: JSON, name: str, dice: Dice, log: list[str]) -> bool:
+    def _sees(
+        self, char: JSON, name: str, dice: Dice, log: list[str], found: Mapping[str, JSON]
+    ) -> bool:
         """A foe's Awareness roll before a melee attack in the dark (issue #411)."""
         look = self.pack.awareness_skill
         if look is None:
             return True
         attribute, chance = self._target(char, look, name, npc=True)
         banes = self._condition_banes(char, attribute, look)
-        return roll_under(chance, [], banes, dice, f"{name} {look} in the dark").success
+        boons = treasure.item_boons(char, look, found)  # D-137
+        return roll_under(chance, boons, banes, dice, f"{name} {look} in the dark").success
 
     def _footing(self, action: Action, state: JSON, dice: Dice, meters: int) -> Resolution | None:
         """A footing roll to move on rough ground or to leap (issue #411). A failure is a

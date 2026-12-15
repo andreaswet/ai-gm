@@ -114,7 +114,7 @@
           {% if scene.player and scene.player.health is not none %}{{ name_plate(scene.player, true) }}{% endif %}
           {% set others = [] %}
           {% for entity in scene.present if not scene.player or scene.player.health is none or entity.id != scene.player.id %}
-          {% if entity.id in party_ids or (scene.player and entity.id == scene.player.id) %}{{ name_plate(entity, true) }}{% else %}{% set _ = others.append(entity) %}{% endif %}
+          {% if entity.id in party_ids or entity.companion or (scene.player and entity.id == scene.player.id) %}{{ name_plate(entity, true) }}{% else %}{% set _ = others.append(entity) %}{% endif %}
           {% endfor %}
           {% if others %}
           <li class="cast-divider kicker" aria-hidden="true">Also here</li>

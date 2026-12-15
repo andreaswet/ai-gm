@@ -253,6 +253,8 @@ class EntityView:
     """More pools for a party member's plate, such as willpower (issue #282)."""
     foe: bool = False
     """Fighting the party now, or waiting to as a start's foe (issue #537)."""
+    companion: bool = False
+    """Travels with the party (D-067), so the bar lists them with it (issue #537)."""
 
     @property
     def title(self) -> str:
@@ -1194,7 +1196,10 @@ class CampaignSession:
             health = self.ruleset.health(entity.to_json()) if entity else None
             bars = extra.bars(entity.to_json()) if extra and entity and eid in pcs else ()
             foe = eid not in pcs and (eid in fighters or bool(entity and START_FOE in entity.attrs))
-            return replace(_entity_view(state, eid), health=health, bars=bars, foe=foe)
+            ally = bool(entity and entity.attrs.get(COMPANION) is True)
+            return replace(
+                _entity_view(state, eid), health=health, bars=bars, foe=foe, companion=ally
+            )
 
         def shown(eid: str) -> bool:
             """The dead leave the bar once they are out of the fight (issue #537)."""

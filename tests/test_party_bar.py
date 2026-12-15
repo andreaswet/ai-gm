@@ -38,3 +38,12 @@ def test_a_fighter_is_a_foe_and_the_dead_leave_after_the_fight(tmp_path: Path) -
     assert "goblin" in _present(game)  # still in the fight
     state.fight = None
     assert "goblin" not in _present(game)
+
+
+def test_a_companion_is_listed_with_the_party(tmp_path: Path) -> None:
+    from aigm.pipeline.companions import COMPANION
+
+    game = _game(tmp_path)
+    game._state.entities["drigel"].attrs[COMPANION] = True
+    views = {e.id: e for e in game.scene_snapshot().present}
+    assert views["drigel"].companion and not views["goblin"].companion

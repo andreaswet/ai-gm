@@ -90,6 +90,7 @@ from aigm.session.settings import (
     load_setting,
     place_position,
     rules_pack_folder,
+    start_foes,
     without_pace,
 )
 
@@ -527,6 +528,9 @@ def _initialize_campaign(
             scene.location = chosen.place
             scene.present += [p for p in chosen.people if p not in scene.present]
             scene.summary = chosen.summary
+            for foe in start_foes(chosen, len(members)):
+                state.add(foe)
+                scene.present.append(foe.id)
         state.has_map = setting.picture is not None
         # A prepared campaign's hidden record, rolled from the campaign seed (D-127).
         dice = Dice(turn_seed(seed, 0))

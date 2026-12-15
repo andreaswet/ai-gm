@@ -108,7 +108,7 @@ from pathlib import Path
 from typing import Any
 
 from aigm.core.board import Board, parse_square
-from aigm.core.delta import CLOCK_TARGET, FIGHT_TARGET, SCENE_TARGET
+from aigm.core.delta import CAMPAIGN_TARGET, CLOCK_TARGET, FIGHT_TARGET, SCENE_TARGET
 from aigm.core.names import entity_label, entity_name, entity_title
 from aigm.dice import BACKGROUND, Dice
 from aigm.finds import DROPPED, IN_USE, SLOTS, in_use, records
@@ -8193,6 +8193,8 @@ def _applied(state: JSON, deltas: list[StateDelta]) -> JSON:
     for delta in deltas:
         if delta.target == FIGHT_TARGET and delta.op == "set":
             out["fight"] = delta.value
+        elif delta.target == CAMPAIGN_TARGET and delta.op == "set" and not delta.path:
+            out["campaign"] = delta.value  # special finds' WP, spent before a charge (D-137)
         elif delta.op == "set" and delta.target in entities and "." not in delta.path:
             entities[delta.target] = {**entities[delta.target], delta.path: delta.value}
     return {**out, "entities": entities}

@@ -148,3 +148,16 @@ def test_a_boon_find_helps_a_dodge() -> None:
     assert rolled is not None and len(rolled.dice) == 2
     plain = RS._defend("dodge", wren, "Wren", Dice(1))
     assert plain is not None and len(plain.dice) == 1
+
+
+def test_charging_a_find_keeps_the_wp_drawn_from_another() -> None:
+    state = _state(**{"Moonstone": STONE, "Sunstone": {**STONE, deck.STORED: 0}})
+    wren = state["entities"]["pc"]
+    wren.update(spells=["Fill the shell"], skills={**wren["skills"], "Tidecraft": 15})
+    filled = _do(
+        state, "cast", Scripted(5), spell="Fill the shell", item="Sunstone",
+        wp_from="Moonstone", amount=2,
+    )  # fmt: skip
+    assert _record(filled)["Moonstone"][deck.STORED] == deck.STORE - 2  # paid the spell
+    assert _record(filled)["Sunstone"][deck.STORED] == 2
+    assert _sets(filled)[("pc", "wp")] == 8

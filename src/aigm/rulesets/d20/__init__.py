@@ -4718,6 +4718,15 @@ class D20:
             )  # fmt: skip
             effects = [monster.text, *effect.get("log", [])]
             details.setdefault("slip", []).extend(effect.get("slip", []))
+            if monster.weapon and monsters.has_weapon(self, char) and fight is not None:
+                slip = details["slip"]
+                for d in self._weapon_effects(  # an armed row's weapon (D-140)
+                    attacker, target, victim, self._wielded(char), damage, dice, slip, fight
+                ):
+                    if d.target == FIGHT_TARGET:
+                        fight = d.value
+                    else:
+                        changes.set(d.target, d.path, d.value)
         else:
             hit = self._foe_roll(char, [], dice, name, f"{name} free attack", found=changes.found)
             damage = self._foe_damage(char, victim, hit, dice, name) if hit.success else 0

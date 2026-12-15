@@ -466,3 +466,17 @@ def test_an_armed_monster_row_carries_its_weapons_hit_effects(rules: D20) -> Non
     result = rules.resolve_attacks(act, None, state, Dice(1), phase="before")
     assert "axe down" in result.details["attacks"][0]["move"]  # the weapon row
     assert any(d.target == "pc" and d.path == equipment.BLEEDING for d in result.deltas)
+
+
+def test_an_armed_monster_rows_free_blow_carries_its_weapons_hit_effects(rules: D20) -> None:
+    from aigm.rulesets.d20 import _Changes
+
+    state = _state(rules, "Sword")
+    state["entities"]["pc"].update(hp=30, max_hp=30)
+    state["entities"]["orc"] = {
+        "kind": "character", "name": "Ogre", "foe_kind": "thorn-ogre", "creature": "monster",
+        "weapon": "Kris", "hp": 24, "max_hp": 24,
+    }  # fmt: skip
+    changes, details = _Changes(state), {}
+    rules._free_blow(changes, state, state["fight"], "orc", "pc", Scripted(2), [], details)
+    assert any(d.target == "pc" and d.path == equipment.BLEEDING for d in changes.deltas)

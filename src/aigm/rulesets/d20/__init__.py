@@ -7905,6 +7905,7 @@ class D20:
             "fails a death roll": "takes more damage at 0 HP, which counts as a failed death roll",
             "dies": "is dead",
             "dies instantly": "is killed outright and is dead",
+            "is knocked out": "is knocked out, not dead",
         }
         lines += [f"{h['name']} {what[h['what']]}." for h in details.get("harm", [])]
         if (tend := details.get("tend")) is not None:

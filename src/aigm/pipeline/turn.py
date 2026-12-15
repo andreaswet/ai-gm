@@ -157,6 +157,7 @@ from aigm.pipeline.relations import (
 )
 from aigm.pipeline.render import (
     _acting_pcs,
+    _here_and_now,
     _narrator_input,
     _overlay,
     _passive_pcs,
@@ -1422,6 +1423,7 @@ class TurnPipeline:
             self.memory.retrieve(new_state.scene, query, self.retrieve_k), state, new_state
         )
         memory = _without_turns(memory, {e.turn for e in recent})
+        memory = _here_and_now(memory, new_state, query)
         story = latest_story(self.memory, state.turn) if self.providers.summary else ""
 
         # 5. Narrate (prose only; cannot change state)
@@ -1736,7 +1738,8 @@ class TurnPipeline:
             for eid in state.scene.present
             if eid in before.entities
             and (
-                _felt(before, eid) != _felt(state, eid)
+                # a first relationship record is no step moved (issue #534)
+                _felt(before, eid) not in (None, _felt(state, eid))
                 or (bond(state, eid) is not None and bond(before, eid) is None)
             )
         ]

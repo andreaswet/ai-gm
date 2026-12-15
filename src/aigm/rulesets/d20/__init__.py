@@ -2216,6 +2216,7 @@ class D20:
 
     def choices(self, action: Action, resolution: Resolution, state: JSON) -> list[Choice]:
         """Push, under the player's own failed roll that isn't a natural 20."""
+        action = self._potion_cast(action, state)  # a spell potion is a cast
         if action.kind in ("end_session", "train"):
             return experience.choices(self, resolution, state)
         if action.kind == "fear":
@@ -2403,6 +2404,7 @@ class D20:
     def choose(
         self, action: Action, resolution: Resolution, pick: Pick, state: JSON, dice: Dice
     ) -> Resolution:
+        action = self._potion_cast(action, state)  # a spell potion is a cast
         if action.kind in ("end_session", "train"):
             return experience.choose(self, action, resolution, pick, state, dice)
         chosen = self._choose(action, resolution, pick, state, dice)
@@ -2487,6 +2489,7 @@ class D20:
     def decline_choice(
         self, action: Action, resolution: Resolution, state: JSON, dice: Dice
     ) -> Resolution | None:
+        action = self._potion_cast(action, state)  # a spell potion is a cast
         if action.kind == "fear" and "fear_pending" in resolution.details:
             return fear.continue_fear(self, resolution, state, dice)
         if action.kind == "npc_cast" and answers.ANSWER in resolution.details:
@@ -2494,6 +2497,7 @@ class D20:
         return None
 
     def resolve_compelled(self, action: Action, state: JSON, dice: Dice) -> Resolution | None:
+        action = self._potion_cast(action, state)  # a spell potion is a cast
         return fear.compelled_turn(self, action, state, dice)
 
     def _push_attack(
@@ -2681,6 +2685,7 @@ class D20:
         dice: Dice,
         phase: str = "after",
     ) -> Resolution:
+        action = self._potion_cast(action, state)  # a spell potion is a cast
         return self._attacks(action, resolution, state, dice, ask=False, phase=phase)[0]
 
     def defence_choices(
@@ -2695,6 +2700,7 @@ class D20:
 
         Plays the attacks on ``dice`` up to that hit; the caller passes a copy (D-035).
         """
+        action = self._potion_cast(action, state)  # a spell potion is a cast
         pending = self._attacks(action, resolution, state, dice, ask=True, phase=phase)[1]
         if pending is not None and pending["kind"] == "card":  # a surprise attack (D-047)
             return [
@@ -2887,6 +2893,7 @@ class D20:
     ) -> FoeTurn | None:
         """The next foe to attack when it has more than one character to choose from and no
         pick yet (D-045). Plays the attacks on ``dice`` up to it; the caller passes a copy."""
+        action = self._potion_cast(action, state)  # a spell potion is a cast
         pending = self._attacks(action, resolution, state, dice, ask=True, phase=phase)[1]
         if pending is None or pending["kind"] not in (
             "target",
@@ -4924,6 +4931,7 @@ class D20:
 
     def cannot_act(self, action: Action, state: JSON) -> str | None:
         """A dead character, or one at 0 HP who hasn't rallied, can only rally or be tended."""
+        action = self._potion_cast(action, state)  # a spell potion is a cast
         if action.kind in ("fear", *GM_CALLS):
             return None
         actor = state["entities"].get(action.actor)
@@ -6769,7 +6777,10 @@ class D20:
         if action.kind != "use_item" or action.actor not in state.get("entities", {}):
             return action
         found = records(state)
-        key = treasure.mine(state["entities"][action.actor], action.params.get("item"), found)
+        wanted = action.params.get("item")
+        key = treasure.mine(state["entities"][action.actor], wanted, found) or next(
+            (k for k in found if isinstance(wanted, str) and k.lower() == wanted.lower()), None
+        )  # after the turn the potion is gone, but its record says what it was
         if key is None or found[key].get("effect") != "spell_once":
             return action
         skip = ("item", "condition", "spell", "from_item", "spell_item")
@@ -7598,6 +7609,7 @@ class D20:
         self, action: Action, state: JSON, dice: Dice, earlier: Sequence[tuple[JSON, Resolution]]
     ) -> Resolution:
         """Party members declaring rests together start at the same game time."""
+        action = self._potion_cast(action, state)  # a spell potion is a cast
         if action.kind == "fear":
             return fear.resolve_action(self, action, state, dice, offer_push=False)
         if action.kind in GM_CALLS:

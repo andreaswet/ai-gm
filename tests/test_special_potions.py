@@ -183,3 +183,10 @@ def test_a_spell_potion_is_a_cast_for_foe_reactions() -> None:
     assert cast.params["spell"] == "Brine dart" and cast.params["target"] == "foe"
     other = Action("use_item", "pc", {"item": "Healing potion"})
     assert RS._potion_cast(other, state) is other
+
+
+def test_a_spent_spell_potion_still_counts_as_a_cast_after_the_turn() -> None:
+    state = _state(**{"Grey vial": {**SPELL, deck.IDENTIFIED: True}})
+    state["entities"]["pc"]["items"] = {}  # drunk this turn
+    action = Action("use_item", "pc", {"item": "grey vial"})
+    assert RS._potion_cast(action, state).kind == "cast"

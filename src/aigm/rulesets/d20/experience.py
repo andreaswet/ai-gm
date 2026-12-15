@@ -123,7 +123,11 @@ def on_roll(rules: D20, action: Action, state: JSON, result: Resolution) -> Reso
     if place and place not in (char.get("visited") or []):
         deltas.append(StateDelta("set", eid, "visited", [*(char.get("visited") or []), place]))
         if char.get("visited") is not None:  # the first place seen isn't new
-            deltas.append(StateDelta("set", eid, "session", {**_session(char), "new_place": True}))
+            now = next(  # keep what the roll itself marked this session (D-140)
+                (d.value for d in reversed(deltas) if d.target == eid and d.path == "session"),
+                _session(char),
+            )
+            deltas.append(StateDelta("set", eid, "session", {**now, "new_place": True}))
     return result if deltas == result.deltas else replace(result, deltas=deltas)
 
 

@@ -42,7 +42,7 @@ def _rules(tmp_path: Path, extra: str = PROPERTIES) -> D20:
     return D20(load_rules_pack(tmp_path))
 
 
-def _state(rules: D20, **gear: str) -> JSON:
+def _state(rules: D20, **gear: object) -> JSON:
     return {
         "scene": {"present": ["player", "foe"]},
         "entities": {
@@ -85,6 +85,9 @@ def test_reinforced_armor_draws_two_cards_and_keeps_the_worse() -> None:
     for seed in range(5):
         after = fights.slow_cards(fight, ["a"], Dice(seed))
         assert after["cards"]["a"] >= 3 and after["cards"]["b"] == 2
+    extra = {**fight, "cards": {"a": 1, "b": 2}, "more": {"a": [3]}}
+    after = fights.slow_cards(extra, ["a"], Dice(2))
+    assert after["cards"]["a"] == 3 and after["more"]["a"][0] > 3  # kept in order
     shared = {**fight, "groups": {"a": "goblins"}}
     assert fights.slow_cards(shared, ["a"], Dice(1))["cards"]["a"] == 1
 
@@ -144,3 +147,13 @@ def test_decorated_gives_a_boon_once_a_session_on_its_attribute(tmp_path: Path) 
 def test_malformed_properties_are_rejected(tmp_path: Path, bad: str) -> None:
     with pytest.raises(ValueError):
         _rules(tmp_path, f"\n[armor_properties.Odd]\n{bad}\n")
+
+
+def test_a_new_place_keeps_the_decorated_mark(tmp_path: Path) -> None:
+    rules = _rules(tmp_path)
+    state = _state(rules, helmet="Decorated Visor", visited=["old-place"])
+    state["scene"]["location"] = "new-place"
+    plead = Action("test", "player", {"skill": "Pleading", "finery": True})
+    result = rules.resolve(plead, state, Dice(2))
+    last = [d.value for d in result.deltas if d.path == "session"][-1]
+    assert last["finery"] is True and last["new_place"] is True

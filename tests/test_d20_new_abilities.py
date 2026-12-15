@@ -385,3 +385,76 @@ def test_a_guard_strikes_the_foe_that_comes_in(rules: D20) -> None:
     result = rules.resolve_attacks(act, None, state, Scripted(1, 5, 5), phase="before")
     assert any(d.target == "orc" and d.path == "hp" and d.value < 30 for d in result.deltas)
     assert StateDelta("set", "pc", abilities.WARDING, None) in result.deltas
+
+
+def _turns(rules: D20, state: dict, *acts: Action) -> list[str]:
+    """Each action in turn, the fight's turn kept as play would; what each did."""
+    from aigm.rulesets.d20 import _applied, _Changes
+
+    out = []
+    state["fight"]["turn"] = {"pc": "pc", "moved": 0, "action": False, "dash": False, "free": []}
+    for act in acts:
+        try:
+            result = rules.resolve(act, state, Dice(7))
+        except IntentError as e:
+            out.append(str(e))
+            continue
+        state = _applied(state, result.deltas)
+        turn = rules._turn_after(state["fight"], act, result, _Changes(state))
+        state["fight"] = {**state["fight"], "turn": turn}
+        out.append("ok")
+    return out
+
+
+def test_an_armored_parry_boon_works_with_a_sword(rules: D20) -> None:
+    result = _parried(rules, "parry+Iron skin", Scripted(3, 2, 2, 4), "Sword", armor="Plate")
+    attack = result.details["attacks"][0]
+    assert attack["defence"] == "parry" and attack["defended"]
+
+
+def test_free_blows_and_spurs_work_once_a_turn(rules: D20) -> None:
+    spur = Action("ability", "pc", {"name": "Spurs"})
+    out = _turns(rules, _state(rules, riding="War pony"), spur, spur)
+    assert out[0] == "ok" and "only once a turn" in out[1]
+    elbows = Action("attack", "pc", {"target": "orc", "abilities": ["Elbows"]})
+    out = _turns(rules, _state(rules, weapon=None, armor="Plate"), elbows, elbows)
+    assert out[0] == "ok" and "only once a turn" in out[1]
+
+
+def test_later_throws_stop_when_the_foe_is_down(rules: D20) -> None:
+    state = _state(rules, weapon="Javelin", at_hand=["Javelin", "Javelin"])
+    state["entities"]["orc"]["hp"] = 1
+    result = _attack(rules, state, Scripted(1, 6, 6, 6, 6, 6, 6, 6), "Knife storm", throws=2)
+    assert result.summary.count("hits Orc") == 1
+    state = _state(rules, weapon="Sling", items={"Stones": 5})
+    state["entities"]["orc"]["hp"] = 1
+    result = _attack(rules, state, Scripted(1, 6, 6, 6, 6, 6, 6, 6), "Stone after stone")
+    assert result.summary.count("hits Orc") == 1
+
+
+def test_mastery_works_with_quick_throws(rules: D20) -> None:
+    state = _state(rules, weapon="Javelin", at_hand=["Javelin", "Javelin"])
+    _attack(rules, state, Dice(4), "Knife storm", "Master", throws=2, feature="wounding")
+
+
+def test_a_blow_that_cant_be_parried_isnt(rules: D20) -> None:
+    state = _state(rules, weapon="Sword")
+    state["entities"]["orc"]["weapon"] = "Sword"
+    state["entities"]["orc"].pop("attack")
+    params = {"target": "orc", "abilities": ["Master"], "feature": "no_parry"}
+    act = DefendedAttack("attack", "pc", params, defence="parry:Sword")
+    assert rules.resolve(act, state, Scripted(5, 3, 3, 3)).details.get("reaction") is None
+
+
+def test_a_guard_and_an_order_end_with_the_fight(rules: D20) -> None:
+    from aigm.rulesets.d20 import _Changes, _fight_marks_end
+
+    state = _state(rules, weapon="Hookblade")
+    state["entities"]["pc"][abilities.WARDING] = "Hold the line"
+    state["entities"]["pc"][abilities.ORDERED] = "Orders"
+    changes = _Changes(state)
+    _fight_marks_end(changes, state["fight"])
+    assert {(d.path, d.value) for d in changes.deltas} == {
+        (abilities.WARDING, None),
+        (abilities.ORDERED, None),
+    }

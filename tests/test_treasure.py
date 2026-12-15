@@ -270,6 +270,17 @@ def test_two_finds_cannot_take_the_same_name_in_one_report(rs: D20) -> None:
     assert sum(state.entities["vault"].attrs[ITEMS].values()) == 2
 
 
+def test_a_shield_can_be_an_armor_find(tmp_path: Path) -> None:
+    card = '\n[[treasures]]\nid = "guard"\nspecial = true\ncategory = "armor"\nitem = "Buckler"\n'
+    pack = load_rules_pack(_rules(tmp_path, card + 'effect = "armor_bonus"\n'))
+    assert [c.item for c in pack.treasures] == ["Buckler"]
+    rules = copy.copy(BASE)
+    rules.pack = pack
+    find = {"category": "armor", "item": None, "effect": "armor_bonus", "card": "x"}
+    assert rules.check_find({**find, "item": "Buckler"}) is None
+    assert rules.check_find({**find, "item": "Hookblade"}) is not None
+
+
 def test_a_find_cannot_be_named_after_a_coin(rs: D20) -> None:
     state = _found(rs, "blade")
     for name in ("Mark", "marks", "mark coins"):

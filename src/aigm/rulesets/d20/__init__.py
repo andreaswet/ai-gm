@@ -183,6 +183,7 @@ from aigm.rulesets.d20.pack import (
     RulesPack,
     Weapon,
     load_rules_pack,
+    shields,
 )
 
 logger = logging.getLogger(__name__)
@@ -748,7 +749,8 @@ class D20:
 
     def check_find(self, special: JSON) -> str | None:
         pack = self.pack
-        known = treasure.Known(pack.weapons, {*pack.armor, *pack.helmets}, pack.spells, pack.skills)
+        wear = {*pack.armor, *pack.helmets, *shields(pack.weapons, pack.unarmed)}
+        known = treasure.Known(pack.weapons, wear, pack.spells, pack.skills)
         return treasure.check(special, known)
 
     def used_up(self, special: JSON) -> bool:

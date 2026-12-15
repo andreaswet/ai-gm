@@ -1992,21 +1992,42 @@ def test_a_d20_character_from_the_sample_pack(client: TestClient, tmp_path: Path
     client.post("/campaigns", data={**form, "build": "on"})
     url = "/campaigns/made/create/player"
     page = client.get(url).text
-    # Steps left, not picks; the form's name is a stand-in until the Name step (#535).
-    assert "marsh-folk" in page and "12 steps left" in page and "Your hero" in page
+    # Steps left, not picks; the name typed on the form fills the Name step (#564).
+    assert "marsh-folk" in page and "11 steps left" in page and "Your hero" not in page
+    assert "<title>Make Wren ·" in page
     assert "Age and name" in page and "Derived ratings" not in page
     assert "Starting alone" in page  # a party of one (D-108)
     # Each step on a panel is its own block, so a search filters only its own cards.
     who = client.get(f"{url}?step=name").text
     assert 'data-step="age"' in who and 'data-step="name"' in who
-    # Starting over before naming keeps the hero unnamed, not the form's stand-in.
+    # Starting over keeps the typed name; Roll the rest keeps it too.
     client.post(url, data={"csrf": token, "action": "start_over"})
-    assert "12 steps left" in client.get(url).text
+    assert "11 steps left" in client.get(url).text
     client.post(url, data={"csrf": token, "action": "roll_rest"})
     assert "Ready" in client.get(url).text
     client.post(url, data={"csrf": token, "action": "finish"})
     assert client.get("/campaigns/made").status_code == 200
     assert client.get(url).status_code == 404
+
+
+def test_names_typed_on_the_form_are_the_heroes_names(client: TestClient, tmp_path: Path) -> None:
+    """Issue #564: "Ilsa, Brom" and Roll the rest give heroes named Ilsa and Brom."""
+    shutil.copytree(
+        Path(__file__).parents[1] / "playtests" / "rules" / "sample",
+        tmp_path / "campaigns" / "rules" / "sample",
+    )
+    token = login(client)
+    form = {"csrf": token, "name": "two", "ruleset": "d20", "rules": "sample", "build": "on"}
+    client.post("/campaigns", data={**form, "character": "Ilsa, Brom"})
+    for pc, name in (("player", "Ilsa"), ("pc2", "Brom")):
+        url = f"/campaigns/two/create/{pc}"
+        assert name in client.get(url).text
+        client.post(url, data={"csrf": token, "action": "roll_rest"})
+        client.post(url, data={"csrf": token, "action": "finish"})
+    session = CampaignSession.open(
+        tmp_path / "campaigns" / "two.sqlite3", providers_factory=fake_providers
+    )
+    assert [n for _, n, _ in session.summary().party] == ["Ilsa", "Brom"]
 
 
 def test_the_creator_shows_pictures_from_the_rules_pack(client: TestClient, tmp_path: Path) -> None:

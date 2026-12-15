@@ -387,3 +387,10 @@ def test_harm_from_the_action_and_from_the_foes_attacks_both_reach_the_narrator(
     assert whats == ["falls", "fails a death roll"]
     brief = RS.narration_brief(full)
     assert "drops to 0 HP" in brief and "failed death roll" in brief
+
+
+def test_a_knocked_out_foe_has_words_for_the_narrator() -> None:
+    """A brawl's knockout reaches the brief instead of crashing the turn (issue #567)."""
+    harm = [{"name": "Cutpurse", "what": "is knocked out"}]
+    result = Resolution(True, "Wren punches the cutpurse", [], {"harm": harm})
+    assert "Cutpurse is knocked out, not dead." in RS.narration_brief(result)

@@ -11,7 +11,7 @@ from typing import Any
 from aigm.core import GameState
 from aigm.pipeline.companions import COMPANION
 from aigm.pipeline.minds import MINDS_SCHEMA
-from aigm.ruleset import CREATURE_WORDS, DANGER_WORDS, JSON, Action, Foe
+from aigm.ruleset import CREATURE_WORDS, DANGER_WORDS, JSON, START_FOE, Action, Foe
 
 log = logging.getLogger("aigm.pipeline.turn")  # one logger for the whole turn, as before
 
@@ -19,8 +19,6 @@ FREEFORM = "freeform"
 
 _NOT_JSON = object()
 
-START_FOE = "start_foe"
-"""The attribute holding a start foe's kind from the rules pack (D-129)."""
 
 _ARTICLES = ("the ", "a ", "an ")
 

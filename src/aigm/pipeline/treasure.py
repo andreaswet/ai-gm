@@ -15,8 +15,8 @@ from string import Template
 
 from aigm.core import CAMPAIGN_TARGET, GameState
 from aigm.dice import Dice
-from aigm.pipeline.items import BORROWED, ITEMS, borrowed, carried
-from aigm.ruleset import JSON, StateDelta, TreasureDeck
+from aigm.pipeline.items import BORROWED, ITEMS, borrowed, carried, coin
+from aigm.ruleset import JSON, Coins, StateDelta, TreasureDeck
 
 TREASURE = "treasure"
 """A setting place's count of treasure cards still to draw."""
@@ -138,6 +138,7 @@ def named_deltas(
     if not rows or not isinstance(deck, TreasureDeck):
         return [], []
     known, bad, used = finds(state), [], _names(state)
+    units = deck.coin_units() if isinstance(deck, Coins) else {}
     holdings: dict[str, dict[str, int]] = {}
     loans: dict[str, list[JSON]] = {}
     for row in rows if isinstance(rows, list) else [rows]:
@@ -150,7 +151,12 @@ def named_deltas(
             bad.append((row, "only a special find the party has found here can be named"))
         elif known[key].get("name") is not None:
             bad.append((row, f"{key} already has its name and history"))
-        elif not name or len(name.split()) > NAME_WORDS or name.lower() in used:
+        elif (
+            not name
+            or len(name.split()) > NAME_WORDS
+            or name.lower() in used
+            or coin(name, units)  # a coin's name would turn the find into money
+        ):
             bad.append((row, f"a find needs a new name of up to {NAME_WORDS} words"))
         elif not history or len(history.split()) > HISTORY_WORDS:
             bad.append((row, f"a find needs a one-line history of up to {HISTORY_WORDS} words"))

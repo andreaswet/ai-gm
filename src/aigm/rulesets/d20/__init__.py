@@ -2255,6 +2255,7 @@ class D20:
         if (
             "shoved" not in details
             and "ranged" not in details
+            and not _felled(details)  # nobody left standing to shove (#562)
             and self._can_shove(state, action.actor, details["foe"])
             and not (
                 maneuvers.partner(state, action.actor)[0]

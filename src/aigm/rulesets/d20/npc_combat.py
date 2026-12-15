@@ -174,7 +174,12 @@ def free_defences(
 
 
 def defend(
-    rules: D20, action: Action, state: JSON, target: str, dice: Dice
+    rules: D20,
+    action: Action,
+    state: JSON,
+    target: str,
+    dice: Dice,
+    feint: list[str] | None = None,
 ) -> tuple[str, D20Roll, str, abilities.Ability | None] | None:
     if not isinstance(action, DefendedAttack) or action.defence == "take":
         return None
@@ -189,6 +194,7 @@ def defend(
     banes += rules._parry_banes(how, rules._wielded(state["entities"][action.actor]))
     if action.params.get("drop") and rules.pack.gear.special_attacks:
         banes.append("a drop strike")  # D-140
+    banes += feint or []
     reaction = rules._defend(
         how,
         foe,

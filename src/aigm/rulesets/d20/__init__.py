@@ -289,6 +289,8 @@ CODE_ONLY = (
     trade.HIRED,
     equipment.MARBLED,
     equipment.BLEEDING,
+    abilities.DAZED,
+    abilities.ORDERED,
     equipment.UNLOADED,
     equipment.AIMING,
     equipment.DENTS,
@@ -323,6 +325,17 @@ CODE_ONLY = (
 """Sheet entries the rules write; the extractor may not create them (D-036). The pack's
 attributes are code-only too (issue #315)."""
 DEFENCES = ("parry", "dodge", "take", "sacrifice")
+MASTER_FEATURES = (
+    "piercing",
+    "toppling",
+    "subtle",
+    "no_parry",
+    "wounding",
+    "articulated",
+    "entangling",
+    "penetrating",
+)
+"""The features a weapon-mastery ability may lend a weapon for one attack (D-140)."""
 ABILITY = "ability:"
 """A push option that uses a ``free_push`` ability instead of a condition (D-108)."""
 CLOSE_SHOT = 2
@@ -1306,7 +1319,19 @@ class D20:
         ]
         if not names:
             return {}
+        master = any(a.effect == "master" for a in self.pack.abilities.values())
         return {
+            **(
+                {
+                    "feature": {
+                        "enum": list(MASTER_FEATURES),
+                        "description": "With a weapon-mastery ability: the feature the "
+                        "weapon gets for this attack.",
+                    }
+                }
+                if master
+                else {}
+            ),
             "abilities": {
                 "type": "array",
                 "items": {"enum": names},
@@ -1616,6 +1641,7 @@ class D20:
                 if skill in armor.bane
             ]
             + monsters.sun_banes(char)
+            + ([f"dazed ({char[abilities.DAZED]})"] if char.get(abilities.DAZED) else [])
         )
 
     def _present(self, state: JSON, eid: object, role: str, taken: tuple[str, ...]) -> str:
@@ -1637,7 +1663,11 @@ class D20:
         result = self._resolve(action, state, dice)
         result = lasting.after_action(self, action, state, held, result)
         result = self._injury_hurts(action, state, result, dice)
-        aiming = (state["entities"].get(action.actor) or {}).get(equipment.AIMING)
+        me = state["entities"].get(action.actor) or {}
+        if me.get(abilities.DAZED):  # the bane lasts one roll's action (D-140)
+            clear = StateDelta("set", action.actor, abilities.DAZED, None)
+            result = replace(result, deltas=[*result.deltas, clear])
+        aiming = me.get(equipment.AIMING)
         if aiming is not None and action.kind not in ("attack", "wait", "move"):  # D-140
             lost = StateDelta("set", action.actor, equipment.AIMING, None)
             result = replace(result, deltas=[*result.deltas, lost])
@@ -1846,6 +1876,13 @@ class D20:
             self.pack.abilities, char, params, skill, attribute, name, opposed=opponent is not None
         )
         boons += use.boons
+        if use.armor_ease:  # one bane from worn armor goes for this roll (D-140)
+            worn = [
+                f"{n} {slot}" for n, slot, piece in self._worn_armor(char) if skill in piece.bane
+            ]
+            if not worn:
+                raise IntentError(f"{name}'s armor gives no bane on {skill}")
+            banes.remove(worn[0])
         helped += abilities.pay(action.actor, char, use.cost)
         if use.condition:
             helped.append(StateDelta("add", action.actor, "conditions", use.condition))
@@ -2043,6 +2080,14 @@ class D20:
                 changes = _Changes(state)
                 details.update(self._elapse(state, changes, STRETCH, dice, action.actor))
                 deltas += changes.deltas
+        elif ability.effect == "order":  # a boon on an ally's next attack (D-140)
+            ally = action.params.get("target")
+            if not fight or ally == action.actor or ally not in fight.get("pcs", []):
+                raise IntentError(f"{ability.name} orders another of the party in a fight")
+            deltas.append(StateDelta("set", ally, abilities.ORDERED, ability.name))
+            details["free_ability"] = True
+            ally_name = entity_title(state["entities"][ally]) or ally
+            summary += f": {ally_name} gets a boon on their next attack"
         elif ability.effect == "mark_prey":
             prey = action.params.get("target")
             present = (state.get("scene") or {}).get("present", [])
@@ -3432,6 +3477,8 @@ class D20:
                     )
                 else:  # a monster attack always hits (D-054)
                     roll = D20Roll(SIDES, (), 0, True)
+                if char.get(abilities.DAZED):  # its one roll with the bane is made (D-140)
+                    changes.set(foe.id, abilities.DAZED, None)
                 if monster is not None and (monster.area or monster.targets > 1):
                     # The AI as GM names who else the area attack catches, or who else a row
                     # that hits several is aimed at; code applies the row to each (D-062, D-107).
@@ -4513,7 +4560,8 @@ class D20:
         """A foe's attack roll: its stopgap chance (D-033), else its sheet's weapon skill
         with the same banes a player character would get (D-054), plus ``extra``."""
         if "attack" in char and not char.get("dropped_weapon"):
-            return roll_under(char["attack"], boons, list(extra or []), dice, label)
+            dazed = [f"dazed ({char[abilities.DAZED]})"] if char.get(abilities.DAZED) else []
+            return roll_under(char["attack"], boons, [*(extra or []), *dazed], dice, label)
         weapon = self._wielded(char)
         if weapon is None or equipment.unusable(char, weapon, char.get("weapon")):
             return _rolled(0, NATURAL_FAILURE)
@@ -6439,6 +6487,7 @@ class D20:
         unarmed_now = bool(
             held or bare or weapon.unarmed or weapon is pack.weapons.get(pack.unarmed)
         )
+        weapon = self._mastered(char, weapon, action.params, name)
         strike = self._strike(state, action.actor, target, weapon, ranged, steps, unarmed_now)
         use = abilities.on_attack(
             pack.abilities,
@@ -6513,6 +6562,9 @@ class D20:
             closed.append(StateDelta("set", action.actor, equipment.AIMING, None))
             if ranged and aimed == target:
                 boons.append("aimed")
+        if (order := char.get(abilities.ORDERED)) and not again:  # a tactician's order (D-140)
+            closed.append(StateDelta("set", action.actor, abilities.ORDERED, None))
+            boons.append(str(order))
         special = self._special_attack(
             action, state, dice, char, ranged, steps, stealth or use.sneak is not None
         )
@@ -6546,9 +6598,14 @@ class D20:
         if len(weapon.types) > 1:
             details["damage_type"] = kind
         details["foe_max"] = _top(foe)
+        feint = [use.feint.name] if use.feint else []
         reaction = (
-            npc_combat.defend(self, action, state, target, dice)
-            if roll.success and use.sneak is None and not stealth and not holding  # no defence
+            npc_combat.defend(self, action, state, target, dice, feint)
+            if roll.success
+            and use.sneak is None
+            and not stealth
+            and not holding
+            and not use.no_defence  # no defence
             else None
         )
         stopped, parrying, item = False, None, ""
@@ -6599,8 +6656,11 @@ class D20:
                 details["defended"] = True
         if roll.success and (not stopped or (parrying and parrying.durability is not None)):
             dealt = weapon if use.unarmed is None else replace(weapon, damage=use.unarmed.dice)
-            if special.get("charge"):  # one more weapon die (D-140)
-                dealt = replace(dealt, damage=(dealt.damage[0] + 1, dealt.damage[1]))
+            more_dice = bool(special.get("charge")) + sum(  # one more weapon die (D-140)
+                a.effect == "extra_die" for a in use.on_hit_effects or []
+            )
+            if more_dice:
+                dealt = replace(dealt, damage=(dealt.damage[0] + more_dice, dealt.damage[1]))
             weapon_dice, doubled, extra = self._weapon_damage(
                 char, dealt, dice, name, prone, roll.natural == NATURAL_SUCCESS, kind,
                 bare=use.unarmed is not None,
@@ -6614,16 +6674,23 @@ class D20:
             elif not stopped:
                 if use.sneak is not None or (stealth and weapon.subtle):  # one more weapon die
                     extra += sum(dice.roll(1, weapon.damage[1], label=f"{name} sneak attack"))
+                through = 0  # extra damage that armor doesn't stop (D-140)
                 for more in use.extra:
                     assert more.dice is not None
-                    extra += sum(dice.roll(*more.dice, label=f"{name} {more.name}"))
+                    rolled = sum(dice.roll(*more.dice, label=f"{name} {more.name}"))
+                    if more.ignore_armor:
+                        through += rolled
+                    else:
+                        extra += rolled
                 held = char.get("weapon") if weapon is self._weapon(char) else None
                 cut = crafts.sharp_cut(char, held)  # a sharpened weapon (D-110)
                 armor = 0 if weak else self._armor_against(foe, kind, weapon, cut, times)
                 if cut and not char[crafts.SHARP]["used"]:
                     used = {**char[crafts.SHARP], "used": True}
                     deltas.append(StateDelta("set", action.actor, crafts.SHARP, used))
-                damage = self._resisted(foe, kind, max(0, weapon_dice + doubled + extra - armor))
+                damage = self._resisted(
+                    foe, kind, max(0, weapon_dice + doubled + extra - armor) + through
+                )
                 damage = 0 if weapon.harmless else damage  # a net or a dart (D-140)
                 if special.get("drop"):  # a drop strike: a D6 more and half the fall
                     latest = next(
@@ -6671,6 +6738,7 @@ class D20:
                 deltas += self._weapon_effects(
                     action.actor, target, foe, weapon, damage, dice, slip, now
                 )
+                deltas += self._hit_abilities(use, target, foe, damage, dice, slip)
                 raw = weapon_dice + doubled + extra
                 held_name = char.get("weapon")
                 if (
@@ -6726,8 +6794,14 @@ class D20:
         if stealth:
             details["sneak"] = True
         if use.used:
-            spent = [a for a in use.used if hit or a.effect not in ("extra_damage", "unarmed_dice")]
-            deltas += abilities.pay(action.actor, char, use.now + (use.on_hit if hit else 0))
+            feinted = use.feint is not None and reaction is not None
+            spent = [
+                a
+                for a in use.used
+                if (hit or a.effect not in abilities.ON_HIT) and (a.effect != "feint" or feinted)
+            ]
+            cost = use.now + (use.on_hit if hit else 0) + (use.feint.wp if feinted else 0)
+            deltas += abilities.pay(action.actor, char, cost)
             if spent:
                 details.update(abilities=abilities.record(spent), ability_user=name)
                 slip.extend(["Ability", f"{a.name} ({a.wp} WP)" if a.wp else a.name] for a in spent)
@@ -6910,7 +6984,49 @@ class D20:
             state.get("clock", 0),
             DAY,
             beyond,
+            ranged and chars[actor].get(equipment.AIMING) == target,
         )
+
+    def _hit_abilities(
+        self,
+        use: abilities.AttackUse,
+        target: str,
+        foe: JSON,
+        damage: int,
+        dice: Dice,
+        slip: list,
+    ) -> list[StateDelta]:
+        """A bleeding wound or a dazing blow from an ability, on a hit that harms (D-140)."""
+        out: list[StateDelta] = []
+        foe_name = entity_title(foe) or target
+        for ability in use.on_hit_effects or []:
+            if not damage or foe.get("creature") == "monster":
+                continue
+            if ability.effect == "bleed" and ability.dice:
+                rounds = sum(dice.roll(*ability.dice, label=f"{foe_name} {ability.name}"))
+                out.append(StateDelta("set", target, equipment.BLEEDING, rounds))
+                slip.append([ability.name, f"{foe_name} bleeds for {rounds} rounds"])
+            elif ability.effect == "daze":
+                out.append(StateDelta("set", target, abilities.DAZED, ability.name))
+                slip.append([ability.name, f"{foe_name} has a bane on their next roll"])
+        return out
+
+    def _mastered(self, char: JSON, weapon: Weapon, params: JSON, name: str) -> Weapon:
+        """The weapon with the one feature a ``master`` ability lends it (D-140)."""
+        feature = params.get("feature")
+        named = params.get("abilities") if isinstance(params.get("abilities"), list) else []
+        table = self.pack.abilities
+        master = any(table[n].effect == "master" for n in named if n in table)
+        if feature is None and not master:
+            return weapon
+        if not master or feature not in MASTER_FEATURES:
+            raise IntentError(
+                f"{name} lends a weapon a feature with a weapon-mastery ability: one of "
+                + ", ".join(MASTER_FEATURES)
+            )
+        if feature == "penetrating":
+            return replace(weapon, penetrating=weapon.types)
+        return replace(weapon, **{feature: True})
 
     def _weapon_damage(
         self,

@@ -19,7 +19,7 @@ FREEFORM = "freeform"
 _NOT_JSON = object()
 
 
-def _intent_schema(environments: Sequence[str] = ()) -> JSON:
+def _intent_schema(environments: Sequence[str] = (), omen: JSON | None = None) -> JSON:
     """The shape every intent answer must have, whatever the ruleset.
 
     The ruleset's own ``action_schema()`` goes into the prompt text, not
@@ -28,7 +28,8 @@ def _intent_schema(environments: Sequence[str] = ()) -> JSON:
     Whether an action is legal is still decided by ``ruleset.resolve``.
 
     ``environments`` are the kinds of fight board the setting offers when a fight here
-    would need one (D-120); the ``board`` field is offered only then.
+    would need one (D-120); the ``board`` field is offered only then. ``omen`` is the
+    ``omen`` field's schema, offered only while the GM may ask for an omen (D-128).
     """
     board: JSON = {
         "board": {
@@ -87,6 +88,7 @@ def _intent_schema(environments: Sequence[str] = ()) -> JSON:
                 "items": {"type": "string"},
             },
             **(board if environments else {}),
+            **({"omen": omen} if omen else {}),
         },
     }
 

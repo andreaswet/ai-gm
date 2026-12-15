@@ -323,3 +323,11 @@ def found_delta(
         return []
     campaign = {**(state.campaign or {}), "goal": {**record, "found": [*record["found"], *found]}}
     return [StateDelta("set", CAMPAIGN_TARGET, "", campaign)]
+
+
+def goal_reached(state: GameState, goal: Goal | None) -> bool:
+    """Whether every piece of the goal is found (the start's pieces count as found)."""
+    record = _goal_record(state)
+    if goal is None or record is None:
+        return False
+    return goal.given + len(record["found"]) >= goal.pieces

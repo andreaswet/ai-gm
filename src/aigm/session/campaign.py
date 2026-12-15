@@ -1046,6 +1046,8 @@ class CampaignSession:
             pipeline.rumors = self.setting.rumors
             pipeline.goal = self.setting.goal
             pipeline.gates = self.setting.gates
+            pipeline.encounters = self.setting.encounters
+            pipeline.omens = self.setting.omens
         return pipeline
 
     def _waiting_turn(self) -> Waiting | None:

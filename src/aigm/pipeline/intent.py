@@ -45,7 +45,7 @@ def _intent_schema(environments: Sequence[str] = (), omen: JSON | None = None) -
     }
     return {
         "type": "object",
-        "required": ["kind", "foes"],
+        "required": ["kind", "foes", "surprise"],
         "properties": {
             "kind": {
                 "type": "string",
@@ -84,7 +84,8 @@ def _intent_schema(environments: Sequence[str] = (), omen: JSON | None = None) -
             "surprise": {
                 "type": "array",
                 "description": "When a fight begins this turn: the IDs of the characters "
-                "who attack by surprise, all on one side.",
+                "who attack by surprise, all on one side: player characters the foe has "
+                "not noticed, or foes who ambush. An empty list otherwise.",
                 "items": {"type": "string"},
             },
             **(board if environments else {}),

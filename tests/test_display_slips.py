@@ -8,14 +8,17 @@ import sqlite3
 from pathlib import Path
 
 from aigm.core import Event
-from aigm.dice import Roll
-from aigm.ruleset import START_FOE, Action, Resolution
+from aigm.dice import Dice, Roll
+from aigm.pipeline.turn import Waiting
+from aigm.ruleset import START_FOE, Action, Choice, Resolution
 from aigm.session import CampaignSession, fake_providers
 
 SAMPLE = Path(__file__).resolve().parents[1] / "playtests" / "rules" / "sample"
 
 
-def _session(tmp_path: Path, **wren: object) -> CampaignSession:
+def _session(
+    tmp_path: Path, seed: int = 3, more: tuple[str, ...] = ("Brine",), **wren: object
+) -> CampaignSession:
     data = tmp_path / "data"
     shutil.copytree(SAMPLE, data / "rules" / "sample")
     path = tmp_path / "c.sqlite3"
@@ -23,11 +26,11 @@ def _session(tmp_path: Path, **wren: object) -> CampaignSession:
         path,
         "d20",
         "Wren",
-        3,
+        seed,
         providers_factory=fake_providers,
         rules_pack="sample",
         data_dir=data,
-        more_names=["Brine"],
+        more_names=list(more),
     )
     with sqlite3.connect(path) as db:
         (raw,) = db.execute("SELECT initial_state FROM campaign").fetchone()
@@ -82,3 +85,25 @@ def test_the_sheet_shows_damage_bonuses_and_a_start_foe_its_hp(tmp_path: Path) -
     assert session.summary().sheet_facts["player"] == (("Damage bonus", "MIG +D6, FIN +D6"),)
     foe = next(e for e in session.scene_snapshot().present if e.id == "start_foe_1")
     assert foe.health == (session.ruleset.pack.foes["cutpurse"].hp,) * 2
+
+
+def test_a_defence_before_the_action_shows_no_test_card(tmp_path: Path) -> None:
+    """The foe who goes first hits; the hero's own test hasn't been rolled yet."""
+    session = _session(tmp_path)
+    dice = Dice(1)
+    dice.roll(1, 10, label="initiative card")
+    waiting = Waiting(
+        "sneak",
+        session._state,
+        1,
+        Action("test", "player", {"skill": "Sneaking"}),
+        Resolution(True, ""),
+        (Choice("take", "Take it", ""),),
+        dice,
+        [],
+        [],
+        defence=True,
+        phase="before",
+    )
+    view = session._waiting_view(waiting)
+    assert view.turn.rolls and view.turn.combat_test is None

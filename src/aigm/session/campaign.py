@@ -1142,12 +1142,16 @@ class CampaignSession:
         return view
 
     def _waiting_view(self, waiting: Waiting) -> WaitingView:
+        resolution = waiting.resolution
+        if waiting.phase == "before":  # only the foes who go first have rolled (#565)
+            details = {**resolution.details, "pre_rolls": len(waiting.dice.log)}
+            resolution = replace(resolution, details=details)
         so_far = Event(
             turn=waiting.turn,
             seed=waiting.seed,
             player_input=waiting.player_input,
             action=waiting.action,
-            resolution=waiting.resolution,
+            resolution=resolution,
             rolls=list(waiting.dice.log),
             llm_calls=waiting.calls,
         )
@@ -1528,6 +1532,8 @@ class CampaignSession:
                 combat_test = own[0].label
             if isinstance(test := resolution.details.get("test_label"), str):
                 combat_test = test  # the ruleset names its main roll, which may not be first
+            if combat_test is None and not (player_attack or foe_attacks):
+                combat_test = own[0].label  # the action's own roll, after the foes' (#565)
         chain = self._locations.get(event.turn, ())
         actor = event.action.actor if event.action is not None else None
         actor = (resolution.details.get("actor") if resolution else None) or actor

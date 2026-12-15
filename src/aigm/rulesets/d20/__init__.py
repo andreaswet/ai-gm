@@ -290,6 +290,7 @@ CODE_ONLY = (
     equipment.MARBLED,
     equipment.BLEEDING,
     equipment.UNLOADED,
+    equipment.AIMING,
     equipment.DENTS,
     equipment.DONNING,
     equipment.VISOR,
@@ -4654,8 +4655,12 @@ class D20:
         dash = bool(action.params.get("dash"))
         used = fights.turn_used(fight, action.actor)
         retreat = bool(action.params.get("retreat")) and pack.gear.special_attacks  # D-140
-        if retreat and (not char.get("shield") or used["action"]):
-            raise IntentError(f"{name} needs a shield and their action to retreat")
+        shield = char.get("shield")
+        whole = shield and shield not in (char.get("broken_weapons") or [])
+        if retreat and (not whole or used["action"]):
+            raise IntentError(f"{name} needs a whole shield and their action to retreat")
+        if retreat and dash:
+            raise IntentError(f"{name} can't retreat and dash with one action")
         if dash and used["action"]:
             raise IntentError(f"{name} has already used their action this turn and can't dash")
         if dash and monsters.blind(char, state.get("clock", 0)):
@@ -5445,6 +5450,7 @@ class D20:
         dice: Dice,
         slip: list,
         state: JSON,
+        fight: JSON,
     ) -> tuple[int, list[StateDelta]]:
         """A drop strike that lands (D-140): a D6 more, the fall shared (each half, rounded
         up), and the target rolls the evade skill's attribute or falls down."""
@@ -5462,7 +5468,7 @@ class D20:
         if attribute is not None:
             _, chance = self._target(foe, attribute, foe_name, npc=attribute not in foe)
             if not roll_under(chance, [], [], dice, f"{foe_name} keeps their feet").success:
-                down = fights.with_prone(state["fight"], target, True)
+                down = fights.with_prone(fight, target, True)
                 deltas.append(StateDelta("set", FIGHT_TARGET, "", down))
                 slip.append(["Drop strike", f"{foe_name} is knocked down"])
         slip.append(["Drop strike", f"{more} more damage; the fall's {fall} damage is shared"])
@@ -6620,8 +6626,19 @@ class D20:
                 damage = self._resisted(foe, kind, max(0, weapon_dice + doubled + extra - armor))
                 damage = 0 if weapon.harmless else damage  # a net or a dart (D-140)
                 if special.get("drop"):  # a drop strike: a D6 more and half the fall
+                    latest = next(
+                        (d.value for d in reversed(deltas) if d.target == FIGHT_TARGET), fight
+                    )
                     damage, more = self._drop_hit(
-                        action.actor, target, foe, damage, special["drop"], dice, slip, state
+                        action.actor,
+                        target,
+                        foe,
+                        damage,
+                        special["drop"],
+                        dice,
+                        slip,
+                        state,
+                        latest,
                     )
                     deltas += more
                 if special.get("knock_out"):  # damage as blunt decides, but harms nothing
@@ -6631,7 +6648,10 @@ class D20:
                         + extra
                         - self._armor_against(foe, self.pack.gear.blunt or kind, weapon, cut, times)
                     )
-                    deltas += self._knock_out(target, foe, out, dice, slip, state)
+                    knocked = self._knock_out(target, foe, out, dice, slip, state)
+                    deltas += knocked
+                    details["knocked_out"] = bool(knocked)
+                    details["knock_out"] = True
                     damage = 0
                 if monsters.high_hit(char, target, foe, ranged, action.params):
                     damage *= 2  # its weak spot high up (D-113)
@@ -6656,6 +6676,7 @@ class D20:
                 if (
                     not damage
                     and armor
+                    and not special.get("knock_out")
                     and not ranged
                     and weapon is self._weapon(char)
                     and isinstance(held_name, str)
@@ -6718,6 +6739,9 @@ class D20:
             attack={"name": name, "target": foe_name, "hit": hit, "damage": damage},
         )
         word = f"hits {foe_name} for {damage} damage" if hit else f"misses {foe_name}"
+        if hit and details.get("knock_out"):
+            out = "knocks them out" if details.get("knocked_out") else "fails to knock them out"
+            word = f"hits {foe_name} and {out}"
         summary = summary or f"{name} {word} (rolled {roll.kept} against {chance})"
         if details.get("weapon_broken"):
             summary += f"; the armor stops the blow and the {details['weapon_broken']} breaks"

@@ -127,7 +127,9 @@ def test_a_landed_drop_strike_adds_a_d6_shares_the_fall_and_may_floor_the_target
     slip: list = []
     foe = {**state["entities"]["orc"], "attributes": {"FIN": 10}}
     # D6 4, a 6 m fall: 2D6 = 3+4 = 7, half rounded up 4 each; the target fails at 18.
-    damage, deltas = rules._drop_hit("pc", "orc", foe, 5, 6, Scripted(4, 3, 4, 18), slip, state)
+    damage, deltas = rules._drop_hit(
+        "pc", "orc", foe, 5, 6, Scripted(4, 3, 4, 18), slip, state, state["fight"]
+    )
     assert damage == 5 + 4 + 4
     assert any(d.target == "pc" and d.path == "hp" for d in deltas)
     assert any(d.target == "@fight" and fights.is_prone(d.value, "orc") for d in deltas)
@@ -191,3 +193,41 @@ def test_a_tactical_retreat_with_a_shield_draws_no_free_attack(rules: D20) -> No
     result = rules.resolve(act, state, dice)
     assert result.details.get("retreat") is True
     assert not any("Evading" in r.label for r in dice.log)
+
+
+def test_a_tactical_retreat_needs_a_whole_shield_and_no_dash(rules: D20) -> None:
+    state = _state(rules, weapon="Sword", shield="Buckler", broken_weapons=["Buckler"])
+    act = Action("move", "pc", {"meters": 4, "away_from": "orc", "retreat": True})
+    with pytest.raises(IntentError, match="whole shield"):
+        rules.resolve(act, state, Dice(1))
+    state = _state(rules, weapon="Sword", shield="Buckler")
+    act = Action("move", "pc", {"meters": 4, "away_from": "orc", "retreat": True, "dash": True})
+    with pytest.raises(IntentError, match="retreat and dash"):
+        rules.resolve(act, state, Dice(1))
+
+
+def test_only_code_takes_aim(rules: D20) -> None:
+    state = _state(rules, weapon="Sling")
+    delta = StateDelta("create", "pc", equipment.AIMING, "orc")
+    assert not rules.validate_delta(delta, state)
+
+
+def test_a_drop_strike_keeps_the_targets_spent_defence(rules: D20) -> None:
+    state = _state(rules)
+    foe = {**state["entities"]["orc"], "attributes": {"FIN": 10}}
+    spent = {**state["fight"], "reacted": ["orc"]}
+    _, deltas = rules._drop_hit("pc", "orc", foe, 5, 6, Scripted(4, 3, 4, 18), [], state, spent)
+    down = [d.value for d in deltas if d.target == "@fight"][-1]
+    assert fights.is_prone(down, "orc") and "orc" in down["reacted"]
+
+
+def test_a_knock_out_on_an_armored_foe_never_breaks_the_weapon(rules: D20) -> None:
+    for seed in range(30):
+        state = _state(rules, weapon="Sword")
+        state["entities"]["orc"]["natural_armor"] = 2
+        state["fight"]["sneak"] = ["pc"]
+        act = Action("attack", "pc", {"target": "orc", "knock_out": True})
+        result = rules.resolve(act, state, Dice(seed))
+        assert not any(d.path == "broken_weapons" for d in result.deltas)
+        if result.success:
+            assert "knock" in result.summary and "0 damage" not in result.summary

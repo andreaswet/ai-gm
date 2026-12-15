@@ -378,7 +378,7 @@ def test_campaign_records_its_pack_and_rolls_a_skill(tmp_path: Path) -> None:
     assert view.intent_error is None
 
     for bad, message in (
-        ('{"skill":"Juggling"}', "The rules refuse that. Unknown skill 'Juggling'."),  # #559
+        ('{"skill":"Juggling"}', "Not possible now. Unknown skill 'Juggling'."),  # #559
         ('{"skill":"Sneaking","helper":"nobody"}', INTENT_ERROR_MESSAGE),
     ):
         failed = session.play_turn(f'{{"kind":"test","params":{bad}}}')

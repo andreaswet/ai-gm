@@ -126,7 +126,7 @@ RULES_ERROR_MESSAGE = "The rules couldn't resolve that action, so it was narrate
 def refusal_message(reason: str) -> str:
     """The rules' reason for refusing an action, as a sentence for the player (#559)."""
     reason = reason.strip().rstrip(".")
-    return f"The rules refuse that. {reason[:1].upper()}{reason[1:]}."
+    return f"Not possible now. {reason[:1].upper()}{reason[1:]}."
 
 
 WAITING_MESSAGE = "Your last roll is waiting: choose what to do, or continue."

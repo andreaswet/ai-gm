@@ -2439,7 +2439,7 @@ def test_a_refused_action_shows_the_rules_reason(client: TestClient, tmp_path: P
     cast = '{"kind":"cast","params":{"spell":"Read the tide"}}'
     page = client.post("/campaigns/mage/turn", data={"action": cast, "csrf": token})
     text = unescape(page.text)
-    assert "The rules refuse that. Wren: no magic with the Hookblade at hand." in text
+    assert "Not possible now. Wren: no magic with the Hookblade at hand." in text
     assert INTENT_ERROR_MESSAGE not in text
 
     slip = '{"kind":"test","params":{"skill":"Sneaking","helper":"goblin_9"}}'

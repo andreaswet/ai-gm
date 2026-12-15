@@ -22,9 +22,11 @@ def test_ids_become_names() -> None:
 def test_a_raw_id_left_in_the_reason_is_a_model_slip() -> None:
     assert _readable("no helper 'npc_7'", _state()) is None
     assert _readable("unknown skill 'Juggling'", _state()) == "unknown skill 'Juggling'"
+    for slip in ("group must be a list of IDs", "the opponent must be an object"):
+        assert _readable(slip, _state()) is None
 
 
 def test_the_message_is_a_sentence() -> None:
     assert refusal_message("travel is only for time outside a fight.") == (
-        "The rules refuse that. Travel is only for time outside a fight."
+        "Not possible now. Travel is only for time outside a fight."
     )

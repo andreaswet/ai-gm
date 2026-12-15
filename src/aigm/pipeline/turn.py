@@ -226,17 +226,20 @@ GM_ROLES = ("judge", "foe")
 """Roles the intent model plays as the GM after the intent step (D-038, D-045)."""
 
 
+_SHAPE_WORDS = re.compile(r"\b(IDs?|lists?|objects?|must be|whole number)\b", re.IGNORECASE)
+
+
 def _readable(reason: str, state: GameState) -> str | None:
     """A ruleset's refusal for the player: each entity ID in it replaced by its name.
 
-    ``None`` when a raw ID is still quoted in it, a model slip not meant for the player.
+    ``None`` for a model slip not meant for the player: a raw ID still quoted in it, or
+    a reason about the shape of the action's fields (IDs, lists, objects).
     """
     for entity_id in sorted(state.entities, key=len, reverse=True):
         if entity_id in reason and (title := entity_title(state.entities[entity_id].attrs)):
             reason = re.sub(rf"(?<![\w-]){re.escape(entity_id)}(?![\w-])", title, reason)
-    if re.search(r"'[\w-]*[_\d][\w-]*'", reason) or not reason.strip():
-        return None
-    return reason
+    slip = re.search(r"'[\w-]*[_\d][\w-]*'", reason) or _SHAPE_WORDS.search(reason)
+    return None if slip or not reason.strip() else reason
 
 
 class TurnError(RuntimeError):

@@ -13,10 +13,13 @@
     {% if campaign_map.marker %}
       <p class="map-location"><span class="map-pin" aria-hidden="true"></span>You are here · {{ campaign_map.marker.name }}</p>
     {% endif %}
+    {% if campaign_map.other %}
+      <p class="map-switch"><a href="{{ url_for('campaign_map', name=name).path }}{% if campaign_map.place %}?whole=true{% endif %}">Show the map of {{ campaign_map.other }}</a></p>
+    {% endif %}
   </header>
   <figure class="campaign-map">
     <div class="map-picture"{% if not campaign_map.show_dots %} data-hidden-dots{% endif %}>
-      <img src="{{ url_for('map_picture', name=name).path }}" alt="Map of {{ campaign_map.name }}">
+      <img src="{{ url_for('map_picture', name=name).path }}{% if campaign_map.place %}?place={{ campaign_map.place|urlencode }}{% endif %}" alt="Map of {{ campaign_map.name }}">
       {% for point in campaign_map.points %}
         <a class="map-dot" href="#map-place-{{ point.id }}" aria-label="{{ point.name }}"
            title="{{ point.name }}" style="--x: {{ point.x }}%; --y: {{ point.y }}%"></a>

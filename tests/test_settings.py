@@ -79,6 +79,7 @@ def test_loads_sample_pack(pack: Path) -> None:
         ("x = 30, y = 45", "x = 30", "x and y percentages"),
         ('picture = "map.png"', 'picture = "missing.png"', "picture file 'missing.png'"),
         ('picture = "map.png"', 'picture = "../map.png"', "filename inside the pack folder"),
+        ("x = 30, y = 45 }", 'x = 30, y = 45 }\nmap = "gone.png"', "alderbank map: picture file"),
     ],
 )
 def test_rejects_bad_pack_fields(pack: Path, old: str, new: str, error: str) -> None:

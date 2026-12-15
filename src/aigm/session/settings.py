@@ -131,6 +131,13 @@ class SettingPack:
     """Encounter tables by region place ID (D-128)."""
     omens: tuple[Row, ...] = ()
     """The omen table, used until the goal is reached (D-128)."""
+    place_maps: dict[str, Path] = field(default_factory=dict)
+    """Site maps by place ID, shown on the Map tab while the party is there (D-130)."""
+
+    @property
+    def has_map_tab(self) -> bool:
+        """Whether the campaign shows a Map tab: a setting map or any site map."""
+        return self.picture is not None or bool(self.place_maps)
 
     def find_start(self, start_id: str) -> Start:
         """The start with this ID; ``KeyError`` when the pack has none."""
@@ -145,6 +152,10 @@ class SettingPack:
     def read_picture(self) -> tuple[bytes, str] | None:
         """Read a raster map while pack replacement is paused."""
         return _read_picture(self.picture)
+
+    def read_place_map(self, place_id: str) -> tuple[bytes, str] | None:
+        """Read a site map (D-130), if the pack gives this place one."""
+        return _read_picture(self.place_maps.get(place_id))
 
     def read_board_picture(self, board_id: str) -> tuple[bytes, str] | None:
         """Read a board's artwork (D-120), if the pack has the board and the picture."""
@@ -322,6 +333,7 @@ def load_setting_pack(folder: Path) -> SettingPack:
 
     state = GameState()
     place_notes: dict[str, str] = {}
+    place_maps: dict[str, Path] = {}
     gates: dict[str, dict[str, int]] = {}
     rows = data.get("places")
     if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
@@ -342,6 +354,12 @@ def load_setting_pack(folder: Path) -> SettingPack:
                     errors.append(f"{place.id}: gate needs item names with counts of 1 or more")
                 else:
                     gates[place.id] = {k.strip(): n for k, n in gate.items()}
+            if place is not None and "map" in row:
+                try:
+                    if (site_map := _picture(folder, row["map"])) is not None:
+                        place_maps[place.id] = site_map
+                except (OSError, ValueError) as exc:
+                    errors.append(f"{place.id} map: {exc}")
             if place is not None and "notes" in row:
                 note = _limited(row, "notes", f"{place.id} notes", PLACE_NOTES_LIMIT, errors)
                 if note is not None:
@@ -417,6 +435,7 @@ def load_setting_pack(folder: Path) -> SettingPack:
         gates,
         encounters,
         omens,
+        place_maps,
     )
 
 

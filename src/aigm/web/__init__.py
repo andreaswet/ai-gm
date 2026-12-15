@@ -518,7 +518,7 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
             narrator=session.narrator_input(),
             scene=scene,
             scene_now=scene.display(),
-            has_map=session.setting is not None and session.setting.picture is not None,
+            has_map=session.map_view() is not None,
             portraits=portrait_ids(data_dir, name),
             error=error,
             action=action,
@@ -672,9 +672,9 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
         return Response(data, media_type=media_type, headers=headers)
 
     @app.get("/campaigns/{name}/map")
-    def campaign_map(request: Request, name: str) -> Response:
+    def campaign_map(request: Request, name: str, whole: bool = False) -> Response:
         with open_campaign(existing_campaign_path(name)) as session:
-            view = session.map_view()
+            view = session.map_view(whole=whole)
         if view is None:
             raise HTTPException(404, "This campaign has no map.")
         return render(
@@ -685,15 +685,20 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
     def campaign_people(request: Request, name: str) -> Response:
         with open_campaign(existing_campaign_path(name)) as session:
             people = session.people()
-            has_map = session.setting is not None and session.setting.picture is not None
+            has_map = session.map_view() is not None
         return render(
             request, "people.html", name=name, people=people, active_tab="people", has_map=has_map
         )
 
     @app.get("/campaigns/{name}/map/picture")
-    def map_picture(name: str) -> Response:
+    def map_picture(name: str, place: str | None = None) -> Response:
+        """The setting's map, or with ``place`` that site's map (D-130)."""
         with open_campaign(existing_campaign_path(name)) as session:
-            picture = session.setting.read_picture() if session.setting is not None else None
+            setting = session.setting
+            if setting is None:
+                picture = None
+            else:
+                picture = setting.read_picture() if place is None else setting.read_place_map(place)
         if picture is None:
             raise HTTPException(404, "This campaign has no map picture.")
         data, media_type = picture
@@ -802,7 +807,7 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
             story = session.story(max(page, 1), STORY_PAGE_SIZE)
             if story.page > story.pages:
                 story = session.story(story.pages, STORY_PAGE_SIZE)
-            has_map = session.setting is not None and session.setting.picture is not None
+            has_map = session.map_view() is not None
             return render(
                 request,
                 "story.html",

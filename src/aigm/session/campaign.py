@@ -385,6 +385,10 @@ class MapView:
     points: tuple[MapPoint, ...]
     marker: MapPoint | None
     show_dots: bool = True
+    place: str | None = None
+    """The site whose map this is (D-130), or None for the setting's map."""
+    other: str | None = None
+    """The name of the other map the player can switch to, if there is one."""
 
 
 @dataclass(frozen=True)
@@ -651,13 +655,17 @@ class CampaignSession:
         self.path = path
         self.ruleset = ruleset
         self.setting = setting
-        self._map_points: dict[str, MapPoint] = {}
-        if setting is not None and setting.picture is not None:
+        # Plotted places by the map they sit on: the site map of the nearest place above
+        # them that has one, else the setting's map (None) (D-030, D-130).
+        self._map_points: dict[str | None, dict[str, MapPoint]] = {}
+        if setting is not None and setting.has_map_tab:
             # At this point state still holds only the player and copied places.
             for place in state.entities.values():
                 position = place_position(place.attrs.get("position"))
                 if place.kind == "place" and position is not None:
-                    self._map_points[place.id] = MapPoint(
+                    above = state.place_chain(place.id)[1:]
+                    holder = next((p.id for p in above if p.id in setting.place_maps), None)
+                    self._map_points.setdefault(holder, {})[place.id] = MapPoint(
                         place.id,
                         entity_title(place.attrs) or place.id,
                         place.place_description or "",
@@ -1296,18 +1304,28 @@ class CampaignSession:
     def board_picture(self, board_id: str) -> tuple[bytes, str] | None:
         return self.setting.read_board_picture(board_id) if self.setting is not None else None
 
-    def map_view(self) -> MapView | None:
-        """Return the campaign's original plotted places and its current marker."""
+    def map_view(self, *, whole: bool = False) -> MapView | None:
+        """The map of the site the party is at, or the setting's map when there is none or
+        ``whole`` asks for it (D-030, D-130), with its plotted places and current marker."""
         setting = self.setting
-        if setting is None or setting.picture is None:
+        if setting is None or not setting.has_map_tab:
             return None
         with self._open():
             chain = self._state.place_chain(self._state.scene.location)
-            marker = next(
-                (self._map_points[place.id] for place in chain if place.id in self._map_points),
-                None,
+        site = next((place for place in chain if place.id in setting.place_maps), None)
+        if site is None and setting.picture is None:
+            return None
+        shown = None if site is None or (whole and setting.picture is not None) else site
+        points = self._map_points.get(shown.id if shown else None, {})
+        marker = next((points[place.id] for place in chain if place.id in points), None)
+        if shown is None:
+            other = entity_title(site.attrs) or site.id if site is not None else None
+            return MapView(
+                setting.name, tuple(points.values()), marker, setting.show_dots, None, other
             )
-        return MapView(setting.name, tuple(self._map_points.values()), marker, setting.show_dots)
+        other = setting.name if setting.picture is not None else None
+        name = entity_title(shown.attrs) or shown.id
+        return MapView(name, tuple(points.values()), marker, True, shown.id, other)
 
     def people(self) -> list[PersonView]:
         """Everyone the player has met, newest first: anyone who has been in the scene with
@@ -1602,7 +1620,7 @@ def _bond_views(state: GameState) -> tuple[tuple[str, str, str, str, str], ...]:
 
 def _bond_side(attrs: JSON) -> str:
     """Who a player character is, for a bond suggestion: their name and public text."""
-    keys = ("kin", "profession", "age", "looks", "weakness", "memento", "description")
+    keys = ("kin", "profession", "age", "gender", "looks", "weakness", "memento", "description")
     parts = [f"{k}: {attrs[k]}" for k in keys if isinstance(attrs.get(k), str)]
     return "; ".join([entity_title(attrs) or "unnamed", *parts])
 

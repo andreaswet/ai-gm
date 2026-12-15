@@ -231,11 +231,13 @@ def cast(rules: D20, action: Action, state: JSON, dice: Dice, hold: bool = False
             rest = {k: v for k, v in (char.get(arcana.BOUND) or {}).items() if k != item}
             changes.set(actor, arcana.BOUND, rest)
         slip.append(["Item", f"{spell.name} released from the {item}"])
+    from_find: JSON = {}
     if (source := treasure.mine(char, params.get("wp_from"), found)) and (
         store := treasure.stored(found[source])
     ):  # a special find that stores WP (D-137)
         drawn = min(store, wp_cost)
         changes.deltas.append(treasure.record(state, {source: {treasure.STORED: store - drawn}}))
+        from_find = {"item": source, "wp": drawn}
         wp_cost -= drawn
         slip.append(["Item", f"{drawn} WP drawn from {source}"])
     elif (store := arcana.stored(char, params.get("wp_from"))) > 0:
@@ -292,6 +294,7 @@ def cast(rules: D20, action: Action, state: JSON, dice: Dice, hold: bool = False
         },
         "caster": who,
         **({"free_cast": free} if free else {}),
+        **({"wp_from_find": from_find} if from_find else {}),
         **({"spell_target": changes.name(target)} if target else {}),
         **({"aimed": aimed} if aimed else {}),
     }
@@ -550,6 +553,14 @@ def choose(
         if key == "free":
             refund = [d for d in deltas if d.target == action.actor and d.path == "wp"]
             deltas = [d for d in deltas if d not in refund]
+            if back := details.get("wp_from_find"):  # the find's WP comes back too (D-137)
+                now = records(_applied(state, deltas)).get(back["item"]) or {}
+                stored = treasure.stored(now) + back["wp"]
+                deltas.append(
+                    treasure.record(
+                        _applied(state, deltas), {back["item"]: {treasure.STORED: stored}}
+                    )
+                )
             summary += ". The spell costs no WP"
         elif key == "again":
             round_now = (state.get("fight") or {}).get("round")

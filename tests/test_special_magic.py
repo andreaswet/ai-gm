@@ -10,7 +10,7 @@ from aigm import registry
 from aigm.core import CAMPAIGN_TARGET
 from aigm.dice import Dice, Roll
 from aigm.finds import FINDS
-from aigm.ruleset import Action, IntentError, Resolution
+from aigm.ruleset import Action, IntentError, Pick, Resolution
 from aigm.rulesets.d20 import D20
 from aigm.rulesets.d20 import treasure as deck
 
@@ -161,3 +161,15 @@ def test_charging_a_find_keeps_the_wp_drawn_from_another() -> None:
     assert _record(filled)["Moonstone"][deck.STORED] == deck.STORE - 2  # paid the spell
     assert _record(filled)["Sunstone"][deck.STORED] == 2
     assert _sets(filled)[("pc", "wp")] == 8
+
+
+def test_no_wp_cost_gives_back_the_wp_drawn_from_a_find() -> None:
+    state = _state(**{"Moonstone": STONE})
+    wren = state["entities"]["pc"]
+    wren.update(spells=["Read the tide"], skills={**wren["skills"], "Tidecraft": 15})
+    action = Action("cast", "pc", {"spell": "Read the tide", "wp_from": "Moonstone"})
+    dragon = RS.resolve(action, state, Scripted(1))
+    assert _record(dragon)["Moonstone"][deck.STORED] == deck.STORE - 2
+    free = RS.choose(action, dragon, Pick("dragon_free"), state, Dice(1))
+    rows = [d.value for d in free.deltas if d.target == CAMPAIGN_TARGET]
+    assert rows[-1][FINDS]["Moonstone"][deck.STORED] == deck.STORE

@@ -1807,7 +1807,7 @@ class D20:
             slip.append(["Roll", f"{roll.kept} against {target}"])
         else:
             roll, theirs, rerolls, oname, oskill, is_open = self._opposed(
-                opponent, entities, mine, dice
+                opponent, entities, mine, dice, found=records(state)
             )
             success = _wins(roll, theirs)
             details["opponent"] = {
@@ -2157,6 +2157,7 @@ class D20:
         mine: Callable[[], D20Roll],
         dice: Dice,
         chance: int | None = None,
+        found: Mapping[str, JSON] | None = None,
     ) -> tuple[D20Roll, D20Roll, int, str, str, bool]:
         """Roll both sides; in an open roll, again while they tie. ``chance`` fixes the
         opponent's number instead of reading it from their sheet."""
@@ -2172,7 +2173,8 @@ class D20:
         rerolls = -1
         while True:
             roll = mine()
-            theirs = roll_under(target, [], banes, dice, f"{oname} {oskill} roll")
+            boons = treasure.item_boons(char, oskill, found or {})  # D-137
+            theirs = roll_under(target, boons, banes, dice, f"{oname} {oskill} roll")
             rerolls += 1
             if not (is_open and _ties(roll, theirs)):
                 return roll, theirs, rerolls, oname, oskill, is_open
@@ -6343,7 +6345,7 @@ class D20:
         if chars[target].get("creature") != "monster":
             fixed = None  # a monster keeps its feet on the pack's fixed number (issue #201)
         roll, theirs, *_ = self._opposed(
-            {"id": target, "skill": opposed}, chars, mine, dice, chance=fixed
+            {"id": target, "skill": opposed}, chars, mine, dice, chance=fixed, found=records(state)
         )
         won = _wins(roll, theirs)
         slip = [

@@ -669,6 +669,13 @@ def _condition(char: JSON) -> str:
     return "at 0 HP" if hp == 0 else "wounded" if hp < max_hp else "unhurt"
 
 
+def _lend(weapon: Weapon, feature: str) -> Weapon:
+    """The weapon with a feature a weapon-mastery ability lends it (D-140)."""
+    if feature == "penetrating":
+        return replace(weapon, penetrating=weapon.types)
+    return replace(weapon, **{feature: True})
+
+
 def _fight_marks_end(changes: _Changes, fight: JSON) -> None:
     """A guard, an order, a daze, a barb or a recall lasts no longer than the fight."""
     for eid in dict.fromkeys([*fight["pcs"], *fight["fighters"]]):
@@ -1716,11 +1723,12 @@ class D20:
     def resolve(self, action: Action, state: JSON, dice: Dice) -> Resolution:
         """Resolve an action; a dragon or demon marks the skill rolled (D-099)."""
         held = lasting.concentrating(state, action.actor) if action.kind in ACTIONS else []
+        rolls = len(dice.log)
         result = self._resolve(action, state, dice)
         result = lasting.after_action(self, action, state, held, result)
         result = self._injury_hurts(action, state, result, dice)
         me = state["entities"].get(action.actor) or {}
-        if me.get(abilities.DAZED):  # the bane lasts one roll's action (D-140)
+        if me.get(abilities.DAZED) and len(dice.log) > rolls:  # the bane lasts one roll (D-140)
             clear = StateDelta("set", action.actor, abilities.DAZED, None)
             result = replace(result, deltas=[*result.deltas, clear])
         aiming = me.get(equipment.AIMING)
@@ -3818,6 +3826,8 @@ class D20:
                 )
                 if reaction is not None:
                     defence_slip.extend(["Bane", f"{target_name}: {r}"] for r in reaction.banes)
+                    if changes[target].get(abilities.DAZED):  # its one roll is made (D-140)
+                        changes.set(target, abilities.DAZED, None)
                     fight, dent, lines = self._defence_after(
                         defence, reaction, changes[target], target, fight
                     )
@@ -5349,6 +5359,12 @@ class D20:
         used = fights.turn_used(state.get("fight"), action.actor)
         spell = self._potion_cast(action, state, False)  # a spell potion is a cast too
         free = spell.kind == "cast" and casting.free_cast(self, action.actor, spell.params, state)
+        named = action.params.get("abilities") if action.kind == "attack" else None
+        free = free or any(  # a free blow or a ram, before or after the action (D-140)
+            getattr(self.pack.abilities.get(n), "effect", None) in ("free_unarmed", "ram")
+            for n in (named if isinstance(named, list) else [])
+            if isinstance(n, str)
+        )
         if action.kind in ACTIONS and used["action"] and not free:
             return f"{who} has already used their action this turn"
         if action.kind in FREE_ACTIONS and action.kind in used["free"]:
@@ -6577,7 +6593,9 @@ class D20:
         """The weapon an attack was made with: unarmed while grappling, else the one in hand."""
         if details.get("unarmed"):
             return self.pack.weapons.get(self.pack.unarmed or "")
-        return self._wielded(char)
+        weapon = self._wielded(char)
+        lent = details.get("mastered")  # a feature mastery lent this blow (D-140)
+        return _lend(weapon, lent) if weapon is not None and lent else weapon
 
     def _attack(
         self,
@@ -6776,7 +6794,9 @@ class D20:
             held or bare or weapon.unarmed or weapon is pack.weapons.get(pack.unarmed)
         )
         in_hand = weapon is self._weapon(char)  # mastery makes a copy of it (D-140)
+        plain = weapon
         weapon = self._mastered(char, weapon, action.params, name)
+        lent = action.params.get("feature") if weapon is not plain else None
         strike = self._strike(state, action.actor, target, weapon, ranged, steps, unarmed_now)
         use = abilities.on_attack(
             pack.abilities,
@@ -7081,6 +7101,8 @@ class D20:
                 details.update(
                     weapon_dice=weapon_dice,
                     extra=extra,
+                    through=through,
+                    mastered=lent,
                     crit=bool(doubled),
                     weak_spot=weak,
                     armor_times=times,
@@ -7523,9 +7545,7 @@ class D20:
                     for f in MASTER_FEATURES
                 )
             )
-        if feature == "penetrating":
-            return replace(weapon, penetrating=weapon.types)
-        return replace(weapon, **{feature: True})
+        return _lend(weapon, feature)
 
     def _weapon_damage(
         self,
@@ -7702,7 +7722,9 @@ class D20:
         weapon_dice, word = details["weapon_dice"], "it pierces the armor"
         foe = state["entities"][target]
         kind = details.get("damage_type", next(iter(weapon.types), None))
-        damage = self._resisted(foe, kind, weapon_dice + details["extra"])
+        damage = self._resisted(
+            foe, kind, weapon_dice + details["extra"] + details.get("through", 0)
+        )
         deltas = [
             d
             for d in resolution.deltas
@@ -7737,7 +7759,9 @@ class D20:
         weak = details.get("weak_spot")
         armor = 0 if weak else self._armor_against(foe, kind, weapon, cut, times)
         damage = self._resisted(
-            foe, kind, max(0, details["weapon_dice"] + details["extra"] - armor)
+            foe,
+            kind,
+            max(0, details["weapon_dice"] + details["extra"] - armor) + details.get("through", 0),
         )
         damage = 0 if weapon.harmless or details.get("no_harm") else damage
         deltas = [

@@ -1,4 +1,4 @@
-# D-137 · Expanded weapon and armor rules from purchased supplements
+# D-140 · Expanded weapon and armor rules from purchased supplements
 
 **Date:** 2026-12-15
 

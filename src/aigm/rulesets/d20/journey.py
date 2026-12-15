@@ -371,15 +371,20 @@ def travel(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
     if guide not in party:
         raise IntentError("the pathfinder must be one of the travellers")
     gname, gchar = names[guide], changes[guide]
+    mapped = bool(state.get("has_map"))
     mishap, guided, shown = None, None, 0
     if trip.get("lost"):
         km = 0
-        roll = guided = _guide_roll(rules, gchar, gname, rule, terrain, dice, slip, roll_under)
+        roll = guided = _guide_roll(
+            rules, gchar, gname, rule, terrain, dice, slip, roll_under, mapped
+        )
         shown = len(slip)
         trip = {**trip, "lost": not roll.success}
         lines.append(f"Still lost: {gname} {'finds' if roll.success else 'does not find'} the way")
     elif not terrain.path:
-        roll = guided = _guide_roll(rules, gchar, gname, rule, terrain, dice, slip, roll_under)
+        roll = guided = _guide_roll(
+            rules, gchar, gname, rule, terrain, dice, slip, roll_under, mapped
+        )
         shown = len(slip)
         if roll.natural == 1:
             km *= 2
@@ -389,13 +394,14 @@ def travel(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
             mishap = rule.mishaps[n - 1]
             lines.append(f"{gname} fails to find the way. Mishap: {mishap.text}")
             km, trip = _mishap_effects(
-                rules, changes, party, guide, mishap, km, trip, dice, lines, slip
+                rules, changes, party, guide, mishap, km, trip, dice, lines, slip, mapped
             )
     trip = {**trip, "done": trip["done"] + km}
     details: JSON = {"slip": slip, "km": km}
     if guided is not None:  # the dice panel's card for the pathfinding roll
         details.update(
             skill=rule.skill,
+            test_label=f"{rule.skill} to find the way",
             roll=guided.kept,
             target=guided.target,
             dice=list(guided.dice),
@@ -443,9 +449,10 @@ def _why(params: JSON) -> str:
     return reason
 
 
-def _guide_roll(rules, char, name, rule, terrain, dice, slip, roll_under):  # noqa: ANN001, ANN202
+def _guide_roll(rules, char, name, rule, terrain, dice, slip, roll_under, mapped=False):  # noqa: ANN001, ANN202
+    """The pathfinder's roll. ``mapped``: the setting's map counts as the party's (D-129)."""
     boons, banes = [], []
-    if rule.map and not has(char, rule.map):
+    if rule.map and not mapped and not has(char, rule.map):
         banes.append(f"no {rule.map}")
     if rule.spyglass and has(char, rule.spyglass):
         boons.append(rule.spyglass)
@@ -470,6 +477,7 @@ def _mishap_effects(  # noqa: PLR0912, PLR0913
     dice: Dice,
     lines: list[str],
     slip: list[list[str]],
+    mapped: bool = False,
 ) -> tuple[int, JSON]:
     from aigm.rulesets.d20 import roll_under
 
@@ -478,7 +486,15 @@ def _mishap_effects(  # noqa: PLR0912, PLR0913
     if row.lost:
         km = 0
         roll = _guide_roll(
-            rules, changes[guide], changes.name(guide), rule, Terrain(), dice, slip, roll_under
+            rules,
+            changes[guide],
+            changes.name(guide),
+            rule,
+            Terrain(),
+            dice,
+            slip,
+            roll_under,
+            mapped,
         )
         if not roll.success:
             trip = {**trip, "lost": True}

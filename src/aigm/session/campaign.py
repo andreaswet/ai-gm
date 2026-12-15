@@ -1195,8 +1195,9 @@ class CampaignSession:
             entity = state.entities.get(eid)
             health = self.ruleset.health(entity.to_json()) if entity else None
             bars = extra.bars(entity.to_json()) if extra and entity and eid in pcs else ()
-            foe = eid not in pcs and (eid in fighters or bool(entity and START_FOE in entity.attrs))
             ally = bool(entity and entity.attrs.get(COMPANION) is True)
+            marked = bool(entity and START_FOE in entity.attrs)
+            foe = eid not in pcs and not ally and (eid in fighters or marked)
             return replace(
                 _entity_view(state, eid), health=health, bars=bars, foe=foe, companion=ally
             )

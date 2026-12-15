@@ -47,3 +47,5 @@ def test_a_companion_is_listed_with_the_party(tmp_path: Path) -> None:
     game._state.entities["drigel"].attrs[COMPANION] = True
     views = {e.id: e for e in game.scene_snapshot().present}
     assert views["drigel"].companion and not views["goblin"].companion
+    game._state.entities["goblin"].attrs[COMPANION] = True  # a start foe who joined
+    assert _present(game)["goblin"] is False

@@ -20,6 +20,7 @@ import copy
 import hashlib
 import json
 import logging
+import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field, replace
 from string import Template
@@ -225,6 +226,29 @@ GM_ROLES = ("judge", "foe")
 """Roles the intent model plays as the GM after the intent step (D-038, D-045)."""
 
 
+_SHAPE_WORDS = re.compile(r"\b(IDs?|lists?|objects?|must be|whole number)\b", re.IGNORECASE)
+
+
+def _readable(reason: str, state: GameState) -> str | None:
+    """A ruleset's refusal for the player: each entity ID in it replaced by its name.
+
+    ``None`` for a model slip not meant for the player: a raw ID still quoted in it, or
+    a field name such as ``instead_of``, or a reason about the shape of the action's
+    fields (IDs, lists, objects).
+    """
+    for entity_id in sorted(state.entities, key=len, reverse=True):
+        if entity_id in reason and (title := entity_title(state.entities[entity_id].attrs)):
+            reason = re.sub(
+                rf"(?<![\w-]){re.escape(entity_id)}(?![\w-])", lambda _, t=title: t, reason
+            )
+    slip = (
+        re.search(r"'[\w-]*[_\d][\w-]*'", reason)
+        or re.search(r"\b[a-z]+_\w+", reason)  # a field name, such as instead_of
+        or _SHAPE_WORDS.search(reason)
+    )
+    return None if slip or not reason.strip() else reason
+
+
 class TurnError(RuntimeError):
     """The turn could not be completed; nothing was persisted."""
 
@@ -350,6 +374,9 @@ class TurnResult:
     """How many of ``event.rolls`` come before the foes who act after the player's action."""
     pre_rolls: int = 0
     """How many of the first ``event.rolls`` the foes who acted before the action made."""
+    refusal: str | None = None
+    """The ruleset's reason for refusing the action, with names for IDs (#559). ``None``
+    when the failure was a model slip, such as an unknown actor or target ID."""
 
 
 @dataclass(frozen=True)
@@ -636,6 +663,7 @@ class TurnPipeline:
         kept = len(dice.log)
         resolution: Resolution | None = None
         intent_error: str | None = None
+        refusal: str | None = None  # the rules' own reason, for the player (#559)
         resolution_failed = False
         if action is not None and action.actor not in state.entities:
             intent_error = f"unknown actor {action.actor!r}"
@@ -652,6 +680,7 @@ class TurnPipeline:
                 intent_error = f"unknown target ID {exc}"
             except IntentError as exc:
                 intent_error = str(exc)
+                refusal = _readable(intent_error, state)
             except Exception:
                 log.exception(
                     "turn %d: ruleset %s failed to resolve %r", turn, self.ruleset.id, action
@@ -788,6 +817,7 @@ class TurnPipeline:
             calls,
             recent,
             intent_error=intent_error,
+            refusal=refusal,
             resolution_failed=resolution_failed,
             acting=action.actor if action is not None else acting,
             board=plan.board,
@@ -1313,6 +1343,7 @@ class TurnPipeline:
         *,
         acting: str,
         intent_error: str | None = None,
+        refusal: str | None = None,
         resolution_failed: bool = False,
         also: Sequence[tuple[Action, Resolution]] = (),
         pending: Sequence[Action] = (),
@@ -1713,6 +1744,7 @@ class TurnPipeline:
             facts_saved,
             action_rolls,
             resolution.details.get("pre_rolls", 0) if resolution else 0,
+            refusal,
         )
 
     def _people(

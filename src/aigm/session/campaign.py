@@ -121,6 +121,14 @@ companion's record (D-067)."""
 
 INTENT_ERROR_MESSAGE = "I couldn't resolve that action. Try rephrasing or naming your target."
 RULES_ERROR_MESSAGE = "The rules couldn't resolve that action, so it was narrated without dice."
+
+
+def refusal_message(reason: str) -> str:
+    """The rules' reason for refusing an action, as a sentence for the player (#559)."""
+    reason = reason.strip().rstrip(".")
+    return f"Not possible now. {reason[:1].upper()}{reason[1:]}."
+
+
 WAITING_MESSAGE = "Your last roll is waiting: choose what to do, or continue."
 OPENING_SCENE = "Your adventure begins. What do you do?"
 PLAYER_ID = "player"
@@ -574,6 +582,8 @@ def _initialize_campaign(
 _locks: dict[Path, threading.RLock] = {}
 _locks_guard = threading.Lock()
 _waiting: dict[Path, Waiting] = {}
+_refusals: dict[Path, tuple[int, str]] = {}
+"""The rules' reason for the latest refused turn, shown after the page reloads (#559)."""
 """Turns paused at a waiting roll, by campaign file. Kept in memory only, under the
 campaign's lock: a restart drops them and the player sends the action again (D-038)."""
 
@@ -634,6 +644,7 @@ def delete_campaign(path: Path) -> None:
             raise
         shutil.rmtree(staging)
         _waiting.pop(path.resolve(), None)
+        _refusals.pop(path.resolve(), None)
     finally:
         lock.release()
 
@@ -1081,6 +1092,11 @@ class CampaignSession:
             pipeline.omens = self.setting.omens
         return pipeline
 
+    def refusal(self, turn: int) -> str | None:
+        """The rules' reason the action of ``turn`` was refused, if this server saw it."""
+        kept = _refusals.get(self.path.resolve())
+        return kept[1] if kept and kept[0] == turn else None
+
     def _waiting_turn(self) -> Waiting | None:
         """The waiting turn, if it still follows the latest saved turn. Call under the lock."""
         key = self.path.resolve()
@@ -1110,7 +1126,11 @@ class CampaignSession:
                 roll.results for roll in result.event.rolls[result.pre_rolls : result.action_rolls]
             ),
         )
-        if result.intent_error is not None:
+        _refusals.pop(key, None)  # a turn number can come back after an undo
+        if result.refusal:
+            _refusals[key] = (result.event.turn, refusal_message(result.refusal))
+            view = replace(view, intent_error=_refusals[key][1])
+        elif result.intent_error is not None:
             view = replace(view, intent_error=INTENT_ERROR_MESSAGE)
         elif result.resolution_failed:
             view = replace(view, intent_error=RULES_ERROR_MESSAGE)
@@ -1451,6 +1471,7 @@ class CampaignSession:
             )
             key = self.path.resolve()
             _undos[key] = _undos.get(key, 0) + 1
+            _refusals.pop(key, None)
             self._restart(store)
 
     def _catch_up(self, store: MemoryStore) -> None:

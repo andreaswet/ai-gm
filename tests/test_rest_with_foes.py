@@ -48,8 +48,11 @@ def test_rest_buttons_are_greyed_while_a_start_foe_is_up(tmp_path: Path) -> None
     assert session._state.turn == 0 and session._state.fight is None  # no turn was played
 
 
-def test_a_dead_start_foe_does_not_stop_a_rest(tmp_path: Path) -> None:
-    rests = _rests(_session(tmp_path, dead=True, hp=0))
+@pytest.mark.parametrize(
+    "state", [{"dead": True, "hp": 0}, {"surrendered": True}, {"prisoner_of": "player"}]
+)
+def test_a_start_foe_out_of_the_fight_does_not_stop_a_rest(tmp_path: Path, state: dict) -> None:
+    rests = _rests(_session(tmp_path, **state))
     assert rests and all(on for _, on, _ in rests)
 
 

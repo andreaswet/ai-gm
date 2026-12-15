@@ -7349,11 +7349,14 @@ class D20:
 
     @staticmethod
     def _foe_nearby(state: JSON) -> str | None:
-        """The name of a foe the start placed here who is still up (#561, D-129)."""
+        """The name of a foe the start placed here who still fights: up, and neither
+        surrendered nor a prisoner (#561, D-129)."""
         chars = state["entities"]
         for eid in (state.get("scene") or {}).get("present", []):
             char = chars.get(eid) or {}
-            if START_FOE in char and not char.get("dead") and char.get("hp", 1) > 0:
+            if START_FOE not in char or char.get("surrendered") or char.get("prisoner_of"):
+                continue
+            if not char.get("dead") and char.get("hp", 1) > 0:  # no HP yet before a fight
                 return str(char.get("name") or eid)
         return None
 

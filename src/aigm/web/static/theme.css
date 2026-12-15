@@ -437,7 +437,7 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
   align-self: center;
   display: -webkit-box;
   overflow: hidden;
-  overflow-wrap: anywhere;
+  overflow-wrap: normal; /* break names only between words (#563) */
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   line-clamp: 2;
@@ -462,6 +462,10 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
   font: 700 1.25rem/1 var(--display);
 }
 .in-party > :is(.face, .plate-portrait) { border-radius: var(--radius); }
+/* A hero's bars run under the portrait and name, at full width, so HP and WP read in full
+   in a narrow rail (#563). */
+.name-plate.in-party > :is(.face, .plate-portrait) { grid-row: auto; }
+.name-plate.in-party > .cast-health { grid-column: 1 / -1; }
 
 .cast-health {
   display: flex;

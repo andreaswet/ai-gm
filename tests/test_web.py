@@ -2447,3 +2447,11 @@ def test_a_refused_action_shows_the_rules_reason(client: TestClient, tmp_path: P
     text = unescape(page.text)
     notice = text.split('class="notice" role="alert">')[1].split("<")[0]
     assert notice == INTENT_ERROR_MESSAGE
+
+
+def test_party_bar_keeps_names_whole_and_bars_full_width() -> None:
+    """Issue #563: names break only between words; a hero's bars run under the portrait."""
+    css = (Path(__file__).parents[1] / "src" / "aigm" / "web" / "static" / "theme.css").read_text()
+    plate = css.split(".name-plate strong {", 1)[1].split("}", 1)[0]
+    assert "overflow-wrap: anywhere" not in plate and "overflow-wrap: normal" in plate
+    assert ".name-plate.in-party > .cast-health { grid-column: 1 / -1; }" in css

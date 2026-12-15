@@ -2226,6 +2226,8 @@ class D20:
                 and fights.distance(fight, f, action.actor) <= self._reach(weapon)
                 and not maneuvers.partner(state, action.actor)[0]
             )
+            if not others and _felled(details):
+                return []  # the doubled dice already felled the foe: nothing left to pick
             out += [
                 Choice(
                     "crit_damage",
@@ -8069,6 +8071,12 @@ def _mishap_lines(details: JSON, name: str) -> list[str]:
     if own := details.get("self_hit"):
         lines.append(f"{own['name']} hits themselves: {_size(own['damage'], own['max'])}")
     return lines
+
+
+def _felled(details: JSON) -> bool:
+    """Whether an attack's damage took the foe to 0 HP."""
+    damage, hp = details["attack"].get("damage"), details.get("hp_before")
+    return isinstance(damage, int) and isinstance(hp, int) and damage >= hp
 
 
 def _brawl_after(resolution: Resolution, state: JSON) -> bool:

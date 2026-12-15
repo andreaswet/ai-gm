@@ -106,7 +106,7 @@ def _attack_card(details: JSON, attack: JSON) -> RollCard:
         if details.get("crit_dice"):
             lines.append(("Critical: dice again", str(details["crit_dice"])))
         if details.get("extra"):
-            lines.append(("Bonus", f"+{details['extra']}"))
+            lines.append(("Damage bonus", f"+{details['extra']}"))
         if isinstance(details.get("armor"), int) and details["armor"]:
             lines.append(("Armor", f"-{details['armor']}"))
         elif details.get("weak_spot"):

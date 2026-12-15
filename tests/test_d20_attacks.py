@@ -663,7 +663,7 @@ def test_a_player_hit_shows_the_roll_the_target_number_the_damage_and_hp() -> No
     assert card.versus == CardVersus("5", "12", "made it by 7", True)
     damage = card.parts[-1]
     assert damage.label == "Damage" and damage.total.startswith("6")
-    assert ("Bonus", "+3") in damage.lines and ("Armor", "-1") in damage.lines
+    assert ("Damage bonus", "+3") in damage.lines and ("Armor", "-1") in damage.lines
     assert card.health == (CardHealth("Orc", 12, 6, 12),)
 
 

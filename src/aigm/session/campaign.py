@@ -1443,6 +1443,8 @@ class CampaignSession:
             if foe_attacks and player_attack is None and (roll_odds is not None or slip):
                 # A test or flee in a fight: the player's roll comes before the attacks.
                 combat_test = event.rolls[0].label
+            if isinstance(test := resolution.details.get("test_label"), str):
+                combat_test = test  # the ruleset names its main roll, which may not be first
         chain = self._locations.get(event.turn, ())
         return TurnView(
             turn=event.turn,

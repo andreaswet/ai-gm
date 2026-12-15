@@ -1539,6 +1539,8 @@ def test_combat_roll_slip_and_scene_health(web_config: Path) -> None:
         "Scout",
     ]
     assert "<strong>Miller</strong>" in play
+    rail = play.split('<ul class="cast-list">', 1)[1].split("</ul>", 1)[0]
+    assert rail.index("<strong>Rowan</strong>") < rail.index("Also here") < rail.index("Miller")
     assert 'class="cast-health down"' in play and "0/2 HP · Down" in play
     assert "9/10 HP" in play and "<dt>HP</dt><dd>9 / 10</dd>" in play
 

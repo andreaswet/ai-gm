@@ -85,7 +85,13 @@ from aigm.ruleset import (
     Ruleset,
     StateDelta,
 )
-from aigm.session.settings import SettingPack, load_setting, place_position, rules_pack_folder
+from aigm.session.settings import (
+    SettingPack,
+    load_setting,
+    place_position,
+    rules_pack_folder,
+    without_pace,
+)
 
 CREATION = "creation"
 """A player character's unfinished creation: the ruleset's draft and the dice used (#223)."""
@@ -1319,7 +1325,7 @@ class CampaignSession:
             ruleset_id=self.ruleset.id,
             ruleset_name=self.ruleset.name,
             turn=state.turn,
-            scene=state.scene.summary,
+            scene=without_pace(state.scene.summary),
             player_name=entity_title(sheet) or lead,
             sheet=sheet,
             party=tuple(self._party(state)) if state.party else (),

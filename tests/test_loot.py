@@ -206,3 +206,16 @@ def test_two_of_the_same_weapon_are_two_things_to_take() -> None:
     assert bad == [] and after.entities["pc"].attrs[ITEMS]["Sword"] == 2
     assert after.entities["thug"].attrs["weapon"] is None
     assert after.entities["thug"].attrs["shield"] is None
+
+
+def test_a_carried_and_a_worn_copy_can_be_taken_together() -> None:
+    state = _state(weapon="Sword", dead=True, **{ITEMS: {"Sword": 1}})
+    two = [{"id": "pc", "item": "Sword", "change": "taken", "from": "thug", "count": 2}]
+    deltas, bad = item_deltas({"items": two}, state, ["pc"], UNITS, gear=_gear(state))
+    after = _apply(state, deltas)
+    assert bad == [] and after.entities["pc"].attrs[ITEMS]["Sword"] == 2
+    assert after.entities["thug"].attrs["weapon"] is None
+    assert "Sword" not in after.entities["thug"].attrs.get(ITEMS, {})
+    three = [{**two[0], "count": 3}]
+    _, bad = item_deltas({"items": three}, state, ["pc"], UNITS, gear=_gear(state))
+    assert len(bad) == 1

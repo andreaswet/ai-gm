@@ -111,7 +111,7 @@ from aigm.core.board import Board, parse_square
 from aigm.core.delta import CLOCK_TARGET, FIGHT_TARGET, SCENE_TARGET
 from aigm.core.names import entity_label, entity_name, entity_title
 from aigm.dice import BACKGROUND, Dice
-from aigm.finds import DROPPED, IN_USE, SLOTS, in_use
+from aigm.finds import DROPPED, IN_USE, SLOTS, in_use, records
 from aigm.ruleset import (
     CREATURE_WORDS,
     DANGER_WORDS,
@@ -330,6 +330,7 @@ ACTIONS = (
     "rest",
     "escape",
     "use_item",
+    "identify",
     "ability",
     "carry",
     "take_off",
@@ -1085,6 +1086,20 @@ class D20:
                     or (self.pack.poison and self.pack.poison.antidote)
                     else []
                 ),
+                *(
+                    [
+                        _action_spec(
+                            "identify",
+                            "Roll to identify the spell a special find the character holds "
+                            "(a magic weapon, ring, staff, scroll, potion): needed before "
+                            "casting it with cast from_item.",
+                            {"item": {"type": "string", "description": "The find's name."}},
+                            "item",
+                        )
+                    ]
+                    if self.pack.magic and self.pack.treasures
+                    else []
+                ),
                 _action_spec(
                     "pick_up",
                     "Pick up a weapon or item from the ground in a fight, or take a weapon "
@@ -1678,6 +1693,8 @@ class D20:
             return self._carry(action, state)
         if action.kind == "use_item":
             return self._use_item(action, state, dice)
+        if action.kind == "identify":
+            return arcana.identify(self, action, state, dice)
         if action.kind == "wait":
             return self._wait(action, state)
         if action.kind == "ability":
@@ -1743,6 +1760,7 @@ class D20:
         if state.get("fight") and action.actor in state["fight"].get("pcs", []):
             boons += self._song(state, action.actor, False)
         boons += lasting.boons(char, skill)
+        boons += treasure.item_boons(char, skill, records(state))  # D-135
         use = abilities.on_test(
             self.pack.abilities, char, params, skill, attribute, name, opposed=opponent is not None
         )
@@ -5869,6 +5887,7 @@ class D20:
         if holding:
             boons.append(f"holding {foe_name}")
         boons += self._song(state, action.actor, False) + lasting.boons(char, weapon.skill)
+        boons += treasure.item_boons(char, weapon.skill, records(state))
         if char.get("frenzy") and not ranged:
             boons.append(str(char["frenzy"]))
         held_name = next((k for k, w in pack.weapons.items() if w is weapon), None)

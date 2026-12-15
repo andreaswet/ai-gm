@@ -10,9 +10,11 @@ import re
 from typing import TYPE_CHECKING
 
 from aigm.core.delta import SCENE_TARGET
-from aigm.ruleset import JSON, Action, IntentError, StateDelta
+from aigm.core.names import entity_title
+from aigm.finds import records
+from aigm.ruleset import JSON, Action, IntentError, Resolution, StateDelta
 from aigm.rulesets.d20 import fight as fights
-from aigm.rulesets.d20 import lasting, magic
+from aigm.rulesets.d20 import lasting, magic, treasure
 from aigm.rulesets.d20.magic import Spell
 
 if TYPE_CHECKING:
@@ -75,6 +77,10 @@ def land(
         table[str(item)] = {"spell": inner, "power": power}
         changes.set(caster, BOUND, table)
         row["bound"] = {"item": item, "spell": inner}
+    elif spell.effect == "charge" and (
+        find := treasure.mine(changes[caster], params.get("item"), records(state))
+    ):
+        _charge_find(spell, changes, caster, state, find, power, params.get("amount"), row)
     elif spell.effect == "charge":
         item = params.get("item")
         _held(changes[caster], item)
@@ -109,6 +115,78 @@ def land(
             row["permanent"] = name
         row["will_lost"] = _lose_will(rules, changes, caster)
     return fight
+
+
+def _charge_find(
+    spell: Spell,
+    changes: _Changes,
+    caster: str,
+    state: JSON,
+    find: str,
+    power: int,
+    amount: object,
+    row: JSON,
+) -> None:
+    """Charge fills a special find that stores WP, up to what it holds; it never fades."""
+    found = records(state)[find]
+    if found.get("effect") != "store_wp":
+        raise IntentError(f"{find} can't store WP")
+    have = changes[caster].get("wp", 0)
+    if type(amount) is not int or not 0 < amount <= have:
+        raise IntentError(f"store a number of WP the caster has (up to {have})")
+    now = treasure.stored(found)
+    room = min(treasure.STORE - now, spell.amount * power if spell.amount else have)
+    amount = max(0, min(amount, room))
+    changes.set(caster, "wp", have - amount)
+    changes.deltas.append(treasure.record(state, {find: {treasure.STORED: now + amount}}))
+    row["charged"] = {"item": find, "wp": now + amount}
+
+
+def identify(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
+    """Roll the study skill or a school to learn the spell a special find holds (p. 59): on
+    a success it is known for good, to whoever holds it (D-137)."""
+    from aigm.rulesets.d20 import roll_under
+
+    char, actor = state["entities"][action.actor], action.actor
+    who = entity_title(char) or actor
+    found = records(state)
+    key = treasure.mine(char, action.params.get("item"), found)
+    if key is None:
+        raise IntentError(f"{who} holds no special find called {action.params.get('item')!r}")
+    row = found[key]
+    if row.get("effect") not in treasure.SPELL_EFFECTS or not row.get("spell"):
+        raise IntentError(f"{key} holds no spell to identify")
+    if row.get(treasure.IDENTIFIED):
+        raise IntentError(f"{key} is already identified: it holds {row['spell']}")
+    magic_rules = rules.pack.magic
+    if magic_rules is None:
+        raise IntentError("these rules have no magic")
+    owned = char.get("skills") if isinstance(char.get("skills"), dict) else {}
+    tries = [magic_rules.study_skill, *(s for s in magic_rules.schools if s in owned)]
+    chances = []
+    for skill in (s for s in tries if s):
+        try:
+            chances.append((rules._target(char, skill, who)[1], skill))
+        except IntentError:
+            continue
+    if not chances:
+        raise IntentError(f"{who} has no skill to identify magic with")
+    chance, skill = max(chances)
+    banes = rules._condition_banes(char, rules._target(char, skill, who)[0], skill)
+    roll = roll_under(chance, [], banes, dice, f"{skill} roll to identify {key}")
+    details: JSON = {
+        "skill": skill,
+        "target": chance,
+        "roll": roll.kept,
+        "natural": roll.natural,
+        "slip": [*(["Bane", b] for b in banes), ["Roll", f"{skill} {roll.kept} vs {chance}"]],
+    }
+    if not roll.success:
+        return Resolution(False, f"{who} can't make out the magic in {key}", [], details)
+    delta = treasure.record(state, {key: {treasure.IDENTIFIED: True}})
+    return Resolution(
+        True, f"{who} identifies the spell in {key}: {row['spell']}", [delta], details
+    )
 
 
 def _lasting_item(changes: _Changes, caster: str, item: object, power: int) -> str:

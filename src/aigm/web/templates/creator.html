@@ -20,8 +20,8 @@
 {% endmacro %}
 {% block page %}
   {% set here = url_for('creator', name=name, pc=view.pc).path %}
-  {% set ids = view.steps|map(attribute='id')|list %}
-  {% set at = ids.index(step.id) %}
+  {% set ids = nav|map(attribute='id')|list %}
+  {% set at = ids.index(panel[0].id) %}
   <main class="creator">
     <header class="creator-top">
       <h1>Create a character{% if view.of > 1 %} <span class="section-note">· character {{ view.number }} of {{ view.of }}</span>{% endif %}</h1>
@@ -34,21 +34,26 @@
     <div class="creator-book">
       <nav class="creator-steps" aria-label="Steps">
         <ol>
-          {% for s in view.steps %}
+          {% for s in nav %}
+            {% set members = view.steps|selectattr('panel', 'equalto', s.panel)|list if s.panel else [s] %}
+            {% set left = members|selectattr('open')|list|length %}
             <li>
-              <a href="{{ here }}?step={{ s.id }}" title="{{ s.title }}" {% if s.id == step.id %}aria-current="step"{% endif %}>
-                <span class="step-title">{{ s.title }}</span>
-                {% if s.open %}<span class="badge" aria-label="{{ s.open }} choices left">{{ s.open }}</span>{% endif %}
+              <a href="{{ here }}?step={{ s.id }}" title="{{ s.panel or s.title }}" {% if s.id == panel[0].id %}aria-current="step"{% endif %}>
+                <span class="step-title">{{ s.panel or s.title }}</span>
+                {% if left %}<span class="badge" aria-label="{{ left }} {{ 'step' if left == 1 else 'steps' }} left">{{ left }}</span>{% endif %}
               </a>
             </li>
           {% endfor %}
         </ol>
       </nav>
-      <section class="creator-left" aria-labelledby="step-heading" data-keep-scroll="{{ step.id }}">
+      <section class="creator-left" aria-labelledby="step-heading" data-keep-scroll="{{ panel[0].id }}">
         {% if error %}<p role="alert" class="notice">{{ error }}</p>{% endif %}
+        {% for step in panel %}
+        {% if not loop.first %}<hr class="group-rule">{% endif %}
+        <div class="creator-step" data-step="{{ step.id }}">
         <header class="page-head">
           <div>
-            <h2 id="step-heading">{{ step.title }}</h2>
+            <h2{% if loop.first %} id="step-heading"{% endif %}>{{ step.title }}</h2>
             {% if step.options and step.open %}
               <p class="lede">{% if step.open == 1 %}Choose one.{% else %}Choose {{ step.open }} more.{% endif %}</p>
             {% elif step.options and step.picked %}
@@ -102,7 +107,6 @@
                     {% endif %}
                       {% set picture = pictures.get(option.id) %}
                       {% if picture %}<span class="card-picture{% if picture.crop %} crop{% endif %}"><img src="{{ picture.card }}" alt="" data-picture></span>{% endif %}
-                      <span class="glyph" aria-hidden="true">{{ label[:1]|upper }}</span>
                       <span class="option-name">{{ label }}</span>
                       {% if picked %}<span class="option-note">Chosen</span>
                       {% elif variants|length > 1 %}<span class="option-note">{{ variants|length }} choices</span>
@@ -126,6 +130,8 @@
             <button class="button secondary">Use this</button>
           </form>
         {% endif %}
+        </div>
+        {% endfor %}
       </section>
       <section class="creator-right" id="detail" aria-label="Details">
         {% if shown %}
@@ -193,13 +199,13 @@
             <span class="plate" aria-hidden="true">{{ view.name[:1]|upper }}</span>
             <div>
               <h2>{{ view.name }}</h2>
-              <p class="lede">{% if view.open %}{{ view.open }} {{ "choice" if view.open == 1 else "choices" }} left{% else %}Ready to play{% endif %}</p>
+              <p class="lede">{% if view.open %}{{ view.open }} {{ "step" if view.open == 1 else "steps" }} left{% else %}Ready to play{% endif %}</p>
             </div>
           </div>
           {% if stats %}{{ tiles(stats) }}{% endif %}
           <h3 class="group-head">Picked so far</h3>
           <dl class="ledger">
-            {% for s in view.steps if s.picked %}
+            {% for s in view.steps if s.picked and not s.summary %}
               <div><dt>{{ s.title }}</dt><dd>{{ picked_names[s.id]|join(', ') }}</dd></div>
             {% else %}
               <p class="section-note">Nothing yet.</p>
@@ -212,7 +218,7 @@
       <a class="hero" href="{{ here }}?step={{ step.id }}&amp;pick=#detail" aria-label="{{ view.name }}: picked so far">
         <span class="face" aria-hidden="true">{{ view.name[:1]|upper }}</span>
         <span class="hero-name">{{ view.name }}
-          <small class="left">{% if view.open %}{{ view.open }} {{ "choice" if view.open == 1 else "choices" }} left{% else %}Ready{% endif %}</small>
+          <small class="left">{% if view.open %}{{ view.open }} {{ "step" if view.open == 1 else "steps" }} left{% else %}Ready{% endif %}</small>
         </span>
       </a>
       {% if stats %}
@@ -222,7 +228,7 @@
       {% endif %}
       <nav class="creator-turns">
         {% if at > 0 %}<a class="button secondary" href="{{ here }}?step={{ ids[at - 1] }}">Back</a>{% endif %}
-        {% if at + 1 < ids|length %}<a class="button secondary next" href="{{ here }}?step={{ ids[at + 1] }}">Next<span class="next-title">: {{ view.steps[at + 1].title }}</span></a>{% endif %}
+        {% if at + 1 < ids|length %}<a class="button secondary next" href="{{ here }}?step={{ ids[at + 1] }}">Next<span class="next-title">: {{ nav[at + 1].panel or nav[at + 1].title }}</span></a>{% endif %}
         <form method="post" action="{{ here }}">
           <input type="hidden" name="csrf" value="{{ session.csrf }}">
           <button class="button" name="action" value="finish" {% if view.open %}disabled{% endif %}>Finish<span class="next-title"> character</span></button>

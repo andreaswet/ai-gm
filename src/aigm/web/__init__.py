@@ -568,11 +568,16 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
             view = session.creation(pc)
         except KeyError as exc:
             raise HTTPException(404, "No character is being made here.") from exc
-        ids = [s.id for s in view.steps]
+        pages = [s for s in view.steps if not s.summary]
+        ids = [s.id for s in pages]
         step_id = request.query_params.get("step")
         if step_id not in ids:  # the first step with choices left, else the first
-            step_id = next((s.id for s in view.steps if s.open), ids[0])
-        step = view.steps[ids.index(step_id)]
+            step_id = next((s.id for s in pages if s.open), ids[0])
+        step = pages[ids.index(step_id)]
+        # Steps that share a panel show on one page (issue #535); the nav lists the panel once.
+        panel = [s for s in pages if s.panel and s.panel == step.panel] or [step]
+        nav = [s for i, s in enumerate(pages) if not s.panel or s.panel not in
+               {o.panel for o in pages[:i]}]  # fmt: skip
         # The facing page shows the option asked for, else the one picked, else the hero so far.
         detailed = {o.id: o for o in step.options if o.description or o.facts}
         pick = request.query_params.get("pick")
@@ -584,7 +589,7 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
         # An option's pictures come from the rules pack, by the option's name (D-121).
         files = rules_pictures(campaign_rules_pack(existing_campaign_path(name)), data_dir)
         pictures: dict[str, dict[str, object]] = {}
-        for option in step.options:
+        for option in (o for each in panel for o in each.options):
             # A variant without its own picture uses the picture of its shared name (D-126).
             slug = picture_slug(option.name)
             if option.variant_of and slug not in files and f"{slug}-card" not in files:
@@ -596,9 +601,9 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
                     "card": request.url_for("rules_picture", name=name, file=card or large).path,
                     "crop": card is None,  # a large picture is cut to its top for the card
                 }
-        # The hero's numbers: the first step that only shows facts.
-        stats = next(
-            (s.facts for s in view.steps if s.facts and not s.options and not s.picked), ()
+        # The hero's numbers: the summary step, else the first step that only shows facts.
+        stats = next((s.facts for s in view.steps if s.summary), ()) or next(
+            (s.facts for s in pages if s.facts and not s.options and not s.picked), ()
         )
         return render(
             request,
@@ -606,6 +611,8 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
             name=name,
             view=view,
             step=step,
+            panel=panel,
+            nav=nav,
             shown=shown,
             picked_names=picked_names,
             pictures=pictures,

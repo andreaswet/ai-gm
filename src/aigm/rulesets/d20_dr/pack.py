@@ -312,7 +312,7 @@ def parse(data: dict[str, Any]) -> RulesPack:
         creation=creation,
         ships=read_ships(data),
         sea=read_sea(data),
-        magic=read_magic(data, gear.conditions),
+        magic=read_magic(data, gear.conditions, gear.foes),
         levels=read_levels(data, creation.tables),
     )
 

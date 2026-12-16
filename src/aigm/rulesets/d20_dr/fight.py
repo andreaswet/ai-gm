@@ -17,7 +17,7 @@ from aigm.dice import Roll as DiceRoll
 from aigm.ruleset import JSON
 from aigm.rulesets.d20_dr import effects, features, sheet
 from aigm.rulesets.d20_dr.effects import Condition, OnHit
-from aigm.rulesets.d20_dr.gear import Armor, FoeAttack, Hat, Weapon
+from aigm.rulesets.d20_dr.gear import Armor, FoeAttack, FoeSheet, Hat, Weapon
 from aigm.rulesets.d20_dr.pack import RulesPack
 from aigm.rulesets.d20_dr.rolls import Roll, roll_of
 from aigm.rulesets.d20_dr.sheet import Changes, break_fragile
@@ -282,13 +282,15 @@ def player_attack(
     close: bool = False,
     over: Overrides | None = None,
 ) -> Strike:
-    """A player character attacks with the weapon in hand, or bare-handed."""
+    """A player character attacks with the weapon in hand, or bare-handed. A creature with
+    no weapon, such as a summoned one, uses its sheet's first attack."""
     over = over or Overrides()
     char = changes[actor]
     weapon = weapon_in_hand(pack, char)
     ranged = weapon is not None and weapon.ranged
     ability = "presence" if ranged else "strength"
-    rows = [["Weapon", weapon.name if weapon else "bare hands"]]
+    own = foe_attacks(char, pack)[:1] if weapon is None and char.get("attacks") else []
+    rows = [["Weapon", weapon.name if weapon else own[0].name if own else "bare hands"]]
     dr = changes[target].get("dr_to_hit")
     dr = dr if type(dr) is int else pack.normal_dr
     kind = "ranged" if ranged else "melee"
@@ -302,7 +304,7 @@ def player_attack(
         return strike
     if not strike.hit:
         return strike
-    spec = weapon.damage if weapon else pack.unarmed
+    spec = weapon.damage if weapon else own[0].damage if own else pack.unarmed
     if weapon is not None and weapon.close is not None and close:
         spec = weapon.close
     name = changes.name(actor)
@@ -548,3 +550,44 @@ def rolls_since(dice: Dice, start: int) -> list[JSON]:
     return [
         {"label": r.label, "sides": r.sides, "results": list(r.results)} for r in dice.log[start:]
     ]
+
+
+def foe_values(kind: FoeSheet, hp: int) -> JSON:
+    """The fight numbers a foe of this kind gets on its sheet, with ``hp`` rolled."""
+    values: JSON = {
+        "hp": hp,
+        "max_hp": hp,
+        "morale": kind.morale,
+        "armor": kind.armor,
+        "attacks": [attack_json(a) for a in kind.attacks],
+        "per_round": kind.per_round,
+        "foe_kind": kind.kind,
+        "creature": kind.creature,
+    }
+    if kind.dr_to_hit is not None:
+        values["dr_to_hit"] = kind.dr_to_hit
+    if kind.dr_to_defend is not None:
+        values["dr_to_defend"] = kind.dr_to_defend
+    if kind.leader:
+        values["leader"] = True
+    if kind.rise is not None:
+        values["rise"] = {
+            "chance": kind.rise.chance,
+            "sides": kind.rise.sides,
+            "hp": str(kind.rise.hp),
+            **({"text": kind.rise.text} if kind.rise.text else {}),
+        }
+    if kind.terrify is not None:
+        values["terrify"] = effects.on_hit_json(kind.terrify)
+    return values
+
+
+def attack_json(attack: FoeAttack) -> JSON:
+    row: JSON = {"name": attack.name, "damage": str(attack.damage)}
+    if attack.gun:
+        row["gun"] = True
+    if attack.area:
+        row["area"] = True
+    if attack.on_hit is not None:
+        row["on_hit"] = effects.on_hit_json(attack.on_hit)
+    return row

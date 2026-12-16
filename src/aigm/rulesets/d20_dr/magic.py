@@ -32,6 +32,9 @@ Each relic, ritual and mishap does one thing (``effect``), with its numbers:
 - ``forget``: the caster forgets the ritual just cast.
 - ``learn``: the caster learns a random ritual it doesn't know.
 - ``raise``: the caster's ``ability`` rises by ``amount`` for good.
+- ``summon``: ``roll`` (or one) creatures of the pack's ``foe`` kind come to the caster's
+  side until the next dawn. They take orders as the caster's companions and attack with
+  their sheet's first attack.
 
 ``spirit = true`` adds the caster's Spirit to ``roll``. ``target`` is ``self``, ``one``
 (the default) or ``many``.
@@ -39,7 +42,7 @@ Each relic, ritual and mishap does one thing (``effect``), with its numbers:
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -58,10 +61,11 @@ KINDS = (
     "forget",
     "learn",
     "raise",
+    "summon",
 )
 UNITS = {"rounds": 1, "minutes": 10, "hours": 600, "days": 14_400}
 TARGETS = ("self", "one", "many")
-SELF_KINDS = ("self_harm", "forget", "learn", "raise")
+SELF_KINDS = ("self_harm", "forget", "learn", "raise", "summon")
 
 
 @dataclass(frozen=True)
@@ -82,6 +86,7 @@ class Effect:
     passive: bool = False
     dr: int = 0
     abilities: tuple[str, ...] = ()
+    foe: str = ""
 
     @property
     def needs_targets(self) -> bool:
@@ -110,7 +115,9 @@ class Magic:
         return dict(self.armor_by_class).get(str(klass), self.armor)
 
 
-def _effect(name: str, row: object, where: str, conditions: Mapping[str, Any]) -> Effect:
+def _effect(
+    name: str, row: object, where: str, conditions: Mapping[str, Any], foes: Collection[str]
+) -> Effect:
     if not isinstance(row, dict) or row.get("effect") not in KINDS:
         raise ValueError(f"{where}.effect must be one of {', '.join(KINDS)}")
     unit, target = row.get("unit", "rounds"), row.get("target", "one")
@@ -126,6 +133,9 @@ def _effect(name: str, row: object, where: str, conditions: Mapping[str, Any]) -
     abilities = row.get("abilities", [])
     if not isinstance(abilities, list) or any(a not in ABILITY_IDS for a in abilities):
         raise ValueError(f"{where}.abilities: a list of abilities")
+    foe = str(row.get("foe", ""))
+    if row["effect"] == "summon" and foe not in foes:
+        raise ValueError(f"{where}: summon needs a foe kind from [foes], not {foe!r}")
     if row["effect"] == "boost" and (not abilities or "roll" not in row):
         raise ValueError(f"{where}: a boost needs abilities and a roll for how long")
     numbers = {k: row.get(k, 0) for k in ("save", "amount", "dr")}
@@ -149,12 +159,15 @@ def _effect(name: str, row: object, where: str, conditions: Mapping[str, Any]) -
         ability=ability,
         target=target,
         abilities=tuple(abilities),
+        foe=foe,
         **numbers,
         **flags,
     )
 
 
-def read(data: Mapping[str, Any], conditions: Mapping[str, Any]) -> Magic | None:
+def read(
+    data: Mapping[str, Any], conditions: Mapping[str, Any], foes: Collection[str] = ()
+) -> Magic | None:
     raw = data.get("magic")
     if raw is None:
         return None
@@ -184,28 +197,33 @@ def read(data: Mapping[str, Any], conditions: Mapping[str, Any]) -> Magic | None
         no_rituals=tuple(lists["no_rituals"]),
         metal=tuple(lists["metal"]),
         relics={
-            n: _effect(n, r, f"relics.{n}", conditions) for n, r in data.get("relics", {}).items()
+            n: _effect(n, r, f"relics.{n}", conditions, foes)
+            for n, r in data.get("relics", {}).items()
         },
         rituals={
-            n: _effect(n, r, f"rituals.{n}", conditions) for n, r in data.get("rituals", {}).items()
+            n: _effect(n, r, f"rituals.{n}", conditions, foes)
+            for n, r in data.get("rituals", {}).items()
         },
         mishaps=tuple(
-            _effect(f"mishap {i + 1}", r, f"mishaps[{i}]", conditions)
+            _effect(f"mishap {i + 1}", r, f"mishaps[{i}]", conditions, foes)
             for i, r in enumerate(data.get("mishaps", ()))
         ),
         prayers={
-            n: _effect(n, r, f"prayers.{n}", conditions) for n, r in data.get("prayers", {}).items()
+            n: _effect(n, r, f"prayers.{n}", conditions, foes)
+            for n, r in data.get("prayers", {}).items()
         },
         prayer_uses=roll_of(raw.get("prayer_uses", "d2"), "magic.prayer_uses"),
-        spells={n: _ranks(n, r, conditions) for n, r in data.get("spells", {}).items()},
+        spells={n: _ranks(n, r, conditions, foes) for n, r in data.get("spells", {}).items()},
         spell_casts=roll_of(raw.get("spell_casts", "d2"), "magic.spell_casts"),
     )
 
 
-def _ranks(name: str, row: object, conditions: Mapping[str, Any]) -> tuple[Effect, ...]:
+def _ranks(
+    name: str, row: object, conditions: Mapping[str, Any], foes: Collection[str]
+) -> tuple[Effect, ...]:
     ranks = row.get("ranks") if isinstance(row, dict) else None
     if not isinstance(ranks, list) or not ranks:
         raise ValueError(f"spells.{name}.ranks: one effect row per rank")
     return tuple(
-        _effect(name, r, f"spells.{name}.ranks[{i}]", conditions) for i, r in enumerate(ranks)
+        _effect(name, r, f"spells.{name}.ranks[{i}]", conditions, foes) for i, r in enumerate(ranks)
     )

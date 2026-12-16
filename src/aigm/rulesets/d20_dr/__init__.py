@@ -43,7 +43,6 @@ from aigm.rulesets.d20_dr import (
     effects,
     features,
     fight,
-    gear,
     growth,
     panel,
     seafight,
@@ -710,32 +709,7 @@ class D20DR:
         name = changes.name(foe.id)
         kind = self.pack.gear.foes.get(foe.kind or "")
         if kind is not None:
-            hp = max(1, sheet.roll(dice, kind.hp, f"{name} HP"))
-            values: JSON = {
-                "hp": hp,
-                "max_hp": hp,
-                "morale": kind.morale,
-                "armor": kind.armor,
-                "attacks": [_attack_json(a) for a in kind.attacks],
-                "per_round": kind.per_round,
-                "foe_kind": kind.kind,
-                "creature": kind.creature,
-            }
-            if kind.dr_to_hit is not None:
-                values["dr_to_hit"] = kind.dr_to_hit
-            if kind.dr_to_defend is not None:
-                values["dr_to_defend"] = kind.dr_to_defend
-            if kind.leader:
-                values["leader"] = True
-            if kind.rise is not None:
-                values["rise"] = {
-                    "chance": kind.rise.chance,
-                    "sides": kind.rise.sides,
-                    "hp": str(kind.rise.hp),
-                    **({"text": kind.rise.text} if kind.rise.text else {}),
-                }
-            if kind.terrify is not None:
-                values["terrify"] = effects.on_hit_json(kind.terrify)
+            values = fight.foe_values(kind, max(1, sheet.roll(dice, kind.hp, f"{name} HP")))
             for key, value in values.items():
                 changes.set(foe.id, key, value)
             if kind.text:
@@ -1825,9 +1799,10 @@ class D20DR:
 
     def upkeep(self, state: JSON, dice: Dice) -> Resolution | None:
         """Those bleeding out die when their time runs out; a passive relic brings its
-        dead carrier back."""
+        dead carrier back; summoned creatures leave at dawn."""
         changes = Changes(state)
         _bleed_out(changes)
+        casting.dismiss(changes)
         fighting = bool(state.get("fight"))
         casting.return_from_death(self.pack, changes, _party(state), fighting)
         if not changes.deltas:
@@ -2008,17 +1983,6 @@ def _defence_picks(resolution: Resolution, phase: str) -> list[JSON]:
         ):
             out.append(entry)
     return out
-
-
-def _attack_json(attack: gear.FoeAttack) -> JSON:
-    row: JSON = {"name": attack.name, "damage": str(attack.damage)}
-    if attack.gun:
-        row["gun"] = True
-    if attack.area:
-        row["area"] = True
-    if attack.on_hit is not None:
-        row["on_hit"] = effects.on_hit_json(attack.on_hit)
-    return row
 
 
 def _acted_before(state: JSON, action: Action) -> set[str]:

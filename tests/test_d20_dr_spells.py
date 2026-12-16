@@ -84,11 +84,11 @@ def test_only_known_spells(rs):
 
 
 def test_a_level_up_learns_a_new_spell_or_raises_a_known_one(rs):
-    names = list(rs.pack.magic.spells)  # Bone bolt, Far look, Hush
+    names = list(rs.pack.magic.spells)  # Bone bolt, Far look, Hush, Grave call
     changes = Changes(_state(rs))
     growth.level_up(rs.pack, rs.pack.levels, changes, "ann", Script(*[2] * 6, 1))
     assert changes["ann"]["_spells"] == {"Bone bolt": 3}
-    full = {"Bone bolt": 3, "Far look": 3, "Hush": 1}  # Hush has one rank only
+    full = {"Bone bolt": 3, "Far look": 3, "Hush": 1, "Grave call": 3}  # Hush has one rank
     assert creation.next_spell(rs.pack, full, Dice(1)) == ""
     assert creation.next_spell(rs.pack, {"Bone bolt": 3}, Script(1, 2)) == names[1]
     assert creation.next_spell(rs.pack, {"Bone bolt": 1}, Script(1), new_only=True) != names[0]
@@ -108,3 +108,55 @@ def test_the_sheet_shows_spells_with_their_ranks(rs):
     hexer = {"_spells": {"Bone bolt": 2, "Hush": 1}}
     assert rs.sheet_facts(hexer) == (("Spells", "Bone bolt (rank 2), Hush (rank 1)"),)
     assert rs.sheet_facts({}) == ()
+
+
+def test_a_summoning_spell_brings_creatures_that_bite_and_leave_at_dawn(rs):
+    # Casts d2 1 + Spirit 1; rank 3 calls d2+2 = 3 grave hands (HP 4 each).
+    state = _state(rs, {"_spells": {"Grave call": 3}}, clock=DAY // 2 + 5)
+    done = _cast(rs, state, "Grave call", Script(1, 1))
+    made = [d.target for d in done.deltas if d.op == "create"]
+    assert made == ["grave-hand-1", "grave-hand-2", "grave-hand-3"]
+    assert (
+        "Grave hand 1, Grave hand 2, Grave hand 3 come to Ann's side until dawn."
+        in (done.details["notes"])
+    )
+    world = _applied(rs, state, done)
+    hand = world["entities"]["grave-hand-2"]
+    assert hand["hp"] == 4 and hand["companion"] is True
+    assert hand["_summoned"] == {"by": "ann", "until": DAY}
+    assert "grave-hand-3" in world["scene"]["present"]
+
+    # A summoned creature attacks with its own bite (d4), not bare hands.
+    bite = rs.resolve(Action("attack", "grave-hand-1", {"target": "rat"}), world, Script(15, 3))
+    assert bite.success and ["Weapon", "Bite"] in bite.details["slip"]
+
+    # Before dawn they stay; at dawn they leave the scene.
+    assert rs.upkeep({**world, "clock": DAY - 1}, Dice(1)) is None
+    gone = rs.upkeep({**world, "clock": DAY}, Dice(1))
+    assert gone is not None
+    assert "Grave hand 1 is gone with the dawn." in gone.details["notes"]
+    assert {d.target for d in gone.deltas if d.op == "remove"} == {"@scene"}
+    assert len([d for d in gone.deltas if d.op == "remove"]) == 3
+
+
+def test_the_summoned_creatures_number_after_any_already_here(rs):
+    state = _state(rs, {"_spells": {"Grave call": 1}})
+    state["entities"]["grave-hand-1"] = {"kind": "character", "name": "Grave hand 1"}
+    done = _cast(rs, state, "Grave call", Script(1))
+    assert [d.target for d in done.deltas if d.op == "create"] == ["grave-hand-2"]
+
+
+def test_a_summon_needs_a_foe_kind_from_the_pack():
+    row = {"spells": {"Call": {"ranks": [{"effect": "summon", "foe": "nobody"}]}}, "magic": {}}
+    with pytest.raises(ValueError, match="summon needs a foe kind"):
+        read(row, {}, ["grave-hand"])
+
+
+def _applied(rs, state, resolution):
+    from aigm.core import GameState
+    from aigm.pipeline.apply import _apply_checked
+
+    world = GameState.from_json(state)
+    for delta in resolution.deltas:
+        world = _apply_checked(rs, world, delta)
+    return world.to_json()

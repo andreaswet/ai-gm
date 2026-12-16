@@ -65,8 +65,10 @@ def test_a_feature_at_its_limit_is_rolled_again_and_one_may_be_taken_twice(rs):
     growth.level_up(rs.pack, rs.pack.levels, changes, "ann", Script(1, 1, 1, 1, 1, 1, 1, 2))
     assert changes["ann"]["features"] == ["heavy blows", "keen eye", "keen eye"]
     full = Changes(_state(rs, {"features": ["heavy blows", "keen eye", "keen eye"]}))
-    growth.level_up(rs.pack, rs.pack.levels, full, "ann", Script(*[1] * 6, *[1, 2] * 10))
-    assert "Ann has every feature from toughs already." in full.notes
+    script = Script(*[1] * 6)
+    growth.level_up(rs.pack, rs.pack.levels, full, "ann", script)
+    assert "Ann has nothing new to learn." in full.notes
+    assert not any("feature" in r.label for r in script.log)  # no rolls for nothing
 
 
 @pytest.mark.parametrize(
@@ -90,6 +92,9 @@ def test_the_level_up_action_checks_the_milestone(rs):
     act = Action("level_up", "ann", {"milestone": "Took a prize", "reason": "the cog"})
     done = rs.resolve(act, state, Script(*[2] * 7, 1))
     assert done.success and "took a prize" in done.summary
+    assert done.details["test_label"] == "Getting better"
+    (row,) = done.details["slip"]
+    assert row[0] == "Ann" and "max HP" in row[1]
     for params, why in (
         ({"milestone": "won a bet", "reason": "luck"}, "one of these moments"),
         ({"milestone": "took a prize", "reason": " "}, "say why"),

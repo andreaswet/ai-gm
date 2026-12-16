@@ -1032,11 +1032,14 @@ class D20DR:
             raise IntentError("no one gets better in the middle of a fight")
         pcs = [p for p in self._pcs(state, action.actor) if p in changes]
         living = [p for p in pcs if not sheet.is_dead(changes[p])]
+        slip = []
         for pc in living:
-            growth.level_up(self.pack, levels, changes, pc, dice)
-            growth.find(self.pack, levels, changes, pc, dice)
-        summary = f"The party gets better after {moment}"
-        return Resolution(True, summary, deltas=changes.deltas, details={"notes": changes.notes})
+            parts = growth.level_up(self.pack, levels, changes, pc, dice)
+            parts += growth.find(self.pack, levels, changes, pc, dice)
+            slip.append([changes.name(pc), ", ".join(parts) or "no change"])
+        details = {"notes": changes.notes, "test_label": "Getting better", "slip": slip}
+        summary = f"The party gets better: {moment}"
+        return Resolution(True, summary, deltas=changes.deltas, details=details)
 
     def _sing(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
         sea = self.pack.sea

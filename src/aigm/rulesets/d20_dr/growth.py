@@ -5,7 +5,7 @@ from __future__ import annotations
 from aigm.dice import Dice
 from aigm.ruleset import IntentError
 from aigm.rulesets.d20_dr import casting, sheet
-from aigm.rulesets.d20_dr.creation import ABILITY_IDS, Table
+from aigm.rulesets.d20_dr.creation import ABILITY_IDS, Row, Table
 from aigm.rulesets.d20_dr.levels import Levels
 from aigm.rulesets.d20_dr.pack import RulesPack
 from aigm.rulesets.d20_dr.sheet import Changes
@@ -22,9 +22,10 @@ def milestone(levels: Levels, asked: object) -> str:
     return found
 
 
-def level_up(pack: RulesPack, levels: Levels, changes: Changes, eid: str, dice: Dice) -> None:
-    """One character gets better: abilities, max HP and a new class feature."""
-    char, who = changes[eid], changes.name(eid)
+def level_up(pack: RulesPack, levels: Levels, changes: Changes, eid: str, dice: Dice) -> list[str]:
+    """One character gets better: abilities, max HP and a new class feature. Returns
+    short parts for the player's slip."""
+    char, who, parts = changes[eid], changes.name(eid), []
     low, high = pack.ability_range
     for ability in ABILITY_IDS:
         now = char.get(ability, 0)
@@ -36,47 +37,65 @@ def level_up(pack: RulesPack, levels: Levels, changes: Changes, eid: str, dice: 
         if after != now:
             changes.set(eid, ability, after)
             changes.notes.append(f"{who}'s {label} goes from {now:+d} to {after:+d}.")
+            parts.append(f"{label} {'up' if after > now else 'down'} to {after:+d}")
     gained = max(0, sheet.roll(dice, levels.hp, f"{who} HP"))
     top = char.get("max_hp", 0)
     top = top if type(top) is int else 0
     if gained:
         changes.set(eid, "max_hp", top + gained)
         changes.notes.append(f"{who}'s max HP goes from {top} to {top + gained}.")
+        parts.append(f"max HP {top + gained}")
     klass = pack.creation.classes.get(str(char.get("class", "")))
     for tid in klass.level_features if klass else ():
-        _new_feature(pack, changes, eid, pack.creation.tables[tid], dice)
+        parts += _new_feature(pack, changes, eid, pack.creation.tables[tid], dice)
+    return parts
 
 
-def _new_feature(pack: RulesPack, changes: Changes, eid: str, table: Table, dice: Dice) -> None:
+def _open(pack: RulesPack, have: list[str], row: Row) -> bool:
+    """A row still gives something: no feature, or one not yet taken as often as allowed."""
+    feature = pack.features.get(row.feature)
+    return feature is None or have.count(feature.name) < feature.most
+
+
+def _new_feature(
+    pack: RulesPack, changes: Changes, eid: str, table: Table, dice: Dice
+) -> list[str]:
     who = changes.name(eid)
+    have = list(changes[eid].get("features") or ())
+    if not any(_open(pack, have, r) for r in table.up_to(table.die)):
+        changes.notes.append(f"{who} has nothing new to learn.")
+        return []
     for _ in range(TRIES):
-        (n,) = dice.roll(1, table.die, label=f"{who} {table.id}")
+        (n,) = dice.roll(1, table.die, label=f"{who} new feature")
         row = table.row(n)
-        have = list(changes[eid].get("features") or ())
-        feature = pack.features.get(row.feature)
-        if feature is None or have.count(feature.name) < feature.most:
+        if _open(pack, have, row):
             break
     else:
-        changes.notes.append(f"{who} has every feature from {table.id} already.")
-        return
+        return []
+    feature = pack.features.get(row.feature)
     if feature is not None:
         changes.set(eid, "features", [*have, feature.name])
         if feature.text:
             text = {**(changes[eid].get("feature_text") or {}), feature.name: feature.text}
             changes.set(eid, "feature_text", text)
-    changes.notes.append(f"{who} gains: {row.text or row.feature}.")
+    gained = row.text or row.feature
+    changes.notes.append(f"{who} gains: {gained}.")
+    return [gained]
 
 
-def find(pack: RulesPack, levels: Levels, changes: Changes, eid: str, dice: Dice) -> None:
-    """What turns up among the dead, given to ``eid``."""
+def find(pack: RulesPack, levels: Levels, changes: Changes, eid: str, dice: Dice) -> list[str]:
+    """What turns up among the dead, given to ``eid``. Returns parts for the slip."""
     if not levels.find:
-        return
+        return []
     table, depth, who = pack.creation.tables[levels.find], 0, changes.name(eid)
+    parts: list[str] = []
     while True:
-        (n,) = dice.roll(1, table.die, label=table.id)
+        (n,) = dice.roll(1, table.die, label=f"{who} find")
         row = table.row(n)
         found = f"{who} finds {row.text}." if row.text else f"{who} finds nothing."
         changes.notes.append(found)
+        if row.text and not row.table:
+            parts.append(row.text)
         for item, spec in row.items.items():
             _give(changes, eid, item, max(0, sheet.roll(dice, spec, item)))
         for name in (row.weapon, row.armor, row.hat):
@@ -90,7 +109,7 @@ def find(pack: RulesPack, levels: Levels, changes: Changes, eid: str, dice: Dice
             changes.notes.append(f"{who} counts {silver} silver.")
         if row.relic and pack.magic and pack.magic.relics:
             names = list(pack.magic.relics)
-            (pick,) = dice.roll(1, len(names), label="relic")
+            (pick,) = dice.roll(1, len(names), label=f"{who} find")
             _give(changes, eid, names[pick - 1], 1)
             changes.notes.append(f"{who} finds the {names[pick - 1]}.")
         if row.ritual and pack.magic and pack.magic.rituals:
@@ -99,7 +118,7 @@ def find(pack: RulesPack, levels: Levels, changes: Changes, eid: str, dice: Dice
             except IntentError as why:  # a class that can't use rituals finds no use for it
                 changes.notes.append(f"It is no use: {why}.")
         if not row.table or depth >= 2:
-            return
+            return parts
         table, depth = pack.creation.tables[row.table], depth + 1
 
 

@@ -101,7 +101,7 @@ def find(pack: RulesPack, levels: Levels, changes: Changes, eid: str, dice: Dice
         for name in (row.weapon, row.armor, row.hat):
             _give(changes, eid, name, 1 if name else 0)
         if row.silver is not None:
-            silver = max(0, sheet.roll(dice, row.silver, "silver")) * row.silver_times
+            silver = max(0, sheet.roll(dice, row.silver, f"{who} silver")) * row.silver_times
             coins = dict(changes[eid].get("coins") or {})
             have = coins.get("silver", 0)
             coins["silver"] = (have if type(have) is int else 0) + silver
@@ -117,6 +117,8 @@ def find(pack: RulesPack, levels: Levels, changes: Changes, eid: str, dice: Dice
                 casting.learn_random(pack, changes, eid, dice)
             except IntentError as why:  # a class that can't use rituals finds no use for it
                 changes.notes.append(f"It is no use: {why}.")
+                if parts and parts[-1] == row.text:
+                    parts[-1] = f"{row.text} (no use)"
         if not row.table or depth >= 2:
             return parts
         table, depth = pack.creation.tables[row.table], depth + 1

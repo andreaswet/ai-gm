@@ -2444,6 +2444,15 @@ def test_a_foe_met_gets_a_portrait_from_the_people_tab_and_on_the_board(
         play.count("data-opens=") == 1 and '<dialog class="drawer profile" id="profile-orc"' in play
     )
     assert '<img class="plate-portrait" src="/campaigns/road/portrait/orc"' in play
+    # A companion's card is a party card, but they have no Sheet: the portrait opens the profile.
+    with sqlite3.connect(path) as db:
+        state["entities"]["orc"]["companion"] = True
+        db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
+    before = client.get("/campaigns/road").text.split('data-opens="profile-orc"', 1)[0]
+    assert 'class="name-plate in-party' in before.rsplit("<li", 1)[1]
+    with sqlite3.connect(path) as db:
+        del state["entities"]["orc"]["companion"]
+        db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
     # The board marker shows the picture, clipped to the foe's square, with its mark on a badge.
     assert '<image href="/campaigns/road/portrait/orc"' in play
     assert 'class="b-foe b-outline"' in play and 'class="b-mark b-badge"' in play

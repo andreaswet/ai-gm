@@ -45,7 +45,7 @@ uploads go last. Items and coins have their own Items drawer.
 - A portrait of someone the player has met opens that person's profile, a
   drawer of its own: the picture, name, role, last place, HP, relationship and
   "What you know". It shows only what the People tab shows. Heroes have the
-  Sheet instead. Modal drawers such as this one and the Sheet may cover the
+  Sheet instead; a companion who travels with the party has a profile. Modal drawers such as this one and the Sheet may cover the
   story while open.
 
 ## 4. Length limits

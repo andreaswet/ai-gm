@@ -35,7 +35,7 @@
 {% endmacro %}
 {% macro name_plate(entity, in_party) %}
   <li class="name-plate{% if in_party %} in-party{% endif %}{% if entity.foe %} foe{% endif %}">
-    {% if not in_party and entity.id in profiles %}{{ profile_opener(entity.id, entity.title, false) }}
+    {% if entity.id in profiles %}{{ profile_opener(entity.id, entity.title, false) }}
     {% elif entity.id in portraits %}<img class="plate-portrait" src="{{ url_for('portrait', name=name, character=entity.id).path }}" alt="">
     {% else %}<span class="face" aria-hidden="true">{{ entity.title[:1] }}</span>{% endif %}
     <strong>{{ entity.title }}</strong>

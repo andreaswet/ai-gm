@@ -474,10 +474,10 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
   color: var(--on-binding);
   font: 700 1.25rem/1 var(--display);
 }
-.in-party > :is(.face, .plate-portrait) { border-radius: var(--radius); }
+.in-party :is(.face, .plate-portrait) { border-radius: var(--radius); }
 /* A hero's bars run under the portrait and name, at full width, so HP and WP read in full
    in a narrow rail (#563). */
-.name-plate.in-party > :is(.face, .plate-portrait) { grid-row: auto; }
+.name-plate.in-party > :is(.face, .plate-portrait, .profile-open) { grid-row: auto; }
 .name-plate.in-party > .cast-health { grid-column: 1 / -1; }
 .name-plate.in-party strong { -webkit-line-clamp: 3; line-clamp: 3; }
 
@@ -553,7 +553,9 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
     border: 0;
     background: none;
   }
-  .name-plate.in-party > :is(.face, .plate-portrait) {
+  /* A companion's portrait sits in its profile button; the button fills the card's width. */
+  .name-plate.in-party > .profile-open { order: 0; display: block; inline-size: 100%; }
+  .name-plate.in-party :is(.face, .plate-portrait) {
     order: 0;
     inline-size: 100%;
     block-size: 4.5rem;
@@ -571,7 +573,7 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
   .name-plate.in-party > .cast-health > span { font-size: 0; }
   .name-plate.in-party .down-word { margin-inline-start: var(--space-1); font-size: .8125rem; line-height: 1; }
   .name-plate.in-party > .cast-health meter { block-size: .375rem; }
-  .name-plate.in-party:has(.cast-health.down) > :is(.face, .plate-portrait) { filter: grayscale(1); opacity: .55; }
+  .name-plate.in-party:has(.cast-health.down) :is(.face, .plate-portrait) { filter: grayscale(1); opacity: .55; }
   .name-plate.in-party strong {
     order: 2;
     align-self: stretch;
@@ -584,10 +586,10 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
   }
   /* While a fight panel or a waiting roll is open, the cards drop their portraits to give the
      story more room. */
-  .single-play:has(.fight-panel[open], .waiting-panel) .in-party > :is(.face, .plate-portrait) { display: none; }
+  .single-play:has(.fight-panel[open], .waiting-panel) .in-party > :is(.face, .plate-portrait, .profile-open) { display: none; }
 }
 @media (max-width: 43rem) and (max-height: 34rem) {
-  .in-party > :is(.face, .plate-portrait) { display: none; }
+  .in-party > :is(.face, .plate-portrait, .profile-open) { display: none; }
 }
 
 .visually-hidden, .scene-rail > h2 {

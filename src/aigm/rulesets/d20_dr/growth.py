@@ -11,7 +11,7 @@ from aigm.rulesets.d20_dr.pack import RulesPack
 from aigm.rulesets.d20_dr.sheet import Changes
 
 ABILITY_DIE = 6
-TRIES = 20  # rerolls for a feature not yet at its limit, before giving up
+TRIES = 20  # rerolls for a feature not yet at its limit, before rolling among those left
 
 
 def milestone(levels: Levels, asked: object) -> str:
@@ -70,8 +70,10 @@ def _new_feature(
         row = table.row(n)
         if _open(pack, have, row):
             break
-    else:
-        return []
+    else:  # still unlucky: roll among the rows left, so the feature is never lost
+        left = [r for r in table.up_to(table.die) if _open(pack, have, r)]
+        (n,) = dice.roll(1, len(left), label=f"{who} new feature")
+        row = left[n - 1]
     feature = pack.features.get(row.feature)
     if feature is not None:
         changes.set(eid, "features", [*have, feature.name])

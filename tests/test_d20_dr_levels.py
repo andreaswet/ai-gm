@@ -120,3 +120,10 @@ def test_a_ritual_found_by_one_who_cannot_use_rituals(rs):
     changes = Changes(_state(rs))
     growth.find(rs.pack, rs.pack.levels, changes, "ann", Script(6, 1))
     assert "It is no use: Ann can't use rituals." in changes.notes
+
+
+def test_a_long_run_of_taken_features_still_gives_one(rs):
+    changes = Changes(_state(rs, {"features": ["heavy blows"]}))
+    script = Script(*[1] * 6, *[1] * growth.TRIES, 1)  # then 1 of the 1 row left
+    growth.level_up(rs.pack, rs.pack.levels, changes, "ann", script)
+    assert changes["ann"]["features"] == ["heavy blows", "keen eye"]

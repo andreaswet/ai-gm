@@ -151,3 +151,10 @@ def test_any_hurt_ends_being_unseen(rs):
     sheet.take_damage(changes, "ann", 2, Script(), rs.pack, pc=True)
     assert changes["ann"]["hp"] == 6 and "unseen" not in changes["ann"]["effects"]
     assert "Ann is no longer unseen." in changes.notes
+
+
+def test_a_blessed_foe_is_harder_to_defend_against(rs):
+    changes = Changes(_state(rs, rat={"effects": {"blessed": 5}}))
+    bite = FoeAttack("Bite", Roll(1, 2))
+    row, strike = fight.defend(rs.pack, changes, "ann", "rat", bite, Script(12, 1), None)
+    assert strike.dr == 13 and row["hit"]

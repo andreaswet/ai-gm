@@ -175,8 +175,11 @@ def _fight_shifts(
         (c.name, c.attack_dr if attacking else -c.hard_to_hit)
         for c in _now(pack, changes[own], clock)
     ]
+    theirs = _now(pack, changes[other], clock)
     if attacking:
-        out += [(c.name, c.hard_to_hit) for c in _now(pack, changes[other], clock)]
+        out += [(c.name, c.hard_to_hit) for c in theirs]
+    else:  # a foe whose attacks are eased is harder to defend against
+        out += [(c.name, -c.attack_dr) for c in theirs]
     return out
 
 

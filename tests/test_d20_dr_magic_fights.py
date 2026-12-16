@@ -158,3 +158,28 @@ def test_a_blessed_foe_is_harder_to_defend_against(rs):
     bite = FoeAttack("Bite", Roll(1, 2))
     row, strike = fight.defend(rs.pack, changes, "ann", "rat", bite, Script(12, 1), None)
     assert strike.dr == 13 and row["hit"]
+
+
+def test_a_round_long_boost_lasts_through_the_next_turn_of_one_who_has_acted(rs):
+    from aigm.rulesets.d20_dr import casting
+    from aigm.rulesets.d20_dr.sheet import ROUND
+
+    changes = Changes(_state(rs))
+    changes.acted.add("ann")
+    effect = casting.Effect("Gust", "boost", abilities=("strength",), amount=1, unit="rounds")
+    casting._on_target(effect, rs.pack, changes, "ann", 1, Script(), ["ann"])
+    assert sheet.ability(changes["ann"], "strength", ROUND) == 1
+
+
+def test_a_fragile_damage_bonus_counts_for_the_attack_that_ends_it(rs, monkeypatch):
+    import dataclasses
+
+    sneak = dataclasses.replace(rs.pack.gear.conditions["unseen"], damage=3)
+    monkeypatch.setitem(rs.pack.gear.conditions, "unseen", sneak)
+    changes = Changes(_state(rs, ann={"effects": {"unseen": 5}}))
+    strike = fight.player_attack(rs.pack, changes, "ann", "rat", Script(6, 1), target_is_pc=False)
+    assert strike.damage == 4 and "unseen" not in changes["ann"]["effects"]
+    changes = Changes(_state(rs, rat={"effects": {"unseen": 5}}))
+    bite = FoeAttack("Bite", Roll(1, 2))
+    row, _ = fight.defend(rs.pack, changes, "ann", "rat", bite, Script(1, 1), None)
+    assert row["damage"] == 8  # fumble: (1 + 3) doubled

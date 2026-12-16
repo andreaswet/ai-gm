@@ -293,6 +293,7 @@ def player_attack(
     dr = dr if type(dr) is int else pack.normal_dr
     kind = "ranged" if ranged else "melee"
     strike = test(pack, changes, actor, ability, dr, dice, rows, over, kind, target)
+    bonus = boost(pack, char, changes.clock, "damage")  # before a fragile one ends
     break_fragile(pack, changes, actor)
     if weapon is not None and weapon.gun:
         _fire(changes, actor, weapon, pack)
@@ -307,7 +308,7 @@ def player_attack(
     name = changes.name(actor)
     damage = damage_roll(dice, spec, f"{name} damage", over.max_damage)
     damage += features.damage_bonus(pack.features, char, weapon.name if weapon else None)
-    damage = max(0, damage + boost(pack, char, changes.clock, "damage"))
+    damage = max(0, damage + bonus)
     if strike.crit:
         damage *= 2
     strike.soak = 0 if weapon is not None and weapon.gun else soak(changes, target, dice)
@@ -464,6 +465,7 @@ def defend(
     dr = changes[foe].get("dr_to_defend")
     dr = dr if type(dr) is int else pack.normal_dr
     strike = test(pack, changes, defender, "defence", dr, dice, rows, other=foe)
+    bonus = boost(pack, changes[foe], changes.clock, "damage")  # before a fragile one ends
     break_fragile(pack, changes, foe)  # attacking ends it, hit or miss
     row: JSON = {
         "attacker": foe,
@@ -477,7 +479,7 @@ def defend(
         return row, strike
     name = changes.name(defender)
     damage = max(0, sheet.roll(dice, attack.damage, f"{changes.name(foe)} damage"))
-    damage = max(0, damage + boost(pack, changes[foe], changes.clock, "damage"))
+    damage = max(0, damage + bonus)
     if strike.fumble:
         damage *= 2
         changes.notes.append(f"{name} fumbles the defence: double damage.")

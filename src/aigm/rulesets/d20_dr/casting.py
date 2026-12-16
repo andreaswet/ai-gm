@@ -113,6 +113,13 @@ def apply(
         _on_target(effect, pack, changes, eid, amount, dice, party)
 
 
+def _until(changes: Changes, eid: str, amount: int, unit: str) -> int:
+    """When a timed effect ends. Round-long ones on someone who has had this round's
+    turn last through their next."""
+    until = changes.clock + max(1, amount) * UNITS[unit]
+    return until + 1 if UNITS[unit] == ROUND and eid in changes.acted else until
+
+
 def _on_target(
     effect: Effect,
     pack: RulesPack,
@@ -147,9 +154,7 @@ def _on_target(
             fight.give_condition(changes, eid, effect.condition, None, dice)
             return
         timed = dict(changes[eid].get("effects") or {})
-        until = changes.clock + max(1, amount) * UNITS[effect.unit]
-        if UNITS[effect.unit] == ROUND and eid in changes.acted:
-            until += 1  # they have had this round's turn: it lasts through their next
+        until = _until(changes, eid, amount, effect.unit)
         timed[effect.condition] = max(until, int(timed.get(effect.condition, 0)))
         changes.set(eid, "effects", timed)
         notes.append(f"{name} is {effect.condition} for {max(1, amount)} {effect.unit}.")
@@ -159,7 +164,7 @@ def _on_target(
         changes.set(eid, "temp_hp", total)
         notes.append(f"{name} has {total} extra HP, lost first.")
     elif effect.effect == "boost":
-        until = changes.clock + max(1, amount) * UNITS[effect.unit]
+        until = _until(changes, eid, amount, effect.unit)
         boosts = [{"ability": a, "amount": effect.amount, "until": until} for a in effect.abilities]
         changes.set(eid, "injuries", [*(changes[eid].get("injuries") or []), *boosts])
         named = [pack.abilities[a].name for a in effect.abilities]

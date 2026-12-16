@@ -14,6 +14,8 @@
 - ``[prayers.<name>]``: a prayer a class may know (``prayers`` on the class). ``[magic]``
   ``prayer_uses`` (dice, plus Spirit) is how many prayers a day, new at dawn. A prayer
   takes the action and needs no roll, unless it gives ``dr``: a Spirit test against it.
+- ``[spells.<name>]``: ``ranks``, one effect row per rank (rank 1 first). ``[magic]``
+  ``spell_casts`` (dice, plus Spirit) is how many spells before sunset. Cast as prayers.
 
 Each relic, ritual and mishap does one thing (``effect``), with its numbers:
 
@@ -101,6 +103,8 @@ class Magic:
     mishaps: tuple[Effect, ...] = ()
     prayers: Mapping[str, Effect] = field(default_factory=dict)
     prayer_uses: Roll = Roll(1, 2)
+    spells: Mapping[str, tuple[Effect, ...]] = field(default_factory=dict)
+    spell_casts: Roll = Roll(1, 2)
 
     def armor_for(self, klass: object) -> int:
         return dict(self.armor_by_class).get(str(klass), self.armor)
@@ -193,4 +197,15 @@ def read(data: Mapping[str, Any], conditions: Mapping[str, Any]) -> Magic | None
             n: _effect(n, r, f"prayers.{n}", conditions) for n, r in data.get("prayers", {}).items()
         },
         prayer_uses=roll_of(raw.get("prayer_uses", "d2"), "magic.prayer_uses"),
+        spells={n: _ranks(n, r, conditions) for n, r in data.get("spells", {}).items()},
+        spell_casts=roll_of(raw.get("spell_casts", "d2"), "magic.spell_casts"),
+    )
+
+
+def _ranks(name: str, row: object, conditions: Mapping[str, Any]) -> tuple[Effect, ...]:
+    ranks = row.get("ranks") if isinstance(row, dict) else None
+    if not isinstance(ranks, list) or not ranks:
+        raise ValueError(f"spells.{name}.ranks: one effect row per rank")
+    return tuple(
+        _effect(name, r, f"spells.{name}.ranks[{i}]", conditions) for i, r in enumerate(ranks)
     )

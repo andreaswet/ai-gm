@@ -5,7 +5,7 @@ from __future__ import annotations
 from aigm.dice import Dice
 from aigm.ruleset import IntentError
 from aigm.rulesets.d20_dr import casting, sheet
-from aigm.rulesets.d20_dr.creation import ABILITY_IDS, Row, Table, random_prayer
+from aigm.rulesets.d20_dr.creation import ABILITY_IDS, Row, Table, next_spell, random_prayer
 from aigm.rulesets.d20_dr.levels import Levels
 from aigm.rulesets.d20_dr.pack import RulesPack
 from aigm.rulesets.d20_dr.sheet import Changes
@@ -55,6 +55,14 @@ def level_up(pack: RulesPack, levels: Levels, changes: Changes, eid: str, dice: 
             changes.set(eid, "prayers", [*known, prayer])
             changes.notes.append(f"{who} learns the prayer {prayer}.")
             parts.append(f"prayer: {prayer}")
+    if klass is not None and klass.spells:
+        known = dict(changes[eid].get("_spells") or {})
+        spell = next_spell(pack, known, dice)
+        if spell:
+            rank = known.get(spell, 0) + 1
+            changes.set(eid, "_spells", {**known, spell: rank})
+            changes.notes.append(f"{who} knows {spell} at rank {rank} now.")
+            parts.append(f"spell: {spell} rank {rank}")
     return parts
 
 

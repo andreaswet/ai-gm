@@ -35,7 +35,14 @@ def test_it_offers_creation_and_coins(rs):
         "trait:look",
         "name",
     ]
-    assert {o.id for o in steps[0].options} == {"drifter", "brawler", "diver", "chaplain", "roll"}
+    assert {o.id for o in steps[0].options} == {
+        "drifter",
+        "brawler",
+        "diver",
+        "chaplain",
+        "hexer",
+        "roll",
+    }
     assert all(s.open == 1 for s in steps)
 
 

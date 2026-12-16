@@ -200,4 +200,4 @@ def test_the_outcome_tells_the_trap_and_the_status_counts_it(tmp_path: Path) -> 
     details = {"fight": [{"id": "pc", "name": "Wren", "state": "unhurt"}], "traps": [trap]}
     brief = rules.narration_brief(Resolution(True, "", [], details))
     assert "Wren springs a hidden trap: 1 damage." in brief and "Wren is wounded" in brief
-    assert _tidy(["Ogre roars.", "Ogre roars.", "All flee.."]) == "Ogre roars. All flee."
+    assert _tidy(["Ogre roars.", "All flee.."]) == "Ogre roars. All flee."

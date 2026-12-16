@@ -154,8 +154,8 @@ def test_a_stunning_shot_costs_the_target_an_action_not_hp(rules: D20) -> None:
     assert "orc" in fight.get("reacted", []) + fight.get(lasting.STUNNED, [])
     stun = [text for kind, text in result.details["slip"] if kind == "Stun"]
     assert stun == [
-        "the shot rolls 1 against 10; Orc rolls GRT 20 against 12, and is stunned: "
-        "loses their next action"
+        "the shot rolls 1 against 10; Orc rolls 20 against GRT 12, and is stunned, "
+        "losing their next action"
     ]  # one readable line (issue #622)
 
 

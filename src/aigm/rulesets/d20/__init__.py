@@ -5731,12 +5731,12 @@ class D20:
         # One readable line: who rolls what, and how it ends (issue #622).
         rolls = (
             f"the shot rolls {mine.kept} against {total}; "
-            f"{foe_name} rolls {hp} {theirs.kept} against {chance}"
+            f"{foe_name} rolls {theirs.kept} against {hp} {chance}"
         )
         if not _wins(mine, theirs):
             slip.append(["Stun", f"{rolls}, and shrugs it off"])
             return []
-        slip.append(["Stun", f"{rolls}, and is stunned: loses their next action"])
+        slip.append(["Stun", f"{rolls}, and is stunned, losing their next action"])
         done = target in fight.get("acted", []) or target in fight.get("reacted", [])
         key = lasting.STUNNED if done else "reacted"
         stunned = {**fight, key: [*fight.get(key, []), target]}
@@ -7232,7 +7232,7 @@ class D20:
             and also != target
             and also not in self._foes_up(state)
         ):  # the second arrow is not lost without a word (issue #622)
-            who = entity_title(state["entities"].get(also) or {}) or also
+            who = entity_title(state["entities"].get(also) or {}) or "That foe"
             raise IntentError(
                 f"{who} can't be the second target of {ability.name}: pick a foe still standing"
             )
@@ -9541,14 +9541,14 @@ class D20:
             lines.extend(f"{effect.rstrip('.')}." for effect in row.get("effects", []))
         lines += self._death_lines(details)
         traps = [t for t in details.get("traps", []) if isinstance(t, dict)]
-        lines.extend(f"{t['line']}." for t in traps)  # a treasure's trap (issue #622)
+        trap_lines = [f"{t['line']}." for t in traps]  # a treasure's trap (issue #622)
         if time := details.get("time_of_day"):
             lines.append(f"Game time is now {time}.")
         lines.extend(f"{healed}." for healed in details.get("injuries_healed", []))
         lines.extend(f"{line}." for line in details.get("hazard_lines", []))
         lines.extend(f"{line}." for line in experience.brief(details))
         if "fight" not in details:
-            return _tidy(lines)
+            return _tidy([*lines, *trap_lines])
         rows = details.get("attacks", [])
         for attack, row in zip(resolution.foe_attacks, rows, strict=False):
             size = _size(attack.damage, row.get("target_max", top))
@@ -9576,7 +9576,8 @@ class D20:
             lines.extend(f"{line}." for line in _mishap_lines(row, attack.attacker))
         for name in details.get("stood", []):
             lines.append(f"{name} gets back on its feet.")
-        for move in details.get("moves", []):
+        moves = details.get("moves", [])
+        for move in [m for i, m in enumerate(moves) if m not in moves[:i]]:  # once (#622)
             name, meters = move["name"], move["meters"]
             lines.append(
                 f"{name} closes in, {meters} m away now."
@@ -9630,6 +9631,7 @@ class D20:
             lines.append(f"The foes decide what to do with the beaten party{why}.")
             lines.extend(f"{line}." for line in spoils["lines"])
         lines.extend(f"{line}." for line in details.get("brawl_turned", []))
+        lines += trap_lines  # it sprang after the exchange, before the status
         if details["fight"]:
             after = {t["id"]: t["state"] for t in traps if "id" in t and "state" in t}
             states = "; ".join(
@@ -9641,14 +9643,12 @@ class D20:
 
 
 def _tidy(lines: list[str]) -> str:
-    """The brief's lines as one text: a line ends in one period, and a line the same as the
-    one before it is said once (issue #622)."""
-    out: list[str] = []
+    """The brief's lines as one text, each ending in one period (issue #622)."""
+    out = []
     for line in lines:
         while line.endswith(".."):
             line = line[:-1]
-        if not out or out[-1] != line:
-            out.append(line)
+        out.append(line)
     return " ".join(out)
 
 

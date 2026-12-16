@@ -9,6 +9,9 @@
 - **Attributes:** **no swap of two scores.** This amends D-055 (the book allows one optional swap; the human chose to drop it). The step shows the scores after age changes once; the hero card shows only what follows from them (HP, WP, movement, damage bonus).
 - **Trained skills:** the step shows counts as "5/10 chosen", and the group heads show profession picks and free picks as "3/6" and "2/4". Profession picks count first; any past the profession's number are free.
 - **Heroic abilities:** every ability card opens its description. With the any-ability rule, the profession's own abilities show first; all others are folded into groups by what they do, opened only when the player taps a group. A pack ability may set `group` (free text, such as "attacking" or "defending"); groups are shown in alphabetical order, ungrouped ones under "other". Rules ship from the private Dragonbane pack with seven groups.
+- **One tap picks.** Tapping a card chooses it and shows its description beside (desktop) or below (phone) the list; there is no separate Choose button except for a card that groups several variants (D-126).
+- **Memento and appearance are typed**, with no list on screen. Roll the rest still draws them from the pack's lists.
+- **Gear and its choices share one page.** Options that are sentences (weaknesses, kits, mementos) show as a one-column list instead of narrow cards.
 
 **Why:** Each item was one more thing to read or tap before play. Rules out: names typed before creation, typed genders, the attribute swap, and a single long list of every ability.
 

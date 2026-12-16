@@ -315,6 +315,8 @@ def end_session(rules: D20, action: Action, state: JSON, dice: Dice) -> Resoluti
                 StateDelta("set", eid, "weakness", None),
                 StateDelta("set", eid, "weakness_gone", session["n"]),
             ]
+        if pc:  # no more marks than unmarked skills, so the picks can always finish
+            count = min(count, sum(k not in (char.get("marks") or []) for k in rules.pack.skills))
         yes = [q for q, a in zip(QUESTIONS, answers, strict=True) if a]
         rows.append({"id": eid, "name": name, "yes": yes, "marks": count})
         if pc:

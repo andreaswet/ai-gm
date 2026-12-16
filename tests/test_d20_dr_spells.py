@@ -211,3 +211,14 @@ def test_a_summoned_creatures_attack_brings_its_on_hit_effect(rs):
     lash = rs.resolve(Action("attack", "weed-horror-1", {"target": "rat"}), world, Script(15, 3, 2))
     assert ["Weapon", "Lash"] in lash.details["slip"]
     assert any(d.target == "rat" and "entangled" in str(d.value) for d in lash.deltas)
+
+
+def test_a_summoned_creatures_gun_ignores_armor(rs):
+    rs = _summon_of(rs, "marksman")
+    state = _state(rs, {"_spells": {"Grave call": 1}})
+    world = _applied(rs, state, _cast(rs, state, "Grave call", Script(1)))
+    world["entities"]["rat"]["armor"] = 2
+    # Hit (d20 15), Hand cannon 2d4: 3 and 4, no armor roll.
+    shot = rs.resolve(Action("attack", "marksman-1", {"target": "rat"}), world, Script(15, 3, 4))
+    assert shot.details["soak"] == 0
+    assert any(d.target == "rat" and d.path == "hp" and d.value == 13 for d in shot.deltas)

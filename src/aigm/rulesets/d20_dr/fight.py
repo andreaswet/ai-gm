@@ -287,9 +287,10 @@ def player_attack(
     over = over or Overrides()
     char = changes[actor]
     weapon = weapon_in_hand(pack, char)
-    ranged = weapon is not None and weapon.ranged
-    ability = "presence" if ranged else "strength"
     own = foe_attacks(char, pack)[:1] if weapon is None and char.get("attacks") else []
+    gun = weapon.gun if weapon is not None else bool(own) and own[0].gun
+    ranged = weapon.ranged if weapon is not None else gun
+    ability = "presence" if ranged else "strength"
     rows = [["Weapon", weapon.name if weapon else own[0].name if own else "bare hands"]]
     dr = changes[target].get("dr_to_hit")
     dr = dr if type(dr) is int else pack.normal_dr
@@ -313,7 +314,7 @@ def player_attack(
     damage = max(0, damage + bonus)
     if strike.crit:
         damage *= 2
-    strike.soak = 0 if weapon is not None and weapon.gun else soak(changes, target, dice)
+    strike.soak = 0 if gun else soak(changes, target, dice)
     strike.soak += magic_soak(pack, changes, target, dice)
     strike.damage = max(0, damage - strike.soak)
     if strike.crit:

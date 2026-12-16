@@ -146,7 +146,7 @@ def take_damage(
             return
     if left < 0 or (left == 0 and current == 0):
         changes.set(eid, "hp", 0)
-        changes.set(eid, "dead", True)
+        kill(changes, eid)
         changes.notes.append(f"{name} is dead.")
         return
     changes.set(eid, "hp", left)
@@ -172,6 +172,12 @@ def lift_condition(changes: Changes, eid: str, condition: str) -> None:
     timed = char.get("effects")
     if isinstance(timed, dict) and condition in timed:
         changes.set(eid, "effects", {k: v for k, v in timed.items() if k != condition})
+
+
+def kill(changes: Changes, eid: str) -> None:
+    """The character is dead; ``died_at`` keeps when, for what may bring them back."""
+    changes.set(eid, "dead", True)
+    changes.set(eid, "died_at", changes.clock)
 
 
 def _rises(changes: Changes, eid: str, dice: Dice) -> bool:
@@ -209,7 +215,7 @@ def _apply_broken(changes: Changes, eid: str, row: BrokenRow, dice: Dice, pack: 
     name = changes.name(eid)
     clock = changes.clock
     if row.effect == "dead":
-        changes.set(eid, "dead", True)
+        kill(changes, eid)
         return
     if row.effect == "bleeding":
         assert row.hours is not None

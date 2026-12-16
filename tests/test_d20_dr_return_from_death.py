@@ -92,3 +92,24 @@ def test_outside_a_fight_they_come_back_at_once(rs):
     changes = Changes(_state(rs, ann={"dead": True, "items": {"Last coin": 1}}))
     casting.return_from_death(rs.pack, changes, ["ann", "bo"], fighting=False)
     assert not changes["ann"]["dead"] and changes["ann"]["hp"] == 1
+
+
+def test_a_hero_killed_last_round_comes_back_this_round(rs):
+    changes = Changes(_state(rs, ann={"dead": True, "died_at": 9, "items": {"Last coin": 1}}))
+    casting.return_from_death(rs.pack, changes, ["ann", "bo"])
+    assert not changes["ann"]["dead"] and changes.notes[0] == "The Last coin is spent."
+
+
+def test_a_lone_hero_with_no_party_list_comes_back(rs):
+    state = _state(rs, ann={"dead": True, "items": {"Last coin": 1}})
+    del state["party"], state["entities"]["bo"]
+    done = rs.upkeep({**state, "fight": {"round": 1}}, Dice(1))
+    assert done is not None and any(d.path == "hp" and d.value == 1 for d in done.deltas)
+
+
+def test_death_keeps_when_it_happened(rs):
+    from aigm.rulesets.d20_dr import sheet
+
+    changes = Changes(_state(rs, ann={"hp": 1}))
+    sheet.take_damage(changes, "ann", 5, Dice(1), rs.pack, pc=True)
+    assert changes["ann"]["dead"] and changes["ann"]["died_at"] == 10

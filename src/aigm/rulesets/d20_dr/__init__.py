@@ -1843,7 +1843,7 @@ def _bleed_out(changes: Changes) -> None:
             and changes.clock >= bleeding["dies_at"]
             and not sheet.is_dead(char)
         ):
-            changes.set(eid, "dead", True)
+            sheet.kill(changes, eid)
             changes.set(eid, "bleeding", None)
             changes.notes.append(f"{changes.name(eid)} bleeds to death.")
 

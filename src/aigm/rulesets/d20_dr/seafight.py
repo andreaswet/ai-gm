@@ -330,7 +330,7 @@ class Sail:
             self.sink(sid, 0)
             for pc in aboard:
                 self.changes.set(pc, "hp", 0)
-                self.changes.set(pc, "dead", True)
+                sheet.kill(self.changes, pc)
                 notes.append(f"{self.changes.name(pc)} dies in the blast.")
 
     def _agility(self, pc: str, dr: int) -> bool:

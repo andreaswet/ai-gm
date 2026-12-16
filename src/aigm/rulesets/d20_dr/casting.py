@@ -33,6 +33,7 @@ SHEET_KEYS = (
     "relics_asleep",
     "mishaps",
     "returns_at",
+    "died_at",
 )
 
 
@@ -427,7 +428,7 @@ def mishap(
     before = [n for n in changes[eid].get("mishaps") or () if type(n) is int]
     changes.set(eid, "mishaps", [*before, number])
     if number in before:
-        changes.set(eid, "dead", True)
+        sheet.kill(changes, eid)
         changes.notes.append(f"The same mishap twice: {changes.name(eid)} melts away and is dead.")
         return
     row = magic.mishaps[number - 1]
@@ -439,28 +440,32 @@ def return_from_death(
     pack: RulesPack, changes: Changes, party: list[str], fighting: bool = True
 ) -> None:
     """A dead character carrying a passive relic loses it and comes back with 1 HP the
-    next round of the fight; at once outside a fight, or if no one in the party is left
-    standing to pass the time."""
+    round after the one they died in; at once outside a fight, or when no one in the
+    party is left standing to pass the time. With no party list (one hero), every dead
+    carrier counts as alone."""
     magic = pack.magic
     passive = [n for n, r in magic.relics.items() if r.passive] if magic else []
     if magic is None or not passive:
         return
     party = [p for p in party if p in changes]
-    for eid in party:
+    for eid in party or changes.ids():
         char, who = changes[eid], changes.name(eid)
-        if not sheet.is_dead(char):
+        if not isinstance(char, dict) or not sheet.is_dead(char):
             continue
-        alone = not fighting or all(sheet.is_dead(changes[p]) for p in party)
+        alone = not fighting or not party or all(sheet.is_dead(changes[p]) for p in party)
         if type(char.get("returns_at")) is not int:
             name = next((n for n in passive if sheet.carries(char, n)), None)
             if name is None or blocked(magic, pack, char):
                 continue
+            died = char.get("died_at")
+            due = (died if type(died) is int else changes.clock) + ROUND
             sheet.use_item(changes, eid, name)
-            changes.set(eid, "returns_at", changes.clock + ROUND)
-            later = "" if alone else f" {who} will come back next round."
+            changes.set(eid, "returns_at", due)
+            soon = alone or changes.clock >= due
+            later = "" if soon else f" {who} will come back next round."
             changes.notes.append(f"The {name} is spent.{later}")
-            if not alone:
-                continue  # back at the next turn's upkeep, however the clock moved
+        if not alone and changes.clock < changes[eid]["returns_at"]:
+            continue
         changes.set(eid, "dead", False)
         changes.set(eid, "hp", 1)
         changes.set(eid, "bleeding", None)

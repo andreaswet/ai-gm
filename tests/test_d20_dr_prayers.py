@@ -54,13 +54,13 @@ def test_a_prayer_needs_no_roll_and_spends_one_of_the_days_uses(rs):
     done = _pray(rs, _state(rs), "Mend", Script(1, 4), targets=["ann"])  # d2 1 + Spirit 1
     assert done.success and "test" not in done.details
     assert any(d.path == "hp" and d.value == 7 for d in done.deltas)
-    used = next(d.value for d in done.deltas if d.path == "prayed")
+    used = next(d.value for d in done.deltas if d.path == "_prayed")
     assert used == {"day": 0, "left": 1}
-    assert "Ann can pray 2 time(s) today." in done.details["notes"]
+    assert "Ann can pray 2 times today." in done.details["notes"]
 
 
 def test_the_uses_run_out_and_come_back_at_dawn(rs):
-    state = _state(rs, {"prayed": {"day": 0, "left": 0}})
+    state = _state(rs, {"_prayed": {"day": 0, "left": 0}})
     done = _pray(rs, state, "Mend", Script(), targets=["ann"])
     assert not done.success and "no prayers left today" in done.summary
     later = {**state, "clock": DAY}
@@ -70,10 +70,12 @@ def test_the_uses_run_out_and_come_back_at_dawn(rs):
 def test_a_prayer_with_a_dr_tests_spirit_and_can_go_unanswered(rs):
     done = _pray(rs, _state(rs), "Smite", Script(1, 9, 5), targets=["rat"])
     assert done.success and done.details["test"]["dr"] == 10
+    assert done.details["test_label"] == "Smite"
+    assert done.details["slip"] == [["Spirit", "10 against DR 10"]]
     assert any(d.path == "hp" and d.value == 4 for d in done.deltas)  # d8 5 + Spirit 1
     miss = _pray(rs, _state(rs), "Smite", Script(1, 3), targets=["rat"])
     assert not miss.success and "The prayer goes unanswered." in miss.details["notes"]
-    assert any(d.path == "prayed" and d.value["left"] == 1 for d in miss.deltas)  # spent
+    assert any(d.path == "_prayed" and d.value["left"] == 1 for d in miss.deltas)  # spent
 
 
 def test_luck_can_turn_an_unanswered_prayer(rs):
@@ -104,3 +106,9 @@ def test_a_new_chaplain_knows_one_prayer(rs):
     sheet = rs.finish(rs.roll_rest({"class": "chaplain", "name": "Nell"}, Dice(5)))
     assert len(sheet["prayers"]) == 1 and sheet["prayers"][0] in rs.pack.magic.prayers
     assert "prayers" not in rs.finish(rs.roll_rest({"class": "diver", "name": "Nell"}, Dice(5)))
+
+
+def test_the_days_count_is_kept_off_the_players_sheet():
+    from aigm.session.campaign import _for_player
+
+    assert _for_player({"name": "Ann", "_prayed": {"day": 0, "left": 1}}) == {"name": "Ann"}

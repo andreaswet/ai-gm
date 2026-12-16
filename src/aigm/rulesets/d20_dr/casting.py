@@ -35,7 +35,7 @@ SHEET_KEYS = (
     "returns_at",
     "died_at",
     "prayers",
-    "prayed",
+    "_prayed",
 )
 
 
@@ -392,18 +392,19 @@ def pray(
         raise IntentError(f"{who} knows these prayers: {known}")
     prayer = magic.prayers[name]
     targets = _targets(prayer, eid, params, changes, here)
-    uses = dict(char.get("prayed") or {})
+    uses = dict(char.get("_prayed") or {})
     if uses.get("day") != clock // DAY:  # rolled at the first prayer of the day
         spirit = sheet.ability(char, "spirit", clock)
         left = max(0, sheet.roll(dice, magic.prayer_uses, f"{who} prayers today") + spirit)
         uses = {"day": clock // DAY, "left": left}
-        changes.notes.append(f"{who} can pray {left} time(s) today.")
+        times = {0: "not at all", 1: "once"}.get(left, f"{left} times")
+        changes.notes.append(f"{who} can pray {times} today.")
     if int(uses.get("left", 0)) <= 0:
-        changes.set(eid, "prayed", uses)
+        changes.set(eid, "_prayed", uses)
         changes.notes.append(f"{who} has said all the prayers they can today.")
         return None, None
     changes.acted.add(eid)  # this is their turn: a round-long effect on them lasts their next
-    changes.set(eid, "prayed", {**uses, "left": int(uses["left"]) - 1})
+    changes.set(eid, "_prayed", {**uses, "left": int(uses["left"]) - 1})
     strike = None
     if prayer.dr:
         strike = fight.test(pack, changes, eid, "spirit", prayer.dr, dice, [], over)

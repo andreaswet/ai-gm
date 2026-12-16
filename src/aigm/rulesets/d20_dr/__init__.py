@@ -1047,7 +1047,15 @@ class D20DR:
             if ok is None
             else f"{who} prays" + ("" if ok else ", unanswered")
         )
-        return self._magic_result(bool(ok), summary, changes, strike)
+        done = self._magic_result(bool(ok), summary, changes, strike)
+        name = casting.find(self.pack.magic.prayers, action.params.get("prayer")) or "Prayer"
+        done.details["test_label"] = name  # the slip names the prayer, not the day's roll
+        if strike is not None:
+            spirit = self.pack.abilities["spirit"].name
+            done.details["slip"] = [
+                [spirit, f"{strike.d20 + strike.modifier} against DR {strike.dr}"]
+            ]
+        return done
 
     def _learn_ritual(
         self, action: Action, state: JSON, changes: Changes, dice: Dice

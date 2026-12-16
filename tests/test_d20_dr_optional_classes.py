@@ -109,3 +109,18 @@ def test_a_row_must_name_a_known_class(tmp_path):
     toml.write_text(toml.read_text().replace('class = "cat"', 'class = "dog"'))
     with pytest.raises(Exception, match="unknown class 'dog'"):
         with_rules_pack(tmp_path / "p")
+
+
+def test_a_kind_with_no_class_keeps_the_optional_class_and_its_kind(rs):
+    from dataclasses import replace
+
+    from aigm.rulesets.d20_dr.creation import Row, Table
+
+    tables = dict(rs.pack.creation.tables)
+    tables["afflictions"] = Table("afflictions", 1, (Row(1, 1, "a cold touch"),))
+    rs = D20DR(replace(rs.pack, creation=replace(rs.pack.creation, tables=tables)))
+    draft = rs.apply_creation_choice({}, "class", "cursed", Script(1))
+    assert draft["calling"] == {"rows": [["afflictions", 1]], "base": "cursed"}
+    sheet = rs.finish(rs.roll_rest({**draft, "name": "Ash"}, Dice(3)))
+    assert sheet["class"] == "cursed"
+    assert rs.sheet_facts(sheet) == (("Cursed", "a cold touch"),)

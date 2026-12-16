@@ -207,7 +207,7 @@ class D20DR:
             kinds = [str(k) for k in calling.get("kinds") or ()]
             facts.append((classes[calling["class"]].name, ", ".join(kinds) or "-"))
             base = classes.get(str(character.get("class", "")))
-            if base is not None:
+            if base is not None and base.id != calling["class"]:
                 facts.append(("Main class", base.name))
         known = character.get(casting.SPELL_RANKS)
         if isinstance(known, dict) and known:

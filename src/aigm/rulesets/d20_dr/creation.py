@@ -645,7 +645,7 @@ def finish(c: Creation, pack: Any, draft: JSON) -> JSON:
                     "kinds": [r.text for _, r in _calling_rows(c, draft) if r.text],
                 }
             }
-            if draft["class"] != klass.id
+            if draft.get("calling")
             else {}
         ),
         # Kept off the raw sheet: the ruleset shows them with their ranks (sheet_facts).

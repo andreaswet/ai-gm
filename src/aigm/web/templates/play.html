@@ -262,6 +262,9 @@
         <section class="story" aria-label="Latest turns">
           {% if not history or history[0].turn == 1 %}
             <p class="drop-cap prose">{{ summary.scene }}</p>
+            {% if first_moves and not waiting %}
+            <p class="section-note" id="first-moves">Say in your own words what {{ "your heroes do" if summary.party|length > 1 else "your hero does" }} first. For example: “I look around and take in the place.” “I ask the nearest person for news.” “I check my gear and set off.”</p>
+            {% endif %}
           {% else %}
             <p class="section-note">Earlier turns are in the <a href="{{ url_for('story', name=name).path }}">story so far</a>.</p>
           {% endif %}

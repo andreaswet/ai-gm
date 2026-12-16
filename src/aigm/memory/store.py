@@ -9,7 +9,7 @@ from pathlib import Path
 from types import TracebackType
 from typing import Any, Self
 
-from aigm.core import Entity, Event, GameState, NarratorInput, Scene
+from aigm.core import SCENE_TARGET, Entity, Event, GameState, NarratorInput, Scene
 from aigm.memory.records import EntityRecord, EventRecord, RetrievedMemory, UsageTotals
 from aigm.memory.schema import check_version, create_schema
 
@@ -17,9 +17,14 @@ from aigm.memory.schema import check_version, create_schema
 class MemoryStore:
     """Open a campaign database. Use as a context manager to close it automatically."""
 
-    def __init__(self, path: str | Path, *, require_campaign: bool = False) -> None:
-        # Open without creating a file when resuming a campaign.
-        database = Path(path).absolute().as_uri() + "?mode=rw" if require_campaign else path
+    def __init__(
+        self, path: str | Path, *, require_campaign: bool = False, read_only: bool = False
+    ) -> None:
+        # Open without creating a file when resuming a campaign; ``read_only`` also never
+        # writes, for a quick look at a campaign (issue #452).
+        require_campaign = require_campaign or read_only
+        mode = "ro" if read_only else "rw"
+        database = Path(path).absolute().as_uri() + f"?mode={mode}" if require_campaign else path
         self._connection = sqlite3.connect(
             database, uri=require_campaign, autocommit=sqlite3.LEGACY_TRANSACTION_CONTROL
         )
@@ -28,7 +33,8 @@ class MemoryStore:
             if require_campaign:
                 check_version(self._connection)
                 self._check_campaign()
-            create_schema(self._connection)
+            if not read_only:
+                create_schema(self._connection)
         except BaseException:
             self._connection.close()
             raise
@@ -250,6 +256,34 @@ class MemoryStore:
             "SELECT COUNT(*), COALESCE(SUM(tokens), 0), COALESCE(SUM(cost), 0.0) FROM events"
         ).fetchone()
         return UsageTotals(turns=row[0], tokens=row[1], cost=row[2])
+
+    def place_now(self) -> str | None:
+        """The name of the scene's place after the latest turn, read from the logged scene
+        deltas without replaying the campaign (issue #452)."""
+        row = self._connection.execute(
+            "SELECT json_extract(initial_state, '$.scene.location') FROM campaign WHERE id = 1"
+        ).fetchone()
+        place = row[0] if row is not None else None
+        for row in self._connection.execute(
+            "SELECT resolution, extracted FROM events ORDER BY turn DESC"
+        ):
+            resolution = json.loads(row["resolution"]) or {}
+            deltas = [*resolution.get("deltas", []), *json.loads(row["extracted"])]
+            moves = [
+                d["value"]
+                for d in deltas
+                if (d.get("target"), d.get("op"), d.get("path"))
+                == (SCENE_TARGET, "set", "location")
+            ]
+            if moves:
+                place = moves[-1]
+                break
+        if not isinstance(place, str):
+            return None
+        row = self._connection.execute(
+            "SELECT name, label FROM entities WHERE id = ?", (place,)
+        ).fetchone()
+        return (row["name"] or row["label"] or None) if row is not None else None
 
     def _write_event(
         self, event: Event, tokens: int, cost: float, narrator_input: NarratorInput | None

@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% block title %}Packs and storage · AI Game Master{% endblock %}
+{% block content %}
+  <header class="listing-header">
+    <h1>Packs and storage</h1>
+  </header>
+  <section class="campaign-section flow" aria-labelledby="settings-heading">
+    <h2 id="settings-heading">Setting packs</h2>
+    {% for setting_error in setting_errors %}<p role="alert" class="notice">{{ setting_error }}</p>{% endfor %}
+    {% if settings %}
+      <dl class="ledger">
+        {% for setting in settings %}
+          {% set place_count = setting.places|length %}
+          <div><dt>{{ setting.name }}</dt><dd>{{ place_count }} {{ "place" if place_count == 1 else "places" }} · {{ "Has map" if setting.picture else "No map" }}</dd></div>
+        {% endfor %}
+      </dl>
+    {% endif %}
+    <form method="post" enctype="multipart/form-data" action="{{ url_for('upload_setting').path }}">
+      {% if upload_errors and upload_kind == "setting" %}
+        <div role="alert" class="notice">
+          <p>Setting pack could not be uploaded.</p>
+          <ul>{% for problem in upload_errors %}<li>{{ problem }}</li>{% endfor %}</ul>
+        </div>
+      {% endif %}
+      <input type="hidden" name="csrf" value="{{ session.csrf }}">
+      <label class="field-label" for="setting-pack">Setting pack ZIP</label>
+      <input id="setting-pack" name="pack" type="file" accept=".zip,application/zip" aria-describedby="setting-upload-help" required>
+      <p class="section-note" id="setting-upload-help">Upload one setting folder as a ZIP up to 20 MB. The same folder name replaces the installed pack.</p>
+      <button class="button" type="submit">Upload setting pack</button>
+    </form>
+  </section>
+  <section class="campaign-section flow" aria-labelledby="rules-heading">
+    <h2 id="rules-heading">Rules packs</h2>
+    {% set packs = rules_packs|selectattr("pack")|list %}
+    {% if packs %}
+      <ul>{% for choice in packs %}<li>{{ choice.name }}</li>{% endfor %}</ul>
+    {% endif %}
+    <form method="post" enctype="multipart/form-data" action="{{ url_for('upload_rules').path }}">
+      {% if upload_errors and upload_kind == "rules" %}
+        <div role="alert" class="notice">
+          <p>Rules pack could not be uploaded.</p>
+          <ul>{% for problem in upload_errors %}<li>{{ problem }}</li>{% endfor %}</ul>
+        </div>
+      {% endif %}
+      <input type="hidden" name="csrf" value="{{ session.csrf }}">
+      <label class="field-label" for="rules-pack">Rules pack ZIP</label>
+      <input id="rules-pack" name="pack" type="file" accept=".zip,application/zip" aria-describedby="rules-upload-help" required>
+      <p class="section-note" id="rules-upload-help">Upload one rules folder as a ZIP up to 20 MB: rules.toml and, if you like, a pictures folder. The same folder name replaces the installed pack, pictures included.</p>
+      <button class="button" type="submit">Upload rules pack</button>
+    </form>
+  </section>
+  <section class="campaign-section flow" aria-labelledby="storage-heading">
+    <h2 id="storage-heading">Server storage</h2>
+    {% if storage %}
+      <dl class="ledger">
+        <div><dt>Used</dt><dd>{{ "%.1f"|format(storage.used_bytes / 1000000) }} MB
+            ({{ "%.1f"|format(storage.used_percent) }}%)</dd></div>
+        <div><dt>Free</dt><dd>{{ "%.1f"|format(storage.free_bytes / 1000000) }} MB
+            ({{ "%.1f"|format(storage.free_percent) }}%)</dd></div>
+      </dl>
+    {% else %}
+      <p>Server storage information is unavailable.</p>
+    {% endif %}
+    {% if folder_sizes %}
+      <h3>Other folders</h3>
+      <dl class="ledger">
+        {% for name, size in folder_sizes.items() %}
+          <div><dt>{{ name }}</dt><dd>{{ size|filesizeformat if size is not none else "Unavailable" }}</dd></div>
+        {% endfor %}
+      </dl>
+    {% endif %}
+  </section>
+{% endblock %}

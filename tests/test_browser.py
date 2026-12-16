@@ -222,10 +222,9 @@ def test_the_main_play_path(server: str, browser: object, size: str) -> None:
     page.locator("form button[type=submit]").click()
     page.fill("#name", f"check-{size}")
     page.fill("#character", "Wren")
-    page.select_option("#ruleset", "d20")
+    page.select_option("#ruleset", "d20:sample")  # one Rules list: ruleset and pack (D-166)
     page.select_option("#setting", "forest-road")
     page.select_option("#start", "cutpurse_ambush")
-    page.select_option("#rules", "sample")
     # The step-by-step tick sits right by its words, not stretched across the form (#449).
     tick = page.locator(".check-label input").bounding_box()
     words = page.locator(".check-label").bounding_box()

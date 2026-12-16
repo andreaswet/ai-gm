@@ -2160,7 +2160,7 @@ class TurnPipeline:
                     eid, data, seed, state.turn, state.entities[eid].attrs.get("description")
                 )
                 if new
-                else more_deltas(eid, old, data)
+                else more_deltas(eid, old, data, state.entities[eid].attrs.get("description"))
             )
             if picks is not None and isinstance(self.ruleset, PersonStats):
                 stats, why = self.ruleset.person_stats(data.get(STATS))

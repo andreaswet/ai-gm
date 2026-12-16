@@ -267,9 +267,10 @@ def test_meeting_them_again_adds_step_two_once(tmp_path: Path) -> None:
     sheet = session._state.entities["brannoc"].attrs[SHEET]
     assert sheet["step"] == 2 and sheet["link"] == "tova"
     assert sheet["past"] == SHEET_ONE["past"]  # step 1 stays as written
-    # Now he matters, the public fields form his full description (D-152).
+    # Now he matters: his short line, then voice, fighting and temperament (D-152).
     text = session._state.entities["brannoc"].attrs["description"]
     assert text.startswith(SHEET_ONE["looks"]) and text.endswith("Temperament: stubborn.")
+    assert SHEET_ONE["voice"] in text and SHEET_ONE["public_life"] not in text
     session.play_turn("I go to the marsh")
     session.play_turn("I go back to the forge")
     assert script.used() == []  # step 2 is written once
@@ -410,3 +411,11 @@ def test_the_people_tab_cuts_an_old_long_text_until_they_matter(tmp_path: Path) 
     ).strip()
     attrs[SHEET] = {**attrs[SHEET], "step": 2}
     assert {p.id: p.description for p in session.people()}["brannoc"] == long
+
+
+def test_step_two_keeps_a_lasting_change_in_the_short_line() -> None:  # D-152
+    old = {**{k: SHEET_ONE[k] for k in PUBLIC}, "step": 1}
+    _, grown = more_deltas("brannoc", old, SHEET_TWO, "The one-armed smith.")
+    assert grown.value.startswith("The one-armed smith. " + SHEET_ONE["voice"])
+    _, full = more_deltas("brannoc", old, SHEET_TWO)
+    assert full.value.startswith(SHEET_ONE["looks"])

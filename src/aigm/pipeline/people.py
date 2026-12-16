@@ -320,13 +320,19 @@ def sheet_deltas(
     return deltas
 
 
-def more_deltas(eid: str, old: JSON, data: JSON) -> list[StateDelta]:
-    """Deltas that save step 2, added to the sheet without touching step 1, then the full
-    description the public fields form, now the person matters (D-152)."""
+def more_deltas(eid: str, old: JSON, data: JSON, current: str | None = None) -> list[StateDelta]:
+    """Deltas that save step 2, added to the sheet without touching step 1, then a fuller
+    description now the person matters (D-152). The ``current`` short line stays first, as
+    it may hold a lasting change the sheet's looks and public life don't; voice, fighting
+    and temperament follow it. With no current line, all the public fields form it."""
     added = {k: data[k] for k in (*MORE, "teaches", "link") if data.get(k) is not None}
     deltas = [StateDelta("set", eid, SHEET, {**old, **added, STEP: 2})]
     if all(isinstance(old.get(k), str) for k in PUBLIC):
-        deltas.append(StateDelta("set", eid, "description", description(old)))
+        text = description(old)
+        if current:
+            more = [old[k].strip() for k in ("voice", "fighting")]
+            text = " ".join([current.strip(), *more, f"Temperament: {old['temperament'].strip()}."])
+        deltas.append(StateDelta("set", eid, "description", text))
     return deltas
 
 

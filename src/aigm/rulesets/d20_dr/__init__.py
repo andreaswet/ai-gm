@@ -198,6 +198,13 @@ class D20DR:
             luck_die if type(luck_die) is int and luck_die > 0 else 2,
         )
 
+    def sheet_facts(self, character: JSON) -> tuple[tuple[str, str], ...]:
+        """Spells with their ranks, in the words the rules use elsewhere."""
+        known = character.get(casting.SPELL_RANKS)
+        if not isinstance(known, dict) or not known:
+            return ()
+        return (("Spells", ", ".join(f"{n} (rank {r})" for n, r in known.items())),)
+
     def health(self, character: JSON) -> tuple[int, int] | None:
         current, most = sheet.hp(character), sheet.max_hp(character)
         if current is None:
@@ -1072,7 +1079,7 @@ class D20DR:
     ) -> Resolution:
         magic = self.pack.magic
         name = casting.find(magic.spells, action.params.get("spell")) if magic else None
-        rank = (changes[action.actor].get("spells") or {}).get(name) if name else None
+        rank = (changes[action.actor].get(casting.SPELL_RANKS) or {}).get(name) if name else None
         if magic is not None and name is not None and type(rank) is int:
             ranks = magic.spells[name]
             now = {name: ranks[max(1, min(rank, len(ranks))) - 1]}
@@ -1083,7 +1090,7 @@ class D20DR:
         )
         who = changes.name(action.actor)
         summary = (
-            f"{who} has no spells left before sunset"
+            f"{who} has no spells left until the next sunset"
             if ok is None
             else f"{who} casts a spell" + ("" if ok else ", and it fizzles")
         )

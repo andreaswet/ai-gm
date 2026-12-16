@@ -26,6 +26,8 @@ from aigm.rulesets.d20_dr.sheet import DAY, HOUR, MINUTE, ROUND, Changes
 
 TIMES = {"action": (0, 0), "minute": (-2, MINUTE), "hour": (-4, HOUR)}
 """How long a ritual takes: the DR change and the time it adds."""
+SPELL_RANKS = "_spells"
+"""A character's spells and their ranks; ``sheet_facts`` shows them to the player."""
 SHEET_KEYS = (
     "temp_hp",
     "rituals",
@@ -37,7 +39,7 @@ SHEET_KEYS = (
     "died_at",
     "prayers",
     "_prayed",
-    "spells",
+    SPELL_RANKS,
     "_spelled",
 )
 
@@ -400,9 +402,9 @@ SPELLS = Daily(
     "_spelled",
     "spells before sunset",
     "cast spells",
-    "cast all the spells they can before sunset",
+    "cast all the spells they can until the next sunset",
     "The spell fizzles.",
-    "before sunset",
+    "before the next sunset",
     DAY // 2,
 )
 
@@ -443,7 +445,7 @@ def cast_spell(
     """Cast a known spell at its rank, from the casts left before sunset; as ``pray``."""
     magic = _magic(pack)
     char, who = changes[eid], changes.name(eid)
-    known = char.get("spells") if isinstance(char.get("spells"), dict) else {}
+    known = char.get(SPELL_RANKS) if isinstance(char.get(SPELL_RANKS), dict) else {}
     name = find(magic.spells, params.get("spell"))
     if name is None or type(known.get(name)) is not int:
         listed = ", ".join(f"{n} (rank {r})" for n, r in known.items()) or "none"

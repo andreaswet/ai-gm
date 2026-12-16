@@ -37,7 +37,7 @@ def rs() -> D20DR:
 
 def _state(rs: D20DR, ann: dict | None = None, clock: int = 0) -> dict:
     base = {**rs.new_character({"name": "Ann"}), "spirit": 1, "kind": "character"}
-    base.update({"hp": 6, "max_hp": 6, "class": "hexer", "spells": {"Bone bolt": 2}})
+    base.update({"hp": 6, "max_hp": 6, "class": "hexer", "_spells": {"Bone bolt": 2}})
     rat = {"kind": "character", "name": "Rat", "hp": 20, "max_hp": 20, "armor": 0}
     return {
         "entities": {"ann": {**base, **(ann or {})}, "rat": rat},
@@ -56,7 +56,7 @@ def test_a_spell_works_at_its_rank(rs):
     done = _cast(rs, _state(rs), "Bone bolt", Script(1, 11, 3, 4), targets=["rat"])
     assert done.success and done.details["test_label"] == "Bone bolt"
     assert any(d.path == "hp" and d.value == 13 for d in done.deltas)
-    assert "Ann can cast spells 2 times before sunset." in done.details["notes"]
+    assert "Ann can cast spells 2 times before the next sunset." in done.details["notes"]
     assert next(d.value for d in done.deltas if d.path == "_spelled")["left"] == 1
 
 
@@ -75,7 +75,7 @@ def test_the_casts_come_back_at_sunset_not_dawn(rs):
     assert _cast(rs, noon, "Bone bolt", Script(1, 15, 1, 1), targets=["rat"]).success
     dawn = _state(rs, {"_spelled": {"day": 0, "left": 0}}, clock=DAY + 1)  # spent last night
     done = _cast(rs, dawn, "Bone bolt", Script(), targets=["rat"])
-    assert done.success is False and "no spells left before sunset" in done.summary
+    assert done.success is False and "no spells left until the next sunset" in done.summary
 
 
 def test_only_known_spells(rs):
@@ -87,7 +87,7 @@ def test_a_level_up_learns_a_new_spell_or_raises_a_known_one(rs):
     names = list(rs.pack.magic.spells)  # Bone bolt, Far look, Hush
     changes = Changes(_state(rs))
     growth.level_up(rs.pack, rs.pack.levels, changes, "ann", Script(*[2] * 6, 1))
-    assert changes["ann"]["spells"] == {"Bone bolt": 3}
+    assert changes["ann"]["_spells"] == {"Bone bolt": 3}
     full = {"Bone bolt": 3, "Far look": 3, "Hush": 1}  # Hush has one rank only
     assert creation.next_spell(rs.pack, full, Dice(1)) == ""
     assert creation.next_spell(rs.pack, {"Bone bolt": 3}, Script(1, 2)) == names[1]
@@ -96,9 +96,15 @@ def test_a_level_up_learns_a_new_spell_or_raises_a_known_one(rs):
 
 def test_a_new_hexer_knows_one_spell_at_rank_1(rs):
     sheet = rs.finish(rs.roll_rest({"class": "hexer", "name": "Nell"}, Dice(5)))
-    assert list(sheet["spells"].values()) == [1]
+    assert list(sheet["_spells"].values()) == [1]
 
 
 def test_a_spell_needs_its_ranks():
     with pytest.raises(ValueError, match="one effect row per rank"):
         read({"magic": {}, "spells": {"Odd": {"ranks": []}}}, {})
+
+
+def test_the_sheet_shows_spells_with_their_ranks(rs):
+    hexer = {"_spells": {"Bone bolt": 2, "Hush": 1}}
+    assert rs.sheet_facts(hexer) == (("Spells", "Bone bolt (rank 2), Hush (rank 1)"),)
+    assert rs.sheet_facts({}) == ()

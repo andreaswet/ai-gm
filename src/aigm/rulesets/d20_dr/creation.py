@@ -512,7 +512,8 @@ def finish(c: Creation, pack: Any, draft: JSON) -> JSON:
         "coins": {"silver": kit["silver"]},
         "features": list(kit["features"]),
         **({"prayers": list(kit["prayers"])} if kit.get("prayers") else {}),
-        **({"spells": dict(kit["spells"])} if kit.get("spells") else {}),
+        # Kept off the raw sheet: the ruleset shows them with their ranks (sheet_facts).
+        **({"_spells": dict(kit["spells"])} if kit.get("spells") else {}),
         # The feature's own words, for the player and the narrator (D-122).
         "feature_text": {
             f: pack.features[f].text for f in kit["features"] if pack.features[f].text

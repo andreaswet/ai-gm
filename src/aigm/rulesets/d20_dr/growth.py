@@ -56,11 +56,11 @@ def level_up(pack: RulesPack, levels: Levels, changes: Changes, eid: str, dice: 
             changes.notes.append(f"{who} learns the prayer {prayer}.")
             parts.append(f"prayer: {prayer}")
     if klass is not None and klass.spells:
-        known = dict(changes[eid].get("spells") or {})
+        known = dict(changes[eid].get("_spells") or {})
         spell = next_spell(pack, known, dice)
         if spell:
             rank = known.get(spell, 0) + 1
-            changes.set(eid, "spells", {**known, spell: rank})
+            changes.set(eid, "_spells", {**known, spell: rank})
             changes.notes.append(f"{who} knows {spell} at rank {rank} now.")
             parts.append(f"spell: {spell} rank {rank}")
     return parts

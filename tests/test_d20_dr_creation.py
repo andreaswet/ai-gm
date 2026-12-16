@@ -41,6 +41,8 @@ def test_it_offers_creation_and_coins(rs):
         "diver",
         "chaplain",
         "hexer",
+        "cursed",
+        "fable",
         "roll",
     }
     assert all(s.open == 1 for s in steps)
@@ -85,7 +87,7 @@ def test_a_rolled_character_is_a_whole_sheet(rs):
         assert sheet["hp"] == sheet["max_hp"] >= 1
         assert 1 <= sheet["luck"] <= sheet["luck_die"]
         assert sheet["class"] in rs.pack.creation.classes
-        assert [t["table"] for t in sheet["traits"]] == ["habit", "look"]
+        assert [t["table"] for t in sheet["traits"]][-2:] == ["habit", "look"]
         assert set(sheet["coins"]) == {"silver"}
         for path, value in sheet.items():
             if path in ("hp", "max_hp", "luck", "luck_die", "armor", "coins", "class"):

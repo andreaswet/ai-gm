@@ -19,12 +19,14 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from aigm.core import GameState
+from aigm.core import GameState, apply_delta
 from aigm.dice import Dice
 from aigm.pipeline.items import ITEMS, carried
 from aigm.ruleset import JSON, Action, ClockUnit, Ruleset, StateDelta, Tasks
 
 TASKS = "tasks"
+TASK_ROLLED = "task_roll"
+"""The resolution detail the pipeline sets when a task's own roll resolved: its success."""
 KEYS = ("id", "name", "roll", "successes", "failures", "time", "points", "item", "done", "failed")
 """What a pack may write for a task; code adds progress, fails and status."""
 
@@ -144,7 +146,10 @@ def task_deltas(
     deltas = [] if isinstance(cost, str) else cost
     time = _time(tried.task, units)
     if isinstance(time, int) and time > 0 and isinstance(ruleset, Tasks):
-        deltas += ruleset.task_time(tried.actor, time, state.to_json(), dice)
+        paid = state  # time runs on the paid state, so its own changes don't undo the cost
+        for delta in deltas:
+            paid = apply_delta(paid, delta)
+        deltas += ruleset.task_time(tried.actor, time, paid.to_json(), dice)
     rows = [dict(t) for t in state.entities[tried.place].attrs.get(TASKS) or []]
     t = next(r for r in rows if r.get("id") == tried.task["id"])
     t["progress" if success else "fails"] = t.get("progress" if success else "fails", 0) + 1

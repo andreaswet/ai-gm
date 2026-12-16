@@ -172,3 +172,38 @@ def test_task_time_runs_the_rulesets_clock() -> None:
     deltas = RS.task_time("pc", STRETCH, state.to_json(), Dice(seed=1))
     assert deltas[0].target == "@clock" and deltas[0].value == STRETCH
     assert any(d.target == "pc" and d.path == "injuries" and not d.value for d in deltas)
+
+
+def test_a_try_whose_roll_never_happened_is_not_counted() -> None:
+    # The orc goes first and the task's roll never happens (seed 4): nothing is counted.
+    state = _state()
+    state.scene.present.append("orc")
+    state.add(Entity("orc", "character", {"name": "Orc"}))
+    state.entities["pc"].attrs["hp"] = 1
+    usage = Usage(0, 0, 0.0)
+    first = {"kind": "freeform", "task": "wheel", "foes": [{"id": "orc", "danger": "dire"}]}
+    intent = FakeProvider([Completion(json.dumps({**first, "surprise": ["orc"]}), usage)])
+    narrator = FakeProvider([Completion("The orc strikes first.", usage)])
+    extractor = FakeProvider([Completion(json.dumps({"deltas": []}), usage)])
+    with MemoryStore(":memory:") as memory:
+        pipeline = TurnPipeline(
+            RS, Providers(intent, narrator, extractor), memory, TurnPrompts.load(), "pc"
+        )
+        after = pipeline.run("I work at the wheel.", state, 4).state
+    (task,) = after.entities["mill"].attrs[TASKS]
+    assert task.get("progress", 0) + task.get("fails", 0) == 0
+
+
+def test_task_time_runs_on_the_paid_state(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[int] = []
+
+    def time(actor: str, amount: int, state: dict, dice: Dice) -> list:
+        seen.append(state["entities"][actor]["wp"])
+        return []
+
+    monkeypatch.setattr(RS, "task_time", time)
+    state = _state()
+    tried = task_try({"task": "wheel"}, state, "pc", RS, UNITS)
+    assert isinstance(tried, tuple)
+    task_deltas(tried[0], True, state, RS, UNITS, Dice(seed=1))
+    assert seen == [state.entities["pc"].attrs["wp"] - 1]

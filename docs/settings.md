@@ -167,6 +167,12 @@ text = "The river runs red for an hour."
   crime is wanted there, the law comes; code sets the fine or the time in the
   cells from the rules pack, and what the player can't pay is owed for a week
   (D-143). Without a keeper anywhere, crimes are only remembered (D-083).
+- **Placed treasure** is optional on a place: `specials` lists treasures laid
+  there the first time the party arrives (D-138). Either write one out (name,
+  history, category, item, effect) or name a rules-pack card by its ID, such as
+  `specials = [{ card = "legend-grimjaw" }]`, to lay that card with all its
+  powers, name and history (D-142). A card is laid once a game; a card ID the
+  rules pack doesn't have stops the campaign from being created.
 - **Personalities** are optional. Each `[[personalities]]` block has a `name`,
   what they `wants`, what `wins_over` them, and a `rarity` of `common`,
   `less common` or `rare`. A pack that lists any replaces the built-in types

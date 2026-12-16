@@ -813,6 +813,9 @@ class D20:
         schools = pack.magic.schools if pack.magic else ()
         return treasure.draw(pack.treasures, count, drawn, dice, pack.spells, schools)
 
+    def treasure_card(self, card_id: str) -> Find | None:
+        return treasure.placed(self.pack.treasures, card_id)
+
     def spring_trap(self, trap: JSON, victim: str, state: JSON, dice: Dice) -> Resolution:
         return hazards.spring_trap(self, trap, victim, state, dice)
 

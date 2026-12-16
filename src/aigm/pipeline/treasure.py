@@ -25,6 +25,8 @@ SPECIALS = "specials"
 """A setting place's named treasures placed by hand, laid there on first entry (D-138)."""
 TRAPS = "traps"
 """A place's traps still to spring on the first character to search it (issue #593)."""
+CARD = "card"
+"""A hand-placed treasure's rules-pack card ID, laid with all its powers (issue #623)."""
 POINTS_TO = "points_to"
 """A clue's place ID: where it leads (D-138)."""
 FIELDS = ("category", "item", "effect", "spell", "skill", "name", "history")
@@ -97,7 +99,16 @@ def draw_deltas(state: GameState, deck: object, dice: Dice) -> list[StateDelta]:
     items = carried(place.attrs)
     hidden, books = dict(record.get(HIDDEN) or {}), dict(record.get(GRIMOIRES) or {})
     traps = list(place.attrs.get(TRAPS) or [])
-    for find in deck.draw_treasure(count, drawn, dice) if count else ():
+    # Cards the setting placed here by ID, such as a legendary item (issue #623): laid
+    # with all their powers, once a game, and kept out of this turn's draw.
+    cards = [r.get(CARD) for r in placed if isinstance(r, dict)] if isinstance(placed, list) else []
+    by_hand = [
+        f
+        for c in dict.fromkeys(cards)
+        if isinstance(c, str) and c not in drawn and (f := deck.treasure_card(c)) is not None
+    ]
+    out = [*drawn, *(f.special["card"] for f in by_hand if f.special)]
+    for find in [*(deck.draw_treasure(count, out, dice) if count else ()), *by_hand]:
         if find.special is None:
             taken = {*_names(state), *known, *items, *hidden, *books}
             key = next((k for k in items if k.lower() == find.item.lower()), find.item)

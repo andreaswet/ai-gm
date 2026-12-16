@@ -558,6 +558,11 @@ class TreasureDeck(Protocol):
         find's name is never one of them, so it can't be mistaken for ordinary gear."""
         ...
 
+    def treasure_card(self, card_id: str) -> Find | None:
+        """The special card ``card_id`` as a find a setting may place by hand, with all
+        its fixed powers, or ``None`` when the deck has no such card (issue #623)."""
+        ...
+
 
 @runtime_checkable
 class Traps(Protocol):

@@ -1652,10 +1652,6 @@ class TurnPipeline:
             new_state, new_state.pcs(self.player_id), units, dice, quiet
         )
         new_state = _apply_scene(self.ruleset, new_state, came_back, turn, laid, dropped)
-        # A place's threat grows with time spent there (D-160).
-        grown, threat_text = threat_deltas(state, new_state, self.threats, units)
-        new_state = _apply_scene(self.ruleset, new_state, grown, turn, laid, dropped)
-        brief += threat_text
         # A try at a task here, counted and paid by code (D-145).
         task_text = ""
         tried = task_try(intent_out, state, acting, self.ruleset, units)
@@ -1667,6 +1663,10 @@ class TurnPipeline:
                 tried[0], success, new_state, self.ruleset, units, dice
             )
             new_state = _apply_scene(self.ruleset, new_state, counted, turn, laid, dropped)
+        # A place's threat grows with time spent there, a task's time too (D-160).
+        grown, threat_text = threat_deltas(state, new_state, self.threats, units)
+        new_state = _apply_scene(self.ruleset, new_state, grown, turn, laid, dropped)
+        brief += threat_text
         omen = None
         if isinstance(intent_out, dict) and isinstance(intent_out.get("omen"), dict):
             if omen_open(state, self.omens, self.goal, units):

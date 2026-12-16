@@ -103,3 +103,25 @@ def test_the_narrator_hears_the_threat_each_turn() -> None:
     narrator = providers.narrator.calls[0].messages[-1]["content"]
     assert "Threat at The Keep: Guards walk the halls. Level 1 of 6" in narrator
     assert level(result.state, "keep") == 1
+
+
+def test_a_tasks_time_raises_the_threat() -> None:
+    """A task try's time cost counts, since the threat is reckoned after it."""
+    import test_tasks
+
+    state = test_tasks._state()
+    usage = Usage(0, 0, 0.0)
+    providers = Providers(
+        FakeProvider(
+            [Completion('{"kind":"freeform","task":"wheel","foes":[],"surprise":[]}', usage)]
+        ),
+        FakeProvider([Completion("You work at the wheel.", usage)]),
+        FakeProvider([Completion('{"deltas": []}', usage)]),
+    )
+    with MemoryStore(":memory:") as memory:
+        pipeline = TurnPipeline(test_tasks.RS, providers, memory, TurnPrompts.load(), "pc")
+        pipeline.threats = {"mill": Threat("The miller's dogs.", "The dogs attack.")}
+        after = pipeline.run("I work at the wheel.", state, 7).state
+    assert after.clock >= test_tasks.STRETCH
+    assert level(after, "mill") == 2
+    assert "Level 2 of 6" in providers.narrator.calls[0].messages[-1]["content"]

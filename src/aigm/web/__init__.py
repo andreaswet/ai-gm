@@ -1057,6 +1057,17 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
                 return play_page(request, name, session, status_code=400, error=str(exc))
         return RedirectResponse(request.url_for("play", name=name).path, status_code=303)
 
+    @app.post("/campaigns/{name}/pin")
+    def pin_job(request: Request, name: str, job: Field = "", csrf: Field = "") -> Response:
+        """Pin a job on top of the Jobs drawer, or unpin it (issue #585). No turn is played."""
+        verify_form(request, csrf)
+        with open_campaign(existing_campaign_path(name)) as session:
+            try:
+                session.pin_job(job)
+            except ValueError as exc:
+                return play_page(request, name, session, status_code=400, error=str(exc))
+        return RedirectResponse(request.url_for("play", name=name).path + "#jobs", status_code=303)
+
     @app.post("/campaigns/{name}/press")
     def press(
         request: Request,

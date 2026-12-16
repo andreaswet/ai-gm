@@ -241,6 +241,8 @@ them in five lists, and leave each out when nothing like it happened:
   driven off or talked down", with no trip back to the giver), and `reward`
   (what was promised, or "nothing said"). A promise is not payment: coins or
   items change hands only in `items`, when the story shows them handed over.
+  Add `place` (a place ID from Existing entities) only when the job clearly
+  leads to that saved place.
   Add `quote` only when the player's input this turn already agrees to it.
 - `job_accepted`: the player's input this turn agrees to an offered job. Give
   the `job` ID and `quote`: the player's exact words that agree. Narration alone

@@ -11,6 +11,9 @@
     {% if campaign_map.found %}
       <p class="map-location"><span class="map-pin" aria-hidden="true"></span>You are here · {{ campaign_map.found[0].name }}</p>
     {% endif %}
+    {% if campaign_map.jobs and not campaign_map.found %}
+      <p class="map-location">A ringed dot is a place a job leads to.</p>
+    {% endif %}
     {% if campaign_map.other %}
       <p class="map-switch"><a href="{{ url_for('campaign_map', name=name).path }}{% if campaign_map.place or campaign_map.found %}?whole=true{% endif %}">Show the map of {{ campaign_map.other }}</a></p>
     {% elif campaign_map.beyond %}
@@ -24,6 +27,7 @@
       <article class="map-place"{% if loop.first %} aria-current="location"{% endif %}>
         <h2>{% if loop.first %}<span class="map-pin" aria-hidden="true"></span> {% endif %}{{ place.name }}</h2>
         <p>{{ place.description }}</p>
+        {% for goal in campaign_map.jobs.get(place.id, ()) %}<p class="map-job-goal">Job: {{ goal }}</p>{% endfor %}
       </article>
     {% endfor %}
   </section>
@@ -35,7 +39,8 @@
       {# On a phone a tap on the map, away from the dots, opens it full-screen to zoom (issue #453). #}
       <button class="map-full-open" type="button" data-opens="map-full" aria-haspopup="dialog" aria-label="Open the map full-screen"></button>
       {% for point in campaign_map.points %}
-        <a class="map-dot" href="#map-place-{{ point.id }}" aria-label="{{ point.name }}"
+        {% set goals = campaign_map.jobs.get(point.id, ()) %}
+        <a class="map-dot{% if goals %} map-dot-job{% endif %}" href="#map-place-{{ point.id }}" aria-label="{{ point.name }}{% if goals %}, job{% endif %}"
            title="{{ point.name }}" style="--x: {{ point.x }}%; --y: {{ point.y }}%"></a>
       {% endfor %}
       {% if campaign_map.marker %}
@@ -55,6 +60,7 @@
           <article class="map-place" id="map-place-{{ point.id }}" tabindex="-1"{% if point == campaign_map.marker %} data-current{% endif %}>
             <h2>{{ point.name }}</h2>
             <p>{{ point.description }}</p>
+            {% for goal in campaign_map.jobs.get(point.id, ()) %}<p class="map-job-goal">Job: {{ goal }}</p>{% endfor %}
           </article>
         {% endfor %}
       </figcaption>

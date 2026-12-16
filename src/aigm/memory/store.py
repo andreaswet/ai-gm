@@ -149,6 +149,27 @@ class MemoryStore:
             "(id INTEGER PRIMARY KEY CHECK (id = 1), record TEXT NOT NULL)"
         )
 
+    def pinned_job(self) -> str | None:
+        """The job the player pinned in the Jobs drawer (issue #585), if any. Not game state:
+        nothing in a turn reads it, so replay and undo leave it alone (D-172)."""
+        self._pin_table()
+        row = self._connection.execute("SELECT job FROM pinned_job WHERE id = 1").fetchone()
+        return None if row is None else row["job"]
+
+    def set_pinned_job(self, job: str | None) -> None:
+        with self._connection:
+            self._pin_table()
+            self._connection.execute("DELETE FROM pinned_job")
+            if job is not None:
+                self._connection.execute("INSERT INTO pinned_job (id, job) VALUES (1, ?)", (job,))
+
+    def _pin_table(self) -> None:
+        # Made on first use, like the successor table, so older files still open (D-034).
+        self._connection.execute(
+            "CREATE TABLE IF NOT EXISTS pinned_job "
+            "(id INTEGER PRIMARY KEY CHECK (id = 1), job TEXT NOT NULL)"
+        )
+
     def load_campaign(self) -> tuple[str, int, str, GameState]:
         row = self._connection.execute("SELECT * FROM campaign WHERE id = 1").fetchone()
         if row is None:

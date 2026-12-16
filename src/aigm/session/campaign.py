@@ -66,7 +66,7 @@ from aigm.pipeline.deaths import dead
 from aigm.pipeline.extraction import LAST_PLACE, matters, shortened
 from aigm.pipeline.intent import START_FOE
 from aigm.pipeline.items import ITEMS, carried
-from aigm.pipeline.jobs import STATUSES, jobs
+from aigm.pipeline.jobs import OPEN, STATUSES, jobs, next_step
 from aigm.pipeline.prepared import heard_rumors, start_goal, start_rumors
 from aigm.pipeline.relations import relationship, step
 from aigm.pipeline.threats import threat_line
@@ -429,6 +429,8 @@ class MapView:
     first. Their ``x`` and ``y`` are unused. Empty on a map."""
     beyond: bool = False
     """Whether the party is beyond the map, so the setting's map links back to the list."""
+    jobs: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    """The goals of the open jobs that lead to each place shown, by place ID (issue #585)."""
 
 
 @dataclass(frozen=True)
@@ -520,6 +522,13 @@ class JobView:
     steps: tuple[tuple[str, str, bool], ...]
     """``(step, done when, done)`` for each step."""
     reason: str = ""
+    place: str | None = None
+    """The name of the saved place the job leads to (issue #585)."""
+    map_link: tuple[str, bool] | None = None
+    """``(place ID, whole)``: the plotted place the Map marks for this job, and whether it is
+    on the setting's map rather than the site map the party is at."""
+    pinned: bool = False
+    next_step: str | None = None
 
 
 def create_campaign(
@@ -1537,11 +1546,29 @@ class CampaignSession:
                 for e in self._state.entities.values()
                 if e.kind == "place" and e.attrs.get("beyond") is True
             ]
+            open_jobs = jobs(self._state, OPEN)
+            leads = {j: self._state.place_chain(job.get("place")) for j, job in open_jobs.items()}
+
+        def marks(shown: Collection[str]) -> dict[str, tuple[str, ...]]:
+            """Each open job's goal under the most specific place of its chain shown here."""
+            goals: dict[str, tuple[str, ...]] = {}
+            for jid, places in leads.items():
+                if at := next((p.id for p in places if p.id in shown), None):
+                    goals[at] = (*goals.get(at, ()), open_jobs[jid]["goal"])
+            return goals
+
         beyond = beyond and setting.picture is not None  # past the setting's map (D-141)
         if beyond and not whole:
             here = chain[0].id
             found = sorted(found[::-1], key=lambda p: p.id != here)  # here, then newest
-            return MapView("Beyond the map", (), None, other=setting.name, found=tuple(found))
+            return MapView(
+                "Beyond the map",
+                (),
+                None,
+                other=setting.name,
+                found=tuple(found),
+                jobs=marks({p.id for p in found}),
+            )
         site = next((place for place in chain if place.id in setting.place_maps), None)
         if site is None and setting.picture is None:
             return None
@@ -1558,10 +1585,65 @@ class CampaignSession:
                 None,
                 None if beyond else other,
                 beyond=beyond,
+                jobs=marks(points),
             )
         other = setting.name if setting.picture is not None else None
         name = entity_title(shown.attrs) or shown.id
-        return MapView(name, tuple(points.values()), marker, True, shown.id, other)
+        return MapView(
+            name, tuple(points.values()), marker, True, shown.id, other, jobs=marks(points)
+        )
+
+    def pin_job(self, job: str) -> None:
+        """Pin an accepted job on top of the Jobs drawer, or unpin with ``""`` (issue #585).
+        Kept beside the story, not in it (D-172). Raises ``ValueError`` for any other job."""
+        with self._open() as store:
+            if job and job not in jobs(self._state, ("accepted",)):
+                raise ValueError("Only a job the party has accepted can be pinned.")
+            store.set_pinned_job(job or None)
+
+    def _job_link(self, state: GameState, place: str | None) -> tuple[str, bool] | None:
+        """``(place ID, whole)`` for a job's place: the most specific place of its chain
+        plotted on the site map the party is at, else on the setting's map, if any."""
+        setting = self.setting
+        if setting is None or not setting.has_map_tab or state.beyond_map():
+            return None
+        here = state.place_chain(state.scene.location)
+        site = next((p.id for p in here if p.id in setting.place_maps), None)
+        whole = self._map_points.get(None, {}) if setting.picture is not None else {}
+        for p in state.place_chain(place):
+            if site is not None and p.id in self._map_points.get(site, {}):
+                return p.id, False
+            if p.id in whole:
+                return p.id, True
+        return None
+
+    def _job_views(self, state: GameState) -> tuple[JobView, ...]:
+        """Every job: the pinned one first, then accepted, offered, done, failed and dropped
+        (D-064)."""
+        order = ("accepted", "offered", *(s for s in STATUSES if s not in OPEN))
+        with self._open() as store:
+            pinned = store.pinned_job()
+        views = []
+        for jid, job in jobs(state).items():
+            giver = state.entities.get(job["giver"])
+            place = state.entities.get(job.get("place") or "")
+            views.append(
+                JobView(
+                    jid,
+                    (entity_title(giver.attrs) if giver else None) or job["giver"],
+                    job["goal"],
+                    job["asked"],
+                    job["reward"],
+                    job["status"],
+                    tuple((s["text"], s["done_when"], s["done"]) for s in job["steps"]),
+                    job.get("reason", ""),
+                    (entity_title(place.attrs) or place.id) if place else None,
+                    self._job_link(state, job.get("place")),
+                    jid == pinned and job["status"] == "accepted",
+                    next_step(job),
+                )
+            )
+        return tuple(sorted(views, key=lambda v: (not v.pinned, order.index(v.status))))
 
     def people(self) -> list[PersonView]:
         """Everyone the player has met, newest first: anyone who has been in the scene with
@@ -1620,7 +1702,7 @@ class CampaignSession:
             sheet=sheet,
             party=tuple(self._party(state)) if state.party else (),
             player_id=lead,
-            jobs=_job_views(state),
+            jobs=self._job_views(state),
             rumors=tuple(heard_rumors(state, self.setting.rumors if self.setting else ())),
             abilities=self._abilities(state),
             bonds=_bond_views(state),
@@ -1956,24 +2038,3 @@ def _for_player(attrs: JSON) -> JSON:
     for slot, row in in_use(attrs).items():  # a special find by its name (D-136)
         shown[slot] = row["find"]
     return shown
-
-
-def _job_views(state: GameState) -> tuple[JobView, ...]:
-    """Every job, accepted first, then offered, done, failed and dropped (D-064)."""
-    order = ("accepted", "offered", *(s for s in STATUSES if s not in ("accepted", "offered")))
-    views = []
-    for jid, job in jobs(state).items():
-        giver = state.entities.get(job["giver"])
-        views.append(
-            JobView(
-                jid,
-                (entity_title(giver.attrs) if giver else None) or job["giver"],
-                job["goal"],
-                job["asked"],
-                job["reward"],
-                job["status"],
-                tuple((s["text"], s["done_when"], s["done"]) for s in job["steps"]),
-                job.get("reason", ""),
-            )
-        )
-    return tuple(sorted(views, key=lambda v: order.index(v.status)))

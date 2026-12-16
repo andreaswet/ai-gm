@@ -420,7 +420,7 @@ class TurnPrompts:
         *,
         intent: int = 13,
         narrator: int = 8,
-        extractor: int = 22,
+        extractor: int = 23,
         foe: int = 3,
         foe_choice: int = 3,
         sheet: int = 4,

@@ -59,7 +59,7 @@ from aigm.rulesets.d20_dr.sea import HEADINGS, STORES, Sea
 from aigm.rulesets.d20_dr.sheet import Changes
 
 SEA_FIGHT_ACTIONS = ("ship_turn", "crew_morale", "sing")
-MAGIC_TESTS = ("use_relic", "cast_ritual")  # their Spirit tests take luck
+MAGIC_TESTS = ("use_relic", "cast_ritual", "pray")  # their Spirit tests take luck
 """What may be done in a sea fight: the ship's turn, and a morale test the GM calls."""
 CODE_ONLY = (
     *ABILITIES,
@@ -241,6 +241,8 @@ class D20DR:
         magic = self.pack.magic
         relics, rituals = (magic.relics, magic.rituals) if magic is not None else ({}, {})
         relic = {**({"enum": list(relics)} if relics else {"type": "string"})}
+        prayers = magic.prayers if magic is not None else {}
+        prayer = {**({"enum": list(prayers)} if prayers else {"type": "string"})}
         ritual = {**({"enum": list(rituals)} if rituals else {"type": "string"})}
         targets = {"type": "array", "items": {"type": "string"}}
         songs = self.pack.sea.shanties if self.pack.sea is not None else {}
@@ -389,6 +391,15 @@ class D20DR:
                     "properties": {
                         "kind": {"const": "use_relic"},
                         "params": {"properties": {"relic": relic, "targets": targets}},
+                    },
+                },
+                {
+                    "description": "Say a prayer the character knows, from the day's "
+                    "prayers. It takes the action; some need a Spirit test. Name the targets "
+                    "when it has any.",
+                    "properties": {
+                        "kind": {"const": "pray"},
+                        "params": {"properties": {"prayer": prayer, "targets": targets}},
                     },
                 },
                 {
@@ -600,6 +611,7 @@ class D20DR:
             "cast_ritual": self._cast_ritual,
             "learn_ritual": self._learn_ritual,
             "level_up": self._level_up,
+            "pray": self._pray,
             "learn_shanty": self._learn_shanty,
             "share_plunder": self._share_plunder,
             "ship_turn": self._ship_turn,
@@ -956,7 +968,8 @@ class D20DR:
     ) -> None:
         """Give a harmful power's targets with no HP yet their fight numbers, as a first
         attack would."""
-        name = casting.find(table, action.params.get("relic") or action.params.get("ritual"))
+        asked = [action.params.get(k) for k in ("relic", "ritual", "prayer")]
+        name = casting.find(table, next((a for a in asked if a), None))
         if name is None or table[name].effect != "harm":
             return
         for target in action.params.get("targets") or ():
@@ -1011,6 +1024,28 @@ class D20DR:
             f"{who} has no rituals left today"
             if ok is None
             else f"{who} casts a ritual" + ("" if ok else ", and it fails")
+        )
+        return self._magic_result(bool(ok), summary, changes, strike)
+
+    def _pray(
+        self,
+        action: Action,
+        state: JSON,
+        changes: Changes,
+        dice: Dice,
+        over: fight.Overrides | None = None,
+    ) -> Resolution:
+        if self.pack.magic is not None:
+            self._ready_targets(action, changes, dice, self.pack.magic.prayers)
+        here, party = self._magic_here(state, action.actor)
+        ok, strike = casting.pray(
+            self.pack, changes, action.actor, action.params, dice, here, party, over
+        )
+        who = changes.name(action.actor)
+        summary = (
+            f"{who} has no prayers left today"
+            if ok is None
+            else f"{who} prays" + ("" if ok else ", unanswered")
         )
         return self._magic_result(bool(ok), summary, changes, strike)
 
@@ -1621,6 +1656,7 @@ class D20DR:
             "escape": self._escape,
             "use_relic": self._use_relic,
             "cast_ritual": self._cast_ritual,
+            "pray": self._pray,
         }.get(action.kind, self._attack)
         # A reroll rolls everything anew; any other spend keeps the other rolls as they fell.
         # Magic rerolls only its Spirit tests (the caster's and a helper's): the day's casts

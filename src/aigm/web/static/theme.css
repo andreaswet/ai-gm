@@ -2164,8 +2164,10 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 .ability { padding-block: var(--space-2); border-block-end: var(--stroke) solid var(--paper-edge); }
 .ability p { margin: var(--space-1) 0; }
 .ability .muted, .ability-owner .muted { color: var(--muted); }
-.ability-cost { font-size: .85em; color: var(--muted); }
-.ability form { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-block-start: var(--space-2); }
+.ability-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2); }
+.ability-cost { flex: none; font-size: .85em; color: var(--muted); }
+.ability > .fight-button, .ability-pick { max-inline-size: 20rem; margin-block-start: var(--space-2); }
+.ability-group { margin: var(--space-3) 0 0; font-size: .8125rem; }
 
 /* Undo last turn (D-085): a quiet fold under the composer. */
 .undo-turn { margin-block-start: var(--space-2); color: var(--muted); font-size: .85rem; }

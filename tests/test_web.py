@@ -1778,12 +1778,20 @@ def test_waiting_roll_shows_push_and_continue(client: TestClient, tmp_path: Path
             rules_pack="sample",
             data_dir=data,
         )
+    with closing(sqlite3.connect(data / "push.sqlite3")) as db, db:
+        (raw,) = db.execute("SELECT initial_state FROM campaign").fetchone()
+        state = json.loads(raw)
+        state["entities"]["player"]["abilities"] = ["Reed-sense"]
+        db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
     token = login(client)
     climb = '{"kind":"test","params":{"skill":"Climbing","banes":["wet rock"]}}'
     played = client.post("/campaigns/push/turn", data={"action": climb, "csrf": token})
     assert played.status_code == 200
     page = played.text
     assert "Your roll is waiting. What do you do?" in page
+    # No Use button while the roll waits: the drawer says why instead (#584).
+    assert 'value="ability:Reed-sense"' not in page
+    assert "Not now: settle the waiting roll first." in page
     assert "<dt>Roll</dt><dd>17 against 16</dd>" in page
     # Each choice says in one visible line what it does and costs; each condition what it
     # harms; Continue is the default button and says what it does too (#451).
@@ -2526,11 +2534,16 @@ def test_the_abilities_drawer_uses_an_ability(client: TestClient, tmp_path: Path
     with closing(sqlite3.connect(tmp_path / "campaigns" / "gift.sqlite3")) as db, db:
         (raw,) = db.execute("SELECT initial_state FROM campaign").fetchone()
         state = json.loads(raw)
-        state["entities"]["player"]["abilities"] = ["Stout", "Reed-sense"]
+        state["entities"]["player"]["abilities"] = ["Stout", "Reed-sense", "Scent of prey"]
         db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
     page = client.get("/campaigns/gift").text
     assert 'id="open-abilities"' in page and "Always on." in page
-    assert 'name="button" value="ability:Reed-sense"' in page
+    use = page.index('name="button" value="ability:Reed-sense"')
+    other = page.index("Used another way (1)")
+    assert use < other < page.index("Always on.") < page.index("Not possible now (1)")  # #584
+    assert '<details class="fight-locked">\n            <summary>Used another way' in page
+    assert "<strong>Scent of prey</strong> · 1 WP: " in page and "Nobody here to mark." in page
+    assert 'value="ability:Scent of prey"' not in page
     set_testing_mode(client, token, True, "gift")
     client.post(
         "/campaigns/gift/press",

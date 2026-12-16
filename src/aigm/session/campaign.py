@@ -13,6 +13,7 @@ with turns another session may have committed to the same file.
 from __future__ import annotations
 
 import copy
+import itertools
 import json
 import secrets
 import shutil
@@ -478,6 +479,43 @@ class SheetCard:
 
 
 @dataclass(frozen=True)
+class AbilityOwner:
+    """One hero's part of the Abilities drawer (issue #584): the rows with a Use button,
+    under their group headings such as a spell school, then the rows used another way,
+    then the rows not possible now."""
+
+    id: str
+    name: str
+    bar: Bar | None
+    """The ruleset's first bar, such as willpower, shown by the hero's name."""
+    groups: tuple[tuple[str, tuple[AbilityRow, ...]], ...]
+    """``(heading, rows)`` of the rows with a usable Use button, in the ruleset's order;
+    the hero's own abilities have no heading."""
+    shut: tuple[AbilityRow, ...]
+    """Rows whose Use button is greyed, each with the ruleset's reason."""
+    notes: tuple[AbilityRow, ...] = ()
+    """Rows without a Use button, used another way, such as always on or named on a roll."""
+
+
+WAITING_REASON = "Not now: settle the waiting roll first."
+
+
+def sort_abilities(
+    rows: Sequence[AbilityRow],
+) -> tuple[
+    tuple[tuple[str, tuple[AbilityRow, ...]], ...], tuple[AbilityRow, ...], tuple[AbilityRow, ...]
+]:
+    """Split the drawer's rows into groups usable now, the rows not possible now and the
+    rows used another way (issue #584). The ruleset decides which, by giving a row a Use
+    button or not, and by greying the button with a reason."""
+    first = {group: n for n, group in reversed(list(enumerate(r.group for r in rows)))}
+    usable = sorted((r for r in rows if r.use and r.use.enabled), key=lambda r: first[r.group])
+    groups = tuple((g, tuple(rs)) for g, rs in itertools.groupby(usable, lambda r: r.group))
+    shut = tuple(r for r in rows if r.use and not r.use.enabled)
+    return groups, shut, tuple(r for r in rows if r.use is None)
+
+
+@dataclass(frozen=True)
 class SessionSummary:
     ruleset_id: str
     ruleset_name: str
@@ -497,8 +535,8 @@ class SessionSummary:
     """The party's jobs, open ones first (D-064)."""
     rumors: tuple[tuple[str, str], ...] = ()
     """``(text, site)`` of each rumor the party has heard, in order (D-127)."""
-    abilities: tuple[tuple[str, str, int | None, tuple[AbilityRow, ...]], ...] = ()
-    """``(id, name, WP, rows)`` for each party member with abilities (D-093)."""
+    abilities: tuple[AbilityOwner, ...] = ()
+    """Each party member with abilities (D-093)."""
     bonds: tuple[tuple[str, str, str, str, str], ...] = ()
     """``(PC, other PC, other's name, level, line)`` for each pair in the party (D-102)."""
     loot: LootView | None = None
@@ -1682,6 +1720,7 @@ class CampaignSession:
     def summary(self) -> SessionSummary:
         with self._open():
             state = self._state
+            waiting = self._waiting_turn() is not None
         lead = state.pcs(self._player_id)[0]  # a successor leads once the first fell (#406)
         player = state.entities.get(lead)
         sheet = _for_player(player.attrs) if player else {}
@@ -1704,7 +1743,7 @@ class CampaignSession:
             player_id=lead,
             jobs=self._job_views(state),
             rumors=tuple(heard_rumors(state, self.setting.rumors if self.setting else ())),
-            abilities=self._abilities(state),
+            abilities=self._abilities(state, waiting),
             bonds=_bond_views(state),
             loot=loot_view(state, self.ruleset, state.pcs(self._player_id), lead),
             special_items=carried_finds(state, self.ruleset, state.pcs(self._player_id)),
@@ -1728,9 +1767,7 @@ class CampaignSession:
         raw = state.to_json()
         return {pc: self.ruleset.gear_view(pc, raw) for pc in state.pcs(self._player_id)}
 
-    def _abilities(
-        self, state: GameState
-    ) -> tuple[tuple[str, str, int | None, tuple[AbilityRow, ...]], ...]:
+    def _abilities(self, state: GameState, waiting: bool = False) -> tuple[AbilityOwner, ...]:
         if not isinstance(self.ruleset, AbilityLists):
             return ()
         raw = state.to_json()
@@ -1740,10 +1777,18 @@ class CampaignSession:
                 replace(r, use=self._with_roll(r.use, pc, raw)) if r.use else r
                 for r in self.ruleset.ability_rows(pc, raw)
             )
+            if waiting:  # no ability can be used until the waiting roll is settled
+                rows = tuple(
+                    replace(r, use=replace(r.use, enabled=False, reason=WAITING_REASON))
+                    if r.use and r.use.enabled
+                    else r
+                    for r in rows
+                )
             if rows:
                 attrs = state.entities[pc].attrs
-                wp = attrs.get("wp")
-                out.append((pc, entity_title(attrs) or pc, wp if type(wp) is int else None, rows))
+                bars = self.ruleset.bars(attrs) if isinstance(self.ruleset, ExtraBars) else ()
+                name = entity_title(attrs) or pc
+                out.append(AbilityOwner(pc, name, bars[0] if bars else None, *sort_abilities(rows)))
         return tuple(out)
 
     def _sheet(self, state: GameState, pc: str) -> SheetCard:

@@ -528,13 +528,16 @@ class GearSlots(Protocol):
 class AbilityRow:
     """One line of the Abilities drawer (D-093): what the ability costs and does, and its
     Use button when it is used on its own. ``note`` says how else it is used, such as on a
-    roll or always on."""
+    roll or always on. A greyed Use button (``enabled`` false) folds the row under "Not
+    possible now" with its ``reason`` (issue #584). ``group`` is the heading the row sits
+    under, such as a spell's school; empty for the character's own abilities."""
 
     name: str
     text: str = ""
     cost: str = ""
     use: Button | None = None
     note: str = ""
+    group: str = ""
 
 
 @runtime_checkable

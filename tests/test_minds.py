@@ -227,6 +227,10 @@ def test_replay_gives_the_same_mind_lines(tmp_path: Path) -> None:
 def test_people_sheets_lists_each_sheet_once_without_secrets_or_public_fields() -> None:
     state = _state()
     state.entities["brannoc"].attrs[SHEET].update(looks="Broad.", known_by=["tova"])
+    # At step 1 the description is one short line, so the narrator gets the looks (D-152).
+    sheets = people_sheets(state, ["pc"])
+    assert sheets == '- Brannoc (brannoc): {"looks": "Broad.", "past": "A bad pour."}'
+    state.entities["brannoc"].attrs[SHEET]["step"] = 2
     sheets = people_sheets(state, ["pc"])
     assert sheets == '- Brannoc (brannoc): {"past": "A bad pour."}'
     brief = people_brief(state, ["pc"], {}, sheets=False)

@@ -80,8 +80,13 @@ Cold Anvil". Never use a description as the `name`.
 ## People
 
 Every character other than the player's has two texts:
-- `description`: what the player knows: looks, role, and what the player has
-  seen or been told. At most 100 words.
+- `description`: who they are at a glance: their look and role, in one or
+  two short sentences of at most 30 words, such as "The barkeep of the Green
+  Kraken, gruff and large enough to stop a fight." Their name, what they told
+  the player and what they did belong elsewhere: the name in `name`, the
+  story in the turn's history. Code writes a longer text once a person starts
+  to matter; for someone whose `sheet` has `step` 2, a rewrite may hold what
+  the player has seen or been told, at most 100 words.
 - `notes`: hidden from the player. What the character wants, a few short
   traits (such as "nosy: opens things he shouldn't"), and secrets the story
   has hinted at. At most 200 words.
@@ -354,16 +359,16 @@ engine validates proposals before applying them. Return JSON only.
 ---
 
 ## Current scene
-Mira stands at the toll gate.
+$scene
 
 ## Game clock
-Now: Day 1, shift 2. Units: shift (the smallest); 1 day = 4 shift.
+$clock
 
 ## Existing entities
-{"rowan": {"kind": "npc", "name": "Rowan"}}
+$entities
 
 ## Player input
-I offer Rowan ${amount} in silver.
+$player_input
 
 ## Narration
-Rowan closes the gate. A copper bell hangs beside it.
+$narration

@@ -26,6 +26,11 @@ EXTRACTOR_OPS = ("create", "set")
 TEXT_LIMITS = {"description": 100, "notes": 200}
 """Word limits of a character's two texts (D-032, D-068): what the player knows, and the
 hidden notes only the AI reads. Tuned here after play-tests."""
+MINOR_WORDS = 30
+"""Word limit of the description of a person who doesn't matter yet: who they are at a
+glance (D-152). Their full text comes with step 2 of their sheet (D-068)."""
+SHEET = "sheet"
+STEP = "step"
 HOME = "home"
 """The place a character usually is (issue #231): the extractor may set it to a known place."""
 LAST_PLACE = "last_place"
@@ -215,6 +220,39 @@ def check_extracted(
         if len(text.split()) > TEXT_LIMITS[path]:
             return f"{path} is over its {TEXT_LIMITS[path]} word limit; the old text stays"
     return None
+
+
+def matters(attrs: JSON) -> bool:
+    """Whether a person has started to matter: their sheet has step 2 (D-068, D-152)."""
+    sheet = attrs.get(SHEET)
+    return isinstance(sheet, dict) and sheet.get(STEP, 1) >= 2
+
+
+def shortened(text: str, limit: int = MINOR_WORDS) -> str:
+    """The whole sentences of ``text`` that fit in ``limit`` words; the first ``limit`` words
+    when even its first sentence is longer (D-152)."""
+    if len(text.split()) <= limit:
+        return text
+    kept: list[str] = []
+    for sentence in re.split(r"(?<=[.!?])\s+", text.strip()):
+        if len(kept) + len(sentence.split()) > limit:
+            break
+        kept += sentence.split()
+    return " ".join(kept or text.split()[:limit])
+
+
+def short_description(delta: StateDelta, state: GameState) -> StateDelta:
+    """A checked extractor delta with the description of a person who doesn't matter yet
+    cut to ``MINOR_WORDS`` (D-152). Other deltas are returned unchanged."""
+    entity = state.entities.get(delta.target)
+    if delta.path == "description" and isinstance(delta.value, str):
+        if entity is not None and entity.kind == "character" and not matters(entity.attrs):
+            return replace(delta, value=shortened(delta.value))
+    elif not delta.path and isinstance(delta.value, dict) and entity is None:
+        text = delta.value.get("description")
+        if delta.value.get("kind") == "character" and isinstance(text, str):
+            return replace(delta, value={**delta.value, "description": shortened(text)})
+    return delta
 
 
 PLACE_LIMIT = 60
@@ -527,9 +565,10 @@ def extractor_entities(state: GameState, found: Collection[str]) -> JSON:
     }
 
 
-EXTRACTOR_SHEET = ("wants", "secret")
-"""The sheet fields the extractor's prompt refers to (D-151); the rest are the narrator's,
-and the public ones are already in ``description``."""
+EXTRACTOR_SHEET = ("wants", "secret", "step")
+"""The sheet fields the extractor's prompt refers to (D-151); the rest are the narrator's.
+``step`` tells it whether the person matters yet, so how long their description may be
+(D-152)."""
 
 
 def _for_extractor(record: JSON) -> JSON:

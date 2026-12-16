@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from aigm.core.delta import SCENE_TARGET
 from aigm.dice import Dice
 from aigm.ruleset import JSON, IntentError, StateDelta
-from aigm.rulesets.d20_dr import fight, sheet
+from aigm.rulesets.d20_dr import features, fight, sheet
 from aigm.rulesets.d20_dr.magic import UNITS, Effect, Magic
 from aigm.rulesets.d20_dr.pack import RulesPack
 from aigm.rulesets.d20_dr.rolls import Roll
@@ -46,6 +46,9 @@ SHEET_KEYS = (
     SPELL_RANKS,
     "_spelled",
     SUMMONED,
+    "_powers",
+    "_fed",
+    "_dawn",
 )
 
 
@@ -539,8 +542,24 @@ def _daily(
         changes.set(eid, daily.key, uses)
         changes.notes.append(f"{who} has {daily.spent}.")
         return None, None
-    changes.acted.add(eid)  # this is their turn: a round-long effect on them lasts their next
     changes.set(eid, daily.key, {**uses, "left": int(uses["left"]) - 1})
+    return _work(pack, changes, eid, name, effect, targets, dice, party, over, daily.failed)
+
+
+def _work(
+    pack: RulesPack,
+    changes: Changes,
+    eid: str,
+    name: str,
+    effect: Effect,
+    targets: list[str],
+    dice: Dice,
+    party: list[str],
+    over: fight.Overrides | None,
+    failed: str,
+) -> tuple[bool, fight.Strike | None]:
+    """Take the action: the Spirit test the effect asks for, then the effect."""
+    changes.acted.add(eid)  # this is their turn: a round-long effect on them lasts their next
     strike = None
     if effect.dr:
         strike = fight.test(pack, changes, eid, "spirit", effect.dr, dice, [], over)
@@ -548,10 +567,84 @@ def _daily(
         if strike.crit or strike.fumble:
             changes.notes.append(f"A natural {strike.d20}: the GM decides what more comes of it.")
         if not strike.hit:
-            changes.notes.append(daily.failed)
+            changes.notes.append(failed)
             return False, strike
     apply(effect, pack, changes, eid, targets, dice, party)
     return True, strike
+
+
+POWERS_USED = "_powers"
+"""When each power (or power group) was last used: the night, hour or day's number."""
+FED = "_fed"
+"""The day a character with hunger last fed."""
+DAWN = "_dawn"
+"""The last dawn whose hunger and luck were settled for the character."""
+PERIODS = {"night": (DAY, DAY // 2), "hour": (HOUR, 0), "day": (DAY, 0)}
+"""A period's length and its start: a night runs from sunset."""
+PER_WORDS = {"night": "tonight", "hour": "this hour", "day": "today"}
+
+
+def use_power(
+    pack: RulesPack,
+    changes: Changes,
+    eid: str,
+    params: JSON,
+    dice: Dice,
+    here: set[str],
+    party: list[str],
+    over: fight.Overrides | None = None,
+) -> tuple[bool | None, fight.Strike | None]:
+    """Use a power one of the character's features gives; returns None when its limit
+    for the night, hour or day is used up, else whether it worked, and its Spirit test."""
+    magic = _magic(pack)
+    char, who, clock = changes[eid], changes.name(eid), changes.clock
+    own = features.powers(pack.features, char)
+    name = find(magic.powers, params.get("power"))
+    if name is None or name not in own:
+        raise IntentError(f"{who} has these powers: {', '.join(own) or 'none'}")
+    power = magic.powers[name]
+    targets = _targets(power, eid, params, changes, here)
+    if power.per:
+        length, start = PERIODS[power.per]
+        now, key = (clock - start) // length, power.group or name
+        used = dict(char.get(POWERS_USED) or {})
+        if used.get(key) == now:
+            changes.notes.append(f"{who} has used {power.group or name} {PER_WORDS[power.per]}.")
+            return None, None
+        changes.set(eid, POWERS_USED, {**used, key: now})
+    if power.feeds:
+        changes.set(eid, FED, clock // DAY)
+    return _work(pack, changes, eid, name, power, targets, dice, party, over, "It fails.")
+
+
+def dawn(pack: RulesPack, changes: Changes, party: list[str], dice: Dice) -> None:
+    """At each dawn: the hungry who did not feed the day before lose HP, and luck that is
+    rolled daily is rolled anew. A character's first check only notes the day."""
+    today = changes.clock // DAY
+    for eid in party:
+        if eid not in changes or sheet.is_dead(changes[eid]):
+            continue
+        char = changes[eid]
+        hunger = [f.hunger for f, _ in features.held(pack.features, char) if f.hunger]
+        luck = [f.daily_luck for f, _ in features.held(pack.features, char) if f.daily_luck]
+        if not hunger and not luck:
+            continue
+        last = char.get(DAWN)
+        if type(last) is int and last >= today:
+            continue
+        changes.set(eid, DAWN, today)
+        if type(last) is not int:
+            continue
+        who = changes.name(eid)
+        for day in range(last, today):
+            if hunger and char.get(FED) != day and not sheet.is_dead(changes[eid]):
+                lost = sheet.roll(dice, hunger[0], f"{who} hunger")
+                changes.notes.append(f"{who} did not feed and loses {lost} HP.")
+                sheet.take_damage(changes, eid, lost, dice, pack, pc=True)
+        if luck and not sheet.is_dead(changes[eid]):
+            rolled = sheet.roll(dice, luck[0], f"{who} luck")
+            changes.set(eid, "luck", rolled)
+            changes.notes.append(f"{who} has {rolled} luck today.")
 
 
 def _today(magic: Magic, changes: Changes, eid: str, dice: Dice) -> JSON:

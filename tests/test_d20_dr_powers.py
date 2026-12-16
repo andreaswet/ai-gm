@@ -1,0 +1,135 @@
+"""Powers, hunger and daily luck that features give (#488)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from aigm.dice import Dice
+from aigm.dice import Roll as DiceRoll
+from aigm.ruleset import Action, IntentError
+from aigm.rulesets.d20_dr import D20DR, with_rules_pack
+from aigm.rulesets.d20_dr.sheet import DAY, HOUR
+
+SAMPLE = Path(__file__).resolve().parents[1] / "playtests" / "rules" / "d20_dr-sample"
+
+
+class Script(Dice):
+    def __init__(self, *values: int) -> None:
+        super().__init__(0)
+        self.values = list(values)
+
+    def roll(self, count: int, sides: int, label: str = "") -> tuple[int, ...]:
+        if self.values:
+            out = tuple(self.values.pop(0) for _ in range(count))
+            assert all(1 <= v <= sides for v in out), (label, out, sides)
+            self.log.append(DiceRoll(label, sides, out))
+            return out
+        return super().roll(count, sides, label)
+
+
+@pytest.fixture
+def rs() -> D20DR:
+    return with_rules_pack(SAMPLE)
+
+
+def _state(rs: D20DR, features: list[str], clock: int = 0, **ann) -> dict:
+    base = {**rs.new_character({"name": "Ann"}), "spirit": 1, "kind": "character"}
+    base.update({"hp": 3, "max_hp": 10, "features": features, **ann})
+    rat = {"kind": "character", "name": "Rat", "hp": 20, "max_hp": 20, "armor": 0}
+    return {
+        "entities": {"ann": base, "rat": rat},
+        "party": ["ann"],
+        "scene": {"location": "deck", "present": ["ann", "rat"]},
+        "clock": clock,
+    }
+
+
+def _use(rs, state, power, dice, **params):
+    return rs.resolve(Action("use_power", "ann", {"power": power, **params}), state, dice)
+
+
+def _hp(done, eid):
+    return next(d.value for d in reversed(done.deltas) if d.target == eid and d.path == "hp")
+
+
+def test_a_power_tests_spirit_and_works_once_a_night(rs):
+    # Night starts at sunset (half a day). Spirit d20 13 + 1 vs DR 14, then d12 7.
+    state = _state(rs, ["drowned voice"], clock=DAY // 2)
+    done = _use(rs, state, "Wail", Script(13, 7), targets=["rat"])
+    assert done.success and done.details["test_label"] == "Wail"
+    assert _hp(done, "rat") == 13
+    used = next(d.value for d in done.deltas if d.path == "_powers")
+    state["entities"]["ann"]["_powers"] = used
+    again = _use(rs, state, "Wail", Script(20, 7), targets=["rat"])
+    assert not again.success and "has used Wail tonight" in " ".join(again.details["notes"])
+    state["clock"] = DAY + DAY // 2  # the next night
+    assert _use(rs, state, "Wail", Script(14, 1), targets=["rat"]).success
+
+
+def test_a_failed_test_spends_the_power(rs):
+    state = _state(rs, ["drowned voice"], clock=DAY // 2)
+    done = _use(rs, state, "Wail", Script(2), targets=["rat"])
+    assert not done.success and "It fails." in done.details["notes"]
+    assert any(d.path == "_powers" for d in done.deltas)
+
+
+def test_only_the_features_powers(rs):
+    with pytest.raises(IntentError, match="has these powers: Wail"):
+        _use(rs, _state(rs, ["drowned voice"]), "Man blood", Dice(1))
+
+
+def test_powers_in_a_group_share_their_limit(rs):
+    state = _state(rs, ["thirst"], clock=HOUR * 3)
+    done = _use(rs, state, "Beast blood", Script(2))
+    assert _hp(done, "ann") == 5
+    state["entities"]["ann"]["_powers"] = {"blood": 3}
+    assert not _use(rs, state, "Man blood", Script(6)).success
+    state["clock"] = HOUR * 4
+    assert _hp(_use(rs, state, "Man blood", Script(6)), "ann") == 9
+
+
+def test_no_rest_heal_stops_resting_and_treatment(rs):
+    state = _state(rs, ["thirst"])
+    rest = rs.resolve(Action("rest", "ann", {"length": "short"}), state, Dice(1))
+    assert "can't heal by resting" in rest.summary
+    assert not any(d.path == "hp" for d in rest.deltas)
+
+
+def test_hunger_costs_hp_at_dawn_unless_they_fed(rs):
+    state = _state(rs, ["rot"], clock=10)
+    first = rs.upkeep(state, Dice(1))
+    assert [d.value for d in first.deltas if d.path == "_dawn"] == [0]
+    state["entities"]["ann"]["_dawn"] = 0
+    # Fed on day 0: dawn of day 1 costs nothing.
+    state["entities"]["ann"]["_fed"] = 0
+    assert not any(d.path == "hp" for d in rs.upkeep({**state, "clock": DAY + 5}, Dice(1)).deltas)
+    # Not fed: d2 HP lost at the next dawn.
+    del state["entities"]["ann"]["_fed"]
+    hungry = rs.upkeep({**state, "clock": DAY + 5}, Script(2))
+    assert _hp(hungry, "ann") == 1
+    assert "Ann did not feed and loses 2 HP." in hungry.details["notes"]
+
+
+def test_eating_feeds_and_a_brain_heals(rs):
+    state = _state(rs, ["rot"], clock=DAY * 2 + 3)
+    done = _use(rs, state, "Eat a brain", Script(3, 4))
+    assert _hp(done, "ann") == 10 and any(d.path == "_fed" and d.value == 2 for d in done.deltas)
+
+
+def test_daily_luck_is_rolled_at_each_dawn(rs):
+    state = _state(rs, ["cat luck"], clock=DAY * 3, luck=1, _dawn=2)
+    done = rs.upkeep(state, Script(5))
+    assert any(d.path == "luck" and d.value == 5 for d in done.deltas)
+    assert "Ann has 5 luck today." in done.details["notes"]
+
+
+def test_a_feature_must_name_known_powers(tmp_path):
+    import shutil
+
+    shutil.copytree(SAMPLE, tmp_path / "p")
+    toml = tmp_path / "p" / "rules.toml"
+    toml.write_text(toml.read_text().replace('powers = ["Wail"]', 'powers = ["Howl"]'))
+    with pytest.raises(Exception, match="unknown \\['Howl'\\]"):
+        with_rules_pack(tmp_path / "p")

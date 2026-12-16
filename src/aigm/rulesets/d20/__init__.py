@@ -2913,7 +2913,10 @@ class D20:
             else "This rules pack has no dodge rule."
         )
         crit = " A critical hit: only a 1 stops it." if pending["crit"] else ""
-        return [
+        # A move the rules can never accept in this pause is not offered (issue #619).
+        parry_shown = not spent and not pending.get("no_parry")
+        dodge_shown = not spent and not pending.get("no_dodge") and bool(self.pack.evade_skill)
+        offered = [
             Choice(
                 "parry",
                 "Parry",
@@ -2930,6 +2933,14 @@ class D20:
                 enabled=dodge,
                 reason=no_dodge,
             ),
+        ]
+        offered = [
+            c
+            for c in offered
+            if (c.id == "parry" and parry_shown) or (c.id == "dodge" and dodge_shown)
+        ]
+        return [
+            *offered,
             *self._ability_defences(pending, state, whom),
             *(
                 Choice(
@@ -2944,8 +2955,12 @@ class D20:
                     self, char, pending["target"], state, whom, bool(pending.get("magic"))
                 )
             ),
-            *self._sacrifice_choice(char, pending, whom, no_parry),
-            Choice("take", "Take it", f"{whom}Let {attacker}'s blow land."),
+            *(self._sacrifice_choice(char, pending, whom, no_parry) if parry_shown else []),
+            Choice(
+                "take",
+                "Take it",
+                f"{whom}{spent + ' ' if spent else ''}Let {attacker}'s blow land.",
+            ),
         ]
 
     def _sacrifice_choice(self, char: JSON, pending: JSON, whom: str, why: str) -> list[Choice]:
@@ -2992,15 +3007,21 @@ class D20:
                     any(a.effect == "defence_boon" and a.when == "shield" for a in used)
                     and how == "parry"
                 )
-                reason = ""
                 if grappling or (pending.get("spent_action") and not free):
-                    reason = pending["unavailable"]
+                    continue  # never accepted in this pause: not offered (issue #619)
+                if how == "dodge" and pending.get("no_dodge"):
+                    continue
+                if (
+                    how == "parry"
+                    and pending.get("no_parry")
+                    and not (shield and not pending.get("area"))
+                ):
+                    continue
+                reason = ""
                 if how == "parry":
                     parries = self._ability_parries(char, pending, used)
                     if not parries:
                         reason = reason or "Nothing in hand can parry that way."
-                    if pending.get("no_parry") and not (shield and not pending.get("area")):
-                        reason = reason or f"{attacker}'s attack can be dodged, not parried."
                     options = tuple((i, i) for i in parries) if len(parries) > 1 else ()
                 else:
                     options = ()

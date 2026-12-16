@@ -105,11 +105,11 @@ def test_a_character_who_has_acted_cant_parry_later_in_the_round(tmp_path: Path)
     view = session.press_turn("hold")
     pauses = []
     while isinstance(view, WaitingView):
-        pauses.append({c.id: c.enabled for c in view.choices})
+        pauses.append([c.id for c in view.choices if c.enabled])
         view = session.choose(None)
     assert len(pauses) == 2  # both orcs hit Bram with this seed
-    assert pauses[0]["parry"] is True  # the orc before Bram's card: Bram still has his turn
-    assert pauses[1]["parry"] is False  # the one after: Bram has acted
+    assert "parry" in pauses[0]  # the orc before Bram's card: Bram still has his turn
+    assert pauses[1] == ["take"]  # the one after: Bram has acted, so only Take it (issue #619)
 
 
 def test_a_character_who_has_acted_cant_help() -> None:

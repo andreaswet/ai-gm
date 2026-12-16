@@ -228,6 +228,7 @@ def test_a_weapon_that_cannot_parry_disables_the_reaction() -> None:
     state["fight"]["cards"] = {"player": 2, "foe": 1}
     action = Action("hold", "player", foes=(Foe("foe"),))
     state["entities"]["foe"]["attack"] = 20
+    state["entities"]["foe"]["creature"] = "humanoid"  # a monster's blow is never parried
     parry, dodge, _ = RULES.defence_choices(action, None, state, Dice(2), phase="before")
     assert not parry.enabled and "cannot parry" in parry.reason
     assert dodge.enabled

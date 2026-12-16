@@ -130,8 +130,7 @@ def test_shield_only_and_no_dodge_rows_limit_the_defence() -> None:
     parry, dodge, *_ = choices
     assert not parry.enabled and "Only a shield" in parry.reason and dodge.enabled
     bite = RS.defence_choices(ACTION, Resolution(True, ""), state, Scripted(6), "before")
-    parry, dodge, *_ = bite
-    assert not dodge.enabled and "can't be dodged" in dodge.reason
+    assert "dodge" not in [c.id for c in bite]  # never offered (issue #619)
 
 
 def test_a_thrown_row_hurls_the_victim_with_as_much_damage() -> None:

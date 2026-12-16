@@ -370,12 +370,8 @@ def test_a_parry_or_dodge_spends_the_action_so_only_one_per_round() -> None:
     picks.details["targets"] = [{"foe": "orc", "target": "pc", "phase": "before"}]
     # Orc hits (5), parry succeeds (3); orc two hits (5): no reaction left.
     offered = RS.defence_choices(action, picks, _two_orcs(), Scripted(5, 3, 5), phase="before")
-    assert [(c.id, c.enabled) for c in offered] == [
-        ("parry", False),
-        ("dodge", False),
-        ("take", True),
-    ]
-    assert "already used their action" in offered[0].reason
+    # No reaction left: only Take it is offered (issue #619).
+    assert [(c.id, c.enabled) for c in offered] == [("take", True)]
     both = RS.resolve_attacks(
         action,
         _with_steps("parry", "step:0", "dodge"),
@@ -397,7 +393,7 @@ def _moved(state: dict, action: bool = False) -> dict:
 def test_after_attacking_there_is_no_parry_or_dodge_left() -> None:
     action = Action("attack", "pc", {"target": "orc"}, foes=(Foe("orc"),))
     offered = RS.defence_choices(action, _with_picks(()), _order(_moved(_state())), Scripted(5))
-    assert [c.enabled for c in offered] == [False, False, True]
+    assert [c.id for c in offered] == ["take"]
     # With movement left the turn goes on (D-056): the orc doesn't strike yet.
     assert RS.defence_choices(action, _with_picks(()), _order(_state()), Scripted(5)) == []
 
@@ -490,7 +486,7 @@ def test_a_turn_that_is_over_leaves_no_parry_or_dodge_even_after_a_move_or_a_hol
         action = Action(kind, "pc", foes=(Foe("orc"),))
         state = _order(_moved(_state(), action=True))
         offered = RS.defence_choices(action, _with_picks(()), state, Scripted(5))
-        assert [c.enabled for c in offered] == [False, False, True], kind
+        assert [c.id for c in offered] == ["take"], kind
 
 
 def test_find_weak_spot_needs_a_piercing_weapon_and_ignores_armor_at_a_bane() -> None:

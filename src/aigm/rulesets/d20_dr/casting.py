@@ -656,8 +656,9 @@ def use_power(
         changes.set(eid, POWERS_USED, {**used, key: now})
     if power.feeds:  # kept for a few days: a dawn may not be settled yet
         old = char.get(FED) if isinstance(char.get(FED), list) else []
-        fed = [d for d in old if type(d) is int]
-        changes.set(eid, FED, sorted({*fed, clock // DAY})[-3:])
+        settled = char.get(DAWN) if type(char.get(DAWN)) is int else clock // DAY - 2
+        fed = [d for d in old if type(d) is int and d >= settled]  # days not yet settled
+        changes.set(eid, FED, sorted({*fed, clock // DAY}))
     if power.soaks:
         changes.set(eid, SOAKED, clock // DAY)
     return _work(pack, changes, eid, name, power, targets, dice, party, over, "It fails.")
@@ -677,15 +678,17 @@ def dawn(pack: RulesPack, changes: Changes, party: list[str], dice: Dice) -> Non
             if any(f.dries_out for f in held) and type(char.get(SOAKED)) is int:
                 if char[SOAKED] < today:  # days spent dead are not dry days
                     changes.set(eid, SOAKED, today)
-            if type(char.get(DAWN)) is int and char[DAWN] < today:
-                changes.set(eid, DAWN, today)  # nor hungry ones
-            died = char.get("died_at")
-            began_dead = type(died) is not int or died // DAY < today
-            if began_dead and any(f.hunger for f in held):  # a day begun dead costs no hunger
+            last = char.get(DAWN)
+            if type(last) is int and any(f.hunger for f in held):
+                # Days begun dead cost no hunger; the day they died, and those before it,
+                # are still settled at the first dawn alive.
+                died = char.get("died_at")
+                first = max(last, died // DAY + 1) if type(died) is int else last
                 old = char.get(FED) if isinstance(char.get(FED), list) else []
-                if today not in old:
-                    fed = [d for d in old if type(d) is int]
-                    changes.set(eid, FED, sorted({*fed, today})[-3:])
+                kept = (d for d in old if type(d) is int and d >= last)
+                fed = sorted({*kept, *range(first, today + 1)})
+                if fed != old:
+                    changes.set(eid, FED, fed)
             continue
         hunger = [f.hunger for f in held if f.hunger]
         luck = [f.daily_luck for f in held if f.daily_luck]

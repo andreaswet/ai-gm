@@ -149,19 +149,23 @@ def test_a_feature_must_name_known_powers(tmp_path):
 
 
 def test_days_spent_dead_cost_no_hunger(rs):
-    # Last settled day 0; dead through day 5; revived on day 6, unfed since.
-    dead = _state(rs, ["rot"], clock=DAY * 5 + 5, _dawn=0, dead=True, hp=0)
+    # Settled through dawn 3; died on day 3 unfed; dead through day 8; revived on day 9.
+    dead = _state(rs, ["rot"], clock=DAY * 8 + 5, _dawn=3, dead=True, hp=0, died_at=DAY * 3 + 9)
     sets = {d.path: d.value for d in rs.upkeep(dead, Dice(1)).deltas}
-    assert sets["_dawn"] == 5 and sets["_fed"] == [5]
-    # Revived on day 6 and unfed: dawn 7 costs day 6 only.
-    hungry = _state(rs, ["rot"], clock=DAY * 7 + 5, _dawn=5, _fed=[5])
-    done = rs.upkeep(hungry, Script(1))
-    assert done.details["notes"].count("Ann did not feed and loses 1 HP.") == 1
+    assert sets["_fed"] == [4, 5, 6, 7, 8] and "_dawn" not in sets
+    # Revived on day 9 and unfed: dawn 10 costs day 3 (lived) and day 9 only.
+    back = _state(rs, ["rot"], clock=DAY * 10 + 5, _dawn=3, _fed=sets["_fed"])
+    done = rs.upkeep(back, Script(1, 1))
+    assert done.details["notes"].count("Ann did not feed and loses 1 HP.") == 2
+
+
+def test_feeding_after_a_revival_keeps_the_dead_days(rs):
+    state = _state(rs, ["rot"], clock=DAY * 9 + 5, _dawn=3, _fed=[4, 5, 6, 7, 8])
+    done = _use(rs, state, "Eat flesh", Dice(1))
+    assert [d.value for d in done.deltas if d.path == "_fed"] == [[4, 5, 6, 7, 8, 9]]
 
 
 def test_the_first_dawn_after_a_revival_still_rolls_luck(rs):
-    dead = _state(rs, ["cat luck"], clock=DAY * 5 + 5, _dawn=0, dead=True, hp=0)
-    assert [d.value for d in rs.upkeep(dead, Dice(1)).deltas if d.path == "_dawn"] == [5]
     alive = _state(rs, ["cat luck"], clock=DAY * 6 + 5, _dawn=5)
     assert any(d.path == "luck" for d in rs.upkeep(alive, Dice(1)).deltas)
 

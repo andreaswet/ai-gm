@@ -949,7 +949,13 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
 
     @app.post("/campaigns/{name}/turn")
     def turn(
-        request: Request, name: str, action: Field = "", actor: Field = "", csrf: Field = ""
+        request: Request,
+        name: str,
+        action: Field = "",
+        actor: Field = "",
+        csrf: Field = "",
+        who: Annotated[list[str], Form()] = [],  # noqa: B006 - FastAPI copies form defaults
+        order: Annotated[list[str], Form()] = [],  # noqa: B006
     ) -> Response:
         verify_form(request, csrf)
         path = existing_campaign_path(name)
@@ -960,6 +966,22 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
                 return RedirectResponse(
                     request.url_for("creator", name=name, pc=pc).path, status_code=303
                 )
+            if who:  # the Orders drawer: one order per hero, sent as one turn (#181)
+                names = {pc: pc_name for pc, pc_name, _ in session.summary().party}
+                lines = [
+                    f"{names[pc]}: {' '.join(text.split())}"
+                    for pc, text in zip(who, order, strict=False)
+                    if pc in names and text.strip()
+                ]
+                if not lines:
+                    return play_page(
+                        request,
+                        name,
+                        session,
+                        status_code=400,
+                        error="Write an order for at least one hero.",
+                    )
+                action, actor = "\n".join(lines), ""
             text = action.strip()
             if not 1 <= len(text) <= 8000:
                 return play_page(

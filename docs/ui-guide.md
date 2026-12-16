@@ -65,6 +65,9 @@ sections, Bonds and Portrait sit behind tabs, one at a time (D-168).
   note by the Sheet button names them ("Tamsin acts"). Tapping again goes back
   to whoever the words name. Modal drawers such as this one and the Sheet may cover the
   story while open.
+- With a party of two or more and no fight or waiting roll, an Orders button
+  opens a drawer with one field per hero ("Send orders"). The orders go as one
+  turn, one "Name: order" line each; a hero left empty does nothing (#181).
 
 ## 4. Length limits
 

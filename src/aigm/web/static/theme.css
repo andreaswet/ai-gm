@@ -780,7 +780,15 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 .roll-show :is(.roll-badge, .roll-margin, .dice-link) { font-size: .8125rem; }
 .roll-show .roll-card-body { margin: 0; padding: 0; border: 0; }
 .roll-show .roll-card-sub { display: none; }
-.roll-show form { position: sticky; inset-block-end: 0; padding-block: var(--space-3) var(--space-1); background: var(--facing-paper); }
+/* Read on stays at the card's bottom edge, over its padding, when a long card scrolls. */
+.roll-show-foot {
+  position: sticky;
+  inset-block-end: calc(-1 * var(--space-5));
+  margin-block: var(--space-3) calc(-1 * var(--space-5));
+  padding-block: var(--space-3) var(--space-5);
+  border-block-start: var(--stroke) solid var(--paper-edge);
+  background: var(--facing-paper);
+}
 .roll-show form .button { inline-size: 100%; }
 .roll-show .dice-link { margin-inline: auto; }
 

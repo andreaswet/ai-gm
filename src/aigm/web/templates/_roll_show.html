@@ -16,10 +16,12 @@
   <div class="roll-show-result">
     <p class="roll-show-outcome" role="status"><span class="roll-badge{% if card.good %} good{% elif card.good is false %} bad{% endif %}" data-outcome="{{ card.outcome }}"></span></p>
     {{ roll_card(card) }}
-    <form method="dialog"><button class="button">Read on</button></form>
-    {% if turn.cards|length > 1 %}
-    <button class="dice-link" type="button" data-dice-turn="{{ turn.turn }}" aria-controls="dice-panel" aria-haspopup="dialog">All rolls this turn ({{ turn.cards|length }})</button>
-    {% endif %}
+    <div class="roll-show-foot">
+      <form method="dialog"><button class="button">Read on</button></form>
+      {% if turn.cards|length > 1 %}
+      <button class="dice-link" type="button" data-dice-turn="{{ turn.turn }}" aria-controls="dice-panel" aria-haspopup="dialog">All rolls this turn ({{ turn.cards|length }})</button>
+      {% endif %}
+    </div>
   </div>
 </dialog>
 {% endif %}

@@ -187,15 +187,16 @@ function draw(now) {
   canvas.height = box.height * ratio;
   const ctx = canvas.getContext("2d");
   ctx.scale(ratio, ratio);
-  // The grid that gives the dice the biggest cells. A number that would draw under 13 px
-  // (many dice, or a d20 in a small cell) turns every die into a flat token instead.
+  // The grid that gives the dice the biggest cells. A number that would draw under 13 px on
+  // the tilted die (14 px flat: many dice, or a d20 in a small cell) turns every die into a
+  // flat token instead.
   const count = dice.length;
   let columns = 1;
   const cell = (c) => Math.min(box.width / c, box.height / Math.ceil(count / c));
   for (let c = 2; c <= count; c += 1) if (cell(c) > cell(columns)) columns = c;
   const rows = Math.ceil(count / columns);
   const size = cell(columns) * (count === 1 ? 1 : 0.96);
-  const flat = dice.some((die) => die.faces && size * SPREAD(count) * die.faces[0].reach < 13);
+  const flat = dice.some((die) => die.faces && size * SPREAD(count) * die.faces[0].reach < 14);
   const look = colours();
   dice.forEach((die, i) => {
     const inRow = Math.min(columns, count - Math.floor(i / columns) * columns);
@@ -275,7 +276,7 @@ function openCard() {
   });
   // The drawer opened from the card has no opener left to give focus back to.
   panel?.addEventListener("close", () => {
-    if (document.activeElement === document.body) latest?.focus();
+    if (document.activeElement === document.body || panel.contains(document.activeElement)) latest?.focus();
   });
 }
 

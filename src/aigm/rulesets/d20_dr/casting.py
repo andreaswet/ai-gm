@@ -435,9 +435,12 @@ def mishap(
     apply(row, pack, changes, eid, [eid], dice, party, ritual=ritual)
 
 
-def return_from_death(pack: RulesPack, changes: Changes, party: list[str]) -> None:
+def return_from_death(
+    pack: RulesPack, changes: Changes, party: list[str], fighting: bool = True
+) -> None:
     """A dead character carrying a passive relic loses it and comes back with 1 HP the
-    next round; at once if no one in the party is left standing to pass the time."""
+    next round of the fight; at once outside a fight, or if no one in the party is left
+    standing to pass the time."""
     magic = pack.magic
     passive = [n for n, r in magic.relics.items() if r.passive] if magic else []
     if magic is None or not passive:
@@ -447,20 +450,22 @@ def return_from_death(pack: RulesPack, changes: Changes, party: list[str]) -> No
         char, who = changes[eid], changes.name(eid)
         if not sheet.is_dead(char):
             continue
+        alone = not fighting or all(sheet.is_dead(changes[p]) for p in party)
         if type(char.get("returns_at")) is not int:
             name = next((n for n in passive if sheet.carries(char, n)), None)
             if name is None or blocked(magic, pack, char):
                 continue
             sheet.use_item(changes, eid, name)
             changes.set(eid, "returns_at", changes.clock + ROUND)
-            changes.notes.append(f"The {name} is gone. {who} will come back next round.")
-        alone = all(sheet.is_dead(changes[p]) for p in party)
-        if changes.clock >= changes[eid]["returns_at"] or alone:
-            changes.set(eid, "dead", False)
-            changes.set(eid, "hp", 1)
-            changes.set(eid, "bleeding", None)
-            changes.set(eid, "returns_at", None)
-            changes.notes.append(f"{who} comes back from death with 1 HP.")
+            later = "" if alone else f" {who} will come back next round."
+            changes.notes.append(f"The {name} is spent.{later}")
+            if not alone:
+                continue  # back at the next turn's upkeep, however the clock moved
+        changes.set(eid, "dead", False)
+        changes.set(eid, "hp", 1)
+        changes.set(eid, "bleeding", None)
+        changes.set(eid, "returns_at", None)
+        changes.notes.append(f"{who} comes back with 1 HP.")
 
 
 def will_return(pack: RulesPack, char: JSON) -> bool:

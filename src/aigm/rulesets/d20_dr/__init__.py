@@ -598,7 +598,6 @@ class D20DR:
             who = changes.name(action.actor)
             return Resolution(False, f"{who} is in a sea fight: give the ship's turn (D-124)")
         _bleed_out(changes)
-        casting.return_from_death(self.pack, changes, _party(state))
         reason = self._cannot_act(action.actor, changes)
         if action.kind == "rest" and not sheet.is_dead(changes[action.actor]):
             reason = None  # time passes for those out cold, so they can wake
@@ -1686,10 +1685,12 @@ class D20DR:
         return fight.skipping(self.pack, char, clock)
 
     def upkeep(self, state: JSON, dice: Dice) -> Resolution | None:
-        """Those bleeding out die when their time runs out."""
+        """Those bleeding out die when their time runs out; a passive relic brings its
+        dead carrier back."""
         changes = Changes(state)
         _bleed_out(changes)
-        casting.return_from_death(self.pack, changes, _party(state))
+        fighting = bool(state.get("fight"))
+        casting.return_from_death(self.pack, changes, _party(state), fighting)
         if not changes.deltas:
             return None
         return Resolution(True, " ".join(changes.notes), changes.deltas, {"notes": changes.notes})

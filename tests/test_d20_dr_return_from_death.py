@@ -43,7 +43,10 @@ def test_the_relic_goes_at_death_and_they_come_back_next_round(rs):
     casting.return_from_death(rs.pack, changes, ["ann", "bo"])
     ann = changes["ann"]
     assert not ann["dead"] and ann["hp"] == 1 and ann["returns_at"] is None
-    assert "Ann comes back from death with 1 HP." in changes.notes
+    assert changes.notes == [
+        "The Last coin is spent. Ann will come back next round.",
+        "Ann comes back with 1 HP.",
+    ]
 
 
 def test_it_works_only_once(rs):
@@ -58,6 +61,7 @@ def test_with_no_one_standing_they_come_back_at_once(rs):
     changes = Changes(state)
     casting.return_from_death(rs.pack, changes, ["ann", "bo"])
     assert not changes["ann"]["dead"] and changes["ann"]["hp"] == 1
+    assert changes.notes == ["The Last coin is spent.", "Ann comes back with 1 HP."]
     del state["entities"]["ann"]["items"]
     assert rs.campaign_over(state, ["ann", "bo"])
 
@@ -71,7 +75,7 @@ def test_heavy_armor_stops_it(rs):
 
 def test_upkeep_runs_it_and_the_relic_cannot_be_used(rs):
     state = _state(rs, ann={"dead": True, "items": {"Last coin": 1}})
-    done = rs.upkeep(state, Dice(1))
+    done = rs.upkeep({**state, "fight": {"round": 1}}, Dice(1))
     assert done is not None and any(d.path == "returns_at" for d in done.deltas)
     alive = _state(rs, ann={"hp": 4, "items": {"Last coin": 1}})
     with pytest.raises(IntentError, match="works on its own"):
@@ -82,3 +86,9 @@ def test_only_a_revive_relic_can_be_passive(rs):
     bad = {"magic": {}, "relics": {"Odd": {"effect": "heal", "roll": "d4", "passive": True}}}
     with pytest.raises(ValueError, match="only a revive relic"):
         read(bad, {})
+
+
+def test_outside_a_fight_they_come_back_at_once(rs):
+    changes = Changes(_state(rs, ann={"dead": True, "items": {"Last coin": 1}}))
+    casting.return_from_death(rs.pack, changes, ["ann", "bo"], fighting=False)
+    assert not changes["ann"]["dead"] and changes["ann"]["hp"] == 1

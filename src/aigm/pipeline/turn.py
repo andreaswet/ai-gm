@@ -1463,12 +1463,13 @@ class TurnPipeline:
             resolution = replace(resolution, deltas=deltas)
 
         rules_location = new_state.scene.location
+        # A refused action leaves the fight and the hero's turn as they were (D-133);
+        # decided before upkeep, whose own resolution must not count as the action's.
+        refused = (intent_error is not None or resolution_failed) and resolution is None
         # 3a. Rules that run every turn, such as death rolls (D-035)
         new_state, resolution = self._upkeep(new_state, resolution, dice, turn)
 
         # 3b. The foes' attacks, after the player's action (D-033)
-        # A refused action leaves the fight and the hero's turn as they were (D-133).
-        refused = (intent_error is not None or resolution_failed) and resolution is None
         # Giving up to the law that came to stop the fight: no more blows (D-143).
         intent_data = next((_intent_data(c.text) for c in calls if c.role == "intent"), None)
         yielded = gives_up(intent_data, state, self.ruleset)
@@ -2006,6 +2007,9 @@ class TurnPipeline:
         if resolution is None:
             return state, Resolution(True, "", committed, extra.details)
         merged = {**resolution.details, **extra.details}
+        notes = [*resolution.details.get("notes", ()), *extra.details.get("notes", ())]
+        if notes:  # the action's notes and upkeep's both reach the narrator
+            merged["notes"] = notes
         return state, replace(resolution, deltas=[*resolution.deltas, *committed], details=merged)
 
     def _apply_resolution(

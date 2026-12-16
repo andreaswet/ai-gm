@@ -16,6 +16,10 @@
   takes the action and needs no roll, unless it gives ``dr``: a Spirit test against it.
 - ``[spells.<name>]``: ``ranks``, one effect row per rank (rank 1 first). ``[magic]``
   ``spell_casts`` (dice, plus Spirit) is how many spells before sunset. Cast as prayers.
+- ``[powers.<name>]``: a power a feature gives (the feature's ``powers``), used as an
+  action. ``per`` (``night``, ``hour`` or ``day``) limits it to once in that time; powers
+  with the same ``group`` share the limit. ``dr`` is a Spirit test, as for prayers.
+  ``feeds``: using it counts as the day's meal for a feature with ``hunger``.
 
 Each relic, ritual and mishap does one thing (``effect``), with its numbers:
 
@@ -65,6 +69,7 @@ KINDS = (
 )
 UNITS = {"rounds": 1, "minutes": 10, "hours": 600, "days": 14_400}
 TARGETS = ("self", "one", "many")
+PERIODS = ("", "night", "hour", "day")
 SELF_KINDS = ("self_harm", "forget", "learn", "raise", "summon")
 
 
@@ -87,6 +92,9 @@ class Effect:
     dr: int = 0
     abilities: tuple[str, ...] = ()
     foe: str = ""
+    per: str = ""
+    group: str = ""
+    feeds: bool = False
 
     @property
     def needs_targets(self) -> bool:
@@ -110,6 +118,7 @@ class Magic:
     prayer_uses: Roll = Roll(1, 2)
     spells: Mapping[str, tuple[Effect, ...]] = field(default_factory=dict)
     spell_casts: Roll = Roll(1, 2)
+    powers: Mapping[str, Effect] = field(default_factory=dict)
 
     def armor_for(self, klass: object) -> int:
         return dict(self.armor_by_class).get(str(klass), self.armor)
@@ -138,13 +147,15 @@ def _effect(
         raise ValueError(f"{where}: summon needs a foe kind from [foes], not {foe!r}")
     if row["effect"] == "boost" and (not abilities or "roll" not in row):
         raise ValueError(f"{where}: a boost needs abilities and a roll for how long")
+    if row.get("per", "") not in PERIODS:
+        raise ValueError(f"{where}.per is one of {', '.join(p for p in PERIODS if p)}")
     numbers = {k: row.get(k, 0) for k in ("save", "amount", "dr")}
-    flags = {k: row.get(k, False) for k in ("spirit", "once", "passive")}
+    flags = {k: row.get(k, False) for k in ("spirit", "once", "passive", "feeds")}
     if any(type(v) is not int for v in numbers.values()) or any(
         type(v) is not bool for v in flags.values()
     ):
         raise ValueError(
-            f"{where}: save, amount and dr are whole numbers; spirit, once, passive flags"
+            f"{where}: save, amount and dr are whole numbers; spirit, once, passive, feeds flags"
         )
     if flags["passive"] and row["effect"] != "revive":
         raise ValueError(f"{where}: only a revive relic can be passive")
@@ -160,6 +171,8 @@ def _effect(
         target=target,
         abilities=tuple(abilities),
         foe=foe,
+        per=str(row.get("per", "")),
+        group=str(row.get("group", "")),
         **numbers,
         **flags,
     )
@@ -215,6 +228,10 @@ def read(
         prayer_uses=roll_of(raw.get("prayer_uses", "d2"), "magic.prayer_uses"),
         spells={n: _ranks(n, r, conditions, foes) for n, r in data.get("spells", {}).items()},
         spell_casts=roll_of(raw.get("spell_casts", "d2"), "magic.spell_casts"),
+        powers={
+            n: _effect(n, r, f"powers.{n}", conditions, foes)
+            for n, r in data.get("powers", {}).items()
+        },
     )
 
 

@@ -381,6 +381,16 @@ weapon_die = 4
 clothing_die = 2
 prayers = 1
 
+[classes.hexer]
+name = "Hexer"
+text = "Mutters to the dead, who sometimes answer."
+abilities = { spirit = 1, toughness = -1 }
+hp = "d6"
+luck_die = 4
+weapon_die = 2
+clothing_die = 2
+spells = 1
+
 # Made-up milestones for tests (issue #487).
 [levels]
 milestones = ["took a prize", "found the old wreck"]
@@ -779,6 +789,27 @@ armor_by_class = { diver = 2 }
 no_rituals = ["brawler"]
 metal = ["Spear"]
 prayer_uses = "d2"
+spell_casts = "d2"
+
+# Made-up spells for tests (issue #487): one row per rank.
+[spells."Bone bolt"]
+ranks = [
+  { effect = "harm", roll = "2d4", dr = 12 },
+  { effect = "harm", roll = "2d6", dr = 12 },
+  { effect = "harm", roll = "2d8", dr = 12 },
+]
+
+[spells."Far look"]
+ranks = [
+  { effect = "note", text = "A glimpse of the next room.", target = "self", dr = 12 },
+  { effect = "note", text = "A glimpse of the next room.", target = "self", dr = 10 },
+  { effect = "note", text = "A glimpse of the next room.", target = "self", dr = 8 },
+]
+
+[spells.Hush]
+ranks = [
+  { effect = "condition", condition = "stunned", roll = "d2", unit = "rounds" },
+]
 
 # Made-up prayers for tests (issue #487).
 [prayers.Mend]

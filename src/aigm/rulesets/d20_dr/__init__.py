@@ -59,7 +59,7 @@ from aigm.rulesets.d20_dr.sea import HEADINGS, STORES, Sea
 from aigm.rulesets.d20_dr.sheet import Changes
 
 SEA_FIGHT_ACTIONS = ("ship_turn", "crew_morale", "sing")
-MAGIC_TESTS = ("use_relic", "cast_ritual", "pray")  # their Spirit tests take luck
+MAGIC_TESTS = ("use_relic", "cast_ritual", "pray", "cast_spell")  # their Spirit tests take luck
 """What may be done in a sea fight: the ship's turn, and a morale test the GM calls."""
 CODE_ONLY = (
     *ABILITIES,
@@ -243,6 +243,8 @@ class D20DR:
         relic = {**({"enum": list(relics)} if relics else {"type": "string"})}
         prayers = magic.prayers if magic is not None else {}
         prayer = {**({"enum": list(prayers)} if prayers else {"type": "string"})}
+        spells = magic.spells if magic is not None else {}
+        spell = {**({"enum": list(spells)} if spells else {"type": "string"})}
         ritual = {**({"enum": list(rituals)} if rituals else {"type": "string"})}
         targets = {"type": "array", "items": {"type": "string"}}
         songs = self.pack.sea.shanties if self.pack.sea is not None else {}
@@ -400,6 +402,15 @@ class D20DR:
                     "properties": {
                         "kind": {"const": "pray"},
                         "params": {"properties": {"prayer": prayer, "targets": targets}},
+                    },
+                },
+                {
+                    "description": "Cast a spell the character knows, at its rank, from "
+                    "the casts left before sunset. It takes the action; some need a Spirit "
+                    "test. Name the targets when it has any.",
+                    "properties": {
+                        "kind": {"const": "cast_spell"},
+                        "params": {"properties": {"spell": spell, "targets": targets}},
                     },
                 },
                 {
@@ -612,6 +623,7 @@ class D20DR:
             "learn_ritual": self._learn_ritual,
             "level_up": self._level_up,
             "pray": self._pray,
+            "cast_spell": self._cast_spell,
             "learn_shanty": self._learn_shanty,
             "share_plunder": self._share_plunder,
             "ship_turn": self._ship_turn,
@@ -968,7 +980,7 @@ class D20DR:
     ) -> None:
         """Give a harmful power's targets with no HP yet their fight numbers, as a first
         attack would."""
-        asked = [action.params.get(k) for k in ("relic", "ritual", "prayer")]
+        asked = [action.params.get(k) for k in ("relic", "ritual", "prayer", "spell")]
         name = casting.find(table, next((a for a in asked if a), None))
         if name is None or table[name].effect != "harm":
             return
@@ -1047,14 +1059,51 @@ class D20DR:
             if ok is None
             else f"{who} prays" + ("" if ok else ", unanswered")
         )
-        done = self._magic_result(bool(ok), summary, changes, strike)
         name = casting.find(self.pack.magic.prayers, action.params.get("prayer")) or "Prayer"
-        done.details["test_label"] = name  # the slip names the prayer, not the day's roll
+        return self._daily_result(ok, summary, changes, strike, name)
+
+    def _cast_spell(
+        self,
+        action: Action,
+        state: JSON,
+        changes: Changes,
+        dice: Dice,
+        over: fight.Overrides | None = None,
+    ) -> Resolution:
+        magic = self.pack.magic
+        name = casting.find(magic.spells, action.params.get("spell")) if magic else None
+        rank = (changes[action.actor].get("spells") or {}).get(name) if name else None
+        if magic is not None and name is not None and type(rank) is int:
+            ranks = magic.spells[name]
+            now = {name: ranks[max(1, min(rank, len(ranks))) - 1]}
+            self._ready_targets(action, changes, dice, now)
+        here, party = self._magic_here(state, action.actor)
+        ok, strike = casting.cast_spell(
+            self.pack, changes, action.actor, action.params, dice, here, party, over
+        )
+        who = changes.name(action.actor)
+        summary = (
+            f"{who} has no spells left before sunset"
+            if ok is None
+            else f"{who} casts a spell" + ("" if ok else ", and it fizzles")
+        )
+        return self._daily_result(ok, summary, changes, strike, name or "Spell")
+
+    def _daily_result(
+        self,
+        ok: bool | None,
+        summary: str,
+        changes: Changes,
+        strike: fight.Strike | None,
+        name: str,
+    ) -> Resolution:
+        """A prayer or spell: the slip names it, not the day's roll, and shows its test."""
+        done = self._magic_result(bool(ok), summary, changes, strike)
+        done.details["test_label"] = name
         if strike is not None:
             spirit = self.pack.abilities["spirit"].name
-            done.details["slip"] = [
-                [spirit, f"{strike.d20 + strike.modifier} against DR {strike.dr}"]
-            ]
+            row = [spirit, f"{strike.d20 + strike.modifier} against DR {strike.dr}"]
+            done.details["slip"] = [row]
         return done
 
     def _learn_ritual(
@@ -1665,6 +1714,7 @@ class D20DR:
             "use_relic": self._use_relic,
             "cast_ritual": self._cast_ritual,
             "pray": self._pray,
+            "cast_spell": self._cast_spell,
         }.get(action.kind, self._attack)
         # A reroll rolls everything anew; any other spend keeps the other rolls as they fell.
         # Magic rerolls only its Spirit tests (the caster's and a helper's): the day's casts

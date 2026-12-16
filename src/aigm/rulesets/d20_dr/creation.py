@@ -17,7 +17,9 @@ The pack gives the tables and classes; code rolls and checks every pick.
   none), or a fixed ``weapon``; ``items``; ``grants`` (features every member has);
   ``features`` (tables rolled at the start, each once); ``level_features`` (tables rolled
   for a new feature at each level up); ``prayers`` (how many random prayers members know
-  at the start; they learn one more at each level up); ``best_of_four`` (roll 4d6 and
+  at the start; they learn one more at each level up); ``spells`` (how many random spells
+  at rank 1 at the start; each level up rolls one: new at rank 1, or a known one a rank
+  up); ``best_of_four`` (roll 4d6 and
   drop the lowest for each ability, for those with no class).
 """
 
@@ -85,6 +87,7 @@ class Klass:
     best_of_four: bool = False
     level_features: tuple[str, ...] = ()
     prayers: int = 0
+    spells: int = 0
 
 
 @dataclass(frozen=True)
@@ -193,6 +196,7 @@ def read(
             best_of_four=row.get("best_of_four") is True,
             level_features=levelled,
             prayers=int(row.get("prayers", 0)),
+            spells=int(row.get("spells", 0)),
         )
     if not classes:
         raise ValueError("creation needs [classes]")
@@ -405,8 +409,24 @@ def random_prayer(pack: Any, known: list[str], dice: Dice) -> str:
     return left[n - 1]
 
 
+def next_spell(pack: Any, known: dict[str, int], dice: Dice, new_only: bool = False) -> str:
+    """A spell rolled from the whole list: one not yet at its top rank (or, with
+    ``new_only``, not yet known). A roll that can't be used is rolled again."""
+    spells = pack.magic.spells if pack.magic is not None else {}
+    names = list(spells)
+    usable = [n for n in names if n not in known or (not new_only and known[n] < len(spells[n]))]
+    if not usable:
+        return ""
+    for _ in range(20):
+        (n,) = dice.roll(1, len(names), label="spell")
+        if names[n - 1] in usable:
+            return names[n - 1]
+    (n,) = dice.roll(1, len(usable), label="spell")
+    return usable[n - 1]
+
+
 def _kit(c: Creation, pack: Any, klass: Klass, abilities: dict[str, int], dice: Dice) -> JSON:
-    kit: JSON = {"lines": [], "items": {}, "silver": 0, "features": [], "prayers": []}
+    kit: JSON = {"lines": [], "items": {}, "silver": 0, "features": [], "prayers": [], "spells": {}}
     for tid in c.gear:
         table = c.tables[tid]
         (n,) = dice.roll(1, table.die, label=tid)
@@ -436,6 +456,11 @@ def _kit(c: Creation, pack: Any, klass: Klass, abilities: dict[str, int], dice: 
         if prayer:
             kit["prayers"].append(prayer)
             kit["lines"].append(f"Prayer: {prayer}")
+    for _ in range(klass.spells):
+        spell = next_spell(pack, {k: 1 for k in kit["spells"]}, dice, new_only=True)
+        if spell:
+            kit["spells"][spell] = 1
+            kit["lines"].append(f"Spell: {spell}")
     weapon = pack.gear.weapons.get(kit.get("weapon", ""))
     if weapon is not None and weapon.gun and pack.gear.shot:
         shot = max(0, c.shot + abilities.get("presence", 0))
@@ -487,6 +512,7 @@ def finish(c: Creation, pack: Any, draft: JSON) -> JSON:
         "coins": {"silver": kit["silver"]},
         "features": list(kit["features"]),
         **({"prayers": list(kit["prayers"])} if kit.get("prayers") else {}),
+        **({"spells": dict(kit["spells"])} if kit.get("spells") else {}),
         # The feature's own words, for the player and the narrator (D-122).
         "feature_text": {
             f: pack.features[f].text for f in kit["features"] if pack.features[f].text

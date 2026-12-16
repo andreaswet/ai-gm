@@ -14,6 +14,7 @@ caster. Kept on the sheet: ``rituals`` (known), ``casts`` (``day`` and ``left``)
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import dataclass
 
 from aigm.dice import Dice
 from aigm.ruleset import JSON, IntentError
@@ -36,6 +37,8 @@ SHEET_KEYS = (
     "died_at",
     "prayers",
     "_prayed",
+    "spells",
+    "_spelled",
 )
 
 
@@ -372,6 +375,38 @@ def cast(
     return False, strike
 
 
+@dataclass(frozen=True)
+class Daily:
+    """How a class's daily power is counted and worded: prayers by day, spells by night."""
+
+    key: str  # the sheet's bookkeeping field
+    label: str  # the dice label after the name
+    can: str  # "{who} can {can} {times} {when}."
+    spent: str  # "{who} has {spent}."
+    failed: str  # the note when its Spirit test fails
+    when: str
+    offset: int = 0  # how far the count's day starts after dawn
+
+
+PRAYERS = Daily(
+    "_prayed",
+    "prayers today",
+    "pray",
+    "said all the prayers they can today",
+    "The prayer goes unanswered.",
+    "today",
+)
+SPELLS = Daily(
+    "_spelled",
+    "spells before sunset",
+    "cast spells",
+    "cast all the spells they can before sunset",
+    "The spell fizzles.",
+    "before sunset",
+    DAY // 2,
+)
+
+
 def pray(
     pack: RulesPack,
     changes: Changes,
@@ -385,36 +420,79 @@ def pray(
     """Say a known prayer from the day's uses; returns None when none are left today,
     else whether it worked, and its Spirit test (None for a prayer with no roll)."""
     magic = _magic(pack)
-    char, who, clock = changes[eid], changes.name(eid), changes.clock
+    char, who = changes[eid], changes.name(eid)
     name = find(magic.prayers, params.get("prayer"))
     if name is None or name not in (char.get("prayers") or ()):
         known = ", ".join(char.get("prayers") or ()) or "none"
         raise IntentError(f"{who} knows these prayers: {known}")
     prayer = magic.prayers[name]
-    targets = _targets(prayer, eid, params, changes, here)
-    uses = dict(char.get("_prayed") or {})
-    if uses.get("day") != clock // DAY:  # rolled at the first prayer of the day
+    use = (prayer, PRAYERS, magic.prayer_uses)
+    return _daily(pack, changes, eid, name, use, params, dice, here, party, over)
+
+
+def cast_spell(
+    pack: RulesPack,
+    changes: Changes,
+    eid: str,
+    params: JSON,
+    dice: Dice,
+    here: set[str],
+    party: list[str],
+    over: fight.Overrides | None = None,
+) -> tuple[bool | None, fight.Strike | None]:
+    """Cast a known spell at its rank, from the casts left before sunset; as ``pray``."""
+    magic = _magic(pack)
+    char, who = changes[eid], changes.name(eid)
+    known = char.get("spells") if isinstance(char.get("spells"), dict) else {}
+    name = find(magic.spells, params.get("spell"))
+    if name is None or type(known.get(name)) is not int:
+        listed = ", ".join(f"{n} (rank {r})" for n, r in known.items()) or "none"
+        raise IntentError(f"{who} knows these spells: {listed}")
+    ranks = magic.spells[name]
+    spell = ranks[max(1, min(known[name], len(ranks))) - 1]
+    use = (spell, SPELLS, magic.spell_casts)
+    return _daily(pack, changes, eid, name, use, params, dice, here, party, over)
+
+
+def _daily(
+    pack: RulesPack,
+    changes: Changes,
+    eid: str,
+    name: str,
+    use: tuple[Effect, Daily, Roll],
+    params: JSON,
+    dice: Dice,
+    here: set[str],
+    party: list[str],
+    over: fight.Overrides | None,
+) -> tuple[bool | None, fight.Strike | None]:
+    effect, daily, roll = use
+    char, who, clock = changes[eid], changes.name(eid), changes.clock
+    targets = _targets(effect, eid, params, changes, here)
+    day = (clock - daily.offset) // DAY
+    uses = dict(char.get(daily.key) or {})
+    if uses.get("day") != day:  # rolled at the first use of the day
         spirit = sheet.ability(char, "spirit", clock)
-        left = max(0, sheet.roll(dice, magic.prayer_uses, f"{who}'s prayers today") + spirit)
-        uses = {"day": clock // DAY, "left": left}
+        left = max(0, sheet.roll(dice, roll, f"{who}'s {daily.label}") + spirit)
+        uses = {"day": day, "left": left}
         times = {0: "not at all", 1: "once"}.get(left, f"{left} times")
-        changes.notes.append(f"{who} can pray {times} today.")
+        changes.notes.append(f"{who} can {daily.can} {times} {daily.when}.")
     if int(uses.get("left", 0)) <= 0:
-        changes.set(eid, "_prayed", uses)
-        changes.notes.append(f"{who} has said all the prayers they can today.")
+        changes.set(eid, daily.key, uses)
+        changes.notes.append(f"{who} has {daily.spent}.")
         return None, None
     changes.acted.add(eid)  # this is their turn: a round-long effect on them lasts their next
-    changes.set(eid, "_prayed", {**uses, "left": int(uses["left"]) - 1})
+    changes.set(eid, daily.key, {**uses, "left": int(uses["left"]) - 1})
     strike = None
-    if prayer.dr:
-        strike = fight.test(pack, changes, eid, "spirit", prayer.dr, dice, [], over)
+    if effect.dr:
+        strike = fight.test(pack, changes, eid, "spirit", effect.dr, dice, [], over)
         changes.notes.append(f"{name}: d20 {strike.d20} {strike.modifier:+d} vs DR {strike.dr}.")
         if strike.crit or strike.fumble:
             changes.notes.append(f"A natural {strike.d20}: the GM decides what more comes of it.")
         if not strike.hit:
-            changes.notes.append("The prayer goes unanswered.")
+            changes.notes.append(daily.failed)
             return False, strike
-    apply(prayer, pack, changes, eid, targets, dice, party)
+    apply(effect, pack, changes, eid, targets, dice, party)
     return True, strike
 
 

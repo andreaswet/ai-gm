@@ -56,9 +56,10 @@ CODE_ONLY = (
     "tasks",
     "order_round",
     "last_day",
+    "errand",
 )
 """Fields only code writes: the last known place, a place's treasure cards (D-134),
-a faction's founder, a person's sheet,
+a faction's founder, a person's sheet, an errand they are away on (D-149),
 what they know about the player, how they feel about them, whether and how they travel
 with the party, and the promises between them and the player (D-032, D-059, D-067, D-068,
 D-070, D-079), and a group's standing with the player and its past goals (D-080),

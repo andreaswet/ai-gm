@@ -635,6 +635,8 @@ class RulesPack:
     """Object kinds that can be struck: armor and HP (D-110)."""
     money: dict[str, int] = field(default_factory=dict)
     """Each coin's worth in the smallest coin (issue #323)."""
+    errands: dict[str, str] = field(default_factory=dict)
+    """The skill a person sent off rolls, by kind of errand (D-149)."""
     carry: Carry | None = None
     """Carrying capacity, or ``None`` for a pack without encumbrance (issue #323)."""
     at_hand: int = 1
@@ -941,6 +943,7 @@ def _pack(data: dict[str, Any]) -> RulesPack:
         ranged_mishaps=ranged,
         abilities=abilities,
         money=_money(data.get("money")),
+        errands=_errands(data.get("errands"), skills),
         services={k: _service(k, v) for k, v in data.get("services", {}).items()},
         trade=_trade(data.get("trade"), skills, conditions),
         carry=_carry(data.get("carry"), attributes),
@@ -991,6 +994,15 @@ def _money(table: object) -> dict[str, int]:
     if 1 not in table.values():
         raise ValueError("money needs a coin worth 1")
     return {_text(k, "money"): v for k, v in table.items()}
+
+
+def _errands(table: object, skills: dict[str, str]) -> dict[str, str]:
+    """The optional ``[errands]`` table: kind of errand = the skill it rolls (D-149)."""
+    if table is None:
+        return {}
+    if not isinstance(table, dict) or any(v not in skills for v in table.values()):
+        raise ValueError("errands must name a skill from the skill list for each kind")
+    return {_text(k, "errands"): v for k, v in table.items()}
 
 
 def _carry(table: object, attributes: tuple[str, ...]) -> Carry | None:

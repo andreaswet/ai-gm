@@ -507,6 +507,21 @@ class Tasks(Protocol):
 
 
 @runtime_checkable
+class Errands(Protocol):
+    """Optional: how an errand went when a person sent off by the party is due back (D-149).
+    ``kind`` is ``ask``, ``buy``, ``scout`` or ``deliver``."""
+
+    def errand(self, person: str, kind: str, state: JSON, dice: Dice) -> tuple[str, str]:
+        """``done``, ``part`` (a lead), ``failed`` or ``held`` (caught, alive, until the
+        party frees them), rolled with ``dice``, and a short line saying what was rolled."""
+        ...
+
+    def hired(self, person: str, state: JSON) -> bool:
+        """Whether ``person`` works for the party under these rules, such as a hire."""
+        ...
+
+
+@runtime_checkable
 class Sentences(Protocol):
     """Optional: what the law asks for a crime of each size, ``minor``, ``serious`` or
     ``grave`` (D-143): a fine in the smallest coin and a stay in the cells in the smallest

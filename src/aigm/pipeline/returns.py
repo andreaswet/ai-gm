@@ -24,6 +24,7 @@ from aigm.core import CAMPAIGN_TARGET, SCENE_TARGET, GameState
 from aigm.core.names import entity_title
 from aigm.dice import Dice
 from aigm.pipeline.deaths import dead
+from aigm.pipeline.errands import ERRAND
 from aigm.pipeline.extraction import HOME, LAST_PLACE
 from aigm.pipeline.promises import promises
 from aigm.pipeline.relations import relationship, step
@@ -120,6 +121,7 @@ def candidates(state: GameState, pcs: Collection[str], units: Sequence[ClockUnit
         and eid not in state.scene.present
         and not dead(state, eid)
         and e.attrs.get("knows_player")
+        and e.attrs.get(ERRAND) is None  # away on an errand, or held (D-149)
         and type(e.attrs.get(LAST_DAY)) is int
         and day - e.attrs[LAST_DAY] >= DAYS_APART
     ]

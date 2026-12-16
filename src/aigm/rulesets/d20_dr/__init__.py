@@ -118,6 +118,9 @@ REST_KINDS = ("short", "long")
 
 
 SENTENCES = {"minor": (10, 1), "serious": (50, 7), "grave": (200, 30)}
+ERRAND_ABILITIES = {"ask": "presence", "buy": "presence", "scout": "agility", "deliver": "agility"}
+"""The ability a person sent off on an errand rolls, by kind (D-149)."""
+ERRAND_DR = 12
 """What the law asks for a crime of each size: a fine in silver and days in the cells."""
 
 
@@ -197,6 +200,25 @@ class D20DR:
     def order_test(self, actor: str, companion: str) -> Action | None:
         """A risky order is a presence test (D-146)."""
         return Action("test", actor, {"ability": "presence"})
+
+    def errand(self, person: str, kind: str, state: JSON, dice: Dice) -> tuple[str, str]:
+        """A d20 plus the person's ability for the kind against DR 12: 4 short is a lead,
+        a natural 20 is done and a natural 1 has them caught (D-149)."""
+        ability = ERRAND_ABILITIES.get(kind, "presence")
+        value = state["entities"].get(person, {}).get(ability)
+        bonus = value if type(value) is int else 0
+        (roll,) = dice.roll(1, 20, label=f"errand: {kind}")
+        if roll == 1:
+            outcome = "held"
+        elif roll == 20 or roll + bonus >= ERRAND_DR:
+            outcome = "done"
+        else:
+            outcome = "part" if roll + bonus >= ERRAND_DR - 4 else "failed"
+        return outcome, f"rolled {roll}{bonus:+d} against DR {ERRAND_DR}"
+
+    def hired(self, person: str, state: JSON) -> bool:
+        """These rules keep no hires (D-149)."""
+        return False
 
     def task_action(self, actor: str, roll: str) -> Action | None:
         """A task's try is an ordinary test of the ability (D-145)."""

@@ -70,6 +70,13 @@ from aigm.pipeline.bonds import (
 from aigm.pipeline.companions import bond, companion_deltas
 from aigm.pipeline.crimes import crime_deltas, crimes_brief
 from aigm.pipeline.deaths import dead, death_deltas
+from aigm.pipeline.errands import (
+    away_deltas,
+    errand_deltas,
+    errand_fields,
+    errand_upkeep,
+    errands_brief,
+)
 from aigm.pipeline.extraction import (
     MISSING_CAME_ALONG,
     DroppedDelta,
@@ -390,10 +397,13 @@ class TurnPrompts:
     plan: str = field(default_factory=lambda: load_fragment("plan", 1))
     """How to use the released parts of a hidden plan, in the narrator's brief (D-144)."""
     plan_report: str = field(default_factory=lambda: "\n\n" + load_fragment("plan_report", 1))
+    """How to report plan moves shown and news heard, for the extractor (D-144)."""
     focus: str = field(default_factory=lambda: "\n\n" + load_fragment("focus", 1))
     """How to report habits that pull the scene off the player, added to the extractor's
     message while anyone but the PCs is present (D-148)."""
-    """How to report plan moves shown and news heard, for the extractor (D-144)."""
+    errand: str = field(default_factory=lambda: "\n\n" + load_fragment("errand", 1))
+    """How to report people sent off on errands and held people freed, added to the
+    extractor's message while either can happen (D-149)."""
 
     @classmethod
     def load(
@@ -1603,6 +1613,11 @@ class TurnPipeline:
         # 3c''. The hidden plan's moves whose day has come (D-144).
         moved_on = plan_upkeep(new_state, self.hidden_plan, self.ruleset.clock_units())
         new_state = _apply_scene(self.ruleset, new_state, moved_on, turn, laid, dropped)
+        # Errands whose time has come, rolled by the ruleset (D-149).
+        came_home, errand_text = errand_upkeep(
+            new_state, self.ruleset, dice, self.ruleset.clock_units()
+        )
+        new_state = _apply_scene(self.ruleset, new_state, came_home, turn, laid, dropped)
 
         # 4. Retrieve memory for this scene
         brief = self.ruleset.narration_brief(resolution) if resolution else NO_MECHANICS
@@ -1684,7 +1699,8 @@ class TurnPipeline:
         brief += rumors_brief(new_state, rumor, self.prompts.rumors)
         tellers = [e for e in new_state.scene.present if e not in pcs_now]
         plan_text, plan_offer = plan_brief(new_state, self.hidden_plan, tellers, self.prompts.plan)
-        brief += plan_text + task_text + return_text
+        brief += plan_text + task_text + return_text + errand_text
+        brief += errands_brief(new_state, self.ruleset.clock_units())
         if open_tasks(new_state):
             brief += "\nTasks here (code counts each try; a try is rolled):\n"
             brief += task_lines(new_state)
@@ -1776,6 +1792,10 @@ class TurnPipeline:
             schema = {**schema, "properties": {**schema["properties"], FOCUS: FOCUS_SCHEMA}}
             last = extractor_messages[-1]
             extractor_messages[-1] = {**last, "content": last["content"] + self.prompts.focus}
+        if errand_schema := errand_fields(new_state, self.ruleset, pcs_now):  # D-149
+            schema = {**schema, "properties": {**schema["properties"], **errand_schema}}
+            last = extractor_messages[-1]
+            extractor_messages[-1] = {**last, "content": last["content"] + self.prompts.errand}
         if rumor is not None:  # only when the brief offered one (D-127)
             schema = {
                 **schema,
@@ -2003,6 +2023,21 @@ class TurnPipeline:
         )
         dropped += [DroppedDelta(row, reason) for row, reason in bad_focus]
         new_state = _apply_scene(self.ruleset, new_state, focused, turn, extracted, dropped)
+        # People sent off on errands, and held people freed (D-149); away means not here.
+        sent, bad_sent = errand_deltas(
+            output,
+            new_state,
+            self.ruleset,
+            self.ruleset.clock_units(),
+            pcs,
+            player_input,
+            extractor_narration,
+            was_here,
+        )
+        dropped += [DroppedDelta(row, reason) for row, reason in bad_sent]
+        new_state = _apply_scene(self.ruleset, new_state, sent, turn, extracted, dropped)
+        kept_away = away_deltas(new_state)
+        new_state = _apply_scene(self.ruleset, new_state, kept_away, turn, extracted, dropped)
         if omen is not None:  # no second omen today (D-128)
             marked = [omen_mark(new_state, self.ruleset.clock_units())]
             new_state = _apply_scene(self.ruleset, new_state, marked, turn, extracted, dropped)

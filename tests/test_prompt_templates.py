@@ -151,6 +151,7 @@ def test_only_the_loaded_prompt_versions_are_kept() -> None:
         "order.v1.md",
         "plan_report.v1.md",
         "focus.v1.md",
+        "errand.v1.md",
     }
     assert loaded == TurnPrompts(
         *(load_prompt(name, version) for name, version, _ in SNAPSHOT_CASES)

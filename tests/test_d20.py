@@ -419,7 +419,7 @@ def test_push_is_offered_under_a_failed_roll_with_the_conditions_not_held() -> N
     (push,) = RS.choices(_action("Climbing"), failed, state)
     assert (push.id, push.label) == ("push", "Push")
     assert [value for value, _ in push.options] == ["feverish", "clumsy", "muddled", "fearful"]
-    assert not push.ask  # a button press is enough (D-168)
+    assert not push.ask  # a button press is enough (D-170)
     # Each condition says what it harms; the short hint says what the push costs (#451).
     assert push.options[0][1] == "Feverish: GRT rolls"
     assert push.hint == "Roll again; the new roll stands. Costs a condition."

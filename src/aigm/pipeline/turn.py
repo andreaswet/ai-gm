@@ -2310,7 +2310,7 @@ def replay(
     scripted: dict[str, list[Completion]] = {role: [] for role in (*ROLES, "sheet", SUMMARY)}
     for call in event.llm_calls:
         usage = Usage(call.input_tokens, call.output_tokens, call.cost_usd)
-        if call.role == "judge":  # turns before D-168 asked the GM to judge a push's reason
+        if call.role == "judge":  # turns before D-170 asked the GM to judge a push's reason
             continue
         # The foe picks are the intent model, called after the intent step.
         scripted[_provider_role(call.role)].append(Completion(call.text, usage))

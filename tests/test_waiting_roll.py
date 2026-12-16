@@ -71,7 +71,7 @@ def test_a_failed_roll_waits_and_saves_nothing(tmp_path: Path) -> None:
 def test_a_push_needs_only_a_condition_then_rerolls_and_replays(tmp_path: Path) -> None:
     session = _session(tmp_path)
     (push,) = session.start_turn("climb").choices
-    assert not push.ask  # a button press is enough: no reason to write (D-168)
+    assert not push.ask  # a button press is enough: no reason to write (D-170)
     with pytest.raises(IntentError):
         session.choose("push", None)
     assert session.history() == []
@@ -90,7 +90,7 @@ def test_a_push_needs_only_a_condition_then_rerolls_and_replays(tmp_path: Path) 
         _, _, player, before = store.load_campaign()
     assert [c.role for c in event.llm_calls] == ["intent", "narrator", "extractor"]
     assert [p["option"] for p in event.resolution.details["picks"]] == ["worn"]
-    # A turn logged before D-168 has a judge call after the intent; replay skips it.
+    # A turn logged before D-170 has a judge call after the intent; replay skips it.
     intent, *rest = event.llm_calls
     judged = replace(intent, role="judge", text='{"accept": true, "reason": "Fair."}')
     for logged in (event, replace(event, llm_calls=[intent, judged, *rest])):

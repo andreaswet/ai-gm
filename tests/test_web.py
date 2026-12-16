@@ -1778,7 +1778,7 @@ def test_waiting_roll_shows_push_and_continue(client: TestClient, tmp_path: Path
     assert push.startswith(line + "</summary>")
     assert page.count('type="radio" name="option"') == 6
     assert "Worn: MIG rolls" in page
-    assert 'name="text"' not in page  # a button press is enough: no reason to write (D-168)
+    assert 'name="text"' not in page  # a button press is enough: no reason to write (D-170)
     assert '<button class="button" type="submit" data-go-on>Continue</button>' in page
     assert '<p class="choice-line">Go on without any of these.</p>' in page
     assert 'id="action"' not in page  # the text box waits too

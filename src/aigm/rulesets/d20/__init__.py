@@ -2529,7 +2529,7 @@ class D20:
     def _pay_push(
         self, actor: str, pick: Pick, offered: Choice, state: JSON
     ) -> tuple[list[StateDelta], JSON, str, list[JSON]]:
-        pushed: JSON = {}  # a button press is enough: no reason is asked (D-168)
+        pushed: JSON = {}  # a button press is enough: no reason is asked (D-170)
         harm: list[JSON] = []
         if offered.options:
             if pick.option not in dict(offered.options):
@@ -9603,7 +9603,7 @@ class D20:
                 f"The first try failed ({details['first_try']}). The player pushed, "
                 f"{cost}, and tried again.",
             )
-        if push and "condition" in push:  # the player gave no reason: the story does (D-168)
+        if push and "condition" in push:  # the player gave no reason: the story does (D-170)
             lines.append(f"Show in the story how pushing on leaves them {push['condition']}.")
         natural = details.get("natural")
         if natural == NATURAL_SUCCESS:

@@ -1,4 +1,4 @@
-# D-168 · Pushing needs no written reason
+# D-170 · Pushing needs no written reason
 
 **Date:** 2026-12-16
 

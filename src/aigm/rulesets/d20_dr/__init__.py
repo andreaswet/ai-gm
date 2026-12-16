@@ -389,8 +389,9 @@ class D20DR:
                 {
                     "description": "Cast a ritual the character knows: a Spirit test from "
                     "the day's casts. time: action, minute (DR -2) or hour (DR -4); duress: "
-                    "DR added when pressed; blood: HP spent, DR -1 each; together: several "
-                    "casters (roll twice). A failure brings a mishap.",
+                    "DR added when pressed; blood: HP spent, DR -1 each; helper: the id of "
+                    "another caster here who knows it and casts too (they test as well). "
+                    "A failure brings a mishap.",
                     "properties": {
                         "kind": {"const": "cast_ritual"},
                         "params": {
@@ -400,7 +401,7 @@ class D20DR:
                                 "time": {"enum": list(casting.TIMES)},
                                 "duress": {"type": "integer"},
                                 "blood": {"type": "integer"},
-                                "together": {"type": "boolean"},
+                                "helper": {"type": "string"},
                             },
                         },
                     },

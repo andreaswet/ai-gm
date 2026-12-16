@@ -211,3 +211,24 @@ def test_luck_rerolls_only_the_spirit_test(rs):
     ann = after["entities"]["ann"]
     assert again.success and ann["casts"] == {"day": 0, "left": 4} and ann["luck"] == 0
     assert after["entities"]["rat"]["hp"] == 7 and "rituals_locked" not in ann
+
+
+def test_a_helper_must_be_a_caster_here(rs):
+    state = _state(rs, rituals=["Cold fire"])
+    with pytest.raises(IntentError, match="another caster here"):
+        _do(rs, state, "cast_ritual", Dice(1), ritual="Cold fire", targets=["rat"], helper="bob")
+    with pytest.raises(IntentError, match="can't cast"):
+        _do(rs, state, "cast_ritual", Dice(1), ritual="Cold fire", targets=["rat"], helper="rat")
+    bob = {**state["entities"]["ann"], "name": "Bob"}
+    state["entities"]["bob"] = bob
+    state["scene"]["present"].append("bob")
+    done = _do(
+        rs,
+        state,
+        "cast_ritual",
+        Script(4, 2, 15, 3),
+        ritual="Cold fire",
+        targets=["rat"],
+        helper="bob",
+    )
+    assert done.success  # Ann rolls 2, Bob's 15 carries it

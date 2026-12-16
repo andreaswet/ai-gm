@@ -280,6 +280,7 @@ def cast(
         raise IntentError(f"{who} has {hp or 0} HP and can spill at most {max(0, (hp or 1) - 1)}")
     ritual = magic.rituals[name]
     targets = _targets(ritual, eid, params, changes, here)
+    helper = _helper(magic, pack, changes, eid, params.get("helper"), name, here)
     casts = dict(char.get("casts") or {})
     if casts.get("day") != clock // DAY:
         spirit = sheet.ability(char, "spirit", clock)
@@ -301,8 +302,8 @@ def cast(
     dr = magic.dr + shift + duress - blood
     rows: list[list[str]] = []
     strike = fight.test(pack, changes, eid, "spirit", dr, dice, rows, over)
-    if params.get("together") is True and not strike.hit:
-        strike = fight.test(pack, changes, eid, "spirit", dr, dice, rows, over)  # several casters
+    if helper is not None and not strike.hit:  # the other caster's test can carry it
+        strike = fight.test(pack, changes, helper, "spirit", dr, dice, rows)
     changes.tick(minutes)
     changes.notes.append(f"{name}: d20 {strike.d20} {strike.modifier:+d} vs DR {strike.dr}.")
     if strike.crit or strike.fumble:
@@ -315,6 +316,31 @@ def cast(
     changes.set(eid, "rituals_locked", {**(char.get("rituals_locked") or {}), name: _dawn(clock)})
     mishap(magic, pack, changes, eid, dice, party, name)
     return False, strike
+
+
+def _helper(
+    magic: Magic,
+    pack: RulesPack,
+    changes: Changes,
+    eid: str,
+    helper: object,
+    ritual: str,
+    here: set[str],
+) -> str | None:
+    """Another caster here who knows the ritual and can cast it now, or None."""
+    if helper is None:
+        return None
+    if type(helper) is not str or helper == eid or helper not in here or helper not in changes:
+        raise IntentError("the helper is another caster here")
+    char, who = changes[helper], changes.name(helper)
+    if (
+        str(char.get("class")) in magic.no_rituals
+        or ritual not in (char.get("rituals") or ())
+        or not sheet.can_fight(char, changes.clock)
+        or blocked(magic, pack, char)
+    ):
+        raise IntentError(f"{who} can't cast {ritual} with them")
+    return helper
 
 
 def mishap(

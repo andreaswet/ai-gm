@@ -373,3 +373,12 @@ def test_a_round_condition_on_the_caster_lasts_their_next_turn(rs):
         rs, state, "cast_ritual", Script(4, 15, 2, 1), ritual="Drowning curse", targets=["ann"]
     )
     assert _apply(state, done)["entities"]["ann"]["effects"]["entangled"] == 3  # 2 + 1
+
+
+def test_harmful_magic_gives_an_untouched_npc_hp_first(rs):
+    state = _state(rs, rituals=["Cold fire"])
+    state["entities"]["gull"] = {"kind": "character", "name": "Gull"}
+    state["scene"]["present"].append("gull")
+    done = _do(rs, state, "cast_ritual", Dice(3), ritual="Cold fire", targets=["gull"])
+    gull = _apply(state, done)["entities"]["gull"]
+    assert done.success and gull["max_hp"] == 4 and gull["hp"] == 0  # rolled, then hit

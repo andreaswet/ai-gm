@@ -10,6 +10,7 @@ the book's own words (D-122); no book text is in this repo.
 from __future__ import annotations
 
 import copy
+from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
 
@@ -51,6 +52,7 @@ from aigm.rulesets.d20_dr import (
     voyage,
     yard,
 )
+from aigm.rulesets.d20_dr.magic import Effect
 from aigm.rulesets.d20_dr.pack import ABILITIES, RulesPack, load_rules_pack
 from aigm.rulesets.d20_dr.sea import HEADINGS, STORES, Sea
 from aigm.rulesets.d20_dr.sheet import Changes
@@ -931,6 +933,20 @@ class D20DR:
         here = {*((state.get("scene") or {}).get("present") or ()), actor}
         return here, self._pcs(state, actor)
 
+    def _ready_targets(
+        self, action: Action, changes: Changes, dice: Dice, table: Mapping[str, Effect]
+    ) -> None:
+        """Give a harmful power's targets with no HP yet their fight numbers, as a first
+        attack would."""
+        name = casting.find(table, action.params.get("relic") or action.params.get("ritual"))
+        if name is None or table[name].effect != "harm":
+            return
+        for target in action.params.get("targets") or ():
+            if isinstance(target, str) and target in changes and target != action.actor:
+                if changes[target].get("kind") not in NOT_FIGHTERS:
+                    found = next((f for f in action.foes if f.id == target), Foe(target))
+                    self._first_fight(changes, found, dice)
+
     def _magic_result(
         self, ok: bool, summary: str, changes: Changes, strike: fight.Strike | None
     ) -> Resolution:
@@ -947,6 +963,8 @@ class D20DR:
         dice: Dice,
         over: fight.Overrides | None = None,
     ) -> Resolution:
+        if self.pack.magic is not None:
+            self._ready_targets(action, changes, dice, self.pack.magic.relics)
         here, party = self._magic_here(state, action.actor)
         ok, strike = casting.use_relic(
             self.pack, changes, action.actor, action.params, dice, here, party, over
@@ -964,6 +982,8 @@ class D20DR:
     ) -> Resolution:
         if state.get("fight") and action.params.get("time", "action") != "action":
             raise IntentError("in a fight a ritual takes an action, not a minute or an hour")
+        if self.pack.magic is not None:
+            self._ready_targets(action, changes, dice, self.pack.magic.rituals)
         here, party = self._magic_here(state, action.actor)
         ok, strike = casting.cast(
             self.pack, changes, action.actor, action.params, dice, here, party, over

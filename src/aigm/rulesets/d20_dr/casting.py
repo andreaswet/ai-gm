@@ -164,7 +164,7 @@ def learn(pack: RulesPack, changes: Changes, eid: str, asked: object) -> str:
     magic = _magic(pack)
     if str(changes[eid].get("class")) in magic.no_rituals:
         raise IntentError(f"{changes.name(eid)} can't use rituals")
-    found = _find(magic.rituals, asked)
+    found = find(magic.rituals, asked)
     if found is None:
         raise IntentError(f"ritual is one of {', '.join(magic.rituals) or 'none in this game'}")
     known = list(changes[eid].get("rituals") or [])
@@ -185,7 +185,7 @@ def learn_random(pack: RulesPack, changes: Changes, eid: str, dice: Dice) -> Non
     learn(pack, changes, eid, unknown[pick - 1])
 
 
-def _find(table: Mapping[str, Effect], asked: object) -> str | None:
+def find(table: Mapping[str, Effect], asked: object) -> str | None:
     wanted = str(asked or "").strip().casefold()
     return next((n for n in table if n.casefold() == wanted), None)
 
@@ -203,7 +203,7 @@ def use_relic(
     """The relic's power, then a Spirit test; returns whether it passed, and the test."""
     magic = _magic(pack)
     char, who = changes[eid], changes.name(eid)
-    name = _find(magic.relics, params.get("relic"))
+    name = find(magic.relics, params.get("relic"))
     if name is None or not sheet.carries(char, name):
         raise IntentError(f"{who} carries no such relic")
     relic = magic.relics[name]
@@ -258,7 +258,7 @@ def cast(
     char, who, clock = changes[eid], changes.name(eid), changes.clock
     if str(char.get("class")) in magic.no_rituals:
         raise IntentError(f"{who} can't use rituals")
-    name = _find(magic.rituals, params.get("ritual"))
+    name = find(magic.rituals, params.get("ritual"))
     if name is None or name not in (char.get("rituals") or ()):
         known = ", ".join(char.get("rituals") or ()) or "none yet"
         raise IntentError(f"{who} knows these rituals: {known}")

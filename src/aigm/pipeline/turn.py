@@ -152,6 +152,7 @@ from aigm.pipeline.people import (
     sheet_slots,
     stats_deltas,
 )
+from aigm.pipeline.plan import Plan, plan_brief, plan_deltas, plan_schemas, plan_upkeep
 from aigm.pipeline.prepared import (
     Goal,
     Rumor,
@@ -351,11 +352,15 @@ class TurnPrompts:
     trap: str = field(default_factory=lambda: load_fragment("trap", 1))
     """A treasure's trap that code sprang this turn, added to the narrator's brief (#593)."""
     bonds: str = field(default_factory=lambda: "\n\n" + load_fragment("bonds", 1))
+    """How to report acts between player characters, added to the extractor's message on
+    turns where one may have acted toward another (D-102)."""
     law: str = field(default_factory=lambda: "\n\n" + load_fragment("law", 1))
     """How to report the player's answer to the law, added to the extractor's message while
     the law is at the party's place (D-143)."""
-    """How to report acts between player characters, added to the extractor's message on
-    turns where one may have acted toward another (D-102)."""
+    plan: str = field(default_factory=lambda: load_fragment("plan", 1))
+    """How to use the released parts of a hidden plan, in the narrator's brief (D-144)."""
+    plan_report: str = field(default_factory=lambda: "\n\n" + load_fragment("plan_report", 1))
+    """How to report plan moves shown and news heard, for the extractor (D-144)."""
 
     @classmethod
     def load(
@@ -527,6 +532,8 @@ class TurnPipeline:
     """The setting's encounter tables by region place ID (D-128)."""
     omens: Sequence[Row] = ()
     """The setting's omen table, until the campaign goal is reached (D-128)."""
+    hidden_plan: Plan | None = None
+    """The setting's hidden plan, moving on the game clock (D-144)."""
 
     def run(
         self,
@@ -1507,6 +1514,9 @@ class TurnPipeline:
         # 3c'. Owed fines past their date, and crimes nobody saw coming to light (D-143).
         found_out = law_upkeep(new_state, dice, self.ruleset.clock_units())
         new_state = _apply_scene(self.ruleset, new_state, found_out, turn, laid, dropped)
+        # 3c''. The hidden plan's moves whose day has come (D-144).
+        moved_on = plan_upkeep(new_state, self.hidden_plan, self.ruleset.clock_units())
+        new_state = _apply_scene(self.ruleset, new_state, moved_on, turn, laid, dropped)
 
         # 4. Retrieve memory for this scene
         brief = self.ruleset.narration_brief(resolution) if resolution else NO_MECHANICS
@@ -1560,6 +1570,9 @@ class TurnPipeline:
         brief += notes_brief(new_state, self.place_notes, self.background, self.prompts.gm_notes)
         rumor = offered_rumor(new_state, self.rumors, new_state.pcs(self.player_id))
         brief += rumors_brief(new_state, rumor, self.prompts.rumors)
+        tellers = [e for e in new_state.scene.present if e not in pcs_now]
+        plan_text, plan_offer = plan_brief(new_state, self.hidden_plan, tellers, self.prompts.plan)
+        brief += plan_text
         brief += goal_brief(
             new_state,
             self.goal,
@@ -1638,6 +1651,12 @@ class TurnPipeline:
             schema = {**schema, "properties": {**schema["properties"], "law": LAW_SCHEMA}}
             last = extractor_messages[-1]
             extractor_messages[-1] = {**last, "content": last["content"] + self.prompts.law}
+        if plan_fields := plan_schemas(
+            plan_offer, self.hidden_plan
+        ):  # what the plan released (D-144)
+            schema = {**schema, "properties": {**schema["properties"], **plan_fields}}
+            last = extractor_messages[-1]
+            extractor_messages[-1] = {**last, "content": last["content"] + self.prompts.plan_report}
         if rumor is not None:  # only when the brief offered one (D-127)
             schema = {
                 **schema,
@@ -1850,6 +1869,10 @@ class TurnPipeline:
         )
         dropped += [DroppedDelta(row, reason) for row, reason in bad_law]
         new_state = _apply_scene(self.ruleset, new_state, fined, turn, extracted, dropped)
+        # Plan moves shown and news heard (D-144).
+        seen_plan, bad_plan = plan_deltas(output, new_state, plan_offer)
+        dropped += [DroppedDelta(row, reason) for row, reason in bad_plan]
+        new_state = _apply_scene(self.ruleset, new_state, seen_plan, turn, extracted, dropped)
         if omen is not None:  # no second omen today (D-128)
             marked = [omen_mark(new_state, self.ruleset.clock_units())]
             new_state = _apply_scene(self.ruleset, new_state, marked, turn, extracted, dropped)

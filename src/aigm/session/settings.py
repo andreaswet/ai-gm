@@ -13,6 +13,7 @@ from aigm.core.state import PLACE_SCALES, Entity, GameState
 from aigm.pipeline.intent import START_FOE
 from aigm.pipeline.items import NAME_LIMIT
 from aigm.pipeline.people import PERSONALITIES, Personality
+from aigm.pipeline.plan import Clue, Move, Plan
 from aigm.pipeline.prepared import RUMOR_LIMIT, Goal, Rumor
 from aigm.pipeline.tables import ROW_LIMIT, Row
 from aigm.ruleset import FOE_DISTANCE_MAX, START_DISTANCE, RulesPackError
@@ -135,6 +136,8 @@ class SettingPack:
     """The omen table, used until the goal is reached (D-128)."""
     place_maps: dict[str, Path] = field(default_factory=dict)
     """Site maps by place ID, shown on the Map tab while the party is there (D-130)."""
+    plan: Plan | None = None
+    """The campaign's hidden plan, moving on the game clock (D-144)."""
 
     @property
     def has_map_tab(self) -> bool:
@@ -413,6 +416,7 @@ def load_setting_pack(folder: Path) -> SettingPack:
     goal = _goal(data.get("goal"), state, errors)
     encounters = _encounters(data.get("encounters", []), state, errors)
     omens = _rows(data.get("omens", []), "omens", errors)
+    plan = _plan(data["plan"], state, errors) if "plan" in data else None
     if errors:
         raise SettingPackError(f"Setting {folder.name!r}", tuple(errors))
     assert name is not None
@@ -438,6 +442,7 @@ def load_setting_pack(folder: Path) -> SettingPack:
         encounters,
         omens,
         place_maps,
+        plan,
     )
 
 
@@ -522,6 +527,73 @@ def _goal(table: object, state: GameState, errors: list[str]) -> Goal | None:
         errors.append(f"goal item must be at most {NAME_LIMIT} words, like any item name")
         return None
     return Goal(" ".join(item.split()), pieces, tuple(sites), given) if item is not None else None
+
+
+PLAN_LIMITS = {"who": 60, "what": 40, "trace": 40, "text": 40}
+"""Words in each text of a hidden plan (D-144)."""
+
+
+def _plan(table: object, state: GameState, errors: list[str]) -> Plan | None:
+    """Optional ``[plan]``: ``who`` wants what and why, ``[[plan.moves]]`` (id, day, place,
+    what, trace, and ``final`` on the last) and ``[[plan.clues]]`` (place, text)."""
+    if not isinstance(table, dict) or set(table) - {"who", "moves", "clues"}:
+        errors.append("plan needs who, moves and optional clues")
+        return None
+    start = len(errors)
+
+    def text(row: dict[str, object], key: str, label: str) -> str:
+        value = _text(row.get(key), f"{label} {key}", errors)
+        if value is not None and len(value.split()) > PLAN_LIMITS[key]:
+            errors.append(f"{label} {key} must be at most {PLAN_LIMITS[key]} words")
+        return " ".join((value or "").split())
+
+    def place(row: dict[str, object], label: str) -> str:
+        pid = row.get("place")
+        entity = state.entities.get(pid) if isinstance(pid, str) else None
+        if entity is None or entity.kind != "place":
+            errors.append(f"{label}: place must be a place ID in the pack")
+        return str(pid)
+
+    who = text(table, "who", "plan")
+    moves: list[Move] = []
+    rows = table.get("moves")
+    if not isinstance(rows, list) or not rows or not all(isinstance(r, dict) for r in rows):
+        errors.append("plan needs a list of [[plan.moves]]")
+        rows = []
+    for index, row in enumerate(rows, 1):
+        label = f"plan move {row.get('id') or index}"
+        mid, day, final = row.get("id"), row.get("day"), row.get("final", False)
+        if set(row) - {"id", "day", "place", "what", "trace", "final"}:
+            errors.append(f"{label}: a move has only id, day, place, what, trace and final")
+        if not isinstance(mid, str) or not _PLACE_ID.fullmatch(mid) or mid in {m.id for m in moves}:
+            errors.append(f"{label}: needs a unique lowercase id")
+        if type(day) is not int or day < 1:
+            errors.append(f"{label}: day must be a whole number from 1")
+        if not isinstance(final, bool):
+            errors.append(f"{label}: final must be true or false")
+        moves.append(
+            Move(
+                str(mid),
+                day if type(day) is int else 0,
+                place(row, label),
+                text(row, "what", label),
+                text(row, "trace", label),
+                final is True,
+            )
+        )
+    finals = [m for m in moves if m.final]
+    if len(finals) > 1 or (finals and any(m.day > finals[0].day for m in moves)):
+        errors.append("plan: at most one final move, on the last day")
+    clues = []
+    rows = table.get("clues", [])
+    for index, row in enumerate(rows if isinstance(rows, list) else [None], 1):
+        if not isinstance(row, dict):
+            errors.append("plan clues must be a list of tables with place and text")
+            continue
+        clues.append(
+            Clue(place(row, f"plan clue {index}"), text(row, "text", f"plan clue {index}"))
+        )
+    return Plan(who, tuple(moves), tuple(clues)) if len(errors) == start else None
 
 
 def _rumors(rows: object, state: GameState, errors: list[str]) -> tuple[Rumor, ...]:

@@ -161,12 +161,12 @@ def _read_on(page: object) -> None:
 
 
 def _settle(page: object) -> None:
-    """Answer a waiting roll with its first choice, or Continue, until none waits."""
+    """Go on from a waiting roll (Continue, or the choice in its place) until none waits."""
     _read_on(page)
     for _ in range(10):
         if not page.locator("#waiting").count():
             return
-        page.locator("#waiting form:has(button:text-is('Continue')) button").click()
+        page.locator("#waiting [data-go-on]").click()
         page.wait_for_load_state()
         _read_on(page)
     raise AssertionError("a roll kept waiting")
@@ -174,9 +174,12 @@ def _settle(page: object) -> None:
 
 def _attack(page: object) -> bool:
     """Attack the foe, or end Wren's turn when the action is spent; False outside a fight."""
+    folded = page.locator("details.fight-panel:not([open]) > summary")
+    if folded.count():  # a phone folds the panel after each result (#451)
+        folded.click()
     pick = page.locator(".fight-actions details.fight-pick:has(summary:text-is('Attack'))")
     attack = page.locator(".fight-actions form:has(input[name=button][value=attack]) button")
-    done = page.locator(".fight-actions button", has_text=re.compile("^Done$"))
+    done = page.locator(".fight-actions button", has_text=re.compile("^End my turn$"))
     if pick.count():
         pick.locator("summary").click()
         pick.locator("button").first.click()
@@ -293,9 +296,13 @@ def test_the_main_play_path(server: str, browser: object, size: str) -> None:
     _shot(page, size, "2-fight")
     hp_after = _foe_hp(page) if page.locator(".name-plate.foe").count() else None
 
-    # 4. Undo the last turn: the foe's HP comes back.
-    page.locator("details.undo-turn summary").click()
-    page.locator("details.undo-turn button[type=submit]").click()
+    # 4. Undo the last turn: the foe's HP comes back. A phone has it in the settings menu.
+    if size == "phone":
+        expect(page.locator(".single-play > details.undo-turn")).to_be_hidden()
+        page.locator(".settings > summary").click()
+    undo = page.locator("details.undo-turn:visible")
+    undo.locator("summary").click()
+    undo.locator("button[type=submit]").click()
     page.wait_for_load_state()
     _settle(page)
     expect(page.locator(".name-plate.foe")).to_have_count(1)

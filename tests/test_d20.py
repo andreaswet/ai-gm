@@ -420,6 +420,9 @@ def test_push_is_offered_under_a_failed_roll_with_the_conditions_not_held() -> N
     assert (push.id, push.label) == ("push", "Push")
     assert [value for value, _ in push.options] == ["feverish", "clumsy", "muddled", "fearful"]
     assert push.ask and push.judge and "Climbing" in push.hint
+    # Each condition says what it harms; the hint says what the push costs (#451).
+    assert push.options[0][1] == "Feverish: bane on GRT rolls"
+    assert push.hint.endswith("Costs a condition you pick.")
 
 
 @pytest.mark.parametrize(

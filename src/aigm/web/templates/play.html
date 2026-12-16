@@ -129,6 +129,17 @@
     <details class="sheet-fold"><summary>Change portrait</summary>{{ portrait_controls(card.id, card.name) }}</details>
   </section>
 {% endmacro %}
+{% macro undo_fold() %}
+      <details class="undo-turn">
+        <summary>Undo last turn</summary>
+        <form method="post" action="{{ url_for('undo', name=name).path }}">
+          <input type="hidden" name="csrf" value="{{ session.csrf }}">
+          <input type="hidden" name="turn" value="{{ latest.turn }}">
+          <p class="muted">This takes back turn {{ latest.turn }} and everything it changed. Played again, it rolls the same dice.</p>
+          <button class="button secondary" type="submit">Yes, undo turn {{ latest.turn }}</button>
+        </form>
+      </details>
+{% endmacro %}
 {% block title %}{{ name|replace("-", " ") }} · AI Game Master{% endblock %}
 {% block viewport %}, viewport-fit=cover, interactive-widget=resizes-content{% endblock %}
 {% block body_attributes %} class="single-page reading-page pinned-play web-play"{% endblock %}
@@ -142,6 +153,8 @@
       <button class="button secondary" aria-pressed="{{ 'true' if testing else 'false' }}">Testing mode: {{ "on" if testing else "off" }}</button>
     </form>
   </li>
+  {# On a phone Undo sits here, not under the text box where it was cut off (#451). #}
+  {% if latest and not waiting and not ended %}<li class="settings-undo">{{ undo_fold() }}</li>{% endif %}
 {% endblock %}
 {% block page %}
   {% set kept = namespace(items=false) %}
@@ -343,16 +356,17 @@
         {% if error %}<p class="notice" role="alert">{{ error }}</p>{% endif %}
         {% if waiting.rejection %}<p class="notice" role="alert">The GM turned that down: {{ waiting.rejection }}</p>{% endif %}
         <p class="field-label" id="waiting-heading">{% if waiting.defence and waiting.choices|selectattr('options')|list %}Make your pick before the fight goes on.{% elif waiting.defence %}A blow lands. How do you meet it?{% else %}Your roll is waiting. What do you do?{% endif %}</p>
-        {% for choice in waiting.choices if not choice.enabled %}
-        <p class="muted choice-hint"><button class="button secondary" type="button" disabled data-locked>{{ choice.label }}</button> {{ choice.reason }}</p>
-        {% endfor %}
-        {% for choice in waiting.choices if choice.enabled %}
+        {# Each choice says in one line what it does (#451). A choice the ruleset marks as doing
+           what Continue does takes Continue's place, so two buttons never do the same. #}
+        {% set go_on = waiting.choices|selectattr("enabled")|selectattr("default")|rejectattr("options")|rejectattr("ask")|first %}
+        {% for choice in waiting.choices if choice.enabled and choice != go_on %}
+        {% if choice.options or choice.ask %}
         <details class="choice"{% if waiting.rejection or error %} open{% endif %}>
-          <summary class="button">{{ choice.label }}</summary>
+          <summary><span class="button secondary">{{ choice.label }}</span>{% if choice.hint %}<span class="choice-line">{{ choice.hint }}</span>{% endif %}</summary>
           <form method="post" action="{{ url_for('choose', name=name).path }}" data-turn>
             <input type="hidden" name="csrf" value="{{ session.csrf }}">
             <input type="hidden" name="choice" value="{{ choice.id }}">
-            {% if choice.hint %}<p class="muted choice-hint">{{ choice.hint }}</p>{% endif %}
+            {% if choice.hint %}<p class="choice-line">{{ choice.hint }}</p>{% endif %}
             {% if choice.options %}
             <fieldset class="choice-options">
               <legend class="field-label">Choose one</legend>
@@ -365,16 +379,38 @@
             <label class="field-label" for="answer-{{ choice.id }}">{{ choice.ask }}</label>
             <textarea id="answer-{{ choice.id }}" name="text" rows="2" maxlength="300" required></textarea>
             {% endif %}
-            <button class="button" type="submit">{{ choice.label }}</button>
+            <button class="button secondary" type="submit">{{ choice.label }}</button>
             <span class="thinking" role="status"></span>
           </form>
         </details>
-        {% endfor %}
-        <form method="post" action="{{ url_for('choose', name=name).path }}" data-turn>
+        {% else %}
+        <form class="choice" method="post" action="{{ url_for('choose', name=name).path }}" data-turn>
           <input type="hidden" name="csrf" value="{{ session.csrf }}">
-          <button class="button secondary" type="submit">Continue</button>
+          <input type="hidden" name="choice" value="{{ choice.id }}">
+          <button class="button secondary" type="submit">{{ choice.label }}</button>
+          {% if choice.hint %}<p class="choice-line">{{ choice.hint }}</p>{% endif %}
           <span class="thinking" role="status"></span>
         </form>
+        {% endif %}
+        {% endfor %}
+        <form class="choice" method="post" action="{{ url_for('choose', name=name).path }}" data-turn>
+          <input type="hidden" name="csrf" value="{{ session.csrf }}">
+          {% if go_on %}<input type="hidden" name="choice" value="{{ go_on.id }}">{% endif %}
+          <button class="button" type="submit" data-go-on>{{ go_on.label if go_on else "Continue" }}</button>
+          <p class="choice-line">{{ go_on.hint if go_on and go_on.hint else "Go on without any of these." }}</p>
+          <span class="thinking" role="status"></span>
+        </form>
+        {% set shut = waiting.choices|rejectattr("enabled")|list %}
+        {% if shut %}
+        <details class="fight-locked">
+          <summary>Not possible now ({{ shut|length }})</summary>
+          <ul>
+          {% for choice in shut %}
+            <li><strong>{{ choice.label }}:</strong> <span class="fight-why">{{ choice.reason }}</span></li>
+          {% endfor %}
+          </ul>
+        </details>
+        {% endif %}
       </section>
       {% elif ended %}
       <section class="play-on" aria-labelledby="play-on-heading">
@@ -401,7 +437,7 @@
       {% set heading = ("Fight · " if turn_of else "") ~ panel.heading %}
       {% set my_hp = panel.rows|selectattr("id", "equalto", me)|selectattr("hp")|first %}
       <details class="fight-panel"{% if turn_of %} open{% endif %}>
-        <summary>{{ heading }}{% if my_hp %}<span class="fight-summary-hp">{{ my_hp.name }} {{ my_hp.hp[0] }} / {{ my_hp.hp[1] }} HP</span>{% endif %}</summary>
+        <summary>{{ heading }}{% if turn_of %} · your move{% endif %}{% if my_hp %}<span class="fight-summary-hp">{{ my_hp.name }} {{ my_hp.hp[0] }} / {{ my_hp.hp[1] }} HP</span>{% endif %}</summary>
         <div class="fight-body">
         <section class="fight-controls" aria-labelledby="fight-heading">
         <h2 id="fight-heading">{{ heading }}</h2>
@@ -423,6 +459,18 @@
           <button class="button secondary" type="submit">{{ caller() }}</button>
         </form>
         {% endmacro %}
+        {% if turn_of %}
+        {# One line of who acts in which order: initial, HP and a mark once acted (#451). #}
+        <ol class="fight-strip" aria-label="Order this round">
+          {% for row in panel.rows %}
+          <li class="{{ 'is-actor' if row.id == me }}{{ ' acted' if row.acted }}{{ ' down' if row.hp and row.hp[0] == 0 }}" title="{{ row.name }}">
+            <span class="strip-initial" aria-hidden="true">{{ row.name[:1] }}</span><span class="visually-hidden">{{ row.name }}</span>
+            {% if row.hp %}<span class="strip-hp">{{ row.hp[0] }}<span class="visually-hidden"> of {{ row.hp[1] }} HP</span></span>{% endif %}
+            {% if row.acted %}<span class="strip-acted" aria-hidden="true">✓</span><span class="visually-hidden">, has acted</span>{% endif %}
+          </li>
+          {% endfor %}
+        </ol>
+        {% endif %}
         {# One short button per action; one with several targets opens a row of targets below it. #}
         <div class="fight-actions">
         {% for button in panel.buttons if button.enabled %}
@@ -461,7 +509,7 @@
             <li{% if row.id == me %} class="is-actor"{% endif %}>
               <span class="fight-name">{{ row.name }}</span>
               {% if row.detail %}<span class="fight-detail">{{ row.detail }}</span>{% endif %}
-              {% if row.hp %}<span class="fight-hp{% if row.hp[0] == 0 %} down{% endif %}">{{ row.hp[0] }} / {{ row.hp[1] }} HP</span>{% endif %}
+              {% if row.hp and not turn_of %}<span class="fight-hp{% if row.hp[0] == 0 %} down{% endif %}">{{ row.hp[0] }} / {{ row.hp[1] }} HP</span>{% endif %}
             </li>
             {% endfor %}
           </ol>
@@ -502,17 +550,7 @@
           <span id="thinking" class="thinking" role="status"></span>
         </p>
       </form>
-      {% if latest %}
-      <details class="undo-turn">
-        <summary>Undo last turn</summary>
-        <form method="post" action="{{ url_for('undo', name=name).path }}">
-          <input type="hidden" name="csrf" value="{{ session.csrf }}">
-          <input type="hidden" name="turn" value="{{ latest.turn }}">
-          <p class="muted">This takes back turn {{ latest.turn }} and everything it changed. Played again, it rolls the same dice.</p>
-          <button class="button secondary" type="submit">Yes, undo turn {{ latest.turn }}</button>
-        </form>
-      </details>
-      {% endif %}
+      {% if latest %}{{ undo_fold() }}{% endif %}
       {% endif %}
       {% if summary %}
       <dialog class="drawer character-sheet" id="character-sheet" aria-labelledby="sheet-label">

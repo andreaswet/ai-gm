@@ -2505,9 +2505,14 @@ class D20:
                 id="push",
                 label="Push",
                 hint=f"Roll {details['skill']} again once; the new result stands. "
-                "You take a condition of your choice"
-                + (", or use an ability instead." if spare else "."),
-                options=(*((c, c.capitalize()) for c in free), *spare),
+                "Costs a condition you pick" + (" or an ability's WP." if spare else "."),
+                options=(
+                    *(
+                        (c, f"{c.capitalize()}: bane on {self.pack.conditions[c]} rolls")
+                        for c in free
+                    ),
+                    *spare,
+                ),
                 ask=f"Why does {name} push on, and how does it leave them?",
                 judge=f"{name} failed a {details['skill']} roll and pushes to roll again, "
                 "taking the condition the player picked. Is the player's explanation "
@@ -2605,7 +2610,8 @@ class D20:
                 Choice(
                     "crit_damage",
                     "Double dice",
-                    "Keep the doubled weapon dice already rolled. Continue does the same.",
+                    "Keep the doubled weapon dice already rolled.",
+                    default=True,
                 ),
                 Choice(
                     "crit_attack",
@@ -3037,6 +3043,7 @@ class D20:
                 "take",
                 "Take it",
                 f"{whom}{spent + ' ' if spent else ''}Let {attacker}'s blow land.",
+                default=True,
             ),
         ]
 
@@ -8335,6 +8342,7 @@ class D20:
                     else ""
                 ),
                 self.health(chars[eid]),
+                eid in fight.get("acted", []),
             )
             for eid in fights.acting_order(fight)
             if eid in chars and "hp" in chars[eid]
@@ -8626,7 +8634,7 @@ class D20:
                 why or no_wait,
                 later,
             ),
-            Button("hold", "Done" if started else "End turn", can, why),
+            Button("hold", "End my turn" if started else "End turn", can, why),
             *(
                 (self._rest_button(actor, "round", state, "" if acts else no_act),)
                 if self.pack.rest

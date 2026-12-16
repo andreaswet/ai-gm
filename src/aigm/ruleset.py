@@ -165,6 +165,8 @@ class Choice:
     enabled: bool = True
     """False for a choice shown greyed, with ``reason`` why it can't be picked now."""
     reason: str = ""
+    default: bool = False
+    """Picking it does what Continue does (D-163): the page shows it in Continue's place."""
 
 
 @dataclass(frozen=True)
@@ -202,6 +204,8 @@ class PanelRow:
     name: str
     detail: str = ""
     hp: tuple[int, int] | None = None
+    acted: bool = False
+    """True once this fighter has acted this round: the order strip marks it (D-163)."""
 
 
 @dataclass(frozen=True)

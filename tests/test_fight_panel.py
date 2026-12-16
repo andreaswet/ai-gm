@@ -140,6 +140,14 @@ def test_the_play_page_shows_the_panel_and_a_press_plays_a_turn(
         page = client.get("/campaigns/fight")
         assert "Fight · Round 1" in page.text and "End turn" in page.text
         assert '<details class="fight-panel" open>' in page.text
+        # Folded on a phone, the panel is one line; the order is a strip above the actions,
+        # and HP shows there, not again in the order fold (#451).
+        assert '<summary>Fight · Round 1 · your move<span class="fight-summary-hp">' in page.text
+        strip = page.text.split('<ol class="fight-strip" aria-label="Order this round">')[1]
+        strip = strip.split("</ol>")[0]
+        assert strip.count("<li ") == 2 and 'class="strip-hp"' in strip
+        assert page.text.index("fight-strip") < page.text.index('class="fight-actions"')
+        assert 'class="fight-hp' not in page.text.split('class="fight-order"')[1].split("</ol>")[0]
         # One target: no dropdown, the button carries it and names it (Shorten the action list).
         assert "<select" not in page.text.split('class="fight-actions"')[1].split("</div>")[0]
         assert '<input type="hidden" name="option" value="orc">' in page.text
@@ -151,6 +159,10 @@ def test_the_play_page_shows_the_panel_and_a_press_plays_a_turn(
             "/campaigns/fight/press", data={"button": "hold", "csrf": token}, follow_redirects=False
         )
         assert done.status_code == 303
+        after = client.get("/campaigns/fight").text
+        # Undo is under the text box and, for a phone, in the settings menu (#451).
+        assert after.count("<summary>Undo last turn</summary>") == 2
+        assert after.index('<li class="settings-undo">') < after.index('class="play-scroll"')
         bad = client.post("/campaigns/fight/press", data={"button": "dance", "csrf": token})
         assert bad.status_code == 400 and "no button" in bad.text
 

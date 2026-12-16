@@ -151,6 +151,14 @@ function openOnWide() {
 wide.addEventListener("change", openOnWide);
 openOnWide();
 
+// After each result a phone shows the story first: the fight panel starts folded to its one
+// summary line, and the player opens it for the buttons (#451).
+if (window.matchMedia("(max-width: 43rem)").matches) {
+  document.querySelectorAll(".fight-panel").forEach((fold) => {
+    fold.open = false;
+  });
+}
+
 // Leave it (issue #569): only closes the find's card; nothing changes, so no turn is spent.
 document.querySelectorAll("[data-leave]").forEach((button) => {
   button.addEventListener("click", () => {

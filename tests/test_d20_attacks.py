@@ -133,6 +133,8 @@ def test_a_critical_hit_doubles_the_dice_unless_a_piercing_weapon_ignores_armor(
         ("crit_armor", False),
     ]
     assert "piercing" in offered[2].reason
+    # Double dice is what Continue does, so the page shows it in Continue's place (#451).
+    assert [c.default for c in offered] == [True, False, False]
     double = RS.choose(action, result, Pick("crit_damage"), state, Scripted())
     assert _hp_after(double) == 20 - 10 and double.details["attack"]["damage"] == 10
     assert RS.choices(action, double, state) == []
@@ -258,6 +260,7 @@ def test_a_hit_on_the_player_character_offers_parry_dodge_and_take_it() -> None:
         ("dodge", True),
         ("take", True),
     ]
+    assert [c.default for c in offered] == [False, False, True]  # a skipped defence takes it
     _, none = _foe_hits(_order(_state(attack=1)), ask=True, dice=Scripted(15))  # a miss
     assert none == []
     unarmed = _order(_state())

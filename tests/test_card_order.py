@@ -8,6 +8,8 @@ import shutil
 import sqlite3
 from pathlib import Path
 
+import pytest
+
 from aigm.dice import Dice
 from aigm.memory import MemoryStore
 from aigm.pipeline import TurnPrompts, replay
@@ -78,7 +80,7 @@ def test_a_foe_with_a_higher_card_attacks_after_the_players_action(tmp_path: Pat
     while isinstance(view, WaitingView):
         view = session.choose(None)
     assert "Orc attack" not in _labels(view)  # the player still has movement: the turn goes on
-    labels = [*_labels(view), *_labels(_play(session, "hold"))]  # Done
+    labels = [*_labels(view), *_labels(_play(session, "hold"))]  # End my turn
     assert labels.count("Orc attack") == 1
     assert labels.index("Blades attack") < labels.index("Orc attack")
 
@@ -91,6 +93,8 @@ def test_a_foe_with_a_lower_card_attacks_first_and_only_once(tmp_path: Path) -> 
     labels = _labels(view)
     assert labels.count("Orc attack") == 1
     assert labels.index("Orc attack") < labels.index("Blades attack")
+    # The order strip marks who has acted this round (#451).
+    assert {r.id: r.acted for r in session.panel("player").rows} == {"orc": True, "player": False}
 
 
 def test_a_parry_before_the_action_spends_it(tmp_path: Path) -> None:
@@ -185,7 +189,7 @@ def test_wait_swaps_cards_so_the_foe_acts_now_and_the_player_later(tmp_path: Pat
     assert fight["round"] == 1 and fight["waited"] == ["player"]  # the round goes on
     # The player's own action now comes later in the same round, and the orc doesn't act twice.
     view = _play(session, "attack", "orc")
-    view = _play(session, "hold")  # Done
+    view = _play(session, "hold")  # End my turn
     assert _labels(view).count("Orc attack") == 0
     assert session._state.fight["round"] == 2  # noqa: SLF001
     assert session._state.fight["waited"] == []  # noqa: SLF001
@@ -217,7 +221,7 @@ def test_a_character_may_wait_twice_in_a_round(tmp_path: Path) -> None:
     assert fight["round"] == 1 and fight["waited"] == ["player"]
     assert fight["cards"] == {"player": 3, "orc": 1, "orc3": 2}
     _play(session, "attack", "orc")
-    view = _play(session, "hold")  # Done
+    view = _play(session, "hold")  # End my turn
     assert _labels(view).count("Orc attack") == 0  # both orcs already acted this round
     assert session._state.fight["round"] == 2  # noqa: SLF001
 
@@ -248,3 +252,39 @@ def test_a_round_split_by_a_wait_runs_death_rolls_once() -> None:
     assert marked and marked[-1]["upkept"] == 1
     assert ruleset.upkeep({**state, "fight": marked[-1]}, Dice(3)) is None
     assert ruleset.upkeep({**state, "fight": {**marked[-1], "round": 2}}, Dice(3)) is not None
+
+
+def test_a_defence_pause_shows_one_line_per_choice_and_take_it_in_place_of_continue(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import re
+
+    from fastapi.testclient import TestClient
+
+    from aigm.web import create_app
+
+    _session(tmp_path, orc_first=True)
+    monkeypatch.setenv("AIGM_PASSWORD", "pw")
+    monkeypatch.setenv("AIGM_SECRET_KEY", "key")
+    monkeypatch.setenv("AIGM_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("AIGM_CONFIG", str(tmp_path / "aigm.toml"))
+    with TestClient(
+        create_app(providers_factory=fake_providers), base_url="https://testserver"
+    ) as client:
+        token = re.search(r'name="csrf" value="([^"]+)"', client.get("/login").text)[1]
+        client.post("/login", data={"password": "pw", "csrf": token})
+        token = re.search(r'name="csrf" value="([^"]+)"', client.get("/").text)[1]
+        page = client.post(
+            "/campaigns/fight/press", data={"button": "attack", "option": "orc", "csrf": token}
+        ).text
+    waiting = page.split('id="waiting"')[1].split("</section>")[0]
+    assert "A blow lands. How do you meet it?" in waiting
+    # Parry and Dodge are one tap each, with their line in view (#451).
+    for label in ("Parry", "Dodge"):
+        button = f'<button class="button secondary" type="submit">{label}</button>'
+        assert button + '\n          <p class="choice-line">Roll ' in waiting
+    # Take it does what Continue does, so it is the one default button: no Continue (QA 15 Dec).
+    assert "Continue" not in waiting
+    assert '<input type="hidden" name="choice" value="take">' in waiting
+    assert '<button class="button" type="submit" data-go-on>Take it</button>' in waiting
+    assert '<p class="choice-line">Let Orc&#39;s blow land.</p>' in waiting

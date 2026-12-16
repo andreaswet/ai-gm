@@ -25,7 +25,15 @@ from aigm.rulesets.d20_dr.sheet import DAY, HOUR, MINUTE, ROUND, Changes
 
 TIMES = {"action": (0, 0), "minute": (-2, MINUTE), "hour": (-4, HOUR)}
 """How long a ritual takes: the DR change and the time it adds."""
-SHEET_KEYS = ("temp_hp", "rituals", "casts", "rituals_locked", "relics_asleep", "mishaps")
+SHEET_KEYS = (
+    "temp_hp",
+    "rituals",
+    "casts",
+    "rituals_locked",
+    "relics_asleep",
+    "mishaps",
+    "returns_at",
+)
 
 
 def _magic(pack: RulesPack) -> Magic:
@@ -230,6 +238,8 @@ def use_relic(
     if name is None or not sheet.carries(char, name):
         raise IntentError(f"{who} carries no such relic")
     relic = magic.relics[name]
+    if relic.passive:
+        raise IntentError(f"the {name} works on its own, when {who} dies")
     why = blocked(magic, pack, char)
     if why:
         raise IntentError(why)
@@ -423,3 +433,41 @@ def mishap(
     row = magic.mishaps[number - 1]
     changes.notes.append(f"The ritual fails. Mishap {number}.")
     apply(row, pack, changes, eid, [eid], dice, party, ritual=ritual)
+
+
+def return_from_death(pack: RulesPack, changes: Changes, party: list[str]) -> None:
+    """A dead character carrying a passive relic loses it and comes back with 1 HP the
+    next round; at once if no one in the party is left standing to pass the time."""
+    magic = pack.magic
+    passive = [n for n, r in magic.relics.items() if r.passive] if magic else []
+    if magic is None or not passive:
+        return
+    party = [p for p in party if p in changes]
+    for eid in party:
+        char, who = changes[eid], changes.name(eid)
+        if not sheet.is_dead(char):
+            continue
+        if type(char.get("returns_at")) is not int:
+            name = next((n for n in passive if sheet.carries(char, n)), None)
+            if name is None or blocked(magic, pack, char):
+                continue
+            sheet.use_item(changes, eid, name)
+            changes.set(eid, "returns_at", changes.clock + ROUND)
+            changes.notes.append(f"The {name} is gone. {who} will come back next round.")
+        alone = all(sheet.is_dead(changes[p]) for p in party)
+        if changes.clock >= changes[eid]["returns_at"] or alone:
+            changes.set(eid, "dead", False)
+            changes.set(eid, "hp", 1)
+            changes.set(eid, "bleeding", None)
+            changes.set(eid, "returns_at", None)
+            changes.notes.append(f"{who} comes back from death with 1 HP.")
+
+
+def will_return(pack: RulesPack, char: JSON) -> bool:
+    """A dead character whose passive relic will bring them back."""
+    if type(char.get("returns_at")) is int:
+        return True
+    magic = pack.magic
+    if magic is None or blocked(magic, pack, char):
+        return False
+    return any(r.passive and sheet.carries(char, n) for n, r in magic.relics.items())

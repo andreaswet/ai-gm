@@ -598,6 +598,7 @@ class D20DR:
             who = changes.name(action.actor)
             return Resolution(False, f"{who} is in a sea fight: give the ship's turn (D-124)")
         _bleed_out(changes)
+        casting.return_from_death(self.pack, changes, _party(state))
         reason = self._cannot_act(action.actor, changes)
         if action.kind == "rest" and not sheet.is_dead(changes[action.actor]):
             reason = None  # time passes for those out cold, so they can wake
@@ -1688,13 +1689,17 @@ class D20DR:
         """Those bleeding out die when their time runs out."""
         changes = Changes(state)
         _bleed_out(changes)
+        casting.return_from_death(self.pack, changes, _party(state))
         if not changes.deltas:
             return None
         return Resolution(True, " ".join(changes.notes), changes.deltas, {"notes": changes.notes})
 
     def campaign_over(self, state: JSON, pcs: list[str]) -> bool:
         entities = state["entities"]
-        return bool(pcs) and all(sheet.is_dead(entities.get(pc) or {}) for pc in pcs)
+        gone = [entities.get(pc) or {} for pc in pcs]
+        return bool(pcs) and all(
+            sheet.is_dead(c) and not casting.will_return(self.pack, c) for c in gone
+        )
 
     def validate_delta(self, delta: StateDelta, state: JSON) -> bool:
         head = delta.path.split(".")[0]
@@ -1820,6 +1825,10 @@ def _roster(fight: JSON, foes: list[Foe], changes: Changes) -> list[Foe]:
     """Everyone who has fought the party this fight: the fight's list, then this turn's."""
     seen = [eid for eid in fight.get("foes") or () if isinstance(eid, str) and eid in changes]
     return [*(Foe(eid) for eid in seen), *(f for f in foes if f.id not in seen)]
+
+
+def _party(state: JSON) -> list[str]:
+    return [p for p in state.get("party") or () if isinstance(p, str)]
 
 
 def _bleed_out(changes: Changes) -> None:

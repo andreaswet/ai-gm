@@ -2915,7 +2915,7 @@ class D20:
         crit = " A critical hit: only a 1 stops it." if pending["crit"] else ""
         # A move the rules can never accept in this pause is not offered (issue #619).
         parry_shown = not spent and not pending.get("no_parry")
-        dodge_shown = not spent and not pending.get("no_dodge")
+        dodge_shown = not spent and not pending.get("no_dodge") and bool(self.pack.evade_skill)
         offered = [
             Choice(
                 "parry",
@@ -2956,7 +2956,11 @@ class D20:
                 )
             ),
             *(self._sacrifice_choice(char, pending, whom, no_parry) if parry_shown else []),
-            Choice("take", "Take it", f"{whom}Let {attacker}'s blow land."),
+            Choice(
+                "take",
+                "Take it",
+                f"{whom}{spent + ' ' if spent else ''}Let {attacker}'s blow land.",
+            ),
         ]
 
     def _sacrifice_choice(self, char: JSON, pending: JSON, whom: str, why: str) -> list[Choice]:

@@ -434,10 +434,12 @@ def test_play_shows_current_place_description_and_map_tab(
     client: TestClient, mapped_campaign: Path
 ) -> None:
     page = client.get("/campaigns/mapped").text
-    assert re.search(
-        r'<h1>Alderbank · Mereward</h1>\s*<p class="place-description">'
+    assert re.search(  # The heading, the phone's time and place line, the description.
+        r'<h1>Alderbank · Mereward</h1>.*?<p class="place-line" aria-hidden="true">'
+        r'.*?</p>\s*<p class="place-description">'
         r"A ferry village of weathered cottages on the west bank\.</p>",
         page,
+        re.S,
     )
     assert '<a href="/campaigns/mapped" aria-current="page">Play</a>' in page
     assert '<a href="/campaigns/mapped/map">Map</a>' in page
@@ -466,9 +468,11 @@ def test_play_shows_current_place_description_and_map_tab(
         )
     page = client.get("/campaigns/mapped").text
     assert re.search(
-        r'<h1>Workshop · Alderbank · Mereward</h1>\s*<p class="place-description">'
+        r'<h1>Workshop · Alderbank · Mereward</h1>.*?<p class="place-line" aria-hidden="true">'
+        r'.*?</p>\s*<p class="place-description">'
         r"Tools lie beneath a &lt;high&gt; roof\.</p>",
         page,
+        re.S,
     )
     assert "A ferry village of weathered cottages" not in page
 
@@ -1727,7 +1731,11 @@ def test_a_party_is_created_from_comma_separated_names_and_an_actor_is_chosen(
     )
     assert created.status_code == 303
     page = client.get(created.headers["location"])
-    assert '<option value="pc2">Bram</option>' in page.text and 'name="actor"' in page.text
+    # Each hero's portrait picks who acts; the pick is the composer's hidden actor field.
+    assert 'data-acts="pc2" aria-pressed="false" aria-label="Bram acts">' in page.text
+    assert '<input type="hidden" id="actor" name="actor" value="">' in page.text
+    assert "Who acts?" not in page.text
+    assert '<p class="acts-note" id="acts-note" aria-live="polite">' in page.text
     played = client.post(
         f"{created.headers['location']}/turn",
         data={"action": '{"kind":"freeform","foes":[]}', "actor": "pc2", "csrf": token},

@@ -48,8 +48,11 @@ uploads go last. Items and coins have their own Items drawer.
   all actions share, one HP bar per creature.
 - A portrait of someone the player has met opens that person's profile, a
   drawer of its own: the picture, name, role, last place, HP, relationship and
-  "What you know". It shows only what the People tab shows. Heroes have the
-  Sheet instead; a companion who travels with the party has a profile. Modal drawers such as this one and the Sheet may cover the
+  "What you know". It shows only what the People tab shows. A companion who
+  travels with the party has a profile too.
+- A hero's portrait picks who acts this turn: a ring marks the pick, and a
+  note by the Sheet button names them ("Tamsin acts"). Tapping again goes back
+  to whoever the words name. Modal drawers such as this one and the Sheet may cover the
   story while open.
 
 ## 4. Length limits
@@ -95,14 +98,15 @@ characters.
   campaign's name. The cogwheel opens the settings menu, whose first entry is
   "All campaigns".
 - On a phone, the Play page's top shows the party as portrait cards (portrait,
-  HP bar, the ruleset's first other bar such as WP, name), then one small line with
-  the time and place. Everyone else in the scene is on the People tab and in
+  HP bar, the ruleset's first other bar such as WP, name). The story then opens
+  with one small line with the time and place, above the place's description.
+  Everyone else in the scene is on the People tab and in
   the fight panel, not in this row.
   The place line shows the time and the two nearest places on one line, and may
   end in "…": the full chain is on the Map (when the setting has one) and is
   read out as the page heading.
-  A card's name keeps one line and may end in "…": the full name is in "Who
-  acts?", the Sheet and the fight panel. Both are exceptions to "Cut-off
+  A card's name keeps one line and may end in "…": the full name is in the
+  note by the Sheet button once picked, the Sheet and the fight panel. Both are exceptions to "Cut-off
   content", so the story keeps half the screen whatever the names.
 
 ## 7. Light and dark

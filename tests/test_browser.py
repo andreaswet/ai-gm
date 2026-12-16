@@ -242,9 +242,13 @@ def test_the_main_play_path(server: str, browser: object, size: str) -> None:
         expect(page.locator(".name-plate.foe")).to_be_hidden()
         expect(page.locator(".name-plate.in-party strong")).to_be_visible()
         expect(page.locator(".place-line")).to_be_visible()
-        # The time and place sit under the party cards; each card shows HP, then WP.
-        rail, line = (page.locator(css).bounding_box() for css in (".scene-rail", ".place-line"))
-        assert line["y"] >= rail["y"] + rail["height"] - 1
+        # The time and place open the story, under the party cards and above the place's
+        # description; each card shows HP, then WP.
+        rail, line, about = (
+            page.locator(css).bounding_box()
+            for css in (".scene-rail", ".place-line", ".place-description")
+        )
+        assert rail["y"] + rail["height"] <= line["y"] < about["y"]
         bars = page.locator(".name-plate.in-party .cast-health meter:visible")
         expect(bars).to_have_count(2)  # Load and any later bar stay on the sheet.
         assert bars.nth(1).bounding_box()["y"] > bars.nth(0).bounding_box()["y"]
@@ -252,6 +256,8 @@ def test_the_main_play_path(server: str, browser: object, size: str) -> None:
         page.locator(".settings summary").click()
         expect(page.get_by_role("link", name="All campaigns")).to_be_visible()
         page.locator(".settings summary").click()
+    # One hero, so nobody to pick between: the portrait is not a button.
+    expect(page.locator("[data-acts]")).to_have_count(0)
     expect(page.locator(".play-scroll")).to_contain_text("cutpurse")
     _shot(page, size, "1-start")
 

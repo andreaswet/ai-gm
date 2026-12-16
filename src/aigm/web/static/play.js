@@ -184,3 +184,25 @@ if (rollCards.length) {
   rollCards[0].querySelector('[data-step="-1"]').disabled = true;
   rollCards[rollCards.length - 1].querySelector('[data-step="1"]').disabled = true;
 }
+
+// Tapping a hero's portrait picks who acts this turn; tapping them again goes back to whoever
+// the words name. The pick is the composer's actor field.
+const actor = document.querySelector("#actor");
+const actsNote = document.querySelector("#acts-note");
+const actsHint = actsNote?.textContent;
+const picks = [...document.querySelectorAll("[data-acts]")];
+function pickActor(id) {
+  actor.value = id;
+  let picked = null;
+  picks.forEach((pick) => {
+    pick.setAttribute("aria-pressed", String(pick.dataset.acts === id));
+    if (pick.dataset.acts === id) picked = pick;
+  });
+  if (actsNote) actsNote.textContent = picked ? picked.getAttribute("aria-label") : actsHint;
+}
+picks.forEach((pick) => {
+  pick.addEventListener("click", () => pickActor(actor.value === pick.dataset.acts ? "" : pick.dataset.acts));
+});
+window.addEventListener("pageshow", () => {
+  if (actor) pickActor("");
+});

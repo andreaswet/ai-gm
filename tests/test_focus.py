@@ -47,21 +47,21 @@ def _after(state: GameState, report: dict, text: str = TALK, said: str = "I ask 
 def test_two_cut_ins_in_a_row_send_them_back_and_one_does_not() -> None:
     cut = {"cut_in": [{"who": "bram", "quote": "what about my goats"}]}
     once, bad = _after(_state(), cut)
-    assert bad == [] and focus_brief(once, "I ask Tilda again.", False) == ""
+    assert bad == [] and focus_brief(once, once, "I ask Tilda again.", False) == ""
     twice, _ = _after(once, cut)
-    line = focus_brief(twice, "I ask Tilda again.", False)
+    line = focus_brief(twice, twice, "I ask Tilda again.", False)
     assert "Old Bram goes back to their own business" in line
     # A turn without a cut-in breaks the run; naming them ends the back-off.
     calm, _ = _after(once, {})
-    assert focus_brief(calm, "I ask Tilda.", False) == ""
-    assert focus_brief(twice, "I turn to Old Bram.", False) == ""
+    assert focus_brief(calm, calm, "I ask Tilda.", False) == ""
+    assert focus_brief(twice, twice, "I turn to Old Bram.", False) == ""
     named, _ = _after(twice, {}, said="I turn to Old Bram.")
     assert FOCUS not in (named.campaign or {})
 
 
 def test_a_companion_who_lists_options_gets_the_line_next_turn() -> None:
     listed, _ = _after(_state(), {"listed": [{"who": "ada", "quote": "what about my goats"}]})
-    assert "Ada says what they would do" in focus_brief(listed, "I wait.", False)
+    assert "Ada says what they would do" in focus_brief(listed, listed, "I wait.", False)
     not_one, bad = _after(_state(), {"listed": [{"who": "bram", "quote": "Old Bram leans in"}]})
     assert bad[0][1] == "not a companion" and FOCUS not in (not_one.campaign or {})
 
@@ -86,8 +86,8 @@ def test_a_quote_not_in_the_narration_or_the_host_is_dropped() -> None:
 def test_an_ignored_question_is_taken_as_answered_once() -> None:
     asked, _ = _after(_state(), {"asked": {"who": "bram", "quote": "what about my goats?"}})
     assert "what about my goats?" in json.dumps(ignored_schema(asked))
-    assert "take it as answered" in focus_brief(asked, "I leave.", True)
-    assert focus_brief(asked, "I tell him the goats are fine.", False) == ""
+    assert "take it as answered" in focus_brief(asked, asked, "I leave.", True)
+    assert focus_brief(asked, asked, "I tell him the goats are fine.", False) == ""
     gone, _ = _after(asked, {})
     assert ignored_schema(gone) is None
 
@@ -97,7 +97,7 @@ def test_the_record_is_dropped_when_the_place_changes() -> None:
     once, _ = _after(_state(), cut)
     moved = GameState.from_json({**once.to_json(), "scene": {**once.to_json()["scene"]}})
     moved.scene.location = "yard"
-    assert ignored_schema(moved) is None and focus_brief(moved, "x", True) == ""
+    assert ignored_schema(moved) is None and focus_brief(moved, moved, "x", True) == ""
     deltas, _ = focus_deltas({}, once, moved, ["pc"], "x", TALK)
     assert deltas and FOCUS not in deltas[0].value
 
@@ -120,3 +120,20 @@ def test_a_turn_records_the_cut_in_and_the_next_brief_sends_them_back() -> None:
     briefs = [c.messages[-1]["content"] for c in narrator.calls]
     assert "Old Bram goes back" not in briefs[1]
     assert "Old Bram goes back" in briefs[2]
+
+
+def test_a_telling_word_of_the_name_is_enough_and_a_move_drops_the_lines() -> None:
+    cut = {"cut_in": [{"who": "bram", "quote": "what about my goats"}]}
+    twice, _ = _after(_after(_state(), cut)[0], cut)
+    assert focus_brief(twice, twice, "I turn to Bram.", False) == ""
+    moved = GameState.from_json(twice.to_json())
+    moved.scene.location = "yard"
+    assert focus_brief(twice, moved, "I walk out.", False) == ""
+
+
+def test_someone_present_without_a_record_is_refused_not_a_crash() -> None:
+    state = _state()
+    state.scene.present.append("ghost")
+    report = {FOCUS: {"cut_in": [{"who": "ghost", "quote": "Old Bram leans in"}]}}
+    _, bad = focus_deltas(report, state, state, ["pc"], "x", TALK)
+    assert bad[0][1] == "not someone present"

@@ -1657,7 +1657,7 @@ class TurnPipeline:
         brief += orders_brief(new_state, intent_out, new_state.pcs(self.player_id), took_part)
         # Last turn's habits that pulled the scene off the player (D-148).
         ignored = isinstance(intent_out, dict) and intent_out.get("ignored") is True
-        brief += focus_brief(state, player_input, ignored)
+        brief += focus_brief(state, new_state, player_input, ignored)
         # The round the orders were given in, not the one the foes' attacks moved on to.
         marks = order_marks(state, [a.actor for a, _ in also if a.actor not in pcs_then])
         new_state = _apply_scene(self.ruleset, new_state, marks, turn, laid, dropped)

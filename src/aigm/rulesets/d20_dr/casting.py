@@ -126,9 +126,12 @@ def _on_target(
             if effect.save_ability
             else 0
         )
+        dr = effect.save
+        if effect.save_ability and eid in party:  # a PC's usual test penalties apply
+            dr = fight.dr_for(pack, changes[eid], effect.save_ability, dr, changes.clock, [])
         (d20,) = dice.roll(1, 20, label=f"{name} resists {effect.name}")
-        if d20 + mod >= effect.save:
-            notes.append(f"{name} resists ({d20 + mod} vs DR {effect.save}).")
+        if d20 + mod >= dr:
+            notes.append(f"{name} resists ({d20 + mod} vs DR {dr}).")
             return
     if effect.effect == "harm":
         notes.append(f"{name} loses {amount} HP.")

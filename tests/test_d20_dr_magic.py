@@ -345,3 +345,15 @@ def test_a_power_roll_survives_a_failed_reroll(rs):
     assert not missed.success
     again = rs.choose(action, missed, Pick("luck", "dr"), state, Script())
     assert again.success and _apply(state, again)["entities"]["rat"]["hp"] == 7  # still 3
+
+
+def test_a_pc_save_against_magic_keeps_its_penalties(rs):
+    from aigm.rulesets.d20_dr import casting
+    from aigm.rulesets.d20_dr.magic import Effect
+    from aigm.rulesets.d20_dr.sheet import Changes
+
+    state = _state(rs, agility=0, effects={"entangled": 5})
+    changes = Changes(state)
+    grip = Effect("Grip", "harm", save=12, save_ability="agility")
+    casting.apply(grip, rs.pack, changes, "rat", ["ann"], Script(12), ["ann"])
+    assert not any("resists" in n for n in changes.notes)  # 12 misses DR 14

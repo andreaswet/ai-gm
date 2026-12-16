@@ -788,7 +788,7 @@ class D20DR:
         )
         ok = strike.d20 + strike.modifier >= strike.dr
         if ok:
-            fight.lift_condition(changes, action.actor, condition.name)
+            sheet.lift_condition(changes, action.actor, condition.name)
         name = self.pack.abilities[ability].name
         return Resolution(
             ok,
@@ -1285,7 +1285,7 @@ class D20DR:
         held = effects.active(changes[target], changes.clock)
         cured = [c for c in held if c in treatment.cures]
         for condition in cured:  # lasting and timed alike
-            fight.lift_condition(changes, target, condition)
+            sheet.lift_condition(changes, target, condition)
         gained = sheet.heal(changes, target, sheet.roll(dice, treatment.heal, "treatment"))
         cures = f", ends {', '.join(cured)}" if cured else ""
         return Resolution(
@@ -1498,9 +1498,11 @@ class D20DR:
 
     def _would_defend(self, changes: Changes, defender: str, foe: str, dice: Dice) -> bool:
         """Peek with a copy of the dice: does the next defence roll succeed?"""
-        alone = Changes({"entities": {defender: changes[defender]}, "clock": changes.clock})
+        people = {defender: changes[defender], foe: changes[foe]}
+        alone = Changes({"entities": people, "clock": changes.clock})
         dr = _dr_to_defend(changes[foe], self.pack)
-        return fight.test(self.pack, alone, defender, "defence", dr, copy.deepcopy(dice), []).hit
+        peek = copy.deepcopy(dice)
+        return fight.test(self.pack, alone, defender, "defence", dr, peek, [], other=foe).hit
 
     def _strike_back(self, changes: Changes, defender: str, foe: str, dice: Dice) -> None:
         """A natural 20 on defence: a free attack, if the weapon in hand can make one."""

@@ -20,7 +20,7 @@ from aigm.rulesets.d20_dr.effects import Condition, OnHit
 from aigm.rulesets.d20_dr.gear import Armor, FoeAttack, Hat, Weapon
 from aigm.rulesets.d20_dr.pack import RulesPack
 from aigm.rulesets.d20_dr.rolls import Roll, roll_of
-from aigm.rulesets.d20_dr.sheet import Changes
+from aigm.rulesets.d20_dr.sheet import Changes, break_fragile
 
 ARMOR_DIE = {0: 0, 1: 2, 2: 4, 3: 6}
 """The die an armor tier rolls off each hit."""
@@ -209,14 +209,6 @@ def magic_soak(pack: RulesPack, changes: Changes, eid: str, dice: Dice) -> int:
     return total
 
 
-def break_fragile(pack: RulesPack, changes: Changes, eid: str) -> None:
-    """Conditions that end when the character attacks or is hurt end now."""
-    for condition in _now(pack, changes[eid], changes.clock):
-        if condition.fragile:
-            lift_condition(changes, eid, condition.name)
-            changes.notes.append(f"{changes.name(eid)} is no longer {condition.name}.")
-
-
 def skipping(pack: RulesPack, char: JSON, clock: int) -> str | None:
     """The active condition that costs the character their turn, if any."""
     for condition in effects.active(char, clock):
@@ -318,8 +310,6 @@ def player_attack(
     strike.soak = 0 if weapon is not None and weapon.gun else soak(changes, target, dice)
     strike.soak += magic_soak(pack, changes, target, dice)
     strike.damage = max(0, damage - strike.soak)
-    if strike.damage:
-        break_fragile(pack, changes, target)
     if strike.crit:
         drop_tier(changes, target)
     sheet.take_damage(changes, target, strike.damage, dice, pack, pc=target_is_pc)
@@ -352,15 +342,6 @@ def befall(
     if hit.damage is not None:
         extra = max(0, sheet.roll(dice, hit.damage, f"{name} extra damage"))
         sheet.take_damage(changes, eid, extra, dice, pack, pc=pc)
-
-
-def lift_condition(changes: Changes, eid: str, condition: str) -> None:
-    char = changes[eid]
-    if condition in (char.get("conditions") or ()):
-        changes.set(eid, "conditions", [c for c in char["conditions"] if c != condition])
-    timed = char.get("effects")
-    if isinstance(timed, dict) and condition in timed:
-        changes.set(eid, "effects", {k: v for k, v in timed.items() if k != condition})
 
 
 def give_condition(
@@ -480,6 +461,7 @@ def defend(
     dr = changes[foe].get("dr_to_defend")
     dr = dr if type(dr) is int else pack.normal_dr
     strike = test(pack, changes, defender, "defence", dr, dice, rows, other=foe)
+    break_fragile(pack, changes, foe)  # attacking ends it, hit or miss
     row: JSON = {
         "attacker": foe,
         "name": changes.name(foe),
@@ -516,8 +498,6 @@ def defend(
         drop_tier(changes, defender)
     row["damage"] = damage
     row["soak"] = taken_off
-    if damage:
-        break_fragile(pack, changes, defender)
     sheet.take_damage(changes, defender, damage, dice, pack, pc=True)
     if attack.on_hit is not None and not ignored:  # a hat that takes the blow takes it all
         befall(pack, changes, defender, attack.on_hit, dice, pc=True)

@@ -128,3 +128,26 @@ def test_spare_hp_say_what_they_took(rs):
     changes = Changes(_state(rs, ann={"temp_hp": 2}))
     sheet.take_damage(changes, "ann", 4, Dice(1), rs.pack, pc=True)
     assert changes["ann"]["hp"] == 6 and "Ann's extra HP take 2 of the hit." in changes.notes
+
+
+@pytest.mark.parametrize(("condition", "d20"), [("cursed", 18), ("unseen", 8)])
+def test_the_defence_preview_counts_conditions_like_the_real_roll(rs, condition, d20):
+    changes = Changes(_state(rs, ann={"effects": {condition: 5}}))
+    peek = rs._would_defend(changes, "ann", "rat", Script(d20))
+    bite = FoeAttack("Bite", Roll(1, 2))
+    _, strike = fight.defend(rs.pack, changes, "ann", "rat", bite, Script(d20, 1), None)
+    assert peek == strike.hit
+
+
+def test_an_unseen_foe_is_seen_after_attacking_even_when_it_misses(rs):
+    changes = Changes(_state(rs, rat={"effects": {"unseen": 5}}))
+    bite = FoeAttack("Bite", Roll(1, 2))
+    row, _ = fight.defend(rs.pack, changes, "ann", "rat", bite, Script(20), None)
+    assert not row["hit"] and "unseen" not in changes["rat"]["effects"]
+
+
+def test_any_hurt_ends_being_unseen(rs):
+    changes = Changes(_state(rs, ann={"effects": {"unseen": 5}}))
+    sheet.take_damage(changes, "ann", 2, Script(), rs.pack, pc=True)
+    assert changes["ann"]["hp"] == 6 and "unseen" not in changes["ann"]["effects"]
+    assert "Ann is no longer unseen." in changes.notes

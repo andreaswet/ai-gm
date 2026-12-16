@@ -284,6 +284,8 @@ class EntityView:
     """Fighting the party now, or waiting to as a start's foe (issue #537)."""
     companion: bool = False
     """Travels with the party (D-067), so the bar lists them with it (issue #537)."""
+    dead: bool = False
+    """Has died: the plate says Dead instead of HP (issue #453)."""
 
     @property
     def title(self) -> str:
@@ -470,6 +472,7 @@ class SheetCard:
     health: tuple[int, int] | None
     bars: tuple[Bar, ...]
     view: SheetView
+    dead: bool = False
 
 
 @dataclass(frozen=True)
@@ -1428,6 +1431,7 @@ class CampaignSession:
                 bars=bars,
                 foe=_foe(state, eid, pcs),
                 companion=ally,
+                dead=dead(state, eid),
             )
 
         def shown(eid: str) -> bool:
@@ -1669,6 +1673,7 @@ class CampaignSession:
             ruleset.health(attrs),
             ruleset.bars(attrs) if isinstance(ruleset, ExtraBars) else (),
             ruleset.sheet_view(attrs) if isinstance(ruleset, SheetLayout) else SheetView(),
+            attrs.get("dead") is True,
         )
 
     @staticmethod

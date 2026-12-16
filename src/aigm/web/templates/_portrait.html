@@ -41,7 +41,7 @@
         <p class="profile-meta"><span>{{ person.role or "" }}</span>{% if down %}<span class="down-word">{{ "Dead" if person.dead else "Down" }}</span>{% endif %}</p>
       {% endif %}
       {% if person.place %}<p class="section-note">Last seen · {{ person.place }}</p>{% endif %}
-      {% if person.health %}
+      {% if person.health and not person.dead %}
         <div class="cast-health{% if down %} down{% endif %}">
           <meter min="0" max="{{ person.health[1] }}" value="{{ person.health[0] }}" aria-label="{{ person.name }} HP"></meter>
           <span>{{ person.health[0] }} / {{ person.health[1] }} HP</span>

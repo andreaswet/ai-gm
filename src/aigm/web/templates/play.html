@@ -8,7 +8,7 @@
     {% set current, maximum = entity.health %}
     <div class="cast-health{% if current == 0 %} down{% endif %}">
       <meter min="0" max="{{ maximum }}" value="{{ current }}" aria-label="{{ entity.title }} HP"></meter>
-      <span>{{ current }}/{{ maximum }} HP{% if current == 0 %} · <span class="down-word">Down</span>{% endif %}</span>
+      <span>{% if entity.dead %}<span class="down-word">Dead</span>{% else %}{{ current }}/{{ maximum }} HP{% if current == 0 %} · <span class="down-word">Down</span>{% endif %}{% endif %}</span>
     </div>
   {% endif %}
   {% for bar in entity.bars %}
@@ -121,7 +121,7 @@
           {% set current, maximum = card.health %}
           <div class="cast-health{% if current == 0 %} down{% endif %}">
             <meter min="0" max="{{ maximum }}" value="{{ current }}" aria-label="{{ card.name }} HP"></meter>
-            <span>{{ current }}/{{ maximum }} HP{% if current == 0 %} · <span class="down-word">Down</span>{% endif %}</span>
+            <span>{% if card.dead %}<span class="down-word">Dead</span>{% else %}{{ current }}/{{ maximum }} HP{% if current == 0 %} · <span class="down-word">Down</span>{% endif %}{% endif %}</span>
           </div>
         {% endif %}
         {% for bar in card.bars %}
@@ -566,8 +566,11 @@
             {% for row in panel.rows %}
             <li{% if row.id == me %} class="is-actor"{% endif %}>
               <span class="fight-name">{{ row.name }}</span>
+              {% if row.detail == "dead" %}<span class="fight-hp down">Dead</span>
+              {% else %}
               {% if row.detail %}<span class="fight-detail">{{ row.detail }}</span>{% endif %}
               {% if row.hp and not turn_of %}<span class="fight-hp{% if row.hp[0] == 0 %} down{% endif %}">{{ row.hp[0] }} / {{ row.hp[1] }} HP</span>{% endif %}
+              {% endif %}
             </li>
             {% endfor %}
           </ol>

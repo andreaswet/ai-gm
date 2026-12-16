@@ -3,7 +3,7 @@
 import os
 import re
 import tomllib
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from threading import Lock
 
@@ -60,6 +60,9 @@ PACES = {
 }
 """A start's pace and what it tells the narrator (issue #233)."""
 
+START_KEY = "start"
+"""The campaign record's key for the start whose own story a campaign plays (D-161)."""
+
 PARTY = "party"
 """A start foe count of one per player character (D-129)."""
 
@@ -99,6 +102,17 @@ class Start:
     """Foes present when play begins (D-129)."""
     solo: bool = False
     """Only for a campaign with one player character (D-156)."""
+    background: str | None = None
+    """Its own hidden background, in place of the pack's (D-161)."""
+    rumors: tuple[str, ...] = ()
+    """Its own rumors by ID, handed out in this order (D-161)."""
+    goal: bool = True
+    """False: no goal of pieces and no omens in a campaign begun here (D-161)."""
+
+    @property
+    def own_story(self) -> bool:
+        """Whether a campaign begun here plays its own story, not the pack's (D-161)."""
+        return self.background is not None or bool(self.rumors) or not self.goal
 
     @property
     def summary(self) -> str:
@@ -161,6 +175,23 @@ class SettingPack:
             if start.id == start_id:
                 return start
         raise KeyError(f"no start {start_id!r} in this setting")
+
+    def for_start(self, start_id: str | None) -> "SettingPack":
+        """The pack as a campaign begun at ``start_id`` sees it (D-161). A start with its own
+        story brings its background, its rumors in order, and maybe no goal or omens. Any
+        other campaign leaves out the rumors some start claims as its own."""
+        start = next((s for s in self.starts if s.id == start_id), None)
+        if start is not None and start.rumors:
+            by_id = {r.id: r for r in self.rumors}
+            rumors = tuple(by_id[rid] for rid in start.rumors if rid in by_id)
+            story = replace(self, rumors=rumors, rumors_in_order=True)
+        else:
+            claimed = {rid for s in self.starts for rid in s.rumors}
+            story = replace(self, rumors=tuple(r for r in self.rumors if r.id not in claimed))
+        if start is None or not start.own_story:
+            return story
+        story = replace(story, background=start.background or self.background)
+        return story if start.goal else replace(story, goal=None, omens=())
 
     """People who belong at a place: each has a ``home`` (D-032, issue #231)."""
     """The setting's own personality types by rarity, replacing the defaults (D-068)."""
@@ -435,6 +466,10 @@ def load_setting_pack(folder: Path) -> SettingPack:
     in_order = data.get("rumors_in_order", False)
     if not isinstance(in_order, bool):
         errors.append("rumors_in_order must be true or false")
+    rumor_ids = {r.id for r in rumors}
+    for chosen in starts:
+        if unknown := [rid for rid in chosen.rumors if rid not in rumor_ids]:
+            errors.append(f"{chosen.id}: rumors names no rumor {', '.join(unknown)}")
     if errors:
         raise SettingPackError(f"Setting {folder.name!r}", tuple(errors))
     assert name is not None
@@ -688,8 +723,8 @@ def _boards(folder: Path, rows: object, state: GameState, errors: list[str]) -> 
 
 
 def _starts(rows: object, state: GameState, errors: list[str]) -> tuple[Start, ...]:
-    """Optional ``[[starts]]``: id, title, situation, place, people, pace, foes (#233, D-129)
-    and ``solo`` (D-156)."""
+    """Optional ``[[starts]]``: id, title, situation, place, people, pace, foes (#233, D-129),
+    ``solo`` (D-156), and its own story: ``background``, ``rumors`` and ``goal`` (D-161)."""
     if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
         errors.append("starts must be a list of start tables")
         return ()
@@ -697,6 +732,7 @@ def _starts(rows: object, state: GameState, errors: list[str]) -> tuple[Start, .
     for index, row in enumerate(rows, 1):
         label = str(row.get("id") or f"start {index}")
         keys = {"id", "title", "situation", "place", "people", "pace", "foes", "solo"}
+        keys |= {"background", "rumors", "goal"}
         unknown = row.keys() - keys
         if unknown:
             errors.append(f"{label}: unknown fields {', '.join(sorted(unknown))}")
@@ -719,6 +755,16 @@ def _starts(rows: object, state: GameState, errors: list[str]) -> tuple[Start, .
             errors.append(f"{label}: solo must be true or false")
         if any(s.id == texts["id"] for s in starts):
             errors.append(f"{label}: start IDs must be unique")
+        background = _limited(row, "background", f"{label} background", BACKGROUND_LIMIT, errors)
+        rumors = row.get("rumors", [])
+        if not isinstance(rumors, list) or not all(isinstance(r, str) for r in rumors):
+            errors.append(f"{label}: rumors must list rumor IDs")
+            rumors = []
+        elif len(set(rumors)) != len(rumors):
+            errors.append(f"{label}: rumors must not repeat")
+        goal = row.get("goal", True)
+        if not isinstance(goal, bool):
+            errors.append(f"{label}: goal must be true or false")
         if None not in texts.values() and place is not None and row.get("pace") in PACES:
             starts.append(
                 Start(
@@ -730,6 +776,9 @@ def _starts(rows: object, state: GameState, errors: list[str]) -> tuple[Start, .
                     row["pace"],
                     foes,
                     solo is True,
+                    background,
+                    tuple(rumors),
+                    goal is not False,
                 )
             )
     return tuple(starts)

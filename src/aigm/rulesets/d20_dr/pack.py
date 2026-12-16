@@ -40,6 +40,8 @@ from aigm.rulesets.d20_dr.features import Feature
 from aigm.rulesets.d20_dr.features import read as read_features
 from aigm.rulesets.d20_dr.gear import Gear
 from aigm.rulesets.d20_dr.gear import read as read_gear
+from aigm.rulesets.d20_dr.levels import Levels
+from aigm.rulesets.d20_dr.levels import read as read_levels
 from aigm.rulesets.d20_dr.magic import Magic
 from aigm.rulesets.d20_dr.magic import read as read_magic
 from aigm.rulesets.d20_dr.rolls import Roll, roll_of
@@ -172,6 +174,8 @@ class RulesPack:
     """The sea-fight board, range, DR and sinking table (D-123); ``None`` without ships."""
     magic: Magic | None = None
     """Relics, rituals and mishaps (issue #486); ``None`` without them."""
+    levels: Levels | None = None
+    """Milestones and the rolls for getting better (issue #487); ``None`` without them."""
 
     def modifier(self, total: int) -> int:
         """The ability modifier for a 3d6 (or best-of-4d6) total."""
@@ -261,6 +265,9 @@ def parse(data: dict[str, Any]) -> RulesPack:
     treat = data["treatment"]
     gear = read_gear(data)
     features = read_features(data, set(gear.weapons))
+    creation = read_creation(
+        data, set(gear.weapons), set(gear.armor), set(gear.hats), set(features)
+    )
     return RulesPack(
         name=_text(data["name"], "name"),
         abilities=abilities,
@@ -302,12 +309,11 @@ def parse(data: dict[str, Any]) -> RulesPack:
         texts={_text(k, "texts"): _text(v, f"texts.{k}") for k, v in data.get("texts", {}).items()},
         gear=gear,
         features=features,
-        creation=read_creation(
-            data, set(gear.weapons), set(gear.armor), set(gear.hats), set(features)
-        ),
+        creation=creation,
         ships=read_ships(data),
         sea=read_sea(data),
         magic=read_magic(data, gear.conditions),
+        levels=read_levels(data, creation.tables),
     )
 
 

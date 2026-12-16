@@ -1649,6 +1649,9 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
      text box's tools step aside while it is open (#451). */
   .single-play:has(.fight-panel[open]) :is(.scene-rail, .composer-tools) { display: none; }
   .fight-status .kicker { font-size: .8125rem; }
+  /* With a choice open, its own lines say what is asked; the heading steps aside so the
+     buttons clear the bottom fade (#701). */
+  .waiting-panel:has(.choice[open]) > #waiting-heading { display: none; }
   .single-page .margin-note { inline-size: auto; margin-inline-start: 0; }
 }
 

@@ -18,7 +18,6 @@ PROMPTS = TurnPrompts(
     intent=PromptTemplate("Intent.", "$action_schema\n[$actor @ $scene] $player_input"),
     narrator=PromptTemplate("Narrate.", "Facts: $brief\n$memory\n$scene\n$player_input"),
     extractor=PromptTemplate("Extract.", "$entities\n$scene\n$narration"),
-    judge=PromptTemplate("Judge.", "$question [$option] $answer"),
     foe=PromptTemplate("Foe.", "$foe: $targets\n$log"),
 )
 
@@ -323,11 +322,11 @@ def test_every_character_in_a_grouped_message_can_push_and_it_replays(tmp_path) 
         assert isinstance(waiting, Waiting) and waiting.action.actor == "ash"
         push = next(c for c in waiting.choices if c.id == "push")
         condition = push.options[0][0] if push.options else None
-        waiting = run.resume(waiting, Pick("push", condition, "I strain"))
+        waiting = run.resume(waiting, Pick("push", condition))
         assert isinstance(waiting, Waiting) and waiting.action.actor == "bram"
         push = next(c for c in waiting.choices if c.id == "push")
         condition = push.options[0][0] if push.options else None
-        result = run.resume(waiting, Pick("push", condition, "I heave"))
+        result = run.resume(waiting, Pick("push", condition))
         assert not isinstance(result, Waiting)
         details = result.event.resolution.details
         assert [p["choice"] for p in details["picks"]] == ["push", "push"]

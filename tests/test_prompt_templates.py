@@ -54,17 +54,6 @@ SNAPSHOT_CASES = [
     ("narrator", 8, {**RENDER_CASES["narrator"], "people": "(none)"}),
     ("extractor", 22, RENDER_CASES["extractor"]),
     (
-        "judge",
-        1,
-        {
-            "scene": SCENE,
-            "player_input": PLAYER_INPUT,
-            "question": "Is the explanation reasonable for that condition?",
-            "option": "Scared",
-            "answer": "Rowan's glare unsettles Mira.",
-        },
-    ),
-    (
         "foe",
         3,
         {
@@ -124,7 +113,6 @@ def test_only_the_loaded_prompt_versions_are_kept() -> None:
         "narrator.v8.md",
         "narrator.v12.md",  # a candidate until it beats v8 in play-tests (D-071)
         "extractor.v22.md",
-        "judge.v1.md",
         "foe.v3.md",
         "foe_choice.v3.md",
         "sheet.v4.md",

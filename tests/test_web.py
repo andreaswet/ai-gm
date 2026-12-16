@@ -2097,10 +2097,14 @@ def test_characters_are_made_step_by_step_before_the_first_turn(
         page = again.get(f"{url}?step=motto").text
         # Picked options go by their name, never their id (#449).
         assert "<dt>Colour</dt><dd>Red</dd>" in page and "1 step left" in page
-        # An option with details opens on the facing page, where it is chosen (#470).
+        # A tap on an option with details picks it and shows them (#470, D-174).
         colour = again.get(f"{url}?step=colour&pick=blue").text
-        assert 'pick=red#detail"' in colour and '<p class="chosen">' not in colour
+        assert '<input type="hidden" name="show" value="1">' in colour
+        assert 'value="red"' in colour and '<p class="chosen">' not in colour
         assert '<button class="option" name="choice" value="blue"' in colour
+        tap = {"csrf": token, "action": "choose", "step": "colour", "choice": "red", "show": "1"}
+        tapped = again.post(url, data=tap, follow_redirects=False)
+        assert tapped.headers["location"].endswith("?step=colour&pick=red#detail")
         colour = again.get(f"{url}?step=colour").text  # the picked one shows by itself
         assert '<p class="lede">Warm.</p>' in colour and '<p class="chosen">Chosen</p>' in colour
         assert "Picked so far" in again.get(f"{url}?step=colour&pick=").text

@@ -695,6 +695,7 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
         action: Field = "",
         step: Field = "",
         choice: Field = "",
+        show: Field = "",
         csrf: Field = "",
     ) -> Response:
         verify_form(request, csrf)
@@ -710,6 +711,8 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
             else:
                 location = request.url_for("creator", name=name, pc=pc).path
                 location += f"?step={quote(step)}" if action == "choose" else ""
+                if action == "choose" and show:  # a tap picks and shows what it does (D-174)
+                    location += f"&pick={quote(choice)}#detail"
             return RedirectResponse(location, status_code=303)
 
     @app.get("/campaigns/{name}/rules/pictures/{file}")

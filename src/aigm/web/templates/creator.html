@@ -83,6 +83,7 @@
           <input type="hidden" name="csrf" value="{{ session.csrf }}">
           <input type="hidden" name="action" value="choose">
           <input type="hidden" name="step" value="{{ step.id }}">
+          {% if step.options|selectattr('description')|list or step.options|selectattr('facts')|list %}<input type="hidden" name="show" value="1">{% endif %}
           {% for family in families %}
             {% set group = step.options|selectattr('family', 'equalto', family)|list %}
             {% set fold = family in step.folded %}
@@ -96,7 +97,7 @@
               {% elif not loop.first %}
                 <hr class="group-rule">
               {% endif %}
-              <ul class="option-grid">
+              <ul class="option-grid{% if group|map(attribute='name')|map('length')|max > 24 %} long{% endif %}">
                 {% set seen = namespace(groups=[]) %}
                 {% for option in group if option.variant_of not in seen.groups %}
                   {# Variants of one choice share a card, named after their group (D-126). #}
@@ -105,7 +106,8 @@
                   {% set picked = variants|selectattr('id', 'in', step.picked)|list|length > 0 %}
                   {% set label = option.variant_of or option.name %}
                   <li data-family="{{ option.family }}" data-text="{{ (label ~ ' ' ~ variants|map(attribute='name')|join(' ') ~ ' ' ~ option.tags|join(' '))|lower }}">
-                    {% if option.description or option.facts %}
+                    {% set linked = variants|length > 1 %}
+                    {% if linked %}
                       {% set target = (variants|selectattr('id', 'in', step.picked)|first or option) %}
                       <a class="option{% if picked %} picked{% endif %}" href="{{ here }}?step={{ step.id }}&amp;pick={{ target.id|urlencode }}#detail"
                          {% if shown and shown in variants %}aria-current="true"{% endif %}>
@@ -119,7 +121,7 @@
                       {% if picked %}<span class="option-note">Chosen</span>
                       {% elif variants|length > 1 %}<span class="option-note">{{ variants|length }} choices</span>
                       {% elif option.tags %}<span class="option-note">{{ option.tags|join(", ") }}</span>{% endif %}
-                    {% if option.description or option.facts %}</a>{% else %}</button>{% endif %}
+                    {% if linked %}</a>{% else %}</button>{% endif %}
                   </li>
                 {% endfor %}
               </ul>
@@ -157,7 +159,7 @@
               {% if variants %}<p class="variant-name">{{ short(shown) }}</p>{% endif %}
               {% if shown.description %}<p class="lede">{{ sentences[0] }}{% if sentences|length > 1 %}.{% endif %}</p>{% endif %}
               <dl class="stats">
-                {% if shown.family %}<div><dt>{{ step.title }}</dt><dd>{{ shown.family }}</dd></div>{% endif %}
+                {% if shown.family and not step.folded %}<div><dt>{{ step.title }}</dt><dd>{{ shown.family }}</dd></div>{% endif %}
                 {% for fact in shown.facts if ": " in fact and fact|length < 40 %}
                   {% set label, _, value = fact.partition(": ") %}
                   <div><dt>{{ label }}</dt><dd>{{ value }}</dd></div>

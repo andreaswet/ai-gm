@@ -357,6 +357,8 @@ def _skill_tallies(creation: Creation, draft: JSON) -> tuple[tuple[str, int, int
 
 
 WHO = "Age and name"
+GEAR = "Gear"
+"""The kit and its choices share one page (D-174)."""
 """The panel that shows age, name, gender and nickname together (issue #535)."""
 
 
@@ -546,6 +548,7 @@ def steps(pack: RulesPack, draft: JSON) -> list[CreationStep]:
             *one("kit"),
             facts=tuple(f"{draft['food']} {creation.food_item}" for _ in [0] if draft.get("food"))
             + tuple(f"{draft['coins']} {creation.coin}" for _ in [0] if draft.get("coins")),
+            panel=GEAR,
         ),
         *(
             [  # only when the kit has something to choose (issue #535)
@@ -559,6 +562,7 @@ def steps(pack: RulesPack, draft: JSON) -> list[CreationStep]:
                     ),
                     sum(str(i) not in picks for i in range(len(lines))),
                     tuple(f"{i}:{item}" for i, item in sorted(picks.items())),
+                    panel=GEAR,
                 )
             ]
             if lines
@@ -567,14 +571,14 @@ def steps(pack: RulesPack, draft: JSON) -> list[CreationStep]:
         CreationStep(
             "memento",
             "Memento",
-            listed(creation.mementos) + (roll if creation.mementos else ()),
+            (),  # typed only; Roll the rest still draws from the pack's list (D-174)
             *one("memento"),
             free_text=True,
         ),
         CreationStep(
             "look",
             "Appearance",
-            listed(creation.looks) + (roll if creation.looks else ()),
+            (),
             *one("look"),
             free_text=True,
         ),
@@ -759,6 +763,10 @@ def _kit_dice(creation: Creation, draft: JSON, dice: Dice) -> JSON:
     return new
 
 
+def listed_options(names: tuple[str, ...]) -> tuple[CreationOption, ...]:
+    return tuple(CreationOption(n, n) for n in names)
+
+
 def roll_rest(pack: RulesPack, draft: JSON, dice: Dice) -> JSON:
     """Every open choice made at random, in step order (seeded and logged)."""
 
@@ -794,6 +802,8 @@ def roll_rest(pack: RulesPack, draft: JSON, dice: Dice) -> JSON:
             choice = pick(tuple(o for o in step.options if o.family == "profession"), "ability")
         elif any(o.id == ROLL for o in step.options):
             choice = ROLL
+        elif typed := {"memento": creation.mementos, "look": creation.looks}.get(step.id):
+            choice = pick(listed_options(typed), f"{step.id} pick")
         elif not step.options:
             raise CreationError(f"{step.title} needs typing: the pack offers nothing to pick")
         else:

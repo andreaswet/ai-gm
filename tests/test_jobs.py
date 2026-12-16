@@ -10,7 +10,7 @@ from aigm.llm import Completion, FakeProvider, Usage
 from aigm.memory import MemoryStore
 from aigm.pipeline import Providers, TurnPipeline, TurnPrompts
 from aigm.pipeline.extraction import check_extracted, extractor_entities
-from aigm.pipeline.jobs import MAX_ACCEPTED, job_deltas, jobs, jobs_brief
+from aigm.pipeline.jobs import MAX_ACCEPTED, job_deltas, jobs, jobs_brief, next_step
 from aigm.ruleset import StateDelta
 
 RS = registry.load("simple_d6")
@@ -59,6 +59,27 @@ def test_an_offer_from_a_present_character_becomes_an_offered_job() -> None:
         "done_when": "the goat is found",
         "done": False,
     }
+
+
+def test_an_offer_keeps_its_place_only_when_it_is_a_saved_place() -> None:
+    rows = [{**OFFER, "place": "inn"}]
+    state, bad = _apply(_state(), {"job_offers": rows})
+    assert bad == [] and state.entities["job_1"].attrs["place"] == "inn"
+    for place in ("nowhere", "osk", 7):
+        state, bad = _apply(_state(), {"job_offers": [{**OFFER, "place": place}]})
+        assert bad == [] and "place" not in state.entities["job_1"].attrs
+
+
+def test_next_step_is_the_first_open_step() -> None:
+    state = _state()
+    _job(state, "job_1", "osk", "accepted", steps=3)
+    job = state.entities["job_1"].attrs
+    assert next_step(job) == "Step 0"
+    job["steps"][0]["done"] = True
+    assert next_step(job) == "Step 1"
+    for step in job["steps"]:
+        step["done"] = True
+    assert next_step(job) is None
 
 
 def test_offers_from_someone_absent_a_player_or_with_bad_steps_are_refused() -> None:

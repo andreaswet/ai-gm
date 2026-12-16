@@ -2422,6 +2422,65 @@ def test_the_jobs_list_shows_jobs_and_a_drop_button(client: TestClient, tmp_path
     assert "Drop this job" in page
 
 
+def test_a_pinned_job_stays_on_top_and_links_to_its_place_on_the_map(
+    client: TestClient, mapped_campaign: Path
+) -> None:
+    token = csrf(client.get("/campaigns/mapped").text)
+    steps = [
+        {"text": "Find the goat", "done_when": "the goat is found", "done": True},
+        {"text": "Bring it back", "done_when": "it is in its pen", "done": False},
+    ]
+    job = {"giver": "osk", "asked": "Help.", "steps": steps, "reward": "cheese"}
+    with closing(sqlite3.connect(mapped_campaign)) as db, db:
+        (raw,) = db.execute("SELECT initial_state FROM campaign").fetchone()
+        state = json.loads(raw)
+        state["entities"]["osk"] = {"kind": "character", "name": "Osk"}
+        state["entities"]["job_1"] = {**job, "kind": "job", "goal": "Mend the net"}
+        state["entities"]["job_1"]["status"] = "accepted"
+        state["entities"]["job_2"] = {**job, "kind": "job", "goal": "Bring the goat home"}
+        state["entities"]["job_2"] |= {"status": "accepted", "place": "east_landing"}
+        state["entities"]["job_3"] = {**job, "kind": "job", "goal": "Old work", "status": "done"}
+        # A place made in play has no map position: the map marks the pack place it is in.
+        shed = {"kind": "place", "name": "Net shed", "scale": "area", "inside": "east_landing"}
+        state["entities"]["shed"] = shed
+        state["entities"]["job_1"]["place"] = state["entities"]["job_3"]["place"] = "shed"
+        db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
+
+    page = client.get("/campaigns/mapped").text
+    link = '<a href="/campaigns/mapped/map?whole=true#map-place-east_landing">East Landing on'
+    assert f"Leads to {link}" in page
+    assert "Net shed on the map</a>" in page
+    assert page.count("Pin on top") == 2 and "Finished jobs (1)" in page
+    assert page.index("Mend the net") < page.index("Bring the goat home")
+
+    response = client.post(
+        "/campaigns/mapped/pin", data={"job": "job_2", "csrf": token}, follow_redirects=False
+    )
+    assert response.status_code == 303 and response.headers["location"] == "/campaigns/mapped#jobs"
+    for _ in range(2):  # across a turn and a reload
+        page = client.get("/campaigns/mapped").text
+        assert "Pinned · Accepted · from Osk" in page and "Next: Bring it back" in page
+        assert page.index("Bring the goat home") < page.index("Mend the net")
+        assert page.count("Unpin") == 1 and page.count("Pin on top") == 1
+        client.post("/campaigns/mapped/turn", data={"action": "I look around.", "csrf": token})
+
+    for refused in ("job_3", "nobody"):
+        response = client.post("/campaigns/mapped/pin", data={"job": refused, "csrf": token})
+        assert response.status_code == 400 and "Only a job the party has accepted" in response.text
+    assert "Pinned · " in client.get("/campaigns/mapped").text
+
+    page = client.get("/campaigns/mapped/map").text
+    assert re.findall(r'class="map-job"[^>]*>(\w+)<', page) == ["Job"]
+    assert 'aria-label="East Landing, job"' in page
+    assert re.findall(r'class="map-job-goal">Job: ([\w ]+)<', page) == [
+        "Mend the net",
+        "Bring the goat home",
+    ]
+
+    client.post("/campaigns/mapped/pin", data={"job": "", "csrf": token})
+    assert "Pinned · " not in client.get("/campaigns/mapped").text
+
+
 def test_undo_takes_back_the_last_turn_once(client: TestClient) -> None:
     token = login(client)
     create_campaign(client, token)

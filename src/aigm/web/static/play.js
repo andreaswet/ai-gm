@@ -116,6 +116,12 @@ function showNews() {
   rememberNews();
 }
 
+// Pinning a job comes back to the Jobs drawer (issue #585).
+if (window.location.hash === "#jobs" && document.querySelector("#open-jobs")) {
+  history.replaceState(null, "", window.location.pathname + window.location.search);
+  document.querySelector("#open-jobs").click();
+}
+
 // Safari can shrink or pan only the visual viewport when the keyboard opens.
 const viewport = window.visualViewport;
 function fitViewport() {

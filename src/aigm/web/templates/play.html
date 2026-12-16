@@ -681,11 +681,14 @@
           <h2 id="jobs-heading">Jobs</h2>
           <form method="dialog"><button class="button secondary">Close</button></form>
         </header>
-        <ul class="job-list">
-          {% for job in summary.jobs %}
-          <li class="job job-{{ job.status }}" data-news="job:{{ job.id }}:{{ job.goal }}">
-            <p class="kicker"><span data-news-tag hidden>New · </span>{{ job.status|capitalize }} · from {{ job.giver }}</p>
+        {% macro job_row(job) %}
+          <li class="job job-{{ job.status }}{% if job.pinned %} job-pinned{% endif %}" data-news="job:{{ job.id }}:{{ job.goal }}">
+            <p class="kicker"><span data-news-tag hidden>New · </span>{% if job.pinned %}Pinned · {% endif %}{{ job.status|capitalize }} · from {{ job.giver }}</p>
             <h3>{{ job.goal }}</h3>
+            {% if job.pinned and job.next_step %}<p class="job-next">Next: {{ job.next_step }}</p>{% endif %}
+            {% if job.place %}
+            <p class="job-place">Leads to {% if job.map_link %}<a href="{{ url_for('campaign_map', name=name).path }}{% if job.map_link[1] %}?whole=true{% endif %}#map-place-{{ job.map_link[0] }}">{{ job.place }} on the map</a>{% else %}{{ job.place }}{% endif %}</p>
+            {% endif %}
             <p class="job-asked">{{ job.asked }}</p>
             <ol class="job-steps">
               {% for step, done_when, done in job.steps %}
@@ -694,16 +697,38 @@
             </ol>
             <p class="job-reward">Reward promised: {{ job.reward }}</p>
             {% if job.reason %}<p class="muted">{{ job.reason }}</p>{% endif %}
-            {% if job.status in ("offered", "accepted") and not waiting %}
-            <form method="post" action="{{ url_for('turn', name=name).path }}" data-turn>
-              <input type="hidden" name="csrf" value="{{ session.csrf }}">
-              <input type="hidden" name="action" value="I drop the job: {{ job.goal }}.">
-              <button class="button secondary" type="submit">{{ "Turn it down" if job.status == "offered" else "Drop this job" }}</button>
-            </form>
+            {% if job.status in ("offered", "accepted") %}
+            <div class="job-actions">
+              {% if job.status == "accepted" %}
+              <form method="post" action="{{ url_for('pin_job', name=name).path }}">
+                <input type="hidden" name="csrf" value="{{ session.csrf }}">
+                <input type="hidden" name="job" value="{{ '' if job.pinned else job.id }}">
+                <button class="button secondary" type="submit">{{ "Unpin" if job.pinned else "Pin on top" }}</button>
+              </form>
+              {% endif %}
+              {% if not waiting %}
+              <form method="post" action="{{ url_for('turn', name=name).path }}" data-turn>
+                <input type="hidden" name="csrf" value="{{ session.csrf }}">
+                <input type="hidden" name="action" value="I drop the job: {{ job.goal }}.">
+                <button class="button secondary" type="submit">{{ "Turn it down" if job.status == "offered" else "Drop this job" }}</button>
+              </form>
+              {% endif %}
+            </div>
             {% endif %}
           </li>
-          {% endfor %}
+        {% endmacro %}
+        {% set finished = summary.jobs|rejectattr("status", "in", ("offered", "accepted"))|list %}
+        <ul class="job-list">
+          {% for job in summary.jobs if job.status in ("offered", "accepted") %}{{ job_row(job) }}{% endfor %}
         </ul>
+        {% if finished %}
+        <details class="job-fold">
+          <summary>Finished jobs ({{ finished|length }})</summary>
+          <ul class="job-list">
+            {% for job in finished %}{{ job_row(job) }}{% endfor %}
+          </ul>
+        </details>
+        {% endif %}
         {% if summary.rumors %}
         <h3>Rumors heard</h3>
         <ul class="job-list rumor-list">

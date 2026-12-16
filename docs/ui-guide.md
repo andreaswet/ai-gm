@@ -3,7 +3,8 @@
 Every screen change follows this guide (D-132). The `ui-ux` agent in
 `.claude/agents/ui-ux.md` plans and checks changes against it, and Codex reviews
 against it. It builds on D-028 (book theme), D-065, D-076 and D-155 (dice), D-074
-(theme tokens, light and dark) and the UI critiques of 8 and 10 December.
+(theme tokens, light and dark), D-166 (the admin page) and the UI critiques of
+8 and 10 December.
 
 When a rule here and a decision in `docs/decisions/` differ, the decision wins.
 Then fix this guide in the same PR.
@@ -33,7 +34,13 @@ Each panel, card and sheet uses the same order, top to bottom:
 
 Within a sheet, the fixed order is: health (HP, WP, conditions), attributes in
 one row, skills, abilities, weapons, then anything else. Settings and
-uploads go last. Items and coins have their own Items drawer.
+uploads go last. Items and coins have their own Items drawer. Where the ruleset
+gives slots (issue #582), the drawer shows the load first, then one line per item
+under its slot in the ruleset's words (such as worn, in hand, at hand, pack), then
+coins. A weapon in hand or at hand carries its Take in hand or Put away button
+on its row; a pack weapon row carries Take in hand behind a tap, inside the row's
+details, so a long pack shows no row of buttons. In a fight pack rows have no
+button: the fight panel's Pick up does it and says why it can't.
 The character sheet (D-157) draws only what the ruleset's `sheet_view` gives it:
 a top band, attribute boxes in one row, then the ruleset's sections. With a
 party it shows one hero at a time, behind a row of name tabs.
@@ -70,6 +77,7 @@ These are limits, not targets. A screen that hits one must change its layout
 | Panel open by default on a phone | At most 40% of the screen height. |
 | One line of a list row | Name, one number, one state word. Details open on tap. |
 | Choice explanation | One line per choice. |
+| Button sub-line | One line; reasons go in a fold (D-165). |
 | Cut-off content | Never. If something can overflow, it scrolls with a visible edge, or it folds. |
 
 Always check the **worst case**, not the usual one: 4 or more foes, 20 or more
@@ -80,6 +88,8 @@ characters.
 
 - Player words only. Never show internal keys or codes (`max_wp`, `kit1`,
   `new_place`), folder names, file sizes or raw field dumps.
+- The "Packs and storage" page (`/admin`, D-166) is for the server's owner and
+  is the one place that may show folder names, file sizes and storage figures.
 - Rules words come from the ruleset or the pack, never from core or a template
   (golden rule 2). A template shows what the ruleset gives it.
 - Verb first, then the target: "Attack [Marsh orc]".

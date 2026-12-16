@@ -191,6 +191,38 @@ class Button:
     options: tuple[tuple[str, str], ...] = ()
     intent: bool = False
     """Send its label and selected option as player intent for a GM judgment (D-057)."""
+    roll: str = ""
+    """The roll a press makes, one short line from :class:`RollPreviews` (D-165): what every
+    option shares."""
+    option_rolls: tuple[str, ...] = ()
+    """What each option adds to ``roll``, in the order of ``options`` (D-165)."""
+    why: str = ""
+    """The reasons for the roll's boons and banes that every option shares (D-165)."""
+    option_whys: tuple[str, ...] = ()
+    """What each option adds to ``why``, in the order of ``options`` (D-165)."""
+
+
+@dataclass(frozen=True)
+class RollPreview:
+    """A roll shown before the press (D-165), in player words written by the ruleset."""
+
+    parts: tuple[str, ...]
+    """Short parts for the one line on the button: first the skill and the number to roll
+    against, then a short count such as "bane" or "3 banes"."""
+    reasons: tuple[str, ...] = ()
+    """One line for each boon or bane known now, such as "Bane: worn condition"."""
+
+
+@runtime_checkable
+class RollPreviews(Protocol):
+    """Optional: the roll a button press will make, shown on the button before the press
+    (D-165)."""
+
+    def roll_preview(
+        self, actor: str, button: str, option: str | None, state: JSON
+    ) -> RollPreview | None:
+        """The roll a press makes, or ``None`` when it makes no such roll."""
+        ...
 
 
 @dataclass(frozen=True)
@@ -460,6 +492,36 @@ class SheetLayout(Protocol):
     the sheet shows only the name, HP and bars."""
 
     def sheet_view(self, character: JSON) -> SheetView: ...
+
+
+@dataclass(frozen=True)
+class GearRow:
+    """One line of the Items drawer (issue #582): the item, how many, one state word such
+    as lit, and a button that moves it, such as "Take in hand". The button's id goes to
+    :meth:`Ruleset.press` like an Abilities drawer button; with ``folded`` it sits behind
+    a tap on the row, so a long list doesn't show a button per line."""
+
+    name: str
+    count: int = 1
+    state: str = ""
+    move: Button | None = None
+    folded: bool = False
+
+
+@dataclass(frozen=True)
+class GearView:
+    """A character's gear by where it is (issue #582): the ``load`` first, then ``slots``
+    as ``(title, rows)`` in the ruleset's order and words, such as worn, in hand, pack."""
+
+    load: Bar | None = None
+    slots: tuple[tuple[str, tuple[GearRow, ...]], ...] = ()
+
+
+@runtime_checkable
+class GearSlots(Protocol):
+    """Optional: the Items drawer as slots. Without it the drawer lists the items."""
+
+    def gear_view(self, actor: str, state: JSON) -> GearView: ...
 
 
 @dataclass(frozen=True)

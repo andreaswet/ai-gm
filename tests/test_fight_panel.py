@@ -11,6 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from aigm import registry
+from aigm.core import Event
 from aigm.dice import Dice
 from aigm.memory import MemoryStore
 from aigm.pipeline import TurnPrompts, replay
@@ -232,6 +233,8 @@ def test_status_rows_show_outside_a_fight(tmp_path: Path, monkeypatch: pytest.Mo
         state = json.loads(raw)
         del state["fight"]
         db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
+    with MemoryStore(path) as store:  # a played turn: no rest panel before turn 1 (#452)
+        store.save_event(Event(turn=1, seed=1))
     monkeypatch.setenv("AIGM_PASSWORD", "pw")
     monkeypatch.setenv("AIGM_SECRET_KEY", "key")
     monkeypatch.setenv("AIGM_DATA_DIR", str(data))
@@ -271,7 +274,7 @@ def test_a_button_with_several_targets_opens_one_button_per_target(
         client.post("/login", data={"password": "pw", "csrf": token})
         page = client.get("/campaigns/fight").text
     attack = page.split('<details class="fight-pick" name="fight-pick">')[1].split("</details>")[0]
-    assert '<summary class="button secondary">Attack</summary>' in attack
+    assert '<summary class="button secondary"><span>Attack<span class="fight-roll">' in attack
     assert attack.count('<input type="hidden" name="button" value="attack">') == 2
     assert '<input type="hidden" name="option" value="orc">' in attack
     assert '<input type="hidden" name="option" value="imp">' in attack

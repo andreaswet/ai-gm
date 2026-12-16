@@ -11,4 +11,4 @@
 
 **Why:** Andreas asked to play the Dragonbane solo adventure as a start only for one hero (2026-12-16). The booklet is a chain of missions given one at a time by a patron, each leading to the next. Shuffled rumors would hand out the last mission first. Putting the adventure inside the Misty Vale pack would also have given the hero the vale campaign's statuette piece and secrets. Rules out: mission order kept only in the AI's notes, and per-start backgrounds or goals (more code than this needs).
 
-**Status:** accepted
+**Status:** accepted; its third bullet (solo adventures in their own pack) is relaxed by D-161.

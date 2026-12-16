@@ -19,6 +19,7 @@ import shutil
 import stat
 import tempfile
 import threading
+import tomllib
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
@@ -43,7 +44,7 @@ from aigm.core import (
 from aigm.core.board import Board
 from aigm.core.board import reach as board_reach
 from aigm.core.clock import clock_label
-from aigm.core.delta import apply_recorded_delta
+from aigm.core.delta import apply_recorded_delta, apply_recorded_in_place
 from aigm.core.hexes import HexBoard
 from aigm.dice import BACKGROUND, Dice
 from aigm.finds import IN_USE, in_use
@@ -74,19 +75,24 @@ from aigm.ruleset import (
     AbilityRow,
     AttackRecord,
     Bar,
+    Button,
     CharacterCreation,
     Choice,
     CreationError,
     CreationStep,
     ExtraBars,
     FightBoards,
+    GearSlots,
+    GearView,
     HexBoards,
     ItemHints,
     Panel,
     Pick,
     Resolution,
     RollCard,
+    RollPreviews,
     Ruleset,
+    RulesPackError,
     SheetLayout,
     SheetView,
     StateDelta,
@@ -95,9 +101,11 @@ from aigm.ruleset import (
 from aigm.session.loot import FindView, LootView, carried_finds, loot_view
 from aigm.session.settings import (
     CARD,
+    START_KEY,
     SettingPack,
     SettingPackError,
     SoloStartError,
+    list_rules_packs,
     load_setting,
     place_position,
     rules_pack_folder,
@@ -488,6 +496,8 @@ class SessionSummary:
     """What the party can take here (issue #569), or ``None``."""
     special_items: dict[str, FindView] = field(default_factory=dict)
     """The special finds the party carries, by item name (D-134)."""
+    gear: dict[str, GearView] = field(default_factory=dict)
+    """Each player character's gear by slot, where the ruleset gives it (issue #582)."""
 
 
 @dataclass(frozen=True)
@@ -534,6 +544,48 @@ def campaign_rules_pack(path: Path) -> str | None:
         return store.campaign_rules_pack()
 
 
+def campaign_progress(path: Path) -> tuple[int, str | None]:
+    """Turns played and the party's place now, for the saved-campaign list (issue #452).
+    Read without the campaign lock or a replay, so a turn in progress never holds it up."""
+    with MemoryStore(path, read_only=True) as store:
+        return store.usage_totals().turns, store.place_now()
+
+
+@dataclass(frozen=True)
+class RulesChoice:
+    """One game rules option on the new-campaign form: a ruleset, with a rules pack that
+    fits it if it reads one (issue #452)."""
+
+    ruleset: str
+    pack: str | None
+    name: str
+
+    @property
+    def value(self) -> str:
+        return f"{self.ruleset}:{self.pack}" if self.pack else self.ruleset
+
+
+def rules_choices(data_dir: Path) -> list[RulesChoice]:
+    """Every ruleset, by its name; one that reads a rules pack once per pack that loads for
+    it, by the pack's name."""
+    choices = []
+    packs = list_rules_packs(data_dir)
+    for ruleset_id in registry.available():
+        if not registry.uses_rules_pack(ruleset_id):
+            choices.append(RulesChoice(ruleset_id, None, registry.load(ruleset_id).name))
+            continue
+        for pack in packs:
+            folder = rules_pack_folder(pack, data_dir)
+            try:
+                ruleset = registry.load(ruleset_id, folder)
+                with (folder / "rules.toml").open("rb") as file:
+                    name = tomllib.load(file).get("name")
+            except (RulesPackError, OSError, ValueError):
+                continue  # made for another ruleset, or broken
+            choices.append(RulesChoice(ruleset_id, pack, name or ruleset.name))
+    return choices
+
+
 def load_ruleset(
     ruleset_id: str, rules_pack: str | None = None, data_dir: Path | None = None
 ) -> Ruleset:
@@ -562,6 +614,8 @@ def _initialize_campaign(
     chosen = setting.find_start(start) if setting is not None and start is not None else None
     if chosen is not None and chosen.solo and more_names:
         raise SoloStartError(f"{chosen.title!r} is a solo start: make one character only")
+    if setting is not None:
+        setting = setting.for_start(start)  # a start may carry its own story (D-161)
     player = Entity(PLAYER_ID, "character", ruleset.new_character({"name": name}))
     members = [player] + [
         Entity(f"pc{i}", "character", ruleset.new_character({"name": other}))
@@ -594,6 +648,8 @@ def _initialize_campaign(
             "rumors": start_rumors(setting.rumors, dice, setting.rumors_in_order),
             "goal": start_goal(setting.goal, dice),
         }
+        if chosen is not None and chosen.own_story:  # which story to play, every turn (D-161)
+            record[START_KEY] = chosen.id
         state.campaign = {k: v for k, v in record.items() if v is not None} or None
         if setting.goal is not None and setting.goal.given:  # pieces the party starts with
             items = player.attrs.setdefault(ITEMS, {})
@@ -736,6 +792,13 @@ def delete_campaign(path: Path) -> None:
         lock.release()
 
 
+def _shared(rows: list[tuple[str, ...]]) -> tuple[str, tuple[str, ...]]:
+    """The parts every row has, joined with " · ", and what each row adds to them."""
+    shared = [part for part in rows[0] if all(part in row for row in rows)]
+    extra = tuple(" · ".join(p for p in row if p not in shared) for row in rows)
+    return " · ".join(shared), extra
+
+
 class CampaignSession:
     """A campaign that is open for play. Use :meth:`open` or :meth:`create`."""
 
@@ -752,6 +815,8 @@ class CampaignSession:
     ) -> None:
         self.path = path
         self.ruleset = ruleset
+        if setting is not None:  # the story of the start the campaign began at (D-161)
+            setting = setting.for_start((state.campaign or {}).get(START_KEY))
         self.setting = setting
         # Plotted places by the map they sit on: the site map of the nearest place above
         # them that has one, else the setting's map (None) (D-030, D-130).
@@ -1106,7 +1171,30 @@ class CampaignSession:
         it is in a fight, else the first player character."""
         with self._open():
             state = self._state
-        return self.ruleset.panel(actor or self._due(state), state.to_json())
+        actor = actor or self._due(state)
+        raw = state.to_json()
+        panel = self.ruleset.panel(actor, raw)
+        if panel is None:
+            return None
+        return replace(panel, buttons=tuple(self._with_roll(b, actor, raw) for b in panel.buttons))
+
+    def _with_roll(self, button: Button, actor: str, state: JSON) -> Button:
+        """The button with the roll a press makes, when the ruleset can tell (D-165): one
+        short line and its reasons, what every option shares on the button, the rest on
+        each option."""
+        if not isinstance(self.ruleset, RollPreviews) or not button.enabled or button.intent:
+            return button
+        values = [value for value, _ in button.options] or [None]
+        previews = [self.ruleset.roll_preview(actor, button.id, v, state) for v in values]
+        rolls, roll_extra = _shared([p.parts if p else () for p in previews])
+        whys, why_extra = _shared([p.reasons if p else () for p in previews])
+        return replace(
+            button,
+            roll=rolls,
+            option_rolls=roll_extra if button.options and any(roll_extra) else (),
+            why=whys,
+            option_whys=why_extra if button.options and any(why_extra) else (),
+        )
 
     def turn_of(self) -> str | None:
         """The player character whose turn it is in a fight, or ``None`` (D-044)."""
@@ -1129,6 +1217,8 @@ class CampaignSession:
             label = f"I use {button.removeprefix('ability:')}"
         elif button.startswith("cast:"):  # a Cast button in the same drawer (D-101)
             label = f"I cast {button.removeprefix('cast:')}"
+        elif button.startswith("gear:"):  # Take in hand or Put away in the Items drawer (#582)
+            label = self._gear_label(button, actor)
         return self._play(label, wait=True, actor=actor, pressed=(button, option))
 
     @property
@@ -1523,7 +1613,25 @@ class CampaignSession:
             bonds=_bond_views(state),
             loot=loot_view(state, self.ruleset, state.pcs(self._player_id), lead),
             special_items=carried_finds(state, self.ruleset, state.pcs(self._player_id)),
+            gear=self._gear(state),
         )
+
+    def _gear_label(self, button: str, actor: str | None) -> str:
+        """The story line for an Items drawer button: its label and the item's name."""
+        with self._open():
+            state = self._state
+        if not isinstance(self.ruleset, GearSlots):
+            return button
+        view = self.ruleset.gear_view(actor or self._due(state), state.to_json())
+        rows = (r for _, rows in view.slots for r in rows)
+        row = next((r for r in rows if r.move and r.move.id == button), None)
+        return f"{row.move.label}: {row.name}" if row and row.move else button
+
+    def _gear(self, state: GameState) -> dict[str, GearView]:
+        if not isinstance(self.ruleset, GearSlots):
+            return {}
+        raw = state.to_json()
+        return {pc: self.ruleset.gear_view(pc, raw) for pc in state.pcs(self._player_id)}
 
     def _abilities(
         self, state: GameState
@@ -1533,7 +1641,10 @@ class CampaignSession:
         raw = state.to_json()
         out = []
         for pc in state.party or [self._player_id]:
-            rows = self.ruleset.ability_rows(pc, raw)
+            rows = tuple(
+                replace(r, use=self._with_roll(r.use, pc, raw)) if r.use else r
+                for r in self.ruleset.ability_rows(pc, raw)
+            )
             if rows:
                 attrs = state.entities[pc].attrs
                 wp = attrs.get("wp")
@@ -1597,7 +1708,7 @@ class CampaignSession:
                 if event.turn == last:
                     break
                 old = {eid: _dump(before, eid) for eid in touched}
-                before = _replayed(before, event)
+                _replay(before, event)
                 seen.update({e: event.turn for e in touched if _dump(before, e) != old[e]})
             store.undo_turn(
                 last,
@@ -1611,15 +1722,18 @@ class CampaignSession:
 
     def _catch_up(self, store: MemoryStore) -> None:
         """Apply turns committed since this session last looked, in order."""
-        state = self._state
-        for event in store.iter_events(after_turn=state.turn):
+        state = None  # one copy for all the new turns, so a bad record leaves ours as it was
+        for event in store.iter_events(after_turn=self._state.turn):
+            if state is None:
+                state = self._state.copy()
             party = state.party or [self._player_id]
             before = {pc: carried(state.entities[pc].attrs) for pc in party}
-            state = _replayed(state, event)
+            _replay(state, event)
             self._item_changes[event.turn] = _item_changes(state, before)
             self._latest = event
             self._record_location(state)
-        self._state = state
+        if state is not None:
+            self._state = state
 
     def _record_location(self, state: GameState) -> None:
         if state.scene.location is not None:
@@ -1685,13 +1799,20 @@ class CampaignSession:
 
 
 def _replayed(state: GameState, event: Event) -> GameState:
-    """``state`` after ``event``'s logged deltas, as reopening a campaign applies them."""
-    for delta in event.resolution.deltas if event.resolution else ():
-        state = apply_recorded_delta(state, delta)
-    for delta in event.extracted:
-        state = apply_recorded_delta(state, delta)
-    state.turn = event.turn
+    """A copy of ``state`` after ``event``'s logged deltas."""
+    state = state.copy()
+    _replay(state, event)
     return state
+
+
+def _replay(state: GameState, event: Event) -> None:
+    """Apply ``event``'s logged deltas to ``state`` itself, as reopening a campaign does.
+    One copy per delta made a long campaign slow to open (issue #322)."""
+    for delta in event.resolution.deltas if event.resolution else ():
+        apply_recorded_in_place(state, delta)
+    for delta in event.extracted:
+        apply_recorded_in_place(state, delta)
+    state.turn = event.turn
 
 
 def _dump(state: GameState, eid: str) -> str | None:

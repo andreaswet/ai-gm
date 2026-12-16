@@ -290,6 +290,7 @@ summary { color: var(--red); }
 .field-label { display: block; font-weight: 650; }
 input, select, textarea {
   display: block;
+  min-block-size: 2.75rem;
   inline-size: 100%;
   margin-block: var(--space-2) var(--space-3);
   padding: var(--space-2) var(--space-3);
@@ -298,6 +299,8 @@ input, select, textarea {
   background: var(--card);
   color: var(--ink);
 }
+/* Ticks and dots keep their own size; their label is the 44 px target. */
+input:is([type="checkbox"], [type="radio"]) { min-block-size: auto; }
 textarea { min-block-size: var(--space-8); resize: vertical; }
 
 .title-page {
@@ -1547,7 +1550,8 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
   text-wrap: balance;
 }
 .fight-button .button { flex-direction: column; }
-.fight-target { display: block; color: var(--muted); font-size: .8rem; font-weight: 400; }
+.fight-target, .fight-roll { display: block; color: var(--muted); font-size: .8125rem; font-weight: 400; }
+.button:has(> .fight-roll) { flex-direction: column; }
 .fight-pick { display: flex; flex-direction: column; min-inline-size: 0; }
 .fight-pick > summary { display: flex; align-items: center; justify-content: center; list-style: none; }
 .fight-pick > summary::-webkit-details-marker { display: none; }
@@ -1719,6 +1723,7 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
   .web-play .name-plate { max-inline-size: none; padding: var(--space-2) 0; border: 0; border-radius: 0; background: none; }
   .web-play .name-plate + .name-plate { border-block-start: var(--stroke) solid var(--paper-edge); }
   .web-play .fight-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .web-play .fight-actions > :has(.fight-roll) { grid-column: 1 / -1; }
   /* Docked dice (D-076): the latest turn's roll cards at the foot of the fight panel's column.
      The fight panel keeps the rest of the column and scrolls inside it, so its buttons stay
      reachable. */
@@ -2064,6 +2069,18 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 .inventory li { padding-block: var(--space-1); border-block-end: var(--stroke) solid var(--paper-edge); }
 .inventory summary { cursor: pointer; }
 .item-say { margin: var(--space-1) 0 0; color: var(--muted); font-style: italic; }
+/* Gear by slot (issue #582): the load first, then one line per item with its button. */
+.gear-load { margin-block-end: var(--space-2); font-size: .875rem; }
+.inventory .gear-slot { margin: var(--space-3) 0 0; font-size: 1rem; }
+.inventory .gear-rows li { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-2); min-block-size: 2.75rem; }
+.gear-rows li > details, .gear-rows li > span { flex: 1; min-inline-size: 0; overflow-wrap: anywhere; }
+.gear-rows form { flex: none; }
+.gear-rows li > span { align-self: center; }
+.gear-rows details form { margin-block-start: var(--space-2); }
+/* A pack row's fold is the way to its button: a full 44 px tap target. */
+.inventory .gear-rows li:has(> details) { padding-block: 0; }
+.gear-rows summary { padding-block: .6rem; }
+.item-state { color: var(--muted); font-size: .875rem; }
 
 /* Item notes under a turn (#283): gains and losses that code applied. */
 .item-notes { margin: var(--space-2) 0 0; padding: 0; list-style: none; font-size: .86rem; }

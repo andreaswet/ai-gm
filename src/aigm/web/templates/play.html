@@ -18,20 +18,57 @@
     </div>
   {% endfor %}
 {% endmacro %}
-{% macro inventory(sheet, who) %}
+{# One item line: the name, a count, one state word; the details open on a tap. A
+   ``fold`` (such as a pack row's Take in hand button) goes inside the details. #}
+{% macro item_line(item, count, word="", fold="") %}
+  {% set find = summary.special_items.get(item) %}
+  {% set hint = summary.item_hints.get(item) %}
+  {% set tail %}{% if count > 1 %} × {{ count }}{% endif %}{% if word %} <span class="item-state">{{ word }}</span>{% endif %}{% endset %}
+  {% if find %}<details><summary>{{ item }} <span class="roll-badge">Special</span><span class="find-base">{{ find.kind }}</span>{{ tail }}</summary><p class="find-effect">{{ find.effect }}</p>{% if hint %}<p class="item-say">“{{ hint }}”</p>{% endif %}{% if find.history %}<p class="item-say">{{ find.history }}</p>{% endif %}{{ fold }}</details>{% elif hint or fold %}<details><summary>{{ item }}{{ tail }}</summary>{% if hint %}<p class="item-say">“{{ hint }}”</p>{% endif %}{{ fold }}</details>{% else %}<span>{{ item }}{{ tail }}</span>{% endif %}
+{% endmacro %}
+{# A gear row's Take in hand or Put away button (issue #582). #}
+{% macro gear_move(row, pc_id) %}<form method="post" action="{{ url_for('press', name=name).path }}" data-turn>
+          <input type="hidden" name="csrf" value="{{ session.csrf }}">
+          <input type="hidden" name="button" value="{{ row.move.id }}">
+          <input type="hidden" name="actor" value="{{ pc_id }}">
+          <button class="button secondary" type="submit" aria-label="{{ row.move.label }}: {{ row.name }}">{{ row.move.label }}</button>
+        </form>{% endmacro %}
+{% macro inventory(sheet, who, pc_id) %}
   {% set items = sheet.get("items") if sheet.get("items") is mapping else {} %}
   {% set coins = sheet.get("coins") if sheet.get("coins") is mapping else {} %}
+  {% set gear = summary.gear.get(pc_id) %}
   <section class="inventory" aria-label="{{ who }}'s items">
     {% if summary.party|length > 1 %}<h3>{{ who }}</h3>{% endif %}
+    {% if gear %}
+    {% if gear.load %}
+    <div class="cast-health extra-bar gear-load">
+      <meter min="0" max="{{ gear.load.maximum }}" value="{{ gear.load.current }}" aria-label="{{ who }} {{ gear.load.label }}"></meter>
+      <span>{{ gear.load.current }}/{{ gear.load.maximum }} {{ gear.load.label }}</span>
+    </div>
+    {% endif %}
+    {% for title, rows in gear.slots %}
+    <h4 class="gear-slot">{{ title }}</h4>
+    <ul class="gear-rows">
+      {% for row in rows %}
+      {% set button = gear_move(row, pc_id) if row.move and not waiting else "" %}
+      <li>{% if row.folded %}{{ item_line(row.name, row.count, row.state, button) }}{% else %}{{ item_line(row.name, row.count, row.state) }}
+        {{ button }}{% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    {% endfor %}
+    {% if coins %}<h4 class="gear-slot">Coins</h4><p class="coins">{% for coin, count in coins.items() %}{{ count }} {{ coin }}{% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+    {% if not gear.slots and not coins %}<p class="muted">Nothing carried.</p>{% endif %}
+    {% else %}
     {% if coins %}<p class="coins">Coins: {% for coin, count in coins.items() %}{{ count }} {{ coin }}{% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
     {% if items %}
     <ul>
       {% for item, count in items.items() %}
-      {% set find = summary.special_items.get(item) %}
-      <li>{% if find %}<details><summary>{{ item }} <span class="roll-badge">Special</span><span class="find-base">{{ find.kind }}</span></summary><p class="find-effect">{{ find.effect }}</p>{% if summary.item_hints.get(item) %}<p class="item-say">“{{ summary.item_hints[item] }}”</p>{% endif %}{% if find.history %}<p class="item-say">{{ find.history }}</p>{% endif %}</details>{% elif summary.item_hints.get(item) %}<details><summary>{{ item }}{% if count > 1 %} × {{ count }}{% endif %}</summary><p class="item-say">“{{ summary.item_hints[item] }}”</p></details>{% else %}{{ item }}{% if count > 1 %} × {{ count }}{% endif %}{% endif %}</li>
+      <li>{{ item_line(item, count) }}</li>
       {% endfor %}
     </ul>
     {% elif not coins %}<p class="muted">Nothing carried.</p>{% endif %}
+    {% endif %}
   </section>
 {% endmacro %}
 {% macro name_plate(entity, in_party, acts=false) %}
@@ -158,7 +195,7 @@
 {% endblock %}
 {% block page %}
   {% set kept = namespace(items=false) %}
-  {% if summary %}{% for sheet in [summary.sheet] + summary.party|map(attribute=2)|list %}{% if "items" in sheet or "coins" in sheet %}{% set kept.items = true %}{% endif %}{% endfor %}{% endif %}
+  {% if summary %}{% for sheet in [summary.sheet] + summary.party|map(attribute=2)|list %}{% if "items" in sheet or "coins" in sheet %}{% set kept.items = true %}{% endif %}{% endfor %}{% endif %}{% if summary and summary.gear %}{% set kept.items = true %}{% endif %}
   <div class="wrapper">
     <div class="folio single-play">
       {% if scene and (scene.present or (scene.player and scene.player.health is not none)) %}
@@ -225,6 +262,9 @@
         <section class="story" aria-label="Latest turns">
           {% if not history or history[0].turn == 1 %}
             <p class="drop-cap prose">{{ summary.scene }}</p>
+            {% if first_moves and not waiting %}
+            <p class="section-note" id="first-moves">Say in your own words what {{ "your heroes do" if summary.party|length > 1 else "your hero does" }} first. For example: “I look around and take in the place.” “I ask the nearest person for news.” “I check my gear and set off.”</p>
+            {% endif %}
           {% else %}
             <p class="section-note">Earlier turns are in the <a href="{{ url_for('story', name=name).path }}">story so far</a>.</p>
           {% endif %}
@@ -476,20 +516,38 @@
         {% for button in panel.buttons if button.enabled %}
         {% if button.options|length > 1 %}
         <details class="fight-pick" name="fight-pick">
-          <summary class="button secondary">{{ button.label }}</summary>
+          <summary class="button secondary"><span>{{ button.label }}{% if button.roll %}<span class="fight-roll">{{ button.roll }}</span>{% endif %}</span></summary>
           <div class="fight-targets" role="group" aria-label="{{ button.label }}: pick one">
           {% for value, label in button.options %}
-          {% call press_form(button, value) %}{{ label }}{% endcall %}
+          {% call press_form(button, value) %}{{ label }}{% if button.option_rolls[loop.index0] %}<span class="fight-roll">{{ button.option_rolls[loop.index0] }}</span>{% endif %}{% endcall %}
           {% endfor %}
           </div>
         </details>
         {% elif button.options %}
-        {% call press_form(button, button.options[0][0]) %}{{ button.label }}<span class="fight-target">{{ button.options[0][1] }}</span>{% endcall %}
+        {% call press_form(button, button.options[0][0]) %}{{ button.label }}<span class="fight-target">{{ button.options[0][1] }}</span>{% if button.roll %}<span class="fight-roll">{{ button.roll }}</span>{% endif %}{% endcall %}
         {% else %}
-        {% call press_form(button) %}{{ button.label }}{% endcall %}
+        {% call press_form(button) %}{{ button.label }}{% if button.roll %}<span class="fight-roll">{{ button.roll }}</span>{% endif %}{% endcall %}
         {% endif %}
         {% endfor %}
         </div>
+        {# Why each roll has its boons and banes: one row per distinct reason list (D-165). #}
+        {% set whys = namespace(rows={}) %}
+        {% for button in panel.buttons if button.enabled %}
+        {% if button.why %}{% if whys.rows.setdefault(button.why, []).append(button.label) %}{% endif %}{% endif %}
+        {% for value, label in button.options %}{% set why = button.option_whys[loop.index0] %}
+        {% if why and whys.rows.setdefault(why, []).append(button.label ~ " " ~ label) %}{% endif %}
+        {% endfor %}
+        {% endfor %}
+        {% if whys.rows %}
+        <details class="fight-locked">
+          <summary>Why these rolls ({{ whys.rows|length }})</summary>
+          <ul>
+          {% for why, labels in whys.rows.items() %}
+            <li><strong>{{ labels|join(", ") }}:</strong> <span class="fight-why">{{ why }}</span></li>
+          {% endfor %}
+          </ul>
+        </details>
+        {% endif %}
         {% if locked %}
         <details class="fight-locked">
           <summary>Not possible now ({{ locked|length }})</summary>
@@ -572,8 +630,8 @@
           <h2 id="items-heading">Items</h2>
           <form method="dialog"><button class="button secondary">Close</button></form>
         </header>
-        {{ inventory(summary.sheet, summary.player_name) }}
-        {% for pc_id, pc_name, pc_sheet in summary.party[1:] %}{{ inventory(pc_sheet, pc_name) }}{% endfor %}
+        {{ inventory(summary.sheet, summary.player_name, summary.player_id) }}
+        {% for pc_id, pc_name, pc_sheet in summary.party[1:] %}{{ inventory(pc_sheet, pc_name, pc_id) }}{% endfor %}
       </dialog>
       {% endif %}
       {% if summary.abilities %}
@@ -597,11 +655,13 @@
                 <input type="hidden" name="actor" value="{{ pc_id }}">
                 {% if row.use.options %}
                 <select name="option" aria-label="{{ row.use.label }} on" required>
-                  {% for value, label in row.use.options %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
+                  {% for value, label in row.use.options %}<option value="{{ value }}">{{ label }}{% if row.use.option_rolls[loop.index0] %} · {{ row.use.option_rolls[loop.index0] }}{% endif %}</option>{% endfor %}
                 </select>
                 {% endif %}
-                <button class="button secondary" type="submit">{{ row.use.label }}</button>
+                <button class="button secondary" type="submit">{{ row.use.label }}{% if row.use.roll %}<span class="fight-roll">{{ row.use.roll }}</span>{% endif %}</button>
               </form>
+              {% if row.use.why %}<p class="muted">{{ row.use.why }}</p>{% endif %}
+              {% for value, label in row.use.options %}{% if row.use.option_whys[loop.index0] %}<p class="muted">{{ label }}: {{ row.use.option_whys[loop.index0] }}</p>{% endif %}{% endfor %}
               {% elif row.use %}
               <p class="muted">{{ row.use.reason or "Not now: a roll is waiting." }}</p>
               {% elif row.note %}

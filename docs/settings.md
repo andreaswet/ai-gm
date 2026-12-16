@@ -299,6 +299,12 @@ job_examples = ["clear a lair", "hunt a beast", "lay a ghost to rest"]
 - A start may say **`solo = true`** when it is written for one hero (D-156).
   The new-campaign form marks it "One hero only", and a campaign with more
   than one character name can't use it.
+- A start may carry **its own story** (D-161), so one pack can hold a whole
+  land and, say, a solo adventure set in it. `background` replaces the pack's
+  hidden background for campaigns begun there. `rumors` lists rumor IDs from
+  the pack: only those, handed out in that order, one at a time. `goal = false`
+  leaves out the pack's `[goal]` and omens. Campaigns begun at any other start
+  never hear the rumors a start lists as its own.
 
 ```toml
 [[starts.foes]]
@@ -353,7 +359,8 @@ known regions with `regions = 1`.
    sample. Check that `setting.toml` and any pictures are directly inside it.
 2. Select the folder and use your file manager's **Compress** or **Create ZIP**
    action. Zip the folder itself so that opening the ZIP shows one pack folder.
-3. Sign in, open **Campaigns**, and find **Setting packs**. Choose the ZIP file
+3. Sign in, open **Packs and storage** from the settings menu, and find
+   **Setting packs**. Choose the ZIP file
    and select **Upload setting pack**.
 4. Check the list for the pack name, place count, and whether it has a map.
    If the app lists problems, fix the files in the original folder and zip it again.

@@ -12,6 +12,7 @@ from aigm.ruleset import IntentError, RulesPackError
 from aigm.session.campaign import (
     INTENT_ERROR_MESSAGE,
     MAX_PARTY,
+    OPENING_SCENE,
     RULES_ERROR_MESSAGE,
     WAITING_MESSAGE,
     BoardView,
@@ -27,6 +28,7 @@ from aigm.session.campaign import (
     ProvidersFactory,
     RoleCost,
     RollView,
+    RulesChoice,
     SceneSnapshot,
     SceneView,
     SessionSummary,
@@ -37,10 +39,12 @@ from aigm.session.campaign import (
     UsageView,
     WaitingView,
     campaign_access,
+    campaign_progress,
     campaign_rules_pack,
     create_campaign,
     delete_campaign,
     load_ruleset,
+    rules_choices,
 )
 from aigm.session.portraits import (
     PORTRAIT_LIMIT,
@@ -76,6 +80,7 @@ from aigm.session.settings import (
 
 __all__ = [
     "MAX_PARTY",
+    "OPENING_SCENE",
     "INTENT_ERROR_MESSAGE",
     "RULES_ERROR_MESSAGE",
     "CampaignBusyError",
@@ -117,7 +122,10 @@ __all__ = [
     "WAITING_MESSAGE",
     "WaitingView",
     "campaign_access",
+    "campaign_progress",
     "campaign_rules_pack",
+    "rules_choices",
+    "RulesChoice",
     "config_path",
     "create_campaign",
     "data_directory",

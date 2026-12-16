@@ -116,7 +116,7 @@ def test_a_prone_foe_gives_a_boon_and_an_extra_die_of_damage() -> None:
     state = _state(hp=20, max_hp=20)
     state["fight"] = fights.with_prone(state["fight"], "orc", True)
     result = _attack(state, Scripted(5, 14, 4, 3, 6))  # a boon keeps the lower die: 5
-    assert ["Boon", "Orc is prone"] in result.details["slip"] and result.success
+    assert ["Boon", "prone"] in result.details["slip"] and result.success
     assert result.details["attack"]["damage"] == 4 + 3 + 6
 
 

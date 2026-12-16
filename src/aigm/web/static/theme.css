@@ -1134,6 +1134,10 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 .board-svg .b-bow { stroke: var(--ink); stroke-width: 3; stroke-linecap: round; }
 .board-svg .b-current { fill: none; stroke: var(--gold); stroke-width: 4; }
 .board-svg .b-mark { fill: #fbf6ea; font: 700 1.05rem var(--serif); }
+.board-svg .b-outline { fill: none; stroke-width: 3; }
+.board-svg .b-party.b-outline { stroke: #34567a; }
+.board-svg .b-foe.b-outline { stroke: #7b2c2d; }
+.board-svg .b-badge { font-size: .8125rem; }
 .board-legend { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); margin-block-start: var(--space-2); color: var(--muted); font-size: .86rem; }
 .board-legend .key { display: inline-block; inline-size: .9rem; block-size: .9rem; margin-inline-end: .35rem; vertical-align: -.1rem; border: 1px solid var(--rule); }
 .board-legend .key.party { border-radius: 50%; background: #34567a; }
@@ -1371,7 +1375,11 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 .person h2 { font-size: 1.75rem; }
 .person p { margin-block-start: var(--space-2); }
 .person > p:not([class]) { clear: both; }
-.person .face { float: inline-start; inline-size: 3rem; margin-inline-end: var(--space-3); font-size: 1.5rem; }
+.person :is(.face, .plate-portrait) { float: inline-start; inline-size: 3rem; margin-inline-end: var(--space-3); font-size: 1.5rem; }
+.person-portrait { clear: both; margin-block-start: var(--space-3); }
+.person-portrait > summary { display: flex; align-items: center; min-block-size: 2.75rem; cursor: pointer; }
+.person-portrait .portrait-controls { margin-block-start: var(--space-2); }
+.portrait-controls input[type="file"] { max-inline-size: 100%; }
 .relationship { display: flex; align-items: center; gap: var(--space-2); clear: both; }
 .relationship-step { font-weight: 650; }
 .relationship meter { flex: 1; appearance: none; max-inline-size: 12rem; block-size: .45rem; }

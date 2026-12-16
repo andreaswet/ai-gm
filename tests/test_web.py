@@ -2381,6 +2381,71 @@ def test_a_board_with_artwork_draws_it_under_the_markers(
     assert art.status_code == 200 and art.content == PNG
 
 
+def test_a_foe_met_gets_a_portrait_from_the_people_tab_and_on_the_board(
+    client: TestClient, tmp_path: Path
+) -> None:
+    """D-152: NPCs and foes the player has met can have an uploaded portrait."""
+    path = _board_campaign(tmp_path)
+    with sqlite3.connect(path) as db:
+        (raw,) = db.execute("SELECT initial_state FROM campaign").fetchone()
+        state = json.loads(raw)
+        state["entities"]["orc"]["last_place"] = state["scene"]["location"]
+        db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
+    token = login(client)
+    people = client.get("/campaigns/road/people").text
+    assert "<summary>Portrait</summary>" in people and "Portrait of Orc" in people
+    assert 'action="/campaigns/road/portrait?back=people"' in people
+    assert 'class="b-outline"' not in client.get("/campaigns/road").text
+
+    uploaded = client.post(
+        "/campaigns/road/portrait?back=people",
+        data={"csrf": token, "character": "orc"},
+        files={"picture": ("orc.png", PNG, "image/png")},
+        follow_redirects=False,
+    )
+    assert uploaded.status_code == 303
+    assert uploaded.headers["location"] == "/campaigns/road/people#person-orc"
+    people = client.get("/campaigns/road/people").text
+    assert '<img class="plate-portrait" src="/campaigns/road/portrait/orc"' in people
+    assert "Replace portrait" in people and "Remove portrait" in people
+    assert client.get("/campaigns/road/portrait/orc").content == PNG
+
+    play = client.get("/campaigns/road").text
+    assert '<img class="plate-portrait" src="/campaigns/road/portrait/orc"' in play
+    # The board marker shows the picture, clipped to the foe's square, with its mark on a badge.
+    assert '<image href="/campaigns/road/portrait/orc"' in play
+    assert 'class="b-foe b-outline"' in play and 'class="b-mark b-badge"' in play
+    assert "Orc at M3" in play
+
+    refused = client.post(
+        "/campaigns/road/portrait?back=people",
+        data={"csrf": token, "character": "orc"},
+        files={"picture": ("orc.png", b"<svg></svg>", "image/png")},
+    )
+    assert refused.status_code == 400 and "Choose a PNG, JPEG or WebP picture." in refused.text
+    assert '<details class="person-portrait" open>' in refused.text
+
+    removed = client.post(
+        "/campaigns/road/portrait?back=people",
+        data={"csrf": token, "character": "orc", "remove": "on"},
+        follow_redirects=False,
+    )
+    assert removed.headers["location"] == "/campaigns/road/people#person-orc"
+    assert client.get("/campaigns/road/portrait/orc").status_code == 404
+
+
+def test_someone_never_met_gets_no_portrait(client: TestClient, tmp_path: Path) -> None:
+    _board_campaign(tmp_path)  # the orc is in the scene but has no last known place yet
+    token = login(client)
+    refused = client.post(
+        "/campaigns/road/portrait?back=people",
+        data={"csrf": token, "character": "orc"},
+        files={"picture": ("orc.png", PNG, "image/png")},
+    )
+    assert refused.status_code == 400 and "Unknown character." in refused.text
+    assert client.get("/campaigns/road/portrait/orc").status_code == 404
+
+
 def test_no_board_no_board_section(client: TestClient, tmp_path: Path) -> None:
     path = _board_campaign(tmp_path)
     with sqlite3.connect(path) as db:

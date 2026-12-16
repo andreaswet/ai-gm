@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_portrait.html" import portrait_controls with context %}
 {% set campaign_title = name|replace("-", " ") %}
 {% block title %}People · {{ campaign_title }} · AI Game Master{% endblock %}
 {% block body_attributes %} class="single-page reading-page people-page"{% endblock %}
@@ -11,11 +12,13 @@
   <header class="listing-header">
     <h1>People</h1>
   </header>
+  {% if error and error_for not in people|map(attribute="id")|list %}<p class="notice" role="alert">{{ error }}</p>{% endif %}
   {% if people %}
     <ul class="people-list">
       {% for person in people %}
         <li class="person" id="person-{{ person.id }}">
-          <span class="face" aria-hidden="true">{{ person.name[:1] }}</span>
+          {% if person.id in portraits %}<img class="plate-portrait" src="{{ url_for('portrait', name=name, character=person.id).path }}" alt="">
+          {% else %}<span class="face" aria-hidden="true">{{ person.name[:1] }}</span>{% endif %}
           <h2>{{ person.name }}</h2>
           {% if person.place %}<p class="section-note">Last seen · {{ person.place }}</p>{% endif %}
           {% if person.step %}
@@ -27,6 +30,12 @@
           {% endif %}
           {% if person.health %}<p class="person-health">HP {{ person.health[0] }} / {{ person.health[1] }}</p>{% endif %}
           {% if person.description %}<p>{{ person.description }}</p>{% endif %}
+          {% set refused = error and error_for == person.id %}
+          <details class="person-portrait"{% if refused %} open{% endif %}>
+            <summary>Portrait</summary>
+            {% if refused %}<p class="notice" role="alert">{{ error }}</p>{% endif %}
+            {{ portrait_controls(person.id, person.name, back="people") }}
+          </details>
         </li>
       {% endfor %}
     </ul>

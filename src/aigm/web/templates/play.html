@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% from "_story_turn.html" import story_turn %}
 {% from "_dice_panel.html" import dice_panel %}
+{% from "_portrait.html" import portrait_controls with context %}
 {% macro health_bar(entity) %}
   {% if entity.health is not none %}
     {% set current, maximum = entity.health %}
@@ -62,27 +63,6 @@
     {% endfor %}
   </section>
   {% endif %}
-{% endmacro %}
-{% macro portrait_controls(pc_id, pc_name) %}
-  <div class="portrait-controls">
-    {% if pc_id in portraits %}
-    <img class="portrait" src="{{ url_for('portrait', name=name, character=pc_id).path }}" alt="Portrait of {{ pc_name }}">
-    {% endif %}
-    <form method="post" action="{{ url_for('portrait_upload', name=name).path }}" enctype="multipart/form-data">
-      <input type="hidden" name="csrf" value="{{ session.csrf }}">
-      <input type="hidden" name="character" value="{{ pc_id }}">
-      <label>Portrait of {{ pc_name }} <input type="file" name="picture" accept="image/png,image/jpeg,image/webp" required></label>
-      <button class="button secondary">{{ "Replace" if pc_id in portraits else "Upload" }} portrait</button>
-    </form>
-    {% if pc_id in portraits %}
-    <form method="post" action="{{ url_for('portrait_upload', name=name).path }}">
-      <input type="hidden" name="csrf" value="{{ session.csrf }}">
-      <input type="hidden" name="character" value="{{ pc_id }}">
-      <input type="hidden" name="remove" value="on">
-      <button class="button secondary">Remove portrait</button>
-    </form>
-    {% endif %}
-  </div>
 {% endmacro %}
 {% block title %}{{ name }} · AI Game Master{% endblock %}
 {% block viewport %}, viewport-fit=cover, interactive-widget=resizes-content{% endblock %}

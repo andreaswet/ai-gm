@@ -123,6 +123,13 @@ def test_special_shots_need_their_holder_and_room_in_it(rules: D20) -> None:
     assert kit.overfull(rules, {"Bolt case": 2, "Awl bolt": 3}) is None
 
 
+def test_special_shots_past_the_holders_room_are_packed_away_not_a_block(rules: D20) -> None:
+    # Issue #621: one Bolt case (holds 2) and 3 Awl bolts still shoots.
+    state = _state(rules, items={"Quiver": 1, "Bolt case": 1, "Awl bolt": 3})
+    result = _shoot(rules, state, Scripted(3), ammo="Awl bolt")
+    assert result.details["shot"] == "Awl bolt" and _items(result)["Awl bolt"] == 2
+
+
 def test_the_last_special_shots_are_used_when_no_plain_ammo_is_left(rules: D20) -> None:
     state = _state(rules, items={"Bolt case": 1, "Awl bolt": 1})
     result = _shoot(rules, state, Scripted(3))

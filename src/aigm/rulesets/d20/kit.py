@@ -216,8 +216,8 @@ def special_shot(
     shot = rule.shot
     if shot.holder and not any(k.lower() == shot.holder.lower() for k in items):
         raise IntentError(f"the {key} must be carried in a {shot.holder}")
-    if why := overfull(rules, items):  # more shots than their holders take
-        raise IntentError(f"the {why}: put the rest away first")
+    # Shots past the holder's room count as packed away: the hero shoots from those that
+    # fit, and there is always one that fits while one is carried (issue #621).
     if shot.lit and not has_fire(rules, char, params):
         raise IntentError(f"lighting the {key} needs a fire at hand")
     return key, shot

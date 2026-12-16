@@ -213,3 +213,12 @@ def test_a_mission_is_finished_back_where_it_was_briefed() -> None:
     state.turn = 9
     state = _turn(state)
     assert state.campaign["rumors"]["finished"] == {"m1": 9}
+
+
+def test_a_briefing_heard_on_the_way_out_keeps_where_it_was_given() -> None:
+    """Told, then the party moves the same turn: the briefing place is where they talked."""
+    state = _talk("reedcross", start_rumors(MISSIONS, Dice(5), in_order=True))
+    state.scene.location = "alderbank"  # the move to the site happened this turn
+    report = {"rumors_heard": [{"rumor": "m1", "teller": "osk"}]}
+    (delta,), _ = rumor_deltas(report, state, MISSIONS, ["pc"], told_at="reedcross")
+    assert delta.value["rumors"]["heard_at"] == {"m1": "reedcross"}

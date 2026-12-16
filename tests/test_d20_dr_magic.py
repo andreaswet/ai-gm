@@ -241,6 +241,9 @@ def test_a_helper_needs_the_ritual_free_and_luck_lowers_their_dr(rs):
     state["scene"]["present"].append("bob")
     with pytest.raises(IntentError, match="again today"):
         _do(rs, state, "cast_ritual", Dice(1), ritual="Cold fire", targets=["rat"], helper="bob")
+    state["entities"]["bob"] = {**bob, "effects": {"stunned": 1}}
+    with pytest.raises(IntentError, match="can't cast"):
+        _do(rs, state, "cast_ritual", Dice(1), ritual="Cold fire", targets=["rat"], helper="bob")
     state["entities"]["bob"] = bob
     action = Action(
         "cast_ritual", "ann", {"ritual": "Cold fire", "targets": ["rat"], "helper": "bob"}

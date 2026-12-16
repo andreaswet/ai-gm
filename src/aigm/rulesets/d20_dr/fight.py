@@ -148,6 +148,15 @@ def over_carry(pack: RulesPack, char: JSON, clock: int) -> bool:
     return count > pack.carry.base + sheet.ability(char, "strength", clock)
 
 
+def skipping(pack: RulesPack, char: JSON, clock: int) -> str | None:
+    """The active condition that costs the character their turn, if any."""
+    for condition in effects.active(char, clock):
+        rule = pack.gear.conditions.get(condition)
+        if rule is not None and rule.skip_turn:
+            return condition
+    return None
+
+
 def test(
     pack: RulesPack,
     changes: Changes,

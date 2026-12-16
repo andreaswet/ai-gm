@@ -341,7 +341,8 @@ def _helper(
     if (
         str(char.get("class")) in magic.no_rituals
         or ritual not in (char.get("rituals") or ())
-        or not sheet.can_fight(char, changes.clock)
+        or not sheet.can_fight(char, clock)
+        or fight.skipping(pack, char, clock)
         or blocked(magic, pack, char)
     ):
         raise IntentError(f"{who} can't cast {ritual} with them")

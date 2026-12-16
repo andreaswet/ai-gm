@@ -1658,11 +1658,7 @@ class D20DR:
 
     def _skipping(self, char: JSON, clock: int) -> str | None:
         """The active condition that costs the character their turn, if any."""
-        for condition in effects.active(char, clock):
-            rule = self.pack.gear.conditions.get(condition)
-            if rule is not None and rule.skip_turn:
-                return condition
-        return None
+        return fight.skipping(self.pack, char, clock)
 
     def upkeep(self, state: JSON, dice: Dice) -> Resolution | None:
         """Those bleeding out die when their time runs out."""

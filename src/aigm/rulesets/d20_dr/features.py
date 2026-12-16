@@ -14,6 +14,8 @@ A feature's words are the pack's; code only reads what it changes. ``[features.<
 - ``no_rest_heal``: resting and treatment heal no HP (treatment still stops bleeding).
 - ``hunger``: dice of HP lost at each dawn after a day without a power that ``feeds``.
 - ``daily_luck``: dice rolled at each dawn for the character's luck.
+- ``reform``: when damage kills the character, those damage dice are rolled again; at or
+  under this number they come back with 1 HP instead.
 
 A character's ``features`` list names them; a name listed twice counts twice.
 """
@@ -53,6 +55,7 @@ class Feature:
     no_rest_heal: bool = False
     hunger: Roll | None = None
     daily_luck: Roll | None = None
+    reform: int = 0
 
 
 def read(data: dict[str, Any], weapons: set[str]) -> dict[str, Feature]:
@@ -85,6 +88,7 @@ def read(data: dict[str, Any], weapons: set[str]) -> dict[str, Feature]:
             row.get("no_rest_heal") is True,
             roll_of(row["hunger"], f"{where}.hunger") if "hunger" in row else None,
             roll_of(row["daily_luck"], f"{where}.daily_luck") if "daily_luck" in row else None,
+            int(row.get("reform", 0)),
         )
     return out
 
@@ -123,6 +127,10 @@ def reload_actions(known: dict[str, Feature], char: JSON) -> int:
 
 def powers(known: dict[str, Feature], char: JSON) -> list[str]:
     return [p for f, _ in held(known, char) for p in f.powers]
+
+
+def reform(known: dict[str, Feature], char: JSON) -> int:
+    return max((f.reform for f, _ in held(known, char)), default=0)
 
 
 def no_rest_heal(known: dict[str, Feature], char: JSON) -> bool:

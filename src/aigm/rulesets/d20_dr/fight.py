@@ -319,7 +319,7 @@ def player_attack(
     strike.damage = max(0, damage - strike.soak)
     if strike.crit:
         drop_tier(changes, target)
-    sheet.take_damage(changes, target, strike.damage, dice, pack, pc=target_is_pc)
+    sheet.take_damage(changes, target, strike.damage, dice, pack, pc=target_is_pc, spec=spec)
     on_hit = weapon.on_hit if weapon is not None else own[0].on_hit if own else None
     if on_hit is not None:
         befall(pack, changes, target, on_hit, dice, pc=target_is_pc)
@@ -507,7 +507,7 @@ def defend(
         drop_tier(changes, defender)
     row["damage"] = damage
     row["soak"] = taken_off
-    sheet.take_damage(changes, defender, damage, dice, pack, pc=True)
+    sheet.take_damage(changes, defender, damage, dice, pack, pc=True, spec=attack.damage)
     if attack.on_hit is not None and not ignored:  # a hat that takes the blow takes it all
         befall(pack, changes, defender, attack.on_hit, dice, pc=True)
     return row, strike

@@ -220,7 +220,8 @@ def _on_target(
             return
     if effect.effect == "harm":
         notes.append(f"{name} loses {amount} HP.")
-        sheet.take_damage(changes, eid, amount, dice, pack, pc=eid in party)
+        spec = effect.roll if not effect.spirit else None  # Spirit isn't dice to roll again
+        sheet.take_damage(changes, eid, amount, dice, pack, pc=eid in party, spec=spec)
     elif effect.effect == "heal":
         gained = sheet.heal(changes, eid, amount)
         notes.append(f"{name} regains {gained} HP.")

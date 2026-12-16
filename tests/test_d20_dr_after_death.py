@@ -1,0 +1,125 @@
+"""Bones that reform, and coming back after death as an optional class (#488)."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+
+from aigm.dice import Dice
+from aigm.dice import Roll as DiceRoll
+from aigm.rulesets.d20_dr import D20DR, with_rules_pack
+from aigm.rulesets.d20_dr.rolls import Roll
+from aigm.rulesets.d20_dr.sheet import Changes, take_damage
+
+SAMPLE = Path(__file__).resolve().parents[1] / "playtests" / "rules" / "d20_dr-sample"
+
+
+class Script(Dice):
+    def __init__(self, *values: int) -> None:
+        super().__init__(0)
+        self.values = list(values)
+
+    def roll(self, count: int, sides: int, label: str = "") -> tuple[int, ...]:
+        if self.values:
+            out = tuple(self.values.pop(0) for _ in range(count))
+            assert all(1 <= v <= sides for v in out), (label, out, sides)
+            self.log.append(DiceRoll(label, sides, out))
+            return out
+        return super().roll(count, sides, label)
+
+
+@pytest.fixture
+def rs() -> D20DR:
+    return with_rules_pack(SAMPLE)
+
+
+def _state(rs: D20DR, **ann) -> dict:
+    base = {**rs.new_character({"name": "Ann"}), "kind": "character", "hp": 2, "max_hp": 8}
+    base.update(ann)
+    return {"entities": {"ann": base}, "party": ["ann"], "scene": {"present": ["ann"]}}
+
+
+def test_bones_reform_when_the_killing_dice_roll_low(rs):
+    changes = Changes(_state(rs, features=["knitting bones"]))
+    take_damage(changes, "ann", 5, Script(2), rs.pack, pc=True, spec=Roll(1, 6))
+    assert changes["ann"]["hp"] == 1 and not changes["ann"].get("dead")
+    assert "Ann rolls 2 to reform, and comes back with 1 HP." in changes.notes
+
+
+def test_bones_stay_down_on_a_high_roll_or_without_dice(rs):
+    changes = Changes(_state(rs, features=["knitting bones"]))
+    take_damage(changes, "ann", 5, Script(5), rs.pack, pc=True, spec=Roll(1, 6))
+    assert changes["ann"]["dead"] is True
+    plain = Changes(_state(rs, features=["knitting bones"]))
+    take_damage(plain, "ann", 5, Dice(1), rs.pack, pc=True)
+    assert plain["ann"]["dead"] is True
+
+
+def test_a_foes_killing_blow_is_rolled_again(rs):
+    state = _state(rs, features=["knitting bones"], hp=1, agility=0)
+    state["entities"]["thug"] = {
+        "kind": "character",
+        "name": "Thug",
+        "hp": 5,
+        "max_hp": 5,
+        "attacks": [{"name": "Cudgel", "damage": "d4"}],
+    }
+    # Defence d20 2 fails; cudgel d4 4 kills (1 - 4 < 0); the d4 again: 1, so back at 1 HP.
+    from aigm.rulesets.d20_dr import fight
+
+    changes = Changes(state)
+    attack = fight.foe_attacks(state["entities"]["thug"], rs.pack)[0]
+    fight.defend(rs.pack, changes, "ann", "thug", attack, Script(2, 4, 1), fight.Defence())
+    assert changes["ann"]["hp"] == 1 and not changes["ann"].get("dead")
+
+
+def _after_death(rs: D20DR) -> D20DR:
+    creation = replace(rs.pack.creation, after_death="cursed")
+    return D20DR(replace(rs.pack, creation=creation))
+
+
+def test_the_dead_come_back_once_as_the_after_death_class(rs):
+    rs = _after_death(rs)
+    state = _state(rs, dead=True, hp=0, features=[], strength=0, **{"class": "brawler"})
+    assert not rs.campaign_over(state, ["ann"])
+    done = rs.upkeep(state, Script(1))  # affliction 1: a drowned sailor's voice
+    sets = {d.path: d.value for d in done.deltas if d.target == "ann"}
+    assert sets["dead"] is False and sets["hp"] == 1
+    assert sets["_calling"] == {"class": "cursed", "kinds": ["a drowned sailor's voice"]}
+    assert "drowned voice" in sets["features"] and sets["_risen"] is True
+    assert (
+        "Ann comes back from death as Cursed: a drowned sailor's voice, with 1 HP."
+        in done.details["notes"]
+    )
+    again = {**state["entities"]["ann"], **sets, "dead": True}
+    assert rs.campaign_over({**state, "entities": {"ann": again}}, ["ann"])
+
+
+def test_no_coming_back_unless_the_pack_allows_it(rs):
+    state = _state(rs, dead=True, hp=0)
+    assert rs.upkeep(state, Dice(1)) is None
+    assert rs.campaign_over(state, ["ann"])
+
+
+def test_coming_back_keeps_the_class_and_its_level_ups(rs):
+    rs = _after_death(rs)
+    state = _state(rs, dead=True, hp=0, features=[], **{"class": "hexer"})
+    done = rs.upkeep(state, Script(2))
+    assert not any(d.path == "class" for d in done.deltas)
+    sheet = {**state["entities"]["ann"]}
+    for d in done.deltas:
+        sheet[d.path] = d.value
+    assert ("Cursed", "bones that knit") in rs.sheet_facts(sheet)
+    assert ("Main class", "Hexer") in rs.sheet_facts(sheet)
+
+
+def test_after_death_must_name_an_optional_class(tmp_path):
+    import shutil
+
+    shutil.copytree(SAMPLE, tmp_path / "p")
+    toml = tmp_path / "p" / "rules.toml"
+    toml.write_text(toml.read_text().replace("shot = 3\n", 'shot = 3\nafter_death = "hexer"\n'))
+    with pytest.raises(Exception, match="not an optional class"):
+        with_rules_pack(tmp_path / "p")

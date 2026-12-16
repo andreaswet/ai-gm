@@ -3041,7 +3041,9 @@ class D20:
             Choice(
                 "take",
                 "Take it",
-                f"{whom}{spent + ' ' if spent else ''}Let the blow land.",
+                # The attacker is named here once, so the pause always says whose blow it is.
+                f"{whom}{spent + ' ' if spent else ''}Let "
+                + (f"{attacker}'s blow land." if not whom else "the blow land."),
                 default=True,
             ),
         ]

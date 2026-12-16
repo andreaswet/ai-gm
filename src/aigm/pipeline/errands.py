@@ -21,9 +21,9 @@ from aigm.core import SCENE_TARGET, GameState
 from aigm.core.names import entity_title
 from aigm.dice import Dice
 from aigm.pipeline.appointments import _quoted
-from aigm.pipeline.companions import bond
+from aigm.pipeline.companions import LADDER, bond
 from aigm.pipeline.deaths import dead
-from aigm.pipeline.orders import refusal
+from aigm.pipeline.orders import REFUSES
 from aigm.ruleset import JSON, ClockUnit, Errands, Ruleset, StateDelta
 
 ERRAND = "errand"
@@ -103,9 +103,12 @@ def _cannot_go(
         return "not someone present to send"
     if state.fight:
         return "not during a fight"
-    if bond(state, eid) is not None:
-        why = refusal(state, eid)
-        return None if why == "not a companion here" and eid in here else why
+    if _errand(state, eid) is not None:
+        return "already away on an errand"
+    if (record := bond(state, eid)) is not None:
+        # D-067 by the companion's own step, whether or not the narration walked them off.
+        step = record.get("step", 0)
+        return LADDER[min(step, len(LADDER) - 1)] if type(step) is int and step >= REFUSES else None
     if isinstance(ruleset, Errands) and ruleset.hired(eid, state.to_json()):
         return None
     return "not a companion or a hire"

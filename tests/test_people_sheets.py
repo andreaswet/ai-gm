@@ -419,3 +419,8 @@ def test_step_two_keeps_a_lasting_change_in_the_short_line() -> None:  # D-152
     assert grown.value.startswith("The one-armed smith. " + SHEET_ONE["voice"])
     _, full = more_deltas("brannoc", old, SHEET_TWO)
     assert full.value.startswith(SHEET_ONE["looks"])
+    # A save from before D-152 already holds every public field: nothing is added twice.
+    _, again = more_deltas("brannoc", old, SHEET_TWO, full.value)
+    assert again.value == full.value
+    _, capped = more_deltas("brannoc", old, SHEET_TWO, "Old text. " * 60)
+    assert len(capped.value.split()) <= 100

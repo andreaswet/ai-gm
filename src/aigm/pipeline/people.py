@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from aigm.core import Entity, GameState
 from aigm.core.names import entity_name, entity_title
 from aigm.dice import BACKGROUND, Dice
-from aigm.pipeline.extraction import FACTION, LAST_PLACE, SHEET, STEP, shortened
+from aigm.pipeline.extraction import FACTION, LAST_PLACE, SHEET, STEP, TEXT_LIMITS, shortened
 from aigm.ruleset import JSON, StateDelta
 
 SHEET_TRIES = "sheet_tries"
@@ -329,9 +329,12 @@ def more_deltas(eid: str, old: JSON, data: JSON, current: str | None = None) -> 
     deltas = [StateDelta("set", eid, SHEET, {**old, **added, STEP: 2})]
     if all(isinstance(old.get(k), str) for k in PUBLIC):
         text = description(old)
-        if current:
+        if current:  # adds only what the line doesn't hold yet, as an older save may
             more = [old[k].strip() for k in ("voice", "fighting")]
-            text = " ".join([current.strip(), *more, f"Temperament: {old['temperament'].strip()}."])
+            more.append(f"Temperament: {old['temperament'].strip()}.")
+            line = current.strip()
+            parts = [line, *(m for m in more if m not in line)]
+            text = shortened(" ".join(parts), TEXT_LIMITS["description"])
         deltas.append(StateDelta("set", eid, "description", text))
     return deltas
 

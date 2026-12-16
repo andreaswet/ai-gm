@@ -2186,12 +2186,14 @@ def test_the_form_asks_how_many_heroes_and_creation_names_them(
     client.post(url, data={"csrf": token, "action": "finish"})
     assert client.get(url).status_code == 200  # refused: the name is still open
     pick = {"csrf": token, "action": "choose", "step": "profession", "choice": "ferryhand"}
-    client.post(url, data=pick)
+    landed = client.post(url, data=pick, follow_redirects=False).headers["location"]
+    assert landed.endswith("?step=profession&pick=ferryhand#picked")  # back at the picked card
     ability = client.get(f"{url}?step=ability").text
     client.post(url, data={"csrf": token, "action": "roll_rest"})
     assert '<summary class="group-head">other' in ability  # folded until asked (D-174)
     skills = client.get(f"{url}?step=skills").text
-    assert re.search(r"(\d)/\1 chosen\.", skills)  # all of them, as "5/5"
+    assert re.search(r'<p class="lede">(\d)/\1</p>', skills)  # all of them, as "5/5"
+    assert "Pick again" not in skills and "Choose one" not in skills  # tallies only
     assert re.search(r'group-head">profession <span>\d/\d</span>', skills)
     client.post(url, data={"csrf": token, "action": "finish"})
     session = CampaignSession.open(

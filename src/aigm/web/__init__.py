@@ -43,6 +43,7 @@ from aigm.session import (
     CampaignEndedError,
     CampaignSession,
     CreationError,
+    CreationView,
     IntentError,
     OldCampaignError,
     PortraitError,
@@ -110,6 +111,20 @@ Field = Annotated[str, Form()]
 SETTING_FORM_LIMIT = SETTING_UPLOAD_LIMIT + 64 * 1024  # Multipart framing and CSRF field.
 PORTRAIT_FORM_LIMIT = PORTRAIT_LIMIT + 64 * 1024
 BAD_PICK_MESSAGE = "Pick one of the options, or write the short answer asked for, then try again."
+
+
+def _after_pick(view: CreationView, step: str, choice: str, detail: bool) -> str:
+    """Where the creator lands after a pick (D-174): the next open step on the same page, else
+    the picked option's description, else the picked card."""
+    steps = view.steps
+    here = next((s for s in steps if s.id == step), None)
+    if here is not None and here.panel:
+        for other in steps:
+            if other.panel == here.panel and other.id != step and other.open and other.options:
+                return f"#step-{quote(other.id)}"
+    if here is None or all(o.id != choice for o in here.options):
+        return ""  # typed text
+    return f"&pick={quote(choice)}#{'detail' if detail else 'picked'}"
 
 
 def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
@@ -675,6 +690,7 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
             panel=panel,
             nav=nav,
             shown=shown,
+            pick=pick,
             picked_names=picked_names,
             pictures=pictures,
             stats=stats,
@@ -710,9 +726,10 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
                 location = request.url_for("play", name=name).path
             else:
                 location = request.url_for("creator", name=name, pc=pc).path
-                location += f"?step={quote(step)}" if action == "choose" else ""
-                if action == "choose" and show:  # a tap picks and shows what it does (D-174)
-                    location += f"&pick={quote(choice)}#detail"
+                if action == "choose":
+                    location += f"?step={quote(step)}" + _after_pick(
+                        session.creation(pc), step, choice, bool(show)
+                    )
             return RedirectResponse(location, status_code=303)
 
     @app.get("/campaigns/{name}/rules/pictures/{file}")

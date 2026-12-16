@@ -41,6 +41,8 @@ def test_it_offers_creation_and_coins(rs):
         "diver",
         "chaplain",
         "hexer",
+        "cursed",
+        "fable",
         "roll",
     }
     assert all(s.open == 1 for s in steps)

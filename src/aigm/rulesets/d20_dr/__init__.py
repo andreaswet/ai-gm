@@ -198,11 +198,21 @@ class D20DR:
         )
 
     def sheet_facts(self, character: JSON) -> tuple[tuple[str, str], ...]:
-        """Spells with their ranks, in the words the rules use elsewhere."""
+        """An optional class with its kinds and main class, and spells with their ranks,
+        in the words the rules use elsewhere."""
+        facts: list[tuple[str, str]] = []
+        calling = character.get(creation.CALLING)
+        classes = self.pack.creation.classes
+        if isinstance(calling, dict) and calling.get("class") in classes:
+            kinds = [str(k) for k in calling.get("kinds") or ()]
+            facts.append((classes[calling["class"]].name, ", ".join(kinds) or "-"))
+            base = classes.get(str(character.get("class", "")))
+            if base is not None and base.id != calling["class"]:
+                facts.append(("Main class", base.name))
         known = character.get(casting.SPELL_RANKS)
-        if not isinstance(known, dict) or not known:
-            return ()
-        return (("Spells", ", ".join(f"{n} (rank {r})" for n, r in known.items())),)
+        if isinstance(known, dict) and known:
+            facts.append(("Spells", ", ".join(f"{n} (rank {r})" for n, r in known.items())))
+        return tuple(facts)
 
     def health(self, character: JSON) -> tuple[int, int] | None:
         current, most = sheet.hp(character), sheet.max_hp(character)

@@ -412,6 +412,68 @@ clothing_die = 4
 hat_die = 4
 best_of_four = true
 
+# Made-up optional classes for tests (issue #488).
+[classes.cursed]
+name = "Cursed"
+text = "Something rides along inside them."
+hp = "d6"
+luck_die = 2
+kinds = "afflictions"
+
+[classes.fable]
+name = "Fable"
+text = "A story told in a tavern that walked out on its own."
+hp = "d6"
+luck_die = 2
+kinds = "fables"
+
+[classes.cat]
+name = "Ship's cat"
+hidden = true
+abilities = { strength = -2, agility = 2, presence = -2, toughness = -2, spirit = -2 }
+hp = "d4"
+luck_die = 4
+weapon = "Claws"
+
+[weapons.Claws]
+damage = "d4"
+price = 0
+
+[tables.afflictions]
+die = 2
+rows = [
+  { roll = 1, text = "a drowned sailor's voice", feature = "drowned voice", class = "roll" },
+  { roll = 2, text = "bones that knit", feature = "knitting bones", class = "roll" },
+]
+
+[tables.fables]
+die = 3
+rows = [
+  { roll = 1, text = "sea-blooded", feature = "gills", class = "roll" },
+  { roll = 2, text = "half-kin", table = "halfkin" },
+  { roll = 3, text = "a talking beast", table = "beasts" },
+]
+
+[tables.halfkin]
+die = 2
+rows = [
+  { roll = 1, text = "eel", abilities = { agility = 1 }, class = "roll" },
+  { roll = 2, text = "deep one", ritual = true, class = "roll" },
+]
+
+[tables.beasts]
+die = 1
+rows = [{ roll = 1, text = "ship's cat", class = "cat" }]
+
+[features."drowned voice"]
+text = "A drowned sailor speaks through them at night."
+
+[features."knitting bones"]
+text = "Their bones knit back together."
+
+[features.gills]
+text = "Breathes under water."
+
 [features."deep breath"]
 text = "Holds their breath for ten minutes."
 

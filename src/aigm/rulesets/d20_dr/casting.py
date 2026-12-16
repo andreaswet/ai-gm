@@ -303,7 +303,7 @@ def cast(
     rows: list[list[str]] = []
     strike = fight.test(pack, changes, eid, "spirit", dr, dice, rows, over)
     if helper is not None and not strike.hit:  # the other caster's test can carry it
-        strike = fight.test(pack, changes, helper, "spirit", dr, dice, rows)
+        strike = fight.test(pack, changes, helper, "spirit", dr, dice, rows, over)
     changes.tick(minutes)
     changes.notes.append(f"{name}: d20 {strike.d20} {strike.modifier:+d} vs DR {strike.dr}.")
     if strike.crit or strike.fumble:
@@ -332,7 +332,12 @@ def _helper(
         return None
     if type(helper) is not str or helper == eid or helper not in here or helper not in changes:
         raise IntentError("the helper is another caster here")
-    char, who = changes[helper], changes.name(helper)
+    char, who, clock = changes[helper], changes.name(helper), changes.clock
+    locked = (char.get("rituals_locked") or {}).get(ritual, 0)
+    casts = char.get("casts") or {}
+    spent = casts.get("day") == clock // DAY and int(casts.get("left", 0)) <= 0
+    if (type(locked) is int and locked > clock) or spent:
+        raise IntentError(f"{who} can't cast {ritual} again today")
     if (
         str(char.get("class")) in magic.no_rituals
         or ritual not in (char.get("rituals") or ())

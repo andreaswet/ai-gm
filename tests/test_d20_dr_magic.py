@@ -232,3 +232,20 @@ def test_a_helper_must_be_a_caster_here(rs):
         helper="bob",
     )
     assert done.success  # Ann rolls 2, Bob's 15 carries it
+
+
+def test_a_helper_needs_the_ritual_free_and_luck_lowers_their_dr(rs):
+    state = _state(rs, rituals=["Cold fire"], luck=1)
+    bob = {**state["entities"]["ann"], "name": "Bob"}
+    state["entities"]["bob"] = {**bob, "rituals_locked": {"Cold fire": DAY}}
+    state["scene"]["present"].append("bob")
+    with pytest.raises(IntentError, match="again today"):
+        _do(rs, state, "cast_ritual", Dice(1), ritual="Cold fire", targets=["rat"], helper="bob")
+    state["entities"]["bob"] = bob
+    action = Action(
+        "cast_ritual", "ann", {"ritual": "Cold fire", "targets": ["rat"], "helper": "bob"}
+    )
+    failed = rs.resolve(action, state, Script(4, 2, 9, 2))
+    assert not failed.success  # 9 + 1 < 12
+    again = rs.choose(action, failed, Pick("luck", "dr"), state, Script(3))
+    assert again.success  # 9 + 1 meets DR 8

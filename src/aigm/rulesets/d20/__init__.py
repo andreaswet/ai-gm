@@ -945,16 +945,19 @@ class D20:
         return person_stats.stats(self.pack, picks)
 
     def creation_steps(self, draft: JSON) -> list[CreationStep]:
+        draft = creation.with_defaults(self.pack, draft)
         return creation.with_load_warning(self.pack, draft, creation.steps(self.pack, draft))
 
     def apply_creation_choice(self, draft: JSON, step: str, choice: str, dice: Dice) -> JSON:
-        return creation.apply(self.pack, draft, step, choice, dice)
+        return creation.apply(
+            self.pack, creation.with_defaults(self.pack, draft), step, choice, dice
+        )
 
     def roll_rest(self, draft: JSON, dice: Dice) -> JSON:
-        return creation.roll_rest(self.pack, draft, dice)
+        return creation.roll_rest(self.pack, creation.with_defaults(self.pack, draft), dice)
 
     def finish(self, draft: JSON) -> JSON:
-        sheet = creation.finish(self.pack, draft)
+        sheet = creation.finish(self.pack, creation.with_defaults(self.pack, draft))
         # Passive abilities, such as more max HP, apply as they're added (D-093).
         return abilities.grant(self.pack.abilities, {**sheet, "abilities": []}, sheet["abilities"])
 

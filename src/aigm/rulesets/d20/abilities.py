@@ -181,6 +181,8 @@ class Ability:
     """What a ``craft`` ability makes, sharpens, smashes or tans (D-110)."""
     ignore_armor: bool = False
     """``extra_damage`` that armor doesn't stop (D-140)."""
+    group: str = ""
+    """What kind of ability it is, such as attack or defence, to sort the creator's list."""
 
 
 def parse(table: object, skills: dict[str, str], conditions: dict[str, str]) -> dict[str, Ability]:
@@ -234,6 +236,9 @@ def parse(table: object, skills: dict[str, str], conditions: dict[str, str]) -> 
             raise ValueError(f"{where}: rest_heal needs dice, wp_dice or amount")
         if effect in ("extra_damage", "attack_boon", "defence_boon") and when is None:
             raise ValueError(f"{where}: {effect} needs when")
+        group = row.get("group", "")
+        if not isinstance(group, str):
+            raise ValueError(f"{where}: group must be text")
         except_attribute = row.get("except_attribute")
         if except_attribute is not None and except_attribute not in attributes:
             raise ValueError(f"{where}: unknown attribute {except_attribute!r}")
@@ -259,6 +264,7 @@ def parse(table: object, skills: dict[str, str], conditions: dict[str, str]) -> 
             numbers["reach"],
             craft,
             _flag(row, "ignore_armor", where),
+            group,
         )
     return out
 

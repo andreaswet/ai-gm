@@ -1834,7 +1834,7 @@ def test_a_party_is_created_from_comma_separated_names_and_an_actor_is_chosen(
     token = login(client)
     data = {"csrf": token, "name": "trio", "ruleset": "simple_d6"}
     too_many = client.post("/campaigns", data={**data, "character": "A, B, C, D, E, F, G"})
-    assert too_many.status_code == 400 and "1 to 6 character names" in too_many.text
+    assert too_many.status_code == 400 and "Choose rules and 1 to 6 heroes." in too_many.text
     created = client.post(
         "/campaigns", data={**data, "character": "Ash, Bram"}, follow_redirects=False
     )
@@ -2162,6 +2162,48 @@ def test_names_typed_on_the_form_are_the_heroes_names(client: TestClient, tmp_pa
         tmp_path / "campaigns" / "two.sqlite3", providers_factory=fake_providers
     )
     assert [n for _, n, _ in session.summary().party] == ["Ilsa", "Brom"]
+
+
+def test_the_form_asks_how_many_heroes_and_creation_names_them(
+    client: TestClient, tmp_path: Path
+) -> None:
+    """Playtest (D-174): no names on the new campaign form; the Name step asks for each."""
+    shutil.copytree(
+        Path(__file__).parents[1] / "playtests" / "rules" / "sample",
+        tmp_path / "campaigns" / "rules" / "sample",
+    )
+    token = login(client)
+    page = client.get("/").text
+    assert 'id="character"' not in page and '<option value="6">6</option>' in page
+    form = {"csrf": token, "ruleset": "d20", "rules": "sample", "heroes": "2"}
+    client.post("/campaigns", data={**form, "name": "two", "build": "on"})
+    url = "/campaigns/two/create/player"
+    assert "<title>Make Your hero ·" in client.get(url).text
+    client.post(url, data={"csrf": token, "action": "finish"})
+    assert client.get(url).status_code == 200  # refused: the name is still open
+    pick = {"csrf": token, "action": "choose", "step": "profession", "choice": "ferryhand"}
+    client.post(url, data=pick)
+    ability = client.get(f"{url}?step=ability").text
+    client.post(url, data={"csrf": token, "action": "roll_rest"})
+    assert '<summary class="group-head">other' in ability  # folded until asked (D-174)
+    skills = client.get(f"{url}?step=skills").text
+    assert re.search(r"(\d)/\1 chosen\.", skills)  # all of them, as "5/5"
+    assert re.search(r'group-head">profession <span>\d/\d</span>', skills)
+    client.post(url, data={"csrf": token, "action": "finish"})
+    session = CampaignSession.open(
+        tmp_path / "campaigns" / "two.sqlite3", providers_factory=fake_providers
+    )
+    names = [n for _, n, _ in session.summary().party]
+    assert len(names) == 2
+    assert names[0] not in ("", "Hero", "player") and names[0][0].isupper()  # a rolled name
+    plain_form = {"csrf": token, "name": "plain", "ruleset": "simple_d6", "heroes": "2"}
+    client.post("/campaigns", data=plain_form)
+    plain = CampaignSession.open(
+        tmp_path / "campaigns" / "plain.sqlite3", providers_factory=fake_providers
+    )
+    assert [n for _, n, _ in plain.summary().party] == ["Hero", "Hero 2"]
+    none = client.post("/campaigns", data={**form, "name": "none", "heroes": "0"})
+    assert none.status_code == 400
 
 
 def test_the_creator_shows_pictures_from_the_rules_pack(client: TestClient, tmp_path: Path) -> None:

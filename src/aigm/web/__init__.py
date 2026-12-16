@@ -251,6 +251,7 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
             campaigns=[(name, note) for _, name, note in sorted(saved, reverse=True)],
             rules=rules_choices(data_dir),
             settings=settings,
+            max_party=MAX_PARTY,
             error=error,
             status_code=status_code,
         )
@@ -377,6 +378,7 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
         name: Field = "",
         ruleset: Field = "",
         character: Field = "",
+        heroes: Field = "1",
         setting: Field = "",
         rules: Field = "",
         start: Field = "",
@@ -390,7 +392,10 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
             return campaign_list(request, error=exc.detail, status_code=exc.status_code)
         ruleset, _, pack = ruleset.partition(":")  # the form's rules: ruleset and pack (#452)
         rules = rules or pack
+        # The form asks how many heroes; creation names them. Typed names still work for scripts.
         names = [part.strip() for part in character.split(",") if part.strip()]
+        if not names and heroes.isdigit():
+            names = [""] * int(heroes)
         if (
             ruleset not in available()
             or not 1 <= len(names) <= MAX_PARTY
@@ -398,7 +403,7 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
         ):
             return campaign_list(
                 request,
-                error=f"Choose a ruleset and enter 1 to {MAX_PARTY} character names.",
+                error=f"Choose rules and 1 to {MAX_PARTY} heroes.",
                 status_code=400,
             )
         try:
@@ -421,7 +426,7 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
         except SoloStartError:
             return campaign_list(
                 request,
-                error="That start is for one hero. Enter only one character name.",
+                error="That start is for one hero. Choose 1 hero.",
                 status_code=400,
             )
         except (SettingPackError, RulesPackError) as exc:

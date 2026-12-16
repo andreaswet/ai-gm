@@ -670,15 +670,21 @@ def _initialize_campaign(
         raise SoloStartError(f"{chosen.title!r} is a solo start: make one character only")
     if setting is not None:
         setting = setting.for_start(start)  # a start may carry its own story (D-161)
-    player = Entity(PLAYER_ID, "character", ruleset.new_character({"name": name}))
-    members = [player] + [
-        Entity(f"pc{i}", "character", ruleset.new_character({"name": other}))
-        for i, other in enumerate(more_names, start=2)
+    typed = [name, *more_names]
+    # A blank name gets a stand-in; the Name step asks for the real one when building.
+    members = [
+        Entity(
+            PLAYER_ID if i == 1 else f"pc{i}",
+            "character",
+            ruleset.new_character({"name": typed_name or ("Hero" if i == 1 else f"Hero {i}")}),
+        )
+        for i, typed_name in enumerate(typed, start=1)
     ]
+    player = members[0]
     if build and isinstance(ruleset, CharacterCreation) and ruleset.creation_steps({}):
-        for member in members:  # each is made step by step before the first turn (#223)
-            # The name typed on the form fills the Name step; the player may change it (#564).
-            draft = {"name": member.attrs["name"], "party_size": len(members)}
+        for member, typed_name in zip(members, typed, strict=True):  # made before turn 1 (#223)
+            # A typed name fills the Name step; the player may change it (#564).
+            draft = {"party_size": len(members), **({"name": typed_name} if typed_name else {})}
             member.attrs[CREATION] = {"draft": draft, "n": 0, "rolls": []}
     scene = Scene(present=[m.id for m in members], summary=OPENING_SCENE)
     state = GameState(entities={m.id: m for m in members}, scene=scene)

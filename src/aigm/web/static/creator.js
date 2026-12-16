@@ -12,7 +12,10 @@
       for (const li of items) {
         li.hidden = !li.dataset.text.includes(text) || (family !== "" && li.dataset.family !== family);
       }
-      for (const group of groups) group.hidden = !group.querySelector("li:not([hidden])");
+      for (const group of groups) {
+        group.hidden = !group.querySelector("li:not([hidden])");
+        if (text && !group.hidden && group.tagName === "DETAILS") group.open = true; // show what a search finds
+      }
     };
     search?.addEventListener("input", apply);
     for (const chip of chips) {

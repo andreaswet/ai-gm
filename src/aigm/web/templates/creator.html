@@ -54,8 +54,11 @@
         <header class="page-head">
           <div>
             <h2{% if loop.first %} id="step-heading"{% endif %}>{{ step.title }}</h2>
-            {% if step.options and step.open %}
-              <p class="lede">{% if step.open == 1 %}Choose one.{% else %}Choose {{ step.open }} more.{% endif %}</p>
+            {% set total = step.picked|length + step.open %}
+            {% if step.options and total > 1 %}
+              <p class="lede">{{ step.picked|length }}/{{ total }} chosen.</p>
+            {% elif step.options and step.open %}
+              <p class="lede">Choose one.</p>
             {% elif step.options and step.picked %}
               <p class="lede">Chosen. Pick again to change it.</p>
             {% endif %}
@@ -70,7 +73,7 @@
         {% for family in families if family and step.options|selectattr('family', 'equalto', family)|list|length > 1 %}
           {% set _ = headed.append(family) %}
         {% endfor %}
-        {% if headed|length > 1 %}
+        {% if headed|length > 1 and not step.folded %}
           <p class="chips" role="group" aria-label="Show">
             <button type="button" class="chip" data-family="" aria-pressed="true">All</button>
             {% for family in headed %}<button type="button" class="chip" data-family="{{ family }}" aria-pressed="false">{{ family }}</button>{% endfor %}
@@ -82,9 +85,14 @@
           <input type="hidden" name="step" value="{{ step.id }}">
           {% for family in families %}
             {% set group = step.options|selectattr('family', 'equalto', family)|list %}
-            <div class="option-group">
-              {% if family in headed and headed|length > 1 %}
-                <h3 class="group-head">{{ family }} <span>{{ group|length }}</span></h3>
+            {% set fold = family in step.folded %}
+            {# A folded kind opens only when the player asks, or holds the pick (D-174). #}
+            <{{ 'details' if fold else 'div' }} class="option-group"{% if fold and (group|selectattr('id', 'in', step.picked)|list or (shown and shown in group)) %} open{% endif %}>
+              {% if fold %}
+                <summary class="group-head">{{ family }} <span>{{ group|length }}</span></summary>
+              {% elif family in headed and headed|length > 1 %}
+                {% set tally = step.tallies|selectattr(0, 'equalto', family)|first %}
+                <h3 class="group-head">{{ family }} <span>{% if tally %}{{ tally[1] }}/{{ tally[2] }}{% else %}{{ group|length }}{% endif %}</span></h3>
               {% elif not loop.first %}
                 <hr class="group-rule">
               {% endif %}
@@ -115,7 +123,7 @@
                   </li>
                 {% endfor %}
               </ul>
-            </div>
+            </{{ 'details' if fold else 'div' }}>
           {% else %}
             {% if not step.free_text and step.open %}<p class="section-note">Make the earlier choices first.</p>{% endif %}
           {% endfor %}

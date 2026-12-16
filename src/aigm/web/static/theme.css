@@ -1959,6 +1959,11 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
   text-transform: uppercase;
 }
 .group-head span { color: var(--muted); font-style: italic; font-weight: 400; letter-spacing: 0; }
+/* A folded kind of option: tap the head to open it (D-174). */
+summary.group-head { min-block-size: 2.75rem; align-items: center; cursor: pointer; list-style: none; }
+summary.group-head::-webkit-details-marker { display: none; }
+summary.group-head::after { content: "+"; margin-inline-start: auto; color: var(--muted); font-size: 1.1rem; }
+details[open] > summary.group-head::after { content: "–"; }
 .group-rule { margin-block: var(--space-3); border: 0; border-block-start: var(--stroke) solid var(--paper-edge); }
 .option-grid { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(6.25rem, 1fr)); gap: var(--space-2); padding: 0; margin: 0; }
 .option {

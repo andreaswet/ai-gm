@@ -797,6 +797,10 @@ class CreationStep:
     """Steps with the same panel show together on one page under this title (issue #535)."""
     summary: bool = False
     """Only carries the hero's numbers for the creator's summary; it is no page of its own."""
+    tallies: tuple[tuple[str, int, int], ...] = ()
+    """``(option family, picked, limit)`` for families with their own limit, shown as "1/4"."""
+    folded: tuple[str, ...] = ()
+    """Option families shown only when the player asks for more (D-174)."""
 
 
 @runtime_checkable

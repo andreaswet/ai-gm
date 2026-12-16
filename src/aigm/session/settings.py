@@ -832,6 +832,8 @@ def _place(index: int, row: dict[str, object], errors: list[str]) -> Entity | No
 
 
 SPECIAL_KEYS = ("name", "history", "category", "item", "effect", "spell", "skill", "points_to")
+CARD = "card"
+"""A hand-placed treasure given only as a rules-pack card's ID (issue #623)."""
 
 
 def _specials(value: object, label: str, errors: list[str]) -> list[dict[str, str]]:
@@ -843,6 +845,13 @@ def _specials(value: object, label: str, errors: list[str]) -> list[dict[str, st
     rows = []
     for i, row in enumerate(value):
         where = f"{label} specials[{i}]"
+        if isinstance(row, dict) and CARD in row:  # a card from the rules pack, by its ID
+            card = _text(row[CARD], f"{where} card", errors)
+            if set(row) != {CARD}:
+                errors.append(f"{where}: a card treasure names only its card")
+            elif card is not None:
+                rows.append({CARD: card.strip()})
+            continue
         if not isinstance(row, dict) or set(row) - set(SPECIAL_KEYS):
             errors.append(f"{where}: a treasure has only {', '.join(SPECIAL_KEYS)}")
             continue

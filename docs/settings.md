@@ -161,6 +161,12 @@ text = "The river runs red for an hour."
   rules pack's treasure deck the first time the party is there, with the
   turn's seeded dice, and lays them there as items (D-134). A special card
   lies there as "unusual <item>" until the story names it.
+- **Placed treasure** is optional on a place: `specials` lists treasures laid
+  there the first time the party arrives (D-138). Either write one out (name,
+  history, category, item, effect) or name a rules-pack card by its ID, such as
+  `specials = [{ card = "legend-grimjaw" }]`, to lay that card with all its
+  powers, name and history (D-142). A card is laid once a game; a card ID the
+  rules pack doesn't have stops the campaign from being created.
 - **Personalities** are optional. Each `[[personalities]]` block has a `name`,
   what they `wants`, what `wins_over` them, and a `rarity` of `common`,
   `less common` or `rare`. A pack that lists any replaces the built-in types

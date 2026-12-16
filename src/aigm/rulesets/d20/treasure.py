@@ -110,6 +110,8 @@ class Card:
     name: str | None = None
     history: str | None = None
     """A legendary card's own name and history, kept as written (D-140)."""
+    deck: bool = True
+    """``False``: never drawn at random, only placed by a setting by its ID (issue #623)."""
 
 
 @dataclass(frozen=True)
@@ -155,6 +157,8 @@ def _card(index: int, row: object, known: Known) -> Card:
     table = _table(row.get("table"), where)
     if table and texts["item"] is not None:
         raise ValueError(f"{where}: a card names an item or a table, not both")
+    if "deck" in row and (not row.get("special") or type(row["deck"]) is not bool):
+        raise ValueError(f"{where}: deck = true or false, on a special card only")
     if not row.get("special"):
         trap = _trap(row.get("trap"), known, where)
         hidden = _hidden(row.get("hidden"), table, known, where)
@@ -188,7 +192,15 @@ def _card(index: int, row: object, known: Known) -> Card:
         raise ValueError(f"{where}: a named card has both a name and a history, and one item")
     named = {k for e in NEEDS.values() for k in e} - {"spell", "skill"}
     params = {k: row[k] for k in named if k in row} or None
-    card = Card(row["id"], **texts, table=table, more=tuple(more), params=params, **told)
+    card = Card(
+        row["id"],
+        **texts,
+        table=table,
+        more=tuple(more),
+        params=params,
+        **told,
+        deck=row.get("deck", True),
+    )
     for item in [i for i, _ in table] or [card.item]:
         if why := check({**_record(card), "item": item}, known, whole=False):
             raise ValueError(f"{where}: {why}")
@@ -509,7 +521,7 @@ def draw(
     finds: list[Find] = []
     out = set(drawn)
     for _ in range(count):
-        deck = [c for c in cards if c.category is None or c.id not in out]
+        deck = [c for c in cards if c.deck and (c.category is None or c.id not in out)]
         if not deck:
             break
         (pick,) = dice.roll(1, len(deck), label="treasure card")
@@ -538,6 +550,16 @@ def draw(
             continue
         finds.append(Find(item or "", number if item else 0, trap=card.trap, hidden=hidden))
     return finds
+
+
+def placed(cards: Sequence[Card], card_id: str) -> Find | None:
+    """The special card ``card_id`` as a find a setting places by hand (issue #623): one
+    fixed item, with every power, name and history the card gives. ``None`` for no such
+    card, a plain card, or one whose item is left open or rolled from a table."""
+    card = next((c for c in cards if c.id == card_id), None)
+    if card is None or card.category is None or card.table or not card.item:
+        return None
+    return Find(card.item, 1, _record(card))
 
 
 def _grimoire_spells(

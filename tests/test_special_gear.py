@@ -229,3 +229,17 @@ def test_a_thrown_named_weapon_keeps_its_bonus() -> None:
     with_bonus = RS._weapon_damage(wren, thrown, Dice(5), "W", False, False)[2]
     plain = RS._weapon_damage({**wren, IN_USE: {}}, thrown, Dice(5), "W", False, False)[2]
     assert with_bonus == plain + 1
+
+
+def test_a_special_weapon_from_the_pack_swaps_for_the_one_in_hand() -> None:
+    # Issue #622: one turn, not two, with a crossbow (two hands) in hand.
+    state = _state(weapon="Crossbow", at_hand=[], items={"Thorn": 1})
+    result = _do(state, "pick_up", item="Thorn")
+    assert "puts the Crossbow away and takes Thorn out of the pack" in result.summary
+    wren = _after(state, result)
+    assert wren["weapon"] == "Sword" and wren["at_hand"] == ["Crossbow"] and wren["items"] == {}
+    # A special find in hand goes back in the pack by its name.
+    state["entities"]["pc"]["items"] = {"Fine blade": 1}
+    wren = _after(state, _do(state, "pick_up", item="Fine blade"))
+    assert wren["weapon"] == "Mastercrafted Sword" and wren["items"] == {"Thorn": 1}
+    assert in_use(wren)["weapon"]["find"] == "Fine blade"

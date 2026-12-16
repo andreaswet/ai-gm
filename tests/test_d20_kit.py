@@ -152,6 +152,11 @@ def test_a_stunning_shot_costs_the_target_an_action_not_hp(rules: D20) -> None:
     assert StateDelta("set", "orc", "hp", 12) in result.deltas  # unhurt
     fight = next(d.value for d in reversed(result.deltas) if d.path == "" and d.target == "@fight")
     assert "orc" in fight.get("reacted", []) + fight.get(lasting.STUNNED, [])
+    stun = [text for kind, text in result.details["slip"] if kind == "Stun"]
+    assert stun == [
+        "the shot rolls 1 against 10; Orc rolls 20 against GRT 12, and is stunned, "
+        "losing their next action"
+    ]  # one readable line (issue #622)
 
 
 def test_a_barbed_shot_sticks_hurts_on_the_move_and_reels(rules: D20) -> None:

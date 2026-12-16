@@ -153,22 +153,25 @@ def draw_deltas(state: GameState, deck: object, dice: Dice) -> list[StateDelta]:
 
 def trap_deltas(
     state: GameState, deck: object, dice: Dice, pcs: Collection[str]
-) -> tuple[list[StateDelta], list[str]]:
+) -> tuple[list[StateDelta], list[str], list[JSON]]:
     """The traps lying where the party is spring on the first player character there, who
-    rolls to avoid each (issue #593); the summaries are for the narrator."""
+    rolls to avoid each (issue #593); the summaries are for the narrator, and each trap's
+    line with its details for the turn's outcome (issue #622)."""
     place = state.entities.get(state.scene.location or "")
     traps = place.attrs.get(TRAPS) if place is not None else None
     victim = next((p for p in pcs if p in state.scene.present), None)
     if not traps or not isinstance(deck, Traps) or victim is None:
-        return [], []
+        return [], [], []
     deltas, lines, now = [StateDelta("set", place.id, TRAPS, None)], [], state
+    rows: list[JSON] = []
     for trap in traps if isinstance(traps, list) else []:
         result = deck.spring_trap(trap, victim, now.to_json(), dice)
         for delta in result.deltas:
             now = apply_delta(now, delta)
         deltas += result.deltas
         lines.append(result.summary)
-    return deltas, lines
+        rows.append({**result.details, "line": result.summary})
+    return deltas, lines, rows
 
 
 def grimoires_brief(state: GameState, pcs: Collection[str], guide: str) -> str:

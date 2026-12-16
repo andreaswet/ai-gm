@@ -213,6 +213,19 @@ def resolve(rules: D20, action: Action, state: JSON) -> Resolution:
         weapon = place[1] if place and place[0] == "weapon" else key
         if key is None or weapon not in rules.pack.weapons:
             raise IntentError(f"there is no {thing or 'such weapon'} to pick up")
+        swap: dict[str, object] = {}
+        if weapon != key and held:  # a special find swaps for the weapon in hand (issue #622)
+            if special:
+                back = {**items, special: items.get(special, 0) + 1}
+                after, swap = {**char, "weapon": None, "items": back}, {"items": back}
+                put = special
+            else:
+                after = {**char, "weapon": None, AT_HAND: [*kept, held]}
+                swap, put = {AT_HAND: [*kept, held]}, f"the {held}"
+            if _hands_free(rules, after, weapon):
+                char, items = after, dict(swap.get("items", items))
+            else:
+                swap = {}
         if not _hands_free(rules, char, weapon):
             raise IntentError(
                 f"{who} has no free hand, or already has {rules.pack.at_hand} weapons at hand"
@@ -220,8 +233,9 @@ def resolve(rules: D20, action: Action, state: JSON) -> Resolution:
         _take(items, key)
         if weapon != key:  # a special find, wielded as its pack weapon (D-136)
             row = _row(rules, state, key, weapon)
-            fields = {"weapon": weapon, "items": items, IN_USE: _uses(char, "weapon", row)}
-            return done(f"{who} takes {key} out of the pack", **fields)
+            fields = {**swap, "weapon": weapon, "items": items, IN_USE: _uses(char, "weapon", row)}
+            lead = f"puts {put} away and " if swap else ""
+            return done(f"{who} {lead}takes {key} out of the pack", **fields)
         return done(f"{who} takes the {key} out of the pack", weapon=key, items=items)
     if action.kind == "recall":  # a legendary weapon flies back to hand (D-140)
         return _recall(rules, action, state, char, who)

@@ -13,6 +13,7 @@ caster. Kept on the sheet: ``rituals`` (known), ``casts`` (``day`` and ``left``)
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 
@@ -140,12 +141,13 @@ def _summon(
 ) -> None:
     """``count`` creatures of the effect's foe kind, at the caster's side until dawn."""
     kind = pack.gear.foes[effect.foe]
+    slug = re.sub(r"[^a-z0-9_-]+", "-", effect.foe.lower()).strip("-_")[:50] or "helper"
     made = []
     for _ in range(count):
         n = 1
-        while changes.taken(f"{effect.foe}-{n}"):
+        while changes.taken(f"{slug}-{n}"):
             n += 1
-        eid, name = f"{effect.foe}-{n}", f"{kind.kind.replace('-', ' ').capitalize()} {n}"
+        eid, name = f"{slug}-{n}", f"{kind.kind.replace('-', ' ').capitalize()} {n}"
         changes.create(eid, {"kind": "character", "name": name, "companion": True})
         hp = max(1, sheet.roll(dice, kind.hp, f"{name} HP"))
         for key, value in fight.foe_values(kind, hp).items():
@@ -159,7 +161,7 @@ def _summon(
     )
 
 
-def dismiss(changes: Changes, party: list[str]) -> None:
+def dismiss(changes: Changes, party: list[str], present: list[str]) -> None:
     """Summoned creatures whose time is up leave the scene; one the player took over
     after the party fell stays as the new party."""
     gone = []
@@ -173,6 +175,8 @@ def dismiss(changes: Changes, party: list[str]) -> None:
         if eid in party:
             continue
         changes.set(eid, "companion", None)
+        if eid not in present:
+            continue  # it has already gone elsewhere
         changes.deltas.append(StateDelta("remove", SCENE_TARGET, "present", eid))
         if not sheet.is_dead(changes[eid]):
             gone.append(changes.name(eid))

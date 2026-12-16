@@ -166,3 +166,48 @@ def _applied(rs, state, resolution):
     for delta in resolution.deltas:
         world = _apply_checked(rs, world, delta)
     return world.to_json()
+
+
+def _summon_of(rs, foe: str) -> D20DR:
+    """The sample ruleset with Grave call calling ``foe``."""
+    from dataclasses import replace
+
+    from aigm.rulesets.d20_dr.magic import Effect
+
+    rank = Effect("Grave call", "summon", target="self", foe=foe)
+    magic = replace(rs.pack.magic, spells={**rs.pack.magic.spells, "Grave call": (rank,)})
+    return D20DR(replace(rs.pack, magic=magic))
+
+
+def test_a_foe_kind_with_spaces_makes_a_valid_id(rs):
+    from dataclasses import replace
+
+    foes = {**rs.pack.gear.foes, "Grave Hand": rs.pack.gear.foes["grave-hand"]}
+    rs = D20DR(replace(rs.pack, gear=replace(rs.pack.gear, foes=foes)))
+    rs = _summon_of(rs, "Grave Hand")
+    state = _state(rs, {"_spells": {"Grave call": 1}})
+    done = _cast(rs, state, "Grave call", Script(1))
+    assert [d.target for d in done.deltas if d.op == "create"] == ["grave-hand-1"]
+    _applied(rs, state, done)
+
+
+def test_a_summoned_creature_already_gone_is_not_removed_again(rs):
+    state = _state(rs, {"_spells": {"Grave call": 1}})
+    world = _applied(rs, state, _cast(rs, state, "Grave call", Script(1)))
+    world["scene"]["present"].remove("grave-hand-1")
+    gone = rs.upkeep({**world, "clock": DAY}, Dice(1))
+    assert not [d for d in gone.deltas if d.op == "remove"]
+    assert (
+        _applied(rs, {**world, "clock": DAY}, gone)["entities"]["grave-hand-1"].get("_summoned")
+        is None
+    )
+
+
+def test_a_summoned_creatures_attack_brings_its_on_hit_effect(rs):
+    rs = _summon_of(rs, "weed-horror")
+    state = _state(rs, {"_spells": {"Grave call": 1}})
+    world = _applied(rs, state, _cast(rs, state, "Grave call", Script(1, 5)))
+    # Hit (d20 15), Lash d4 3, then the rat's agility test fails (d20 2).
+    lash = rs.resolve(Action("attack", "weed-horror-1", {"target": "rat"}), world, Script(15, 3, 2))
+    assert ["Weapon", "Lash"] in lash.details["slip"]
+    assert any(d.target == "rat" and "entangled" in str(d.value) for d in lash.deltas)

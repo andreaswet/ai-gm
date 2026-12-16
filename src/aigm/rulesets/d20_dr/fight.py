@@ -319,8 +319,9 @@ def player_attack(
     if strike.crit:
         drop_tier(changes, target)
     sheet.take_damage(changes, target, strike.damage, dice, pack, pc=target_is_pc)
-    if weapon is not None and weapon.on_hit is not None:
-        befall(pack, changes, target, weapon.on_hit, dice, pc=target_is_pc)
+    on_hit = weapon.on_hit if weapon is not None else own[0].on_hit if own else None
+    if on_hit is not None:
+        befall(pack, changes, target, on_hit, dice, pc=target_is_pc)
     return strike
 
 

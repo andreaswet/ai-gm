@@ -53,7 +53,6 @@
   {% set rows = summary.bonds|selectattr(0, "equalto", pc_id)|list %}
   {% if rows %}
   <section class="bonds" aria-label="Bonds">
-    <h3 class="kicker">Bonds</h3>
     {% for _, other, other_name, level, line in rows %}
     <form method="post" action="{{ url_for('change_bond', name=name).path }}">
       <input type="hidden" name="csrf" value="{{ session.csrf }}">
@@ -69,6 +68,66 @@
     {% endfor %}
   </section>
   {% endif %}
+{% endmacro %}
+{# One hero's sheet (D-157): the top band, attribute boxes, then the ruleset's sections. #}
+{% macro sheet_row(row) %}<span class="sheet-mark" aria-hidden="{{ 'false' if row.mark else 'true' }}">{{ row.mark }}</span><span class="sheet-label">{{ row.label }}</span>{% if row.value %}<span class="sheet-leader" aria-hidden="true"></span><span class="sheet-value">{{ row.value }}</span>{% endif %}{% endmacro %}
+{% macro sheet_card(card) %}
+  {% set view = card.view %}
+  <section class="sheet" id="sheet-{{ card.id }}" aria-labelledby="sheet-name-{{ card.id }}">
+    <header class="sheet-band">
+      {% if card.id in portraits %}<img class="sheet-portrait" src="{{ url_for('portrait', name=name, character=card.id).path }}" alt="">
+      {% else %}<span class="face sheet-portrait" aria-hidden="true">{{ card.name[:1] }}</span>{% endif %}
+      <div class="sheet-who">
+        <h2 id="sheet-name-{{ card.id }}">{{ card.name }}</h2>
+        {% if view.line %}<p class="sheet-line">{{ view.line }}</p>{% endif %}
+        {% if card.health %}
+          {% set current, maximum = card.health %}
+          <div class="cast-health{% if current == 0 %} down{% endif %}">
+            <meter min="0" max="{{ maximum }}" value="{{ current }}" aria-label="{{ card.name }} HP"></meter>
+            <span>{{ current }}/{{ maximum }} HP{% if current == 0 %} · <span class="down-word">Down</span>{% endif %}</span>
+          </div>
+        {% endif %}
+        {% for bar in card.bars %}
+          <div class="cast-health extra-bar">
+            <meter min="0" max="{{ bar.maximum }}" value="{{ bar.current }}" aria-label="{{ card.name }} {{ bar.label }}"></meter>
+            <span>{{ bar.current }}/{{ bar.maximum }} {{ bar.label }}</span>
+          </div>
+        {% endfor %}
+      </div>
+    </header>
+    {% if view.conditions %}<ul class="sheet-conditions">{% for line in view.conditions %}<li>{{ line }}</li>{% endfor %}</ul>{% endif %}
+    {% if view.boxes %}
+    <dl class="sheet-boxes" style="--boxes: {{ view.boxes|length }}">
+      {% for box in view.boxes %}
+      <div class="sheet-box{% if box.harmed %} harmed{% endif %}">
+        <dt><abbr title="{{ box.name }}">{{ box.short }}</abbr></dt>
+        <dd>{{ box.value }}{% if box.note %}<small>{{ box.note }}</small>{% endif %}{% if box.harmed %}<small class="harm"><span aria-hidden="true">●</span><span class="visually-hidden">{{ box.harmed }}</span></small>{% endif %}</dd>
+      </div>
+      {% endfor %}
+    </dl>
+    {% endif %}
+    {% for section in view.sections %}
+      {% set count = section.groups|map(attribute=1)|map("length")|sum %}
+      <h3 class="sheet-title">{{ section.title }}</h3>
+      {% if section.legend %}<p class="sheet-legend">{{ section.legend }}</p>{% endif %}
+      <div class="sheet-rows{% if count > 8 %} columns{% endif %}">
+        {% for title, rows in section.groups %}
+        <div class="sheet-group">
+          {% if title %}<h4>{{ title }}</h4>{% endif %}
+          <ul>
+            {% for row in rows %}
+            {% set find = summary.special_items.get(row.value) if row.value else none %}
+            <li>{% if find %}<details><summary>{{ sheet_row(row) }} <span class="roll-badge">Special</span></summary><p>{{ find.kind }}: {{ find.effect }}</p>{% if find.history %}<p class="item-say">{{ find.history }}</p>{% endif %}</details>{% elif row.note %}<details><summary>{{ sheet_row(row) }}</summary><p>{{ row.note }}</p></details>{% else %}<div class="sheet-line-row">{{ sheet_row(row) }}</div>{% endif %}</li>
+            {% endfor %}
+          </ul>
+        </div>
+        {% endfor %}
+      </div>
+    {% endfor %}
+    {% set bond_count = summary.bonds|selectattr(0, "equalto", card.id)|list|length %}
+    {% if bond_count %}<details class="sheet-fold"><summary>Bonds ({{ bond_count }})</summary>{{ bonds(card.id) }}</details>{% endif %}
+    <details class="sheet-fold"><summary>Change portrait</summary>{{ portrait_controls(card.id, card.name) }}</details>
+  </section>
 {% endmacro %}
 {% block title %}{{ name|replace("-", " ") }} · AI Game Master{% endblock %}
 {% block viewport %}, viewport-fit=cover, interactive-widget=resizes-content{% endblock %}
@@ -455,37 +514,17 @@
       {% endif %}
       {% endif %}
       {% if summary %}
-      <dialog class="drawer" id="character-sheet" aria-labelledby="sheet-label character-name">
+      <dialog class="drawer character-sheet" id="character-sheet" aria-labelledby="sheet-label">
         <header class="sheet-heading">
-          <div>
-            <p class="kicker" id="sheet-label">Sheet</p>
-            <h2 id="character-name">{{ summary.player_name }}</h2>
-          </div>
+          <p class="kicker" id="sheet-label">Sheet</p>
           <form method="dialog"><button class="button secondary">Close</button></form>
         </header>
-        {{ portrait_controls(summary.player_id, summary.player_name) }}
-        <dl class="attributes">
-          {% set health = scene.player.health if scene and scene.player else none %}
-          {% if health is not none %}
-            <div><dt>HP</dt><dd>{{ health[0] }} / {{ health[1] }}</dd></div>
-          {% endif %}
-          {% for key, value in summary.sheet.items() if key not in ("name", "label", "role", "items", "coins", "bonds", "bond_scene") and (health is none or key not in ("hp", "max_hp")) %}
-            <div><dt>{{ "HP" if key == "hp" else key|capitalize }}</dt><dd>{% set find = summary.special_items.get(value) if value is string else none %}{% if find %}<details><summary>{{ value }} <span class="roll-badge">Special</span><span class="find-base">{{ find.kind }}</span></summary><p class="find-effect">{{ find.effect }}</p>{% if find.history %}<p class="item-say">{{ find.history }}</p>{% endif %}</details>{% elif value is mapping %}{% for name, item in value.items() %}{{ name }} {{ item }}{{ ", " if not loop.last }}{% endfor %}{% elif value is iterable and value is not string %}{{ value|join(", ") or "None" }}{% else %}{{ value }}{% endif %}</dd></div>
-          {% endfor %}
-          {% for label, value in summary.sheet_facts.get(summary.player_id, ()) %}<div><dt>{{ label }}</dt><dd>{{ value }}</dd></div>{% endfor %}
-        </dl>
-        {{ bonds(summary.player_id) }}
-        {% for pc_id, pc_name, pc_sheet in summary.party[1:] %}
-        <h3>{{ pc_name }}</h3>
-        {{ portrait_controls(pc_id, pc_name) }}
-        <dl class="attributes">
-          {% for key, value in pc_sheet.items() if key not in ("name", "label", "role", "items", "coins", "bonds", "bond_scene") %}
-            <div><dt>{{ "HP" if key == "hp" else key|capitalize }}</dt><dd>{% set find = summary.special_items.get(value) if value is string else none %}{% if find %}<details><summary>{{ value }} <span class="roll-badge">Special</span><span class="find-base">{{ find.kind }}</span></summary><p class="find-effect">{{ find.effect }}</p>{% if find.history %}<p class="item-say">{{ find.history }}</p>{% endif %}</details>{% elif value is mapping %}{% for name, item in value.items() %}{{ name }} {{ item }}{{ ", " if not loop.last }}{% endfor %}{% elif value is iterable and value is not string %}{{ value|join(", ") or "None" }}{% else %}{{ value }}{% endif %}</dd></div>
-          {% endfor %}
-          {% for label, value in summary.sheet_facts.get(pc_id, ()) %}<div><dt>{{ label }}</dt><dd>{{ value }}</dd></div>{% endfor %}
-        </dl>
-        {{ bonds(pc_id) }}
-        {% endfor %}
+        {% if summary.sheets|length > 1 %}
+        <div class="sheet-switch" role="group" aria-label="Heroes">
+          {% for card in summary.sheets %}<button class="chip" type="button" data-sheet="{{ card.id }}" aria-pressed="{{ 'true' if loop.first else 'false' }}" aria-controls="sheet-{{ card.id }}">{{ card.name }}</button>{% endfor %}
+        </div>
+        {% endif %}
+        {% for card in summary.sheets %}{{ sheet_card(card) }}{% endfor %}
       </dialog>
       {% for person in (profiles or {}).values() %}{{ person_profile(person) }}{% endfor %}
       {% if kept.items %}

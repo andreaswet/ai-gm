@@ -37,7 +37,20 @@ window.addEventListener("pageshow", () => {
   if (status) status.textContent = "";
 });
 
+// The Sheet shows one hero at a time when there is a party (D-157); without scripts, all show.
+const sheetTabs = [...document.querySelectorAll("[data-sheet]")];
+function showSheet(id) {
+  const shown = sheetTabs.some((tab) => tab.dataset.sheet === id) ? id : sheetTabs[0]?.dataset.sheet;
+  sheetTabs.forEach((tab) => {
+    const on = tab.dataset.sheet === shown;
+    tab.setAttribute("aria-pressed", String(on));
+    document.getElementById(`sheet-${tab.dataset.sheet}`).hidden = !on;
+  });
+}
+sheetTabs.forEach((tab) => tab.addEventListener("click", () => showSheet(tab.dataset.sheet)));
+showSheet("");
 document.querySelector("#open-sheet")?.addEventListener("click", () => {
+  showSheet(document.querySelector("#actor")?.value || "");
   document.querySelector("#character-sheet").showModal();
 });
 

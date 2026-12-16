@@ -405,12 +405,60 @@ class ExtraBars(Protocol):
     def bars(self, character: JSON) -> tuple[Bar, ...]: ...
 
 
-@runtime_checkable
-class SheetFacts(Protocol):
-    """Optional: figures the rules work out from a player character's sheet, such as a
-    damage bonus, shown on the character sheet as ``(label, value)`` rows (#565)."""
+@dataclass(frozen=True)
+class SheetBox:
+    """One attribute box across the top of the character sheet (D-157). ``short`` is the
+    box's label (three letters or fewer), ``name`` the full word for screen readers and
+    skill groups, ``note`` a short figure under the value ("+D4"), and ``harmed`` the
+    condition that weighs on it now, if any."""
 
-    def sheet_facts(self, character: JSON) -> tuple[tuple[str, str], ...]: ...
+    short: str
+    name: str
+    value: str
+    note: str = ""
+    harmed: str = ""
+
+
+@dataclass(frozen=True)
+class SheetRow:
+    """One line of a sheet section: a label, a value, a short ``mark`` before the label
+    (such as trained) and a ``note`` on how the value is made, opened on a tap."""
+
+    label: str
+    value: str = ""
+    mark: str = ""
+    note: str = ""
+
+
+@dataclass(frozen=True)
+class SheetSection:
+    """A titled part of the sheet, such as skills or weapons. ``groups`` are ``(title,
+    rows)``; a section with one group may leave its title empty. ``legend`` explains the
+    marks in one line."""
+
+    title: str
+    groups: tuple[tuple[str, tuple[SheetRow, ...]], ...]
+    legend: str = ""
+
+
+@dataclass(frozen=True)
+class SheetView:
+    """How the character sheet shows a player character, in the ruleset's own words
+    (D-157): a ``line`` under the name ("Human · Fighter"), the active conditions with
+    what they harm, the attribute boxes and the sections below them, in order."""
+
+    line: str = ""
+    conditions: tuple[str, ...] = ()
+    boxes: tuple[SheetBox, ...] = ()
+    sections: tuple[SheetSection, ...] = ()
+
+
+@runtime_checkable
+class SheetLayout(Protocol):
+    """Optional: the character sheet's layout for a player character (D-157). Without it
+    the sheet shows only the name, HP and bars."""
+
+    def sheet_view(self, character: JSON) -> SheetView: ...
 
 
 @dataclass(frozen=True)

@@ -82,7 +82,8 @@ def _with(event: Event, resolution: Resolution) -> Event:
 
 def test_the_sheet_shows_damage_bonuses_and_a_start_foe_its_hp(tmp_path: Path) -> None:
     session = _session(tmp_path, MIG=18, FIN=18)
-    assert session.summary().sheet_facts["player"] == (("Damage bonus", "MIG +D6, FIN +D6"),)
+    boxes = {b.short: b.note for b in session.summary().sheets[0].view.boxes}
+    assert boxes["MIG"] == boxes["FIN"] == "+D6"  # under the attribute that gives it (D-157)
     foe = next(e for e in session.scene_snapshot().present if e.id == "start_foe_1")
     assert foe.health == (session.ruleset.pack.foes["cutpurse"].hp,) * 2
 

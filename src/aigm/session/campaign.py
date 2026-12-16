@@ -86,7 +86,8 @@ from aigm.ruleset import (
     Resolution,
     RollCard,
     Ruleset,
-    SheetFacts,
+    SheetLayout,
+    SheetView,
     StateDelta,
     TreasureDeck,
 )
@@ -448,6 +449,17 @@ class TurnRolls:
 
 
 @dataclass(frozen=True)
+class SheetCard:
+    """One player character's sheet (D-157): the ruleset's layout with HP and bars."""
+
+    id: str
+    name: str
+    health: tuple[int, int] | None
+    bars: tuple[Bar, ...]
+    view: SheetView
+
+
+@dataclass(frozen=True)
 class SessionSummary:
     ruleset_id: str
     ruleset_name: str
@@ -461,8 +473,8 @@ class SessionSummary:
     player_id: str = ""
     item_hints: dict[str, str] = field(default_factory=dict)
     """How a player would use each carried item, where the ruleset says (issue #229)."""
-    sheet_facts: dict[str, tuple[tuple[str, str], ...]] = field(default_factory=dict)
-    """Each player character's figures the rules work out, such as damage bonuses (#565)."""
+    sheets: tuple[SheetCard, ...] = ()
+    """Each player character's sheet, the leader first (D-157)."""
     jobs: tuple[JobView, ...] = ()
     """The party's jobs, open ones first (D-064)."""
     rumors: tuple[tuple[str, str], ...] = ()
@@ -1491,14 +1503,9 @@ class CampaignSession:
                 for item in carried(state.entities[pc].attrs):
                     if (line := self.ruleset.item_hint(item)) is not None:
                         hints[item] = line
-        facts = {
-            pc: self.ruleset.sheet_facts(state.entities[pc].attrs)
-            for pc in state.pcs(self._player_id)
-            if isinstance(self.ruleset, SheetFacts)
-        }
         return SessionSummary(
             item_hints=hints,
-            sheet_facts=facts,
+            sheets=tuple(self._sheet(state, pc) for pc in state.pcs(self._player_id)),
             ruleset_id=self.ruleset.id,
             ruleset_name=self.ruleset.name,
             turn=state.turn,
@@ -1529,6 +1536,19 @@ class CampaignSession:
                 wp = attrs.get("wp")
                 out.append((pc, entity_title(attrs) or pc, wp if type(wp) is int else None, rows))
         return tuple(out)
+
+    def _sheet(self, state: GameState, pc: str) -> SheetCard:
+        attrs = state.entities[pc].attrs
+        # A special find in use shows by its name, as everywhere the player looks (D-136).
+        attrs = {**attrs, **{slot: row["find"] for slot, row in in_use(attrs).items()}}
+        ruleset = self.ruleset
+        return SheetCard(
+            pc,
+            entity_title(attrs) or pc,
+            ruleset.health(attrs),
+            ruleset.bars(attrs) if isinstance(ruleset, ExtraBars) else (),
+            ruleset.sheet_view(attrs) if isinstance(ruleset, SheetLayout) else SheetView(),
+        )
 
     @staticmethod
     def _party(state: GameState) -> Iterator[tuple[str, str, JSON]]:

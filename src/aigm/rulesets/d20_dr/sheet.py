@@ -175,9 +175,12 @@ def lift_condition(changes: Changes, eid: str, condition: str) -> None:
 
 
 def kill(changes: Changes, eid: str) -> None:
-    """The character is dead; ``died_at`` keeps when, for what may bring them back."""
+    """The character is dead; ``died_at`` keeps when, for what may bring them back.
+    A return still waiting from an earlier death (revived another way) is void."""
     changes.set(eid, "dead", True)
     changes.set(eid, "died_at", changes.clock)
+    if changes[eid].get("returns_at") is not None:
+        changes.set(eid, "returns_at", None)
 
 
 def _rises(changes: Changes, eid: str, dice: Dice) -> bool:

@@ -113,3 +113,12 @@ def test_death_keeps_when_it_happened(rs):
     changes = Changes(_state(rs, ann={"hp": 1}))
     sheet.take_damage(changes, "ann", 5, Dice(1), rs.pack, pc=True)
     assert changes["ann"]["dead"] and changes["ann"]["died_at"] == 10
+
+
+def test_a_spent_return_does_not_cover_a_second_death(rs):
+    from aigm.rulesets.d20_dr import sheet
+
+    changes = Changes(_state(rs, ann={"hp": 1, "returns_at": 11}))
+    sheet.take_damage(changes, "ann", 5, Dice(1), rs.pack, pc=True)
+    assert changes["ann"]["dead"] and changes["ann"]["returns_at"] is None
+    assert not casting.will_return(rs.pack, changes["ann"])

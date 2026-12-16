@@ -189,6 +189,8 @@ def _on_target(
         changes.set(eid, "dead", False)
         changes.set(eid, "hp", 1)
         changes.set(eid, "bleeding", None)
+        if changes[eid].get("returns_at") is not None:  # a waiting relic return is spent
+            changes.set(eid, "returns_at", None)
         notes.append(f"{name} comes back with 1 HP.")
 
 

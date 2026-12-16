@@ -7077,7 +7077,6 @@ class D20:
                 char, dealt, dice, name, prone, roll.natural == NATURAL_SUCCESS, kind,
                 bare=use.unarmed is not None,
             )  # fmt: skip
-            damage_dice = [[r.sides, face] for r in dice.log[mark:] for face in r.results]
             if stopped and not weapon.piercing:  # piercing never harms a parry (#408)
                 if broken := equipment.break_parry(
                     target, foe, item, parrying, weapon_dice + doubled + extra
@@ -7100,6 +7099,8 @@ class D20:
                         through += rolled
                     else:
                         extra += rolled
+                # Every damage die of the blow, bonus dice included, for its card (D-155).
+                damage_dice = [[r.sides, face] for r in dice.log[mark:] for face in r.results]
                 held = char.get("weapon") if in_hand else None
                 cut = crafts.sharp_cut(char, held)  # a sharpened weapon (D-110)
                 armor = 0 if weak else self._armor_against(foe, kind, weapon, cut, times)

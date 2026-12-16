@@ -488,6 +488,9 @@ class AbilityOwner:
     """Rows without a Use button, used another way, such as always on or named on a roll."""
 
 
+WAITING_REASON = "Not now: settle the waiting roll first."
+
+
 def sort_abilities(
     rows: Sequence[AbilityRow],
 ) -> tuple[
@@ -1622,6 +1625,7 @@ class CampaignSession:
     def summary(self) -> SessionSummary:
         with self._open():
             state = self._state
+            waiting = self._waiting_turn() is not None
         lead = state.pcs(self._player_id)[0]  # a successor leads once the first fell (#406)
         player = state.entities.get(lead)
         sheet = _for_player(player.attrs) if player else {}
@@ -1644,7 +1648,7 @@ class CampaignSession:
             player_id=lead,
             jobs=_job_views(state),
             rumors=tuple(heard_rumors(state, self.setting.rumors if self.setting else ())),
-            abilities=self._abilities(state),
+            abilities=self._abilities(state, waiting),
             bonds=_bond_views(state),
             loot=loot_view(state, self.ruleset, state.pcs(self._player_id), lead),
             special_items=carried_finds(state, self.ruleset, state.pcs(self._player_id)),
@@ -1668,7 +1672,7 @@ class CampaignSession:
         raw = state.to_json()
         return {pc: self.ruleset.gear_view(pc, raw) for pc in state.pcs(self._player_id)}
 
-    def _abilities(self, state: GameState) -> tuple[AbilityOwner, ...]:
+    def _abilities(self, state: GameState, waiting: bool = False) -> tuple[AbilityOwner, ...]:
         if not isinstance(self.ruleset, AbilityLists):
             return ()
         raw = state.to_json()
@@ -1678,6 +1682,13 @@ class CampaignSession:
                 replace(r, use=self._with_roll(r.use, pc, raw)) if r.use else r
                 for r in self.ruleset.ability_rows(pc, raw)
             )
+            if waiting:  # no ability can be used until the waiting roll is settled
+                rows = tuple(
+                    replace(r, use=replace(r.use, enabled=False, reason=WAITING_REASON))
+                    if r.use and r.use.enabled
+                    else r
+                    for r in rows
+                )
             if rows:
                 attrs = state.entities[pc].attrs
                 bars = self.ruleset.bars(attrs) if isinstance(self.ruleset, ExtraBars) else ()

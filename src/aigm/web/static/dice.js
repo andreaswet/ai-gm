@@ -163,7 +163,7 @@ function drawDie(ctx, die, index, left, top, size, t, look) {
     const middle = turned(turn, face.middle);
     const up = turned(turn, face.up);
     const right = turned(turn, face.right);
-    const text = scale * face.reach;
+    const text = scale * face.reach * 1.2;
     ctx.save();
     ctx.transform(right[0], -right[1], -up[0], up[1], ox + middle[0] * scale, oy - middle[1] * scale);
     ctx.fillStyle = t >= 1 && face === goal ? look.red : look.ink;
@@ -173,7 +173,7 @@ function drawDie(ctx, die, index, left, top, size, t, look) {
     const lower = die.sides === 4 || die.sides === 10 ? 0 : text * 0.08;
     ctx.fillText(String(face.number), 0, lower);
     if (die.sides > 8 && (face.number === 6 || face.number === 9)) {
-      ctx.fillRect(-text * 0.3, lower + text * 0.52, text * 0.6, text * 0.08); // which way up
+      ctx.fillRect(-text * 0.25, lower + text * 0.45, text * 0.5, text * 0.07); // which way up
     }
     ctx.restore();
   }
@@ -196,7 +196,7 @@ function draw(now) {
   for (let c = 2; c <= count; c += 1) if (cell(c) > cell(columns)) columns = c;
   const rows = Math.ceil(count / columns);
   const size = cell(columns) * (count === 1 ? 1 : 0.96);
-  const flat = dice.some((die) => die.faces && size * SPREAD(count) * die.faces[0].reach < 14);
+  const flat = dice.some((die) => die.faces && size * SPREAD(count) * die.faces[0].reach * 1.2 < 14);
   const look = colours();
   dice.forEach((die, i) => {
     const inRow = Math.min(columns, count - Math.floor(i / columns) * columns);

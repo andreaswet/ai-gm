@@ -13,6 +13,7 @@ with turns another session may have committed to the same file.
 from __future__ import annotations
 
 import copy
+import itertools
 import json
 import secrets
 import shutil
@@ -471,6 +472,37 @@ class SheetCard:
 
 
 @dataclass(frozen=True)
+class AbilityOwner:
+    """One hero's part of the Abilities drawer (issue #584): the rows usable now, under
+    their group headings such as a spell school, then the rows not possible now."""
+
+    id: str
+    name: str
+    bar: Bar | None
+    """The ruleset's first bar, such as willpower, shown by the hero's name."""
+    groups: tuple[tuple[str, tuple[AbilityRow, ...]], ...]
+    """``(heading, rows)`` in the ruleset's order; the hero's own abilities have no
+    heading. In each group the rows with a Use button come first, then those used another
+    way, such as always on or named on a roll."""
+    shut: tuple[AbilityRow, ...]
+    """Rows whose Use button is greyed, each with the ruleset's reason."""
+
+
+def sort_abilities(
+    rows: Sequence[AbilityRow],
+) -> tuple[tuple[tuple[str, tuple[AbilityRow, ...]], ...], tuple[AbilityRow, ...]]:
+    """Split the drawer's rows into groups usable now and the rows not possible now
+    (issue #584). The ruleset decides which, by greying the Use button with a reason."""
+    first = {group: n for n, group in reversed(list(enumerate(r.group for r in rows)))}
+    open_ = sorted(
+        (r for r in rows if not r.use or r.use.enabled),
+        key=lambda r: (first[r.group], r.use is None),
+    )
+    groups = tuple((g, tuple(rs)) for g, rs in itertools.groupby(open_, lambda r: r.group))
+    return groups, tuple(r for r in rows if r.use and not r.use.enabled)
+
+
+@dataclass(frozen=True)
 class SessionSummary:
     ruleset_id: str
     ruleset_name: str
@@ -490,8 +522,8 @@ class SessionSummary:
     """The party's jobs, open ones first (D-064)."""
     rumors: tuple[tuple[str, str], ...] = ()
     """``(text, site)`` of each rumor the party has heard, in order (D-127)."""
-    abilities: tuple[tuple[str, str, int | None, tuple[AbilityRow, ...]], ...] = ()
-    """``(id, name, WP, rows)`` for each party member with abilities (D-093)."""
+    abilities: tuple[AbilityOwner, ...] = ()
+    """Each party member with abilities (D-093)."""
     bonds: tuple[tuple[str, str, str, str, str], ...] = ()
     """``(PC, other PC, other's name, level, line)`` for each pair in the party (D-102)."""
     loot: LootView | None = None
@@ -1635,9 +1667,7 @@ class CampaignSession:
         raw = state.to_json()
         return {pc: self.ruleset.gear_view(pc, raw) for pc in state.pcs(self._player_id)}
 
-    def _abilities(
-        self, state: GameState
-    ) -> tuple[tuple[str, str, int | None, tuple[AbilityRow, ...]], ...]:
+    def _abilities(self, state: GameState) -> tuple[AbilityOwner, ...]:
         if not isinstance(self.ruleset, AbilityLists):
             return ()
         raw = state.to_json()
@@ -1649,8 +1679,9 @@ class CampaignSession:
             )
             if rows:
                 attrs = state.entities[pc].attrs
-                wp = attrs.get("wp")
-                out.append((pc, entity_title(attrs) or pc, wp if type(wp) is int else None, rows))
+                bars = self.ruleset.bars(attrs) if isinstance(self.ruleset, ExtraBars) else ()
+                name = entity_title(attrs) or pc
+                out.append(AbilityOwner(pc, name, bars[0] if bars else None, *sort_abilities(rows)))
         return tuple(out)
 
     def _sheet(self, state: GameState, pc: str) -> SheetCard:

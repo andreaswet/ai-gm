@@ -198,3 +198,32 @@ def test_a_no_roll_ability_can_take_time() -> None:
     params = {"skill": "Sneaking", "abilities": ["Quick exit"], "time": time}
     result = RS.resolve(Action("test", "pc", params), _state("Quick exit"), Dice(7))
     assert result.success and "A stretch passes" in result.summary
+
+
+def test_the_drawer_puts_usable_abilities_first_and_folds_the_rest_with_reasons() -> None:
+    """Issue #584: the ruleset decides what is usable; the drawer keeps that order."""
+    from aigm.session.campaign import sort_abilities
+
+    names = ("Stout", "Sure-footed", "Reed-sense", "Scent of prey", "Steady mind")
+    state = _state(*names, wp=5)
+    groups, shut = sort_abilities(RS.ability_rows("pc", state))
+    (group, rows) = groups[0]
+    assert len(groups) == 1 and group == "" and shut == ()
+    used = ["Reed-sense", "Scent of prey", "Stout", "Sure-footed", "Steady mind"]
+    assert [r.name for r in rows] == used  # Use buttons first, the rest in the ruleset's order
+    state["scene"]["present"] = ["pc"]  # nobody left to mark
+    _, shut = sort_abilities(RS.ability_rows("pc", state))
+    assert [(r.name, r.use.reason) for r in shut] == [("Scent of prey", "Nobody here to mark.")]
+    state["entities"]["pc"]["wp"] = 0
+    groups, shut = sort_abilities(RS.ability_rows("pc", state))
+    assert [r.name for r in groups[0][1]] == ["Stout", "Sure-footed", "Steady mind"]
+    assert [(r.name, r.cost) for r in shut] == [("Reed-sense", "1 WP"), ("Scent of prey", "1 WP")]
+    assert all("needs 1 WP" in r.use.reason for r in shut)
+
+
+def test_a_use_button_makes_the_same_action_as_typing_the_ability() -> None:
+    state = _state("Reed-sense", wp=5)
+    pressed = RS.press("pc", "ability:Reed-sense", None, state)
+    typed = Action("ability", "pc", {"name": "Reed-sense"})
+    assert pressed == typed
+    assert RS.resolve(pressed, state, Dice(3)) == RS.resolve(typed, state, Dice(3))

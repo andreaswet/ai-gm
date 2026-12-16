@@ -441,3 +441,15 @@ def test_a_pushed_roll_that_comes_up_20_also_misfires() -> None:
     assert pushed.details["magic_mishap"]["effect"] == "condition"
     assert ("pc", "conditions", "fearful") in _adds(pushed)
     assert ("pc", "conditions", "worn") in _adds(pushed)
+
+
+def test_the_drawer_groups_spells_under_the_school_the_mage_casts_with() -> None:
+    """Issue #584: general spells sit under the mage's own school; power is asked on Cast."""
+    from aigm.session.campaign import sort_abilities
+
+    state = _state(abilities=["Twin weaving"])
+    groups, _ = sort_abilities(RS.ability_rows("pc", state))
+    titles = {name: group for group, rows in groups for name in (r.name for r in rows)}
+    assert titles["Twin weaving"] == "" and titles["Read the tide"] == "Tidecraft"
+    assert titles["Salt circle"] == "Tidecraft"  # a general spell, cast with Tidecraft
+    assert [g for g, _ in groups] == ["", "Tidecraft"]

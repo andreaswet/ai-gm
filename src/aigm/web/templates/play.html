@@ -641,36 +641,78 @@
           <h2 id="abilities-heading">Abilities</h2>
           <form method="dialog"><button class="button secondary">Close</button></form>
         </header>
-        {% for pc_id, pc_name, wp, rows in summary.abilities %}
-        <section class="ability-owner" aria-label="{{ pc_name }}">
-          <h3>{{ pc_name }}{% if wp is not none %} <span class="muted">· {{ wp }} WP</span>{% endif %}</h3>
+        {% if waiting %}<p class="muted">A roll is waiting: the Use buttons come back once it is settled.</p>{% endif %}
+        {% macro ability_form(owner, use, value=none) %}
+        <form class="fight-button" method="post" action="{{ url_for('press', name=name).path }}" data-turn>
+          <input type="hidden" name="csrf" value="{{ session.csrf }}">
+          <input type="hidden" name="button" value="{{ use.id }}">
+          <input type="hidden" name="actor" value="{{ owner.id }}">
+          {% if value is not none %}<input type="hidden" name="option" value="{{ value }}">{% endif %}
+          <button class="button secondary" type="submit">{{ caller() }}</button>
+        </form>
+        {% endmacro %}
+        {# Usable now first, the rest in a counted fold with the ruleset's reasons (#584). #}
+        {% for owner in summary.abilities %}
+        <section class="ability-owner" aria-labelledby="abilities-{{ owner.id }}">
+          <h3 id="abilities-{{ owner.id }}">{{ owner.name }}{% if owner.bar %} <span class="muted">· {{ owner.bar.current }} {{ owner.bar.label }}</span>{% endif %}</h3>
+          {% for group, rows in owner.groups %}
+          {% if group %}<h4 class="kicker ability-group">{{ group }}</h4>{% endif %}
           <ul class="ability-list">
             {% for row in rows %}
+            {% set use = row.use %}
             <li class="ability">
-              <p><strong>{{ row.name }}</strong>{% if row.cost %} <span class="ability-cost">{{ row.cost }}</span>{% endif %}</p>
-              {% if row.text %}<p>{{ row.text }}</p>{% endif %}
-              {% if row.use and row.use.enabled and not waiting %}
-              <form method="post" action="{{ url_for('press', name=name).path }}" data-turn>
-                <input type="hidden" name="csrf" value="{{ session.csrf }}">
-                <input type="hidden" name="button" value="{{ row.use.id }}">
-                <input type="hidden" name="actor" value="{{ pc_id }}">
-                {% if row.use.options %}
-                <select name="option" aria-label="{{ row.use.label }} on" required>
-                  {% for value, label in row.use.options %}<option value="{{ value }}">{{ label }}{% if row.use.option_rolls[loop.index0] %} · {{ row.use.option_rolls[loop.index0] }}{% endif %}</option>{% endfor %}
-                </select>
-                {% endif %}
-                <button class="button secondary" type="submit">{{ row.use.label }}{% if row.use.roll %}<span class="fight-roll">{{ row.use.roll }}</span>{% endif %}</button>
-              </form>
-              {% if row.use.why %}<p class="muted">{{ row.use.why }}</p>{% endif %}
-              {% for value, label in row.use.options %}{% if row.use.option_whys[loop.index0] %}<p class="muted">{{ label }}: {{ row.use.option_whys[loop.index0] }}</p>{% endif %}{% endfor %}
-              {% elif row.use %}
-              <p class="muted">{{ row.use.reason or "Not now: a roll is waiting." }}</p>
-              {% elif row.note %}
+              <p class="ability-head"><strong>{{ row.name }}</strong>{% if row.cost %}<span class="ability-cost">{{ row.cost }}</span>{% endif %}</p>
+              {% if row.text %}<p class="ability-text">{{ row.text }}</p>{% endif %}
+              {% if use and not waiting %}
+              {% if use.options|length > 1 %}
+              <details class="fight-pick ability-pick">
+                <summary class="button secondary"><span>{{ use.label }}{% if use.roll %}<span class="fight-roll">{{ use.roll }}</span>{% endif %}</span></summary>
+                <div class="fight-targets" role="group" aria-label="{{ use.label }}: pick one">
+                {% for value, label in use.options %}
+                {% call ability_form(owner, use, value) %}{{ label }}{% if use.option_rolls[loop.index0] %}<span class="fight-roll">{{ use.option_rolls[loop.index0] }}</span>{% endif %}{% endcall %}
+                {% endfor %}
+                </div>
+              </details>
+              {% elif use.options %}
+              {% call ability_form(owner, use, use.options[0][0]) %}{{ use.label }}<span class="fight-target">{{ use.options[0][1] }}</span>{% if use.roll %}<span class="fight-roll">{{ use.roll }}</span>{% endif %}{% endcall %}
+              {% else %}
+              {% call ability_form(owner, use) %}{{ use.label }}{% if use.roll %}<span class="fight-roll">{{ use.roll }}</span>{% endif %}{% endcall %}
+              {% endif %}
+              {% elif row.note and not use %}
               <p class="muted">{{ row.note }}</p>
               {% endif %}
             </li>
             {% endfor %}
           </ul>
+          {% endfor %}
+          {# Why each roll has its boons and banes, as in the fight panel (D-165). #}
+          {% set whys = namespace(rows={}) %}
+          {% for group, rows in owner.groups %}{% for row in rows if row.use %}
+          {% if row.use.why and whys.rows.setdefault(row.use.why, []).append(row.use.label) %}{% endif %}
+          {% for value, label in row.use.options %}{% set why = row.use.option_whys[loop.index0] %}
+          {% if why and whys.rows.setdefault(why, []).append(row.use.label ~ " " ~ label) %}{% endif %}
+          {% endfor %}
+          {% endfor %}{% endfor %}
+          {% if whys.rows and not waiting %}
+          <details class="fight-locked">
+            <summary>Why these rolls ({{ whys.rows|length }})</summary>
+            <ul>
+            {% for why, labels in whys.rows.items() %}
+              <li><strong>{{ labels|join(", ") }}:</strong> <span class="fight-why">{{ why }}</span></li>
+            {% endfor %}
+            </ul>
+          </details>
+          {% endif %}
+          {% if owner.shut %}
+          <details class="fight-locked">
+            <summary>Not possible now ({{ owner.shut|length }})</summary>
+            <ul>
+            {% for row in owner.shut %}
+              <li><strong>{{ row.name }}</strong>{% if row.cost %} · {{ row.cost }}{% endif %}: <span class="fight-why">{{ row.use.reason }}</span></li>
+            {% endfor %}
+            </ul>
+          </details>
+          {% endif %}
         </section>
         {% endfor %}
       </dialog>

@@ -86,7 +86,7 @@ characters.
   campaign's name. The cogwheel opens the settings menu, whose first entry is
   "All campaigns".
 - On a phone, the Play page's top shows the party as portrait cards (portrait,
-  HP bar, the ruleset's other bars such as WP, name), then one small line with
+  HP bar, the ruleset's first other bar such as WP, name), then one small line with
   the time and place. Everyone else in the scene is on the People tab and in
   the fight panel, not in this row.
   The place line shows the time and the two nearest places on one line, and may

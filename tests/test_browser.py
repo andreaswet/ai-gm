@@ -235,8 +235,8 @@ def test_the_main_play_path(server: str, browser: object, size: str) -> None:
         # The time and place sit under the party cards; each card shows HP, then WP.
         rail, line = (page.locator(css).bounding_box() for css in (".scene-rail", ".place-line"))
         assert line["y"] >= rail["y"] + rail["height"] - 1
-        bars = page.locator(".name-plate.in-party .cast-health meter")
-        expect(bars).to_have_count(2)
+        bars = page.locator(".name-plate.in-party .cast-health meter:visible")
+        expect(bars).to_have_count(2)  # Load and any later bar stay on the sheet.
         assert bars.nth(1).bounding_box()["y"] > bars.nth(0).bounding_box()["y"]
         assert page.locator(".masthead-inner").bounding_box()["height"] <= 60
         page.locator(".settings summary").click()

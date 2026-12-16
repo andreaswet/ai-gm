@@ -180,12 +180,22 @@ summary { color: var(--red); }
 .settings summary {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  justify-content: center;
+  inline-size: 2.75rem;
   min-block-size: 2.75rem;
   list-style: none;
+  cursor: pointer;
 }
 .settings summary::-webkit-details-marker { display: none; }
-.settings summary::after { content: "▾"; }
+.settings summary svg {
+  inline-size: 1.5rem;
+  block-size: 1.5rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
 .settings ul {
   position: absolute;
   z-index: 1;
@@ -203,6 +213,7 @@ summary { color: var(--red); }
 .settings ul :focus-visible { outline-color: var(--red); }
 .settings li + li { margin-block-start: var(--space-2); }
 .settings .button { inline-size: 100%; }
+.settings a.button { display: flex; justify-content: center; text-decoration: none; }
 [data-theme="dark"] .when-light, :root:not([data-theme="dark"]) .when-dark { display: none; }
 
 .single-page { --measure: 70ch; }
@@ -505,14 +516,16 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 /* The phone's one-line place and time (shown only on a phone, below). */
 .place-line { display: none; }
 
-/* On a phone the scene rail is a row of party portrait cards: portrait, HP bar, name. The HP
-   numbers stay for screen readers and show once more in the fight panel and the sheet. Other
-   people in the scene are on the People tab. */
+/* On a phone the scene rail is a row of party portrait cards: portrait, HP bar, the ruleset's
+   first other bar (WP), name. The numbers stay for screen readers and show once more in the fight
+   panel and the sheet. Other people in the scene are on the People tab. The place line sits
+   under the cards, next to the place's description. */
 @media (max-width: 43rem) {
   .place-line {
     display: block;
     margin: 0;
     padding: var(--space-1) var(--space-3);
+    border-block-end: var(--stroke) solid var(--paper-edge);
     background: var(--facing-paper);
     color: var(--muted);
     font-size: .8125rem;
@@ -526,7 +539,8 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
   }
   .single-play .scene-overview { padding-block-end: var(--space-3); margin-block-end: var(--space-4); }
   .single-play .scene-overview .place-description { margin-block-start: 0; }
-  .scene-rail { padding: 0 var(--space-3) var(--space-2); }
+  .scene-rail { padding: var(--space-2) var(--space-3) var(--space-1); }
+  .scene-rail:has(+ .place-line) { border-block-end: 0; }
   .cast-list:has(.in-party) > :not(.in-party) { display: none; }
   .name-plate.in-party {
     display: flex;
@@ -548,11 +562,12 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
     font-size: 2rem;
   }
   .name-plate.in-party > .cast-health { order: 1; }
-  /* One bar per card, as in the fight panel; WP and the rest are on the sheet. The numbers are
-     read out but not drawn (font size 0); a hero who is down shows the word "Down" by the
-     striped bar and a greyed portrait. */
-  .name-plate.in-party > .extra-bar { display: none; }
+  /* HP and the ruleset's first other bar (WP); the rest are on the sheet. The numbers are read
+     out but not drawn (font size 0); a hero who is down shows the word "Down" by the striped
+     bar and a greyed portrait. */
+  .name-plate.in-party > .extra-bar ~ .extra-bar { display: none; }
   .name-plate.in-party > .cast-health { gap: 0; block-size: .8125rem; }
+  .name-plate.in-party > .extra-bar { block-size: .375rem; }
   .name-plate.in-party > .cast-health > span { font-size: 0; }
   .name-plate.in-party .down-word { margin-inline-start: var(--space-1); font-size: .8125rem; line-height: 1; }
   .name-plate.in-party > .cast-health meter { block-size: .375rem; }
@@ -746,13 +761,13 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 .story { grid-area: story; min-inline-size: 0; }
 .turn { max-inline-size: var(--measure); }
 .turn + .ornament { margin-block: var(--space-4); }
-.turn p, .single-page .journal-entry { font-size: 1.075rem; line-height: 1.6; }
+.turn p, .single-page .journal-entry, .prose.drop-cap { font-size: 1.075rem; line-height: 1.6; }
 
 .drop-cap::first-letter {
-  float: left;
-  margin-inline-end: var(--space-2);
+  float: inline-start;
+  margin-inline-end: var(--space-1);
   color: var(--red);
-  font: 700 3.75rem/.84 var(--display);
+  font: 700 3.5rem/.85 var(--display);
 }
 
 .dialogue {
@@ -1085,8 +1100,10 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 @media (max-width: 43rem) {
   .masthead-inner { min-block-size: 0; }
   .brand { min-block-size: 2.75rem; }
-  .masthead .campaign-tabs { order: 3; flex-basis: 100%; margin-inline: calc(-1 * var(--space-2)); }
-  .campaign-tabs a { flex: 1; min-block-size: 2.75rem; padding-inline: var(--space-2); }
+  .masthead-inner { flex-wrap: nowrap; gap: 0 var(--space-2); }
+  .masthead .campaign-tabs { flex: 1 1 0; min-inline-size: 0; margin-inline-start: calc(-1 * var(--space-2)); }
+  .settings { flex: none; }
+  .campaign-tabs a { flex: 1 1 auto; min-block-size: 2.75rem; padding-inline: var(--space-2); white-space: nowrap; }
 }
 
 .map-heading { margin-block-end: var(--space-5); }
@@ -1658,7 +1675,7 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 .detail-choose { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); margin-block: var(--space-5); }
 .chosen { color: var(--good); font: italic 600 1.4rem/1 var(--display); }
 .chosen::before { content: "✓ "; }
-.drop-cap { font-size: 1.05rem; line-height: 1.7; }
+.creator .drop-cap { font-size: 1.05rem; line-height: 1.7; }
 /* Variants of one choice, such as a mage's schools (D-126). */
 .variant-name { margin: 0; color: var(--red); font-variant: small-caps; letter-spacing: .06em; font-size: 1.15rem; }
 .variant-name::first-letter { text-transform: uppercase; }
@@ -1670,7 +1687,7 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 .variant:hover { border-color: var(--paper-edge); }
 .variant[aria-current] { background: var(--card); border-color: var(--gold); box-shadow: 0 1px 2px var(--shadow); }
 .variant.picked::before { content: "◆"; }
-.drop-cap::first-letter { float: inline-start; padding-inline-end: var(--space-2); color: var(--red); font: 600 4.6rem/.82 var(--display); }
+.creator .drop-cap::first-letter { float: inline-start; margin-inline-end: var(--space-2); color: var(--red); font: 600 4.6rem/.82 var(--display); }
 .flourish { display: block; inline-size: 100%; max-block-size: 2rem; margin-block: var(--space-5) var(--space-2); fill: none; stroke: var(--rule); }
 .traits { list-style: none; padding: 0; }
 .traits li { padding: var(--space-2) 0 var(--space-2) 1.6rem; border-block-end: var(--stroke) solid var(--paper-edge); }

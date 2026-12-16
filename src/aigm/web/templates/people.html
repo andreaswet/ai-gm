@@ -3,11 +3,6 @@
 {% set campaign_title = name|replace("-", " ") %}
 {% block title %}People · {{ campaign_title }} · AI Game Master{% endblock %}
 {% block body_attributes %} class="single-page reading-page people-page"{% endblock %}
-{% block brand %}
-  <a class="brand" href="{{ url_for('campaigns').path }}" aria-label="{{ campaign_title }} · All campaigns">
-    <span class="imprint" aria-hidden="true"></span>{{ campaign_title }}
-  </a>
-{% endblock %}
 {% block content %}
   <header class="listing-header">
     <h1>People</h1>

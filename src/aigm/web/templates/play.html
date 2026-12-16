@@ -64,16 +64,10 @@
   </section>
   {% endif %}
 {% endmacro %}
-{% block title %}{{ name }} · AI Game Master{% endblock %}
+{% block title %}{{ name|replace("-", " ") }} · AI Game Master{% endblock %}
 {% block viewport %}, viewport-fit=cover, interactive-widget=resizes-content{% endblock %}
 {% block body_attributes %} class="single-page reading-page pinned-play web-play"{% endblock %}
 {% set active_tab = "play" %}
-{% set campaign_title = name|replace("-", " ") %}
-{% block brand %}
-  <a class="brand" href="{{ url_for('campaigns').path }}" aria-label="{{ campaign_title }} · All campaigns">
-    <span class="imprint" aria-hidden="true"></span>{{ campaign_title }}
-  </a>
-{% endblock %}
 {% block settings %}
   <li>
     <form method="post" action="{{ url_for('testing_mode').path }}">
@@ -89,9 +83,6 @@
   {% if summary %}{% for sheet in [summary.sheet] + summary.party|map(attribute=2)|list %}{% if "items" in sheet or "coins" in sheet %}{% set kept.items = true %}{% endif %}{% endfor %}{% endif %}
   <div class="wrapper">
     <div class="folio single-play">
-      {% if scene and (scene.clock or scene.place_chain) %}
-      <p class="place-line" aria-hidden="true">{% if scene.clock %}<span>{{ scene.clock }}</span>{% endif %}{% if scene.clock and scene.place_chain %} · {% endif %}{{ scene.place_chain[:2]|map(attribute="title")|join(" · ") }}</p>
-      {% endif %}
       {% if scene and (scene.present or (scene.player and scene.player.health is not none)) %}
       {% set party_ids = summary.party|map(attribute=0)|list if summary else [] %}
       <aside class="scene-rail" aria-labelledby="cast-heading">
@@ -108,6 +99,9 @@
           {% endif %}
         </ul>
       </aside>
+      {% endif %}
+      {% if scene and (scene.clock or scene.place_chain) %}
+      <p class="place-line" aria-hidden="true">{% if scene.clock %}<span>{{ scene.clock }}</span>{% endif %}{% if scene.clock and scene.place_chain %} · {% endif %}{{ scene.place_chain[:2]|map(attribute="title")|join(" · ") }}</p>
       {% endif %}
       <main class="play-scroll" tabindex="0">
         {{ self.storage_notice() }}

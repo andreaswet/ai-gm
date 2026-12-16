@@ -109,6 +109,10 @@ DEFAULT_HP = 6
 REST_KINDS = ("short", "long")
 
 
+SENTENCES = {"minor": (10, 1), "serious": (50, 7), "grave": (200, 30)}
+"""What the law asks for a crime of each size: a fine in silver and days in the cells."""
+
+
 class D20DR:
     id = "d20_dr"
     name = "d20 against a difficulty"
@@ -181,6 +185,11 @@ class D20DR:
 
     def coin_units(self) -> dict[str, int]:
         return {"silver": 1}
+
+    def sentence(self, size: str) -> tuple[int, int]:
+        """The law's fine in silver and the days in the cells (D-143); our own amounts."""
+        fine, days = SENTENCES.get(size, SENTENCES["minor"])
+        return fine, days * sheet.DAY
 
     def new_character(self, spec: JSON) -> JSON:
         low, high = self.pack.ability_range

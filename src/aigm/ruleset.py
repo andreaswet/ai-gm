@@ -472,6 +472,15 @@ class Coins(Protocol):
 
 
 @runtime_checkable
+class Sentences(Protocol):
+    """Optional: what the law asks for a crime of each size, ``minor``, ``serious`` or
+    ``grave`` (D-143): a fine in the smallest coin and a stay in the cells in the smallest
+    clock unit. Without it, crimes are remembered but nobody fines the player."""
+
+    def sentence(self, size: str) -> tuple[int, int]: ...
+
+
+@runtime_checkable
 class Loot(Protocol):
     """Optional: whether the party may take what someone carries (issue #569)."""
 

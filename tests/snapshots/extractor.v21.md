@@ -286,10 +286,12 @@ place's `crimes`; never write `crimes` yourself. Report three lists, and leave
 each out when nothing like it happened:
 - `crimes`: a player character did something the place's people would call a
   crime this turn, such as theft, assault, murder, trespass or fraud. Give
-  `what` (at most 15 words), `place` (the place ID), `victim` (a saved
-  character's ID, only if there is one) and `seen_by`: the IDs of saved
+  `what` (at most 15 words), its `kind` (theft, damage, assault, killing,
+  kidnapping, fraud, bribery or other), `place` (the place ID), `victim` (a
+  saved character's ID, only if there is one) and `seen_by`: the IDs of saved
   characters who saw it, or `"nobody"`. Add `"guard": true` when a guard or
-  watchman was among them.
+  watchman was among them. One act may be two crimes, such as a robbery that
+  is both an assault and a theft: report each.
 - `crimes_told`: someone was told about a saved crime or found out, or it
   became common talk. Give the `place` and `crime` number from that place's
   `crimes`, and `to`: the character's ID, or `common in <place ID>`. Add

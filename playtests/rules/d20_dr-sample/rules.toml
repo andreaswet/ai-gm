@@ -434,16 +434,19 @@ abilities = { strength = -2, agility = 2, presence = -2, toughness = -2, spirit 
 hp = "d4"
 luck_die = 4
 weapon = "Claws"
+grants = ["cat luck"]
 
 [weapons.Claws]
 damage = "d4"
 price = 0
 
 [tables.afflictions]
-die = 2
+die = 4
 rows = [
   { roll = 1, text = "a drowned sailor's voice", feature = "drowned voice", class = "roll" },
   { roll = 2, text = "bones that knit", feature = "knitting bones", class = "roll" },
+  { roll = 3, text = "a thirst for blood", feature = "thirst", class = "roll" },
+  { roll = 4, text = "a rotting hunger", feature = "rot", class = "roll" },
 ]
 
 [tables.fables]
@@ -467,6 +470,52 @@ rows = [{ roll = 1, text = "ship's cat", class = "cat" }]
 
 [features."drowned voice"]
 text = "A drowned sailor speaks through them at night."
+powers = ["Wail"]
+
+[features.thirst]
+text = "Rest does not mend them; only blood does."
+no_rest_heal = true
+powers = ["Beast blood", "Man blood"]
+
+[features.rot]
+text = "They rot a little each day they go without flesh."
+hunger = "d2"
+powers = ["Eat flesh", "Eat a brain"]
+
+[features."cat luck"]
+text = "Their luck changes with each dawn."
+daily_luck = "d6"
+
+[powers.Wail]
+effect = "harm"
+roll = "d12"
+dr = 14
+per = "night"
+
+[powers."Beast blood"]
+effect = "heal"
+roll = "d2"
+target = "self"
+per = "hour"
+group = "blood"
+
+[powers."Man blood"]
+effect = "heal"
+roll = "d6"
+target = "self"
+per = "hour"
+group = "blood"
+
+[powers."Eat flesh"]
+effect = "note"
+text = "They eat their fill of flesh."
+feeds = true
+
+[powers."Eat a brain"]
+effect = "heal"
+roll = "2d6"
+target = "self"
+feeds = true
 
 [features."knitting bones"]
 text = "Their bones knit back together."

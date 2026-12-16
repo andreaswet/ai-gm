@@ -71,6 +71,8 @@ from aigm.pipeline.companions import bond, companion_deltas
 from aigm.pipeline.crimes import crime_deltas, crimes_brief
 from aigm.pipeline.deaths import dead, death_deltas
 from aigm.pipeline.errands import (
+    ERRAND_SCHEMA,
+    FREED_SCHEMA,
     away_deltas,
     errand_deltas,
     errand_fields,
@@ -1761,50 +1763,46 @@ class TurnPipeline:
             clock=clock_text(new_state.clock, self.ruleset.clock_units()),
             entities=json.dumps(extractor_entities(new_state, hits), sort_keys=True),
         )
-        schema = EXTRACTOR_OUTPUT
+        offered: JSON = {}  # optional fields open this turn, as their schema for this turn
         # The bond-act field only when one PC may have acted toward another (D-102).
         if acts_asked(new_state, pcs_now, acting, player_input):
-            schema = {
-                **schema,
-                "properties": {**schema["properties"], "bond_acts": BOND_ACTS_SCHEMA},
-            }
+            offered["bond_acts"] = BOND_ACTS_SCHEMA
             last = extractor_messages[-1]
             extractor_messages[-1] = {**last, "content": last["content"] + self.prompts.bonds}
         # Naming special finds, only while one here has no name (D-134).
         if naming := named_prompt(new_state, pcs_now, self.ruleset, self.prompts.named):
-            schema = {
-                **schema,
-                "properties": {**schema["properties"], "named_finds": NAMED_SCHEMA},
-            }
+            offered["named_finds"] = NAMED_SCHEMA
             last = extractor_messages[-1]
             extractor_messages[-1] = {**last, "content": last["content"] + naming}
         if law_open(new_state, self.ruleset):  # the law is here, or a fine is owed (D-143)
-            schema = {**schema, "properties": {**schema["properties"], "law": LAW_SCHEMA}}
+            offered["law"] = LAW_SCHEMA
             last = extractor_messages[-1]
             extractor_messages[-1] = {**last, "content": last["content"] + self.prompts.law}
         if plan_fields := plan_schemas(
             plan_offer, self.hidden_plan
         ):  # what the plan released (D-144)
-            schema = {**schema, "properties": {**schema["properties"], **plan_fields}}
+            offered.update(plan_fields)
             last = extractor_messages[-1]
             extractor_messages[-1] = {**last, "content": last["content"] + self.prompts.plan_report}
         if focus_open(new_state, pcs_now):  # habits that pull the scene off the player (D-148)
-            schema = {**schema, "properties": {**schema["properties"], FOCUS: FOCUS_SCHEMA}}
+            offered[FOCUS] = FOCUS_SCHEMA
             last = extractor_messages[-1]
             extractor_messages[-1] = {**last, "content": last["content"] + self.prompts.focus}
         if errand_schema := errand_fields(new_state, self.ruleset, pcs_now):  # D-149
-            schema = {**schema, "properties": {**schema["properties"], **errand_schema}}
+            offered.update(errand_schema)
             last = extractor_messages[-1]
             extractor_messages[-1] = {**last, "content": last["content"] + self.prompts.errand}
         if rumor is not None:  # only when the brief offered one (D-127)
-            schema = {
-                **schema,
-                "properties": {**schema["properties"], "rumors_heard": rumors_heard_schema(rumor)},
-            }
+            offered["rumors_heard"] = rumors_heard_schema(rumor)
+        # The tool schema is the same every turn so the cached prompt holds (D-150); the
+        # message says which optional fields are open, and code drops the rest.
+        last = extractor_messages[-1]
+        extractor_messages[-1] = {**last, "content": last["content"] + _open_fields(offered)}
+        schema = EXTRACTOR_TOOL
         extraction = self._call("extractor", extractor_messages, calls, json_schema=schema)
         extracted: list[StateDelta] = laid
         past_goals: list[StateDelta] = []  # a group's replaced goals (D-080)
-        output = _extractor_output(extraction.text, dropped)
+        output = _only_offered(_extractor_output(extraction.text, dropped), offered)
         facts_saved = 0
         proposals = _proposals(output, dropped)
         # Overused names become rarer, in the record and the narration alike (#232).
@@ -2258,6 +2256,64 @@ class TurnPipeline:
         u = completion.usage
         calls.append(LLMCall(role, completion.text, u.input_tokens, u.output_tokens, u.cost_usd))
         return completion
+
+
+_OPEN_ONLY = "Leave this out unless the message lists it under fields open this turn."
+
+
+def _open_only(spec: JSON) -> JSON:
+    text = spec.get("description")
+    return {**spec, "description": f"{text} {_OPEN_ONLY}" if text else _OPEN_ONLY}
+
+
+_ID_LIST: JSON = {"type": "array", "items": {"type": "string"}}
+_RUMOR_ROWS: JSON = {
+    "type": "array",
+    "items": {
+        "type": "object",
+        "required": ["rumor", "teller"],
+        "properties": {"rumor": {"type": "string"}, "teller": {"type": "string"}},
+    },
+}
+OPTIONAL_FIELDS: JSON = {
+    "bond_acts": BOND_ACTS_SCHEMA,
+    "named_finds": NAMED_SCHEMA,
+    "law": LAW_SCHEMA,
+    "plan_shown": _ID_LIST,
+    "plan_heard": _ID_LIST,
+    FOCUS: FOCUS_SCHEMA,
+    "errands": ERRAND_SCHEMA,
+    "freed": FREED_SCHEMA,
+    "rumors_heard": _RUMOR_ROWS,
+}
+EXTRACTOR_TOOL: JSON = {
+    **EXTRACTOR_OUTPUT,
+    "properties": {
+        **EXTRACTOR_OUTPUT["properties"],
+        **{name: _open_only(spec) for name, spec in OPTIONAL_FIELDS.items()},
+    },
+}
+"""The extractor's schema on every turn: one fixed tool keeps the cached system prompt valid,
+since a changed tool resets the provider's prompt cache (D-150)."""
+
+
+def _open_fields(offered: JSON) -> str:
+    """The message's list of optional fields open this turn. A field whose schema this turn
+    is narrower than the fixed tool's (allowed IDs, the rumor's text) is given in full."""
+    if not offered:
+        return "\n\nFields open this turn: none."
+    lines = [
+        f"- {name}" if spec is OPTIONAL_FIELDS.get(name) else f"- {name}: {json.dumps(spec)}"
+        for name, spec in offered.items()
+    ]
+    return "\n\nFields open this turn:\n" + "\n".join(lines)
+
+
+def _only_offered(output: Any, offered: JSON) -> Any:
+    """The extractor's output without optional fields that weren't open this turn."""
+    if not isinstance(output, dict):
+        return output
+    return {k: v for k, v in output.items() if k not in OPTIONAL_FIELDS or k in offered}
 
 
 def replay(

@@ -802,6 +802,24 @@ class D20:
     def coin_units(self) -> dict[str, int]:
         return dict(self.pack.money)
 
+    def task_action(self, actor: str, roll: str) -> Action | None:
+        """A task's try is an ordinary test of the skill or attribute (D-145)."""
+        rolls = (*self.pack.skills, *self.pack.attributes)
+        return Action("test", actor, {"skill": roll}) if roll in rolls else None
+
+    def task_points(
+        self, actor: str, points: Mapping[str, int], state: JSON
+    ) -> list[StateDelta] | None:
+        """HP (never to 0) or WP a task's try costs (D-145)."""
+        sheet_ = state["entities"].get(actor, {})
+        deltas = []
+        for key, amount in points.items():
+            have = sheet_.get(key)
+            if key not in ("hp", "wp") or type(have) is not int or have - amount < (key == "hp"):
+                return None
+            deltas.append(StateDelta("set", actor, key, have - amount))
+        return deltas
+
     def sentence(self, size: str) -> tuple[int, int]:
         """The law's fine in the smallest coin and the days in the cells (D-143). Our own
         amounts, sized for a pack whose smallest coin is a tenth of the next."""

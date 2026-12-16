@@ -1,0 +1,153 @@
+"""Hard tasks with steps at a place (D-145, issue #640).
+
+A setting pack place may list ``tasks``: a ritual, a cursed mechanism, a trap's works. Each
+names the roll (a skill or attribute in the ruleset's words), the successes it needs, an
+optional limit of failures, the cost of each try (time on the clock, points such as HP or
+WP, an item) and what happens when it is done or failed. The task lives on the place's
+record, under ``tasks``, which only code writes; code adds ``progress``, ``fails`` and a
+``status`` of open, done or failed.
+
+While the party is at a place with an open task, the intent model may name it as ``task``.
+Code then asks the ruleset (:class:`~aigm.ruleset.Tasks`) for its own action for that roll,
+so the roll is an ordinary resolution with the turn's dice. After it, code counts the try,
+charges its cost and closes the task once; the narrator is told the count and only
+describes it.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+
+from aigm.core import CLOCK_TARGET, GameState
+from aigm.pipeline.items import ITEMS, carried
+from aigm.ruleset import JSON, Action, ClockUnit, Ruleset, StateDelta, Tasks
+
+TASKS = "tasks"
+KEYS = ("id", "name", "roll", "successes", "failures", "time", "points", "item", "done", "failed")
+"""What a pack may write for a task; code adds progress, fails and status."""
+
+
+@dataclass(frozen=True)
+class Try:
+    """A try at an open task this turn: where, which, and who rolls."""
+
+    place: str
+    task: JSON
+    actor: str
+
+
+def open_tasks(state: GameState) -> list[tuple[str, JSON]]:
+    """The open tasks at the party's place and the places it is inside."""
+    return [
+        (place.id, t)
+        for place in state.place_chain(state.scene.location)
+        for t in place.attrs.get(TASKS) or []
+        if isinstance(t, dict) and t.get("status", "open") == "open"
+    ]
+
+
+def task_schema(state: GameState) -> JSON | None:
+    """The intent's ``task`` field while a task is open here, else ``None``."""
+    ids = [t["id"] for _, t in open_tasks(state)]
+    if not ids:
+        return None
+    return {
+        "task": {
+            "enum": ids,
+            "description": "Only when the player works at one of the open tasks this turn.",
+        }
+    }
+
+
+def task_lines(state: GameState) -> str:
+    """For the intent and the narrator: each open task here and how far along it is."""
+    lines = []
+    for _, t in open_tasks(state):
+        line = f"- {t['id']}: {t['name']}, rolled with {t['roll']}: {t.get('progress', 0)} of "
+        line += f"{t['successes']} successes"
+        if t.get("failures"):
+            line += f", {t.get('fails', 0)} of {t['failures']} failures allowed"
+        lines.append(line)
+    return "\n".join(lines)
+
+
+def _cost(
+    state: GameState, t: JSON, actor: str, ruleset: Ruleset, units: Sequence[ClockUnit]
+) -> list[StateDelta] | str:
+    """The deltas that charge one try, or why it can't be paid."""
+    deltas: list[StateDelta] = []
+    time = t.get("time")
+    if isinstance(time, dict):
+        unit = next((u for u in units if u.name == time.get("unit")), None)
+        if unit is None:
+            return f"this game's clock has no {time.get('unit')!r}"
+        deltas.append(StateDelta("add", CLOCK_TARGET, "", time["amount"] * unit.size))
+    if isinstance(points := t.get("points"), dict):
+        paid = ruleset.task_points(actor, points, state.to_json())  # type: ignore[attr-defined]
+        if paid is None:
+            return f"{actor} can't pay {points}"
+        deltas += paid
+    if isinstance(item := t.get("item"), str):
+        held = carried(state.entities[actor].attrs)
+        if held.get(item, 0) < 1:
+            return f"{actor} has no {item}"
+        held[item] -= 1
+        deltas.append(StateDelta("set", actor, ITEMS, {k: n for k, n in held.items() if n}))
+    return deltas
+
+
+def task_try(
+    data: object, state: GameState, actor: str, ruleset: Ruleset, units: Sequence[ClockUnit]
+) -> tuple[Try, Action] | str | None:
+    """The try the intent named and the ruleset's action that rolls it; why it is refused;
+    or ``None`` when no task was named."""
+    tid = data.get("task") if isinstance(data, dict) else None
+    if tid is None:
+        return None
+    found = next(((p, t) for p, t in open_tasks(state) if t.get("id") == tid), None)
+    if found is None:
+        return f"there is no open task {tid!r} here"
+    if not isinstance(ruleset, Tasks):
+        return "these rules have no task rolls"
+    action = ruleset.task_action(actor, found[1]["roll"])
+    if action is None:
+        return f"these rules have no roll {found[1]['roll']!r}"
+    if isinstance(cost := _cost(state, found[1], actor, ruleset, units), str):
+        return cost
+    return Try(found[0], found[1], actor), action
+
+
+def task_deltas(
+    tried: Try, success: bool, state: GameState, ruleset: Ruleset, units: Sequence[ClockUnit]
+) -> tuple[list[StateDelta], str]:
+    """Count a try, charge its cost and close the task once; with the brief's line."""
+    cost = _cost(state, tried.task, tried.actor, ruleset, units)
+    deltas = [] if isinstance(cost, str) else cost
+    rows = [dict(t) for t in state.entities[tried.place].attrs.get(TASKS) or []]
+    t = next(r for r in rows if r.get("id") == tried.task["id"])
+    t["progress" if success else "fails"] = t.get("progress" if success else "fails", 0) + 1
+    line = f"{t['name']}: {'a success' if success else 'a failure'}, "
+    line += f"{t.get('progress', 0)} of {t['successes']} successes"
+    if t.get("progress", 0) >= t["successes"]:
+        t["status"] = "done"
+        line += f". The task is done: {t['done']}"
+    elif t.get("failures") and t.get("fails", 0) >= t["failures"]:
+        t["status"] = "failed"
+        line += f". The task has failed: {t.get('failed') or 'it can no longer be done'}"
+    deltas.append(StateDelta("set", tried.place, TASKS, rows))
+    return deltas, (
+        f"\nA try at a task (code counted it; describe only this): {line}. The try cost "
+        f"{_spent(tried.task)}."
+    )
+
+
+def _spent(t: JSON) -> str:
+    parts = []
+    if isinstance(time := t.get("time"), dict):
+        parts.append(f"{time['amount']} {time['unit']}")
+    if isinstance(points := t.get("points"), dict):
+        parts += [f"{n} {k}" for k, n in points.items()]
+    if isinstance(t.get("item"), str):
+        parts.append(f"one {t['item']}")
+    return ", ".join(parts) or "nothing but effort"

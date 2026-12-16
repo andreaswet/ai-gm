@@ -196,6 +196,7 @@ from aigm.pipeline.tables import (
     roll_row,
 )
 from aigm.pipeline.talk import talk_brief, talk_deltas
+from aigm.pipeline.tasks import open_tasks, task_deltas, task_lines, task_schema, task_try
 from aigm.pipeline.treasure import (
     NAMED_SCHEMA,
     clues_brief,
@@ -346,6 +347,8 @@ class TurnPrompts:
     law: str = field(default_factory=lambda: "\n\n" + load_fragment("law", 1))
     """How to report the player's answer to the law, added to the extractor's message while
     the law is at the party's place (D-143)."""
+    task: str = field(default_factory=lambda: load_fragment("task", 1))
+    """How to name work at a task here, added to the intent message (D-145)."""
     plan: str = field(default_factory=lambda: load_fragment("plan", 1))
     """How to use the released parts of a hidden plan, in the narrator's brief (D-144)."""
     plan_report: str = field(default_factory=lambda: "\n\n" + load_fragment("plan_report", 1))
@@ -579,26 +582,32 @@ class TurnPipeline:
         if pressed is None:
             # 1. Intent, with the IDs and names of the entities the player may mean
             known = self.memory.retrieve(state.scene, player_input, self.retrieve_k)
+            messages = self.prompts.intent.render(
+                player_input=player_input,
+                actor=_render_actor(state, pcs, actor or pcs[0]) + bonds_brief(state, pcs),
+                scene=scene_text,
+                action_schema=json.dumps(self.ruleset.action_schema(), sort_keys=True),
+                entities=_render_intent_entities(state, known),
+                recent="\n".join(_turn_line(event) for event in recent[-1:]) or "(none)",
+                people=people_brief(
+                    state, pcs, logged_minds(recent[-1] if recent else None, state, pcs)
+                )
+                or "(none)",
+            )
+            tasks = task_schema(state)
+            if tasks:  # open tasks here the player may work at (D-145)
+                text = "\n\n" + self.prompts.task + "\n" + task_lines(state)
+                messages[-1] = {**messages[-1], "content": messages[-1]["content"] + text}
             intent = self._call(
                 "intent",
-                self.prompts.intent.render(
-                    player_input=player_input,
-                    actor=_render_actor(state, pcs, actor or pcs[0]) + bonds_brief(state, pcs),
-                    scene=scene_text,
-                    action_schema=json.dumps(self.ruleset.action_schema(), sort_keys=True),
-                    entities=_render_intent_entities(state, known),
-                    recent="\n".join(_turn_line(event) for event in recent[-1:]) or "(none)",
-                    people=people_brief(
-                        state, pcs, logged_minds(recent[-1] if recent else None, state, pcs)
-                    )
-                    or "(none)",
-                ),
+                messages,
                 calls,
                 json_schema=_intent_schema(
                     self._environments(state),
                     OMEN_SCHEMA
                     if omen_open(state, self.omens, self.goal, self.ruleset.clock_units())
                     else None,
+                    tasks,
                 ),
             )
             data = _intent_data(intent.text)
@@ -612,6 +621,12 @@ class TurnPipeline:
                 action = replace(action, actor=loose_id(action.actor, state, pcs) or action.actor)
             if action is not None:
                 action = with_loose_target(action, state)
+            # Work at a task here: the ruleset's own roll for it (D-145).
+            tried = task_try(data, state, acting, self.ruleset, self.ruleset.clock_units())
+            if isinstance(tried, str):
+                log.warning("turn %d: refused a task: %s", turn, tried)
+            elif tried is not None:
+                action = tried[1]
             # Foes fight the acting player; an unknown actor becomes freeform below.
             defender = action.actor if action and action.actor in state.entities else acting
             foes = start_foes_in(state, _parse_foes(data, state, defender, turn))
@@ -1523,6 +1538,15 @@ class TurnPipeline:
         # 3d. An omen the GM asked for, at most once a game day (D-128).
         units = self.ruleset.clock_units()
         intent_out = next((_intent_data(c.text) for c in calls if c.role == "intent"), None)
+        # A try at a task here, counted and paid by code (D-145).
+        task_text = ""
+        tried = task_try(intent_out, state, acting, self.ruleset, units)
+        if isinstance(tried, tuple) and action is not None and resolution is not None:
+            if (action.kind, action.params) == (tried[1].kind, tried[1].params):
+                counted, task_text = task_deltas(
+                    tried[0], resolution.success, new_state, self.ruleset, units
+                )
+                new_state = _apply_scene(self.ruleset, new_state, counted, turn, laid, dropped)
         omen = None
         if isinstance(intent_out, dict) and isinstance(intent_out.get("omen"), dict):
             if omen_open(state, self.omens, self.goal, units):
@@ -1557,7 +1581,10 @@ class TurnPipeline:
         brief += rumors_brief(new_state, rumor, self.prompts.rumors)
         tellers = [e for e in new_state.scene.present if e not in pcs_now]
         plan_text, plan_offer = plan_brief(new_state, self.hidden_plan, tellers, self.prompts.plan)
-        brief += plan_text
+        brief += plan_text + task_text
+        if open_tasks(new_state):
+            brief += "\nTasks here (code counts each try; a try is rolled):\n"
+            brief += task_lines(new_state)
         brief += goal_brief(
             new_state,
             self.goal,

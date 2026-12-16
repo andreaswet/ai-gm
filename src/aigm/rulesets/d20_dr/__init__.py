@@ -186,6 +186,19 @@ class D20DR:
     def coin_units(self) -> dict[str, int]:
         return {"silver": 1}
 
+    def task_action(self, actor: str, roll: str) -> Action | None:
+        """A task's try is an ordinary test of the ability (D-145)."""
+        return Action("test", actor, {"ability": roll}) if roll in ABILITIES else None
+
+    def task_points(
+        self, actor: str, points: Mapping[str, int], state: JSON
+    ) -> list[StateDelta] | None:
+        """HP a task's try costs, never to 0 (D-145)."""
+        have = state["entities"].get(actor, {}).get("hp")
+        if set(points) != {"hp"} or type(have) is not int or have - points["hp"] < 1:
+            return None
+        return [StateDelta("set", actor, "hp", have - points["hp"])]
+
     def sentence(self, size: str) -> tuple[int, int]:
         """The law's fine in silver and the days in the cells (D-143); our own amounts."""
         fine, days = SENTENCES.get(size, SENTENCES["minor"])

@@ -204,6 +204,26 @@ text = "The river runs red for an hour."
   crime is wanted there, the law comes; code sets the fine or the time in the
   cells from the rules pack, and what the player can't pay is owed for a week
   (D-143). Without a keeper anywhere, crimes are only remembered (D-083).
+- **Tasks** are optional on a place: up to five hard tasks that take several
+  tries, such as a ritual or a cursed mechanism (D-145). Each `[[places.tasks]]`
+  has an `id`, a `name`, the `roll` (a skill or attribute in the rules pack's
+  words), the `successes` it needs, an optional `failures` limit, the cost of
+  each try (`time = { amount = 1, unit = "stretch" }` in the rules' clock
+  units, `points = { wp = 1 }`, an `item` used up), and the `done` and
+  optional `failed` texts. The rules roll each try; code counts it, charges
+  the cost and ends the task once.
+
+```toml
+[[places.tasks]]
+id = "wheel"
+name = "Free the cursed mill wheel"
+roll = "Mending"
+successes = 3
+failures = 2
+time = { amount = 1, unit = "stretch" }
+done = "The wheel turns again and the curse on the mill lifts."
+failed = "The wheel cracks; the curse holds for good."
+```
 - **Placed treasure** is optional on a place: `specials` lists treasures laid
   there the first time the party arrives (D-138). Either write one out (name,
   history, category, item, effect) or name a rules-pack card by its ID, such as

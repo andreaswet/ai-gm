@@ -16,7 +16,7 @@ from aigm.pipeline.people import PERSONALITIES, Personality
 from aigm.pipeline.plan import Clue, Move, Plan
 from aigm.pipeline.prepared import RUMOR_LIMIT, Goal, Rumor
 from aigm.pipeline.tables import ROW_LIMIT, Row
-from aigm.ruleset import FOE_DISTANCE_MAX, START_DISTANCE, RulesPackError
+from aigm.ruleset import FOE_DISTANCE_MAX, JSON, START_DISTANCE, RulesPackError
 
 _PACK_ID = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_-]*")
 _PLACE_ID = re.compile(r"[a-z0-9][a-z0-9_]*")
@@ -897,6 +897,10 @@ def _place(index: int, row: dict[str, object], errors: list[str]) -> Entity | No
             errors.append(f"{label}: law must be at most {LAW_LIMIT} words")
         elif law is not None:
             attrs["law"] = " ".join(law.split())
+    if "tasks" in row:  # hard tasks with steps, counted by code (D-145)
+        tasks = _tasks(row["tasks"], label, errors)
+        if tasks:
+            attrs["tasks"] = tasks
     if "treasure" in row:  # cards drawn from the rules pack's deck on first entry (D-134)
         if type(row["treasure"]) is not int or not 1 <= row["treasure"] <= 10:
             errors.append(f"{label}: treasure needs a whole number of cards from 1 to 10")
@@ -945,6 +949,74 @@ def _specials(value: object, label: str, errors: list[str]) -> list[dict[str, st
     return rows
 
 
+def _tasks(value: object, label: str, errors: list[str]) -> list[JSON]:
+    """A place's hard tasks: id, name, roll, successes, and optional failures, time, points,
+    item, done and failed. The rules check the roll and the costs when a try is made."""
+    if not isinstance(value, list) or not 1 <= len(value) <= 5:
+        errors.append(f"{label}: tasks needs a list of 1 to 5 tasks")
+        return []
+    rows: list[JSON] = []
+    for i, row in enumerate(value):
+        where = f"{label} tasks[{i}]"
+        if not isinstance(row, dict) or set(row) - set(TASK_KEYS):
+            errors.append(f"{where}: a task has only {', '.join(TASK_KEYS)}")
+            continue
+        texts = {
+            k: _text(row.get(k), f"{where} {k}", errors) for k in ("id", "name", "roll", "done")
+        }
+        failed = row.get("failed")
+        whole = {k: row.get(k) for k in ("successes", "failures") if k in row}
+        time, points, item = row.get("time"), row.get("points"), row.get("item")
+        if any(v is None for v in texts.values()):
+            continue
+        if any(type(n) is not int or not 1 <= n <= 20 for n in whole.values()) or (
+            "successes" not in whole
+        ):
+            errors.append(f"{where}: successes (and failures) are whole numbers from 1 to 20")
+        elif time is not None and not (
+            isinstance(time, dict)
+            and set(time) == {"amount", "unit"}
+            and type(time["amount"]) is int
+            and time["amount"] >= 1
+            and isinstance(time["unit"], str)
+        ):
+            errors.append(f"{where}: time needs a whole amount and a clock unit's name")
+        elif points is not None and not (
+            isinstance(points, dict)
+            and points
+            and all(isinstance(k, str) and type(n) is int and n >= 1 for k, n in points.items())
+        ):
+            errors.append(f"{where}: points needs whole amounts of 1 or more by name, such as hp")
+        elif item is not None and not (isinstance(item, str) and item.strip()):
+            errors.append(f"{where}: item must be an item's name")
+        elif failed is not None and not (isinstance(failed, str) and failed.strip()):
+            errors.append(f"{where}: failed must be text")
+        elif any(t["id"] == texts["id"] for t in rows):
+            errors.append(f"{where}: task IDs must be unique at a place")
+        else:
+            task: JSON = {k: " ".join(v.split()) for k, v in texts.items() if v}
+            task.update(whole)
+            for key, extra in (("time", time), ("points", points), ("item", item)):
+                if extra is not None:
+                    task[key] = extra
+            if failed is not None:
+                task["failed"] = " ".join(failed.split())
+            rows.append(task)
+    return rows
+
+
+TASK_KEYS = (
+    "id",
+    "name",
+    "roll",
+    "successes",
+    "failures",
+    "time",
+    "points",
+    "item",
+    "done",
+    "failed",
+)
 LAW_LIMIT = 12
 """Words in who keeps a place's law, such as "the town watch" (D-143)."""
 PLACE_NOTES_LIMIT = 200

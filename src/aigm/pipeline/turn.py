@@ -122,6 +122,7 @@ from aigm.pipeline.minds import (
     people_sheets,
 )
 from aigm.pipeline.names import rarer_names
+from aigm.pipeline.orders import order_marks, orders_brief, parse_orders, unmarked
 from aigm.pipeline.people import (
     MORE_SCHEMA,
     PERSONALITIES,
@@ -347,6 +348,8 @@ class TurnPrompts:
     law: str = field(default_factory=lambda: "\n\n" + load_fragment("law", 1))
     """How to report the player's answer to the law, added to the extractor's message while
     the law is at the party's place (D-143)."""
+    order: str = field(default_factory=lambda: load_fragment("order", 1))
+    """How to list orders to companions in ``also``, added to the intent message (D-146)."""
     task: str = field(default_factory=lambda: load_fragment("task", 1))
     """How to name work at a task here, added to the intent message (D-145)."""
     plan: str = field(default_factory=lambda: load_fragment("plan", 1))
@@ -594,6 +597,9 @@ class TurnPipeline:
                 )
                 or "(none)",
             )
+            if any(bond(state, e) is not None for e in state.scene.present):
+                text = "\n\n" + self.prompts.order  # orders to companions (D-146)
+                messages[-1] = {**messages[-1], "content": messages[-1]["content"] + text}
             tasks = task_schema(state)
             if tasks:  # open tasks here the player may work at (D-145)
                 text = "\n\n" + self.prompts.task + "\n" + task_lines(state)
@@ -784,9 +790,16 @@ class TurnPipeline:
         # 2a. Other player characters' actions in the same message, outside fights (issue 164).
         # Each is resolved with its own roll; the first action that resolves leads the turn.
         also: list[tuple[Action, Resolution]] = []
-        if pressed is None and not (foes or state.fight):
+        # Orders to companions, in or out of a fight (D-146).
+        orders = (
+            parse_orders(data, state, pcs, first_actor or acting, self.ruleset, turn)
+            if pressed is None
+            else []
+        )
+        if pressed is None and (not (foes or state.fight) or orders):
             taken = {first_actor} if first_actor else set()
-            more = _parse_also(data, pcs, taken, turn)
+            more = [] if foes or state.fight else _parse_also(data, pcs, taken, turn)
+            more += orders
             if action is not None and resolution is not None and more:
                 # The lead's roll may offer choices (a push): settle it first, then the others.
                 lead = tuple(self.ruleset.choices(action, resolution, acting_state.to_json()))
@@ -963,6 +976,10 @@ class TurnPipeline:
         ruleset = self.ruleset
         for action in actions:
             rolled = len(dice.log)
+            action, risky = unmarked(action)
+            if risky and not (earlier and earlier[-1][1].success):
+                log.warning("turn %d: dropped order %r: not persuaded", turn, action)
+                continue
             try:
                 if action.actor not in scratch.entities:
                     raise IntentError(f"unknown actor {action.actor!r}")
@@ -1555,10 +1572,14 @@ class TurnPipeline:
             else:
                 log.warning("turn %d: refused an omen: none is due today", turn)
         took_part = {acting, *(a.actor for a, _ in also)}
+        pcs_then = state.pcs(self.player_id)
         for done in (resolution, *parts):  # others the ruleset says took part (issue #201)
             if done is not None:
                 took_part.update(str(e) for e in done.details.get("acting", []))
         brief += _passive_pcs(new_state, self.player_id, took_part)
+        brief += orders_brief(new_state, intent_out, new_state.pcs(self.player_id), took_part)
+        marks = order_marks(new_state, [a.actor for a, _ in also if a.actor not in pcs_then])
+        new_state = _apply_scene(self.ruleset, new_state, marks, turn, laid, dropped)
         brief += player_factions(new_state) + groups_brief(new_state) + crimes_brief(new_state)
         coins = self.ruleset.coin_units() if isinstance(self.ruleset, Coins) else {}
         brief += law_brief(new_state, self.ruleset, self.ruleset.clock_units(), coins)

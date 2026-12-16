@@ -472,6 +472,15 @@ class Coins(Protocol):
 
 
 @runtime_checkable
+class Orders(Protocol):
+    """Optional: the test a risky order to a companion needs (D-035, D-146)."""
+
+    def order_test(self, actor: str, companion: str) -> Action | None:
+        """The ruleset's action for ``actor`` persuading ``companion``, or ``None``."""
+        ...
+
+
+@runtime_checkable
 class Tasks(Protocol):
     """Optional: rolls for a hard task a setting place names (D-145)."""
 

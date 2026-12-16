@@ -186,6 +186,10 @@ class D20DR:
     def coin_units(self) -> dict[str, int]:
         return {"silver": 1}
 
+    def order_test(self, actor: str, companion: str) -> Action | None:
+        """A risky order is a presence test (D-146)."""
+        return Action("test", actor, {"ability": "presence"})
+
     def task_action(self, actor: str, roll: str) -> Action | None:
         """A task's try is an ordinary test of the ability (D-145)."""
         return Action("test", actor, {"ability": roll}) if roll in ABILITIES else None

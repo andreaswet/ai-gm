@@ -148,6 +148,7 @@ def test_only_the_loaded_prompt_versions_are_kept() -> None:
         "law.v1.md",
         "plan.v1.md",
         "task.v1.md",
+        "order.v1.md",
         "plan_report.v1.md",
     }
     assert loaded == TurnPrompts(

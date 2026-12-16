@@ -8,6 +8,10 @@ Rumors are released by code. At creation code shuffles them with seeded dice; a 
 available at a time. A present person may tell the one the brief offers, and the
 extractor's ``rumors_heard`` marks it heard. When no available rumor is left unheard, the
 next ones open. A rumor whose site the party has already reached is passed over.
+
+A pack may keep its rumors in the listed order (D-156), such as a series of missions: none
+is shuffled, one is open at a time, and the next opens once the last open one's site is
+reached.
 """
 
 from __future__ import annotations
@@ -63,15 +67,18 @@ def notes_brief(
     return f"\n{guide}\n" + "\n".join(lines)
 
 
-def start_rumors(rumors: Sequence[Rumor], dice: Dice) -> JSON | None:
-    """The campaign's rumor record at creation: a seeded order, the first few open."""
+def start_rumors(rumors: Sequence[Rumor], dice: Dice, in_order: bool = False) -> JSON | None:
+    """The campaign's rumor record at creation: a seeded order, the first few open; or the
+    listed order with one open (D-156)."""
     if not rumors:
         return None
     order = [r.id for r in rumors]
-    for i in range(len(order) - 1, 0, -1):  # Fisher-Yates with logged dice (golden rule 3)
-        (j,) = dice.roll(1, i + 1, label=BACKGROUND + "rumor order")
+    for i in range(len(order) - 1, 0, -1) if not in_order else ():
+        (j,) = dice.roll(1, i + 1, label=BACKGROUND + "rumor order")  # Fisher-Yates, logged dice
         order[i], order[j - 1] = order[j - 1], order[i]
     record: JSON = {"order": order, "open": 0, "heard": [], "reached": []}
+    if in_order:
+        record["in_order"] = True
     return _released(record, {r.id: r.site for r in rumors})
 
 
@@ -85,8 +92,16 @@ def _available(record: JSON, sites: Mapping[str, str]) -> list[str]:
 
 
 def _released(record: JSON, sites: Mapping[str, str]) -> JSON:
-    """Open the next rumors while none is left to hear."""
+    """Open the next rumors while none is left to hear; in listed order, the next one once
+    the last open one's site is reached."""
     record = {**record}
+    if record.get("in_order"):
+        order, reached = record["order"], set(record["reached"])
+        while record["open"] < len(order) and (
+            record["open"] == 0 or sites.get(order[record["open"] - 1]) in reached
+        ):
+            record["open"] += 1
+        return record
     while not _available(record, sites) and record["open"] < len(record["order"]):
         record["open"] = min(record["open"] + RUMORS_OPEN, len(record["order"]))
     return record

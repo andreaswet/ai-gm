@@ -95,6 +95,7 @@ from aigm.session.settings import (
     CARD,
     SettingPack,
     SettingPackError,
+    SoloStartError,
     load_setting,
     place_position,
     rules_pack_folder,
@@ -546,6 +547,8 @@ def _initialize_campaign(
     if start is not None and setting is None:
         raise KeyError("a start needs a setting")
     chosen = setting.find_start(start) if setting is not None and start is not None else None
+    if chosen is not None and chosen.solo and more_names:
+        raise SoloStartError(f"{chosen.title!r} is a solo start: make one character only")
     player = Entity(PLAYER_ID, "character", ruleset.new_character({"name": name}))
     members = [player] + [
         Entity(f"pc{i}", "character", ruleset.new_character({"name": other}))
@@ -575,7 +578,7 @@ def _initialize_campaign(
         # A prepared campaign's hidden record, rolled from the campaign seed (D-127).
         dice = Dice(turn_seed(seed, 0))
         record = {
-            "rumors": start_rumors(setting.rumors, dice),
+            "rumors": start_rumors(setting.rumors, dice, setting.rumors_in_order),
             "goal": start_goal(setting.goal, dice),
         }
         state.campaign = {k: v for k, v in record.items() if v is not None} or None

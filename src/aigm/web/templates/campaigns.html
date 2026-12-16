@@ -44,7 +44,7 @@
     <label class="field-label" for="start">Start</label>
     <select id="start" name="start" aria-describedby="start-help">
       <option value="">Write my own start</option>
-      {% for setting in settings %}{% for start in setting.starts %}<option value="{{ start.id }}">{{ setting.name }} · {{ start.title }} ({{ start.pace }})</option>{% endfor %}{% endfor %}
+      {% for setting in settings %}{% for start in setting.starts %}<option value="{{ start.id }}">{% if start.solo %}One hero only · {% endif %}{{ setting.name }} · {{ start.title }} ({{ start.pace }})</option>{% endfor %}{% endfor %}
     </select>
     <p class="section-note" id="start-help">A ready-made situation from the setting, relaxed or straight into action.</p>
     <label class="field-label" for="rules">Rules pack</label>

@@ -95,6 +95,11 @@ notes = "Goblins sleep in the loft by day. A loose stone by the wheel hides a si
   offered one open rumor to tell if it fits; once told it shows on the Jobs tab.
   When every open rumor is heard, or its site already reached, the next three
   open (D-127).
+- **Rumors in order** is optional: `rumors_in_order = true`, near the top before
+  the first `[[places]]` block, keeps the rumors in the order listed, for a
+  series of missions handed out one after another. Code doesn't shuffle them;
+  one is open at a time, and the next opens once the party reaches the site of
+  the one before (D-156).
 
 ```toml
 [[rumors]]
@@ -286,6 +291,9 @@ job_examples = ["clear a lair", "hunt a beast", "lay a ghost to rest"]
   first turn and get their sheet from the rules pack then. An optional
   `distance` (0 to 100 meters) puts them that far away when the fight begins,
   such as archers on a ledge; without it they start in melee.
+- A start may say **`solo = true`** when it is written for one hero (D-156).
+  The new-campaign form marks it "One hero only", and a campaign with more
+  than one character name can't use it.
 
 ```toml
 [[starts.foes]]

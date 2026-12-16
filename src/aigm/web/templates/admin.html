@@ -6,6 +6,7 @@
   </header>
   <section class="campaign-section flow" aria-labelledby="settings-heading">
     <h2 id="settings-heading">Setting packs</h2>
+    {% for setting_error in setting_errors %}<p role="alert" class="notice">{{ setting_error }}</p>{% endfor %}
     {% if settings %}
       <dl class="ledger">
         {% for setting in settings %}

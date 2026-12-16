@@ -51,7 +51,7 @@
         <p class="notice storage-warning" role="alert">
           <strong>Server storage is nearly full.</strong>
           Free up space or increase the server’s storage.
-          <a href="{{ url_for('admin').path }}#storage-heading">See how much is used</a>.
+          {% if request.url.path != url_for('admin').path %}<a href="{{ url_for('admin').path }}#storage-heading">See how much is used</a>.{% endif %}
         </p>
       {% endif %}
       {% endblock %}

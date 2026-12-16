@@ -40,7 +40,6 @@
       <option value="">None</option>
       {% for setting in settings %}<option value="{{ setting.id }}">{{ setting.name }}</option>{% endfor %}
     </select>
-    {% for setting_error in setting_errors %}<p role="alert" class="notice">{{ setting_error }}</p>{% endfor %}
     <label class="field-label" for="start">Start</label>
     <select id="start" name="start" aria-describedby="start-help">
       <option value="">Write my own start</option>

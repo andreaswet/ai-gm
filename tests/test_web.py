@@ -367,7 +367,9 @@ def test_campaign_form_offers_valid_settings_and_resumes_at_the_start(
     assert '<option value="">None</option>' in page
     assert '<option value="brackenreach">Brackenreach</option>' in page
     assert '<option value="broken">' not in page
-    assert "is missing its setting.toml" in page
+    assert "is missing its setting.toml" not in page  # pack errors are for the owner (D-166)
+    assert '<p role="alert" class="notice">' in client.get("/admin").text
+    assert "is missing its setting.toml" in client.get("/admin").text
 
     form = {"csrf": token, "name": "mapped", "ruleset": "simple_d6", "character": "Rowan"}
     broken = client.post("/campaigns", data={**form, "setting": "broken"})
@@ -1135,7 +1137,9 @@ def test_first_moves_hint_only_without_a_ready_made_start(
     form = {"csrf": token, "ruleset": "simple_d6", "character": "Rowan", "setting": "brackenreach"}
     client.post("/campaigns", data={**form, "name": "own"})
     client.post("/campaigns", data={**form, "name": "brawl", "start": "washed_ashore"})
-    assert 'id="first-moves"' in client.get("/campaigns/own").text
+    client.post("/campaigns", data={**form, "name": "pair", "character": "Rowan, Wren"})
+    assert "what your hero does first" in client.get("/campaigns/own").text
+    assert "what your heroes do first" in client.get("/campaigns/pair").text
     assert 'id="first-moves"' not in client.get("/campaigns/brawl").text
     client.post("/campaigns/own/turn", data={"action": ACTION, "csrf": token})
     assert 'id="first-moves"' not in client.get("/campaigns/own").text
@@ -1162,8 +1166,10 @@ def test_storage_warning_is_private_and_logs_once_per_crossing(
 
     token = login(client)
     create_campaign(client, token)
-    assert STORAGE_WARNING in client.get("/").text
+    assert "See how much is used" in client.get("/").text
     assert STORAGE_WARNING in client.get("/campaigns/first").text
+    admin = client.get("/admin").text  # the figures are right there: no link to itself
+    assert STORAGE_WARNING in admin and "See how much is used" not in admin
     assert caplog.text.count("Storage is 81.0% used") == 1
 
     used = 80

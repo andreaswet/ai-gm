@@ -3,7 +3,8 @@
 Every screen change follows this guide (D-132). The `ui-ux` agent in
 `.claude/agents/ui-ux.md` plans and checks changes against it, and Codex reviews
 against it. It builds on D-028 (book theme), D-065, D-076 and D-155 (dice), D-074
-(theme tokens, light and dark) and the UI critiques of 8 and 10 December.
+(theme tokens, light and dark), D-166 (the admin page) and the UI critiques of
+8 and 10 December.
 
 When a rule here and a decision in `docs/decisions/` differ, the decision wins.
 Then fix this guide in the same PR.
@@ -80,6 +81,8 @@ characters.
 
 - Player words only. Never show internal keys or codes (`max_wp`, `kit1`,
   `new_place`), folder names, file sizes or raw field dumps.
+- The "Packs and storage" page (`/admin`, D-166) is for the server's owner and
+  is the one place that may show folder names, file sizes and storage figures.
 - Rules words come from the ruleset or the pack, never from core or a template
   (golden rule 2). A template shows what the ruleset gives it.
 - Verb first, then the target: "Attack [Marsh orc]".

@@ -242,14 +242,13 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
             when = datetime.fromtimestamp(played).strftime("%-d %b %Y")
             note = f"Last played {when}" if turns else "Not started yet"
             saved.append((played, path.stem, " · ".join(filter(None, (note, place)))))
-        settings, setting_errors = list_settings(data_dir)
+        settings, _ = list_settings(data_dir)  # pack errors show on /admin only (D-166)
         return render(
             request,
             "campaigns.html",
             campaigns=[(name, note) for _, name, note in sorted(saved, reverse=True)],
             rules=rules_choices(data_dir),
             settings=settings,
-            setting_errors=setting_errors,
             error=error,
             status_code=status_code,
         )
@@ -267,13 +266,14 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
     ) -> Response:
         """Setting and rules pack uploads and server storage, away from the players' list."""
         _, folders = storage_entries(data_dir)
-        settings, _ = list_settings(data_dir)
+        settings, setting_errors = list_settings(data_dir)
         return render(
             request,
             "admin.html",
             folder_sizes=folders,
             rules_packs=rules_choices(data_dir),
             settings=settings,
+            setting_errors=setting_errors,
             upload_errors=upload_errors,
             upload_kind=upload_kind,
             status_code=status_code,

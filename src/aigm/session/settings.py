@@ -16,6 +16,7 @@ from aigm.pipeline.people import PERSONALITIES, Personality
 from aigm.pipeline.plan import Clue, Move, Plan
 from aigm.pipeline.prepared import RUMOR_LIMIT, Goal, Rumor
 from aigm.pipeline.tables import ROW_LIMIT, Row
+from aigm.pipeline.threats import Threat
 from aigm.ruleset import FOE_DISTANCE_MAX, JSON, START_DISTANCE, RulesPackError
 
 _PACK_ID = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_-]*")
@@ -146,6 +147,8 @@ class SettingPack:
     """The campaign's hidden plan, moving on the game clock (D-144)."""
     rumors_in_order: bool = False
     """Rumors open one at a time in the listed order, not shuffled (D-156)."""
+    threats: dict[str, Threat] = field(default_factory=dict)
+    """Dangers that grow while the party lingers, by place ID (D-160)."""
 
     @property
     def has_map_tab(self) -> bool:
@@ -348,6 +351,7 @@ def load_setting_pack(folder: Path) -> SettingPack:
     place_notes: dict[str, str] = {}
     place_maps: dict[str, Path] = {}
     gates: dict[str, dict[str, int]] = {}
+    threats: dict[str, Threat] = {}
     rows = data.get("places")
     if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
         errors.append("places must be a list of place tables")
@@ -373,6 +377,9 @@ def load_setting_pack(folder: Path) -> SettingPack:
                         place_maps[place.id] = site_map
                 except (OSError, ValueError) as exc:
                     errors.append(f"{place.id} map: {exc}")
+            if place is not None and "threat" in row:
+                if (threat := _threat(row["threat"], place.id, errors)) is not None:
+                    threats[place.id] = threat
             if place is not None and "notes" in row:
                 note = _limited(row, "notes", f"{place.id} notes", PLACE_NOTES_LIMIT, errors)
                 if note is not None:
@@ -455,6 +462,7 @@ def load_setting_pack(folder: Path) -> SettingPack:
         place_maps,
         plan,
         in_order is True,
+        threats,
     )
 
 
@@ -1041,6 +1049,20 @@ PLACE_NOTES_LIMIT = 200
 """Words in a place's hidden notes, as for a person's (D-032, D-127)."""
 BACKGROUND_LIMIT = 300
 """Words in the hidden campaign background (D-127)."""
+
+
+THREAT_LIMIT = 30
+"""Words in each text of a place's threat (D-160)."""
+
+
+def _threat(table: object, place: str, errors: list[str]) -> Threat | None:
+    """A place's threat: what the danger is and what happens when it strikes."""
+    if not isinstance(table, dict) or table.keys() != {"text", "strikes"}:
+        errors.append(f"{place} threat needs text and strikes, and nothing else")
+        return None
+    text = _limited(table, "text", f"{place} threat text", THREAT_LIMIT, errors)
+    strikes = _limited(table, "strikes", f"{place} threat strikes", THREAT_LIMIT, errors)
+    return Threat(text, strikes) if text and strikes else None
 
 
 def _limited(

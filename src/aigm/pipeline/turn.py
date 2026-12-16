@@ -242,6 +242,7 @@ from aigm.pipeline.tasks import (
     task_schema,
     task_try,
 )
+from aigm.pipeline.threats import Threat, threat_deltas
 from aigm.pipeline.treasure import (
     NAMED_SCHEMA,
     clues_brief,
@@ -579,6 +580,8 @@ class TurnPipeline:
     """The setting's encounter tables by region place ID (D-128)."""
     omens: Sequence[Row] = ()
     """The setting's omen table, until the campaign goal is reached (D-128)."""
+    threats: Mapping[str, Threat] = field(default_factory=dict)
+    """Dangers that grow while the party lingers, by place ID (D-160)."""
     hidden_plan: Plan | None = None
     """The setting's hidden plan, moving on the game clock (D-144)."""
 
@@ -1649,6 +1652,10 @@ class TurnPipeline:
             new_state, new_state.pcs(self.player_id), units, dice, quiet
         )
         new_state = _apply_scene(self.ruleset, new_state, came_back, turn, laid, dropped)
+        # A place's threat grows with time spent there (D-160).
+        grown, threat_text = threat_deltas(state, new_state, self.threats, units)
+        new_state = _apply_scene(self.ruleset, new_state, grown, turn, laid, dropped)
+        brief += threat_text
         # A try at a task here, counted and paid by code (D-145).
         task_text = ""
         tried = task_try(intent_out, state, acting, self.ruleset, units)

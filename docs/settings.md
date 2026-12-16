@@ -157,6 +157,11 @@ text = "A purse with the widow's mark lies in the goblins' loft."
   must carry before it can go in, such as `gate = { "crown piece" = 4 }`. The
   narrator is told the place is shut, and a move into it (or a place inside it)
   is refused until the party holds the items (D-127).
+- **Threat** is optional on a place: `threat = { text = "...", strikes = "..." }`,
+  each at most 30 words. While the party is at or inside the place, code keeps a
+  danger level from 1 to 6. It rises by one on each turn that takes a stretch of
+  game time or more; at 6 the narrator is told the threat strikes now and the
+  level goes back to 1. The play screen shows "Danger here: N of 6" (D-160).
 
 ```toml
 [goal]

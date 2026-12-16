@@ -48,6 +48,41 @@ function showSheet(id) {
   });
 }
 sheetTabs.forEach((tab) => tab.addEventListener("click", () => showSheet(tab.dataset.sheet)));
+// Each hero's sheet shows one part at a time behind tabs (D-168). The open tab is kept for the
+// browser tab's session, by name, so it stays put across turns and heroes.
+const partKey = "aigm-sheet-part";
+function showPart(list, name) {
+  const tabs = [...list.querySelectorAll("[role=tab]")];
+  const pick = tabs.find((t) => t.dataset.tab === name) || tabs[0];
+  tabs.forEach((t) => {
+    const on = t === pick;
+    t.setAttribute("aria-selected", String(on));
+    t.tabIndex = on ? 0 : -1;
+    document.getElementById(t.getAttribute("aria-controls")).hidden = !on;
+  });
+  return pick;
+}
+document.querySelectorAll(".sheet-tabs").forEach((list) => {
+  list.hidden = false;
+  list.closest(".sheet").classList.add("tabbed");
+  showPart(list, sessionStorage.getItem(partKey));
+  list.addEventListener("click", (event) => {
+    const tab = event.target.closest("[role=tab]");
+    if (!tab) return;
+    sessionStorage.setItem(partKey, tab.dataset.tab);
+    document.querySelectorAll(".sheet-tabs").forEach((l) => showPart(l, tab.dataset.tab));
+  });
+  list.addEventListener("keydown", (event) => {
+    const tabs = [...list.querySelectorAll("[role=tab]")];
+    const at = tabs.indexOf(document.activeElement);
+    const to = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: tabs.length - 1 }[event.key];
+    if (at < 0 || to === undefined) return;
+    event.preventDefault();
+    const next = tabs[(to + tabs.length) % tabs.length];
+    next.focus();
+    next.click();
+  });
+});
 showSheet("");
 document.querySelector("#open-sheet")?.addEventListener("click", () => {
   showSheet(document.querySelector("#actor")?.value || "");

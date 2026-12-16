@@ -807,7 +807,7 @@ class D20DR:
             close=action.params.get("close") is True,
             over=over,
         )
-        more = self._more_attacks(state, changes, action, target, dice)
+        more = self._more_attacks(state, changes, action, target, dice, strike)
         told = [  # the roll card shows the first attack and tells the others below it
             f"Next attack: d20 {s.d20} {s.modifier:+d} vs DR {s.dr}, {_struck(s)}." for s in more
         ]
@@ -838,13 +838,21 @@ class D20DR:
         )
 
     def _more_attacks(
-        self, state: JSON, changes: Changes, action: Action, target: str, dice: Dice
+        self,
+        state: JSON,
+        changes: Changes,
+        action: Action,
+        target: str,
+        dice: Dice,
+        first: fight.Strike,
     ) -> list[fight.Strike]:
         """The extra attacks a condition gives in a turn, at the same target while it
-        stands and the weapon is ready."""
+        stands and the weapon is ready; a fumble ends the turn."""
         out: list[fight.Strike] = []
         actor = action.actor
         for _ in range(fight.attacks_a_turn(self.pack, changes[actor], changes.clock) - 1):
+            if (out[-1] if out else first).fumble:
+                break
             weapon = fight.weapon_in_hand(self.pack, changes[actor])
             if weapon is not None and weapon.gun:
                 if weapon.name not in (changes[actor].get("loaded") or ()):
@@ -1814,7 +1822,9 @@ class D20DR:
             options.append(("reroll", "Reroll the d20"))
         if not resolution.success and test.get("d20") != 1 and "dr" not in spent:
             options.append(("dr", f"Lower the DR by {fight.LUCK_DR}"))
-        if own is not None and own.hit and "max" not in spent:
+        first = resolution.details.get("first")  # the luck changes the first attack only
+        hit = first.get("hit") is True if isinstance(first, dict) else own and own.hit
+        if hit and "max" not in spent:
             options.append(("max", "Deal the most damage"))
         if test.get("d20") == 1 and "fumble" not in spent:
             options.append(("fumble", "Cancel the fumble"))
@@ -1832,9 +1842,11 @@ class D20DR:
         spent = [*(resolution.details.get("luck_spent") or ()), pick.option]
         test = resolution.details["test"]
         magic = action.kind in MAGIC_TESTS
+        kept = resolution.details.get("rolls") if pick.option != "reroll" or magic else None
         over = fight.Overrides(
-            # Magic may roll its Spirit test twice: its kept rolls give the d20s back.
-            d20=None if pick.option == "reroll" or magic else test.get("d20"),
+            # Kept rolls give the d20s back in order (magic may test twice, a turn may
+            # hold more attacks); a reroll rolls anew.
+            d20=None if pick.option == "reroll" or isinstance(kept, list) else test.get("d20"),
             dr_shift=fight.LUCK_DR * spent.count("dr"),
             max_damage="max" in spent,
             no_fumble="fumble" in spent,
@@ -1853,7 +1865,6 @@ class D20DR:
         # A reroll rolls everything anew; any other spend keeps the other rolls as they fell.
         # Magic rerolls only its Spirit tests (the caster's and a helper's): the day's casts
         # and the power's rolls stay.
-        kept = resolution.details.get("rolls") if pick.option != "reroll" or magic else None
         if magic and pick.option == "reroll" and isinstance(kept, list):
             spirit = self.pack.abilities["spirit"].name
             casters = [action.actor, action.params.get("helper")]
@@ -1962,6 +1973,8 @@ class D20DR:
         fighting = bool(state.get("fight"))
         casting.return_from_death(self.pack, changes, _party(state), fighting)
         growth.rise_again(self.pack, changes, _heroes(state), dice)
+        if not state.get("fight"):  # however the fight ended, its conditions end with it
+            fight.end_fight_conditions(self.pack, changes, changes.ids())
         if not changes.deltas:
             return None
         return Resolution(True, " ".join(changes.notes), changes.deltas, {"notes": changes.notes})

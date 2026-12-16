@@ -146,3 +146,34 @@ def test_a_fight_start_test_must_name_known_conditions(tmp_path):
     toml.write_text(toml.read_text().replace('fail = "frantic"', 'fail = "dizzy"'))
     with pytest.raises(Exception, match="unknown condition"):
         with_rules_pack(tmp_path / "p")
+
+
+def _frantic(rs, **ann) -> dict:
+    state = _state(rs, ["deep visions"], conditions=["frantic"], weapon="Club", **ann)
+    state["fight"] = {"first": "pcs", "round": 1, "foes": ["rat"]}
+    return state
+
+
+def test_luck_on_the_first_attack_keeps_the_next_one_as_it_fell(rs):
+    from aigm.ruleset import Pick
+
+    state = _frantic(rs, luck=2)
+    attack = Action("attack", "ann", {"target": "rat"})
+    done = rs.resolve(attack, state, Script(5, 18, 3))  # a miss, then a hit for 3
+    options = [o for o, _ in rs.choices(attack, done, state)[0].options]
+    assert "max" not in options  # the first attack missed: nothing to make the most of
+    lowered = rs.choose(attack, done, Pick("luck", "dr"), state, Script(2))
+    # DR 16 - 4: d20 5 still misses; the second attack keeps its 18 and its 3.
+    assert lowered.summary == "Ann attacks Rat: miss; then hit for 3"
+
+
+def test_a_fumble_ends_the_turn(rs):
+    state = _frantic(rs)
+    done = rs.resolve(Action("attack", "ann", {"target": "rat"}), state, Script(1, 1))
+    assert done.summary.startswith("Ann attacks Rat: miss (fumble)") and "then" not in done.summary
+
+
+def test_a_fight_that_ended_elsewhere_still_ends_its_conditions(rs):
+    state = _state(rs, ["deep visions"], conditions=["frantic", "poisoned"])
+    done = rs.upkeep(state, Dice(1))
+    assert _sets(done)["conditions"] == ["poisoned"]

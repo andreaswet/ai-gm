@@ -679,7 +679,9 @@ def dawn(pack: RulesPack, changes: Changes, party: list[str], dice: Dice) -> Non
                     changes.set(eid, SOAKED, today)
             if type(char.get(DAWN)) is int and char[DAWN] < today:
                 changes.set(eid, DAWN, today)  # nor hungry ones
-            if any(f.hunger for f in held):  # a day begun dead costs no hunger
+            died = char.get("died_at")
+            began_dead = type(died) is not int or died // DAY < today
+            if began_dead and any(f.hunger for f in held):  # a day begun dead costs no hunger
                 old = char.get(FED) if isinstance(char.get(FED), list) else []
                 if today not in old:
                     fed = [d for d in old if type(d) is int]

@@ -164,3 +164,12 @@ def test_the_first_dawn_after_a_revival_still_rolls_luck(rs):
     assert [d.value for d in rs.upkeep(dead, Dice(1)).deltas if d.path == "_dawn"] == [5]
     alive = _state(rs, ["cat luck"], clock=DAY * 6 + 5, _dawn=5)
     assert any(d.path == "luck" for d in rs.upkeep(alive, Dice(1)).deltas)
+
+
+def test_dying_for_a_moment_keeps_the_days_hunger(rs):
+    dead = _state(rs, ["rot"], clock=DAY * 3 + DAY // 2, _dawn=3, dead=True, hp=0)
+    dead["entities"]["ann"]["died_at"] = DAY * 3 + DAY // 2
+    assert rs.upkeep(dead, Dice(1)) is None  # died today: the day began alive
+    back = _state(rs, ["rot"], clock=DAY * 4 + 5, _dawn=3)
+    done = rs.upkeep(back, Script(1))
+    assert "Ann did not feed and loses 1 HP." in done.details["notes"]

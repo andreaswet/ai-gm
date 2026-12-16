@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% from "_story_turn.html" import story_turn %}
 {% from "_dice_panel.html" import dice_panel %}
-{% from "_portrait.html" import portrait_controls with context %}
+{% from "_portrait.html" import portrait_controls, profile_opener, person_profile with context %}
 {% macro health_bar(entity) %}
   {% if entity.health is not none %}
     {% set current, maximum = entity.health %}
@@ -35,7 +35,8 @@
 {% endmacro %}
 {% macro name_plate(entity, in_party) %}
   <li class="name-plate{% if in_party %} in-party{% endif %}{% if entity.foe %} foe{% endif %}">
-    {% if entity.id in portraits %}<img class="plate-portrait" src="{{ url_for('portrait', name=name, character=entity.id).path }}" alt="">
+    {% if not in_party and entity.id in profiles %}{{ profile_opener(entity.id, entity.title, false) }}
+    {% elif entity.id in portraits %}<img class="plate-portrait" src="{{ url_for('portrait', name=name, character=entity.id).path }}" alt="">
     {% else %}<span class="face" aria-hidden="true">{{ entity.title[:1] }}</span>{% endif %}
     <strong>{{ entity.title }}</strong>
     {% if entity.foe %}<span class="plate-role foe-tag">Foe</span>
@@ -481,6 +482,7 @@
         {{ bonds(pc_id) }}
         {% endfor %}
       </dialog>
+      {% for person in profiles.values() %}{{ person_profile(person) }}{% endfor %}
       {% if kept.items %}
       <dialog class="drawer" id="items" aria-labelledby="items-heading">
         <header class="sheet-heading">

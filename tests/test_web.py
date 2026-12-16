@@ -1593,7 +1593,8 @@ def test_combat_roll_slip_and_scene_health(web_config: Path) -> None:
         combat = page.split('aria-label="Turn 2"', 1)[1].split("</article>", 1)[0]
         assert "<dt>Result</dt>" not in combat
 
-    assert re.findall(r'<meter.*?aria-label="(.*?) HP"', play) == [
+    rail = play.split('class="scene-rail"', 1)[1].split("</aside>", 1)[0]
+    assert re.findall(r'<meter.*?aria-label="(.*?) HP"', rail) == [
         "Rowan",
         "Hound",
         "Mill guard",
@@ -2426,7 +2427,22 @@ def test_a_foe_met_gets_a_portrait_from_the_people_tab_and_on_the_board(
     assert "Replace portrait" in people and "Remove portrait" in people
     assert client.get("/campaigns/road/portrait/orc").content == PNG
 
+    # The portrait opens the person's profile: the picture and what the People tab shows.
+    assert 'data-opens="profile-orc" aria-haspopup="dialog">' in people
+    profile = people.split('<dialog class="drawer profile" id="profile-orc"', 1)[1]
+    profile = profile.split("</dialog>", 1)[0]
+    assert (
+        '<img class="profile-picture" loading="lazy" src="/campaigns/road/portrait/orc"' in profile
+    )
+    assert '<h2 id="profile-name-orc">Orc</h2>' in profile and 'aria-label="Orc HP"' in profile
+    assert "Upload portrait" not in profile and "Replace portrait" not in profile
+
     play = client.get("/campaigns/road").text
+    # On the play page the foe's plate portrait opens the same profile; a hero's does not.
+    assert 'data-opens="profile-orc" aria-haspopup="dialog" aria-label="About Orc">' in play
+    assert (
+        play.count("data-opens=") == 1 and '<dialog class="drawer profile" id="profile-orc"' in play
+    )
     assert '<img class="plate-portrait" src="/campaigns/road/portrait/orc"' in play
     # The board marker shows the picture, clipped to the foe's square, with its mark on a badge.
     assert '<image href="/campaigns/road/portrait/orc"' in play

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_portrait.html" import portrait_controls with context %}
+{% from "_portrait.html" import portrait_controls, profile_opener, person_profile with context %}
 {% set campaign_title = name|replace("-", " ") %}
 {% block title %}People · {{ campaign_title }} · AI Game Master{% endblock %}
 {% block body_attributes %} class="single-page reading-page people-page"{% endblock %}
@@ -12,9 +12,8 @@
     <ul class="people-list">
       {% for person in people %}
         <li class="person" id="person-{{ person.id }}">
-          {% if person.id in portraits %}<img class="plate-portrait" src="{{ url_for('portrait', name=name, character=person.id).path }}" alt="">
-          {% else %}<span class="face" aria-hidden="true">{{ person.name[:1] }}</span>{% endif %}
-          <h2>{{ person.name }}</h2>
+          <h2>{{ profile_opener(person.id, person.name) }}</h2>
+          {{ person_profile(person) }}
           {% if person.place %}<p class="section-note">Last seen · {{ person.place }}</p>{% endif %}
           {% if person.step %}
             <p class="relationship">
@@ -23,7 +22,7 @@
                      aria-label="How {{ person.name }} feels about you: {{ person.step }}">{{ person.step }}</meter>
             </p>
           {% endif %}
-          {% if person.health %}<p class="person-health">HP {{ person.health[0] }} / {{ person.health[1] }}</p>{% endif %}
+          {% if person.health %}<p class="person-health">{{ person.health[0] }} / {{ person.health[1] }} HP</p>{% endif %}
           {% if person.description %}<p>{{ person.description }}</p>{% endif %}
           {% set refused = error and error_for == person.id %}
           <details class="person-portrait"{% if refused %} open{% endif %}>

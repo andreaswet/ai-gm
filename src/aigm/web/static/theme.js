@@ -19,3 +19,9 @@ document.addEventListener("click", (event) => {
     // The switch still works for this page.
   }
 });
+
+// A button with data-opens shows the dialog of that id (a person's profile).
+document.addEventListener("click", (event) => {
+  const opener = event.target.closest("[data-opens]");
+  if (opener) document.getElementById(opener.dataset.opens)?.showModal();
+});

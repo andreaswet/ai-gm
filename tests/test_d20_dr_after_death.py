@@ -48,6 +48,23 @@ def test_bones_reform_when_the_killing_dice_roll_low(rs):
     assert "Ann's knitting bones: rolls 2 (3 or less), comes back with 1 HP." in changes.notes
 
 
+def test_reforming_ends_bleeding(rs):
+    changes = Changes(_state(rs, features=["knitting bones"], hp=0, bleeding={"dies_at": 99}))
+    take_damage(changes, "ann", 3, Script(1), rs.pack, pc=True, spec=Roll(1, 6))
+    assert changes["ann"]["hp"] == 1 and changes["ann"]["bleeding"] is None
+
+
+def test_magic_with_a_spirit_bonus_still_offers_its_dice(rs):
+    from aigm.rulesets.d20_dr import casting
+    from aigm.rulesets.d20_dr.magic import Effect
+
+    smite = Effect("Smite", "harm", roll=Roll(1, 6), spirit=True)
+    changes = Changes(_state(rs, features=["knitting bones"]))
+    changes._entities["zed"] = {"kind": "character", "name": "Zed", "spirit": 0}
+    casting.apply(smite, rs.pack, changes, "zed", ["ann"], Script(5, 2), ["ann"])
+    assert changes["ann"]["hp"] == 1 and not changes["ann"].get("dead")
+
+
 def test_bones_stay_down_on_a_high_roll_or_without_dice(rs):
     changes = Changes(_state(rs, features=["knitting bones"]))
     take_damage(changes, "ann", 5, Script(5), rs.pack, pc=True, spec=Roll(1, 6))

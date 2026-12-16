@@ -187,6 +187,8 @@ def _reforms(changes: Changes, eid: str, spec: Roll, dice: Dice, pack: RulesPack
         changes.notes.append(f"{said}, does not reform.")
         return False
     changes.set(eid, "hp", 1)
+    if changes[eid].get("bleeding"):
+        changes.set(eid, "bleeding", None)
     changes.notes.append(f"{said}, comes back with 1 HP.")
     return True
 

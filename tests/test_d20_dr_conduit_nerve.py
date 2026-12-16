@@ -177,3 +177,17 @@ def test_a_fight_that_ended_elsewhere_still_ends_its_conditions(rs):
     state = _state(rs, ["deep visions"], conditions=["frantic", "poisoned"])
     done = rs.upkeep(state, Dice(1))
     assert _sets(done)["conditions"] == ["poisoned"]
+
+
+def test_luck_that_ends_the_turn_sooner_leaves_one_attack(rs):
+    from aigm.ruleset import Pick
+
+    state = _frantic(rs, luck=2)
+    state["entities"]["rat"]["hp"] = 2
+    attack = Action("attack", "ann", {"target": "rat"})
+    done = rs.resolve(attack, state, Script(13, 18, 3))  # a miss, then a hit for 3
+    lowered = rs.choose(attack, done, Pick("luck", "dr"), state, Script(2))
+    assert lowered.summary == "Ann attacks Rat: hit for 2"  # its own damage, rolled anew
+    (card,) = rs.roll_cards(lowered)
+    assert card.title == "Ann → Rat" and card.notes == ()
+    assert "max" in [o for o, _ in rs.choices(attack, lowered, state)[0].options]

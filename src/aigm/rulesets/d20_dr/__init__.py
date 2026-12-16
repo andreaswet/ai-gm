@@ -829,11 +829,9 @@ class D20DR:
                 "slip": strike.rows,
                 "notes": changes.notes,
                 "attack": {"name": who, "target": whom, **turn},
-                **(
-                    {"first": {"hit": strike.hit, "damage": strike.damage}, "more": told}
-                    if more
-                    else {}
-                ),
+                # Always written, so a luck spend that ends the turn sooner clears them.
+                "first": {"hit": strike.hit, "damage": strike.damage} if more else None,
+                "more": told,
             },
         )
 
@@ -850,7 +848,7 @@ class D20DR:
         stands and the weapon is ready; a fumble ends the turn."""
         out: list[fight.Strike] = []
         actor = action.actor
-        for _ in range(fight.attacks_a_turn(self.pack, changes[actor], changes.clock) - 1):
+        for n in range(2, fight.attacks_a_turn(self.pack, changes[actor], changes.clock) + 1):
             if (out[-1] if out else first).fumble:
                 break
             weapon = fight.weapon_in_hand(self.pack, changes[actor])
@@ -865,7 +863,7 @@ class D20DR:
                     changes,
                     actor,
                     target,
-                    dice,
+                    fight.Labelled(dice, f"(attack {n})"),
                     target_is_pc=target in self._pcs(state, actor),
                     close=action.params.get("close") is True,
                 )

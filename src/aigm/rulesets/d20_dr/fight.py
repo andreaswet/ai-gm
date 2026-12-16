@@ -568,6 +568,18 @@ class KeptDice(Dice):
         return list(self._kept)
 
 
+class Labelled(Dice):
+    """Dice that add a word to every label, so a turn's later attack keeps its own rolls
+    apart from the first's when a luck spend gives them back."""
+
+    def __init__(self, inner: Dice, suffix: str) -> None:
+        super().__init__(inner.seed, inner.log)
+        self._inner, self._suffix = inner, suffix
+
+    def roll(self, count: int, sides: int, label: str = "") -> tuple[int, ...]:
+        return self._inner.roll(count, sides, f"{label} {self._suffix}")
+
+
 def rolls_since(dice: Dice, start: int) -> list[JSON]:
     """The rolls made since ``start``, as JSON for a resolution's details."""
     return [

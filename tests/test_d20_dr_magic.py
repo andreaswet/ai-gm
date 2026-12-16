@@ -317,3 +317,21 @@ def test_a_helper_with_no_casts_today_leaves_the_caster_alone(rs):
     after = _apply(state, done)
     assert not done.success and after["entities"]["bob"]["casts"] == {"day": 0, "left": 0}
     assert after["entities"]["ann"]["rituals_locked"] == {"Cold fire": DAY}
+
+
+def test_a_helpers_new_day_is_kept_and_a_solo_caster_is_a_pc(rs):
+    state = _state(rs, rituals=["Cold fire"])
+    state["entities"]["bob"] = {**state["entities"]["ann"], "name": "Bob"}
+    state["scene"]["present"].append("bob")
+    done = _do(
+        rs,
+        state,
+        "cast_ritual",
+        Script(4, 2, 15, 3),
+        ritual="Cold fire",
+        targets=["rat"],
+        helper="bob",
+    )
+    assert _apply(state, done)["entities"]["bob"]["casts"] == {"day": 0, "left": 3}
+    here, pcs = rs._magic_here({**state, "party": []}, "ann")
+    assert pcs == ["ann"]

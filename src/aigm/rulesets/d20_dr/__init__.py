@@ -928,9 +928,8 @@ class D20DR:
         return self._done(here, "cargo", changes)
 
     def _magic_here(self, state: JSON, actor: str) -> tuple[set[str], list[str]]:
-        party = list(state.get("party") or [])
         here = {*((state.get("scene") or {}).get("present") or ()), actor}
-        return here, party
+        return here, self._pcs(state, actor)
 
     def _magic_result(
         self, ok: bool, summary: str, changes: Changes, strike: fight.Strike | None

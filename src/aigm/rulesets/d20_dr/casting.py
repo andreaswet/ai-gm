@@ -291,8 +291,9 @@ def cast(
     theirs: JSON = {}
     if helper is not None:  # their day is rolled now, so a roll of none still stands
         theirs = _today(magic, changes, helper, dice)
+        if theirs != changes[helper].get("casts"):
+            changes.set(helper, "casts", theirs)  # a new day's roll stands, used or not
         if int(theirs.get("left", 0)) <= 0:
-            changes.set(helper, "casts", theirs)
             changes.notes.append(f"{changes.name(helper)} has no rituals left to help with.")
             helper = None
     shift, minutes = TIMES[time]

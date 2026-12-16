@@ -86,7 +86,7 @@ def test_disarm_has_a_bane_against_two_hands_and_the_weapon_lands_away() -> None
     game = state(weapon="Hookblade")
     order = RULES.press("p", "disarm", "raider", game)
     result = RULES.resolve(order, game, Dice(1))
-    assert "Raider holds it in both hands" in result.details["banes"]
+    assert "they hold it in both hands" in result.details["banes"]
     game = state()
     result = RULES.resolve(RULES.press("p", "disarm", "raider", game), game, Dice(1))
     away = [d.value for d in result.deltas if d.path == "weapon_away"]
@@ -107,13 +107,13 @@ def test_the_holders_blow_has_a_boon_and_cannot_be_parried() -> None:
     game = state()
     game["fight"]["grapples"] = {"p": "raider"}
     result = RULES.resolve(Action("attack", "p", {"target": "raider"}), game, Dice(3))
-    assert "holding Raider" in result.details["boons"] and "reaction" not in result.details
+    assert "you hold them" in result.details["boons"] and "reaction" not in result.details
 
 
 def test_toppling_a_many_legged_foe_has_a_bane() -> None:
     game = state(nature=["many-legged"])
     result = RULES.resolve(RULES.press("p", "topple", "raider", game), game, Dice(1))
-    assert "Raider stands on many legs" in result.details["banes"]
+    assert "stands on many legs" in result.details["banes"]
 
 
 def test_marbles_trip_a_humanoid_on_its_next_move() -> None:

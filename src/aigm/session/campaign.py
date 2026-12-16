@@ -74,6 +74,7 @@ from aigm.ruleset import (
     AbilityRow,
     AttackRecord,
     Bar,
+    Button,
     CharacterCreation,
     Choice,
     CreationError,
@@ -88,6 +89,7 @@ from aigm.ruleset import (
     Pick,
     Resolution,
     RollCard,
+    RollPreviews,
     Ruleset,
     SheetLayout,
     SheetView,
@@ -747,6 +749,13 @@ def delete_campaign(path: Path) -> None:
         lock.release()
 
 
+def _shared(rows: list[tuple[str, ...]]) -> tuple[str, tuple[str, ...]]:
+    """The parts every row has, joined with " · ", and what each row adds to them."""
+    shared = [part for part in rows[0] if all(part in row for row in rows)]
+    extra = tuple(" · ".join(p for p in row if p not in shared) for row in rows)
+    return " · ".join(shared), extra
+
+
 class CampaignSession:
     """A campaign that is open for play. Use :meth:`open` or :meth:`create`."""
 
@@ -1119,7 +1128,30 @@ class CampaignSession:
         it is in a fight, else the first player character."""
         with self._open():
             state = self._state
-        return self.ruleset.panel(actor or self._due(state), state.to_json())
+        actor = actor or self._due(state)
+        raw = state.to_json()
+        panel = self.ruleset.panel(actor, raw)
+        if panel is None:
+            return None
+        return replace(panel, buttons=tuple(self._with_roll(b, actor, raw) for b in panel.buttons))
+
+    def _with_roll(self, button: Button, actor: str, state: JSON) -> Button:
+        """The button with the roll a press makes, when the ruleset can tell (D-165): one
+        short line and its reasons, what every option shares on the button, the rest on
+        each option."""
+        if not isinstance(self.ruleset, RollPreviews) or not button.enabled or button.intent:
+            return button
+        values = [value for value, _ in button.options] or [None]
+        previews = [self.ruleset.roll_preview(actor, button.id, v, state) for v in values]
+        rolls, roll_extra = _shared([p.parts if p else () for p in previews])
+        whys, why_extra = _shared([p.reasons if p else () for p in previews])
+        return replace(
+            button,
+            roll=rolls,
+            option_rolls=roll_extra if button.options and any(roll_extra) else (),
+            why=whys,
+            option_whys=why_extra if button.options and any(why_extra) else (),
+        )
 
     def turn_of(self) -> str | None:
         """The player character whose turn it is in a fight, or ``None`` (D-044)."""
@@ -1566,7 +1598,10 @@ class CampaignSession:
         raw = state.to_json()
         out = []
         for pc in state.party or [self._player_id]:
-            rows = self.ruleset.ability_rows(pc, raw)
+            rows = tuple(
+                replace(r, use=self._with_roll(r.use, pc, raw)) if r.use else r
+                for r in self.ruleset.ability_rows(pc, raw)
+            )
             if rows:
                 attrs = state.entities[pc].attrs
                 wp = attrs.get("wp")

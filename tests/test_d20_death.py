@@ -112,7 +112,7 @@ def test_a_failed_check_on_coming_back_draws_an_injury_that_gives_a_bane() -> No
     assert result.details["deaths"][0]["injury"] == "cracked ribs"
     attribute, _ = RS._target(state["entities"]["pc"], "Blades", "Wren")  # noqa: SLF001
     assert RS._condition_banes(state["entities"]["pc"], attribute) == [  # noqa: SLF001
-        "injury: cracked ribs"
+        "cracked ribs (injury)"
     ]
     assert "severe injury: cracked ribs" in RS.narration_brief(result)
 

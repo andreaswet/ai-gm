@@ -10,7 +10,7 @@ import pytest
 from aigm import registry
 from aigm.core import FIGHT_TARGET
 from aigm.dice import Dice, Roll
-from aigm.ruleset import Action, IntentError
+from aigm.ruleset import Action, IntentError, RollPreview
 from aigm.rulesets.d20 import D20
 from aigm.rulesets.d20 import fight as fights
 from aigm.rulesets.d20.pack import Mishap
@@ -86,6 +86,7 @@ def test_a_stuck_weapon_takes_a_strength_roll_to_pull_free() -> None:
     assert pc["weapon"] is None and pc["dropped_weapon"] == "Sword" and pc["weapon_stuck"]
     buttons = {b.id: b for b in rules.panel("pc", after).buttons}
     assert buttons["pick_up"].label == "Pull weapon free" and buttons["pick_up"].enabled
+    assert rules.roll_preview("pc", "pick_up", None, after) == RollPreview(("MIG 11",))  # D-165
     failed = rules.resolve(Action("pick_up", "pc"), after, Scripted(18))  # MIG 11
     assert not failed.success and failed.deltas == []
     freed = rules.resolve(Action("pick_up", "pc"), after, Scripted(3))

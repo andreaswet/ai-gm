@@ -76,6 +76,7 @@ These are limits, not targets. A screen that hits one must change its layout
 | Panel open by default on a phone | At most 40% of the screen height. |
 | One line of a list row | Name, one number, one state word. Details open on tap. |
 | Choice explanation | One line per choice. |
+| Button sub-line | One line; reasons go in a fold (D-165). |
 | Cut-off content | Never. If something can overflow, it scrolls with a visible edge, or it folds. |
 
 Always check the **worst case**, not the usual one: 4 or more foes, 20 or more

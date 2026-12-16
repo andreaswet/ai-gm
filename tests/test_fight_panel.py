@@ -271,7 +271,7 @@ def test_a_button_with_several_targets_opens_one_button_per_target(
         client.post("/login", data={"password": "pw", "csrf": token})
         page = client.get("/campaigns/fight").text
     attack = page.split('<details class="fight-pick" name="fight-pick">')[1].split("</details>")[0]
-    assert '<summary class="button secondary">Attack</summary>' in attack
+    assert '<summary class="button secondary"><span>Attack<span class="fight-roll">' in attack
     assert attack.count('<input type="hidden" name="button" value="attack">') == 2
     assert '<input type="hidden" name="option" value="orc">' in attack
     assert '<input type="hidden" name="option" value="imp">' in attack

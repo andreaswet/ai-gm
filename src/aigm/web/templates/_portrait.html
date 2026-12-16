@@ -20,3 +20,44 @@
     {% endif %}
   </div>
 {% endmacro %}
+{# What the player knows about someone they met, opened from that person's portrait. Only what
+   the People tab shows (D-032): the hidden sheet stays hidden. #}
+{% macro profile_opener(person_id, title, named=true) %}
+  <button class="profile-open" type="button" data-opens="profile-{{ person_id }}" aria-haspopup="dialog"{% if not named %} aria-label="About {{ title }}"{% endif %}>
+    {% if person_id in portraits %}<img class="plate-portrait" src="{{ url_for('portrait', name=name, character=person_id).path }}" alt="">
+    {% else %}<span class="face" aria-hidden="true">{{ title[:1] }}</span>{% endif %}
+    {% if named %}<span class="profile-open-name">{{ title }}</span>{% endif %}
+  </button>
+{% endmacro %}
+{% macro person_profile(person) %}
+  <dialog class="drawer profile" id="profile-{{ person.id }}" aria-labelledby="profile-name-{{ person.id }}">
+    <form method="dialog" class="profile-close"><button aria-label="Close">×</button></form>
+    {% if person.id in portraits %}<img class="profile-picture" loading="lazy" src="{{ url_for('portrait', name=name, character=person.id).path }}" alt="">
+    {% else %}<span class="face profile-face" aria-hidden="true">{{ person.name[:1] }}</span>{% endif %}
+    <div class="profile-body">
+      <h2 id="profile-name-{{ person.id }}">{{ person.name }}</h2>
+      {% set down = person.health and person.health[0] == 0 %}
+      {% if person.role or down %}
+        <p class="profile-meta"><span>{{ person.role or "" }}</span>{% if down %}<span class="down-word">Down</span>{% endif %}</p>
+      {% endif %}
+      {% if person.place %}<p class="section-note">Last seen · {{ person.place }}</p>{% endif %}
+      {% if person.health %}
+        <div class="cast-health{% if down %} down{% endif %}">
+          <meter min="0" max="{{ person.health[1] }}" value="{{ person.health[0] }}" aria-label="{{ person.name }} HP"></meter>
+          <span>{{ person.health[0] }} / {{ person.health[1] }} HP</span>
+        </div>
+      {% endif %}
+      {% if person.step %}
+        <p class="relationship">
+          <span class="relationship-step">{{ person.step }}</span>
+          <meter min="-100" max="100" low="-20" high="20" optimum="100" value="{{ person.score }}"
+                 aria-label="How {{ person.name }} feels about you: {{ person.step }}">{{ person.step }}</meter>
+        </p>
+      {% endif %}
+      {% if person.description %}
+        <h3 class="kicker">What you know</h3>
+        <p>{{ person.description }}</p>
+      {% endif %}
+    </div>
+  </dialog>
+{% endmacro %}

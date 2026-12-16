@@ -445,7 +445,7 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
   line-height: 1.2;
 }
 .name-plate.in-party { min-inline-size: 8.5rem; }
-.name-plate > :is(.face, .plate-portrait) { grid-row: 1 / span 3; align-self: center; }
+.name-plate > :is(.face, .plate-portrait, .profile-open) { grid-row: 1 / span 3; align-self: center; }
 .name-plate strong {
   align-self: center;
   display: -webkit-box;
@@ -474,10 +474,10 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
   color: var(--on-binding);
   font: 700 1.25rem/1 var(--display);
 }
-.in-party > :is(.face, .plate-portrait) { border-radius: var(--radius); }
+.in-party :is(.face, .plate-portrait) { border-radius: var(--radius); }
 /* A hero's bars run under the portrait and name, at full width, so HP and WP read in full
    in a narrow rail (#563). */
-.name-plate.in-party > :is(.face, .plate-portrait) { grid-row: auto; }
+.name-plate.in-party > :is(.face, .plate-portrait, .profile-open) { grid-row: auto; }
 .name-plate.in-party > .cast-health { grid-column: 1 / -1; }
 .name-plate.in-party strong { -webkit-line-clamp: 3; line-clamp: 3; }
 
@@ -553,7 +553,9 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
     border: 0;
     background: none;
   }
-  .name-plate.in-party > :is(.face, .plate-portrait) {
+  /* A companion's portrait sits in its profile button; the button fills the card's width. */
+  .name-plate.in-party > .profile-open { order: 0; display: block; inline-size: 100%; }
+  .name-plate.in-party :is(.face, .plate-portrait) {
     order: 0;
     inline-size: 100%;
     block-size: 4.5rem;
@@ -571,7 +573,7 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
   .name-plate.in-party > .cast-health > span { font-size: 0; }
   .name-plate.in-party .down-word { margin-inline-start: var(--space-1); font-size: .8125rem; line-height: 1; }
   .name-plate.in-party > .cast-health meter { block-size: .375rem; }
-  .name-plate.in-party:has(.cast-health.down) > :is(.face, .plate-portrait) { filter: grayscale(1); opacity: .55; }
+  .name-plate.in-party:has(.cast-health.down) :is(.face, .plate-portrait) { filter: grayscale(1); opacity: .55; }
   .name-plate.in-party strong {
     order: 2;
     align-self: stretch;
@@ -584,10 +586,10 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
   }
   /* While a fight panel or a waiting roll is open, the cards drop their portraits to give the
      story more room. */
-  .single-play:has(.fight-panel[open], .waiting-panel) .in-party > :is(.face, .plate-portrait) { display: none; }
+  .single-play:has(.fight-panel[open], .waiting-panel) .in-party > :is(.face, .plate-portrait, .profile-open) { display: none; }
 }
 @media (max-width: 43rem) and (max-height: 34rem) {
-  .in-party > :is(.face, .plate-portrait) { display: none; }
+  .in-party > :is(.face, .plate-portrait, .profile-open) { display: none; }
 }
 
 .visually-hidden, .scene-rail > h2 {
@@ -905,6 +907,70 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 }
 
 .drawer::backdrop { background: var(--shadow); }
+
+/* A person's profile, opened from their portrait: the picture at full width, then what the
+   player knows. The whole drawer is the one scroll area. */
+.profile-open {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-block-size: 2.75rem;
+  max-inline-size: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.profile-open:hover .profile-open-name { text-decoration: underline; }
+.drawer.profile { padding: 0; }
+.profile-close { position: sticky; inset-block-start: 0; z-index: 1; block-size: 0; }
+.profile-close button {
+  position: absolute;
+  inset: var(--space-3) var(--space-3) auto auto;
+  inline-size: 2.75rem;
+  block-size: 2.75rem;
+  border: var(--stroke) solid var(--rule);
+  border-radius: 50%;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 1.5rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.profile-picture {
+  display: block;
+  inline-size: 100%;
+  aspect-ratio: 3 / 4;
+  max-block-size: 60dvh;
+  object-fit: cover;
+  object-position: top;
+}
+.profile-face { inline-size: 6rem; margin: var(--space-5) auto var(--space-6); border-radius: var(--radius); font-size: 3rem; }
+.profile-body {
+  position: relative;
+  margin-block-start: -4rem;
+  padding: 3rem clamp(var(--space-5), 5vw, var(--space-6)) var(--space-6);
+  background: linear-gradient(transparent, var(--paper) 3rem);
+}
+.profile-face + .profile-body { margin-block-start: 0; padding-block-start: 0; background: none; }
+.profile-body > * + * { margin-block-start: var(--space-3); }
+.profile-body h2 { font-size: 2rem; line-height: 1.1; overflow-wrap: break-word; }
+.profile-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+  color: var(--muted);
+  font-size: .8125rem;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+}
+.profile-body .kicker { font-size: .8125rem; }
+.profile-body .cast-health { font-size: .875rem; }
+.profile-body .cast-health meter { block-size: .5rem; }
+.profile-body .relationship meter { max-inline-size: none; }
 .drawer[open] { animation: turn-in .25s ease-out; }
 .drawer .sheet-heading { border: 0; padding-block-start: 0; }
 .drawer .sheet-heading .button { white-space: nowrap; }
@@ -1471,7 +1537,7 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 .person h2 { font-size: 1.75rem; }
 .person p { margin-block-start: var(--space-2); }
 .person > p:not([class]) { clear: both; }
-.person :is(.face, .plate-portrait) { float: inline-start; inline-size: 3rem; margin-inline-end: var(--space-3); font-size: 1.5rem; }
+.person .profile-open :is(.face, .plate-portrait) { flex: none; inline-size: 3rem; font-size: 1.5rem; }
 .person-portrait { clear: both; margin-block-start: var(--space-3); }
 .person-portrait > summary { display: flex; align-items: center; min-block-size: 2.75rem; cursor: pointer; }
 .person-portrait .portrait-controls { margin-block-start: var(--space-2); }

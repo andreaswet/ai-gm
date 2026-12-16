@@ -298,3 +298,22 @@ def test_a_helper_who_carries_the_ritual_spends_a_cast(rs):
     assert done.success and after["entities"]["bob"]["casts"] == {"day": 0, "left": 0}
     with pytest.raises(IntentError, match="again today"):
         _do(rs, after, "cast_ritual", Dice(1), ritual="Cold fire", targets=["rat"], helper="bob")
+
+
+def test_a_helper_with_no_casts_today_leaves_the_caster_alone(rs):
+    state = _state(rs, rituals=["Cold fire"])
+    bob = {**state["entities"]["ann"], "name": "Bob", "spirit": -3}
+    state["entities"]["bob"] = bob
+    state["scene"]["present"].append("bob")
+    done = _do(
+        rs,
+        state,
+        "cast_ritual",
+        Script(4, 1, 2, 2),
+        ritual="Cold fire",
+        targets=["rat"],
+        helper="bob",
+    )
+    after = _apply(state, done)
+    assert not done.success and after["entities"]["bob"]["casts"] == {"day": 0, "left": 0}
+    assert after["entities"]["ann"]["rituals_locked"] == {"Cold fire": DAY}

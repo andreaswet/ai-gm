@@ -288,6 +288,13 @@ def cast(
         changes.set(eid, "casts", casts)  # a day's roll of none still stands
         changes.notes.append(f"{who} has cast all the rituals they can today.")
         return None, None
+    theirs: JSON = {}
+    if helper is not None:  # their day is rolled now, so a roll of none still stands
+        theirs = _today(magic, changes, helper, dice)
+        if int(theirs.get("left", 0)) <= 0:
+            changes.set(helper, "casts", theirs)
+            changes.notes.append(f"{changes.name(helper)} has no rituals left to help with.")
+            helper = None
     shift, minutes = TIMES[time]
     if blood:
         changes.notes.append(f"{who} spills {blood} HP in blood.")
@@ -300,9 +307,6 @@ def cast(
     rows: list[list[str]] = []
     strike = fight.test(pack, changes, eid, "spirit", dr, dice, rows, over)
     if helper is not None and not strike.hit:  # the other caster's test can carry it
-        theirs = _today(magic, changes, helper, dice)
-        if int(theirs.get("left", 0)) <= 0:
-            raise IntentError(f"{changes.name(helper)} has no rituals left today")
         strike = fight.test(pack, changes, helper, "spirit", dr, dice, rows, over)
         if strike.hit:  # their cast is spent; a failure locks the ritual for them too
             changes.set(helper, "casts", {**theirs, "left": int(theirs["left"]) - 1})

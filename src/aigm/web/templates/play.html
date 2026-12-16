@@ -211,7 +211,7 @@
 {% block page %}
   {% set kept = namespace(items=false) %}
   {% if summary %}{% for sheet in [summary.sheet] + summary.party|map(attribute=2)|list %}{% if "items" in sheet or "coins" in sheet %}{% set kept.items = true %}{% endif %}{% endfor %}{% endif %}{% if summary and summary.gear %}{% set kept.items = true %}{% endif %}
-  {% set orders_each = summary and summary.party|length > 1 and not turn_of and not waiting and not ended %}
+  {% set orders_each = summary and summary.party|length > 1 and not in_fight and not turn_of and not waiting and not ended %}
   <div class="wrapper">
     <div class="folio single-play">
       {% if scene and (scene.present or (scene.player and scene.player.health is not none)) %}

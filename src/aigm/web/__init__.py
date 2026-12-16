@@ -561,6 +561,7 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
             panel_actor=panel_actor,
             first_moves=not history and summary.scene == OPENING_SCENE,
             turn_of=session.turn_of(),
+            in_fight=session.in_fight(),
             latest=latest,
             usage=session.usage(),
             narrator=session.narrator_input(),
@@ -973,6 +974,14 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
                     for pc, text in zip(who, order, strict=False)
                     if pc in names and text.strip()
                 ]
+                if session.in_fight():  # in a fight each hero acts at their card
+                    return play_page(
+                        request,
+                        name,
+                        session,
+                        status_code=409,
+                        error="Orders are for turns outside a fight.",
+                    )
                 if not given:
                     return play_page(
                         request,

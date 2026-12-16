@@ -360,8 +360,8 @@ class TurnPrompts:
     judge: PromptTemplate
     foe: PromptTemplate
     foe_choice: PromptTemplate = field(default_factory=lambda: load_prompt("foe_choice", 3))
-    sheet: PromptTemplate = field(default_factory=lambda: load_prompt("sheet", 3))
-    sheet_more: PromptTemplate = field(default_factory=lambda: load_prompt("sheet_more", 2))
+    sheet: PromptTemplate = field(default_factory=lambda: load_prompt("sheet", 4))
+    sheet_more: PromptTemplate = field(default_factory=lambda: load_prompt("sheet_more", 3))
     summary: PromptTemplate = field(default_factory=lambda: load_prompt("summary", 1))
     jobs: str = field(default_factory=lambda: load_fragment("jobs", 1))
     """How to make up a good job, added to the narrator's brief (D-064)."""
@@ -418,8 +418,8 @@ class TurnPrompts:
         judge: int = 1,
         foe: int = 3,
         foe_choice: int = 3,
-        sheet: int = 3,
-        sheet_more: int = 2,
+        sheet: int = 4,
+        sheet_more: int = 3,
         summary: int = 1,
     ) -> TurnPrompts:
         """Load the given revision of each prompt from ``prompts/``; defaults are the latest."""

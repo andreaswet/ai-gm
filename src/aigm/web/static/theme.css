@@ -1123,6 +1123,8 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 .sheet-legend { margin-block-end: var(--space-2); color: var(--muted); font-size: .8125rem; }
 .sheet-rows.columns { columns: 2 13rem; column-gap: var(--space-6); }
 .sheet-rows.columns summary { flex-wrap: nowrap; }
+.sheet-rows.columns .sheet-value { flex: none; }
+.sheet-rows.columns .sheet-leader { min-inline-size: .25rem; }
 .sheet-group h4 {
   margin-block: var(--space-3) 0;
   font: 600 .8125rem/1.4 var(--serif);
@@ -1145,13 +1147,15 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 .sheet-group summary::-webkit-details-marker { display: none; }
 .sheet-group summary:hover .sheet-label { text-decoration: underline; }
 .sheet-mark { flex: none; min-inline-size: 1.1em; color: var(--red); font-size: .8125rem; }
-.sheet-label { flex: 0 1 auto; min-inline-size: 0; }
+.sheet-label { flex: 0 1 auto; min-inline-size: 0; hyphens: auto; }
 .sheet-leader { flex: 1; min-inline-size: 1rem; border-block-end: 2px dotted var(--rule); }
 .sheet-value { flex: 0 1 auto; margin-inline-start: auto; text-align: end; font-variant-numeric: tabular-nums; font-weight: 700; }
 .sheet-group details p { padding-block-end: var(--space-2); color: var(--muted); font-size: .875rem; }
 .sheet-fold { margin-block-start: var(--space-5); }
 .sheet-fold > summary { min-block-size: 2.75rem; display: flex; align-items: center; cursor: pointer; font-weight: 600; }
 .sheet-fold .portrait-controls, .sheet-fold .bonds { margin-block-start: var(--space-3); }
+.sheet-fold :is(select, input) { min-block-size: 2.75rem; }
+.character-sheet .kicker { font-size: .8125rem; }
 @media (max-width: 43rem) {
   .sheet-boxes { gap: var(--space-1); }
   .sheet-box dd { font-size: 1.4rem; }

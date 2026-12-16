@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import shutil
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -24,16 +25,13 @@ SAMPLE = Path(__file__).resolve().parents[1] / "playtests" / "rules" / "sample"
 CLIMB = '{"kind":"test","params":{"skill":"Climbing","banes":["wet rock"]}}'
 FAILS = 10
 """A campaign seed whose first Climbing roll (16) fails with 17, and whose push rolls 16."""
-REJECT = '{"accept": false, "reason": "Nothing here would scare Wren."}'
-ACCEPT = '{"accept": true, "reason": "Fair enough."}'
 USAGE = Usage(1, 1, 0.001)
 
 
 def _providers(text: str) -> Providers:
-    """The intent reply is the action, or the judge's verdict on an answer."""
-    intent = CLIMB if text == "climb" else REJECT if "nothing" in text else ACCEPT
+    """The intent reply is the action."""
     return Providers(
-        FakeProvider([Completion(intent, USAGE)]),
+        FakeProvider([Completion(CLIMB, USAGE)]),
         FakeProvider([Completion(f"You climb. ({text})", USAGE)]),
         FakeProvider([Completion('{"deltas":[]}', USAGE)]),
     )
@@ -70,54 +68,44 @@ def test_a_failed_roll_waits_and_saves_nothing(tmp_path: Path) -> None:
         session.play_turn("climb")
 
 
-def test_the_judge_may_reject_then_the_push_rerolls_and_replays(tmp_path: Path) -> None:
+def test_a_push_needs_only_a_condition_then_rerolls_and_replays(tmp_path: Path) -> None:
     session = _session(tmp_path)
-    session.start_turn("climb")
+    (push,) = session.start_turn("climb").choices
+    assert not push.ask  # a button press is enough: no reason to write (D-170)
     with pytest.raises(IntentError):
-        session.choose("push", None, "no condition picked")
-    with pytest.raises(IntentError):
-        session.choose("push", "fearful", "   ")
-
-    rejected = session.choose("push", "fearful", "nothing, I just feel like it")
-    assert isinstance(rejected, WaitingView)
-    assert rejected.rejection == "Nothing here would scare Wren."
+        session.choose("push", None)
     assert session.history() == []
 
-    view = session.choose("push", "worn", "I haul myself up on aching arms")
+    view = session.choose("push", "worn")
     assert isinstance(view, TurnView)
     assert [roll.label for roll in view.rolls] == ["Climbing roll", "Climbing push"]
     assert view.roll_success is True and view.narration.startswith("You climb.")
-    assert view.slip[-2:] == (
-        ("Pushed", "Worn: I haul myself up on aching arms"),
-        ("Re-roll", "16 against 16"),
-    )
-    assert "pushes the roll, becoming worn" in (view.outcome or "")
+    assert view.slip[-2:] == (("Pushed", "Worn"), ("Re-roll", "16 against 16"))
+    assert "pushes the roll, becoming worn, and re-rolls" in (view.outcome or "")
     assert session.summary().sheet["conditions"] == ["worn"]
     assert session.waiting() is None
 
     with MemoryStore(session.path) as store:
         (event,) = store.iter_events()
         _, _, player, before = store.load_campaign()
-    assert [c.role for c in event.llm_calls] == [
-        "intent",
-        "judge",
-        "judge",
-        "narrator",
-        "extractor",
-    ]
-    assert [p["option"] for p in event.resolution.details["picks"]] == ["fearful", "worn"]
-    with MemoryStore(tmp_path / "scratch.sqlite3") as scratch:
-        again = replay(
-            event,
-            before,
-            ruleset=session.ruleset,
-            memory=scratch,
-            prompts=TurnPrompts.load(),
-            player_id=player,
-        )
-    assert again.event.rolls == event.rolls
-    assert again.event.resolution == event.resolution
-    assert again.event.narration == event.narration
+    assert [c.role for c in event.llm_calls] == ["intent", "narrator", "extractor"]
+    assert [p["option"] for p in event.resolution.details["picks"]] == ["worn"]
+    # A turn logged before D-170 has a judge call after the intent; replay skips it.
+    intent, *rest = event.llm_calls
+    judged = replace(intent, role="judge", text='{"accept": true, "reason": "Fair."}')
+    for logged in (event, replace(event, llm_calls=[intent, judged, *rest])):
+        with MemoryStore(tmp_path / "scratch.sqlite3") as scratch:
+            again = replay(
+                logged,
+                before,
+                ruleset=session.ruleset,
+                memory=scratch,
+                prompts=TurnPrompts.load(),
+                player_id=player,
+            )
+        assert again.event.rolls == event.rolls
+        assert again.event.resolution == event.resolution
+        assert again.event.narration == event.narration
 
 
 def test_continue_takes_the_roll_as_it_fell(tmp_path: Path) -> None:

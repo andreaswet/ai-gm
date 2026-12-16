@@ -254,7 +254,7 @@ def _push_choices(rules: D20, state: JSON, progress: JSON, roll: JSON) -> list[C
         return []
     choices: list[Choice] = []
     if progress["offer_push"] and roll["roll"] != 20 and "first_roll" not in roll:
-        choices = rules._push_choice(Action("fear", roll["id"]), roll, state)
+        choices = rules._push_choice(Action("fear", roll["id"]), state)
     if (fearless := _fearless(rules, char)) is not None:  # D-093
         choices.append(
             Choice(

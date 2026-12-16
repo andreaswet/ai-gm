@@ -219,8 +219,6 @@ class WaitingView:
     turn: TurnView
     """The turn so far: the action and its roll slip, with no narration."""
     choices: tuple[Choice, ...]
-    rejection: str | None = None
-    """The AI as GM's reason for turning down the player's last answer."""
     defence: bool = False
     """The wait is for a defence against a foe's hit, not for the player's own roll."""
 
@@ -1276,7 +1274,7 @@ class CampaignSession:
         """Go on from the waiting roll with a choice's ``id``, or ``None`` to go on.
 
         Raises ``LookupError`` when no turn waits and ``IntentError`` for a pick
-        that isn't offered. A rejected answer keeps the turn waiting.
+        that isn't offered.
         """
         return self._go_on(choice, option, text)
 
@@ -1367,7 +1365,7 @@ class CampaignSession:
             rolls=list(waiting.dice.log),
             llm_calls=waiting.calls,
         )
-        return WaitingView(self._view(so_far), waiting.choices, waiting.rejection, waiting.defence)
+        return WaitingView(self._view(so_far), waiting.choices, defence=waiting.defence)
 
     def latest(self) -> TurnView | None:
         """The most recent turn, or None before the first turn."""

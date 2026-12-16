@@ -540,7 +540,7 @@ def choices(rules: D20, action: Action, resolution: Resolution, state: JSON) -> 
         ]
     if "pushed" in details or details.get("natural") == NATURAL_FAILURE:
         return []
-    return rules._push_choice(action, details, state)
+    return rules._push_choice(action, state)
 
 
 def choose(

@@ -91,11 +91,10 @@ def test_every_fear_row_applies_and_replays(draw: int, seed: int) -> None:
         }
 
 
-def _providers(intent: JSON, *, judge: bool = False) -> Providers:
+def _providers(intent: JSON) -> Providers:
     answer = Completion(json.dumps(intent), USAGE)
-    verdict = [Completion('{"accept": true}', USAGE)] if judge else []
     return Providers(
-        FakeProvider([answer, *verdict]),
+        FakeProvider([answer]),
         FakeProvider([Completion("The shadows shift.", USAGE)]),
         FakeProvider([Completion('{"deltas": []}', USAGE)]),
     )
@@ -121,14 +120,12 @@ def _intent(*targets: str, **params: object) -> JSON:
 def test_gm_calls_fear_then_player_pushes_or_accepts_before_the_d8(push: bool) -> None:
     state = _state()
     with MemoryStore(":memory:") as memory:
-        loop = TurnPipeline(RULES, _providers(_intent("pc"), judge=push), memory, PROMPTS, "pc")
+        loop = TurnPipeline(RULES, _providers(_intent("pc")), memory, PROMPTS, "pc")
         result = loop.start("I look at the figure.", state, 6)
         assert isinstance(result, Waiting)
         assert result.choices[0].id == "push"
         assert len(result.dice.log) == 1
-        result = loop.resume(
-            result, Pick("push", "worn", "I force my feet to stay.") if push else None
-        )
+        result = loop.resume(result, Pick("push", "worn") if push else None)
     assert isinstance(result, TurnResult)
     assert result.event.resolution is not None
     record = result.event.resolution.details["fear"][0]

@@ -502,16 +502,12 @@ def _injury_deadline(injury: JSON, clock: int) -> int | None:
     return clock + days * DAY if _whole(days, 0) else None
 
 
-def _push_reason(pushed: JSON) -> str:
-    return f" ({pushed['reason']})" if pushed["reason"] else ""
-
-
 def _push_label(pushed: JSON) -> str:
     if "condition" in pushed:
-        return f"{pushed['condition'].capitalize()}: {pushed['reason']}"
+        return pushed["condition"].capitalize()
     if "ability" in pushed:
-        return f"{pushed['ability']}, {pushed['cost']} WP{_push_reason(pushed)}"
-    return f"{pushed['cost']} {pushed['resource'].upper()}{_push_reason(pushed)}"
+        return f"{pushed['ability']}, {pushed['cost']} WP"
+    return f"{pushed['cost']} {pushed['resource'].upper()}"
 
 
 def _gm_call(kind: str):  # noqa: ANN202 - the module that runs a GM call
@@ -2486,12 +2482,11 @@ class D20:
             return []  # won, or lost an opposed roll with a success: nothing to push
         if details["natural"] == NATURAL_FAILURE:
             return []
-        return self._push_choice(action, details, state)
+        return self._push_choice(action, state)
 
-    def _push_choice(self, action: Action, details: JSON, state: JSON) -> list[Choice]:
+    def _push_choice(self, action: Action, state: JSON) -> list[Choice]:
         """The Push choice and its condition or resource cost."""
         char = state["entities"][action.actor]
-        name = entity_title(char) or action.actor
         free = [c for c in self.pack.conditions if c not in char.get("conditions", [])]
         if not free:
             if self.pack.rest is None:
@@ -2512,10 +2507,6 @@ class D20:
                     *((c, f"{c.capitalize()}: {self.pack.conditions[c]} rolls") for c in free),
                     *spare,
                 ),
-                ask=f"Why does {name} push on, and how does it leave them?",
-                judge=f"{name} failed a {details['skill']} roll and pushes to roll again, "
-                "taking the condition the player picked. Is the player's explanation "
-                "reasonable for that condition in this scene?",
             )
         ]
 
@@ -2538,7 +2529,7 @@ class D20:
     def _pay_push(
         self, actor: str, pick: Pick, offered: Choice, state: JSON
     ) -> tuple[list[StateDelta], JSON, str, list[JSON]]:
-        pushed: JSON = {"reason": pick.text}
+        pushed: JSON = {}  # a button press is enough: no reason is asked (D-170)
         harm: list[JSON] = []
         if offered.options:
             if pick.option not in dict(offered.options):
@@ -2582,7 +2573,7 @@ class D20:
             own = _rolled(details["target"], details["roll"]).success
             if own or "pushed" in details or details["natural"] == NATURAL_FAILURE:
                 return []
-            return self._push_choice(action, details, state)
+            return self._push_choice(action, state)
         if "foe" not in details or "variant" in details:
             return []
         if not details["attack"]["hit"]:
@@ -2592,7 +2583,7 @@ class D20:
                 or details.get("natural") == NATURAL_FAILURE
             ):
                 return []
-            return self._push_choice(action, details, state)
+            return self._push_choice(action, state)
         out: list[Choice] = []
         chars = state["entities"]
         weapon = self._struck_with(chars[action.actor], details)
@@ -2730,7 +2721,7 @@ class D20:
                 slip.append([oname, f"{theirs.kept} against {theirs.target} after a tie"])
                 new["opponent"] = {**theirs_json, "roll": theirs.kept}
         summary = (
-            f"{resolution.summary}. {name} pushes the roll, {cost}{_push_reason(pushed)}, "
+            f"{resolution.summary}. {name} pushes the roll, {cost}, "
             f"and re-rolls: {outcome} (rolled {roll.kept} against {target}). "
             "The pushed result stands"
         )
@@ -2786,7 +2777,7 @@ class D20:
             after = {**state, "entities": {**state["entities"], action.actor: me}}
             paid, pushed, cost, push_harm = self._pay_push(action.actor, pick, offered, after)
         summary = (
-            f"{resolution.summary}. {name} pushes the roll, {cost}{_push_reason(pushed)}, "
+            f"{resolution.summary}. {name} pushes the roll, {cost}, "
             f"and tries again: {again.summary}. The pushed result stands"
         )
         deltas = [
@@ -2839,7 +2830,7 @@ class D20:
         word = maneuvers.VERBS[move][not won]
         foe_name = entity_title(state["entities"][target]) or target
         summary = (
-            f"{resolution.summary}. {name} pushes the roll, {cost}{_push_reason(pushed)}, "
+            f"{resolution.summary}. {name} pushes the roll, {cost}, "
             f"and tries again: {name} {word} {foe_name}. The pushed result stands"
         )
         new = {
@@ -9610,8 +9601,10 @@ class D20:
             lines.insert(
                 0,
                 f"The first try failed ({details['first_try']}). The player pushed, "
-                f"{cost}{_push_reason(push)}, and tried again.",
+                f"{cost}, and tried again.",
             )
+        if push and "condition" in push:  # the player gave no reason: the story does (D-170)
+            lines.append(f"Show in the story how pushing on leaves them {push['condition']}.")
         natural = details.get("natural")
         if natural == NATURAL_SUCCESS:
             lines.append("A natural 1: a special success, better than a plain one.")

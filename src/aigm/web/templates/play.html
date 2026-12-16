@@ -428,6 +428,8 @@
           {% if kept.items %}<button class="button secondary" id="open-items" type="button" aria-controls="items" aria-haspopup="dialog">Items</button>{% endif %}{% endif %}
           {% if summary and summary.abilities %}<button class="button secondary" id="open-abilities" type="button" aria-controls="abilities" aria-haspopup="dialog">Abilities</button>{% endif %}
           {% if summary and (summary.jobs or summary.rumors) %}<button class="button secondary" id="open-jobs" type="button" aria-controls="jobs" aria-haspopup="dialog">Jobs<span class="badge" id="jobs-news" aria-hidden="true" hidden></span></button>{% endif %}
+          {# On a phone the Dice button sits in this row instead of the edge tab (ui-guide §6). #}
+          {% if summary %}<button class="button secondary dice-open" type="button" data-dice-turn aria-controls="dice-panel" aria-haspopup="dialog">Dice</button>{% endif %}
           <span class="visually-hidden" id="jobs-news-status" role="status"></span>
         </div>
         <label class="visually-hidden" for="action">What do you do?</label>

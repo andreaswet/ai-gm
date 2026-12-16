@@ -613,7 +613,7 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
   cursor: pointer;
 }
 
-/* A slim tab on the right edge opens the dice panel, on every screen and during a pause. */
+/* A slim tab on the right edge opens the dice panel on wider screens, also during a pause. */
 .dice-tab {
   position: fixed;
   /* Physical sides: the vertical text turns inline and block around. */
@@ -637,6 +637,13 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
   box-shadow: var(--lift);
 }
 .dice-tab:hover { background: var(--facing-paper); }
+/* On a phone the tab would cover the ends of story lines, so a Dice button in the row above
+   the text box opens the panel instead (ui-guide §6: no floating edge tabs on a phone). */
+.composer-tools .dice-open { display: none; }
+@media (max-width: 43rem) {
+  .dice-tab { display: none; }
+  .composer-tools .dice-open { display: inline-flex; }
+}
 
 .dice-turn + .dice-turn { margin-block-start: var(--space-5); }
 .dice-turn > .kicker { border-block-end: var(--stroke) solid var(--paper-edge); }
@@ -1106,6 +1113,7 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 
   .pinned-play .composer textarea { block-size: 2.75rem; min-block-size: 0; padding-block: var(--space-2); }
   .composer-tools { flex-wrap: wrap; gap: var(--space-1); }
+  .composer-tools .acts-note { flex-basis: 100%; }
   :is(.composer-tools, .say-box) .button { padding-inline: var(--space-2); font-size: .8125rem; }
   .composer-foot { min-block-size: 0; }
   .composer-foot:has(.thinking:empty) { display: none; }

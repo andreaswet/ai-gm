@@ -134,9 +134,15 @@ def test_a_summoning_spell_brings_creatures_that_bite_and_leave_at_dawn(rs):
     assert rs.upkeep({**world, "clock": DAY - 1}, Dice(1)) is None
     gone = rs.upkeep({**world, "clock": DAY}, Dice(1))
     assert gone is not None
-    assert "Grave hand 1 is gone with the dawn." in gone.details["notes"]
+    assert gone.details["notes"] == [
+        "Grave hand 1, Grave hand 2, Grave hand 3 are gone with the dawn."
+    ]
     assert {d.target for d in gone.deltas if d.op == "remove"} == {"@scene"}
     assert len([d for d in gone.deltas if d.op == "remove"]) == 3
+
+    # One the player took over after the party fell stays.
+    kept = rs.upkeep({**world, "clock": DAY, "party": ["grave-hand-1"]}, Dice(1))
+    assert len([d for d in kept.deltas if d.op == "remove"]) == 2
 
 
 def test_the_summoned_creatures_number_after_any_already_here(rs):

@@ -159,8 +159,10 @@ def _summon(
     )
 
 
-def dismiss(changes: Changes) -> None:
-    """Summoned creatures whose time is up leave the scene."""
+def dismiss(changes: Changes, party: list[str]) -> None:
+    """Summoned creatures whose time is up leave the scene; one the player took over
+    after the party fell stays as the new party."""
+    gone = []
     for eid in changes.ids():
         record = changes[eid].get(SUMMONED)
         if not isinstance(record, dict) or type(record.get("until")) is not int:
@@ -168,10 +170,15 @@ def dismiss(changes: Changes) -> None:
         if changes.clock < record["until"]:
             continue
         changes.set(eid, SUMMONED, None)
+        if eid in party:
+            continue
         changes.set(eid, "companion", None)
         changes.deltas.append(StateDelta("remove", SCENE_TARGET, "present", eid))
         if not sheet.is_dead(changes[eid]):
-            changes.notes.append(f"{changes.name(eid)} is gone with the dawn.")
+            gone.append(changes.name(eid))
+    if gone:
+        verb = "is" if len(gone) == 1 else "are"
+        changes.notes.append(f"{', '.join(gone)} {verb} gone with the dawn.")
 
 
 def _until(changes: Changes, eid: str, amount: int, unit: str) -> int:

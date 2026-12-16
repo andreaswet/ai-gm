@@ -1802,7 +1802,7 @@ class D20DR:
         dead carrier back; summoned creatures leave at dawn."""
         changes = Changes(state)
         _bleed_out(changes)
-        casting.dismiss(changes)
+        casting.dismiss(changes, _party(state))
         fighting = bool(state.get("fight"))
         casting.return_from_death(self.pack, changes, _party(state), fighting)
         if not changes.deltas:

@@ -257,3 +257,25 @@ def test_giving_up_to_the_law_in_a_fight_ends_the_fight() -> None:
     state.fight = {"round": 4}
     deltas, bad = law_deltas({"law": {"choice": "cells"}}, state, RS, UNITS, COINS, ["pc"])
     assert bad == [] and deltas[-1].target == "@fight" and deltas[-1].value is None
+
+
+def test_an_answer_counts_where_the_law_met_the_player() -> None:
+    state = _state()
+    state.scene = Scene("wilds", ["pc"])  # the extractor moved the party on
+    report = {"law": {"choice": "pay"}}
+    deltas, bad = law_deltas(report, state, RS, UNITS, COINS, ["pc"], "market")
+    state = _apply(state, deltas)
+    assert bad == [] and state.entities["pc"].attrs["coins"] == {"mark": 15}
+    assert state.entities["inn"].attrs[CRIMES][0]["status"] == "settled"
+
+
+def test_a_new_unseen_crime_keeps_its_day_for_the_first_roll() -> None:
+    state = _state()
+    row = {"what": "Took a loaf", "kind": "theft", "place": "market", "seen_by": "nobody"}
+    deltas, _ = crime_deltas({"crimes": [row]}, state, ["pc"], today=0)
+    state = _apply(state, deltas)
+    assert state.entities["market"].attrs[CRIMES][0]["checked"] == 0
+    state.clock = 2 * DAY  # a long rest: the first later day rolls
+    dice = Dice(seed=3)
+    law_upkeep(state, dice, UNITS)
+    assert len(dice.log) == 1

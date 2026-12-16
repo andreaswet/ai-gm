@@ -1538,6 +1538,7 @@ class TurnPipeline:
         brief += player_factions(new_state) + groups_brief(new_state) + crimes_brief(new_state)
         coins = self.ruleset.coin_units() if isinstance(self.ruleset, Coins) else {}
         brief += law_brief(new_state, self.ruleset, self.ruleset.clock_units(), coins)
+        law_at = new_state.scene.location  # where the law met the player (D-143)
         brief += usually_here_brief(new_state, new_state.pcs(self.player_id))
         brief += jobs_brief(
             new_state, new_state.pcs(self.player_id), self.prompts.jobs, self.job_examples
@@ -1803,7 +1804,9 @@ class TurnPipeline:
         found = found_delta(new_state, claims, bad_items)  # only pieces the party got
         new_state = _apply_scene(self.ruleset, new_state, found, turn, extracted, dropped)
         # Places remember the player's crimes, and who knows about them (D-083).
-        wrongs, bad_crimes = crime_deltas(output, new_state, pcs)
+        clock = self.ruleset.clock_units()
+        today = new_state.clock // clock[-1].size if clock else None
+        wrongs, bad_crimes = crime_deltas(output, new_state, pcs, today)
         # Things set for a later time on the clock (D-084).
         dates, bad_dates = appointment_deltas(
             output, new_state, self.ruleset.clock_units(), extractor_narration
@@ -1846,7 +1849,7 @@ class TurnPipeline:
         # The player's answer to the law, after this turn's coins and crimes (D-143).
         coins = self.ruleset.coin_units() if isinstance(self.ruleset, Coins) else {}
         fined, bad_law = law_deltas(
-            output, new_state, self.ruleset, self.ruleset.clock_units(), coins, pcs
+            output, new_state, self.ruleset, self.ruleset.clock_units(), coins, pcs, law_at
         )
         dropped += [DroppedDelta(row, reason) for row, reason in bad_law]
         new_state = _apply_scene(self.ruleset, new_state, fined, turn, extracted, dropped)

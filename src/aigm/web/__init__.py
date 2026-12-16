@@ -496,11 +496,21 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
             if board is not None and board.picture
             else None
         )
+        portraits = portrait_ids(data_dir, name)
+        faces = (
+            {
+                m.id: request.url_for("portrait", name=name, character=m.id).path
+                for m in board.markers
+                if m.id in portraits
+            }
+            if board is not None
+            else {}
+        )
         return render(
             request,
             "play.html",
             board=board,
-            board_svg=board_svg(board, art) if board is not None else None,
+            board_svg=board_svg(board, art, faces) if board is not None else None,
             hex_svg=hex_svg(sea) if sea is not None else None,
             hex_note=sea.note if sea is not None else "",
             board_tags=board_tags(board.board) if board is not None else [],
@@ -519,7 +529,7 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
             scene=scene,
             scene_now=scene.display(),
             has_map=session.map_view() is not None,
-            portraits=portrait_ids(data_dir, name),
+            portraits=portraits,
             error=error,
             action=action,
             status_code=status_code,
@@ -684,10 +694,28 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
     @app.get("/campaigns/{name}/people")
     def campaign_people(request: Request, name: str) -> Response:
         with open_campaign(existing_campaign_path(name)) as session:
-            people = session.people()
-            has_map = session.map_view() is not None
+            return people_page(request, name, session)
+
+    def people_page(
+        request: Request,
+        name: str,
+        session: CampaignSession,
+        *,
+        status_code: int = 200,
+        error: str = "",
+        error_for: str = "",
+    ) -> Response:
         return render(
-            request, "people.html", name=name, people=people, active_tab="people", has_map=has_map
+            request,
+            "people.html",
+            status_code=status_code,
+            name=name,
+            people=session.people(),
+            active_tab="people",
+            has_map=session.map_view() is not None,
+            portraits=portrait_ids(data_dir, name),
+            error=error,
+            error_for=error_for,
         )
 
     @app.get("/campaigns/{name}/map/picture")
@@ -736,12 +764,21 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
 
     @app.post("/campaigns/{name}/portrait")
     async def portrait_upload(request: Request, name: str) -> Response:
-        """Upload, replace or remove a player character's portrait (D-066)."""
+        """Upload, replace or remove a portrait of a hero (D-066) or someone met (D-153)."""
+        people = request.query_params.get("back") == "people"  # sent from the People tab
         form = await upload_form(request, PORTRAIT_FORM_LIMIT, max_fields=3)
         if not isinstance(form, FormData):
             problem = "The picture must be 2 MB or smaller." if form else "Invalid upload form."
+            # The form was not read, so the People tab's card comes from the address.
             return await run_in_threadpool(
-                change_portrait, request, name, "", None, problem, 413 if form else 400
+                change_portrait,
+                request,
+                name,
+                request.query_params.get("person", "") if people else "",
+                None,
+                problem,
+                413 if form else 400,
+                people=people,
             )
         try:
             token = form.get("csrf")
@@ -749,14 +786,25 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
             character = form.get("character")
             character = character if isinstance(character, str) else ""
             if form.get("remove") == "on":
-                return await run_in_threadpool(change_portrait, request, name, character, None)
+                return await run_in_threadpool(
+                    change_portrait, request, name, character, None, people=people
+                )
             upload = form.get("picture")
             if not isinstance(upload, UploadFile) or not upload.filename:
                 return await run_in_threadpool(
-                    change_portrait, request, name, character, None, "Choose a picture.", 400
+                    change_portrait,
+                    request,
+                    name,
+                    character,
+                    None,
+                    "Choose a picture.",
+                    400,
+                    people=people,
                 )
             data = await upload.read()
-            return await run_in_threadpool(change_portrait, request, name, character, data)
+            return await run_in_threadpool(
+                change_portrait, request, name, character, data, people=people
+            )
         finally:
             await form.close()
 
@@ -767,15 +815,34 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
         data: bytes | None,
         problem: str = "",
         status_code: int = 400,
+        *,
+        people: bool = False,
     ) -> Response:
-        """Save ``data`` as the portrait, or remove it when ``data`` is ``None``."""
+        """Save ``data`` as the portrait, or remove it when ``data`` is ``None``. With
+        ``people`` the upload came from the People tab, so the answer goes back there."""
         with open_campaign(existing_campaign_path(name)) as session:
+
+            def refuse(error: str, status_code: int) -> Response:
+                if people:
+                    return people_page(
+                        request,
+                        name,
+                        session,
+                        status_code=status_code,
+                        error=error,
+                        error_for=character,
+                    )
+                return play_page(request, name, session, status_code=status_code, error=error)
+
             if problem:
-                return play_page(request, name, session, status_code=status_code, error=problem)
+                return refuse(problem, status_code)
             summary = session.summary()
             characters = {pc for pc, _, _ in summary.party} or {summary.player_id}
+            characters |= {person.id for person in session.people()}  # NPCs and foes (D-153)
             try:
-                if character not in characters:
+                # A picture can always be removed, even once its NPC is gone from the game.
+                gone = data is None and character in portrait_ids(data_dir, name)
+                if character not in characters and not gone:
                     raise PortraitError("Unknown character.")
                 if data is None:
                     remove_portrait(data_dir, name, character)
@@ -785,20 +852,15 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
                         if room is not None and room >= len(data):
                             save_portrait(data_dir, name, character, data)
                     if room is None or room < len(data):
-                        return play_page(
-                            request,
-                            name,
-                            session,
-                            status_code=507,
-                            error="Server storage is too full to keep this picture.",
-                        )
+                        return refuse("Server storage is too full to keep this picture.", 507)
             except PortraitError as exc:
-                return play_page(request, name, session, status_code=400, error=str(exc))
+                return refuse(str(exc), 400)
             except OSError:
                 LOG.exception("Could not change a portrait for campaign %s", name)
-                return play_page(
-                    request, name, session, status_code=500, error="Could not save the picture."
-                )
+                return refuse("Could not save the picture.", 500)
+        if people:
+            location = request.url_for("campaign_people", name=name).path
+            return RedirectResponse(f"{location}#person-{character}", status_code=303)
         return RedirectResponse(request.url_for("play", name=name).path, status_code=303)
 
     @app.get("/campaigns/{name}/story")

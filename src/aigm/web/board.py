@@ -8,6 +8,7 @@ the squares and only walls' outlines, the reachable squares and the markers go o
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 
 from markupsafe import Markup, escape
 
@@ -18,8 +19,14 @@ EDGE = 24
 """Room for the column letters above and the row numbers to the left."""
 
 
-def board_svg(view: BoardView, picture_url: str | None = None) -> Markup:
-    """The board with its markers, the current actor ringed and reachable squares shaded."""
+def board_svg(
+    view: BoardView, picture_url: str | None = None, portraits: Mapping[str, str] | None = None
+) -> Markup:
+    """The board with its markers, the current actor ringed and reachable squares shaded.
+
+    ``portraits`` maps a marker's id to its uploaded portrait's URL (D-153): that marker
+    shows the picture, with its mark as a small badge so look-alikes stay apart."""
+    portraits = portraits or {}
     board = view.board
     width, height = board.width * CELL, board.height * CELL
     parts = [
@@ -46,7 +53,10 @@ def board_svg(view: BoardView, picture_url: str | None = None) -> Markup:
             f'height="{height}" preserveAspectRatio="none"/>'
         )
     parts.extend(_squares(board, view, art=picture_url is not None))
-    parts.extend(_marker(m.mark, m.square, m.party, m.current, m.name) for m in view.markers)
+    parts.extend(
+        _marker(m.mark, m.square, m.party, m.current, m.name, portraits.get(m.id), index)
+        for index, m in enumerate(view.markers)
+    )
     parts.append("</g></svg>")
     return Markup("".join(parts))
 
@@ -104,20 +114,50 @@ def _squares(board: Board, view: BoardView | None, art: bool) -> list[str]:
     return out
 
 
-def _marker(mark: str, square: tuple[int, int], party: bool, current: bool, name: str) -> str:
+def _marker(
+    mark: str,
+    square: tuple[int, int],
+    party: bool,
+    current: bool,
+    name: str,
+    portrait: str | None = None,
+    index: int = 0,
+) -> str:
     cx, cy = square[0] * CELL + CELL / 2, square[1] * CELL + CELL / 2
     title = f"<title>{escape(name)} at {square_name(square)}</title>"
     ring = f'<circle class="b-current" cx="{cx}" cy="{cy}" r="{CELL / 2 - 2}"/>' if current else ""
+    role = "b-party" if party else "b-foe"
     if party:
-        shape = f'<circle class="b-party" cx="{cx}" cy="{cy}" r="{CELL / 2 - 7}"/>'
+        outline = f'cx="{cx}" cy="{cy}" r="{CELL / 2 - 7}"'
+        tag = "circle"
     else:
         side = CELL - 14
-        shape = (
-            f'<rect class="b-foe" x="{cx - side / 2}" y="{cy - side / 2}" width="{side}" '
-            f'height="{side}" rx="4"/>'
+        outline = f'x="{cx - side / 2}" y="{cy - side / 2}" width="{side}" height="{side}" rx="4"'
+        tag = "rect"
+    if portrait is None:
+        shape = f'<{tag} class="{role}" {outline}/>'
+        text = (
+            f'<text class="b-mark" x="{cx}" y="{cy + 5}" text-anchor="middle">{escape(mark)}</text>'
         )
-    text = f'<text class="b-mark" x="{cx}" y="{cy + 5}" text-anchor="middle">{escape(mark)}</text>'
-    return f'<g class="b-marker">{title}{ring}{shape}{text}</g>'
+        return f'<g class="b-marker">{title}{ring}{shape}{text}</g>'
+    # The picture fills the role's shape, which is drawn again on top as its outline; the
+    # mark sits on a badge in the role's colour across the shape's bottom edge.
+    clip = f"b-clip-{index}"
+    half = CELL / 2 - 7
+    picture = (
+        f'<clipPath id="{clip}"><{tag} {outline}/></clipPath>'
+        f'<image href="{escape(portrait)}" x="{cx - half}" y="{cy - half}" width="{half * 2}" '
+        f'height="{half * 2}" preserveAspectRatio="xMidYMid slice" clip-path="url(#{clip})"/>'
+        f'<{tag} class="{role} b-outline" {outline}/><{tag} class="b-edge" {outline}/>'
+    )
+    width = 14 + 10 * len(mark)
+    badge = (
+        f'<rect class="{role}" x="{cx - width / 2}" y="{cy + half - 10}" width="{width}" '
+        f'height="19" rx="9.5"/>'
+        f'<text class="b-mark b-badge" x="{cx}" y="{cy + half + 5}" text-anchor="middle">'
+        f"{escape(mark)}</text>"
+    )
+    return f'<g class="b-marker">{title}{ring}{picture}{badge}</g>'
 
 
 def _patterns() -> str:

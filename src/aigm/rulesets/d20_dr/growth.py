@@ -5,7 +5,15 @@ from __future__ import annotations
 from aigm.dice import Dice
 from aigm.ruleset import IntentError
 from aigm.rulesets.d20_dr import casting, sheet
-from aigm.rulesets.d20_dr.creation import ABILITY_IDS, Row, Table, next_spell, random_prayer
+from aigm.rulesets.d20_dr.creation import (
+    ABILITY_IDS,
+    CALLING,
+    Row,
+    Table,
+    calling,
+    next_spell,
+    random_prayer,
+)
 from aigm.rulesets.d20_dr.levels import Levels
 from aigm.rulesets.d20_dr.pack import RulesPack
 from aigm.rulesets.d20_dr.sheet import Changes
@@ -148,3 +156,51 @@ def _give(changes: Changes, eid: str, item: str, count: int) -> None:
     key = sheet.carried_key(changes[eid], (item,)) or item
     items[key] = items.get(key, 0) + count
     changes.set(eid, "items", items)
+
+
+RISEN = "_risen"
+"""Set once a character has come back after death as the pack's ``after_death`` class."""
+
+
+def will_rise(pack: RulesPack, char: dict) -> bool:
+    """A dead character who will come back as the pack's after-death class."""
+    return bool(pack.creation.after_death) and not char.get(RISEN) and not char.get(CALLING)
+
+
+def rise_again(pack: RulesPack, changes: Changes, party: list[str], dice: Dice) -> None:
+    """Dead player characters come back once as the pack's after-death optional class:
+    its kind is rolled, they keep their own class, and they return with 1 HP."""
+    klass = pack.creation.classes.get(pack.creation.after_death)
+    if klass is None:
+        return
+    for eid in party:
+        if eid not in changes or not sheet.is_dead(changes[eid]):
+            continue
+        char, who = changes[eid], changes.name(eid)
+        if not will_rise(pack, char) or casting.will_return(pack, char):
+            continue  # a relic that brings them back goes first
+        rows = calling(pack.creation, klass, dice)["rows"]
+        kinds, have = [], list(char.get("features") or [])
+        text = dict(char.get("feature_text") or {})
+        low, high = pack.ability_range
+        for tid, number in rows:
+            row = pack.creation.tables[tid].row(number)
+            if row.text:
+                kinds.append(row.text)
+            feature = pack.features.get(row.feature)
+            if feature is not None:
+                have.append(feature.name)
+                if feature.text:
+                    text[feature.name] = feature.text
+            for ability, change in row.abilities.items():
+                now = int(changes[eid].get(ability, 0) or 0)
+                changes.set(eid, ability, max(low, min(high, now + change)))
+        changes.set(eid, "features", have)
+        changes.set(eid, "feature_text", text)
+        changes.set(eid, CALLING, {"class": klass.id, "kinds": kinds})
+        changes.set(eid, RISEN, True)
+        changes.set(eid, "dead", False)
+        changes.set(eid, "hp", 1)
+        changes.set(eid, "bleeding", None)
+        shown = f": {', '.join(kinds)}" if kinds else ""
+        changes.notes.append(f"{who} comes back from death as {klass.name}{shown}, with 1 HP.")

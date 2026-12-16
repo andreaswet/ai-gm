@@ -150,7 +150,7 @@ def _marker(
         f'height="{half * 2}" preserveAspectRatio="xMidYMid slice" clip-path="url(#{clip})"/>'
         f'<{tag} class="{role} b-outline" {outline}/><{tag} class="b-edge" {outline}/>'
     )
-    width = 12 + 10 * len(mark)
+    width = 14 + 10 * len(mark)
     badge = (
         f'<rect class="{role}" x="{cx - width / 2}" y="{cy + half - 10}" width="{width}" '
         f'height="19" rx="9.5"/>'

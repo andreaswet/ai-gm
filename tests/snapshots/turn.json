@@ -544,6 +544,65 @@
        },
        "type": "array"
       },
+      "focus": {
+       "properties": {
+        "asked": {
+         "description": "The question the narration ends on, put to the player.",
+         "properties": {
+          "quote": {
+           "type": "string"
+          },
+          "who": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "who",
+          "quote"
+         ],
+         "type": "object"
+        },
+        "cut_in": {
+         "description": "People present, not addressed, who spoke up while the player dealt with someone else and pulled the scene off the player's business.",
+         "items": {
+          "properties": {
+           "quote": {
+            "type": "string"
+           },
+           "who": {
+            "type": "string"
+           }
+          },
+          "required": [
+           "who",
+           "quote"
+          ],
+          "type": "object"
+         },
+         "type": "array"
+        },
+        "listed": {
+         "description": "Companions whose line listed the player's choices or asked what the player does next.",
+         "items": {
+          "properties": {
+           "quote": {
+            "type": "string"
+           },
+           "who": {
+            "type": "string"
+           }
+          },
+          "required": [
+           "who",
+           "quote"
+          ],
+          "type": "object"
+         },
+         "type": "array"
+        }
+       },
+       "type": "object"
+      },
       "items": {
        "description": "Items a character gained, used up, dropped, gave away, picked up, took from a beaten foe, lent or returned this turn. Coins too: the coin's name as the item and the number of coins as the count. Taken needs from: the beaten foe's ID.",
        "items": {
@@ -1009,7 +1068,7 @@
       "role": "system"
      },
      {
-      "content": "## Current scene\n{\"location\": \"road\", \"place_chain\": [{\"description\": \"A muddy road.\", \"id\": \"road\", \"scale\": \"location\", \"title\": \"North Road\"}], \"places_inside_location\": [], \"present\": [\"pc\", \"goblin\", \"bandit\"], \"summary\": \"Dusk\", \"turn\": 4}\n\n## Game clock\n(none)\n\n## Existing entities\n{\"bandit\": {\"attack\": 3, \"danger\": \"tough\", \"description\": \"A toll bandit.\", \"hp\": 5, \"kind\": \"character\", \"max_hp\": 5, \"name\": \"Vell\"}, \"goblin\": {\"attack\": 1, \"danger\": \"weak\", \"description\": \"Small, green, quick with a knife.\", \"hp\": 2, \"kind\": \"character\", \"label\": \"a goblin scout\", \"max_hp\": 3}, \"pc\": {\"body\": 2, \"charm\": 2, \"hp\": 9, \"kind\": \"character\", \"max_hp\": 10, \"mind\": 2, \"name\": \"Ash\", \"reflex\": 4}, \"road\": {\"description\": \"A muddy road.\", \"kind\": \"place\", \"name\": \"North Road\", \"scale\": \"location\"}}\n\n## Player input\nI draw my sword and attack the goblin before the bandit can act.\n\n## Narration\nSteel flashes on the North Road. The goblin shrieks, Vell swears, and the two of you run for the old mill in the valley, where a miller waits by the wheel.",
+      "content": "## Current scene\n{\"location\": \"road\", \"place_chain\": [{\"description\": \"A muddy road.\", \"id\": \"road\", \"scale\": \"location\", \"title\": \"North Road\"}], \"places_inside_location\": [], \"present\": [\"pc\", \"goblin\", \"bandit\"], \"summary\": \"Dusk\", \"turn\": 4}\n\n## Game clock\n(none)\n\n## Existing entities\n{\"bandit\": {\"attack\": 3, \"danger\": \"tough\", \"description\": \"A toll bandit.\", \"hp\": 5, \"kind\": \"character\", \"max_hp\": 5, \"name\": \"Vell\"}, \"goblin\": {\"attack\": 1, \"danger\": \"weak\", \"description\": \"Small, green, quick with a knife.\", \"hp\": 2, \"kind\": \"character\", \"label\": \"a goblin scout\", \"max_hp\": 3}, \"pc\": {\"body\": 2, \"charm\": 2, \"hp\": 9, \"kind\": \"character\", \"max_hp\": 10, \"mind\": 2, \"name\": \"Ash\", \"reflex\": 4}, \"road\": {\"description\": \"A muddy road.\", \"kind\": \"place\", \"name\": \"North Road\", \"scale\": \"location\"}}\n\n## Player input\nI draw my sword and attack the goblin before the bandit can act.\n\n## Narration\nSteel flashes on the North Road. The goblin shrieks, Vell swears, and the two of you run for the old mill in the valley, where a miller waits by the wheel.\n\n## Keeping the scene on the player\n\nAdd `focus` when the narration shows any of these, each with a short quote\nfrom the narration:\n\n- `cut_in`: someone present who was not addressed spoke up while the player\n  dealt with someone else, and pulled the scene away from the player's\n  business. Leave out whoever runs the place or keeps order there, and\n  anyone who added something the player's business needed.\n- `listed`: a companion's line listed the player's choices or asked what the\n  player does next.\n- `asked`: the question the narration ends on, put to the player.\n\nLeave `focus` out when none of these happened.",
       "role": "user"
      }
     ]

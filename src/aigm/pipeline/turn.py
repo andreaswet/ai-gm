@@ -91,6 +91,14 @@ from aigm.pipeline.extraction import (
     usually_here_brief,
     world_faction,
 )
+from aigm.pipeline.focus import (
+    FOCUS,
+    FOCUS_SCHEMA,
+    focus_brief,
+    focus_deltas,
+    focus_open,
+    ignored_schema,
+)
 from aigm.pipeline.intent import (
     FREEFORM,
     _intent_data,
@@ -367,6 +375,9 @@ class TurnPrompts:
     plan: str = field(default_factory=lambda: load_fragment("plan", 1))
     """How to use the released parts of a hidden plan, in the narrator's brief (D-144)."""
     plan_report: str = field(default_factory=lambda: "\n\n" + load_fragment("plan_report", 1))
+    focus: str = field(default_factory=lambda: "\n\n" + load_fragment("focus", 1))
+    """How to report habits that pull the scene off the player, added to the extractor's
+    message while anyone but the PCs is present (D-148)."""
     """How to report plan moves shown and news heard, for the extractor (D-144)."""
 
     @classmethod
@@ -627,6 +638,7 @@ class TurnPipeline:
                         **(tasks or {}),
                         **(QUIET_SCHEMA if return_open(state, self.ruleset.clock_units()) else {}),
                         **(YIELD_SCHEMA if state.fight and law_here(state, self.ruleset) else {}),
+                        **(ignored_schema(state) or {}),
                     },
                 ),
             )
@@ -1602,6 +1614,9 @@ class TurnPipeline:
                 took_part.update(str(e) for e in done.details.get("acting", []))
         brief += _passive_pcs(new_state, self.player_id, took_part)
         brief += orders_brief(new_state, intent_out, new_state.pcs(self.player_id), took_part)
+        # Last turn's habits that pulled the scene off the player (D-148).
+        ignored = isinstance(intent_out, dict) and intent_out.get("ignored") is True
+        brief += focus_brief(state, player_input, ignored)
         marks = order_marks(new_state, [a.actor for a, _ in also if a.actor not in pcs_then])
         new_state = _apply_scene(self.ruleset, new_state, marks, turn, laid, dropped)
         brief += player_factions(new_state) + groups_brief(new_state) + crimes_brief(new_state)
@@ -1715,6 +1730,10 @@ class TurnPipeline:
             schema = {**schema, "properties": {**schema["properties"], **plan_fields}}
             last = extractor_messages[-1]
             extractor_messages[-1] = {**last, "content": last["content"] + self.prompts.plan_report}
+        if focus_open(new_state, pcs_now):  # habits that pull the scene off the player (D-148)
+            schema = {**schema, "properties": {**schema["properties"], FOCUS: FOCUS_SCHEMA}}
+            last = extractor_messages[-1]
+            extractor_messages[-1] = {**last, "content": last["content"] + self.prompts.focus}
         if rumor is not None:  # only when the brief offered one (D-127)
             schema = {
                 **schema,
@@ -1933,6 +1952,12 @@ class TurnPipeline:
         seen_plan, bad_plan = plan_deltas(output, new_state, plan_offer)
         dropped += [DroppedDelta(row, reason) for row, reason in bad_plan]
         new_state = _apply_scene(self.ruleset, new_state, seen_plan, turn, extracted, dropped)
+        # The scene's record of habits that pull it off the player (D-148).
+        focused, bad_focus = focus_deltas(
+            output, state, new_state, pcs, player_input, extractor_narration
+        )
+        dropped += [DroppedDelta(row, reason) for row, reason in bad_focus]
+        new_state = _apply_scene(self.ruleset, new_state, focused, turn, extracted, dropped)
         if omen is not None:  # no second omen today (D-128)
             marked = [omen_mark(new_state, self.ruleset.clock_units())]
             new_state = _apply_scene(self.ruleset, new_state, marked, turn, extracted, dropped)

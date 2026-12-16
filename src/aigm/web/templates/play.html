@@ -422,6 +422,7 @@
           {% if summary and summary.party %}
           {# Picked by tapping a hero's portrait; empty means whoever the words name. #}
           <input type="hidden" id="actor" name="actor" value="">
+          {% if summary.party|length > 1 %}<p class="acts-note" id="acts-note" aria-live="polite">Tap a portrait to pick who acts</p>{% endif %}
           {% endif %}
           {% if summary %}<button class="button secondary" id="open-sheet" type="button" aria-controls="character-sheet" aria-haspopup="dialog">Sheet</button>
           {% if kept.items %}<button class="button secondary" id="open-items" type="button" aria-controls="items" aria-haspopup="dialog">Items</button>{% endif %}{% endif %}

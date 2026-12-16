@@ -1735,6 +1735,7 @@ def test_a_party_is_created_from_comma_separated_names_and_an_actor_is_chosen(
     assert 'data-acts="pc2" aria-pressed="false" aria-label="Bram acts">' in page.text
     assert '<input type="hidden" id="actor" name="actor" value="">' in page.text
     assert "Who acts?" not in page.text
+    assert '<p class="acts-note" id="acts-note" aria-live="polite">' in page.text
     played = client.post(
         f"{created.headers['location']}/turn",
         data={"action": '{"kind":"freeform","foes":[]}', "actor": "pc2", "csrf": token},

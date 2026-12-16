@@ -188,15 +188,21 @@ if (rollCards.length) {
 // Tapping a hero's portrait picks who acts this turn; tapping them again goes back to whoever
 // the words name. The pick is the composer's actor field.
 const actor = document.querySelector("#actor");
+const actsNote = document.querySelector("#acts-note");
+const actsHint = actsNote?.textContent;
 const picks = [...document.querySelectorAll("[data-acts]")];
-picks.forEach((pick) => {
-  pick.addEventListener("click", () => {
-    actor.value = actor.value === pick.dataset.acts ? "" : pick.dataset.acts;
-    picks.forEach((other) => other.setAttribute("aria-pressed", String(other.dataset.acts === actor.value)));
+function pickActor(id) {
+  actor.value = id;
+  let picked = null;
+  picks.forEach((pick) => {
+    pick.setAttribute("aria-pressed", String(pick.dataset.acts === id));
+    if (pick.dataset.acts === id) picked = pick;
   });
+  if (actsNote) actsNote.textContent = picked ? picked.getAttribute("aria-label") : actsHint;
+}
+picks.forEach((pick) => {
+  pick.addEventListener("click", () => pickActor(actor.value === pick.dataset.acts ? "" : pick.dataset.acts));
 });
 window.addEventListener("pageshow", () => {
-  if (!actor) return;
-  actor.value = "";
-  picks.forEach((pick) => pick.setAttribute("aria-pressed", "false"));
+  if (actor) pickActor("");
 });

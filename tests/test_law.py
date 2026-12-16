@@ -279,3 +279,11 @@ def test_a_new_unseen_crime_keeps_its_day_for_the_first_roll() -> None:
     dice = Dice(seed=3)
     law_upkeep(state, dice, UNITS)
     assert len(dice.log) == 1
+
+
+def test_stopping_when_the_law_breaks_up_a_fight_ends_it_without_a_fine() -> None:
+    state = _state()
+    state.entities["inn"].attrs[CRIMES] = []
+    state.fight = {"round": 3}
+    deltas, bad = law_deltas({"law": {"choice": "pay"}}, state, RS, UNITS, COINS, ["pc"])
+    assert bad == [] and [(d.target, d.value) for d in deltas] == [("@fight", None)]

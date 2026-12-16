@@ -44,12 +44,19 @@ def test_an_optional_class_rolls_its_kind_and_a_main_class(rs):
     draft = rs.apply_creation_choice({}, "class", "cursed", Script(1, main.index("brawler") + 1))
     assert draft["calling"] == {"rows": [["afflictions", 1]], "base": "brawler"}
     facts = _class_step(rs, draft).facts
-    assert facts[:2] == ("Afflictions: a drowned sailor's voice", "Class: Brawler")
+    assert facts[:2] == ("Afflictions: a drowned sailor's voice", "Main class: Brawler")
     sheet = rs.finish(rs.roll_rest({**draft, "name": "Wren"}, Dice(4)))
-    assert sheet["class"] == "brawler" and sheet["calling"] == "cursed"
+    assert sheet["class"] == "brawler"
+    assert sheet["_calling"] == {"class": "cursed", "kinds": ["a drowned sailor's voice"]}
+    assert rs.sheet_facts(sheet) == (
+        ("Cursed", "a drowned sailor's voice"),
+        ("Main class", "Brawler"),
+    )
     assert "drowned voice" in sheet["features"]
     assert sheet["luck_die"] == rs.pack.creation.classes["brawler"].luck_die
-    assert sheet["traits"][0] == {"table": "afflictions", "text": "a drowned sailor's voice"}
+    assert [t["table"] for t in sheet["traits"]] == ["habit", "look"]
+    kit = rs.roll_rest({**draft, "name": "Wren"}, Dice(4))["kit"]
+    assert not any("drowned" in line for line in kit["lines"])  # shown once, with the class
 
 
 def test_a_nested_kind_can_change_abilities_and_name_a_hidden_class(rs):
@@ -67,6 +74,8 @@ def test_a_nested_kind_can_change_abilities_and_name_a_hidden_class(rs):
     sheet = rs.finish(rs.roll_rest({**cat, "name": "Tom"}, Dice(2)))
     assert sheet["class"] == "cat" and sheet["weapon"] == "Claws"
     assert sheet["luck_die"] == 4
+    assert ("Main class", "Ship's cat") in rs.sheet_facts(sheet)
+    assert ("Fable", "a talking beast, ship's cat") in rs.sheet_facts(sheet)
 
 
 def test_a_kind_can_give_a_random_ritual(rs):

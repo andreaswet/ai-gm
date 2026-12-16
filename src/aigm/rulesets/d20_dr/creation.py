@@ -40,6 +40,8 @@ from aigm.ruleset import JSON, CreationError, CreationOption, CreationStep
 from aigm.rulesets.d20_dr.rolls import Roll, roll_of
 
 ROLL = "roll"
+CALLING = "_calling"
+"""An optional class on the sheet: its id (``class``) and the kinds rolled (``kinds``)."""
 ABILITY_IDS = ("strength", "agility", "presence", "toughness", "spirit")
 
 
@@ -341,7 +343,7 @@ def _calling_lines(c: Creation, draft: JSON) -> tuple[str, ...]:
     lines = [f"{t.id.capitalize()}: {r.text}" for t, r in _calling_rows(c, draft) if r.text]
     base = _base(c, draft)
     if base is not None and base.id != draft.get("class"):
-        lines.append(f"Class: {base.name}")
+        lines.append(f"Main class: {base.name}")
     return tuple(lines)
 
 
@@ -475,8 +477,9 @@ def _take(c: Creation, table: Table, number: int, dice: Dice, kit: JSON, depth: 
         _take(c, sub, n, dice, kit, depth + 1)
 
 
-def _add(table: Table, row: Row, dice: Dice, kit: JSON) -> None:
-    kit["lines"].append(f"{table.id.capitalize()}: {row.text}" if row.text else table.id)
+def _add(table: Table, row: Row, dice: Dice, kit: JSON, line: bool = True) -> None:
+    if line:
+        kit["lines"].append(f"{table.id.capitalize()}: {row.text}" if row.text else table.id)
     for item, spec in row.items.items():
         count = _count(dice, spec, item)
         if count > 0:
@@ -529,7 +532,7 @@ def _kit(
 ) -> JSON:
     kit: JSON = {"lines": [], "items": {}, "silver": 0, "features": [], "prayers": [], "spells": {}}
     for table, row in calling or ():  # already rolled with the class
-        _add(table, row, dice, kit)
+        _add(table, row, dice, kit, line=False)
     for tid in c.gear:
         table = c.tables[tid]
         (n,) = dice.roll(1, table.die, label=tid)
@@ -634,7 +637,17 @@ def finish(c: Creation, pack: Any, draft: JSON) -> JSON:
         "features": list(kit["features"]),
         **({"prayers": list(kit["prayers"])} if kit.get("prayers") else {}),
         **({"rituals": list(kit["rituals"])} if kit.get("rituals") else {}),
-        **({"calling": draft["class"]} if draft["class"] != klass.id else {}),
+        # Shown by the ruleset under the optional class's name (sheet_facts).
+        **(
+            {
+                CALLING: {
+                    "class": draft["class"],
+                    "kinds": [r.text for _, r in _calling_rows(c, draft) if r.text],
+                }
+            }
+            if draft["class"] != klass.id
+            else {}
+        ),
         # Kept off the raw sheet: the ruleset shows them with their ranks (sheet_facts).
         **({"_spells": dict(kit["spells"])} if kit.get("spells") else {}),
         # The feature's own words, for the player and the narrator (D-122).
@@ -642,11 +655,7 @@ def finish(c: Creation, pack: Any, draft: JSON) -> JSON:
             f: pack.features[f].text for f in kit["features"] if pack.features[f].text
         },
         "traits": [
-            *({"table": t.id, "text": r.text} for t, r in _calling_rows(c, draft) if r.text),
-            *(
-                {"table": t, "text": c.tables[t].row(int(draft["traits"][t])).text}
-                for t in c.traits
-            ),
+            {"table": t, "text": c.tables[t].row(int(draft["traits"][t])).text} for t in c.traits
         ],
     }
     weapon = pack.gear.weapons.get(kit.get("weapon", ""))

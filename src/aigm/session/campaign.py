@@ -1270,6 +1270,8 @@ class CampaignSession:
             pipeline.goal = self.setting.goal
             pipeline.gates = self.setting.gates
             pipeline.encounters = self.setting.encounters
+            pipeline.new_places = self.setting.new_places
+            pipeline.tables = self.setting.tables
             pipeline.omens = self.setting.omens
             pipeline.hidden_plan = self.setting.plan
             pipeline.threats = self.setting.threats

@@ -225,13 +225,17 @@ from aigm.pipeline.story import (
     story_turns,
 )
 from aigm.pipeline.tables import (
+    NEW_PLACE_SCHEMA,
     OMEN_SCHEMA,
     Row,
+    Table,
     encounter,
     encounter_brief,
     omen_mark,
     omen_open,
+    region_table,
     roll_row,
+    roll_table,
 )
 from aigm.pipeline.talk import talk_brief, talk_deltas
 from aigm.pipeline.tasks import (
@@ -373,6 +377,8 @@ class TurnPrompts:
     """An encounter from the setting's table, added to the narrator's brief (D-128)."""
     omen: str = field(default_factory=lambda: load_fragment("omen", 1))
     """An omen the GM asked for, added to the narrator's brief (D-128)."""
+    new_place: str = field(default_factory=lambda: load_fragment("new_place", 1))
+    """A new place the GM asked for, rolled on the region's table (D-167)."""
     piece: str = field(default_factory=lambda: load_fragment("piece", 1))
     """How to handle a hidden piece at its site, added to the narrator's brief (D-127)."""
     shut: str = field(default_factory=lambda: load_fragment("shut", 1))
@@ -563,8 +569,12 @@ class TurnPipeline:
     """The setting's campaign goal of hidden pieces (D-127)."""
     gates: Mapping[str, Mapping[str, int]] = field(default_factory=dict)
     """Places shut until the party holds these items, by place ID (D-127)."""
-    encounters: Mapping[str, Sequence[Row]] = field(default_factory=dict)
+    encounters: Mapping[str, Table] = field(default_factory=dict)
     """The setting's encounter tables by region place ID (D-128)."""
+    new_places: Mapping[str, Table] = field(default_factory=dict)
+    """The setting's tables for a new place, by region place ID (D-167)."""
+    tables: Mapping[str, Table] = field(default_factory=dict)
+    """The setting's named tables, which rows and tables may lead on to (D-167)."""
     omens: Sequence[Row] = ()
     """The setting's omen table, until the campaign goal is reached (D-128)."""
     threats: Mapping[str, Threat] = field(default_factory=dict)
@@ -658,6 +668,11 @@ class TurnPipeline:
                         **(QUIET_SCHEMA if self.ruleset.clock_units() else {}),
                         **(YIELD_SCHEMA if state.fight and law_here(state, self.ruleset) else {}),
                         **(ignored_schema(state) or {}),
+                        **(
+                            {"new_place": NEW_PLACE_SCHEMA}
+                            if region_table(state, self.new_places)
+                            else {}
+                        ),
                     },
                 ),
             )
@@ -1584,7 +1599,7 @@ class TurnPipeline:
             brief += _acting_pcs(new_state, names)
         # 3c. An encounter the ruleset rolled: from the setting's table or made up (D-128).
         if any(r is not None and r.details.get("encounter") is True for r in (resolution, *parts)):
-            source, row = encounter(new_state, self.encounters, dice)
+            source, row = encounter(new_state, self.encounters, dice, self.tables)
             brief += encounter_brief(row, self.prompts.encounter)
             if resolution is not None:
                 details = {**resolution.details, "encounter_source": source}
@@ -1621,6 +1636,17 @@ class TurnPipeline:
                 brief += "\n" + Template(self.prompts.omen).safe_substitute(text=omen)
             else:
                 log.warning("turn %d: refused an omen: none is due today", turn)
+        # 3e. A new place the GM asked for, rolled on the region's table (D-167). The
+        # narrator names and writes it from the roll; the extractor saves it as any place.
+        # A failed roll for the action means the party doesn't get there this turn.
+        if isinstance(intent_out, dict) and isinstance(intent_out.get("new_place"), dict):
+            if resolution is not None and not resolution.success:
+                log.info("turn %d: no new place: the action failed", turn)
+            elif (place_table := region_table(state, self.new_places)) is not None:
+                rolled = roll_table(place_table, self.tables, dice, "new place")
+                brief += "\n" + Template(self.prompts.new_place).safe_substitute(text=rolled)
+            else:
+                log.warning("turn %d: refused a new place: no table here", turn)
         took_part = {acting, *(a.actor for a, _ in also)}
         pcs_then = state.pcs(self.player_id)
         for done in (resolution, *parts):  # others the ruleset says took part (issue #201)

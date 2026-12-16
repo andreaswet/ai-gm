@@ -15,7 +15,7 @@ from aigm.pipeline.items import NAME_LIMIT
 from aigm.pipeline.people import PERSONALITIES, Personality
 from aigm.pipeline.plan import Clue, Move, Plan
 from aigm.pipeline.prepared import RUMOR_LIMIT, Goal, Rumor
-from aigm.pipeline.tables import ROW_LIMIT, Row
+from aigm.pipeline.tables import ROW_LIMIT, Row, Table
 from aigm.pipeline.threats import Threat
 from aigm.ruleset import FOE_DISTANCE_MAX, JSON, START_DISTANCE, RulesPackError
 
@@ -151,8 +151,8 @@ class SettingPack:
     """The campaign's goal of hidden pieces, kept by code (D-127)."""
     gates: dict[str, dict[str, int]] = field(default_factory=dict)
     """Places shut until the party holds these items, by place ID (D-127)."""
-    encounters: dict[str, tuple[Row, ...]] = field(default_factory=dict)
-    """Encounter tables by region place ID (D-128)."""
+    encounters: dict[str, Table] = field(default_factory=dict)
+    """Encounter tables by region place ID (D-128, D-167)."""
     omens: tuple[Row, ...] = ()
     """The omen table, used until the goal is reached (D-128)."""
     place_maps: dict[str, Path] = field(default_factory=dict)
@@ -163,6 +163,10 @@ class SettingPack:
     """Rumors open one at a time in the listed order, not shuffled (D-156)."""
     threats: dict[str, Threat] = field(default_factory=dict)
     """Dangers that grow while the party lingers, by place ID (D-160)."""
+    new_places: dict[str, Table] = field(default_factory=dict)
+    """Tables for a new place the GM asks for, by region place ID (D-167)."""
+    tables: dict[str, Table] = field(default_factory=dict)
+    """Named tables that rows and tables lead on to, by table ID (D-167)."""
 
     @property
     def has_map_tab(self) -> bool:
@@ -460,7 +464,9 @@ def load_setting_pack(folder: Path) -> SettingPack:
     boards = _boards(folder, data.get("boards", []), state, errors)
     rumors = _rumors(data.get("rumors", []), state, errors)
     goal = _goal(data.get("goal"), state, errors)
-    encounters = _encounters(data.get("encounters", []), state, errors)
+    tables = _tables(data.get("tables", []), errors)
+    encounters = _by_region(data.get("encounters", []), "encounters", tables, state, errors)
+    new_places = _by_region(data.get("new_places", []), "new_places", tables, state, errors)
     omens = _rows(data.get("omens", []), "omens", errors)
     plan = _plan(data["plan"], state, errors) if "plan" in data else None
     in_order = data.get("rumors_in_order", False)
@@ -498,54 +504,155 @@ def load_setting_pack(folder: Path) -> SettingPack:
         plan,
         in_order is True,
         threats,
+        new_places,
+        tables,
     )
 
 
 def _rows(rows: object, label: str, errors: list[str]) -> tuple[Row, ...]:
-    """Table rows: each a ``text`` and an optional whole-number ``weight`` (D-128)."""
+    """Table rows: each a ``text``, an optional whole-number ``weight`` and optional
+    ``then``, the IDs of tables rolled after it (D-128, D-167)."""
     if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
         errors.append(f"{label} must be a list of row tables")
         return ()
     out: list[Row] = []
     for index, row in enumerate(rows, 1):
         where = f"{label} row {index}"
-        if row.keys() - {"text", "weight"}:
-            errors.append(
-                f"{where}: unknown fields {', '.join(sorted(row.keys() - {'text', 'weight'}))}"
-            )
+        if unknown := row.keys() - {"text", "weight", "then"}:
+            errors.append(f"{where}: unknown fields {', '.join(sorted(unknown))}")
         if "text" not in row:
             errors.append(f"{where} text must be non-empty text")
         text = _limited(row, "text", f"{where} text", ROW_LIMIT, errors)
         weight = row.get("weight", 1)
+        then = _ids(row.get("then", []), f"{where} then", errors)
         if type(weight) is not int or weight < 1:
             errors.append(f"{where}: weight must be a whole number of at least 1")
         elif text is not None:
-            out.append(Row(" ".join(text.split()), weight))
+            out.append(Row(" ".join(text.split()), weight, then))
     return tuple(out)
 
 
-def _encounters(tables: object, state: GameState, errors: list[str]) -> dict[str, tuple[Row, ...]]:
-    """Optional ``[[encounters]]``: a ``region`` (a region place ID) and its ``rows``."""
-    if not isinstance(tables, list) or not all(isinstance(t, dict) for t in tables):
-        errors.append("encounters must be a list of tables")
+def _ids(value: object, label: str, errors: list[str]) -> tuple[str, ...]:
+    """A list of table IDs."""
+    if not isinstance(value, list) or not all(isinstance(v, str) and v for v in value):
+        errors.append(f"{label} must be a list of table IDs")
+        return ()
+    return tuple(value)
+
+
+_TABLE_FIELDS = {"id", "rows", "added", "times", "then"}
+
+
+def _table(raw: dict[str, object], label: str, errors: list[str]) -> Table | None:
+    """The rows of one table: the book's ``rows`` then any ``added`` rows, kept apart in the
+    pack so new ideas can grow the table (D-167). ``times``: rolled one to that many times."""
+    rows = _rows(raw.get("rows", []), label, errors)
+    rows += _rows(raw.get("added", []), f"{label} added", errors)
+    times = raw.get("times", 1)
+    if type(times) is not int or times < 1:
+        errors.append(f"{label}: times must be a whole number of at least 1")
+        return None
+    then = _ids(raw.get("then", []), f"{label} then", errors)
+    if not rows:
+        errors.append(f"{label}: needs rows")
+        return None
+    return Table(rows, times, then)
+
+
+def _tables(raw: object, errors: list[str]) -> dict[str, Table]:
+    """Optional ``[[tables]]``: named tables that rows and tables lead on to (D-167)."""
+    if not isinstance(raw, list) or not all(isinstance(t, dict) for t in raw):
+        errors.append("tables must be a list of tables")
         return {}
-    out: dict[str, tuple[Row, ...]] = {}
-    for index, table in enumerate(tables, 1):
-        region = table.get("region")
+    out: dict[str, Table] = {}
+    for index, entry in enumerate(raw, 1):
+        tid = entry.get("id")
+        label = f"tables {tid or index}"
+        if unknown := entry.keys() - _TABLE_FIELDS:
+            errors.append(f"{label}: unknown fields {', '.join(sorted(unknown))}")
+        if not isinstance(tid, str) or not _PLACE_ID.fullmatch(tid):
+            errors.append(f"{label}: id must be lowercase letters, digits and _")
+        elif tid in out:
+            errors.append(f"{label}: two tables with this id")
+        elif (table := _table(entry, label, errors)) is not None:
+            out[tid] = table
+    for tid, table in out.items():
+        for row in table.rows:
+            for name in (*row.then, *table.then):
+                if name not in out:
+                    errors.append(f"tables {tid}: then names no table {name!r}")
+    if not errors:
+        _no_loops(out, errors)
+    return out
+
+
+def _no_loops(tables: dict[str, Table], errors: list[str]) -> None:
+    """A table may not lead back to itself, or a roll would never end."""
+
+    def leads(tid: str) -> set[str]:
+        table = tables[tid]
+        return {*table.then, *(t for row in table.rows for t in row.then)}
+
+    for start in tables:
+        seen, todo = set(), list(leads(start))
+        while todo:
+            tid = todo.pop()
+            if tid == start:
+                errors.append(f"tables {start}: leads back to itself")
+                break
+            if tid not in seen:
+                seen.add(tid)
+                todo += leads(tid)
+
+
+def _by_region(
+    raw: object, label: str, tables: dict[str, Table], state: GameState, errors: list[str]
+) -> dict[str, Table]:
+    """Optional ``[[encounters]]`` or ``[[new_places]]``: a ``region`` (a region place ID)
+    and its table, either its own ``rows`` (and ``added`` rows, ``times``, ``then``) or a
+    named ``table``. An encounter table may be ``always`` used (D-128, D-167)."""
+    if not isinstance(raw, list) or not all(isinstance(t, dict) for t in raw):
+        errors.append(f"{label} must be a list of tables")
+        return {}
+    allowed = _TABLE_FIELDS - {"id"} | {"region", "table"}
+    if label == "encounters":
+        allowed |= {"always"}
+    out: dict[str, Table] = {}
+    for index, entry in enumerate(raw, 1):
+        region = entry.get("region")
         place = state.entities.get(str(region))
-        label = f"encounters {region or index}"
-        if table.keys() - {"region", "rows"}:
-            errors.append(
-                f"{label}: unknown fields {', '.join(sorted(table.keys() - {'region', 'rows'}))}"
-            )
+        where = f"{label} {region or index}"
+        if unknown := entry.keys() - allowed:
+            errors.append(f"{where}: unknown fields {', '.join(sorted(unknown))}")
+        always = entry.get("always", False)
+        if not isinstance(always, bool):
+            errors.append(f"{where}: always must be true or false")
         if place is None or place.kind != "place" or place.scale != "region":
-            errors.append(f"{label}: region must name a region in the pack")
-        elif region in out:
-            errors.append(f"{label}: one table per region")
-        elif rows := _rows(table.get("rows"), label, errors):
-            out[place.id] = rows
+            errors.append(f"{where}: region must name a region in the pack")
+            continue
+        if region in out:
+            errors.append(f"{where}: one table per region")
+            continue
+        if "table" in entry:
+            if entry.keys() & (_TABLE_FIELDS - {"id"}):
+                errors.append(f"{where}: give either a table or rows, not both")
+                continue
+            table = tables.get(str(entry["table"]))
+            if table is None:
+                errors.append(f"{where}: table names no table {entry['table']!r}")
+                continue
         else:
-            errors.append(f"{label}: needs rows")
+            table = _table(entry, where, errors)
+            if table is None:
+                continue
+            if missing := [
+                t
+                for t in (*table.then, *(t for r in table.rows for t in r.then))
+                if t not in tables
+            ]:
+                errors.append(f"{where}: then names no table {', '.join(missing)}")
+                continue
+        out[place.id] = replace(table, always=always is True)
     return out
 
 

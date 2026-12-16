@@ -195,6 +195,40 @@ rows = [
 text = "The river runs red for an hour."
 ```
 
+- **Tables** are optional (D-167). `[[tables]]` each have an `id`, the book's
+  `rows`, and optional `added` rows: new ideas written later, kept apart from
+  the book's but rolled together with them. A row's `then` lists tables rolled
+  after it (shown in brackets after the row); a table's own `then` is rolled
+  after every row. `times = 4` rolls the table one to four times. Code refuses
+  links to missing tables and loops.
+- **New places** are optional: one `[[new_places]]` block per region, with a
+  `region` and either a named `table` or its own `rows`. While the party is in
+  that region, the GM may ask for a new place when the story leads somewhere
+  nobody has described yet; code rolls the table and the GM writes the place
+  from the roll (D-167).
+- An `[[encounters]]` block may name a `table` instead of giving `rows`, and
+  `always = true` makes every encounter there come from the table (D-167).
+
+```toml
+[[tables]]
+id = "mere_folk"
+rows = [{ text = "Eel fishers" }, { text = "Bog wights", weight = 2 }]
+added = [{ text = "A lost bell-ringer" }]
+
+[[tables]]
+id = "mere_space"
+rows = [{ text = "Reed maze" }, { text = "Sunken chapel", then = ["mere_folk"] }]
+
+[[new_places]]
+region = "mereward"
+table = "mere_space"
+
+[[encounters]]
+region = "mereward"
+table = "mere_folk"
+always = true
+```
+
 - **Kin** is optional on a place: a table of the ruleset's kin names and
   whole-number weights, such as `kin = { dwarf = 7, human = 3 }`, for a
   mostly-dwarf town. People first named there (or in a place inside it) pick

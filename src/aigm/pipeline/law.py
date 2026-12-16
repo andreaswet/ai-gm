@@ -21,6 +21,7 @@ size with the ruleset's :class:`~aigm.ruleset.Sentences`; the narrator only tell
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 
 from aigm.coins import COINS, pay, pay_worth, purse, words, worth
 from aigm.core import CLOCK_TARGET, FIGHT_TARGET, GameState
@@ -162,13 +163,20 @@ def law_deltas(
     units: tuple[ClockUnit, ...],
     coins: Mapping[str, int],
     pcs: Sequence[str],
+    where: str | None = None,
 ) -> tuple[list[StateDelta], list[tuple[object, str]]]:
     """Code's changes from the player's answer to the law: coins paid, crimes settled or
-    owed, and time in the cells. Rejected rows come back with why."""
+    owed, and time in the cells. ``where`` is the place the law met the player, before
+    this turn's move. Rejected rows come back with why."""
     data = report if isinstance(report, dict) else {}
     row = data.get(LAW)
     if row is None:
         return [], []
+    if where is not None and where != state.scene.location:
+        met = state.copy()  # coins and crimes as they are now, at the place of the answer
+        met.scene = replace(state.scene, location=where)
+        deltas, bad = law_deltas(report, met, ruleset, units, coins, pcs)
+        return deltas, bad
     choice = row.get("choice") if isinstance(row, dict) else None
     here = law_here(state, ruleset)
     if choice not in CHOICES:

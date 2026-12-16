@@ -125,10 +125,11 @@ def _rows(data: JSON, key: str, bad: list[tuple[object, str]]) -> list[object]:
 
 
 def crime_deltas(
-    report: object, state: GameState, pcs: Collection[str]
+    report: object, state: GameState, pcs: Collection[str], today: int | None = None
 ) -> tuple[list[StateDelta], list[tuple[object, str]]]:
     """Code's changes from the extractor's crime lists, and the rejected rows with why.
-    A saved crime changes at most once a turn."""
+    A saved crime changes at most once a turn. ``today`` is the game day a new crime
+    happened on, from which code rolls whether it comes to light (D-143)."""
     data = report if isinstance(report, dict) else {}
     bad: list[tuple[object, str]] = []
     changed: dict[str, list[JSON]] = {}
@@ -173,6 +174,8 @@ def crime_deltas(
             }
             if victim is not None:
                 record["victim"] = victim
+            if today is not None and not seen:
+                record["checked"] = today
             rows.append(record)
             touched.add((info["place"], record["n"]))
 

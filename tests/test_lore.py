@@ -113,6 +113,7 @@ def test_only_lore_given_this_turn_changes_within_the_limits() -> None:  # #43
         ok,
         ok,
         "toll",
+        {"entry": []},
     ]
     deltas, bad = lore_change_deltas({"lore_changes": rows}, ENTRIES[:1], state, 2)
     assert [why for _, why in bad] == [
@@ -120,6 +121,7 @@ def test_only_lore_given_this_turn_changes_within_the_limits() -> None:  # #43
         "summary must be text",
         "body is over 250 words",
         "changes toll twice",
+        "names no lore entry given this turn",
         "names no lore entry given this turn",
     ]
     assert len(deltas) == 1
@@ -206,6 +208,7 @@ def test_a_lasting_change_reaches_later_turns_and_replay(tmp_path: Path) -> None
     game.play_turn("I set fire to the ferry and its toll box.")
     asked = json.dumps(extractors[0].calls[0].messages)
     assert "lore_changes" in asked and "changed it for good" in asked
+    assert "The ferry toll (ferry-toll): Crossing the river" in asked  # ID and current text
     game.play_turn("I ask what crossing the ferry costs now.")
     sent = json.dumps(narrators[-1].calls[0].messages)
     assert "nobody collects a toll now" in sent and "a copper a head" not in sent

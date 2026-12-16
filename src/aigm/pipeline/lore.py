@@ -186,7 +186,8 @@ def lore_change_deltas(
     bad: list[tuple[object, str]] = []
     done: set[str] = set()
     for row in rows:
-        entry = given.get(row.get("entry")) if isinstance(row, dict) else None
+        eid = row.get("entry") if isinstance(row, dict) else None
+        entry = given.get(eid) if isinstance(eid, str) else None
         if entry is None or not isinstance(row, dict):
             bad.append((row, "names no lore entry given this turn"))
             continue

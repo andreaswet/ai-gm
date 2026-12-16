@@ -1799,7 +1799,9 @@ class TurnPipeline:
         if picked:  # lore the narrator saw may change for good (#43, D-173)
             offered[LORE_CHANGES] = LORE_CHANGE_SCHEMA
             last = extractor_messages[-1]
-            extractor_messages[-1] = {**last, "content": last["content"] + self.prompts.lore_change}
+            given = lore_brief(picked, "Lore entries given this turn, as they stand now:")
+            content = last["content"] + self.prompts.lore_change + "\n" + given
+            extractor_messages[-1] = {**last, "content": content}
         # The tool schema is the same every turn so the cached prompt holds (D-150); the
         # message says which optional fields are open, and code drops the rest.
         last = extractor_messages[-1]

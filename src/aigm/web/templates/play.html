@@ -482,7 +482,7 @@
         {{ bonds(pc_id) }}
         {% endfor %}
       </dialog>
-      {% for person in profiles.values() %}{{ person_profile(person) }}{% endfor %}
+      {% for person in (profiles or {}).values() %}{{ person_profile(person) }}{% endfor %}
       {% if kept.items %}
       <dialog class="drawer" id="items" aria-labelledby="items-heading">
         <header class="sheet-heading">

@@ -448,8 +448,9 @@ def test_the_drawer_groups_spells_under_the_school_the_mage_casts_with() -> None
     from aigm.session.campaign import sort_abilities
 
     state = _state(abilities=["Twin weaving"])
-    groups, _ = sort_abilities(RS.ability_rows("pc", state))
+    groups, _, notes = sort_abilities(RS.ability_rows("pc", state))
     titles = {name: group for group, rows in groups for name in (r.name for r in rows)}
-    assert titles["Twin weaving"] == "" and titles["Read the tide"] == "Tidecraft"
+    assert titles["Read the tide"] == "Tidecraft"
     assert titles["Salt circle"] == "Tidecraft"  # a general spell, cast with Tidecraft
-    assert [g for g, _ in groups] == ["", "Tidecraft"]
+    assert [g for g, _ in groups] == ["Tidecraft"]
+    assert [r.name for r in notes] == ["Twin weaving"]  # no Use button: folded, not grouped

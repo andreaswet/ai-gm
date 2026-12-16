@@ -206,17 +206,17 @@ def test_the_drawer_puts_usable_abilities_first_and_folds_the_rest_with_reasons(
 
     names = ("Stout", "Sure-footed", "Reed-sense", "Scent of prey", "Steady mind")
     state = _state(*names, wp=5)
-    groups, shut = sort_abilities(RS.ability_rows("pc", state))
+    groups, shut, notes = sort_abilities(RS.ability_rows("pc", state))
     (group, rows) = groups[0]
     assert len(groups) == 1 and group == "" and shut == ()
-    used = ["Reed-sense", "Scent of prey", "Stout", "Sure-footed", "Steady mind"]
-    assert [r.name for r in rows] == used  # Use buttons first, the rest in the ruleset's order
+    assert [r.name for r in rows] == ["Reed-sense", "Scent of prey"]  # Use buttons only
+    assert [r.name for r in notes] == ["Stout", "Sure-footed", "Steady mind"]  # ruleset order
     state["scene"]["present"] = ["pc"]  # nobody left to mark
-    _, shut = sort_abilities(RS.ability_rows("pc", state))
+    _, shut, _ = sort_abilities(RS.ability_rows("pc", state))
     assert [(r.name, r.use.reason) for r in shut] == [("Scent of prey", "Nobody here to mark.")]
     state["entities"]["pc"]["wp"] = 0
-    groups, shut = sort_abilities(RS.ability_rows("pc", state))
-    assert [r.name for r in groups[0][1]] == ["Stout", "Sure-footed", "Steady mind"]
+    groups, shut, notes = sort_abilities(RS.ability_rows("pc", state))
+    assert groups == () and [r.name for r in notes] == ["Stout", "Sure-footed", "Steady mind"]
     assert [(r.name, r.cost) for r in shut] == [("Reed-sense", "1 WP"), ("Scent of prey", "1 WP")]
     assert all("needs 1 WP" in r.use.reason for r in shut)
 

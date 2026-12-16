@@ -471,33 +471,36 @@ class SheetCard:
 
 @dataclass(frozen=True)
 class AbilityOwner:
-    """One hero's part of the Abilities drawer (issue #584): the rows usable now, under
-    their group headings such as a spell school, then the rows not possible now."""
+    """One hero's part of the Abilities drawer (issue #584): the rows with a Use button,
+    under their group headings such as a spell school, then the rows used another way,
+    then the rows not possible now."""
 
     id: str
     name: str
     bar: Bar | None
     """The ruleset's first bar, such as willpower, shown by the hero's name."""
     groups: tuple[tuple[str, tuple[AbilityRow, ...]], ...]
-    """``(heading, rows)`` in the ruleset's order; the hero's own abilities have no
-    heading. In each group the rows with a Use button come first, then those used another
-    way, such as always on or named on a roll."""
+    """``(heading, rows)`` of the rows with a usable Use button, in the ruleset's order;
+    the hero's own abilities have no heading."""
     shut: tuple[AbilityRow, ...]
     """Rows whose Use button is greyed, each with the ruleset's reason."""
+    notes: tuple[AbilityRow, ...] = ()
+    """Rows without a Use button, used another way, such as always on or named on a roll."""
 
 
 def sort_abilities(
     rows: Sequence[AbilityRow],
-) -> tuple[tuple[tuple[str, tuple[AbilityRow, ...]], ...], tuple[AbilityRow, ...]]:
-    """Split the drawer's rows into groups usable now and the rows not possible now
-    (issue #584). The ruleset decides which, by greying the Use button with a reason."""
+) -> tuple[
+    tuple[tuple[str, tuple[AbilityRow, ...]], ...], tuple[AbilityRow, ...], tuple[AbilityRow, ...]
+]:
+    """Split the drawer's rows into groups usable now, the rows not possible now and the
+    rows used another way (issue #584). The ruleset decides which, by giving a row a Use
+    button or not, and by greying the button with a reason."""
     first = {group: n for n, group in reversed(list(enumerate(r.group for r in rows)))}
-    open_ = sorted(
-        (r for r in rows if not r.use or r.use.enabled),
-        key=lambda r: (first[r.group], r.use is None),
-    )
-    groups = tuple((g, tuple(rs)) for g, rs in itertools.groupby(open_, lambda r: r.group))
-    return groups, tuple(r for r in rows if r.use and not r.use.enabled)
+    usable = sorted((r for r in rows if r.use and r.use.enabled), key=lambda r: first[r.group])
+    groups = tuple((g, tuple(rs)) for g, rs in itertools.groupby(usable, lambda r: r.group))
+    shut = tuple(r for r in rows if r.use and not r.use.enabled)
+    return groups, shut, tuple(r for r in rows if r.use is None)
 
 
 @dataclass(frozen=True)

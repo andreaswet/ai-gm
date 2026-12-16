@@ -519,7 +519,9 @@ def steps(pack: RulesPack, draft: JSON) -> list[CreationStep]:
             [
                 CreationStep(
                     "solo_ability",
-                    "Second heroic ability",
+                    "Heroic ability"
+                    if profession and profession.schools
+                    else "Second heroic ability",
                     solo := _ability_options(pack, None, draft.get("ability")),
                     *one("solo_ability"),
                     folded=_folded(solo),
@@ -728,7 +730,7 @@ def apply(pack: RulesPack, draft: JSON, step: str, choice: str, dice: Dice) -> J
     if found.free_text:
         text = " ".join(choice.split())
         if not text or len(text.split()) > TEXT_LIMIT:
-            raise CreationError(f"type up to {TEXT_LIMIT} words")
+            raise CreationError(f"{found.title}: {TEXT_LIMIT} words at most.")
         return {**new, step: text}
     if choice not in ids:
         raise CreationError(f"{choice!r} is not an option here")

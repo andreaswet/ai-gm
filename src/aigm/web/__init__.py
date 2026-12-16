@@ -633,7 +633,12 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
             return play_page(request, name, session, intent_turn=intent_turn, rules_turn=rules_turn)
 
     def creator_page(
-        request: Request, name: str, session: CampaignSession, pc: str, error: str = ""
+        request: Request,
+        name: str,
+        session: CampaignSession,
+        pc: str,
+        error: str = "",
+        at: str = "",
     ) -> Response:
         try:
             view = session.creation(pc)
@@ -641,7 +646,7 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
             raise HTTPException(404, "No character is being made here.") from exc
         pages = [s for s in view.steps if not s.summary]
         ids = [s.id for s in pages]
-        step_id = request.query_params.get("step")
+        step_id = at or request.query_params.get("step")  # a refused pick stays on its page
         if step_id not in ids:  # the first step with choices left, else the first
             step_id = next((s.id for s in pages if s.open), ids[0])
         step = pages[ids.index(step_id)]
@@ -721,11 +726,13 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
             except KeyError as exc:
                 raise HTTPException(404, "No character is being made here.") from exc
             except CreationError as exc:
-                return creator_page(request, name, session, pc, error=str(exc))
+                return creator_page(request, name, session, pc, error=str(exc), at=step)
             if action == "finish":
                 location = request.url_for("play", name=name).path
             else:
                 location = request.url_for("creator", name=name, pc=pc).path
+                if action == "roll_rest":
+                    location += "?pick=#detail"  # show what was rolled (D-174)
                 if action == "choose":
                     location += f"?step={quote(step)}" + _after_pick(
                         session.creation(pc), step, choice, bool(show)

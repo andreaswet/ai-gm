@@ -71,7 +71,7 @@ def test_choices_by_hand_and_refusals() -> None:
         draft = RS.apply_creation_choice(draft, "skills", skill, dice)
     with pytest.raises(CreationError, match="only 5 skills"):
         RS.apply_creation_choice(draft, "skills", "Mending", dice)
-    with pytest.raises(CreationError, match="up to"):
+    with pytest.raises(CreationError, match="words at most"):
         RS.apply_creation_choice(draft, "look", "word " * 31, dice)
     sheet = RS.finish(draft)
     assert sheet["weapon"] == "Spear" and "armor" not in sheet and sheet["items"]

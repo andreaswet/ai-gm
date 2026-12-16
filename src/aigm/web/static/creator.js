@@ -42,4 +42,10 @@
     // Storage can be blocked; the list then starts at the top.
   }
 })();
+// Start over asks once before it clears every pick (D-174).
+for (const button of document.querySelectorAll("[data-confirm]")) {
+  button.addEventListener("click", (event) => {
+    if (!window.confirm(button.dataset.confirm)) event.preventDefault();
+  });
+}
 document.querySelector('.creator-steps [aria-current="step"]')?.scrollIntoView({ block: "nearest", inline: "center" });

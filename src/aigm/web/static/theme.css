@@ -1899,6 +1899,8 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 .tool { display: grid; place-items: center; inline-size: 2.75rem; block-size: 2.75rem; padding: 0; border: var(--stroke) solid color-mix(in srgb, currentColor 45%, transparent); border-radius: 50%; background: none; color: inherit; }
 .tool svg { inline-size: 1.4rem; block-size: 1.4rem; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .tool circle { fill: currentColor; stroke: none; }
+.tool.plain { border-color: transparent; opacity: .75; }
+.creator-top :focus-visible { outline-color: var(--on-desk); }
 .creator-book { display: grid; grid-template-columns: minmax(0, 1fr); min-inline-size: 0; }
 .creator-book > * { min-inline-size: 0; }
 

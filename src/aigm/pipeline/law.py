@@ -48,6 +48,26 @@ LAW_SCHEMA: JSON = {
 }
 
 
+YIELD_SCHEMA: JSON = {
+    "yield_to_law": {
+        "type": "boolean",
+        "description": "True only when the player's words give up the fight to the law that "
+        "has come to stop it.",
+    }
+}
+
+
+def gives_up(intent: object, state: GameState, ruleset: Ruleset) -> bool:
+    """Whether the player gave up a fight to the law that came to stop it: the foes then
+    strike no more this turn, and the extractor reports the terms taken (D-143)."""
+    return (
+        isinstance(intent, dict)
+        and intent.get("yield_to_law") is True
+        and bool(state.fight)
+        and law_here(state, ruleset) is not None
+    )
+
+
 def keeper(state: GameState, pid: str | None) -> str | None:
     """The place whose ``law`` text holds at ``pid``, or ``None`` where nobody keeps it."""
     for place in state.place_chain(pid):

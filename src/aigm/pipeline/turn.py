@@ -112,7 +112,16 @@ from aigm.pipeline.items import (
     spent_by_rules,
 )
 from aigm.pipeline.jobs import job_deltas, jobs_brief
-from aigm.pipeline.law import LAW_SCHEMA, law_brief, law_deltas, law_open, law_upkeep
+from aigm.pipeline.law import (
+    LAW_SCHEMA,
+    YIELD_SCHEMA,
+    gives_up,
+    law_brief,
+    law_deltas,
+    law_here,
+    law_open,
+    law_upkeep,
+)
 from aigm.pipeline.minds import (
     EXTRACTOR_OUTPUT,
     knowledge_deltas,
@@ -592,6 +601,7 @@ class TurnPipeline:
                     OMEN_SCHEMA
                     if omen_open(state, self.omens, self.goal, self.ruleset.clock_units())
                     else None,
+                    YIELD_SCHEMA if state.fight and law_here(state, self.ruleset) else None,
                 ),
             )
             data = _intent_data(intent.text)
@@ -1459,7 +1469,10 @@ class TurnPipeline:
         # 3b. The foes' attacks, after the player's action (D-033)
         # A refused action leaves the fight and the hero's turn as they were (D-133).
         refused = (intent_error is not None or resolution_failed) and resolution is None
-        if (foes or new_state.fight) and not (refused and state.fight):
+        # Giving up to the law that came to stop the fight: no more blows (D-143).
+        intent_data = next((_intent_data(c.text) for c in calls if c.role == "intent"), None)
+        yielded = gives_up(intent_data, state, self.ruleset)
+        if (foes or new_state.fight) and not (refused and state.fight) and not yielded:
             new_state, resolution = self._resolve_attacks(
                 action or Action(FREEFORM, defender, foes=foes, board=board),
                 resolution,

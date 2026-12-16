@@ -244,6 +244,13 @@ def _use_dose(rules: D20, changes: _Changes, actor: str, poison: str) -> str:
     return f"{who} uses up a {dose}"
 
 
+def _immune(char: JSON, what: str) -> str | None:
+    """The special find in a slot that keeps its bearer safe from this poison or disease."""
+    from aigm.rulesets.d20 import treasure
+
+    return next((n for n, p in treasure.named_powers(char, "immune") if p["immune"] == what), None)
+
+
 def apply_poison(
     rules: D20, changes: _Changes, eid: str, poison: str, dice: Dice, pc: bool
 ) -> JSON:
@@ -254,6 +261,8 @@ def apply_poison(
     row: JSON = {"id": eid, "name": name}
     if char.get("creature") == "monster":
         return {**row, "line": f"{name} is a monster: poison has no effect"}
+    if guard := _immune(char, poison):
+        return {**row, "line": f"{name} is kept safe from {poison} by {guard}"}
     if char.get("dead"):
         return {**row, "line": f"{name} is dead"}
     kind, potency = pack.poisons[poison]
@@ -297,6 +306,8 @@ def expose(
     row: JSON = {"id": eid, "name": name}
     if char.get("dead") or char.get("sick"):
         return {**row, "line": f"{name} is {'dead' if char.get('dead') else 'already sick'}"}
+    if guard := _immune(char, disease):
+        return {**row, "line": f"{name} is kept safe from {disease} by {guard}"}
     own = virulence is not None
     virulence = virulence if virulence is not None else pack.diseases[disease]
     attribute, chance = rules._target(char, rules.pack.hp_attribute, name, npc=True)

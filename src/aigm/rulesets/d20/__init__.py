@@ -154,6 +154,7 @@ from aigm.rulesets.d20 import (
     gear,
     hazards,
     journey,
+    kit,
     knacks,
     lasting,
     lights,
@@ -282,6 +283,7 @@ CODE_ONLY = (
     "coins",
     carry.CARRYING,
     gear.AT_HAND,
+    gear.RECALLED,
     trade.BARGAIN,
     trade.PAID_CARE,
     trade.DRINKS,
@@ -298,6 +300,7 @@ CODE_ONLY = (
     equipment.DONNING,
     equipment.VISOR,
     equipment.MOUNT_ARMOR,
+    *kit.FIELDS,
     *hazards.FIELDS,
     "spells",
     "prepared",
@@ -359,6 +362,8 @@ ACTIONS = (
     "visor",
     "cast",
     "break_free",
+    "pull_barb",
+    "reel",
     "strike_object",
     "climb_on",
     "light",
@@ -665,10 +670,11 @@ def _condition(char: JSON) -> str:
 
 
 def _fight_marks_end(changes: _Changes, fight: JSON) -> None:
-    """A guard, an order or a daze lasts no longer than the fight (D-140)."""
+    """A guard, an order, a daze, a barb or a recall lasts no longer than the fight."""
     for eid in dict.fromkeys([*fight["pcs"], *fight["fighters"]]):
         if eid in changes._entities:
-            for key in (abilities.WARDING, abilities.ORDERED, abilities.DAZED):
+            marks = (abilities.WARDING, abilities.ORDERED, abilities.DAZED, kit.BARBED)
+            for key in (*marks, gear.RECALLED):
                 if changes[eid].get(key):
                     changes.set(eid, key, None)
 
@@ -806,7 +812,11 @@ class D20:
         wear = {*pack.armor, *pack.helmets, *shields(pack.weapons, pack.unarmed)}
         healers = {k for k, r in pack.items.items() if r.heal}
         poisons = pack.poison.poisons if pack.poison else ()
-        known = treasure.Known(pack.weapons, wear, pack.spells, pack.skills, healers, poisons)
+        natures = {n for f in pack.foes.values() for n in f.nature}
+        known = treasure.Known(
+            pack.weapons, wear, pack.spells, pack.skills, healers, poisons,
+            pack.abilities, natures, pack.disease.diseases if pack.disease else (),
+        )  # fmt: skip
         return treasure.check(special, known)
 
     def used_up(self, special: JSON) -> bool:
@@ -1034,6 +1044,7 @@ class D20:
                                 "maneuver": {"enum": ["disarm", "grapple", "weak_spot"]},
                                 **self._attack_ability_field(),
                                 **self._special_fields(),
+                                **kit.attack_fields(self),
                                 "helper": {
                                     "type": "string",
                                     "description": "One character present, not a foe, who "
@@ -1119,7 +1130,8 @@ class D20:
                         {
                             "description": "Use up one item the character carries on "
                             "themselves or on someone present, such as drinking or giving "
-                            "a potion.",
+                            "a potion, oiling worn armor or the weapon in hand, or fixing a "
+                            "fitting to the weapon or shield in hand.",
                             "properties": {
                                 "kind": {"const": "use_item"},
                                 "params": {
@@ -1154,12 +1166,17 @@ class D20:
                                             "one each, when not only the actor: one to "
                                             "Kerri and one to Ilse names both.",
                                         },
+                                        **(
+                                            {"fire_near": kit.FIRE_NEAR}
+                                            if any(r.oil for r in self.pack.items.values())
+                                            else {}
+                                        ),
                                     },
                                 },
                             },
                         }
                     ]
-                    if any(r.heal for r in self.pack.items.values())
+                    if any(r.heal or r.oil or r.fitting for r in self.pack.items.values())
                     or (self.pack.poison and self.pack.poison.antidote)
                     or self.pack.treasures
                     else []
@@ -1194,6 +1211,7 @@ class D20:
                 ),
                 *gear.schema(self),
                 *equipment.marbles_spec(self),
+                *kit.specs(self),
                 _action_spec(
                     "carry",
                     "Lift a person to carry them, such as a fallen friend. A carrier can't "
@@ -1287,8 +1305,9 @@ class D20:
                 _action_spec("release", "Release the foe the actor is grappling.", {}),
                 _action_spec(
                     "repair",
-                    "Repair a weapon or shield in hand outside combat. For mishap "
-                    "damage, provide the exact ID of a present artisan doing the work.",
+                    "Repair a weapon or shield in hand outside combat, mend dented armor, or "
+                    "refit carried armor made for another body. For mishap damage, provide "
+                    "the exact ID of a present artisan doing the work.",
                     {"item": {"type": "string"}, "artisan": {"type": "string"}},
                     "item",
                 ),
@@ -1670,10 +1689,15 @@ class D20:
             + [
                 f"{name} {slot}"
                 for name, slot, armor in self._worn_armor(char)
-                if skill in armor.bane
+                if skill in armor.bane and skill not in kit.cleared(self, char)
             ]
             + monsters.sun_banes(char)
             + ([f"dazed ({char[abilities.DAZED]})"] if char.get(abilities.DAZED) else [])
+            + [  # a legendary item's drawback, such as a blade's glow (D-140)
+                name
+                for name, p in treasure.named_powers(char, "skill_bane")
+                if skill and p.get("skill") == skill
+            ]
         )
 
     def _present(self, state: JSON, eid: object, role: str, taken: tuple[str, ...]) -> str:
@@ -1703,6 +1727,11 @@ class D20:
         if aiming is not None and action.kind not in ("attack", "wait", "move"):  # D-140
             lost = StateDelta("set", action.actor, equipment.AIMING, None)
             result = replace(result, deltas=[*result.deltas, lost])
+        me = state["entities"].get(action.actor) or {}
+        if result.deltas and (me.get(kit.FITTED) or me.get(kit.UNFITTED)):  # D-140
+            now = _applied(state, result.deltas)["entities"].get(action.actor) or {}
+            if gone := kit.tidy(now, action.actor):
+                result = replace(result, deltas=[*result.deltas, *gone])
         return experience.on_roll(self, action, state, result)
 
     def _injury_hurts(
@@ -1811,6 +1840,10 @@ class D20:
             return self._pick_up(action, state, dice)
         if action.kind in (*gear.FREE, "pick_up", "take_off", "put_on"):
             return gear.resolve(self, action, state)
+        if action.kind == "pull_barb":
+            return kit.pull_barb(action, state)
+        if action.kind == "reel":
+            return kit.reel(self, action, state, dice)
         if action.kind == "marbles":
             return equipment.marbles(self, action, state)
         if action.kind == "light":
@@ -2511,8 +2544,10 @@ class D20:
                     "crit_armor",
                     "Ignore armor",
                     "The blow goes straight through the foe's armor.",
-                    enabled=bool(weapon and weapon.piercing),
-                    reason="Only a piercing weapon can ignore armor.",
+                    enabled=bool(weapon and weapon.piercing and not details.get("no_harm")),
+                    reason="This blow does no harm."
+                    if details.get("no_harm")
+                    else "Only a piercing weapon can ignore armor.",
                 ),
             ]
         if (
@@ -3394,6 +3429,8 @@ class D20:
                     apart = fights.distance(fight, foe.id)  # walls may keep it farther (D-120)
                     moves.append({"name": name, "meters": apart})
                     log.append(f"{name} moves in, now {apart} m away")
+                    if barb := kit.barb_hurt(self, changes, foe.id, False, harm):
+                        log.append(barb[0].upper() + barb[1:])  # D-140
                 if shot is not None:
                     if apart > 2 * shot:
                         continue
@@ -3430,6 +3467,8 @@ class D20:
                         log.append(
                             f"{name} moves in, now {apart} m away" if apart else f"{name} closes in"
                         )
+                        if barb := kit.barb_hurt(self, changes, foe.id, False, harm):
+                            log.append(barb[0].upper() + barb[1:])  # D-140
                         if apart <= reach:  # a guard's long weapon strikes first (D-140)
                             fight = self._warden(
                                 changes, fight, foe.id, options, dice, log, before, harm
@@ -4914,10 +4953,16 @@ class D20:
         if walked is not None and isinstance(to, str):
             word, target = "moves to", to.strip().upper()
         failed = " after failing to evade" if free else ""
+        barb = None
+        if char.get(kit.BARBED) and meters:  # a barbed arrow tears (D-140)
+            torn = _Changes(_applied(state, deltas))
+            barb = kit.barb_hurt(self, torn, action.actor, True, harm)
+            deltas = [*deltas, *torn.deltas]
         return Resolution(
             not free,
             f"{name} {word} {target}{failed}"
-            + (" behind their shield, using their action" if retreat else ""),
+            + (" behind their shield, using their action" if retreat else "")
+            + (f"; {barb}" if barb else ""),
             [*deltas, StateDelta("set", FIGHT_TARGET, "", fight)],
             {**details, "moved": meters + door, "dash": dash, "retreat": retreat},
         )
@@ -5335,6 +5380,7 @@ class D20:
             self.pack.experience,
             self.pack.sunlight,
             self.pack.gear.don_time,  # armor half on ticks each round (D-140)
+            any(r.oil for r in self.pack.items.values()),  # flames burn down (D-140)
         )
         if rules is None and not any(extra):
             return None
@@ -5347,6 +5393,7 @@ class D20:
         poisoned += perils.upkeep(self, state, changes, dice, harm)
         poisoned += monsters.upkeep(self, state, changes, dice, harm)
         poisoned += equipment.bleed(self, state, changes, harm)
+        poisoned += kit.upkeep(self, state, changes, dice, harm)  # flames (D-140)
         equipment.don_tick(state, changes)
         poisoned += needs.upkeep(self, state, changes)
         for eid in self._downed(state) if rules else []:
@@ -5615,6 +5662,60 @@ class D20:
         slip.append(["Drop strike", f"{more} more damage; the fall's {fall} damage is shared"])
         return damage + more + half, deltas
 
+    def _find_hit(
+        self,
+        actor: str,
+        target: str,
+        foe: JSON,
+        damage: int,
+        dice: Dice,
+        slip: list,
+        state: JSON,
+    ) -> list[StateDelta]:
+        """What the special find in hand does on a hit that harms (D-140): its poison works
+        on the target, and a kill drains life back into the wielder."""
+        char = state["entities"][actor]
+        changes = _Changes(state)
+        hit = state["entities"][target]
+        down = bool(hit.get("dead")) or hit.get("hp", 1) <= 0  # the state after the blow
+        for found, power in treasure.named_powers(char, "poison"):
+            if power["slot"] == "weapon" and self.pack.poison is not None and not down:
+                pc = target in (state.get("party") or [])
+                row = hazards.apply_poison(self, changes, target, power["poison"], dice, pc)
+                slip.append([found, row["line"]])
+        killed = foe.get("hp", 0) > 0 and down
+        for found, power in treasure.named_powers(char, "life_drain") if killed else []:
+            if power["slot"] != "weapon":
+                continue
+            back = sum(dice.roll(*power["dice"], label=f"{found} drains life"))
+            me = changes[actor]
+            changes.set(actor, "hp", min(me.get("max_hp", me["hp"]), me["hp"] + back))
+            changes.set(actor, "wp", min(me.get("max_wp", me.get("wp", 0)), me.get("wp", 0) + back))
+            slip.append([found, f"drains {back} HP and WP from the slain"])
+        return changes.deltas
+
+    def _stun_shot(
+        self, target: str, foe: JSON, total: int, dice: Dice, slip: list, fight: JSON
+    ) -> list[StateDelta]:
+        """A stunning shot (D-140, issue #600): its damage after armor is the chance, against
+        the target's HP attribute; winning costs the target its next action, unhurt."""
+        foe_name = entity_title(foe) or target
+        hp = self.pack.hp_attribute
+        mine = roll_under(max(0, total), [], [], dice, "stun")
+        _, chance = self._target(foe, hp, foe_name, npc=hp not in foe)
+        theirs = roll_under(chance, [], [], dice, f"{foe_name} {hp}")
+        slip.append(
+            ["Stun", f"{mine.kept} against {total}; {foe_name} {theirs.kept} against {chance}"]
+        )
+        if not _wins(mine, theirs):
+            slip.append(["Stun", f"{foe_name} shrugs it off"])
+            return []
+        slip.append(["Stun", f"{foe_name} is stunned and loses their next action"])
+        done = target in fight.get("acted", []) or target in fight.get("reacted", [])
+        key = lasting.STUNNED if done else "reacted"
+        stunned = {**fight, key: [*fight.get(key, []), target]}
+        return [StateDelta("set", FIGHT_TARGET, "", stunned)]
+
     def _knock_out(
         self, target: str, foe: JSON, total: int, dice: Dice, slip: list, state: JSON
     ) -> list[StateDelta]:
@@ -5735,6 +5836,7 @@ class D20:
             armor.value + armor.bonus.get(kind or "", 0) for _, _, armor in self._worn_armor(char)
         )
         worn += treasure.bonus(char, "armor_bonus")  # a special armor's +1 (D-135)
+        worn += kit.oil_armor(self, char, kind)  # an oil on the armor (D-140)
         return lasting.armor(char, worn)
 
     @staticmethod
@@ -5899,7 +6001,7 @@ class D20:
         if not fights.can_fight(fight, other, changes[other]) or _hp(changes[other], other) == 0:
             return None
         holder = {"redirect": target, "guard": other}.get(ability.effect)
-        if holder is None or ability.name not in (changes[holder].get("abilities") or []):
+        if holder is None or ability not in abilities.held(self.pack.abilities, changes[holder]):
             return None
         if abilities.wp_short(changes[holder], ability.wp, ability.name):
             return None
@@ -6335,6 +6437,7 @@ class D20:
                 found.insert(0, (key, rule.armor_times if rule else 1))
             elif rule and rule.ammo and rule.ammo.lower() == weapon.ammo.lower():
                 found.append((key, rule.armor_times))
+        found.sort(key=lambda f: (kit.is_shot(self, f[0]), kit.is_lit(self, f[0])))  # D-140
         return next(iter(found), None)
 
     def _is_ranged(self, char: JSON, params: JSON) -> bool:
@@ -6421,7 +6524,7 @@ class D20:
             changes.set(eid, "weapon", None)
             if mishap.effect == "stuck":
                 changes.set(eid, "weapon_stuck", True)
-            elif mishap.effect == "tossed":
+            elif mishap.effect == "tossed" and not kit.chained(self, char, weapon):  # D-140
                 (away,) = dice.roll(1, 3, label=f"{name} weapon tossed")
                 changes.set(eid, "weapon_away", away + 3)
                 details["tossed"] = away + 3
@@ -6512,10 +6615,12 @@ class D20:
         if held and (held != target or move or action.params.get("weak_spot")):
             raise IntentError("while grappling, attack only the held foe with an unarmed strike")
         weapon = self._wielded(char)
+        fit_damage = 0  # a spiked shield (D-140, issue #600)
         if action.params.get("shield"):  # a shield is a weapon too (issue #408)
             if char.get("shield") not in pack.weapons:
                 raise IntentError(f"{name} has no shield to strike with")
             weapon = pack.weapons[char["shield"]]
+            weapon, fit_damage = kit.fitted(self, char, char["shield"], weapon)
         if move == "grapple":
             if (weapon and weapon.grip == 2) or (self._weapon(char) and char.get("shield")):
                 raise IntentError("grappling needs a free hand")
@@ -6592,6 +6697,22 @@ class D20:
             )
         ammo = self._ammo(char, weapon) if ranged else None
         times = ammo[1] if ammo else 1  # cheap ammo counts armor more (issue #372)
+        if ranged and weapon.thrown is not None and kit.chained(self, char, held_key):
+            raise IntentError(f"the {held_key} is chained to {name} and can't be thrown")
+        shot = None  # a special arrow, named or the only ammo left (D-140, issue #600)
+        if ranged and ammo is not None:
+            only = ammo[0] if kit.is_shot(self, ammo[0]) else None
+            asked = {**action.params, "ammo": action.params.get("ammo") or only}
+            shot = kit.special_shot(self, char, weapon, asked, name)
+            if shot is not None:  # the shot's own head counts the armor (D-140)
+                times = next(
+                    (
+                        r.armor_times
+                        for k, r in self.pack.items.items()
+                        if k.lower() == shot[0].lower()
+                    ),
+                    times,
+                )
         closed: list[StateDelta] = []
         person = fights.brawler(foe)
         brawl, turned, bare = bool(fight.get("brawl")) and person, "", False
@@ -6707,6 +6828,12 @@ class D20:
             kind = next(iter(weapon.types), None)
         elif kind not in weapon.types:
             raise IntentError(f"choose a damage type for this weapon: {', '.join(weapon.types)}")
+        if shot is not None and shot[1].type:  # a fire arrow, a hammer arrow (D-140)
+            kind = shot[1].type
+        elif not (ranged or bare or action.params.get("shield")) and (
+            flame := kit.flame_type(char, held_key)
+        ):
+            kind = flame  # a weapon set alight
         attribute, chance = self._target(char, weapon.skill, name)
         banes = self._condition_banes(char, attribute, weapon.skill) + self._weapon_banes(
             char, weapon
@@ -6732,6 +6859,8 @@ class D20:
             boons.append(f"holding {foe_name}")
         boons += self._song(state, action.actor, False) + lasting.boons(char, weapon.skill)
         boons += treasure.item_boons(char, weapon.skill, records(state))
+        if shot is not None and shot[1].hit:  # a target arrow, a lit one (D-140)
+            (boons if shot[1].hit > 0 else banes).append(shot[0])
         if char.get("frenzy") and not ranged:
             boons.append(str(char["frenzy"]))
         if (aimed := char.get(equipment.AIMING)) is not None and not again:  # D-140
@@ -6773,7 +6902,7 @@ class D20:
             details["ranged"] = apart  # meters to the target
         if held or bare:
             details["unarmed"] = True  # crit picks and mishaps use the fists, not the weapon
-        if len(weapon.types) > 1:
+        if len(weapon.types) > 1 or (kind and kind not in weapon.types):  # a fire arrow
             details["damage_type"] = kind
         details["foe_max"] = _top(foe)
         feint = [use.feint.name] if use.feint else []
@@ -6832,6 +6961,9 @@ class D20:
                     details["harm"] = harm
                     summary += f"; {foe_name} strikes back"
                 details["defended"] = True
+        if ranged:  # the shot's own features, or armor that counts more (D-140)
+            plus = kit.ammo_plus(self, ammo[0]) if ammo and not shot else 0
+            weapon = kit.shot_weapon(weapon, shot[1] if shot else None, plus)
         if roll.success and (not stopped or (parrying and parrying.durability is not None)):
             dealt = weapon if use.unarmed is None else replace(weapon, damage=use.unarmed.dice)
             more_dice = bool(special.get("charge")) + sum(  # one more weapon die (D-140)
@@ -6853,6 +6985,11 @@ class D20:
                 if use.sneak is not None or (stealth and weapon.subtle):  # one more weapon die
                     extra += sum(dice.roll(1, weapon.damage[1], label=f"{name} sneak attack"))
                 through = 0  # extra damage that armor doesn't stop (D-140)
+                extra += fit_damage
+                own = weapon is self._weapon(char)  # the find in hand, not a shield or fists
+                for found, power in treasure.named_powers(char, "slayer") if own else []:
+                    if power["slot"] == "weapon" and power["against"] in (foe.get("nature") or []):
+                        extra += sum(dice.roll(*power["dice"], label=f"{name} {found}"))
                 for more in use.extra:
                     assert more.dice is not None
                     rolled = sum(dice.roll(*more.dice, label=f"{name} {more.name}"))
@@ -6896,8 +7033,14 @@ class D20:
                     knocked = self._knock_out(target, foe, out, dice, slip, state)
                     deltas += knocked
                     details["knocked_out"] = bool(knocked)
-                    details["knock_out"] = True
+                    details.update(knock_out=True, no_harm=True)
                     damage = 0
+                if shot and shot[1].stun and foe.get("creature") != "monster":  # D-140
+                    deltas += self._stun_shot(target, foe, damage, dice, slip, fight)
+                    details["no_harm"] = True  # a critical pick can't add harm back
+                    damage = 0
+                if shot and shot[1].barbed and damage:  # a hunting arrow's barbs stick
+                    deltas.append(StateDelta("set", target, kit.BARBED, action.actor))
                 if monsters.high_hit(char, target, foe, ranged, action.params):
                     damage *= 2  # its weak spot high up (D-113)
                     details["high_spot"] = True
@@ -6912,6 +7055,9 @@ class D20:
                         )
                     )
                 deltas += self._hit_deltas(target, foe, damage, brawl)
+                if own and damage:  # a legendary weapon's poison and life drain (D-140)
+                    after = _applied(state, deltas)
+                    deltas += self._find_hit(action.actor, target, foe, damage, dice, slip, after)
                 now = next((d.value for d in reversed(deltas) if d.target == FIGHT_TARGET), fight)
                 deltas += self._weapon_effects(
                     action.actor, target, foe, weapon, damage, dice, slip, now
@@ -6962,6 +7108,11 @@ class D20:
         if ranged and weapon.reload and isinstance(held_key, str):  # it needs reloading
             emptied = [*(char.get(equipment.UNLOADED) or []), held_key]
             deltas.append(StateDelta("set", action.actor, equipment.UNLOADED, emptied))
+        if roll.natural == NATURAL_FAILURE and not ranged and weapon is self._weapon(char):
+            deltas += kit.ignite(char, action.actor)  # a burning weapon (D-140)
+        if shot is not None:  # a special arrow is spent (D-140)
+            deltas.append(kit.spend(char, deltas, action.actor, shot[0]))
+            details["shot"] = shot[0]
         hit = roll.success and not stopped
         shaken = _Changes(_applied(state, deltas))  # a torch that hits, a candle (#411)
         swung = in_hand and char.get("weapon") == lights.held(char)
@@ -6994,7 +7145,11 @@ class D20:
                 if (hit or a.effect not in abilities.ON_HIT) and (a.effect != "feint" or feinted)
             ]
             cost = use.now + (use.on_hit if hit else 0) + (use.feint.wp if feinted else 0)
-            deltas += abilities.pay(action.actor, char, cost)
+            wp_now = next(  # after a life drain on this blow (D-140)
+                (d.value for d in reversed(deltas) if d.target == action.actor and d.path == "wp"),
+                char["wp"],
+            )
+            deltas += abilities.pay(action.actor, {**char, "wp": wp_now}, cost)
             if spent:
                 details.update(abilities=abilities.record(spent), ability_user=name)
                 slip.extend(["Ability", f"{a.name} ({a.wp} WP)" if a.wp else a.name] for a in spent)
@@ -7495,7 +7650,8 @@ class D20:
         word = maneuvers.VERBS[move][not won]
         deltas = maneuvers.effect(move, state["fight"], action.actor, target, foe) if won else []
         away = self.pack.gear.disarm_away
-        if won and move == "disarm" and away:  # the weapon lands some meters off (issue #408)
+        chain = kit.chained(self, foe, foe.get("weapon"))  # it falls at their feet (D-140)
+        if won and move == "disarm" and away and not chain:  # it lands meters off (#408)
             (meters,) = dice.roll(1, away, label=f"{foe_name}'s weapon lands")
             deltas.append(StateDelta("set", target, "weapon_away", meters))
         if not won and move == "grapple":  # a failed grapple leaves the grappler down
@@ -7541,8 +7697,8 @@ class D20:
                 summary=f"{resolution.summary}. A critical hit: the weapon's dice are doubled",
                 details={**details, "crit": False, "crit_pick": pick.choice},
             )
-        if not weapon.piercing:
-            raise IntentError("only a piercing weapon can ignore armor")
+        if not weapon.piercing or details.get("no_harm"):
+            raise IntentError("only a piercing weapon that harms can ignore armor")
         weapon_dice, word = details["weapon_dice"], "it pierces the armor"
         foe = state["entities"][target]
         kind = details.get("damage_type", next(iter(weapon.types), None))
@@ -7583,7 +7739,7 @@ class D20:
         damage = self._resisted(
             foe, kind, max(0, details["weapon_dice"] + details["extra"] - armor)
         )
-        damage = 0 if weapon.harmless else damage
+        damage = 0 if weapon.harmless or details.get("no_harm") else damage
         deltas = [
             d
             for d in resolution.deltas
@@ -7773,6 +7929,10 @@ class D20:
         antidote = self.pack.poison.antidote if self.pack.poison else None
         if antidote and antidote.lower() == wanted.lower():
             return self._antidote(action, state, antidote)
+        mine = chars[action.actor].get("items") or {}
+        own = next((k for k in mine if k.lower() == wanted.lower() and mine[k]), None)
+        if rule is not None and (rule.oil or rule.fitting) and own:  # D-140, issue #600
+            return kit.use(self, action, state, dice, own, rule)
         if rule is None or rule.heal is None:
             raise IntentError(f"the rules give {wanted} no effect to use")
         targets = action.params.get("targets") or [action.actor]
@@ -8634,6 +8794,7 @@ class D20:
         hazard_lines += casting.mornings(self, changes, changes.clock, end, dice)
         party = list(state.get("party") or [])
         hazard_lines += lasting.expire(self, changes, end, rounds, dice, party)
+        hazard_lines += kit.expire(self, changes, end)  # armor oils (D-140)
         return {
             "time_of_day": f"Day {day}, {SHIFT_NAMES[shift]}",
             **({"injuries_healed": healed} if healed else {}),

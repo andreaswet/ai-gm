@@ -46,7 +46,59 @@ document.querySelector("#open-abilities")?.addEventListener("click", () => {
 });
 document.querySelector("#open-jobs")?.addEventListener("click", () => {
   document.querySelector("#jobs").showModal();
+  showNews();
 });
+
+// New jobs and rumors (issue #658): a count on the Jobs button until Jobs is opened.
+// What was seen is kept per campaign in this browser. A campaign's first visit marks
+// everything seen, so the count starts with the next new item.
+const newsTools = document.querySelector("[data-news-key]");
+const newsItems = [...document.querySelectorAll("#jobs [data-news]")];
+const newsKeys = newsItems.map((item) => item.dataset.news);
+const newsStore = newsTools && `seen-news:${newsTools.dataset.newsKey}`;
+let fresh = [];
+function rememberNews() {
+  try {
+    localStorage.setItem(newsStore, JSON.stringify(newsKeys));
+  } catch {
+    // Private browsing can refuse storage: the count then shows again next load.
+  }
+}
+if (newsTools) {
+  let seen = null;
+  try {
+    seen = JSON.parse(localStorage.getItem(newsStore));
+  } catch {
+    seen = null;
+  }
+  if (Array.isArray(seen)) {
+    fresh = newsItems.filter((item) => !seen.includes(item.dataset.news));
+  } else {
+    rememberNews();
+  }
+}
+const newsBadge = document.querySelector("#jobs-news");
+if (fresh.length && newsBadge) {
+  const count = fresh.length > 9 ? "9+" : String(fresh.length);
+  newsBadge.textContent = count;
+  newsBadge.hidden = false;
+  document.querySelector("#open-jobs").setAttribute("aria-label", `Jobs, ${count} new`);
+  document.querySelector("#jobs-news-status").textContent = `${count} new in Jobs`;
+}
+
+// Opening Jobs marks the new items in it and clears the count.
+function showNews() {
+  if (!fresh.length) return;
+  fresh.forEach((item) => {
+    item.querySelector("[data-news-tag]").hidden = false;
+  });
+  fresh[0].scrollIntoView({ block: "nearest" });
+  fresh = [];
+  newsBadge.hidden = true;
+  document.querySelector("#open-jobs").removeAttribute("aria-label");
+  document.querySelector("#jobs-news-status").textContent = "";
+  rememberNews();
+}
 
 // Safari can shrink or pan only the visual viewport when the keyboard opens.
 const viewport = window.visualViewport;

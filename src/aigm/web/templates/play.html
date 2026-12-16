@@ -433,7 +433,7 @@
       <form id="composer" class="composer" method="post" action="{{ url_for('turn', name=name).path }}" data-turn>
         {% if error or intent_error %}<p class="notice" role="alert">{{ error or intent_error }}</p>{% endif %}
         <input type="hidden" name="csrf" value="{{ session.csrf }}">
-        <div class="composer-tools">
+        <div class="composer-tools" data-news-key="{{ name }}">
           {% if summary and summary.party %}
           <label class="field-label" for="actor">Who acts?</label>
           <select id="actor" name="actor">
@@ -443,7 +443,8 @@
           {% endif %}
           {% if summary %}<button class="button secondary" id="open-sheet" type="button" aria-controls="character-sheet" aria-haspopup="dialog">Character sheet</button>{% endif %}
           {% if summary and summary.abilities %}<button class="button secondary" id="open-abilities" type="button" aria-controls="abilities" aria-haspopup="dialog">Abilities</button>{% endif %}
-          {% if summary and (summary.jobs or summary.rumors) %}<button class="button secondary" id="open-jobs" type="button" aria-controls="jobs" aria-haspopup="dialog">Jobs</button>{% endif %}
+          {% if summary and (summary.jobs or summary.rumors) %}<button class="button secondary" id="open-jobs" type="button" aria-controls="jobs" aria-haspopup="dialog">Jobs<span class="badge" id="jobs-news" aria-hidden="true" hidden></span></button>{% endif %}
+          <span class="visually-hidden" id="jobs-news-status" role="status"></span>
         </div>
         <label class="visually-hidden" for="action">What do you do?</label>
         <div class="say-box">
@@ -548,8 +549,8 @@
         </header>
         <ul class="job-list">
           {% for job in summary.jobs %}
-          <li class="job job-{{ job.status }}">
-            <p class="kicker">{{ job.status|capitalize }} · from {{ job.giver }}</p>
+          <li class="job job-{{ job.status }}" data-news="job:{{ job.id }}">
+            <p class="kicker"><span data-news-tag hidden>New · </span>{{ job.status|capitalize }} · from {{ job.giver }}</p>
             <h3>{{ job.goal }}</h3>
             <p class="job-asked">{{ job.asked }}</p>
             <ol class="job-steps">
@@ -573,7 +574,7 @@
         <h3>Rumors heard</h3>
         <ul class="job-list rumor-list">
           {% for text, site in summary.rumors %}
-          <li class="job"><p class="kicker">Points to {{ site }}</p><p>{{ text }}</p></li>
+          <li class="job" data-news="rumor:{{ text }}"><p class="kicker"><span data-news-tag hidden>New · </span>Points to {{ site }}</p><p>{{ text }}</p></li>
           {% endfor %}
         </ul>
         {% endif %}

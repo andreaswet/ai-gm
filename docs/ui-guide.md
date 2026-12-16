@@ -35,9 +35,8 @@ Each panel, card and sheet uses the same order, top to bottom:
 Within a sheet, the fixed order is: health (HP, WP, conditions), attributes in
 one row, skills, abilities, weapons, then anything else. Settings and
 uploads go last. Items and coins are the sheet's Items tab (D-175). Where the ruleset
-gives slots (issue #582), the tab shows the load first, then one line per item
-under its slot in the ruleset's words (such as worn, in hand, at hand, pack), then
-coins. A weapon in hand or at hand carries its Take in hand or Put away button
+gives slots (issue #582), the tab shows one line per item under its slot in the ruleset's words (such as worn, in hand, at hand, pack), then
+coins; the load is in the sheet's top band. A weapon in hand or at hand carries its Take in hand or Put away button
 on its row; a pack weapon row carries Take in hand behind a tap, inside the row's
 details, so a long pack shows no row of buttons. In a fight pack rows have no
 button: the fight panel's Pick up does it and says why it can't.
@@ -120,8 +119,8 @@ characters.
 - On a phone, the Play page's top shows the party as portrait cards (portrait,
   HP bar, the ruleset's first other bar such as WP, name). The story then opens
   with one small line with the time and place, above the place's description.
-  Everyone else in the scene follows the party in the same row, after
-  "Also here" (D-175).
+  Companions and others in the scene follow the party in the same row, drawn
+  like the party cards; foes stay in the fight panel (D-175).
   The place line shows the time and the two nearest places on one line, and may
   end in "…": the full chain is on the Map (when the setting has one) and is
   read out as the page heading.

@@ -1205,6 +1205,7 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 .diagnostics .sheet-heading h2 span { font-size: .86rem; font-weight: 400; }
 .diagnostics details { padding-block: var(--space-2); border-block-end: var(--stroke) solid var(--paper-edge); }
 .diagnostics details > :not(summary) { margin-block: var(--space-2); }
+.diagnostics details > summary { min-block-size: 2.75rem; display: flex; align-items: center; }
 .diagnostics .ledger { font-size: .86rem; }
 .diagnostics .ledger div { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 
@@ -2134,7 +2135,6 @@ details[open] > summary.group-head::after { content: "–"; }
 
 /* Inventory in the character sheet (#271, #229). */
 .drawer .inventory { margin-block-start: var(--space-3); }
-.rest-close { display: flex; justify-content: flex-end; }
 /* A one-letter first word: its space shrinks so both lines beside the initial line up. */
 .cap-space { font-size: 0; }
 .inventory h3 { margin: 0 0 var(--space-1); }
@@ -2144,6 +2144,11 @@ details[open] > summary.group-head::after { content: "–"; }
 .item-say { margin: var(--space-1) 0 0; color: var(--muted); font-style: italic; }
 /* Gear by slot (issue #582): the load first, then one line per item with its button. */
 .gear-load { margin-block-end: var(--space-2); font-size: .875rem; }
+/* The sheet's top band already shows the load. */
+#character-sheet .inventory .gear-load { display: none; }
+/* The Rest drawer has its own heading; the panel's inner title and scroll box are not needed. */
+.rest-drawer .fight-controls > h2 { display: none; }
+.rest-drawer .fight-body { max-block-size: none; overflow: visible; padding: 0; background: none; }
 .inventory .gear-slot { margin: var(--space-3) 0 0; font-size: 1rem; }
 .inventory .gear-rows li { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-2); min-block-size: 2.75rem; }
 .gear-rows li > details, .gear-rows li > span { flex: 1; min-inline-size: 0; overflow-wrap: anywhere; }

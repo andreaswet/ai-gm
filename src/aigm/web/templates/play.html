@@ -500,8 +500,11 @@
       {% set my_hp = panel.rows|selectattr("id", "equalto", me)|selectattr("hp")|first %}
       {% if rest_panel %}
       {# Out of a fight the panel (such as Rest) is a drawer opened from the tool row (D-175). #}
-      <dialog class="drawer rest-drawer" id="rest" aria-labelledby="fight-heading">
-        <form method="dialog" class="rest-close"><button class="button secondary">Close</button></form>
+      <dialog class="drawer rest-drawer" id="rest" aria-labelledby="rest-heading">
+        <header class="sheet-heading">
+          <h2 id="rest-heading">{{ heading }}</h2>
+          <form method="dialog"><button class="button secondary">Close</button></form>
+        </header>
       {% else %}
       <details class="fight-panel"{% if turn_of %} open{% endif %}>
         <summary>{{ heading }}{% if turn_of %} · your move{% endif %}{% if my_hp %}<span class="fight-summary-hp">{{ my_hp.name }} {{ my_hp.hp[0] }} / {{ my_hp.hp[1] }} HP</span>{% endif %}</summary>

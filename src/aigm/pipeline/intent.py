@@ -84,7 +84,9 @@ def with_loose_target(action: Action, state: GameState) -> Action:
     return replace(action, params={**action.params, "target": found})
 
 
-def _intent_schema(environments: Sequence[str] = (), omen: JSON | None = None) -> JSON:
+def _intent_schema(
+    environments: Sequence[str] = (), omen: JSON | None = None, extra: JSON | None = None
+) -> JSON:
     """The shape every intent answer must have, whatever the ruleset.
 
     The ruleset's own ``action_schema()`` goes into the prompt text, not
@@ -95,6 +97,7 @@ def _intent_schema(environments: Sequence[str] = (), omen: JSON | None = None) -
     ``environments`` are the kinds of fight board the setting offers when a fight here
     would need one (D-120); the ``board`` field is offered only then. ``omen`` is the
     ``omen`` field's schema, offered only while the GM may ask for an omen (D-128).
+    ``extra`` holds more fields offered this turn, such as giving up to the law (D-143).
     """
     board: JSON = {
         "board": {
@@ -163,6 +166,7 @@ def _intent_schema(environments: Sequence[str] = (), omen: JSON | None = None) -
             },
             **(board if environments else {}),
             **({"omen": omen} if omen else {}),
+            **(extra or {}),
         },
     }
 

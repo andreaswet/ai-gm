@@ -16,6 +16,7 @@ from aigm.pipeline import Providers, TurnPipeline, TurnPrompts
 from aigm.pipeline.crimes import CRIMES, crime_deltas, size
 from aigm.pipeline.law import (
     DEBT_DAYS,
+    gives_up,
     keeper,
     law_brief,
     law_deltas,
@@ -287,3 +288,12 @@ def test_stopping_when_the_law_breaks_up_a_fight_ends_it_without_a_fine() -> Non
     state.fight = {"round": 3}
     deltas, bad = law_deltas({"law": {"choice": "pay"}}, state, RS, UNITS, COINS, ["pc"])
     assert bad == [] and [(d.target, d.value) for d in deltas] == [("@fight", None)]
+
+
+def test_giving_up_to_the_law_stops_the_blows_that_turn() -> None:
+    state = _state()
+    state.fight = {"round": 3}
+    assert gives_up({"yield_to_law": True}, state, RS)
+    assert not gives_up({"yield_to_law": False}, state, RS)
+    state.fight = {"round": 1}  # the law isn't here yet
+    assert not gives_up({"yield_to_law": True}, state, RS)

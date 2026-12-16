@@ -330,6 +330,12 @@ def test_create_play_rolls_and_resume(client: TestClient) -> None:
     assert "Turn 1 cost $0.0000" in played.text
     assert 'id="dice-panel"' in played.text
     assert "body test · 1d6: " in played.text
+    # The roll card (D-155) names the pool's dice as they landed and the ruleset's words.
+    die = re.search(
+        r'id="roll-show".*?data-dice="6:([1-6])" aria-label="6-sided die: \1"', played.text, re.S
+    )
+    assert die and f"body test · 1d6: {die[1]}" in played.text
+    assert 'data-outcome="Success"' in played.text or 'data-outcome="Failure"' in played.text
     assert "<dt>Odds</dt><dd>Harder</dd>" in played.text
     assert "You make your move." in played.text
 

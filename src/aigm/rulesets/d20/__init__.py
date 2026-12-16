@@ -7072,6 +7072,7 @@ class D20:
             )
             if more_dice:
                 dealt = replace(dealt, damage=(dealt.damage[0] + more_dice, dealt.damage[1]))
+            mark = len(dice.log)
             weapon_dice, doubled, extra = self._weapon_damage(
                 char, dealt, dice, name, prone, roll.natural == NATURAL_SUCCESS, kind,
                 bare=use.unarmed is not None,
@@ -7098,6 +7099,8 @@ class D20:
                         through += rolled
                     else:
                         extra += rolled
+                # Every damage die of the blow, bonus dice included, for its card (D-155).
+                damage_dice = [[r.sides, face] for r in dice.log[mark:] for face in r.results]
                 held = char.get("weapon") if in_hand else None
                 cut = crafts.sharp_cut(char, held)  # a sharpened weapon (D-110)
                 armor = 0 if weak else self._armor_against(foe, kind, weapon, cut, times)
@@ -7187,7 +7190,7 @@ class D20:
                     armor_times=times,
                     armor_cut=cut,
                 )
-                details.update(crit_dice=doubled, armor=armor)
+                details.update(crit_dice=doubled, armor=armor, damage_dice=damage_dice)
                 details["harm"] = self._killed(deltas, foe_name)
         elif roll.natural == NATURAL_FAILURE and (mishaps := self._mishaps(char, weapon, ranged)):
             changes = _Changes({**state, "fight": fight})

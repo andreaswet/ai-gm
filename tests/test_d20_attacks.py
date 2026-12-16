@@ -13,6 +13,7 @@ from aigm.core import FIGHT_TARGET
 from aigm.dice import Dice, Roll
 from aigm.ruleset import (
     Action,
+    CardDie,
     CardHealth,
     CardPart,
     CardVersus,
@@ -674,6 +675,21 @@ def test_a_miss_and_a_boon_show_every_die_and_which_was_kept() -> None:
     assert lines[-1] == ("Kept the lowest", "15")
     result.details.update(roll=17, boons=[], banes=["Orc is far"])
     assert RS.roll_cards(result)[0].parts[0].lines[-1] == ("Kept the highest", "17")
+
+
+def test_the_players_own_cards_name_their_dice_and_a_foes_do_not() -> None:
+    """D-155: the d20 and each damage die as they landed; an old save shows the kept d20."""
+    result = _attack(_state(armor="Leather"), Scripted(5, 4, 3))
+    (card,) = RS.roll_cards(result)
+    assert card.dice == (CardDie(20, 5), CardDie(8, 4), CardDie(4, 3))
+    del result.details["damage_dice"]
+    assert RS.roll_cards(result)[0].dice == (CardDie(20, 5),)
+    result.details.update(dice=[17, 5, "junk"], damage_dice=[[8, 4], "junk", [6]])
+    assert RS.roll_cards(result)[0].dice == (CardDie(20, 17), CardDie(20, 5), CardDie(8, 4))
+    (miss,) = RS.roll_cards(_attack(_state(), Scripted(15)))
+    assert miss.dice == (CardDie(20, 15),)
+    _, taken = _foe_hits(_order(_state()), "take")
+    assert RS.roll_cards(taken)[0].dice == ()
 
 
 def test_a_foe_attack_shows_the_defence_roll_and_the_hp_it_cost() -> None:

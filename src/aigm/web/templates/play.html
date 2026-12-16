@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% from "_story_turn.html" import story_turn %}
 {% from "_dice_panel.html" import dice_panel %}
+{% from "_roll_show.html" import roll_show %}
 {% from "_portrait.html" import portrait_controls, profile_opener, person_profile with context %}
 {% macro health_bar(entity) %}
   {% if entity.health is not none %}
@@ -152,13 +153,13 @@
           {% endif %}
           {% for turn in history %}
             {% if not loop.first %}<div class="ornament" aria-hidden="true"><span class="imprint"></span></div>{% endif %}
-            <article class="turn" aria-label="Turn {{ turn.turn }}"{% if loop.last and not waiting %} id="latest-turn"{% endif %}>
+            <article class="turn" aria-label="Turn {{ turn.turn }}"{% if loop.last and not waiting %} id="latest-turn" tabindex="-1"{% endif %}>
               {{ story_turn(turn, summary.player_name, dice=true) }}
             </article>
           {% endfor %}
           {% if waiting %}
             {% if history %}<div class="ornament" aria-hidden="true"><span class="imprint"></span></div>{% endif %}
-            <article class="turn waiting-turn" aria-label="Turn {{ waiting.turn.turn }}, waiting" id="latest-turn">
+            <article class="turn waiting-turn" aria-label="Turn {{ waiting.turn.turn }}, waiting" id="latest-turn" tabindex="-1">
               {{ story_turn(waiting.turn, summary.player_name, dice=true) }}
             </article>
           {% endif %}
@@ -587,10 +588,13 @@
       </aside>
       {% endif %}
       {{ dice_panel((history + [waiting.turn]) if waiting else history) }}
+      {% set newest = waiting.turn if waiting else (history|last) %}
+      {% if newest and not (error or intent_error) %}{{ roll_show(newest) }}{% endif %}
       {% endif %}
     </div>
   </div>
 {% endblock %}
 {% block scripts %}
   <script src="{{ url_for('static', path='/play.js').path }}" defer></script>
+  <script src="{{ url_for('static', path='/dice.js').path }}" defer></script>
 {% endblock %}

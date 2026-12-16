@@ -2445,9 +2445,10 @@ def test_a_pinned_job_stays_on_top_and_links_to_its_place_on_the_map(
         db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
 
     page = client.get("/campaigns/mapped").text
-    link = '<a href="/campaigns/mapped/map?whole=true#map-place-east_landing">East Landing on'
-    assert f"Leads to {link}" in page
-    assert "Net shed on the map</a>" in page
+    link = '<a href="/campaigns/mapped/map?whole=true#map-place-east_landing">Show on the map</a>'
+    assert "Leads to East Landing</p>" in page and link in page
+    assert "Leads to Net shed</p>" in page
+    assert page.count("Show on the map</a>") == 2  # the finished job's place is left out
     assert page.count("Pin on top") == 2 and "Finished jobs (1)" in page
     assert page.index("Mend the net") < page.index("Bring the goat home")
 
@@ -2468,7 +2469,10 @@ def test_a_pinned_job_stays_on_top_and_links_to_its_place_on_the_map(
     assert "Pinned · " in client.get("/campaigns/mapped").text
 
     page = client.get("/campaigns/mapped/map").text
-    assert re.findall(r'class="map-job"[^>]*>(\w+)<', page) == ["Job"]
+    assert re.findall(r'class="map-dot map-dot-job" href="#map-place-(\w+)"', page) == [
+        "east_landing"
+    ]
+    assert "A ringed dot is a place a job leads to." in page
     assert 'aria-label="East Landing, job"' in page
     assert re.findall(r'class="map-job-goal">Job: ([\w ]+)<', page) == [
         "Mend the net",

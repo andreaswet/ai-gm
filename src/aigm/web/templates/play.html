@@ -685,8 +685,9 @@
             <p class="kicker"><span data-news-tag hidden>New · </span>{% if job.pinned %}Pinned · {% endif %}{{ job.status|capitalize }} · from {{ job.giver }}</p>
             <h3>{{ job.goal }}</h3>
             {% if job.pinned and job.next_step %}<p class="job-next">Next: {{ job.next_step }}</p>{% endif %}
-            {% if job.place %}
-            <p class="job-place">Leads to {% if job.map_link %}<a href="{{ url_for('campaign_map', name=name).path }}{% if job.map_link[1] %}?whole=true{% endif %}#map-place-{{ job.map_link[0] }}">{{ job.place }} on the map</a>{% else %}{{ job.place }}{% endif %}</p>
+            {% if job.place and job.status in ("offered", "accepted") %}
+            <p class="job-place">Leads to {{ job.place }}</p>
+            {% if job.map_link %}<p class="job-map-link"><a href="{{ url_for('campaign_map', name=name).path }}{% if job.map_link[1] %}?whole=true{% endif %}#map-place-{{ job.map_link[0] }}">Show on the map</a></p>{% endif %}
             {% endif %}
             <p class="job-asked">{{ job.asked }}</p>
             <ol class="job-steps">

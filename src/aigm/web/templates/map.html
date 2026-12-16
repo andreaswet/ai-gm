@@ -11,6 +11,9 @@
     {% if campaign_map.found %}
       <p class="map-location"><span class="map-pin" aria-hidden="true"></span>You are here · {{ campaign_map.found[0].name }}</p>
     {% endif %}
+    {% if campaign_map.jobs %}
+      <p class="map-location">A ringed dot is a place a job leads to.</p>
+    {% endif %}
     {% if campaign_map.other %}
       <p class="map-switch"><a href="{{ url_for('campaign_map', name=name).path }}{% if campaign_map.place or campaign_map.found %}?whole=true{% endif %}">Show the map of {{ campaign_map.other }}</a></p>
     {% elif campaign_map.beyond %}
@@ -34,9 +37,8 @@
       <img src="{{ url_for('map_picture', name=name).path }}{% if campaign_map.place %}?place={{ campaign_map.place|urlencode }}{% endif %}" alt="Map of {{ campaign_map.name }}">
       {% for point in campaign_map.points %}
         {% set goals = campaign_map.jobs.get(point.id, ()) %}
-        <a class="map-dot" href="#map-place-{{ point.id }}" aria-label="{{ point.name }}{% if goals %}, job{% endif %}"
+        <a class="map-dot{% if goals %} map-dot-job{% endif %}" href="#map-place-{{ point.id }}" aria-label="{{ point.name }}{% if goals %}, job{% endif %}"
            title="{{ point.name }}" style="--x: {{ point.x }}%; --y: {{ point.y }}%"></a>
-        {% if goals %}<span class="map-job" aria-hidden="true" style="--x: {{ point.x }}%; --y: {{ point.y }}%">Job</span>{% endif %}
       {% endfor %}
       {% if campaign_map.marker %}
         <span class="map-marker" aria-hidden="true" data-place="{{ campaign_map.marker.id }}"

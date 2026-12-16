@@ -486,5 +486,8 @@ is there.
   - clue: `clue`
 - A drawn special card does not come back in the same game. A scroll and every
   potion are gone after one use; other special finds are never used up.
+- A special card with `deck = false` is never drawn at random. Only a setting
+  place that names it by its `id` lays it (D-142), as the pack's legendary items
+  are. Such a card names one `item`, not a table.
 
 Keep card text from a published game in the private pack (golden rule 5).

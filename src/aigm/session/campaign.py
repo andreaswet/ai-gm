@@ -88,10 +88,13 @@ from aigm.ruleset import (
     Ruleset,
     SheetFacts,
     StateDelta,
+    TreasureDeck,
 )
 from aigm.session.loot import FindView, LootView, carried_finds, loot_view
 from aigm.session.settings import (
+    CARD,
     SettingPack,
+    SettingPackError,
     load_setting,
     place_position,
     rules_pack_folder,
@@ -536,6 +539,8 @@ def _initialize_campaign(
 ) -> GameState:
     if len(more_names) + 1 > MAX_PARTY:
         raise ValueError(f"a party has at most {MAX_PARTY} player characters")
+    if setting is not None:
+        _check_cards(setting, ruleset)
     if start is not None and setting is None:
         raise KeyError("a start needs a setting")
     chosen = setting.find_start(start) if setting is not None and start is not None else None
@@ -592,6 +597,21 @@ def _initialize_campaign(
             path.unlink()
             raise
     return state
+
+
+def _check_cards(setting: SettingPack, ruleset: Ruleset) -> None:
+    """Every treasure a setting places by card ID is a special card in the rules pack
+    (issue #623)."""
+    for place in setting.places:
+        for row in place.attrs.get("specials") or []:
+            card = row.get(CARD) if isinstance(row, dict) else None
+            if card is None:
+                continue
+            if not isinstance(ruleset, TreasureDeck) or ruleset.treasure_card(card) is None:
+                raise SettingPackError(
+                    f"{place.id}: specials names the card {card!r}, which the rules pack's "
+                    "treasure deck has no special card with one item for"
+                )
 
 
 def new_pack_entities(setting: SettingPack, known: dict[str, bool]) -> list[Entity]:

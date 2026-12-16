@@ -42,6 +42,15 @@ class Changes:
             self._copies[entity_id] = dict(self._entities[entity_id])
         return self._copies[entity_id]
 
+    def create(self, entity_id: str, value: JSON) -> None:
+        """A new entity, kept as a working copy so later changes in the turn see it."""
+        self.deltas.append(StateDelta("create", entity_id, "", value))
+        self._copies[entity_id] = dict(value)
+
+    def taken(self, entity_id: str) -> bool:
+        """The ID is in use, or was made this turn."""
+        return entity_id in self._entities or entity_id in self._copies
+
     def ids(self) -> list[str]:
         return [eid for eid, value in self._entities.items() if isinstance(value, dict)]
 

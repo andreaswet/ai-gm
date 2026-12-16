@@ -13,11 +13,13 @@ caster. Kept on the sheet: ``rituals`` (known), ``casts`` (``day`` and ``left``)
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+from aigm.core.delta import SCENE_TARGET
 from aigm.dice import Dice
-from aigm.ruleset import JSON, IntentError
+from aigm.ruleset import JSON, IntentError, StateDelta
 from aigm.rulesets.d20_dr import fight, sheet
 from aigm.rulesets.d20_dr.magic import UNITS, Effect, Magic
 from aigm.rulesets.d20_dr.pack import RulesPack
@@ -26,6 +28,8 @@ from aigm.rulesets.d20_dr.sheet import DAY, HOUR, MINUTE, ROUND, Changes
 
 TIMES = {"action": (0, 0), "minute": (-2, MINUTE), "hour": (-4, HOUR)}
 """How long a ritual takes: the DR change and the time it adds."""
+SUMMONED = "_summoned"
+"""A summoned creature's record: who called it (``by``) and when it goes (``until``)."""
 SPELL_RANKS = "_spells"
 """A character's spells and their ranks; ``sheet_facts`` shows them to the player."""
 SHEET_KEYS = (
@@ -41,6 +45,7 @@ SHEET_KEYS = (
     "_prayed",
     SPELL_RANKS,
     "_spelled",
+    SUMMONED,
 )
 
 
@@ -125,8 +130,59 @@ def apply(
             min(top, int(changes[caster].get(effect.ability, 0)) + effect.amount),
         )
         notes.append(f"{changes.name(caster)}'s {effect.ability} rises from {now}.")
+    elif kind == "summon":
+        _summon(effect, pack, changes, caster, max(1, amount) if effect.roll else 1, dice)
     for eid in targets if kind in ON_TARGET else ():
         _on_target(effect, pack, changes, eid, amount, dice, party)
+
+
+def _summon(
+    effect: Effect, pack: RulesPack, changes: Changes, caster: str, count: int, dice: Dice
+) -> None:
+    """``count`` creatures of the effect's foe kind, at the caster's side until dawn."""
+    kind = pack.gear.foes[effect.foe]
+    slug = re.sub(r"[^a-z0-9_-]+", "-", effect.foe.lower()).strip("-_")[:50] or "helper"
+    made = []
+    for _ in range(count):
+        n = 1
+        while changes.taken(f"{slug}-{n}"):
+            n += 1
+        eid, name = f"{slug}-{n}", f"{kind.kind.replace('-', ' ').capitalize()} {n}"
+        changes.create(eid, {"kind": "character", "name": name, "companion": True})
+        hp = max(1, sheet.roll(dice, kind.hp, f"{name} HP"))
+        for key, value in fight.foe_values(kind, hp).items():
+            changes.set(eid, key, value)
+        changes.set(eid, SUMMONED, {"by": caster, "until": _dawn(changes.clock)})
+        changes.deltas.append(StateDelta("add", SCENE_TARGET, "present", eid))
+        made.append(name)
+    changes.notes.append(
+        f"{', '.join(made)} {'comes' if count == 1 else 'come'} to "
+        f"{changes.name(caster)}'s side until dawn."
+    )
+
+
+def dismiss(changes: Changes, party: list[str], present: list[str]) -> None:
+    """Summoned creatures whose time is up leave the scene; one the player took over
+    after the party fell stays as the new party."""
+    gone = []
+    for eid in changes.ids():
+        record = changes[eid].get(SUMMONED)
+        if not isinstance(record, dict) or type(record.get("until")) is not int:
+            continue
+        if changes.clock < record["until"]:
+            continue
+        changes.set(eid, SUMMONED, None)
+        if eid in party:
+            continue
+        changes.set(eid, "companion", None)
+        if eid not in present:
+            continue  # it has already gone elsewhere
+        changes.deltas.append(StateDelta("remove", SCENE_TARGET, "present", eid))
+        if not sheet.is_dead(changes[eid]):
+            gone.append(changes.name(eid))
+    if gone:
+        verb = "is" if len(gone) == 1 else "are"
+        changes.notes.append(f"{', '.join(gone)} {verb} gone with the dawn.")
 
 
 def _until(changes: Changes, eid: str, amount: int, unit: str) -> int:

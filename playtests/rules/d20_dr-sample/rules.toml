@@ -257,6 +257,10 @@ creature = "humanoid"
 hp = 4
 attacks = [{ name = "Claw", damage = "d4" }]
 rise = { chance = 2, sides = 6, hp = 2, text = "The bones knit back together." }
+[foes.grave-hand]
+creature = "monster"
+hp = 4
+attacks = [{ name = "Bite", damage = "d4" }]
 [foes.bile-spitter]
 creature = "monster"
 hp = 8
@@ -809,6 +813,13 @@ ranks = [
 [spells.Hush]
 ranks = [
   { effect = "condition", condition = "stunned", roll = "d2", unit = "rounds" },
+]
+
+[spells."Grave call"]
+ranks = [
+  { effect = "summon", foe = "grave-hand", target = "self" },
+  { effect = "summon", foe = "grave-hand", roll = "2", target = "self" },
+  { effect = "summon", foe = "grave-hand", roll = "d2+2", target = "self" },
 ]
 
 # Made-up prayers for tests (issue #487).

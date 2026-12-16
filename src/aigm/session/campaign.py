@@ -61,7 +61,7 @@ from aigm.pipeline import (
 from aigm.pipeline.bonds import LINE_WORDS, bonds_of, set_bond
 from aigm.pipeline.companions import BOND, COMPANION
 from aigm.pipeline.deaths import dead
-from aigm.pipeline.extraction import LAST_PLACE
+from aigm.pipeline.extraction import LAST_PLACE, matters, shortened
 from aigm.pipeline.intent import START_FOE
 from aigm.pipeline.items import ITEMS, carried
 from aigm.pipeline.jobs import STATUSES, jobs
@@ -1457,6 +1457,8 @@ class CampaignSession:
             place = state.entities.get(place_id)
             rel = relationship(state, eid)
             description = seen.get("description")
+            if isinstance(description, str) and not matters(entity.attrs):
+                description = shortened(description)  # one short line until they matter (D-152)
             people.append(
                 PersonView(
                     eid,

@@ -7,8 +7,9 @@ within its limit, and that each of the 1-3 ``roots`` names a saved place, factio
 character. Step 2 runs when the person starts to matter: they are met again in a later
 scene, or code names them for another reason (a relationship step, D-067; joining, D-067).
 
-The sheet is kept under ``attrs["sheet"]``, hidden from the player; its public fields also
-form the character's ``description``. Only code writes ``sheet`` (``CODE_ONLY``), so the
+The sheet is kept under ``attrs["sheet"]``, hidden from the player. Its public fields form
+the character's ``description`` at step 2, once they matter; until then the description
+stays one short line (D-152). Only code writes ``sheet`` (``CODE_ONLY``), so the
 past and the secret stay as first written.
 """
 
@@ -21,16 +22,14 @@ from dataclasses import dataclass
 from aigm.core import Entity, GameState
 from aigm.core.names import entity_name, entity_title
 from aigm.dice import BACKGROUND, Dice
-from aigm.pipeline.extraction import FACTION, LAST_PLACE
+from aigm.pipeline.extraction import FACTION, LAST_PLACE, SHEET, STEP, TEXT_LIMITS, shortened
 from aigm.ruleset import JSON, StateDelta
 
-SHEET = "sheet"
 SHEET_TRIES = "sheet_tries"
 """How many step 1 sheets code has refused for a person. Code only writes it."""
 MAX_SHEET_TRIES = 2
 """After this many refused sheets a person stays without one, so a sheet the AI keeps
 getting wrong doesn't cost a call every turn."""
-STEP = "step"
 WRITTEN = "turn"
 """The turn a sheet's first step was written."""
 
@@ -82,8 +81,8 @@ RARITY = (("common", 60), ("less common", 90), ("rare", 100))
 """A d100 roll up to each number picks that tier: about 60%, 30% and 10% (D-068)."""
 
 PUBLIC = {"looks": 30, "public_life": 30, "voice": 15, "fighting": 15, "temperament": 5}
-"""Fields the player sees, with word limits; together they form ``description``, within
-its 100 words (D-032)."""
+"""Fields the player sees, with word limits; at step 2 together they form ``description``,
+within its 100 words (D-032, D-152)."""
 HIDDEN = {
     "past": 80,
     "core": 40,
@@ -306,21 +305,38 @@ def description(sheet: JSON) -> str:
     return " ".join([*parts, f"Temperament: {sheet['temperament'].strip()}."])
 
 
-def sheet_deltas(eid: str, data: JSON, seed: JSON, turn: int) -> list[StateDelta]:
-    """Deltas that save step 1: the hidden sheet, then the description it forms."""
+def sheet_deltas(
+    eid: str, data: JSON, seed: JSON, turn: int, current: str | None = None
+) -> list[StateDelta]:
+    """Deltas that save step 1: the hidden sheet, and a short description from its looks
+    only when the person has none (``current``). A person who doesn't matter yet keeps one
+    short line (D-152)."""
     keys = (*PUBLIC, *HIDDEN, *OPTIONAL, "romance", "roots")
     sheet = {**seed, **{k: data[k] for k in keys if data.get(k) is not None}}
     sheet.update({STEP: 1, WRITTEN: turn})
-    return [
-        StateDelta("set", eid, SHEET, sheet),
-        StateDelta("set", eid, "description", description(sheet)),
-    ]
+    deltas = [StateDelta("set", eid, SHEET, sheet)]
+    if not current:
+        deltas.append(StateDelta("set", eid, "description", shortened(sheet["looks"].strip())))
+    return deltas
 
 
-def more_deltas(eid: str, old: JSON, data: JSON) -> list[StateDelta]:
-    """The delta that saves step 2, added to the sheet without touching step 1."""
+def more_deltas(eid: str, old: JSON, data: JSON, current: str | None = None) -> list[StateDelta]:
+    """Deltas that save step 2, added to the sheet without touching step 1, then a fuller
+    description now the person matters (D-152). The ``current`` short line stays first, as
+    it may hold a lasting change the sheet's looks and public life don't; voice, fighting
+    and temperament follow it. With no current line, all the public fields form it."""
     added = {k: data[k] for k in (*MORE, "teaches", "link") if data.get(k) is not None}
-    return [StateDelta("set", eid, SHEET, {**old, **added, STEP: 2})]
+    deltas = [StateDelta("set", eid, SHEET, {**old, **added, STEP: 2})]
+    if all(isinstance(old.get(k), str) for k in PUBLIC):
+        text = description(old)
+        if current:  # adds only what the line doesn't hold yet, as an older save may
+            more = [old[k].strip() for k in ("voice", "fighting")]
+            more.append(f"Temperament: {old['temperament'].strip()}.")
+            line = current.strip()
+            parts = [line, *(m for m in more if m not in line)]
+            text = shortened(" ".join(parts), TEXT_LIMITS["description"])
+        deltas.append(StateDelta("set", eid, "description", text))
+    return deltas
 
 
 def sheet_slots(state: GameState, eid: str, seed: JSON, narration: str) -> JSON:

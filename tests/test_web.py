@@ -966,13 +966,19 @@ def test_failed_replacement_preserves_pack(
     assert [folder.name for folder in root.iterdir()] == ["brackenreach"]
 
 
-def test_play_masthead_uses_spaces_in_campaign_name(client: TestClient) -> None:
+def test_campaign_pages_show_tabs_and_a_settings_cog_not_the_name(client: TestClient) -> None:
     token = login(client)
     created = create_campaign(client, token, "The-Salt-Road")
     assert created.headers["location"] == "/campaigns/The-Salt-Road"
     page = client.get(created.headers["location"]).text
-    assert 'aria-label="The Salt Road · All campaigns"' in page
-    assert '<span class="imprint" aria-hidden="true"></span>The Salt Road' in page
+    for path in ("", "/people", "/story"):
+        shown = client.get(created.headers["location"] + path).text
+        assert 'class="brand"' not in shown and 'class="campaign-tabs"' in shown
+        # The cogwheel opens the settings; the way back to the list is its first entry.
+        assert '<summary aria-label="Settings" title="Settings">' in shown
+        assert '<li><a class="button secondary" href="/">All campaigns</a></li>' in shown
+    listing = client.get("/").text
+    assert 'class="brand"' in listing and "All campaigns</a></li>" not in listing
     assert 'action="/campaigns/The-Salt-Road/turn"' in page
 
 

@@ -232,6 +232,16 @@ def test_the_main_play_path(server: str, browser: object, size: str) -> None:
         expect(page.locator(".name-plate.foe")).to_be_hidden()
         expect(page.locator(".name-plate.in-party strong")).to_be_visible()
         expect(page.locator(".place-line")).to_be_visible()
+        # The time and place sit under the party cards; each card shows HP, then WP.
+        rail, line = (page.locator(css).bounding_box() for css in (".scene-rail", ".place-line"))
+        assert line["y"] >= rail["y"] + rail["height"] - 1
+        bars = page.locator(".name-plate.in-party .cast-health meter")
+        expect(bars).to_have_count(2)
+        assert bars.nth(1).bounding_box()["y"] > bars.nth(0).bounding_box()["y"]
+        assert page.locator(".masthead-inner").bounding_box()["height"] <= 60
+        page.locator(".settings summary").click()
+        expect(page.get_by_role("link", name="All campaigns")).to_be_visible()
+        page.locator(".settings summary").click()
     expect(page.locator(".play-scroll")).to_contain_text("cutpurse")
     _shot(page, size, "1-start")
 

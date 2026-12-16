@@ -127,6 +127,15 @@ def take_damage(
     current = hp(char)
     if amount <= 0 or current is None or is_dead(char):
         return
+    spare = char.get("temp_hp", 0)
+    if type(spare) is int and spare > 0:  # magic HP go first
+        used = min(spare, amount)
+        changes.set(eid, "temp_hp", spare - used)
+        amount -= used
+        if not amount:
+            changes.notes.append(f"{changes.name(eid)}'s extra HP take the hit.")
+            return
+        changes.notes.append(f"{changes.name(eid)}'s extra HP take {used} of the hit.")
     left = current - amount
     name = changes.name(eid)
     if not pc and left <= 0 and current > 0:

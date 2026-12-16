@@ -16,7 +16,7 @@ from aigm.dice import Dice
 from aigm.dice import Roll as DiceRoll
 from aigm.ruleset import JSON
 from aigm.rulesets.d20_dr import effects, features, sheet
-from aigm.rulesets.d20_dr.effects import OnHit
+from aigm.rulesets.d20_dr.effects import Condition, OnHit
 from aigm.rulesets.d20_dr.gear import Armor, FoeAttack, Hat, Weapon
 from aigm.rulesets.d20_dr.pack import RulesPack
 from aigm.rulesets.d20_dr.rolls import Roll, roll_of
@@ -148,6 +148,75 @@ def over_carry(pack: RulesPack, char: JSON, clock: int) -> bool:
     return count > pack.carry.base + sheet.ability(char, "strength", clock)
 
 
+def _now(pack: RulesPack, char: JSON, clock: int) -> list[Condition]:
+    found = (pack.gear.conditions.get(n) for n in effects.active(char, clock))
+    return [c for c in found if c is not None]
+
+
+def boost(pack: RulesPack, char: JSON, clock: int, what: str) -> int:
+    """The sum of a condition number (``attack_dr``, ``hard_to_hit``, ``damage``) over
+    the conditions the character has now."""
+    return sum(getattr(c, what) for c in _now(pack, char, clock))
+
+
+def _fixed(pack: RulesPack, changes: Changes, own: str) -> tuple[str, int] | None:
+    """The lowest DR a condition sets for their attacks and defence, if any."""
+    found = [(c.name, c.fixed_dr) for c in _now(pack, changes[own], changes.clock) if c.fixed_dr]
+    return min(found, key=lambda f: f[1]) if found else None
+
+
+def _fight_shifts(
+    pack: RulesPack, changes: Changes, own: str, other: str, attacking: bool
+) -> list[tuple[str, int]]:
+    """Condition shifts to an attack (``own`` attacks ``other``) or a defence (``own``
+    defends against ``other``)."""
+    clock = changes.clock
+    out = [
+        (c.name, c.attack_dr if attacking else -c.hard_to_hit)
+        for c in _now(pack, changes[own], clock)
+    ]
+    if attacking:
+        out += [(c.name, c.hard_to_hit) for c in _now(pack, changes[other], clock)]
+    return out
+
+
+def _merge(rows: list[list[str]]) -> list[list[str]]:
+    """One ``DR ±n`` row per name: a condition that shifts a DR twice shows the sum."""
+    out: list[list[str]] = []
+    for row in rows:
+        same = next((r for r in out if r[0] == row[0]), None)
+        before, now = (_shift(same[1]) if same else None), _shift(row[1])
+        if same and before is not None and now is not None:
+            same[1] = f"DR {before + now:+d}"
+        else:
+            out.append(list(row))
+    return [r for r in out if r[1] != "DR +0"]  # shifts that cancel out say nothing
+
+
+def _shift(text: str) -> int | None:
+    word = text.removeprefix("DR ")
+    return int(word) if word != text and word[:1] in "+-" and word[1:].isdigit() else None
+
+
+def magic_soak(pack: RulesPack, changes: Changes, eid: str, dice: Dice) -> int:
+    """Dice a condition takes off a hit, on top of armor."""
+    total = 0
+    for condition in _now(pack, changes[eid], changes.clock):
+        if condition.soak is not None:
+            total += max(
+                0, sheet.roll(dice, condition.soak, f"{changes.name(eid)} {condition.name}")
+            )
+    return total
+
+
+def break_fragile(pack: RulesPack, changes: Changes, eid: str) -> None:
+    """Conditions that end when the character attacks or is hurt end now."""
+    for condition in _now(pack, changes[eid], changes.clock):
+        if condition.fragile:
+            lift_condition(changes, eid, condition.name)
+            changes.notes.append(f"{changes.name(eid)} is no longer {condition.name}.")
+
+
 def skipping(pack: RulesPack, char: JSON, clock: int) -> str | None:
     """The active condition that costs the character their turn, if any."""
     for condition in effects.active(char, clock):
@@ -167,14 +236,28 @@ def test(
     rows: list[list[str]],
     over: Overrides | None = None,
     situation: str = "",
+    other: str = "",
 ) -> Strike:
     """d20 plus the ability against the DR. ``defence`` tests Agility with armor's
-    defence DR."""
+    defence DR. ``other`` is who they attack or defend against: conditions on both
+    count, and a condition's fixed DR (such as being unseen) replaces the rest."""
     over = over or Overrides()
     char = changes[eid]
     base = "agility" if ability == "defence" else ability
     modifier = sheet.ability(char, base, changes.clock)
-    dr = dr_for(pack, char, ability, dr, changes.clock, rows, situation)
+    fixed = _fixed(pack, changes, eid) if other else None
+    if fixed is not None:
+        rows.append([fixed[0], f"DR {fixed[1]}"])
+        dr = fixed[1]
+    else:
+        start = len(rows)
+        dr = dr_for(pack, char, ability, dr, changes.clock, rows, situation)
+        if other:
+            for name, shift in _fight_shifts(pack, changes, eid, other, ability != "defence"):
+                if shift:
+                    dr += shift
+                    rows.append([name, f"DR {shift:+d}"])
+        rows[start:] = _merge(rows[start:])
     if over.dr_shift:
         dr -= over.dr_shift
         rows.append(["Luck", f"DR -{over.dr_shift}"])
@@ -214,7 +297,8 @@ def player_attack(
     dr = changes[target].get("dr_to_hit")
     dr = dr if type(dr) is int else pack.normal_dr
     kind = "ranged" if ranged else "melee"
-    strike = test(pack, changes, actor, ability, dr, dice, rows, over, kind)
+    strike = test(pack, changes, actor, ability, dr, dice, rows, over, kind, target)
+    break_fragile(pack, changes, actor)
     if weapon is not None and weapon.gun:
         _fire(changes, actor, weapon, pack)
     if strike.fumble:
@@ -228,10 +312,14 @@ def player_attack(
     name = changes.name(actor)
     damage = damage_roll(dice, spec, f"{name} damage", over.max_damage)
     damage += features.damage_bonus(pack.features, char, weapon.name if weapon else None)
+    damage = max(0, damage + boost(pack, char, changes.clock, "damage"))
     if strike.crit:
         damage *= 2
     strike.soak = 0 if weapon is not None and weapon.gun else soak(changes, target, dice)
+    strike.soak += magic_soak(pack, changes, target, dice)
     strike.damage = max(0, damage - strike.soak)
+    if strike.damage:
+        break_fragile(pack, changes, target)
     if strike.crit:
         drop_tier(changes, target)
     sheet.take_damage(changes, target, strike.damage, dice, pack, pc=target_is_pc)
@@ -391,7 +479,7 @@ def defend(
     rows: list[list[str]] = []
     dr = changes[foe].get("dr_to_defend")
     dr = dr if type(dr) is int else pack.normal_dr
-    strike = test(pack, changes, defender, "defence", dr, dice, rows)
+    strike = test(pack, changes, defender, "defence", dr, dice, rows, other=foe)
     row: JSON = {
         "attacker": foe,
         "name": changes.name(foe),
@@ -404,10 +492,12 @@ def defend(
         return row, strike
     name = changes.name(defender)
     damage = max(0, sheet.roll(dice, attack.damage, f"{changes.name(foe)} damage"))
+    damage = max(0, damage + boost(pack, changes[foe], changes.clock, "damage"))
     if strike.fumble:
         damage *= 2
         changes.notes.append(f"{name} fumbles the defence: double damage.")
     taken_off = 0 if attack.gun else soak(changes, defender, dice)
+    taken_off += magic_soak(pack, changes, defender, dice)
     damage = max(0, damage - taken_off)
     hat = worn_hat(pack, changes[defender])
     if hat is not None and hat.soak:
@@ -426,6 +516,8 @@ def defend(
         drop_tier(changes, defender)
     row["damage"] = damage
     row["soak"] = taken_off
+    if damage:
+        break_fragile(pack, changes, defender)
     sheet.take_damage(changes, defender, damage, dice, pack, pc=True)
     if attack.on_hit is not None and not ignored:  # a hat that takes the blow takes it all
         befall(pack, changes, defender, attack.on_hit, dice, pc=True)

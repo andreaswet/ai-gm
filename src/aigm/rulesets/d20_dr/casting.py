@@ -25,7 +25,7 @@ from aigm.rulesets.d20_dr.sheet import DAY, HOUR, MINUTE, ROUND, Changes
 
 TIMES = {"action": (0, 0), "minute": (-2, MINUTE), "hour": (-4, HOUR)}
 """How long a ritual takes: the DR change and the time it adds."""
-SHEET_KEYS = ("rituals", "casts", "rituals_locked", "relics_asleep", "mishaps")
+SHEET_KEYS = ("temp_hp", "rituals", "casts", "rituals_locked", "relics_asleep", "mishaps")
 
 
 def _magic(pack: RulesPack) -> Magic:
@@ -64,6 +64,9 @@ def _targets(
     if effect.target == "one" and len(raw) != 1:
         raise IntentError(f"{effect.name} has one target")
     return [str(t) for t in raw]
+
+
+ON_TARGET = ("harm", "heal", "condition", "revive", "temp_hp", "boost")
 
 
 def apply(
@@ -106,7 +109,7 @@ def apply(
             min(top, int(changes[caster].get(effect.ability, 0)) + effect.amount),
         )
         notes.append(f"{changes.name(caster)}'s {effect.ability} rises from {now}.")
-    for eid in targets if kind in ("harm", "heal", "condition", "revive") else ():
+    for eid in targets if kind in ON_TARGET else ():
         _on_target(effect, pack, changes, eid, amount, dice, party)
 
 
@@ -150,6 +153,21 @@ def _on_target(
         timed[effect.condition] = max(until, int(timed.get(effect.condition, 0)))
         changes.set(eid, "effects", timed)
         notes.append(f"{name} is {effect.condition} for {max(1, amount)} {effect.unit}.")
+    elif effect.effect == "temp_hp":
+        before = changes[eid].get("temp_hp", 0)
+        total = max(amount, before if type(before) is int else 0)
+        changes.set(eid, "temp_hp", total)
+        notes.append(f"{name} has {total} extra HP, lost first.")
+    elif effect.effect == "boost":
+        until = changes.clock + max(1, amount) * UNITS[effect.unit]
+        boosts = [{"ability": a, "amount": effect.amount, "until": until} for a in effect.abilities]
+        changes.set(eid, "injuries", [*(changes[eid].get("injuries") or []), *boosts])
+        named = [pack.abilities[a].name for a in effect.abilities]
+        names = ", ".join(named[:-1]) + " and " + named[-1] if len(named) > 1 else named[0]
+        verb = "are" if len(named) > 1 else "is"
+        notes.append(
+            f"{name}'s {names} {verb} {effect.amount:+d} for {max(1, amount)} {effect.unit}."
+        )
     elif effect.effect == "revive":
         if not sheet.is_dead(changes[eid]):
             notes.append(f"{name} isn't dead.")

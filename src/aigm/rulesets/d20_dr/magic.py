@@ -20,6 +20,8 @@ Each relic, ritual and mishap does one thing (``effect``), with its numbers:
 - ``condition``: each target gets ``condition`` for ``roll`` ``unit`` (or for good);
   ``save`` as for harm.
 - ``revive``: a dead target comes back with 1 HP.
+- ``temp_hp``: each target gains ``roll`` HP that are lost first, before their own.
+- ``boost``: each target's ``abilities`` rise by ``amount`` for ``roll`` ``unit``.
 - ``self_harm``: the caster loses ``roll`` HP.
 - ``forget``: the caster forgets the ritual just cast.
 - ``learn``: the caster learns a random ritual it doesn't know.
@@ -44,6 +46,8 @@ KINDS = (
     "heal",
     "condition",
     "revive",
+    "temp_hp",
+    "boost",
     "self_harm",
     "forget",
     "learn",
@@ -69,6 +73,7 @@ class Effect:
     amount: int = 0
     target: str = "one"
     once: bool = False
+    abilities: tuple[str, ...] = ()
 
     @property
     def needs_targets(self) -> bool:
@@ -106,6 +111,11 @@ def _effect(name: str, row: object, where: str, conditions: Mapping[str, Any]) -
         (ability or row.get("save_ability")) not in ABILITY_IDS
     ):
         raise ValueError(f"{where}: unknown ability")
+    abilities = row.get("abilities", [])
+    if not isinstance(abilities, list) or any(a not in ABILITY_IDS for a in abilities):
+        raise ValueError(f"{where}.abilities: a list of abilities")
+    if row["effect"] == "boost" and (not abilities or "roll" not in row):
+        raise ValueError(f"{where}: a boost needs abilities and a roll for how long")
     numbers = {k: row.get(k, 0) for k in ("save", "amount")}
     flags = {k: row.get(k, False) for k in ("spirit", "once")}
     if any(type(v) is not int for v in numbers.values()) or any(
@@ -122,6 +132,7 @@ def _effect(name: str, row: object, where: str, conditions: Mapping[str, Any]) -
         condition=condition,
         ability=ability,
         target=target,
+        abilities=tuple(abilities),
         **numbers,
         **flags,
     )

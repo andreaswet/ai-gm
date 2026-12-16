@@ -20,6 +20,7 @@ from aigm.pipeline.law import (
     law_brief,
     law_deltas,
     law_here,
+    law_open,
     law_upkeep,
 )
 from aigm.ruleset import Sentences
@@ -54,6 +55,8 @@ def _apply(state: GameState, deltas: list) -> GameState:
     for d in deltas:
         if d.target == "@clock":
             state.clock += d.value
+        elif d.target == "@fight":
+            state.fight = d.value
         else:
             state.entities[d.target].attrs[d.path] = d.value
     return state
@@ -232,3 +235,25 @@ def test_without_the_law_here_the_extractor_gets_no_law_part() -> None:
     state, _, extractor = _turn(_state(status="suspected"), {"law": {"choice": "pay"}})
     assert "## The law" not in extractor.calls[0].messages[-1]["content"]
     assert state.entities["pc"].attrs["coins"] == {"mark": 20}
+
+
+def test_an_owed_fine_may_be_paid_before_its_date() -> None:
+    state = _state(coins={"penny": 20})
+    state = _apply(
+        state, law_deltas({"law": {"choice": "pay"}}, state, RS, UNITS, COINS, ["pc"])[0]
+    )
+    assert law_here(state, RS) is None and law_open(state, RS)
+    state.entities["pc"].attrs["coins"] = {"mark": 5}
+    _, bad = law_deltas({"law": {"choice": "cells"}}, state, RS, UNITS, COINS, ["pc"])
+    assert bad and "only pay" in bad[0][1]
+    deltas, bad = law_deltas({"law": {"choice": "pay"}}, state, RS, UNITS, COINS, ["pc"])
+    state = _apply(state, deltas)
+    assert bad == [] and state.entities["pc"].attrs["coins"] == {"mark": 2}
+    assert state.entities["inn"].attrs[CRIMES][0]["status"] == "settled"
+
+
+def test_giving_up_to_the_law_in_a_fight_ends_the_fight() -> None:
+    state = _state()
+    state.fight = {"round": 4}
+    deltas, bad = law_deltas({"law": {"choice": "cells"}}, state, RS, UNITS, COINS, ["pc"])
+    assert bad == [] and deltas[-1].target == "@fight" and deltas[-1].value is None

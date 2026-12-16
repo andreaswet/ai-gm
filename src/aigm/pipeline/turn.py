@@ -112,7 +112,7 @@ from aigm.pipeline.items import (
     spent_by_rules,
 )
 from aigm.pipeline.jobs import job_deltas, jobs_brief
-from aigm.pipeline.law import LAW_SCHEMA, law_brief, law_deltas, law_here, law_upkeep
+from aigm.pipeline.law import LAW_SCHEMA, law_brief, law_deltas, law_open, law_upkeep
 from aigm.pipeline.minds import (
     EXTRACTOR_OUTPUT,
     knowledge_deltas,
@@ -1619,7 +1619,7 @@ class TurnPipeline:
             }
             last = extractor_messages[-1]
             extractor_messages[-1] = {**last, "content": last["content"] + naming}
-        if law_here(new_state, self.ruleset):  # only while the law is here (D-143)
+        if law_open(new_state, self.ruleset):  # the law is here, or a fine is owed (D-143)
             schema = {**schema, "properties": {**schema["properties"], "law": LAW_SCHEMA}}
             last = extractor_messages[-1]
             extractor_messages[-1] = {**last, "content": last["content"] + self.prompts.law}

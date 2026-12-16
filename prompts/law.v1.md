@@ -1,8 +1,9 @@
 ## The law
 
-The law is at the party's place this turn (the brief named what it asks). If the
-player answered it, add `law` with their `choice`:
-- `pay`: they came quietly and paid, or offered to pay what they could.
+The law is at the party's place this turn, or the player owes it a fine (the
+brief says which). If the player answered it, add `law` with their `choice`:
+- `pay`: they came quietly and paid, or offered to pay what they could, or
+  paid a fine they owe.
 - `cells`: they came quietly and went to the cells.
 - `run`: they ran or slipped away.
 - `fight`: they fought the law.

@@ -23,7 +23,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 
 from aigm.coins import COINS, pay, pay_worth, purse, words, worth
-from aigm.core import CLOCK_TARGET, GameState
+from aigm.core import CLOCK_TARGET, FIGHT_TARGET, GameState
 from aigm.core.clock import clock_label
 from aigm.dice import Dice
 from aigm.pipeline.crimes import COMMON, CRIMES, crimes, size
@@ -89,6 +89,20 @@ def law_here(state: GameState, ruleset: Ruleset) -> tuple[str, list[tuple[str, J
     if not any(c.get("status") == "wanted" for _, c in rows) and not state.fight:
         return None
     return at, rows
+
+
+def law_open(state: GameState, ruleset: Ruleset) -> bool:
+    """Whether the player may answer the law this turn: it is here, or a fine is owed to
+    the law here, which the player may pay before its date."""
+    if law_here(state, ruleset) is not None:
+        return True
+    at = keeper(state, state.scene.location)
+    return (
+        at is not None
+        and isinstance(ruleset, Sentences)
+        and not state.fight
+        and any(c.get("status") == "owed" for _, c in _answered(state, at))
+    )
 
 
 def law_brief(
@@ -159,6 +173,12 @@ def law_deltas(
     here = law_here(state, ruleset)
     if choice not in CHOICES:
         return [], [(row, f"choice must be one of {', '.join(CHOICES)}")]
+    if here is None and law_open(state, ruleset):  # paying an owed fine before its date
+        at = keeper(state, state.scene.location)
+        assert at is not None
+        if choice != "pay":
+            return [], [(row, "with the law not here, the player can only pay what is owed")]
+        here = at, _answered(state, at)
     if here is None or not here[1]:
         return [], [(row, "the law isn't here for any of the player's crimes")]
     if choice in ("run", "fight"):
@@ -203,6 +223,8 @@ def law_deltas(
                 _pay(held, take, coins)
                 deltas.append(StateDelta("set", pc, COINS, held))
     deltas += [StateDelta("set", pid, CRIMES, rows) for pid, rows in sorted(changed.items())]
+    if state.fight:  # giving up to the law ends the fight (D-143)
+        deltas.append(StateDelta("set", FIGHT_TARGET, "", None))
     return deltas, []
 
 

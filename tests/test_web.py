@@ -74,6 +74,11 @@ def csrf(html: str) -> str:
     return match[1]
 
 
+def sheet_of(page: str) -> str:
+    """The Sheet drawer of a play page (D-157)."""
+    return page.split('id="character-sheet"', 1)[1].split("</dialog>", 1)[0]
+
+
 def login(client: TestClient) -> str:
     token = csrf(client.get("/login").text)
     response = client.post(
@@ -1243,7 +1248,7 @@ def test_testing_mode_shows_diagnostics_and_is_remembered(client: TestClient) ->
     normal = client.get("/campaigns/first").text
     assert not [d for d in DIAGNOSTICS if d in normal]
     assert 'aria-controls="character-sheet"' in normal
-    assert "<dt>HP</dt><dd>10 / 10</dd>" in normal
+    assert "10/10 HP" in sheet_of(normal)
     assert "<dt>Odds</dt><dd>Normal</dd>" in normal
     assert "<dt>Test</dt><dd>Body test</dd>" in normal
     assert re.search(r"<dt>Result</dt><dd><strong>(Success|Failure)</strong>", normal)
@@ -1617,7 +1622,7 @@ def test_combat_roll_slip_and_scene_health(web_config: Path) -> None:
         'class="cast-health down"' in play
         and '0/2 HP · <span class="down-word">Down</span>' in play
     )
-    assert "9/10 HP" in play and "<dt>HP</dt><dd>9 / 10</dd>" in play
+    assert "9/10 HP" in sheet_of(play)
 
 
 def test_an_old_save_shows_a_clear_message(client: TestClient, web_config: Path) -> None:
@@ -1649,8 +1654,9 @@ def test_d20_campaign_uses_a_rules_pack_from_the_data_directory(
     assert created.status_code == 303
     play_url = created.headers["location"]
     sheet = client.get(play_url).text
-    assert "<dt>Skills</dt><dd>Climbing 16, " in sheet
-    assert "<dt>Conditions</dt><dd>None</dd>" in sheet
+    climbing = '<span class="sheet-label">Climbing</span><span class="sheet-leader"'
+    assert climbing in sheet_of(sheet) and '<span class="sheet-value">16</span>' in sheet_of(sheet)
+    assert "bane on" not in sheet_of(sheet)  # no conditions (D-157)
     assert '<p class="kicker game-clock">Day 1, shift 1</p>' in sheet
     set_testing_mode(client, token, True, "d20")
     action = '{"kind":"test","params":{"skill":"Climbing","banes":["wet <rock>"]}}'
@@ -1709,14 +1715,14 @@ def test_waiting_roll_shows_push_and_continue(client: TestClient, tmp_path: Path
     assert pushed.status_code == 200
     assert "<dt>Pushed</dt><dd>Worn: &lt;b&gt;sore&lt;/b&gt; arms</dd>" in pushed.text
     assert "<dt>Re-roll</dt><dd>16 against 16</dd>" in pushed.text
-    assert "<dt>Conditions</dt><dd>worn</dd>" in pushed.text
+    assert "worn: bane on MIG rolls" in sheet_of(pushed.text)
     assert 'id="action"' in pushed.text and "Your roll is waiting" not in pushed.text
 
     client.post("/campaigns/fall/turn", data={"action": climb, "csrf": token})
     fell = client.post("/campaigns/fall/choose", data={"csrf": token})
     assert fell.status_code == 200 and "Your roll is waiting" not in fell.text
     assert "<dt>Result</dt><dd><strong>Failure</strong></dd>" in fell.text
-    assert "<dt>Conditions</dt><dd>None</dd>" in fell.text
+    assert "bane on" not in sheet_of(fell.text)
 
 
 def test_a_party_is_created_from_comma_separated_names_and_an_actor_is_chosen(

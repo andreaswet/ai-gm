@@ -34,6 +34,9 @@ Each panel, card and sheet uses the same order, top to bottom:
 Within a sheet, the fixed order is: health (HP, WP, conditions), attributes in
 one row, skills, abilities, weapons, then anything else. Settings and
 uploads go last. Items and coins have their own Items drawer.
+The character sheet (D-157) draws only what the ruleset's `sheet_view` gives it:
+a top band, attribute boxes in one row, then the ruleset's sections. With a
+party it shows one hero at a time, behind a row of name tabs.
 
 ## 3. Shown or folded
 

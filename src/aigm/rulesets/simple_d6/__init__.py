@@ -32,6 +32,8 @@ from aigm.ruleset import (
     Pick,
     Resolution,
     RollCard,
+    SheetBox,
+    SheetView,
     StateDelta,
     UnknownTargetError,
 )
@@ -137,6 +139,16 @@ class SimpleD6:
                 **{a: attr for a in ATTRIBUTES},
             },
         }
+
+    def sheet_view(self, character: JSON) -> SheetView:
+        """The four attributes as boxes on the character sheet (D-157)."""
+        return SheetView(
+            boxes=tuple(
+                SheetBox(a[:3].upper(), a.capitalize(), str(character[a]))
+                for a in ATTRIBUTES
+                if type(character.get(a)) is int
+            )
+        )
 
     def new_character(self, spec: JSON) -> JSON:
         char: JSON = {"name": spec.get("name", "Nameless")}

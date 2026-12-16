@@ -35,6 +35,7 @@ from aigm.ruleset import (
     Pick,
     Resolution,
     RollCard,
+    SheetView,
     StateDelta,
     UnknownTargetError,
 )
@@ -49,6 +50,7 @@ from aigm.rulesets.d20_dr import (
     seafight,
     shanty,
     sheet,
+    sheet_view,
     ships,
     voyage,
     yard,
@@ -262,6 +264,10 @@ class D20DR:
             hp if type(hp) is int else DEFAULT_HP + scores["toughness"],
             luck_die if type(luck_die) is int and luck_die > 0 else 2,
         )
+
+    def sheet_view(self, character: JSON) -> SheetView:
+        """The character sheet's layout (D-157)."""
+        return sheet_view.view(self.pack, character, self.sheet_facts(character))
 
     def sheet_facts(self, character: JSON) -> tuple[tuple[str, str], ...]:
         """An optional class with its kinds and main class, and spells with their ranks,

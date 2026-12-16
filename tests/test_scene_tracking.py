@@ -465,3 +465,14 @@ def test_the_people_brief_names_a_companion_away_from_the_party() -> None:
     state.scene = Scene("dock", ["pc"])
     brief = people_brief(state, ["pc"], {})
     assert brief == "- Barkeep (barkeep) is a companion but away from the party, last seen at Inn."
+
+
+def test_a_malformed_parts_row_does_not_stop_the_turn() -> None:
+    result = _run({"deltas": [], "scene": {}, "parts": [{"id": []}]}, _with_companion())
+    assert result.state.scene.present == ["pc", "barkeep"]
+
+
+def test_a_finished_errand_does_not_hide_the_away_line() -> None:
+    state = _with_companion(last_place="inn", errand=None)
+    state.scene = Scene("dock", ["pc"])
+    assert "away from the party" in people_brief(state, ["pc"], {})

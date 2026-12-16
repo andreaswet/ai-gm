@@ -58,11 +58,11 @@ def travelling_companions(ruleset: Ruleset, state: GameState, report: object) ->
     and anyone the report says parts ways (``parts``). Anyone in ``left`` already stays."""
     data = report if isinstance(report, dict) else {}
     rows = data.get("parts")
-    leaving = (
-        {row.get("id") for row in rows if isinstance(row, dict)}
-        if isinstance(rows, list)
-        else set()
-    )
+    leaving = {
+        eid
+        for row in (rows if isinstance(rows, list) else [])
+        if isinstance(row, dict) and isinstance(eid := row.get("id"), str)
+    }
 
     def down(eid: str) -> bool:
         health = ruleset.health(state.entities[eid].to_json())
@@ -82,7 +82,7 @@ def away_lines(state: GameState) -> list[str]:
     """One line for each companion who is not with the party (#319)."""
     lines = []
     for eid, entity in sorted(state.entities.items()):
-        if eid in state.scene.present or bond(state, eid) is None or "errand" in entity.attrs:
+        if eid in state.scene.present or bond(state, eid) is None or entity.attrs.get("errand"):
             continue  # the errands brief covers a companion sent off (D-149)
         place = state.entities.get(entity.attrs.get("last_place") or "")
         where = f", last seen at {entity_title(place.attrs) or place.id}" if place else ""

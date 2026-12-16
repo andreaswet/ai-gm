@@ -303,6 +303,8 @@ def end_session(rules: D20, action: Action, state: JSON, dice: Dice) -> Resoluti
             pc and _bond_changed(state, eid, session["since"]),
         ]
         count = sum(answers)
+        if solo:  # a lone hero's marks for a finished mission, instead of the questions
+            answers, count = [False] * len(QUESTIONS), rules.pack.experience.mission_marks
         mementos = rules.pack.creation.mementos if rules.pack.creation else ()
         if pc and eid in lists["memento_lost"] and mementos:  # a new keepsake (issue #407)
             (draw,) = dice.roll(1, len(mementos), label=f"{name} new memento")
@@ -313,8 +315,6 @@ def end_session(rules: D20, action: Action, state: JSON, dice: Dice) -> Resoluti
                 StateDelta("set", eid, "weakness", None),
                 StateDelta("set", eid, "weakness_gone", session["n"]),
             ]
-        if solo:  # a lone hero's marks for a finished mission, instead of the questions
-            answers, count = [False] * len(QUESTIONS), rules.pack.experience.mission_marks
         yes = [q for q, a in zip(QUESTIONS, answers, strict=True) if a]
         rows.append({"id": eid, "name": name, "yes": yes, "marks": count})
         if pc:

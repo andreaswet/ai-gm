@@ -135,6 +135,10 @@ def test_a_lone_hero_gets_the_packs_marks_for_a_finished_mission() -> None:
     )
     result = solo.resolve(action, state, Dice(1))
     assert result.details["session_end"]["picks"] == [["pc", 5]]
+    brave = _with_mission(_state(turn=4, weakness="Fear of heights"), 3)
+    overcame = Action("end_session", "pc", {**action.params, "overcame": ["pc"]})
+    kept = solo.resolve(overcame, brave, Dice(1))  # the weakness bonus still counts (D-099)
+    assert kept.details["session_end"]["picks"] == [["pc", 7]]
     group = {**state, "party": ["pc", "ash"]}  # two heroes: the questions as before
     assert RULES.resolve(action, state, Dice(1)).details["session_end"]["picks"][0][1] < 5
     assert solo.resolve(action, group, Dice(1)).details["session_end"]["picks"][0][1] < 5

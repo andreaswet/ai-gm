@@ -2394,7 +2394,7 @@ def test_a_foe_met_gets_a_portrait_from_the_people_tab_and_on_the_board(
     token = login(client)
     people = client.get("/campaigns/road/people").text
     assert "<summary>Portrait</summary>" in people and "Portrait of Orc" in people
-    assert 'action="/campaigns/road/portrait?back=people"' in people
+    assert 'action="/campaigns/road/portrait?back=people#person-orc"' in people
     assert 'class="b-outline"' not in client.get("/campaigns/road").text
 
     uploaded = client.post(

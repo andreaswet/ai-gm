@@ -148,13 +148,13 @@ def _marker(
         f'<clipPath id="{clip}"><{tag} {outline}/></clipPath>'
         f'<image href="{escape(portrait)}" x="{cx - half}" y="{cy - half}" width="{half * 2}" '
         f'height="{half * 2}" preserveAspectRatio="xMidYMid slice" clip-path="url(#{clip})"/>'
-        f'<{tag} class="{role} b-outline" {outline}/>'
+        f'<{tag} class="{role} b-outline" {outline}/><{tag} class="b-edge" {outline}/>'
     )
-    width = 12 + 7 * len(mark)
+    width = 12 + 10 * len(mark)
     badge = (
-        f'<rect class="{role}" x="{cx - width / 2}" y="{cy + half - 8}" width="{width}" '
-        f'height="15" rx="7.5"/>'
-        f'<text class="b-mark b-badge" x="{cx}" y="{cy + half + 3.5}" text-anchor="middle">'
+        f'<rect class="{role}" x="{cx - width / 2}" y="{cy + half - 10}" width="{width}" '
+        f'height="19" rx="9.5"/>'
+        f'<text class="b-mark b-badge" x="{cx}" y="{cy + half + 5}" text-anchor="middle">'
         f"{escape(mark)}</text>"
     )
     return f'<g class="b-marker">{title}{ring}{picture}{badge}</g>'

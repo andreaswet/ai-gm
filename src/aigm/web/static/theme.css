@@ -1635,6 +1635,12 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
   .fight-panel > summary { align-items: center; padding-inline: var(--space-3); font-size: 1.05rem; }
   .fight-panel > summary::after { flex: none; }
   .fight-body { max-block-size: 28dvh; padding-inline: var(--space-3); }
+  /* A soft edge at the bottom while more of the panel is below; it scrolls away at the end. */
+  .fight-body {
+    background:
+      linear-gradient(transparent, var(--facing-paper) 70%) bottom / 100% var(--space-5) no-repeat local,
+      linear-gradient(transparent, var(--rule)) bottom / 100% var(--space-3) no-repeat scroll;
+  }
   /* An open fight panel leaves the story at least half the screen: the scene rail and the
      text box's tools step aside while it is open (#451). */
   .single-play:has(.fight-panel[open]) :is(.scene-rail, .composer-tools) { display: none; }

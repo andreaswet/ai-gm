@@ -19,7 +19,8 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from aigm.core import CLOCK_TARGET, GameState
+from aigm.core import GameState
+from aigm.dice import Dice
 from aigm.pipeline.items import ITEMS, carried
 from aigm.ruleset import JSON, Action, ClockUnit, Ruleset, StateDelta, Tasks
 
@@ -72,28 +73,36 @@ def task_lines(state: GameState) -> str:
     return "\n".join(lines)
 
 
-def _cost(
-    state: GameState, t: JSON, actor: str, ruleset: Ruleset, units: Sequence[ClockUnit]
-) -> list[StateDelta] | str:
-    """The deltas that charge one try, or why it can't be paid."""
-    deltas: list[StateDelta] = []
+def _time(t: JSON, units: Sequence[ClockUnit]) -> int | str:
+    """The try's time in the smallest clock unit, or why this clock can't count it."""
     time = t.get("time")
-    if isinstance(time, dict):
-        unit = next((u for u in units if u.name == time.get("unit")), None)
-        if unit is None:
-            return f"this game's clock has no {time.get('unit')!r}"
-        deltas.append(StateDelta("add", CLOCK_TARGET, "", time["amount"] * unit.size))
+    if not isinstance(time, dict):
+        return 0
+    unit = next((u for u in units if u.name == time.get("unit")), None)
+    if unit is None:
+        return f"this game's clock has no {time.get('unit')!r}"
+    return time["amount"] * unit.size
+
+
+def _cost(
+    state: GameState, t: JSON, actor: str, ruleset: Ruleset, most: bool = False
+) -> list[StateDelta] | str:
+    """The deltas that charge one try's points and item, or why it can't be paid. With
+    ``most``, after the roll: whatever is left is taken, never nothing."""
+    deltas: list[StateDelta] = []
     if isinstance(points := t.get("points"), dict):
-        paid = ruleset.task_points(actor, points, state.to_json())  # type: ignore[attr-defined]
+        json_ = state.to_json()
+        paid = ruleset.task_points(actor, points, json_, most)  # type: ignore[attr-defined]
         if paid is None:
             return f"{actor} can't pay {points}"
         deltas += paid
     if isinstance(item := t.get("item"), str):
         held = carried(state.entities[actor].attrs)
-        if held.get(item, 0) < 1:
+        if held.get(item, 0) < 1 and not most:
             return f"{actor} has no {item}"
-        held[item] -= 1
-        deltas.append(StateDelta("set", actor, ITEMS, {k: n for k, n in held.items() if n}))
+        if held.get(item, 0) >= 1:
+            held[item] -= 1
+            deltas.append(StateDelta("set", actor, ITEMS, {k: n for k, n in held.items() if n}))
     return deltas
 
 
@@ -113,17 +122,29 @@ def task_try(
     action = ruleset.task_action(actor, found[1]["roll"])
     if action is None:
         return f"these rules have no roll {found[1]['roll']!r}"
-    if isinstance(cost := _cost(state, found[1], actor, ruleset, units), str):
+    if isinstance(time := _time(found[1], units), str):
+        return time
+    if isinstance(cost := _cost(state, found[1], actor, ruleset), str):
         return cost
     return Try(found[0], found[1], actor), action
 
 
 def task_deltas(
-    tried: Try, success: bool, state: GameState, ruleset: Ruleset, units: Sequence[ClockUnit]
+    tried: Try,
+    success: bool,
+    state: GameState,
+    ruleset: Ruleset,
+    units: Sequence[ClockUnit],
+    dice: Dice,
 ) -> tuple[list[StateDelta], str]:
-    """Count a try, charge its cost and close the task once; with the brief's line."""
-    cost = _cost(state, tried.task, tried.actor, ruleset, units)
+    """Count a try, charge its cost and close the task once; with the brief's line. The try
+    was affordable when it began (``task_try``); what the roll or a blow spent since is not
+    a reason to skip the cost, so what is left is taken. Time runs through the ruleset."""
+    cost = _cost(state, tried.task, tried.actor, ruleset, most=True)
     deltas = [] if isinstance(cost, str) else cost
+    time = _time(tried.task, units)
+    if isinstance(time, int) and time > 0 and isinstance(ruleset, Tasks):
+        deltas += ruleset.task_time(tried.actor, time, state.to_json(), dice)
     rows = [dict(t) for t in state.entities[tried.place].attrs.get(TASKS) or []]
     t = next(r for r in rows if r.get("id") == tried.task["id"])
     t["progress" if success else "fails"] = t.get("progress" if success else "fails", 0) + 1

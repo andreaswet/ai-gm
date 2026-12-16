@@ -1560,7 +1560,7 @@ class TurnPipeline:
         if isinstance(tried, tuple) and action is not None and resolution is not None:
             if (action.kind, action.params) == (tried[1].kind, tried[1].params):
                 counted, task_text = task_deltas(
-                    tried[0], resolution.success, new_state, self.ruleset, units
+                    tried[0], resolution.success, new_state, self.ruleset, units, dice
                 )
                 new_state = _apply_scene(self.ruleset, new_state, counted, turn, laid, dropped)
         omen = None

@@ -1204,7 +1204,8 @@ snore = 4
 [services."Private room"]
 price = 10
 effect = "lodging"
-# Optional (#366): sessions and advancement. End session is offered after this many turns.
+# Optional (#366): sessions and advancement. End session comes after a finished mission,
+# a finished job after this many turns, or twice this many turns (D-159).
 [experience]
 turns = 3
 # A teacher needs this skill and more than the student; a shift of lessons costs this much.

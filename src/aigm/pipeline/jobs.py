@@ -279,6 +279,10 @@ def job_deltas(
     deltas += [StateDelta("set", jid, "steps", marks) for jid, marks in steps.items()]
     deltas += [StateDelta("set", jid, "status", new) for jid, new in status.items()]
     deltas += [StateDelta("set", jid, "reason", why) for jid, why in reasons.items()]
+    # When a job was finished, for advancement (D-159).
+    deltas += [
+        StateDelta("set", j, "done_turn", state.turn) for j, s in status.items() if s == "done"
+    ]
     return deltas, bad
 
 

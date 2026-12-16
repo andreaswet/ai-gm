@@ -1987,7 +1987,9 @@ class TurnPipeline:
         # How one PC's acts toward another move their bond, priced like an NPC's (D-104).
         ties, bad_ties = bond_deltas(output, new_state, pcs, turn)
         # Rumors told and the next ones opened, kept by code (D-127).
-        heard, bad_rumors = rumor_deltas(output, new_state, self.rumors, pcs, was_here)
+        heard, bad_rumors = rumor_deltas(
+            output, new_state, self.rumors, pcs, was_here, ruled.location
+        )
         bad += [*bad_lies, *bad_hopes, *bad_ties, *bad_rumors]
         dropped += [DroppedDelta(row, reason) for row, reason in bad]
         new_state = _apply_scene(

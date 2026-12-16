@@ -555,11 +555,11 @@ def draw(
 def placed(cards: Sequence[Card], card_id: str) -> Find | None:
     """The special card ``card_id`` as a find a setting places by hand (issue #623): one
     fixed item, with every power, name and history the card gives. ``None`` for no such
-    card, a plain card or one whose item is rolled from a table."""
+    card, a plain card, or one whose item is left open or rolled from a table."""
     card = next((c for c in cards if c.id == card_id), None)
-    if card is None or card.category is None or card.table:
+    if card is None or card.category is None or card.table or not card.item:
         return None
-    return Find(card.item or "", 1, _record(card))
+    return Find(card.item, 1, _record(card))
 
 
 def _grimoire_spells(

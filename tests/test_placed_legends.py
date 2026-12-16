@@ -98,6 +98,13 @@ def _setting(tmp_path: Path, row: str) -> Path:
     return pack
 
 
+def test_only_a_special_card_with_one_fixed_item_can_be_placed(tmp_path: Path) -> None:
+    open_card = '\n[[treasures]]\nid = "open"\nspecial = true\ncategory = "weapon"\n'
+    rules = _rules(tmp_path, LEGEND + open_card)
+    assert rules.treasure_card("legend") is not None
+    assert rules.treasure_card("open") is None  # the item is left to the AI (Codex, PR 635)
+
+
 def test_a_setting_card_must_be_in_the_rules_pack(tmp_path: Path) -> None:
     rules = _rules(tmp_path)
     good = load_setting_pack(_setting(tmp_path / "a", '{ card = "legend" }'))

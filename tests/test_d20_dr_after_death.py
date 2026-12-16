@@ -65,6 +65,16 @@ def test_magic_with_a_spirit_bonus_still_offers_its_dice(rs):
     assert changes["ann"]["hp"] == 1 and not changes["ann"].get("dead")
 
 
+def test_a_backlash_with_dice_offers_the_reroll_too(rs):
+    from aigm.rulesets.d20_dr import casting
+    from aigm.rulesets.d20_dr.magic import Effect
+
+    hurt = Effect("Backlash", "self_harm", roll=Roll(1, 4))
+    changes = Changes(_state(rs, features=["knitting bones"], hp=1))
+    casting.apply(hurt, rs.pack, changes, "ann", ["ann"], Script(4, 1), ["ann"])
+    assert changes["ann"]["hp"] == 1 and not changes["ann"].get("dead")
+
+
 def test_bones_stay_down_on_a_high_roll_or_without_dice(rs):
     changes = Changes(_state(rs, features=["knitting bones"]))
     take_damage(changes, "ann", 5, Script(5), rs.pack, pc=True, spec=Roll(1, 6))

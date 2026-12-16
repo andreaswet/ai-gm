@@ -1402,13 +1402,14 @@ class D20DR:
             changes.set(pc, "unfed_days", unfed)
         if sick:
             loss = sheet.roll(dice, rest.sick_loss, f"{name} sickness")
-            sheet.take_damage(changes, pc, loss, dice, self.pack, pc=True)
+            sheet.take_damage(changes, pc, loss, dice, self.pack, pc=True, spec=rest.sick_loss)
             line = f"{name} is {', '.join(sick)} and loses {loss} HP"
         elif food is None:
             line = f"{name} has nothing to eat and heals nothing"
             if unfed > rest.starving_after:
                 loss = sheet.roll(dice, rest.starving_loss, f"{name} starving")
-                sheet.take_damage(changes, pc, loss, dice, self.pack, pc=True)
+                spec = rest.starving_loss
+                sheet.take_damage(changes, pc, loss, dice, self.pack, pc=True, spec=spec)
                 line = f"{name} is starving and loses {loss} HP"
         elif features.no_rest_heal(self.pack.features, char):
             line = f"{name} eats but can't heal by resting"

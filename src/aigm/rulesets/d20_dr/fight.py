@@ -349,7 +349,7 @@ def befall(
         give_condition(changes, eid, hit.condition, hit.rounds, dice)
     if hit.damage is not None:
         extra = max(0, sheet.roll(dice, hit.damage, f"{name} extra damage"))
-        sheet.take_damage(changes, eid, extra, dice, pack, pc=pc)
+        sheet.take_damage(changes, eid, extra, dice, pack, pc=pc, spec=hit.damage)
 
 
 def give_condition(
@@ -392,7 +392,7 @@ def _fumble(pack: RulesPack, changes: Changes, eid: str, weapon: Weapon | None, 
         changes.notes.append(f"{name}'s {weapon.name} misfires: {row.text}")
         if row.backfire is not None:
             hurt = max(0, sheet.roll(dice, row.backfire, f"{name} backfire"))
-            sheet.take_damage(changes, eid, hurt, dice, pack, pc=True)
+            sheet.take_damage(changes, eid, hurt, dice, pack, pc=True, spec=row.backfire)
         if row.broken:
             break_weapon(changes, eid, weapon.name)
         return

@@ -85,9 +85,11 @@ characters.
 - On a phone, the Play page's top shows one small line with the time and place,
   then the party as portrait cards (portrait, HP bar, name). Everyone else in
   the scene is on the People tab and in the fight panel, not in this row.
-  The place line shows the two nearest places; the full chain is on the Map.
+  The place line shows the time and the two nearest places on one line, and may
+  end in "…": the full chain is on the Map and is read out as the page heading.
   A card's name keeps one line and may end in "…": the full name is in "Who
-  acts?", the Sheet and the fight panel (an exception to "Cut-off content").
+  acts?", the Sheet and the fight panel. Both are exceptions to "Cut-off
+  content", so the story keeps half the screen whatever the names.
 
 ## 7. Light and dark
 

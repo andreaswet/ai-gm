@@ -62,8 +62,12 @@ def _scene_places(state: GameState) -> tuple[tuple[Entity, ...], tuple[Entity, .
     return chain, state.places_inside(location.id) if location else ()
 
 
-def _render_scene(state: GameState, board: str | None = None) -> str:
-    """The scene as JSON for a prompt; ``board`` is the fight board as text (D-120)."""
+def _render_scene(state: GameState, board: str | None = None, *, opening: bool = False) -> str:
+    """The scene as JSON for a prompt; ``board`` is the fight board as text (D-120).
+
+    The scene's summary is the adventure's opening text, so it goes out only when
+    ``opening`` is set: on turn 1, the turn that plays the opening (#321).
+    """
     scene = state.scene
     chain, nearby = _scene_places(state)
 
@@ -83,7 +87,7 @@ def _render_scene(state: GameState, board: str | None = None) -> str:
             "place_chain": [place_ref(place, describe=True) for place in chain],
             "places_inside_location": [place_ref(place) for place in nearby],
             "present": scene.present,
-            "summary": scene.summary,
+            **({"summary": scene.summary} if opening and scene.summary else {}),
             "turn": state.turn,
             **({"fight_board": board} if board else {}),
         },

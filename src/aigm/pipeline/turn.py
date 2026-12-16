@@ -628,7 +628,7 @@ class TurnPipeline:
         turn = state.turn + 1
         dice = Dice(seed)
         calls: list[LLMCall] = []
-        scene_text = _render_scene(state, self._board_text(state))
+        scene_text = _render_scene(state, self._board_text(state), opening=turn == 1)
         recent = self.memory.recent_events(RECENT_TURNS)[::-1]
 
         data: Any = None
@@ -1739,7 +1739,9 @@ class TurnPipeline:
         pcs_now = new_state.pcs(self.player_id)
         narrator_slots = {
             "player_input": player_input,
-            "scene": _render_scene(new_state, self._board_text(new_state)),
+            "scene": _render_scene(
+                new_state, self._board_text(new_state), opening=new_state.turn == 1
+            ),
             "brief": brief,
             "people": people_brief(new_state, pcs_now, minds, sheets=not apart) or "(none)",
             "memory": _render_memory(memory, recent, story),
@@ -1761,7 +1763,7 @@ class TurnPipeline:
         extractor_messages = self.prompts.extractor.render(
             player_input=player_input,
             narration=narration,
-            scene=_render_scene(new_state),
+            scene=_render_scene(new_state, opening=new_state.turn == 1),
             clock=clock_text(new_state.clock, self.ruleset.clock_units()),
             entities=json.dumps(extractor_entities(new_state, hits), sort_keys=True),
         )

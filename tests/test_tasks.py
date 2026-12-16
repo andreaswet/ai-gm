@@ -169,9 +169,10 @@ def test_a_try_is_still_paid_when_the_roll_spent_the_points() -> None:
 def test_task_time_runs_the_rulesets_clock() -> None:
     state = _state()
     state.entities["pc"].attrs["injuries"] = [{"text": "a cut", "until": 1}]
-    deltas = RS.task_time("pc", STRETCH, state.to_json(), Dice(seed=1))
+    deltas, lines = RS.task_time("pc", STRETCH, state.to_json(), Dice(seed=1))
     assert deltas[0].target == "@clock" and deltas[0].value == STRETCH
     assert any(d.target == "pc" and d.path == "injuries" and not d.value for d in deltas)
+    assert any("a cut" in line for line in lines)
 
 
 def test_a_try_whose_roll_never_happened_is_not_counted() -> None:
@@ -199,7 +200,7 @@ def test_task_time_runs_on_the_paid_state(monkeypatch: pytest.MonkeyPatch) -> No
 
     def time(actor: str, amount: int, state: dict, dice: Dice) -> list:
         seen.append(state["entities"][actor]["wp"])
-        return []
+        return [], []
 
     monkeypatch.setattr(RS, "task_time", time)
     state = _state()
@@ -207,3 +208,11 @@ def test_task_time_runs_on_the_paid_state(monkeypatch: pytest.MonkeyPatch) -> No
     assert isinstance(tried, tuple)
     task_deltas(tried[0], True, state, RS, UNITS, Dice(seed=1))
     assert seen == [state.entities["pc"].attrs["wp"] - 1]
+
+
+def test_a_task_item_matches_without_case() -> None:
+    state = _state(item="Rope")
+    tried = task_try({"task": "wheel"}, state, "pc", RS, UNITS)
+    assert isinstance(tried, tuple)
+    deltas, _ = task_deltas(tried[0], True, state, RS, UNITS, Dice(seed=1))
+    assert {"rope": 2} in [d.value for d in deltas if d.path == "items"]

@@ -21,7 +21,7 @@ from dataclasses import dataclass
 
 from aigm.core import GameState, apply_delta
 from aigm.dice import Dice
-from aigm.pipeline.items import ITEMS, carried
+from aigm.pipeline.items import ITEMS, _key, carried
 from aigm.ruleset import JSON, Action, ClockUnit, Ruleset, StateDelta, Tasks
 
 TASKS = "tasks"
@@ -100,10 +100,11 @@ def _cost(
         deltas += paid
     if isinstance(item := t.get("item"), str):
         held = carried(state.entities[actor].attrs)
-        if held.get(item, 0) < 1 and not most:
+        name = _key(held, item)  # matched without case, as items are elsewhere
+        if held.get(name, 0) < 1 and not most:
             return f"{actor} has no {item}"
-        if held.get(item, 0) >= 1:
-            held[item] -= 1
+        if held.get(name, 0) >= 1:
+            held[name] -= 1
             deltas.append(StateDelta("set", actor, ITEMS, {k: n for k, n in held.items() if n}))
     return deltas
 
@@ -145,11 +146,13 @@ def task_deltas(
     cost = _cost(state, tried.task, tried.actor, ruleset, most=True)
     deltas = [] if isinstance(cost, str) else cost
     time = _time(tried.task, units)
+    notes: list[str] = []
     if isinstance(time, int) and time > 0 and isinstance(ruleset, Tasks):
         paid = state  # time runs on the paid state, so its own changes don't undo the cost
         for delta in deltas:
             paid = apply_delta(paid, delta)
-        deltas += ruleset.task_time(tried.actor, time, paid.to_json(), dice)
+        passed, notes = ruleset.task_time(tried.actor, time, paid.to_json(), dice)
+        deltas += passed
     rows = [dict(t) for t in state.entities[tried.place].attrs.get(TASKS) or []]
     t = next(r for r in rows if r.get("id") == tried.task["id"])
     t["progress" if success else "fails"] = t.get("progress" if success else "fails", 0) + 1
@@ -164,7 +167,7 @@ def task_deltas(
     deltas.append(StateDelta("set", tried.place, TASKS, rows))
     return deltas, (
         f"\nA try at a task (code counted it; describe only this): {line}. The try cost "
-        f"{_spent(tried.task)}."
+        f"{_spent(tried.task)}." + "".join(f" {n}." for n in notes)
     )
 
 

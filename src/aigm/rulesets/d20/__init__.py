@@ -823,11 +823,14 @@ class D20:
                 deltas.append(StateDelta("set", actor, key, left))
         return deltas
 
-    def task_time(self, actor: str, amount: int, state: JSON, dice: Dice) -> list[StateDelta]:
+    def task_time(
+        self, actor: str, amount: int, state: JSON, dice: Dice
+    ) -> tuple[list[StateDelta], list[str]]:
         """A task's time runs the clock like any activity: injuries, lights, effects."""
         changes = _Changes(state)
-        self._elapse(state, changes, amount, dice, actor)
-        return changes.deltas
+        details = self._elapse(state, changes, amount, dice, actor)
+        lines = [*details.get("injuries_healed", []), *details.get("hazard_lines", [])]
+        return changes.deltas, [str(line) for line in lines]
 
     def sentence(self, size: str) -> tuple[int, int]:
         """The law's fine in the smallest coin and the days in the cells (D-143). Our own

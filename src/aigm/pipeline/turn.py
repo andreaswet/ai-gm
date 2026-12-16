@@ -750,9 +750,13 @@ class TurnPipeline:
                 if resolution is None and action is not None:
                     prepared = self._prepare_action(action, acting_state, calls)
                     resolution = self.ruleset.resolve(prepared, state_json, dice)
-                    if isinstance(data, dict) and data.get("task") is not None:
-                        # The task's own roll resolved: its result, for counting (D-145).
-                        details = {**resolution.details, TASK_ROLLED: resolution.success}
+                    if (
+                        isinstance(data, dict)
+                        and data.get("task") is not None
+                        and not resolution.details.get("refused")
+                    ):
+                        # The task's own roll resolved; a refusal rolled nothing (D-145).
+                        details = {**resolution.details, TASK_ROLLED: True}
                         resolution = replace(resolution, details=details)
                 if resolution is not None:
                     resolution = self._gated(resolution, acting_state)
@@ -1568,9 +1572,13 @@ class TurnPipeline:
         # A try at a task here, counted and paid by code (D-145).
         task_text = ""
         tried = task_try(intent_out, state, acting, self.ruleset, units)
-        rolled = resolution.details.get(TASK_ROLLED) if resolution is not None else None
-        if isinstance(tried, tuple) and isinstance(rolled, bool):  # only a roll that happened
-            counted, task_text = task_deltas(tried[0], rolled, new_state, self.ruleset, units, dice)
+        rolled = resolution is not None and resolution.details.get(TASK_ROLLED) is True
+        if isinstance(tried, tuple) and rolled and resolution is not None:
+            # Only a roll that happened; its result after any push (D-145).
+            success = resolution.success
+            counted, task_text = task_deltas(
+                tried[0], success, new_state, self.ruleset, units, dice
+            )
             new_state = _apply_scene(self.ruleset, new_state, counted, turn, laid, dropped)
         omen = None
         if isinstance(intent_out, dict) and isinstance(intent_out.get("omen"), dict):

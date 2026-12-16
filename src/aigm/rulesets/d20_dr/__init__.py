@@ -210,9 +210,11 @@ class D20DR:
         left = max(have - points["hp"], min(have, 1))
         return [StateDelta("set", actor, "hp", left)] if left != have else []
 
-    def task_time(self, actor: str, amount: int, state: JSON, dice: Dice) -> list[StateDelta]:
+    def task_time(
+        self, actor: str, amount: int, state: JSON, dice: Dice
+    ) -> tuple[list[StateDelta], list[str]]:
         """Time passes; these rules read timed effects from the clock itself (D-145)."""
-        return [StateDelta("add", CLOCK_TARGET, "", amount)]
+        return [StateDelta("add", CLOCK_TARGET, "", amount)], []
 
     def sentence(self, size: str) -> tuple[int, int]:
         """The law's fine in silver and the days in the cells (D-143); our own amounts."""

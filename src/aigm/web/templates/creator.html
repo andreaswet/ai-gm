@@ -218,9 +218,16 @@
           </div>
           {% if stats %}{{ tiles(stats) }}{% endif %}
           <h3 class="group-head">Picked so far</h3>
-          <dl class="ledger">
-            {% for s in view.steps if s.picked and not s.summary %}
-              <div><dt>{{ s.title }}</dt><dd>{{ picked_names[s.id]|join(', ') }}</dd></div>
+          {# Short picks sit two to a row; steps of one page share a row; lists show as tags (D-174). #}
+          <dl class="ledger picked-ledger">
+            {% set done = [] %}
+            {% for s in view.steps if s.picked and not s.summary and s.panel not in done %}
+              {% if s.panel %}{% set _ = done.append(s.panel) %}{% endif %}
+              {% set members = view.steps|selectattr('panel', 'equalto', s.panel)|selectattr('picked')|list if s.panel else [s] %}
+              {% set values = [] %}
+              {% for m in members %}{% set _ = values.extend(picked_names[m.id]) %}{% endfor %}
+              {% set tags = members|length == 1 and values|length > 1 %}
+              <div{% if tags or values|join(' · ')|length > 16 %} class="wide"{% endif %}><dt>{{ s.panel or s.title }}</dt><dd>{% if tags %}<ul class="tags">{% for v in values %}<li>{{ v }}</li>{% endfor %}</ul>{% else %}{{ values|join(' · ') }}{% endif %}</dd></div>
             {% else %}
               <p class="section-note">Nothing yet.</p>
             {% endfor %}

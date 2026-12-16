@@ -12,6 +12,8 @@
 - **One tap picks.** Tapping a card chooses it and shows its description beside (desktop) or below (phone) the list; there is no separate Choose button except for a card that groups several variants (D-126).
 - **Memento and appearance are typed**, with no list on screen. Roll the rest still draws them from the pack's lists.
 - **Gear and its choices share one page.** Options that are sentences (weaknesses, kits, mementos) show as a one-column list instead of narrow cards.
+- **No instruction sentences under step titles**, only a tally such as "5/8" where a step takes more than one pick. After a pick the page lands on the next open choice of the same page, else on the description, else on the picked card.
+- **The title is "Character Creation"**, with Roll the rest (a die) and Start over (a redo arrow) as icon buttons beside it. "Picked so far" is compact: two short picks to a row, steps of one page on one row, lists as tags.
 
 **Why:** Each item was one more thing to read or tap before play. Rules out: names typed before creation, typed genders, the attribute swap, and a single long list of every ability.
 

@@ -2081,6 +2081,13 @@ details[open] > summary.group-head::after { content: "–"; }
 .traits li { padding: var(--space-2) 0 var(--space-2) 1.6rem; border-block-end: var(--stroke) solid var(--paper-edge); }
 .traits li::before { content: "★"; float: inline-start; margin-inline-start: -1.6rem; color: var(--ink); }
 .creator-right .ledger div { display: block; padding-block: var(--space-2); }
+/* Picked so far: two short picks to a row, long ones and lists across (D-174). */
+.picked-ledger { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--space-4); }
+.picked-ledger .wide, .picked-ledger .section-note { grid-column: 1 / -1; }
+.creator-right .picked-ledger div { padding-block: var(--space-1) var(--space-2); }
+.creator-right .picked-ledger dd::first-letter { text-transform: uppercase; }
+.tags { list-style: none; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); margin: 0; padding: 0; }
+.tags li { padding: 0 var(--space-2); border: var(--stroke) solid var(--paper-edge); border-radius: var(--radius); font-size: .95rem; }
 
 .creator-bar {
   position: sticky;

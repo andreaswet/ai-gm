@@ -2134,7 +2134,7 @@ def test_a_d20_character_from_the_sample_pack(client: TestClient, tmp_path: Path
     assert "marsh-folk" in page and "11 steps left" in page and "Your hero" not in page
     assert "<title>Make Wren ·" in page
     assert "Age and name" in page and "Derived ratings" not in page
-    assert "Starting alone" in page  # a party of one (D-108)
+    assert "Second heroic ability" in page  # a party of one (D-108)
     # Each step on a panel is its own block, so a search filters only its own cards.
     who = client.get(f"{url}?step=name").text
     assert 'data-step="age"' in who and 'data-step="name"' in who

@@ -519,7 +519,7 @@ def steps(pack: RulesPack, draft: JSON) -> list[CreationStep]:
             [
                 CreationStep(
                     "solo_ability",
-                    "Starting alone: one more heroic ability",
+                    "Second heroic ability",
                     solo := _ability_options(pack, None, draft.get("ability")),
                     *one("solo_ability"),
                     folded=_folded(solo),

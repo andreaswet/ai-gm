@@ -196,7 +196,7 @@ from aigm.pipeline.render import (
     _turn_line,
     _without_turns,
 )
-from aigm.pipeline.returns import QUIET_SCHEMA, parted_deltas, return_deltas, return_open
+from aigm.pipeline.returns import QUIET_SCHEMA, parted_deltas, return_deltas
 from aigm.pipeline.story import ROLE as SUMMARY
 from aigm.pipeline.story import (
     STORY_EVERY,
@@ -640,7 +640,7 @@ class TurnPipeline:
                     else None,
                     {
                         **(tasks or {}),
-                        **(QUIET_SCHEMA if return_open(state, self.ruleset.clock_units()) else {}),
+                        **(QUIET_SCHEMA if self.ruleset.clock_units() else {}),
                         **(YIELD_SCHEMA if state.fight and law_here(state, self.ruleset) else {}),
                     },
                 ),
@@ -1612,7 +1612,8 @@ class TurnPipeline:
         units = self.ruleset.clock_units()
         intent_out = next((_intent_data(c.text) for c in calls if c.role == "intent"), None)
         # Someone the player knows may come back, once a game day (D-147).
-        quiet = isinstance(intent_out, dict) and intent_out.get("quiet") is True
+        # Only an intent that answered "not quiet" lets it roll; a pressed button waits.
+        quiet = not isinstance(intent_out, dict) or intent_out.get("quiet") is not False
         came_back, return_text = return_deltas(
             new_state, new_state.pcs(self.player_id), units, dice, quiet
         )
@@ -1862,7 +1863,10 @@ class TurnPipeline:
         # 6c. Code keeps where each character was last seen (D-032, golden rule 7).
         here = last_place_deltas(new_state, new_state.pcs(self.player_id))
         units_now = self.ruleset.clock_units()  # who parted from the party today (D-147)
-        here += parted_deltas(new_state, was_here, new_state.pcs(self.player_id), units_now)
+        # Everyone here at any point this turn, including those the rules moved off (a
+        # journey leaves people behind before ``was_here`` is taken).
+        seen_here = list(dict.fromkeys([*state.scene.present, *was_here]))
+        here += parted_deltas(new_state, seen_here, new_state.pcs(self.player_id), units_now)
         # Who belonged to each group before the dead leave: killing a member still counts
         # toward their group's standing this turn (D-080).
         belonged = {

@@ -114,7 +114,8 @@ def _intent_schema(
     }
     return {
         "type": "object",
-        "required": ["kind", "foes", "surprise"],
+        # A quiet-or-not answer is needed whenever it is asked (D-147).
+        "required": ["kind", "foes", "surprise", *(["quiet"] if "quiet" in (extra or {}) else [])],
         "properties": {
             "kind": {
                 "type": "string",

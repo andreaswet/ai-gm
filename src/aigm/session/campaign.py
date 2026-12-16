@@ -20,7 +20,7 @@ import stat
 import tempfile
 import threading
 import tomllib
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Collection, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -40,6 +40,7 @@ from aigm.core import (
     entity_name,
     entity_title,
     hexes,
+    initial,
 )
 from aigm.core.board import Board
 from aigm.core.board import reach as board_reach
@@ -283,6 +284,8 @@ class EntityView:
     """Fighting the party now, or waiting to as a start's foe (issue #537)."""
     companion: bool = False
     """Travels with the party (D-067), so the bar lists them with it (issue #537)."""
+    dead: bool = False
+    """Has died: the plate says Dead instead of HP (issue #453)."""
 
     @property
     def title(self) -> str:
@@ -364,6 +367,9 @@ class PersonView:
     health: tuple[int, int] | None
     description: str
     role: str | None = None
+    foe: bool = False
+    """Fighting the party now, or placed as a start's foe (issue #453)."""
+    dead: bool = False
 
 
 @dataclass(frozen=True)
@@ -466,6 +472,7 @@ class SheetCard:
     health: tuple[int, int] | None
     bars: tuple[Bar, ...]
     view: SheetView
+    dead: bool = False
 
 
 @dataclass(frozen=True)
@@ -1413,18 +1420,20 @@ class CampaignSession:
         pcs = state.party or [self._player_id]
         extra = self.ruleset if isinstance(self.ruleset, ExtraBars) else None
 
-        fight = state.fight if isinstance(state.fight, dict) else {}
-        fighters = [*fight.get("fighters", []), *fight.get("joining", [])]  # joiners too
+        fighters = _fighters(state)
 
         def view(eid: str) -> EntityView:
             entity = state.entities.get(eid)
             health = self.ruleset.health(entity.to_json()) if entity else None
             bars = extra.bars(entity.to_json()) if extra and entity and eid in pcs else ()
             ally = bool(entity and entity.attrs.get(COMPANION) is True)
-            marked = bool(entity and START_FOE in entity.attrs)
-            foe = eid not in pcs and not ally and (eid in fighters or marked)
             return replace(
-                _entity_view(state, eid), health=health, bars=bars, foe=foe, companion=ally
+                _entity_view(state, eid),
+                health=health,
+                bars=bars,
+                foe=_foe(state, eid, pcs),
+                companion=ally,
+                dead=dead(state, eid),
             )
 
         def shown(eid: str) -> bool:
@@ -1485,13 +1494,13 @@ class CampaignSession:
             for eid in positions
             if eid in state.entities
         }
-        firsts = [names[e][:1].upper() for e in positions if e not in party and e in names]
+        firsts = [initial(names[e]) for e in positions if e not in party and e in names]
         markers, counts = [], dict.fromkeys(firsts, 0)
         left = data.get("left") or {}
         for eid, square in positions.items():
             if eid not in names:
                 continue
-            mark = names[eid][:1].upper() or "?"
+            mark = initial(names[eid]) or "?"
             if eid not in party and firsts.count(mark) > 1:
                 counts[mark] += 1
                 mark = str(counts[mark])
@@ -1582,6 +1591,8 @@ class CampaignSession:
                     self.ruleset.health(entity.to_json()),
                     description if isinstance(description, str) else "",
                     role.strip() if isinstance(role, str) and role.strip() else None,
+                    _foe(state, eid, pcs),
+                    dead(state, eid),
                 )
             )
         return people[::-1]
@@ -1664,6 +1675,7 @@ class CampaignSession:
             ruleset.health(attrs),
             ruleset.bars(attrs) if isinstance(ruleset, ExtraBars) else (),
             ruleset.sheet_view(attrs) if isinstance(ruleset, SheetLayout) else SheetView(),
+            attrs.get("dead") is True,
         )
 
     @staticmethod
@@ -1859,6 +1871,20 @@ def _cost_by_role(event: Event) -> tuple[RoleCost, ...]:
             old.output_tokens + call.output_tokens,
         )
     return tuple(totals.values())
+
+
+def _fighters(state: GameState) -> list[str]:
+    """Everyone in the fight, joiners too; empty outside a fight."""
+    fight = state.fight if isinstance(state.fight, dict) else {}
+    return [*fight.get("fighters", []), *fight.get("joining", [])]
+
+
+def _foe(state: GameState, eid: str, pcs: Collection[str]) -> bool:
+    """Fighting the party now, or waiting to as a start's foe (issues #537, #453)."""
+    entity = state.entities.get(eid)
+    if entity is None or eid in pcs or entity.attrs.get(COMPANION) is True:
+        return False
+    return START_FOE in entity.attrs or eid in _fighters(state)
 
 
 def _entity_view(state: GameState, entity_id: str) -> EntityView:

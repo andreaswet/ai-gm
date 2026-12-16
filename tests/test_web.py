@@ -577,6 +577,15 @@ def test_map_hides_dots_when_the_pack_says_so(client: TestClient, mapped_campaig
     assert "You are here · Alderbank" in page
 
 
+def test_a_tap_opens_the_map_full_screen(client: TestClient, mapped_campaign: Path) -> None:
+    """Issue #453: on a phone a tap on the map opens the picture full-screen, to zoom."""
+    page = client.get("/campaigns/mapped/map").text
+    assert 'class="map-full-open" type="button" data-opens="map-full"' in page
+    full = page.split('<dialog class="map-full" id="map-full"', 1)[1].split("</dialog>", 1)[0]
+    assert '<img src="/campaigns/mapped/map/picture" alt="Map of' in full
+    assert 'aria-label="Close"' in full
+
+
 def test_map_with_no_plotted_ancestor_has_no_marker(
     client: TestClient, mapped_campaign: Path
 ) -> None:
@@ -991,6 +1000,8 @@ def test_campaign_pages_show_tabs_and_a_settings_cog_not_the_name(client: TestCl
     assert created.headers["location"] == "/campaigns/The-Salt-Road"
     page = client.get(created.headers["location"]).text
     assert "<title>The Salt Road · AI Game Master</title>" in page  # the name's one place now
+    story = client.get(created.headers["location"] + "/story").text
+    assert "<title>Story · The Salt Road" in story and "<h1>Story</h1>" in story  # as its tab
     for path in ("", "/people", "/story"):
         shown = client.get(created.headers["location"] + path).text
         assert 'class="brand"' not in shown and 'class="campaign-tabs"' in shown
@@ -2555,6 +2566,33 @@ def test_a_board_with_artwork_draws_it_under_the_markers(
     assert "key wall" not in page.text
     art = client.get("/campaigns/road/board/rutted_road/picture")
     assert art.status_code == 200 and art.content == PNG
+
+
+def test_the_people_tab_groups_foes_and_marks_the_dead(client: TestClient, tmp_path: Path) -> None:
+    """Issue #453: each person's role shows, foes have their own group and the dead are
+    marked; a badge for "the innkeeper" shows "I", not "T"."""
+    path = _board_campaign(tmp_path)
+    with sqlite3.connect(path) as db:
+        (raw,) = db.execute("SELECT initial_state FROM campaign").fetchone()
+        state = json.loads(raw)
+        here = state["scene"]["location"]
+        state["entities"]["orc"].update(last_place=here, dead=True)
+        state["entities"]["keeper"] = {
+            "kind": "character",
+            "label": "the innkeeper",
+            "role": "innkeeper",
+            "last_place": here,
+        }
+        db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
+    login(client)
+    people = client.get("/campaigns/road/people").text
+    met, foes = people.split('<h2 class="people-group">Foes</h2>', 1)
+    assert '<h2 class="people-group">People you met</h2>' in met
+    assert 'id="person-keeper"' in met and 'id="person-orc"' not in met
+    assert '<span class="face" aria-hidden="true">I</span>' in met
+    assert '<p class="profile-meta"><span>innkeeper</span></p>' in met
+    assert '<li class="person dead" id="person-orc">' in foes
+    assert '<span class="down-word">Dead</span>' in foes
 
 
 def test_a_foe_met_gets_a_portrait_from_the_people_tab_and_on_the_board(

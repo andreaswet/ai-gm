@@ -6,6 +6,7 @@ Front ends handle input and output only. This package must never import
 
 from aigm.core.board import Board, square_name
 from aigm.core.hexes import FACINGS
+from aigm.core.names import initial
 from aigm.memory import OldCampaignError
 from aigm.pipeline.bonds import LEVELS as BOND_LEVELS
 from aigm.ruleset import IntentError, RulesPackError
@@ -118,6 +119,7 @@ __all__ = [
     "BoardView",
     "HexView",
     "square_name",
+    "initial",
     "FACINGS",
     "WAITING_MESSAGE",
     "WaitingView",

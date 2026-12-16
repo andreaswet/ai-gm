@@ -3,17 +3,16 @@
 {% set campaign_title = name|replace("-", " ") %}
 {% block title %}People · {{ campaign_title }} · AI Game Master{% endblock %}
 {% block body_attributes %} class="single-page reading-page people-page"{% endblock %}
-{% block content %}
-  <header class="listing-header">
-    <h1>People</h1>
-  </header>
-  {% if error and error_for not in people|map(attribute="id")|list %}<p class="notice" role="alert">{{ error }}</p>{% endif %}
-  {% if people %}
+{% macro people_list(group) %}
     <ul class="people-list">
-      {% for person in people %}
-        <li class="person" id="person-{{ person.id }}">
-          <h2>{{ profile_opener(person.id, person.name) }}</h2>
+      {% for person in group %}
+        {% set down = person.health and person.health[0] == 0 %}
+        <li class="person{% if person.dead %} dead{% endif %}" id="person-{{ person.id }}">
+          <h3>{{ profile_opener(person.id, person.name) }}</h3>
           {{ person_profile(person) }}
+          {% if person.role or person.dead or down %}
+            <p class="profile-meta"><span>{{ person.role or "" }}</span>{% if person.dead or down %}<span class="down-word">{{ "Dead" if person.dead else "Down" }}</span>{% endif %}</p>
+          {% endif %}
           {% if person.place %}<p class="section-note">Last seen · {{ person.place }}</p>{% endif %}
           {% if person.step %}
             <p class="relationship">
@@ -22,7 +21,7 @@
                      aria-label="How {{ person.name }} feels about you: {{ person.step }}">{{ person.step }}</meter>
             </p>
           {% endif %}
-          {% if person.health %}<p class="person-health">{{ person.health[0] }} / {{ person.health[1] }} HP</p>{% endif %}
+          {% if person.health and not person.dead %}<p class="person-health">{{ person.health[0] }} / {{ person.health[1] }} HP</p>{% endif %}
           {% if person.description %}<p>{{ person.description }}</p>{% endif %}
           {% set refused = error and error_for == person.id %}
           <details class="person-portrait"{% if refused %} open{% endif %}>
@@ -33,6 +32,24 @@
         </li>
       {% endfor %}
     </ul>
+{% endmacro %}
+{% block content %}
+  <header class="listing-header">
+    <h1>People</h1>
+  </header>
+  {% if error and error_for not in people|map(attribute="id")|list %}<p class="notice" role="alert">{{ error }}</p>{% endif %}
+  {% if people %}
+    {# Foes in their own group (issue #453); everyone else first. #}
+    {% set foes = people|selectattr("foe")|list %}
+    {% set others = people|rejectattr("foe")|list %}
+    {% if others %}
+      {% if foes %}<h2 class="people-group">People you met</h2>{% endif %}
+      {{ people_list(others) }}
+    {% endif %}
+    {% if foes %}
+      <h2 class="people-group">Foes</h2>
+      {{ people_list(foes) }}
+    {% endif %}
   {% else %}
     <p class="section-note">You haven't met anyone yet.</p>
   {% endif %}

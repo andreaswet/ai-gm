@@ -2,12 +2,12 @@
 {% from "_story_turn.html" import story_turn %}
 {% set campaign_title = name|replace("-", " ") %}
 {% set active_tab = "story" %}
-{% block title %}Journal · {{ campaign_title }} · AI Game Master{% endblock %}
+{% block title %}Story · {{ campaign_title }} · AI Game Master{% endblock %}
 {% block body_attributes %} class="single-page reading-page"{% endblock %}
 {% block folio_class %} journal-folio{% endblock %}
 {% block content %}
   <header class="listing-header flow">
-    <h1>Journal</h1>
+    <h1>Story</h1>
     <p class="section-note">Newest first · {{ story.total_turns }} turn{{ "" if story.total_turns == 1 else "s" }}</p>
   </header>
   <div class="journal-turns flow">

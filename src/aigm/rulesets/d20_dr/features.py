@@ -129,8 +129,10 @@ def powers(known: dict[str, Feature], char: JSON) -> list[str]:
     return [p for f, _ in held(known, char) for p in f.powers]
 
 
-def reform(known: dict[str, Feature], char: JSON) -> int:
-    return max((f.reform for f, _ in held(known, char)), default=0)
+def reform(known: dict[str, Feature], char: JSON) -> Feature | None:
+    """The feature that lets the character reform, if any (the highest number)."""
+    found = [f for f, _ in held(known, char) if f.reform]
+    return max(found, key=lambda f: f.reform) if found else None
 
 
 def no_rest_heal(known: dict[str, Feature], char: JSON) -> bool:

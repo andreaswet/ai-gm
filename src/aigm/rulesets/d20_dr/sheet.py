@@ -177,16 +177,17 @@ def take_damage(
 
 def _reforms(changes: Changes, eid: str, spec: Roll, dice: Dice, pack: RulesPack) -> bool:
     """A feature with ``reform``: the killing damage dice again; low enough, back at 1 HP."""
-    most = features.reform(pack.features, changes[eid])
-    if not most:
+    feature = features.reform(pack.features, changes[eid])
+    if feature is None:
         return False
     name = changes.name(eid)
-    again = roll(dice, spec, f"{name} reforms")
-    if again > most:
-        changes.notes.append(f"{name} rolls {again} to reform, and stays dead.")
+    again = roll(dice, spec, f"{name} reforms?")
+    said = f"{name}'s {feature.name}: rolls {again} ({feature.reform} or less)"
+    if again > feature.reform:
+        changes.notes.append(f"{said}, does not reform.")
         return False
     changes.set(eid, "hp", 1)
-    changes.notes.append(f"{name} rolls {again} to reform, and comes back with 1 HP.")
+    changes.notes.append(f"{said}, comes back with 1 HP.")
     return True
 
 

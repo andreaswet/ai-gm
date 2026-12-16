@@ -45,7 +45,7 @@ def test_bones_reform_when_the_killing_dice_roll_low(rs):
     changes = Changes(_state(rs, features=["knitting bones"]))
     take_damage(changes, "ann", 5, Script(2), rs.pack, pc=True, spec=Roll(1, 6))
     assert changes["ann"]["hp"] == 1 and not changes["ann"].get("dead")
-    assert "Ann rolls 2 to reform, and comes back with 1 HP." in changes.notes
+    assert "Ann's knitting bones: rolls 2 (3 or less), comes back with 1 HP." in changes.notes
 
 
 def test_bones_stay_down_on_a_high_roll_or_without_dice(rs):

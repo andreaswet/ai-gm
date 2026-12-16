@@ -109,6 +109,13 @@ def _released(record: JSON, sites: Mapping[str, str]) -> JSON:
     return record
 
 
+def _briefed_at(state: GameState) -> str | None:
+    """The place a briefing is given: the scene's location-scale place (a town, an inn),
+    so a return to any room of it counts; else the scene's own place."""
+    chain = state.place_chain(state.scene.location)
+    return next((p.id for p in chain if p.scale == "location"), state.scene.location)
+
+
 def _record(state: GameState) -> JSON | None:
     record = (state.campaign or {}).get("rumors")
     return record if isinstance(record, dict) else None
@@ -169,6 +176,8 @@ def rumor_deltas(
             bad.append((row, "a rumor is told by a person present, not the party"))
         else:
             new["heard"].append(rid)
+            if new.get("in_order"):  # where the briefing was given (D-159)
+                new["heard_at"] = {**new.get("heard_at", {}), rid: _briefed_at(state)}
     here = {place.id for place in state.place_chain(state.scene.location)}
     new["reached"] += sorted(
         {site for site in sites.values() if site in here} - set(new["reached"])
@@ -178,6 +187,15 @@ def rumor_deltas(
             *new["done"],
             *(r for r in new["heard"] if sites.get(r) in here and r not in new["done"]),
         ]
+        # Finished: the site was reached, and the party is back where the briefing was
+        # given (D-159). Code keeps the turn, for advancement.
+        finished = dict(new.get("finished", {}))
+        for rid in new["done"]:
+            back = new.get("heard_at", {}).get(rid) in here and sites.get(rid) not in here
+            if rid not in finished and back:
+                finished[rid] = state.turn
+        if finished:
+            new["finished"] = finished
     new = _released(new, sites)
     if new == record:
         return [], bad

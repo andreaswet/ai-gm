@@ -140,8 +140,10 @@ def test_steps_of_accepted_jobs_are_done_once_and_finish_the_job() -> None:
         "only an accepted job that hasn't changed this turn has steps done",
     ]
     report = {"job_steps": [{"job": "job_1", "step": 2, "reason": "Back in its pen."}]}
+    state.turn = 12
     state, bad = _apply(state, report)
     assert bad == [] and state.entities["job_1"].attrs["status"] == "done"
+    assert state.entities["job_1"].attrs["done_turn"] == 12  # for advancement (D-159)
 
 
 def test_a_job_fails_with_a_reason_and_only_when_accepted() -> None:

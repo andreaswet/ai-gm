@@ -197,3 +197,19 @@ def test_a_pack_may_keep_its_rumors_in_order(tmp_path: Path) -> None:
     assert load_setting_pack(_pack(tmp_path, "", "rumors_in_order = true\n")).rumors_in_order
     with pytest.raises(SettingPackError, match="rumors_in_order"):
         load_setting_pack(_pack(tmp_path / "b", "", 'rumors_in_order = "yes"\n'))
+
+
+def test_a_mission_is_finished_back_where_it_was_briefed() -> None:
+    """Reached the site, then back at the briefing place: code notes the turn (#687, D-159)."""
+    state = _talk("mereward", start_rumors(MISSIONS, Dice(5), in_order=True))
+    state.turn = 4
+    state = _tell(state, "m1")
+    assert state.campaign["rumors"]["heard_at"] == {"m1": "mereward"}
+    state.scene.location = "alderbank"  # the site, inside the briefing region
+    state.turn = 5
+    state = _turn(state)
+    assert "finished" not in state.campaign["rumors"]
+    state.scene.location = "mereward"
+    state.turn = 9
+    state = _turn(state)
+    assert state.campaign["rumors"]["finished"] == {"m1": 9}

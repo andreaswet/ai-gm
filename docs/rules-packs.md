@@ -153,8 +153,11 @@ lower case, with spaces and other signs turned into hyphens. A kin called
   dice lost on a failure.
 - `[sleep]` (issue #365) gives the shifts `awake` before WP and conditions stop
   healing, and the `wp` dice lost each further shift.
-- `[experience]` (issue #366) gives the `turns` a session lasts at least before
-  End session is offered.
+- `[experience]` (issue #366) gives `turns`: End session is offered after a finished job
+  once a session has lasted this many turns, after a finished mission at once, and with no
+  goal finished after twice this many (D-159). `mission_marks` (optional, 0 by default)
+  gives a lone hero this many marks of their choice for a session ended by a mission,
+  instead of the questions.
   Optional `teacher` (issue #367) is the least skill a teacher needs, and
   `lesson` what a shift of lessons costs in the smallest coin.
 - A severe injury in `[death]` can give `days = [dice, sides]` for its duration,

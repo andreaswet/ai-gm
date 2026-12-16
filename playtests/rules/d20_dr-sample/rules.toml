@@ -758,7 +758,7 @@ text = "Hidden doors glimmer."
 
 [relics."Last coin"]
 effect = "revive"
-once = true
+passive = true
 
 [relics."Salt cup"]
 effect = "heal"

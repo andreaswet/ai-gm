@@ -1685,16 +1685,22 @@ class D20DR:
         return fight.skipping(self.pack, char, clock)
 
     def upkeep(self, state: JSON, dice: Dice) -> Resolution | None:
-        """Those bleeding out die when their time runs out."""
+        """Those bleeding out die when their time runs out; a passive relic brings its
+        dead carrier back."""
         changes = Changes(state)
         _bleed_out(changes)
+        fighting = bool(state.get("fight"))
+        casting.return_from_death(self.pack, changes, _party(state), fighting)
         if not changes.deltas:
             return None
         return Resolution(True, " ".join(changes.notes), changes.deltas, {"notes": changes.notes})
 
     def campaign_over(self, state: JSON, pcs: list[str]) -> bool:
         entities = state["entities"]
-        return bool(pcs) and all(sheet.is_dead(entities.get(pc) or {}) for pc in pcs)
+        gone = [entities.get(pc) or {} for pc in pcs]
+        return bool(pcs) and all(
+            sheet.is_dead(c) and not casting.will_return(self.pack, c) for c in gone
+        )
 
     def validate_delta(self, delta: StateDelta, state: JSON) -> bool:
         head = delta.path.split(".")[0]
@@ -1822,6 +1828,10 @@ def _roster(fight: JSON, foes: list[Foe], changes: Changes) -> list[Foe]:
     return [*(Foe(eid) for eid in seen), *(f for f in foes if f.id not in seen)]
 
 
+def _party(state: JSON) -> list[str]:
+    return [p for p in state.get("party") or () if isinstance(p, str)]
+
+
 def _bleed_out(changes: Changes) -> None:
     """Those whose bleeding time has run out die, before anything else happens."""
     for eid in changes.ids():
@@ -1833,7 +1843,7 @@ def _bleed_out(changes: Changes) -> None:
             and changes.clock >= bleeding["dies_at"]
             and not sheet.is_dead(char)
         ):
-            changes.set(eid, "dead", True)
+            sheet.kill(changes, eid)
             changes.set(eid, "bleeding", None)
             changes.notes.append(f"{changes.name(eid)} bleeds to death.")
 

@@ -7,7 +7,8 @@
   ``no_rituals`` (classes that can't cast rituals) and ``metal`` (carried items or
   weapons that stop rituals and relics).
 - ``[relics.<name>]``: a relic, carried as an item of that name; ``once`` when one use
-  spends it.
+  spends it. A ``passive`` relic (``revive`` only) is never used: when its carrier dies
+  it is gone, and they come back with 1 HP the next round.
 - ``[rituals.<name>]``: a ritual a character can learn.
 - ``[[mishaps]]``: the table rolled when a ritual fails, one row per number.
 
@@ -73,6 +74,7 @@ class Effect:
     amount: int = 0
     target: str = "one"
     once: bool = False
+    passive: bool = False
     abilities: tuple[str, ...] = ()
 
     @property
@@ -117,11 +119,13 @@ def _effect(name: str, row: object, where: str, conditions: Mapping[str, Any]) -
     if row["effect"] == "boost" and (not abilities or "roll" not in row):
         raise ValueError(f"{where}: a boost needs abilities and a roll for how long")
     numbers = {k: row.get(k, 0) for k in ("save", "amount")}
-    flags = {k: row.get(k, False) for k in ("spirit", "once")}
+    flags = {k: row.get(k, False) for k in ("spirit", "once", "passive")}
     if any(type(v) is not int for v in numbers.values()) or any(
         type(v) is not bool for v in flags.values()
     ):
-        raise ValueError(f"{where}: save and amount are whole numbers; spirit and once flags")
+        raise ValueError(f"{where}: save and amount are whole numbers; spirit, once, passive flags")
+    if flags["passive"] and row["effect"] != "revive":
+        raise ValueError(f"{where}: only a revive relic can be passive")
     return Effect(
         name,
         row["effect"],

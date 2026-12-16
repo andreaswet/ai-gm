@@ -442,6 +442,24 @@
         {% endif %}
         {% endfor %}
         </div>
+        {# Why each roll has its boons and banes: one row per distinct reason list (D-165). #}
+        {% set whys = namespace(rows={}) %}
+        {% for button in panel.buttons if button.enabled %}
+        {% if button.why %}{% if whys.rows.setdefault(button.why, []).append(button.label) %}{% endif %}{% endif %}
+        {% for value, label in button.options %}{% set why = button.option_whys[loop.index0] %}
+        {% if why and whys.rows.setdefault(why, []).append(button.label ~ " " ~ label) %}{% endif %}
+        {% endfor %}
+        {% endfor %}
+        {% if whys.rows %}
+        <details class="fight-locked">
+          <summary>Why these rolls ({{ whys.rows|length }})</summary>
+          <ul>
+          {% for why, labels in whys.rows.items() %}
+            <li><strong>{{ labels|join(", ") }}:</strong> <span class="fight-why">{{ why }}</span></li>
+          {% endfor %}
+          </ul>
+        </details>
+        {% endif %}
         {% if locked %}
         <details class="fight-locked">
           <summary>Not possible now ({{ locked|length }})</summary>
@@ -564,6 +582,8 @@
                 {% endif %}
                 <button class="button secondary" type="submit">{{ row.use.label }}{% if row.use.roll %}<span class="fight-roll">{{ row.use.roll }}</span>{% endif %}</button>
               </form>
+              {% if row.use.why %}<p class="muted">{{ row.use.why }}</p>{% endif %}
+              {% for value, label in row.use.options %}{% if row.use.option_whys[loop.index0] %}<p class="muted">{{ label }}: {{ row.use.option_whys[loop.index0] }}</p>{% endif %}{% endfor %}
               {% elif row.use %}
               <p class="muted">{{ row.use.reason or "Not now: a roll is waiting." }}</p>
               {% elif row.note %}

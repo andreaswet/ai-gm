@@ -135,6 +135,7 @@ from aigm.ruleset import (
     Pick,
     Resolution,
     RollCard,
+    RollPreview,
     SheetView,
     StateDelta,
     UnknownTargetError,
@@ -1758,7 +1759,7 @@ class D20:
                 if self.pack.conditions.get(condition) == attribute
             ]
             + [
-                f"injury: {injury['text']}"
+                f"{injury['text']} (injury)"
                 for injury in char.get("injuries", [])
                 if attribute in injury.get("bane", [])
                 or (skill and skill in injury.get("bane", []))
@@ -5337,6 +5338,7 @@ class D20:
         slip = [["Boon", r] for r in boons] + [["Bane", r] for r in banes]
         slip.append(["Roll", f"{roll.kept} against {chance}"])
         details: JSON = {"slip": slip, "natural": roll.natural, "roll": roll.kept}
+        details |= {"skill": skill, "chance": chance, "boons": boons, "banes": banes}  # D-165
         deltas: list[StateDelta] = list(used)
         verb = "rallies" if rally else "tends the bleeding wound of" if stanch else "tries to save"
         if roll.success and rally:
@@ -6750,7 +6752,7 @@ class D20:
             if seen == "blocked":
                 raise IntentError(f"{name} has no clear shot at {foe_name}: a wall is in the way")
             if seen == "partly":
-                shot_banes.append(f"{foe_name} is partly hidden behind someone")
+                shot_banes.append("partly hidden behind someone")
         elif weapon.range is not None:
             raise IntentError(f"{name} can't strike in melee with the {char.get('weapon')}")
         elif foe.get("airborne") and not weapon.long:  # D-115
@@ -6952,9 +6954,9 @@ class D20:
                 raise IntentError("only a piercing weapon can find a weak spot")
             banes = [*banes, "Weak spot"]
         prone = fights.is_prone(fight, target) and not ranged  # a boon in melee only
-        boons = [*([f"{foe_name} is prone"] if prone else []), *help_boon, *use.boons]
+        boons = [*(["prone"] if prone else []), *help_boon, *use.boons]
         if holding:
-            boons.append(f"holding {foe_name}")
+            boons.append("you hold them")
         boons += self._song(state, action.actor, False) + lasting.boons(char, weapon.skill)
         boons += treasure.item_boons(char, weapon.skill, records(state))
         if shot is not None and shot[1].hit:  # a target arrow, a lit one (D-140)
@@ -7736,9 +7738,9 @@ class D20:
         boons += treasure.item_boons(char, weapon.skill, records(state))  # D-137
         legs = self.pack.gear.many_legs
         if move == "topple" and legs and legs in (foe.get("nature") or []):
-            banes.append(f"{foe_name} stands on many legs")  # issue #408
+            banes.append("stands on many legs")  # issue #408
         if move == "disarm" and opposing_weapon is not None and opposing_weapon.grip == 2:
-            banes.append(f"{foe_name} holds it in both hands")
+            banes.append("they hold it in both hands")
 
         def mine() -> D20Roll:
             return roll_under(chance, boons, banes, dice, f"{name} {move}")
@@ -7970,7 +7972,8 @@ class D20:
             _, chance = self._target(char, attribute, name)
             banes = self._condition_banes(char, attribute)
             roll = roll_under(chance, [], banes, dice, f"{attribute} roll")
-            details.update(roll=roll.kept, chance=chance, natural=roll.natural)
+            details.update(roll=roll.kept, chance=chance, natural=roll.natural, skill=attribute)
+            details["banes"] = banes  # with the skill and chance: shown on the button (D-165)
             details["slip"] = [*(["Bane", b] for b in banes), ["Roll", f"{roll.kept} vs {chance}"]]
             if not roll.success:
                 return Resolution(False, f"{name} can't pull the {dropped} free", [], details)
@@ -8748,19 +8751,25 @@ class D20:
 
     def roll_preview(
         self, actor: str, button: str, option: str | None, state: JSON
-    ) -> tuple[str, ...]:
+    ) -> RollPreview | None:
         """The skill roll a press makes, read from a trial run on throwaway dice, so it is
         the very roll that the press then makes (D-165)."""
         try:
             action = self.press(actor, button, option, state)
             details = self.resolve(action, state, Dice(0)).details
         except Exception:  # a press that can't resolve now shows no roll, never an error
-            return ()
+            return None
         skill, target = details.get("skill"), details.get("chance", details.get("target"))
         if not isinstance(skill, str) or type(target) is not int:
-            return ()
-        boons = [f"boon: {r}" for r in details.get("boons") or []]
-        return (f"{skill} {target}", *boons, *(f"bane: {r}" for r in details.get("banes") or []))
+            return None
+        boons, banes = details.get("boons") or [], details.get("banes") or []
+        counts = [
+            word if n == 1 else f"{n} {word}s"
+            for word, n in (("boon", len(boons)), ("bane", len(banes)))
+            if n
+        ]
+        reasons = [f"Boon: {r}" for r in boons] + [f"Bane: {r}" for r in banes]
+        return RollPreview((f"{skill} {target}", *counts), tuple(reasons))
 
     def press(self, actor: str, button: str, option: str | None, state: JSON) -> Action:
         if button.startswith("cast:"):

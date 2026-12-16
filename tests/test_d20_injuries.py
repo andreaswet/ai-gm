@@ -152,9 +152,9 @@ def test_an_injury_can_bane_one_skill_only() -> None:  # issue #454
     nose = {"text": "a broken nose", "days": 3, "until": 3 * 86400, "bane": ["Stories"]}
     state = _state(injuries=[nose])
     told = RS.resolve(Action("test", "pc", {"skill": "Stories"}), state, Dice(1))
-    assert ["Bane", "injury: a broken nose"] in told.details["slip"]
+    assert ["Bane", "a broken nose (injury)"] in told.details["slip"]
     spotted = RS.resolve(Action("test", "pc", {"skill": "Noticing"}), state, Dice(1))
-    assert ["Bane", "injury: a broken nose"] not in spotted.details["slip"]  # same attribute
+    assert ["Bane", "a broken nose (injury)"] not in spotted.details["slip"]  # same attribute
     healed = RS.resolve(Action("test", "pc", {"skill": "Stories"}), _state(), Dice(1))
     assert not any("broken nose" in str(line) for line in healed.details["slip"])
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import shutil
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -121,3 +122,13 @@ def test_other_starts_leave_out_the_rumors_a_start_claims(tmp_path: Path) -> Non
     assert session.setting.background == "The river cult hunts the crown."
     assert session.setting.goal is not None and session.setting.omens
     assert heard_rumors(state, session.setting.rumors) == []
+
+
+def test_a_start_with_only_a_background_still_leaves_out_claimed_rumors(tmp_path: Path) -> None:
+    pack = load_setting_pack(_pack(tmp_path))
+    starts = tuple(
+        replace(s, background="Other.") if s.id == "ferry_brawl" else s for s in pack.starts
+    )
+    pack = replace(pack, starts=starts)
+    seen = pack.for_start("ferry_brawl")
+    assert seen.background == "Other." and [r.id for r in seen.rumors] == ["tale"]

@@ -181,16 +181,16 @@ class SettingPack:
         story brings its background, its rumors in order, and maybe no goal or omens. Any
         other campaign leaves out the rumors some start claims as its own."""
         start = next((s for s in self.starts if s.id == start_id), None)
-        if start is None or not start.own_story:
-            claimed = {rid for s in self.starts for rid in s.rumors}
-            if not claimed:
-                return self
-            return replace(self, rumors=tuple(r for r in self.rumors if r.id not in claimed))
-        story = replace(self, background=start.background or self.background)
-        if start.rumors:
+        if start is not None and start.rumors:
             by_id = {r.id: r for r in self.rumors}
             rumors = tuple(by_id[rid] for rid in start.rumors if rid in by_id)
-            story = replace(story, rumors=rumors, rumors_in_order=True)
+            story = replace(self, rumors=rumors, rumors_in_order=True)
+        else:
+            claimed = {rid for s in self.starts for rid in s.rumors}
+            story = replace(self, rumors=tuple(r for r in self.rumors if r.id not in claimed))
+        if start is None or not start.own_story:
+            return story
+        story = replace(story, background=start.background or self.background)
         return story if start.goal else replace(story, goal=None, omens=())
 
     """People who belong at a place: each has a ``home`` (D-032, issue #231)."""

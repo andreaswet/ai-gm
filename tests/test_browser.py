@@ -223,6 +223,10 @@ def test_the_main_play_path(server: str, browser: object, size: str) -> None:
     page.select_option("#setting", "forest-road")
     page.select_option("#start", "cutpurse_ambush")
     page.select_option("#rules", "sample")
+    # The step-by-step tick sits right by its words, not stretched across the form (#449).
+    tick = page.locator(".check-label input").bounding_box()
+    words = page.locator(".check-label").bounding_box()
+    assert tick["width"] < 40 and tick["x"] - words["x"] < 8
     page.locator("form:has(#name) button[type=submit]").click()
 
     # 1. The creator: the typed name is kept, one pick by hand, then Roll the rest.

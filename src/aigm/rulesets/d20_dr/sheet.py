@@ -9,7 +9,7 @@ from __future__ import annotations
 from aigm.core.names import entity_title
 from aigm.dice import Dice
 from aigm.ruleset import JSON, StateDelta
-from aigm.rulesets.d20_dr import effects
+from aigm.rulesets.d20_dr import effects, features
 from aigm.rulesets.d20_dr.pack import ABILITIES, BrokenRow, RulesPack
 from aigm.rulesets.d20_dr.rolls import Roll, roll_of
 
@@ -129,10 +129,18 @@ def bleeding_dr(char: JSON, clock: int) -> int:
 
 
 def take_damage(
-    changes: Changes, eid: str, amount: int, dice: Dice, pack: RulesPack, *, pc: bool
+    changes: Changes,
+    eid: str,
+    amount: int,
+    dice: Dice,
+    pack: RulesPack,
+    *,
+    pc: bool,
+    spec: Roll | None = None,
 ) -> None:
     """Lose HP. Exactly 0 rolls on the 0-HP table for a player character; below 0 is dead.
-    A foe at 0 is simply down."""
+    A foe at 0 is simply down. ``spec`` is the damage dice, for a feature that rolls them
+    again when they kill."""
     char = changes[eid]
     current = hp(char)
     if amount <= 0 or current is None or is_dead(char):
@@ -154,6 +162,8 @@ def take_damage(
         if _rises(changes, eid, dice):  # rising foes roll whenever they are brought down
             return
     if left < 0 or (left == 0 and current == 0):
+        if pc and spec is not None and spec.count and _reforms(changes, eid, spec, dice, pack):
+            return
         changes.set(eid, "hp", 0)
         kill(changes, eid)
         changes.notes.append(f"{name} is dead.")
@@ -163,6 +173,24 @@ def take_damage(
         broken(changes, eid, dice, pack)
     elif left == 0:
         changes.notes.append(f"{name} is down.")
+
+
+def _reforms(changes: Changes, eid: str, spec: Roll, dice: Dice, pack: RulesPack) -> bool:
+    """A feature with ``reform``: the killing damage dice again; low enough, back at 1 HP."""
+    feature = features.reform(pack.features, changes[eid])
+    if feature is None:
+        return False
+    name = changes.name(eid)
+    again = roll(dice, spec, f"{name} reforms?")
+    said = f"{name}'s {feature.name}: rolls {again} ({feature.reform} or less)"
+    if again > feature.reform:
+        changes.notes.append(f"{said}, does not reform.")
+        return False
+    changes.set(eid, "hp", 1)
+    if changes[eid].get("bleeding"):
+        changes.set(eid, "bleeding", None)
+    changes.notes.append(f"{said}, comes back with 1 HP.")
+    return True
 
 
 def break_fragile(pack: RulesPack, changes: Changes, eid: str) -> None:

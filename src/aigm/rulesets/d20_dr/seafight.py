@@ -319,13 +319,13 @@ class Sail:
                 strike = self._agility(pc, row.dr)
                 if not strike and row.damage is not None:
                     hurt = sheet.roll(self.dice, row.damage, f"{self.changes.name(pc)} blast")
-                    self.pc_damage(pc, hurt)
+                    self.pc_damage(pc, hurt, row.damage)
         elif row.effect == "big_blast":
             self.sink(sid, 0)
             for pc in aboard:
                 if row.damage is not None:
                     hurt = sheet.roll(self.dice, row.damage, f"{self.changes.name(pc)} blast")
-                    self.pc_damage(pc, hurt)
+                    self.pc_damage(pc, hurt, row.damage)
         elif row.effect == "magazine":
             self.sink(sid, 0)
             for pc in aboard:
@@ -338,8 +338,8 @@ class Sail:
         total = d20 + sheet.ability(self.changes[pc], "agility", self.changes.clock)
         return d20 == 20 or (d20 != 1 and total >= dr)
 
-    def pc_damage(self, pc: str, amount: int) -> None:
-        sheet.take_damage(self.changes, pc, amount, self.dice, self.pack, pc=True)
+    def pc_damage(self, pc: str, amount: int, spec: Roll | None = None) -> None:
+        sheet.take_damage(self.changes, pc, amount, self.dice, self.pack, pc=True, spec=spec)
 
     def aboard(self, sid: str) -> list[str]:
         return list(self.fight.get("aboard", {}).get(sid, ()))

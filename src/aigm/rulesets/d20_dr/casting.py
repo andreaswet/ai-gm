@@ -117,7 +117,8 @@ def apply(
             notes.append(f"({amount} {effect.unit})")
         return
     if kind == "self_harm":
-        sheet.take_damage(changes, caster, amount, dice, pack, pc=caster in party)
+        spec = effect.roll
+        sheet.take_damage(changes, caster, amount, dice, pack, pc=caster in party, spec=spec)
     elif kind == "forget" and ritual:
         known = [r for r in changes[caster].get("rituals") or () if r != ritual]
         changes.set(caster, "rituals", known)
@@ -220,7 +221,8 @@ def _on_target(
             return
     if effect.effect == "harm":
         notes.append(f"{name} loses {amount} HP.")
-        sheet.take_damage(changes, eid, amount, dice, pack, pc=eid in party)
+        # The dice are rolled again to reform; a Spirit bonus is not part of them.
+        sheet.take_damage(changes, eid, amount, dice, pack, pc=eid in party, spec=effect.roll)
     elif effect.effect == "heal":
         gained = sheet.heal(changes, eid, amount)
         notes.append(f"{name} regains {gained} HP.")
@@ -340,7 +342,7 @@ def use_relic(
             sheet.use_item(changes, eid, name)
         lost = sheet.roll(dice, magic.fumble_hp, "relic backlash")
         changes.notes.append(f"The {name} is destroyed, and {who} loses {lost} HP.")
-        sheet.take_damage(changes, eid, lost, dice, pack, pc=eid in party)
+        sheet.take_damage(changes, eid, lost, dice, pack, pc=eid in party, spec=magic.fumble_hp)
     return False, strike
 
 
@@ -643,7 +645,7 @@ def dawn(pack: RulesPack, changes: Changes, party: list[str], dice: Dice) -> Non
             if hunger and day not in fed and not sheet.is_dead(changes[eid]):
                 lost = sheet.roll(dice, hunger[0], f"{who} hunger")
                 changes.notes.append(f"{who} did not feed and loses {lost} HP.")
-                sheet.take_damage(changes, eid, lost, dice, pack, pc=True)
+                sheet.take_damage(changes, eid, lost, dice, pack, pc=True, spec=hunger[0])
         if luck and not sheet.is_dead(changes[eid]):
             rolled = sheet.roll(dice, luck[0], f"{who} luck")
             changes.set(eid, "luck", rolled)

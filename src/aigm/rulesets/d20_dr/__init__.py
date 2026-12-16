@@ -103,6 +103,8 @@ CODE_ONLY = (
     "effects",
     "conditions",
     "class",
+    creation.CALLING,
+    growth.RISEN,
     "features",
     "feature_text",
     "coins",
@@ -1411,13 +1413,14 @@ class D20DR:
             changes.set(pc, "unfed_days", unfed)
         if sick:
             loss = sheet.roll(dice, rest.sick_loss, f"{name} sickness")
-            sheet.take_damage(changes, pc, loss, dice, self.pack, pc=True)
+            sheet.take_damage(changes, pc, loss, dice, self.pack, pc=True, spec=rest.sick_loss)
             line = f"{name} is {', '.join(sick)} and loses {loss} HP"
         elif food is None:
             line = f"{name} has nothing to eat and heals nothing"
             if unfed > rest.starving_after:
                 loss = sheet.roll(dice, rest.starving_loss, f"{name} starving")
-                sheet.take_damage(changes, pc, loss, dice, self.pack, pc=True)
+                spec = rest.starving_loss
+                sheet.take_damage(changes, pc, loss, dice, self.pack, pc=True, spec=spec)
                 line = f"{name} is starving and loses {loss} HP"
         elif features.no_rest_heal(self.pack.features, char):
             line = f"{name} eats but can't heal by resting"
@@ -1869,14 +1872,16 @@ class D20DR:
 
     def upkeep(self, state: JSON, dice: Dice) -> Resolution | None:
         """Those bleeding out die when their time runs out; a passive relic brings its
-        dead carrier back; summoned creatures leave at dawn."""
+        dead carrier back, or the pack's after-death class does; summoned creatures leave
+        at dawn."""
         changes = Changes(state)
         _bleed_out(changes)
         present = (state.get("scene") or {}).get("present") or []
         casting.dismiss(changes, _party(state), list(present))
-        casting.dawn(self.pack, changes, _party(state), dice)
+        casting.dawn(self.pack, changes, _heroes(state), dice)
         fighting = bool(state.get("fight"))
         casting.return_from_death(self.pack, changes, _party(state), fighting)
+        growth.rise_again(self.pack, changes, _heroes(state), dice)
         if not changes.deltas:
             return None
         return Resolution(True, " ".join(changes.notes), changes.deltas, {"notes": changes.notes})
@@ -1885,7 +1890,10 @@ class D20DR:
         entities = state["entities"]
         gone = [entities.get(pc) or {} for pc in pcs]
         return bool(pcs) and all(
-            sheet.is_dead(c) and not casting.will_return(self.pack, c) for c in gone
+            sheet.is_dead(c)
+            and not casting.will_return(self.pack, c)
+            and not growth.will_rise(self.pack, c)
+            for c in gone
         )
 
     def validate_delta(self, delta: StateDelta, state: JSON) -> bool:
@@ -2016,6 +2024,14 @@ def _roster(fight: JSON, foes: list[Foe], changes: Changes) -> list[Foe]:
 
 def _party(state: JSON) -> list[str]:
     return [p for p in state.get("party") or () if isinstance(p, str)]
+
+
+SOLO_HERO = "player"  # the engine's id for the lone player character
+
+
+def _heroes(state: JSON) -> list[str]:
+    """The player characters: the party, or the lone hero when there is no party."""
+    return _party(state) or [SOLO_HERO]
 
 
 def _bleed_out(changes: Changes) -> None:

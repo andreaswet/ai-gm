@@ -147,6 +147,7 @@ def test_only_the_loaded_prompt_versions_are_kept() -> None:
         "grimoire.v1.md",
         "encounter.v1.md",
         "omen.v1.md",
+        "new_place.v1.md",
         "law.v1.md",
         "plan.v1.md",
         "task.v1.md",

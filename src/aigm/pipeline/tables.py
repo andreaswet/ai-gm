@@ -1,9 +1,13 @@
-"""Encounter and omen tables from a setting pack (D-128).
+"""Encounter, omen and new-place tables from a setting pack (D-128, D-167).
 
 When the ruleset rolls that an encounter happens (``details["encounter"]``, D-119), code
 rolls once more: about one chance in two the encounter comes from the table for the region
-the party is in, otherwise the GM makes one up as before. A region without a table always
-gets a made-up one.
+the party is in, otherwise the GM makes one up as before. A table marked ``always`` is
+always used. A region without a table always gets a made-up one.
+
+A region may have a table for new places (D-167): when the GM brings the party into a place
+nobody has described yet, it asks in its intent answer and code rolls what the place is
+like. A row or a table may lead on to other tables, and a table may be rolled more than once.
 
 The GM may ask for an omen in its intent answer, at most once a game day, until the
 campaign goal is reached (D-127); code rolls which one. Tables live only in the private
@@ -35,35 +39,88 @@ OMEN_SCHEMA: JSON = {
 }
 
 
+NEW_PLACE_SCHEMA: JSON = {
+    "type": "object",
+    "description": "Only as GM: when this turn brings the party into a new place here that "
+    "nobody has described yet (not a place already listed), ask for one. Code rolls what it "
+    "is like.",
+    "required": ["reason"],
+    "properties": {"reason": {"type": "string"}},
+}
+
+
 @dataclass(frozen=True)
 class Row:
-    """One row of a table; ``weight`` is how many faces of the book's die it covers."""
+    """One row of a table; ``weight`` is how many faces of the book's die it covers.
+    ``then`` names tables rolled after this row (D-167)."""
 
     text: str
     weight: int = 1
+    then: tuple[str, ...] = ()
 
 
-def roll_row(rows: Sequence[Row], dice: Dice, label: str) -> str:
+@dataclass(frozen=True)
+class Table:
+    """A table of rows (D-167). It is rolled one to ``times`` times, and the tables named in
+    ``then`` are rolled after each row. ``always``: an encounter table that is never
+    swapped for a made-up encounter."""
+
+    rows: tuple[Row, ...]
+    times: int = 1
+    then: tuple[str, ...] = ()
+    always: bool = False
+
+
+def pick(rows: Sequence[Row], dice: Dice, label: str) -> Row:
     """A row picked by weight with one logged roll."""
     (n,) = dice.roll(1, sum(r.weight for r in rows), label=BACKGROUND + label)
     for row in rows:
         n -= row.weight
         if n <= 0:
-            return row.text
+            return row
     raise AssertionError("weights cover the roll")
 
 
+def roll_row(rows: Sequence[Row], dice: Dice, label: str) -> str:
+    """A row's text, picked by weight with one logged roll."""
+    return pick(rows, dice, label).text
+
+
+def roll_table(table: Table, tables: Mapping[str, Table], dice: Dice, label: str) -> str:
+    """The text of a roll on ``table`` and every table it leads on to (D-167).
+
+    A row's own follow-ups go in brackets after it; rows rolled more than once are joined
+    with ``;``. The pack is checked for loops when it loads.
+    """
+    times = 1
+    if table.times > 1:
+        (times,) = dice.roll(1, table.times, label=BACKGROUND + label + " times")
+    texts = []
+    for _ in range(times):
+        row = pick(table.rows, dice, label)
+        more = [roll_table(tables[t], tables, dice, t) for t in (*row.then, *table.then)]
+        texts.append(row.text + (f" ({'; '.join(more)})" if more else ""))
+    return "; ".join(texts)
+
+
+def region_table(state: GameState, tables: Mapping[str, Table]) -> Table | None:
+    """The table of the nearest region around the party that has one."""
+    chain = state.place_chain(state.scene.location)
+    return next((tables[p.id] for p in chain if p.id in tables), None)
+
+
 def encounter(
-    state: GameState, tables: Mapping[str, Sequence[Row]], dice: Dice
+    state: GameState, encounters: Mapping[str, Table], dice: Dice, tables: Mapping[str, Table]
 ) -> tuple[str, str | None]:
     """Where a rolled encounter comes from: ``("table", row)`` or ``("made up", None)``."""
-    region = next((p.id for p in state.place_chain(state.scene.location) if p.id in tables), None)
-    if region is None:
+    table = region_table(state, encounters)
+    if table is None:
         return MADE_UP, None
-    (n,) = dice.roll(1, 2, label=BACKGROUND + "encounter source")
-    if n == 2:
-        return MADE_UP, None
-    return TABLE, roll_row(tables[region], dice, "encounter table")
+    if not table.always:
+        (n,) = dice.roll(1, 2, label=BACKGROUND + "encounter source")
+        if n == 2:
+            return MADE_UP, None
+    return TABLE, roll_table(table, tables, dice, "encounter table")
 
 
 def encounter_brief(row: str | None, guide: str) -> str:

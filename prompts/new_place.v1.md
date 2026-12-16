@@ -1,0 +1,1 @@
+The party comes into a new place this turn (D-167). Code rolled what it is like on the setting's table: $text Write the place from this roll: give it a fitting name, fit it to the path and the story, and add your own details, but keep everything the roll says. Anything in brackets belongs to the item before it.

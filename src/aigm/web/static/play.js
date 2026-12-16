@@ -51,6 +51,14 @@ sheetTabs.forEach((tab) => tab.addEventListener("click", () => showSheet(tab.dat
 // Each hero's sheet shows one part at a time behind tabs (D-168). The open tab is kept for the
 // browser tab's session, by name, so it stays put across turns and heroes.
 const partKey = "aigm-sheet-part";
+let openPart = null; // kept here too, for a browser that refuses storage
+function savedPart() {
+  try {
+    return sessionStorage.getItem(partKey) ?? openPart;
+  } catch {
+    return openPart;
+  }
+}
 function showPart(list, name) {
   const tabs = [...list.querySelectorAll("[role=tab]")];
   const pick = tabs.find((t) => t.dataset.tab === name) || tabs[0];
@@ -65,11 +73,16 @@ function showPart(list, name) {
 document.querySelectorAll(".sheet-tabs").forEach((list) => {
   list.hidden = false;
   list.closest(".sheet").classList.add("tabbed");
-  showPart(list, sessionStorage.getItem(partKey));
+  showPart(list, savedPart());
   list.addEventListener("click", (event) => {
     const tab = event.target.closest("[role=tab]");
     if (!tab) return;
-    sessionStorage.setItem(partKey, tab.dataset.tab);
+    openPart = tab.dataset.tab;
+    try {
+      sessionStorage.setItem(partKey, openPart);
+    } catch {
+      // storage refused: the tab is kept only until the page reloads
+    }
     document.querySelectorAll(".sheet-tabs").forEach((l) => showPart(l, tab.dataset.tab));
   });
   list.addEventListener("keydown", (event) => {

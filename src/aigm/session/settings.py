@@ -12,6 +12,7 @@ from aigm.core.delta import DeltaError, validate_place
 from aigm.core.state import PLACE_SCALES, Entity, GameState
 from aigm.pipeline.intent import START_FOE
 from aigm.pipeline.items import NAME_LIMIT
+from aigm.pipeline.lore import LoreEntry, load_lore
 from aigm.pipeline.people import PERSONALITIES, Personality
 from aigm.pipeline.plan import Clue, Move, Plan
 from aigm.pipeline.prepared import RUMOR_LIMIT, Goal, Rumor
@@ -167,6 +168,8 @@ class SettingPack:
     """Tables for a new place the GM asks for, by region place ID (D-167)."""
     tables: dict[str, Table] = field(default_factory=dict)
     """Named tables that rows and tables lead on to, by table ID (D-167)."""
+    lore: tuple[LoreEntry, ...] = ()
+    """The pack's lore entries from its ``lore`` folder, read-only (D-014, D-173)."""
 
     @property
     def has_map_tab(self) -> bool:
@@ -476,6 +479,7 @@ def load_setting_pack(folder: Path) -> SettingPack:
     for chosen in starts:
         if unknown := [rid for rid in chosen.rumors if rid not in rumor_ids]:
             errors.append(f"{chosen.id}: rumors names no rumor {', '.join(unknown)}")
+    lore = load_lore(folder, errors)
     if errors:
         raise SettingPackError(f"Setting {folder.name!r}", tuple(errors))
     assert name is not None
@@ -506,6 +510,7 @@ def load_setting_pack(folder: Path) -> SettingPack:
         threats,
         new_places,
         tables,
+        lore,
     )
 
 

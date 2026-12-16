@@ -1320,6 +1320,7 @@ class CampaignSession:
             pipeline.boards = self.setting.boards
             pipeline.place_notes = self.setting.place_notes
             pipeline.background = self.setting.background
+            pipeline.lore = self.setting.lore
             pipeline.rumors = self.setting.rumors
             pipeline.goal = self.setting.goal
             pipeline.gates = self.setting.gates

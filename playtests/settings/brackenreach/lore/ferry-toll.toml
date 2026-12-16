@@ -1,0 +1,5 @@
+id = "ferry-toll"
+title = "The ferry toll"
+tags = ["ferry", "toll", "alderbank", "river"]
+summary = "Crossing the river at Alderbank costs a copper a head, paid to the ferry keeper."
+body = "The toll pays for the rope and the barge. Locals who help haul the rope cross free, and anyone who dodges the toll is not welcome on the ferry again that season."

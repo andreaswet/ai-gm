@@ -125,6 +125,7 @@ def test_only_the_loaded_prompt_versions_are_kept() -> None:
         "bonds.v1.md",
         "bond_line.v1.md",
         "gm_notes.v1.md",
+        "lore.v1.md",
         "rumors.v1.md",
         "piece.v1.md",
         "shut.v1.md",

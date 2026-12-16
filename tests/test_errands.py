@@ -169,3 +169,19 @@ def test_someone_away_does_not_come_back_as_an_old_acquaintance() -> None:
     state.entities["brin"].attrs.update({"knows_player": {"how": "met"}, "last_day": 0})
     state.clock = 30 * DAY
     assert "brin" not in candidates(state, ["pc"], UNITS)
+
+
+def test_a_refusing_companion_walked_off_by_the_narration_still_refuses() -> None:
+    state = _state(LADDER.index("refuses to take part"))
+    state = _apply(state, [StateDelta("remove", SCENE_TARGET, "present", "brin")])
+    deltas, bad = errand_deltas(
+        {"errands": [SEND]}, state, RS, UNITS, ["pc"], SAY, "", ["pc", "brin"]
+    )
+    assert deltas == [] and bad[0][1] == "refuses to take part"
+
+
+def test_someone_already_away_cannot_be_sent_again() -> None:
+    held = _held()
+    held = _apply(held, [StateDelta("add", SCENE_TARGET, "present", "brin")])  # a wrong report
+    deltas, bad = errand_deltas({"errands": [SEND]}, held, RS, UNITS, ["pc"], SAY, "")
+    assert deltas == [] and bad[0][1] == "already away on an errand"

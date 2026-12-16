@@ -283,12 +283,7 @@ def cast(
     ritual = magic.rituals[name]
     targets = _targets(ritual, eid, params, changes, here)
     helper = _helper(magic, pack, changes, eid, params.get("helper"), name, here)
-    casts = dict(char.get("casts") or {})
-    if casts.get("day") != clock // DAY:
-        spirit = sheet.ability(char, "spirit", clock)
-        left = max(0, sheet.roll(dice, magic.casts, f"{who} rituals today") + spirit)
-        casts = {"day": clock // DAY, "left": left}
-        changes.notes.append(f"{who} can cast {left} ritual(s) today.")
+    casts = _today(magic, changes, eid, dice)
     if int(casts.get("left", 0)) <= 0:
         changes.set(eid, "casts", casts)  # a day's roll of none still stands
         changes.notes.append(f"{who} has cast all the rituals they can today.")
@@ -305,7 +300,16 @@ def cast(
     rows: list[list[str]] = []
     strike = fight.test(pack, changes, eid, "spirit", dr, dice, rows, over)
     if helper is not None and not strike.hit:  # the other caster's test can carry it
+        theirs = _today(magic, changes, helper, dice)
+        if int(theirs.get("left", 0)) <= 0:
+            raise IntentError(f"{changes.name(helper)} has no rituals left today")
         strike = fight.test(pack, changes, helper, "spirit", dr, dice, rows, over)
+        if strike.hit:  # their cast is spent; a failure locks the ritual for them too
+            changes.set(helper, "casts", {**theirs, "left": int(theirs["left"]) - 1})
+        else:
+            changes.set(helper, "casts", theirs)
+            locked = {**(changes[helper].get("rituals_locked") or {}), name: _dawn(clock)}
+            changes.set(helper, "rituals_locked", locked)
     changes.tick(minutes)
     changes.notes.append(f"{name}: d20 {strike.d20} {strike.modifier:+d} vs DR {strike.dr}.")
     if strike.crit or strike.fumble:
@@ -318,6 +322,19 @@ def cast(
     changes.set(eid, "rituals_locked", {**(char.get("rituals_locked") or {}), name: _dawn(clock)})
     mishap(magic, pack, changes, eid, dice, party, name)
     return False, strike
+
+
+def _today(magic: Magic, changes: Changes, eid: str, dice: Dice) -> JSON:
+    """The caster's rituals for today, rolled at their first cast of the day (+Spirit)."""
+    char, clock = changes[eid], changes.clock
+    casts = dict(char.get("casts") or {})
+    if casts.get("day") != clock // DAY:
+        who = changes.name(eid)
+        spirit = sheet.ability(char, "spirit", clock)
+        left = max(0, sheet.roll(dice, magic.casts, f"{who} rituals today") + spirit)
+        casts = {"day": clock // DAY, "left": left}
+        changes.notes.append(f"{who} can cast {left} ritual(s) today.")
+    return casts
 
 
 def _helper(
@@ -338,7 +355,7 @@ def _helper(
     locked = (char.get("rituals_locked") or {}).get(ritual, 0)
     casts = char.get("casts") or {}
     spent = casts.get("day") == clock // DAY and int(casts.get("left", 0)) <= 0
-    if (type(locked) is int and locked > clock) or spent:
+    if (type(locked) is int and locked > clock) or spent:  # known now; a new day is rolled later
         raise IntentError(f"{who} can't cast {ritual} again today")
     if (
         str(char.get("class")) in magic.no_rituals

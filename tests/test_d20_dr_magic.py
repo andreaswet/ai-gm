@@ -219,7 +219,7 @@ def test_a_helper_must_be_a_caster_here(rs):
         _do(rs, state, "cast_ritual", Dice(1), ritual="Cold fire", targets=["rat"], helper="bob")
     with pytest.raises(IntentError, match="can't cast"):
         _do(rs, state, "cast_ritual", Dice(1), ritual="Cold fire", targets=["rat"], helper="rat")
-    bob = {**state["entities"]["ann"], "name": "Bob"}
+    bob = {**state["entities"]["ann"], "name": "Bob", "casts": {"day": 0, "left": 2}}
     state["entities"]["bob"] = bob
     state["scene"]["present"].append("bob")
     done = _do(
@@ -236,7 +236,7 @@ def test_a_helper_must_be_a_caster_here(rs):
 
 def test_a_helper_needs_the_ritual_free_and_luck_lowers_their_dr(rs):
     state = _state(rs, rituals=["Cold fire"], luck=1)
-    bob = {**state["entities"]["ann"], "name": "Bob"}
+    bob = {**state["entities"]["ann"], "name": "Bob", "casts": {"day": 0, "left": 2}}
     state["entities"]["bob"] = {**bob, "rituals_locked": {"Cold fire": DAY}}
     state["scene"]["present"].append("bob")
     with pytest.raises(IntentError, match="again today"):
@@ -256,7 +256,11 @@ def test_a_helper_needs_the_ritual_free_and_luck_lowers_their_dr(rs):
 
 def test_a_luck_reroll_redraws_the_helper_test_too(rs):
     state = _state(rs, rituals=["Cold fire"], luck=1)
-    state["entities"]["bob"] = {**state["entities"]["ann"], "name": "Bob"}
+    state["entities"]["bob"] = {
+        **state["entities"]["ann"],
+        "name": "Bob",
+        "casts": {"day": 0, "left": 2},
+    }
     state["scene"]["present"].append("bob")
     action = Action(
         "cast_ritual", "ann", {"ritual": "Cold fire", "targets": ["rat"], "helper": "bob"}
@@ -274,3 +278,23 @@ def test_a_round_condition_on_a_foe_that_went_first_lasts_its_next_turn(rs):
     )
     assert done.success
     assert _apply(state, done)["entities"]["rat"]["effects"]["entangled"] == 3  # 2 + 1
+
+
+def test_a_helper_who_carries_the_ritual_spends_a_cast(rs):
+    state = _state(rs, rituals=["Cold fire"])
+    bob = {**state["entities"]["ann"], "name": "Bob", "casts": {"day": 0, "left": 1}}
+    state["entities"]["bob"] = bob
+    state["scene"]["present"].append("bob")
+    done = _do(
+        rs,
+        state,
+        "cast_ritual",
+        Script(4, 2, 15, 3),
+        ritual="Cold fire",
+        targets=["rat"],
+        helper="bob",
+    )
+    after = _apply(state, done)
+    assert done.success and after["entities"]["bob"]["casts"] == {"day": 0, "left": 0}
+    with pytest.raises(IntentError, match="again today"):
+        _do(rs, after, "cast_ritual", Dice(1), ritual="Cold fire", targets=["rat"], helper="bob")

@@ -472,6 +472,32 @@ class Coins(Protocol):
 
 
 @runtime_checkable
+class Tasks(Protocol):
+    """Optional: rolls for a hard task a setting place names (D-145)."""
+
+    def task_action(self, actor: str, roll: str) -> Action | None:
+        """The ruleset's own action that rolls ``roll`` (a skill or attribute name) for
+        ``actor``, or ``None`` when these rules have no such roll."""
+        ...
+
+    def task_points(
+        self, actor: str, points: Mapping[str, int], state: JSON, most: bool = False
+    ) -> list[StateDelta] | None:
+        """Deltas taking ``points`` such as ``hp`` or ``wp`` from ``actor``, or ``None``
+        when they can't be paid. With ``most``, take what can be taken instead: the try
+        was paid for when it began, but the roll or a blow may have spent some since."""
+        ...
+
+    def task_time(
+        self, actor: str, amount: int, state: JSON, dice: Dice
+    ) -> tuple[list[StateDelta], list[str]]:
+        """Deltas passing ``amount`` of the smallest clock unit, with everything these
+        rules run as time passes (healing, lights, effects running out), and a line for
+        the narrator for each such change."""
+        ...
+
+
+@runtime_checkable
 class Sentences(Protocol):
     """Optional: what the law asks for a crime of each size, ``minor``, ``serious`` or
     ``grave`` (D-143): a fine in the smallest coin and a stay in the cells in the smallest

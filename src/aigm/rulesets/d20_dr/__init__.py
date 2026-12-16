@@ -14,7 +14,7 @@ from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
 
-from aigm.core import hexes
+from aigm.core import CLOCK_TARGET, hexes
 from aigm.dice import Dice
 from aigm.ruleset import (
     DANGER_WORDS,
@@ -193,6 +193,28 @@ class D20DR:
 
     def coin_units(self) -> dict[str, int]:
         return {"silver": 1}
+
+    def task_action(self, actor: str, roll: str) -> Action | None:
+        """A task's try is an ordinary test of the ability (D-145)."""
+        return Action("test", actor, {"ability": roll}) if roll in ABILITIES else None
+
+    def task_points(
+        self, actor: str, points: Mapping[str, int], state: JSON, most: bool = False
+    ) -> list[StateDelta] | None:
+        """HP a task's try costs, never to 0 (D-145)."""
+        have = state["entities"].get(actor, {}).get("hp")
+        if set(points) != {"hp"} or type(have) is not int:
+            return None
+        if have - points["hp"] < 1 and not most:
+            return None
+        left = max(have - points["hp"], min(have, 1))
+        return [StateDelta("set", actor, "hp", left)] if left != have else []
+
+    def task_time(
+        self, actor: str, amount: int, state: JSON, dice: Dice
+    ) -> tuple[list[StateDelta], list[str]]:
+        """Time passes; these rules read timed effects from the clock itself (D-145)."""
+        return [StateDelta("add", CLOCK_TARGET, "", amount)], []
 
     def sentence(self, size: str) -> tuple[int, int]:
         """The law's fine in silver and the days in the cells (D-143); our own amounts."""

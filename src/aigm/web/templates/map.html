@@ -11,7 +11,7 @@
     {% if campaign_map.found %}
       <p class="map-location"><span class="map-pin" aria-hidden="true"></span>You are here · {{ campaign_map.found[0].name }}</p>
     {% endif %}
-    {% if campaign_map.jobs %}
+    {% if campaign_map.jobs and not campaign_map.found %}
       <p class="map-location">A ringed dot is a place a job leads to.</p>
     {% endif %}
     {% if campaign_map.other %}

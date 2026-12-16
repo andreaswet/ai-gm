@@ -1402,7 +1402,7 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 .map-picture[data-hidden-dots] .map-dot:not(:hover, :focus-visible, :active)::before { opacity: 0; }
 .map-marker { pointer-events: none; }
 /* A place an open job leads to (issue #585): a ring around its dot, explained in the header. */
-.map-dot-job::before { box-shadow: 0 0 0 1px var(--binding), 0 0 0 3px var(--paper), 0 0 0 5px var(--binding); }
+.map-dot-job::before { box-shadow: 0 0 0 1px var(--binding), 0 0 0 3px var(--on-binding), 0 0 0 5px var(--binding); }
 .map-picture[data-hidden-dots] .map-dot-job:not(:hover, :focus-visible, :active)::before { opacity: 1; }
 .map-job-goal { font-weight: 600; }
 .map-pin {

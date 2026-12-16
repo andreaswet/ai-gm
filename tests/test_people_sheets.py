@@ -148,8 +148,8 @@ def test_naming_a_character_writes_a_hidden_sheet(tmp_path: Path) -> None:
     sheet = smith[SHEET]
     assert sheet["step"] == 1 and sheet["turn"] == 1 and sheet["roots"] == ["forge"]
     assert sheet["personality"]["name"] and sheet["personality"]["wins_over"]
-    assert smith["description"].startswith(SHEET_ONE["looks"])
-    assert smith["description"].endswith("Temperament: stubborn.")
+    # One short line until they matter (D-152): the looks, as he had no description yet.
+    assert smith["description"] == SHEET_ONE["looks"]
     assert SHEET not in _for_player(smith)
     # Tova's sheet named herself as a root, which code rejects; she is tried again later.
     assert SHEET not in session._state.entities["tova"].attrs
@@ -267,6 +267,10 @@ def test_meeting_them_again_adds_step_two_once(tmp_path: Path) -> None:
     sheet = session._state.entities["brannoc"].attrs[SHEET]
     assert sheet["step"] == 2 and sheet["link"] == "tova"
     assert sheet["past"] == SHEET_ONE["past"]  # step 1 stays as written
+    # Now he matters: his short line, then voice, fighting and temperament (D-152).
+    text = session._state.entities["brannoc"].attrs["description"]
+    assert text.startswith(SHEET_ONE["looks"]) and text.endswith("Temperament: stubborn.")
+    assert SHEET_ONE["voice"] in text and SHEET_ONE["public_life"] not in text
     session.play_turn("I go to the marsh")
     session.play_turn("I go back to the forge")
     assert script.used() == []  # step 2 is written once
@@ -389,3 +393,34 @@ def test_a_first_meeting_in_the_same_scene_writes_no_second_sheet(
         calls += len(script.used())
     assert session._state.entities["brannoc"].attrs.get("relationship")
     assert calls == 1
+
+
+def test_step_one_keeps_a_description_the_person_already_has() -> None:  # D-152
+    deltas = sheet_deltas("brannoc", SHEET_ONE, {}, 1, "The smith, gruff.")
+    assert [d.path for d in deltas] == [SHEET]
+
+
+def test_the_people_tab_cuts_an_old_long_text_until_they_matter(tmp_path: Path) -> None:
+    session = game(tmp_path, Script([SHEET_ONE, SHEET_ONE]))
+    session.play_turn("I walk into the forge")
+    attrs = session._state.entities["brannoc"].attrs
+    long = "A broad smith at the forge. " + "He told the player a long story. " * 6
+    attrs["description"] = long  # saved before D-152
+    assert {p.id: p.description for p in session.people()}["brannoc"] == (
+        "A broad smith at the forge. " + "He told the player a long story. " * 3
+    ).strip()
+    attrs[SHEET] = {**attrs[SHEET], "step": 2}
+    assert {p.id: p.description for p in session.people()}["brannoc"] == long
+
+
+def test_step_two_keeps_a_lasting_change_in_the_short_line() -> None:  # D-152
+    old = {**{k: SHEET_ONE[k] for k in PUBLIC}, "step": 1}
+    _, grown = more_deltas("brannoc", old, SHEET_TWO, "The one-armed smith.")
+    assert grown.value.startswith("The one-armed smith. " + SHEET_ONE["voice"])
+    _, full = more_deltas("brannoc", old, SHEET_TWO)
+    assert full.value.startswith(SHEET_ONE["looks"])
+    # A save from before D-152 already holds every public field: nothing is added twice.
+    _, again = more_deltas("brannoc", old, SHEET_TWO, full.value)
+    assert again.value == full.value
+    _, capped = more_deltas("brannoc", old, SHEET_TWO, "Old text. " * 60)
+    assert len(capped.value.split()) <= 100

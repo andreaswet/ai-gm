@@ -44,6 +44,9 @@ document.querySelector("#open-sheet")?.addEventListener("click", () => {
 document.querySelector("#open-abilities")?.addEventListener("click", () => {
   document.querySelector("#abilities").showModal();
 });
+document.querySelector("#open-items")?.addEventListener("click", () => {
+  document.querySelector("#items").showModal();
+});
 document.querySelector("#open-jobs")?.addEventListener("click", () => {
   document.querySelector("#jobs").showModal();
   showNews();

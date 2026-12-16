@@ -186,15 +186,21 @@ def knows_player(state: GameState, eid: str) -> str:
 def people_sheets(state: GameState, pcs: Collection[str]) -> str:
     """The sheets of the named people present, by ID, for a prompt part that changes only
     when they do, so it can be cached. Leaves out the secret (listed under whoever holds
-    it), who knows it, the public fields (already in the person's description) and
-    bookkeeping. Empty when nobody here has a sheet."""
-    skip = {"secret", KNOWN_BY, STEP, WRITTEN, *PUBLIC}
+    it), who knows it, the public fields the person's description already holds (D-152)
+    and bookkeeping. Empty when nobody here has a sheet."""
+    skip = {"secret", KNOWN_BY, STEP, WRITTEN}
     lines = []
     for eid in sorted(people_here(state, pcs)):
         attrs = state.entities[eid].attrs
         sheet = attrs.get(SHEET)
         if isinstance(sheet, dict):
-            own = {k: v for k, v in sheet.items() if k not in skip}
+            text = attrs.get("description")
+            text = text if isinstance(text, str) else ""
+            shown = {
+                k for k in PUBLIC if isinstance(sheet.get(k), str) and sheet[k].strip() in text
+            }
+            hidden = skip | shown
+            own = {k: v for k, v in sheet.items() if k not in hidden}
             lines.append(f"- {entity_title(attrs)} ({eid}): {json.dumps(own, sort_keys=True)}")
     return "\n".join(lines)
 

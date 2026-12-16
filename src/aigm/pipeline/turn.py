@@ -97,6 +97,7 @@ from aigm.pipeline.extraction import (
     goal_history,
     last_place_deltas,
     player_factions,
+    short_description,
     usually_here_brief,
     world_faction,
 )
@@ -413,7 +414,7 @@ class TurnPrompts:
         *,
         intent: int = 13,
         narrator: int = 8,
-        extractor: int = 21,
+        extractor: int = 22,
         judge: int = 1,
         foe: int = 3,
         foe_choice: int = 3,
@@ -1830,7 +1831,7 @@ class TurnPipeline:
                 delta = None
             elif delta is not None:
                 # The player founds a faction (D-059), or the story names a group (D-080).
-                delta = founded(delta, acting)
+                delta = short_description(founded(delta, acting), new_state)
                 if old := goal_history(delta, new_state, turn):
                     past_goals.append(old)
             if delta is not None:
@@ -2155,7 +2156,11 @@ class TurnPipeline:
                 continue
             old = state.entities[eid].attrs.get(SHEET, {})
             deltas = (
-                sheet_deltas(eid, data, seed, state.turn) if new else more_deltas(eid, old, data)
+                sheet_deltas(
+                    eid, data, seed, state.turn, state.entities[eid].attrs.get("description")
+                )
+                if new
+                else more_deltas(eid, old, data, state.entities[eid].attrs.get("description"))
             )
             if picks is not None and isinstance(self.ruleset, PersonStats):
                 stats, why = self.ruleset.person_stats(data.get(STATS))

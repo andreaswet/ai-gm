@@ -151,7 +151,7 @@ def _shot(page: object, size: str, name: str) -> None:
 
 def _foe_hp(page: object) -> str:
     plate = page.locator(".name-plate.foe").first
-    return plate.locator(".cast-health span").first.inner_text()
+    return plate.locator(".cast-health span").first.text_content()
 
 
 def _settle(page: object) -> None:
@@ -226,7 +226,12 @@ def test_the_main_play_path(server: str, browser: object, size: str) -> None:
     # 2. The play page: the party, the foe and the story.
     expect(page.locator(".name-plate.in-party")).to_have_count(1)
     expect(page.locator(".name-plate.foe")).to_have_count(1)
-    expect(page.locator(".name-plate.foe .cast-health")).to_be_visible()
+    if size == "desktop":
+        expect(page.locator(".name-plate.foe .cast-health")).to_be_visible()
+    else:  # A phone's rail shows only the party; foes are in the fight panel and People.
+        expect(page.locator(".name-plate.foe")).to_be_hidden()
+        expect(page.locator(".name-plate.in-party strong")).to_be_visible()
+        expect(page.locator(".place-line")).to_be_visible()
     expect(page.locator(".play-scroll")).to_contain_text("cutpurse")
     _shot(page, size, "1-start")
 

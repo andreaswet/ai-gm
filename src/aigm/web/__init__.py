@@ -8,6 +8,7 @@ import secrets
 import sqlite3
 from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
+from datetime import datetime
 from hashlib import sha256
 from math import ceil
 from pathlib import Path
@@ -33,6 +34,7 @@ from aigm.session import (
     BOND_LEVELS,
     INTENT_ERROR_MESSAGE,
     MAX_PARTY,
+    OPENING_SCENE,
     PORTRAIT_LIMIT,
     RULES_ERROR_MESSAGE,
     SETTING_UPLOAD_LIMIT,
@@ -53,6 +55,7 @@ from aigm.session import (
     TurnView,
     TurnWaitingError,
     campaign_access,
+    campaign_progress,
     campaign_rules_pack,
     config_path,
     data_directory,
@@ -60,7 +63,6 @@ from aigm.session import (
     delete_portraits,
     install_rules_archive,
     install_setting_archive,
-    list_rules_packs,
     list_settings,
     live_providers,
     load_setting,
@@ -69,6 +71,7 @@ from aigm.session import (
     read_portrait,
     read_rules_picture,
     remove_portrait,
+    rules_choices,
     rules_picture_sizes,
     rules_pictures,
     save_portrait,
@@ -224,33 +227,55 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
     def campaigns(request: Request) -> Response:
         return campaign_list(request)
 
-    def campaign_list(
-        request: Request,
-        *,
-        error: str = "",
-        upload_errors: tuple[str, ...] = (),
-        upload_kind: str = "setting",
-        status_code: int = 200,
-    ) -> Response:
-        files, folders = storage_entries(data_dir)
-        sizes = {
-            path.stem: size
-            for path, size in files.items()
-            if path.suffix == ".sqlite3" and CAMPAIGN_NAME.fullmatch(path.stem)
-        }
+    def campaign_list(request: Request, *, error: str = "", status_code: int = 200) -> Response:
+        files, _ = storage_entries(data_dir)
+        saved = []
+        for path in files:
+            if path.suffix != ".sqlite3" or not CAMPAIGN_NAME.fullmatch(path.stem):
+                continue
+            try:  # last played: the file changes with every turn (issue #452)
+                played = path.stat().st_mtime
+                turns, place = campaign_progress(path)
+            except (OSError, sqlite3.Error, ValueError):
+                saved.append((0.0, path.stem, ""))
+                continue
+            when = datetime.fromtimestamp(played).strftime("%-d %b %Y")
+            note = f"Last played {when}" if turns else "Not started yet"
+            saved.append((played, path.stem, " · ".join(filter(None, (note, place)))))
         settings, setting_errors = list_settings(data_dir)
         return render(
             request,
             "campaigns.html",
-            campaign_sizes=dict(sorted(sizes.items())),
-            folder_sizes=folders,
-            rulesets=available(),
-            rules_packs=list_rules_packs(data_dir),
+            campaigns=[(name, note) for _, name, note in sorted(saved, reverse=True)],
+            rules=rules_choices(data_dir),
             settings=settings,
             setting_errors=setting_errors,
+            error=error,
+            status_code=status_code,
+        )
+
+    @app.get("/admin")
+    def admin(request: Request) -> Response:
+        return admin_page(request)
+
+    def admin_page(
+        request: Request,
+        *,
+        upload_errors: tuple[str, ...] = (),
+        upload_kind: str = "setting",
+        status_code: int = 200,
+    ) -> Response:
+        """Setting and rules pack uploads and server storage, away from the players' list."""
+        _, folders = storage_entries(data_dir)
+        settings, _ = list_settings(data_dir)
+        return render(
+            request,
+            "admin.html",
+            folder_sizes=folders,
+            rules_packs=rules_choices(data_dir),
+            settings=settings,
             upload_errors=upload_errors,
             upload_kind=upload_kind,
-            error=error,
             status_code=status_code,
         )
 
@@ -297,7 +322,7 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
         """Install an uploaded setting or rules pack ZIP, or show what is wrong with it."""
 
         def refuse(*problems: str, status_code: int = 400) -> Response:
-            return campaign_list(
+            return admin_page(
                 request, upload_errors=problems, upload_kind=kind, status_code=status_code
             )
 
@@ -327,7 +352,7 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
                 LOG.exception("Could not install %s pack", kind)
                 return refuse(f"Could not install the {kind} pack.", status_code=500)
             anchor = "#settings-heading" if kind == "setting" else "#rules-heading"
-            return RedirectResponse(request.url_for("campaigns").path + anchor, status_code=303)
+            return RedirectResponse(request.url_for("admin").path + anchor, status_code=303)
 
         form = await upload_form(request, SETTING_FORM_LIMIT, max_fields=1)
         if not isinstance(form, FormData):
@@ -361,6 +386,8 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
             path = campaign_path(name)
         except HTTPException as exc:
             return campaign_list(request, error=exc.detail, status_code=exc.status_code)
+        ruleset, _, pack = ruleset.partition(":")  # the form's rules: ruleset and pack (#452)
+        rules = rules or pack
         names = [part.strip() for part in character.split(",") if part.strip()]
         if (
             ruleset not in available()
@@ -527,8 +554,10 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
             waiting=session.waiting(),
             ended=session.ended,
             successors=session.successors(),
-            panel=session.panel(panel_actor),
+            # Nothing to rest from before turn 1; a start in a fight keeps its panel (#452).
+            panel=session.panel(panel_actor) if history or session.turn_of() else None,
             panel_actor=panel_actor,
+            first_moves=not history and summary.scene == OPENING_SCENE,
             turn_of=session.turn_of(),
             latest=latest,
             usage=session.usage(),

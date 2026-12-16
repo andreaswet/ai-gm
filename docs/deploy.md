@@ -55,13 +55,13 @@ In the Fly dashboard, open the app's **Secrets**. Replace `AIGM_PASSWORD` with a
 
 ## Increase storage when the app warns
 
-After you sign in, the campaigns page shows used and available space on the volume. By default, the app warns above 80% used and pauses new turns below 5% free. To change either threshold, add the optional `[storage]` settings from [the example config](../deploy/aigm.example.toml) to `deploy/aigm.toml` and redeploy.
+After you sign in, **Packs and storage** in the settings menu shows used and available space on the volume. By default, the app warns above 80% used and pauses new turns below 5% free. To change either threshold, add the optional `[storage]` settings from [the example config](../deploy/aigm.example.toml) to `deploy/aigm.toml` and redeploy.
 
 To make the existing volume bigger, run these commands after `fly auth login`. Replace `YOUR_APP` with the app's name and `VOL_ID` with the ID of the attached `aigm_data` volume.
 
 1. Run `fly volumes list -a YOUR_APP` to find the volume ID and current size.
 2. Run `fly volumes extend VOL_ID --size 2 -a YOUR_APP` to grow a 1 GB volume to 2 GB. Set `--size` to the new total in GB. Fly bills for the larger volume and only allows increases.
-3. If Fly asks for a restart, restart the attached Machine from the app's **Machines** page. Reload the campaigns page to check the available space and retry any paused turn.
+3. If Fly asks for a restart, restart the attached Machine from the app's **Machines** page. Reload **Packs and storage** to check the available space and retry any paused turn.
 
 [Fly.io volume management guide](https://docs.fly.io/volumes/volume-manage#extend-a-volume)
 

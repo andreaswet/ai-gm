@@ -6,7 +6,8 @@ NPC default chance and the starting character (D-024). Packs from published
 games stay off GitHub.
 
 To install a pack from the app, compress its folder as a ZIP and upload it under
-**Rules packs** on the campaigns page (issue #477). The ZIP holds one folder with
+**Rules packs** on the admin page, **Packs and storage** in the settings menu
+(issues #477, #452). The ZIP holds one folder with
 `rules.toml` and, if you like, a `pictures` folder. A pack with the same folder
 name is replaced whole, pictures included, so always upload the complete pack.
 The app checks the pack first and keeps the installed one if anything is wrong.

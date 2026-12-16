@@ -31,6 +31,7 @@
             </button>
           </li>
           {% block settings %}{% endblock %}
+          <li><a class="button secondary" href="{{ url_for('admin').path }}">Packs and storage</a></li>
           <li>
             <form method="post" action="{{ url_for('logout').path }}">
               <input type="hidden" name="csrf" value="{{ session.csrf }}">
@@ -49,8 +50,8 @@
       {% if session.authenticated and storage and storage.warning %}
         <p class="notice storage-warning" role="alert">
           <strong>Server storage is nearly full.</strong>
-          {{ "%.1f"|format(storage.used_percent) }}% is used.
           Free up space or increase the server’s storage.
+          <a href="{{ url_for('admin').path }}#storage-heading">See how much is used</a>.
         </p>
       {% endif %}
       {% endblock %}

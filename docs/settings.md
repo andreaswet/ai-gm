@@ -353,7 +353,8 @@ known regions with `regions = 1`.
    sample. Check that `setting.toml` and any pictures are directly inside it.
 2. Select the folder and use your file manager's **Compress** or **Create ZIP**
    action. Zip the folder itself so that opening the ZIP shows one pack folder.
-3. Sign in, open **Campaigns**, and find **Setting packs**. Choose the ZIP file
+3. Sign in, open **Packs and storage** from the settings menu, and find
+   **Setting packs**. Choose the ZIP file
    and select **Upload setting pack**.
 4. Check the list for the pack name, place count, and whether it has a map.
    If the app lists problems, fix the files in the original folder and zip it again.

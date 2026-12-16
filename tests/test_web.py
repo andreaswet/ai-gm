@@ -30,6 +30,7 @@ from aigm.session import (
     RULES_ERROR_MESSAGE,
     SETTING_UPLOAD_LIMIT,
     CampaignSession,
+    campaign_rules_pack,
     fake_providers,
     load_setting_pack,
 )
@@ -695,8 +696,9 @@ def test_setting_upload_requires_login_and_csrf(client: TestClient, tmp_path: Pa
 
 def test_upload_setting_installs_and_lists_pack(client: TestClient, tmp_path: Path) -> None:
     token = login(client)
-    page = client.get("/").text
+    page = client.get("/admin").text
     assert 'enctype="multipart/form-data"' in page and 'action="/settings/upload"' in page
+    assert "/settings/upload" not in client.get("/").text  # packs live on the admin page (#452)
     payload = _setting_zip(
         extra=(
             ("__MACOSX/brackenreach/._map.png", b"macOS metadata"),
@@ -704,10 +706,10 @@ def test_upload_setting_installs_and_lists_pack(client: TestClient, tmp_path: Pa
         ),
     )
     uploaded = _upload_setting(client, token, payload)
-    assert uploaded.status_code == 303
+    assert uploaded.status_code == 303 and uploaded.headers["location"] == "/admin#settings-heading"
     page = client.get(uploaded.headers["location"]).text
-    assert '<option value="brackenreach">Brackenreach</option>' in page
     assert "<dt>Brackenreach</dt><dd>4 places · Has map</dd>" in page
+    assert '<option value="brackenreach">Brackenreach</option>' in client.get("/").text
     root = tmp_path / "campaigns" / "settings"
     assert [folder.name for folder in root.iterdir()] == ["brackenreach"]
     assert {file.name for file in (root / "brackenreach").iterdir()} == {"setting.toml", "map.png"}
@@ -850,7 +852,7 @@ def test_upload_replaces_pack_for_new_campaigns_only(client: TestClient, tmp_pat
     response = _upload_setting(client, token, _setting_zip(updated))
     assert response.status_code == 303
     assert [folder.name for folder in root.iterdir()] == ["brackenreach"]
-    assert "<dt>New Brackenreach</dt><dd>4 places · No map</dd>" in client.get("/").text
+    assert "<dt>New Brackenreach</dt><dd>4 places · No map</dd>" in client.get("/admin").text
 
     after = client.post("/campaigns", data={**form, "name": "after"}, follow_redirects=False)
     assert after.status_code == 303
@@ -889,7 +891,7 @@ def test_upload_rules_pack_with_pictures(client: TestClient, tmp_path: Path) -> 
     token = login(client)
     assert _upload_rules(client, "incorrect").status_code == 403
     root = tmp_path / "campaigns" / "rules"
-    assert not root.exists() and 'action="/rules/upload"' in client.get("/").text
+    assert not root.exists() and 'action="/rules/upload"' in client.get("/admin").text
 
     uploaded = _upload_rules(
         client,
@@ -899,9 +901,9 @@ def test_upload_rules_pack_with_pictures(client: TestClient, tmp_path: Path) -> 
         ("sample/pictures/.DS_Store", b"Finder view settings"),
         ("__MACOSX/sample/pictures/._marsh-folk.png", b"macOS metadata"),
     )
-    assert uploaded.status_code == 303 and uploaded.headers["location"] == "/#rules-heading"
-    page = client.get("/").text
-    assert '<option value="sample">sample</option>' in page and "<li>sample</li>" in page
+    assert uploaded.status_code == 303 and uploaded.headers["location"] == "/admin#rules-heading"
+    assert "<li>Sample rules</li>" in client.get("/admin").text
+    assert '<option value="d20:sample">Sample rules</option>' in client.get("/").text
     assert {p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file()} == {
         "sample/rules.toml",
         "sample/pictures/marsh-folk.png",
@@ -1040,7 +1042,7 @@ def test_action_failure_is_friendly(client: TestClient, action: str, message: st
     assert message in unescape(response.text)
 
 
-def test_campaign_page_shows_volume_and_entry_sizes(client: TestClient, tmp_path: Path) -> None:
+def test_admin_page_shows_volume_and_folder_sizes(client: TestClient, tmp_path: Path) -> None:
     data_dir = tmp_path / "campaigns"
     (data_dir / "first.sqlite3").write_bytes(b"x" * 1500)
     (data_dir / "second.sqlite3").write_bytes(b"x" * 2000)
@@ -1057,18 +1059,86 @@ def test_campaign_page_shows_volume_and_entry_sizes(client: TestClient, tmp_path
     (data_dir / "linked-folder").symlink_to(pack, target_is_directory=True)
 
     login(client)
-    page = client.get("/").text
+    page = client.get("/").text  # the players' list has no sizes or folders (#452)
+    for name in ("first", "second"):
+        assert f"<h2>{name}</h2>" in page and f'href="/campaigns/{name}"' in page
+    assert not re.search(r"\d (MB|kB|Bytes)\b", page) and "lore" not in page
+    page = client.get("/admin").text
     assert "30.0 MB" in page and "(30.0%)" in page
     assert "70.0 MB" in page and "(70.0%)" in page
-    for name, size in (("first", "1.5 kB"), ("second", "2.0 kB")):
-        assert f"<h2>{name}</h2>" in page
-        assert f'<p class="section-note">{size}</p>' in page
-        assert f'href="/campaigns/{name}"' in page
     assert re.search(r"<dt>lore &lt;packs&gt;</dt>\s*<dd>2\.5 kB</dd>", page)
     assert re.search(r"<dt>empty</dt>\s*<dd>0 Bytes</dd>", page)
     assert "linked-folder" not in page
     assert "lost+found" not in page
     assert ".hidden" not in page
+
+
+def test_saved_campaigns_show_last_played_and_place_now(
+    client: TestClient, mapped_campaign: Path
+) -> None:
+    """Issue #452: a saved campaign shows when it was last played and where the party is."""
+    entry = re.compile(r'<h2>mapped</h2>\s*<p class="section-note">([^<]*)</p>')
+    assert entry.search(client.get("/").text)[1] == "Not started yet · Alderbank"
+    with closing(MemoryStore(mapped_campaign)) as store:  # a logged move, as replay reads it
+        move = StateDelta("set", SCENE_TARGET, "location", "reedcross")
+        store.save_event(Event(turn=1, seed=1, extracted=[move]))
+        store.save_event(Event(turn=2, seed=2))
+    note = entry.search(client.get("/").text)[1]
+    assert re.fullmatch(r"Last played \d{1,2} \w{3} \d{4} · Reedcross", note)
+
+
+def test_the_menu_links_the_admin_page(client: TestClient) -> None:
+    login(client)
+    settings = client.get("/").text.split('<details class="settings">', 1)[1]
+    assert '<a class="button secondary" href="/admin">Packs and storage</a>' in settings
+    page = client.get("/admin").text
+    assert "<h1>Packs and storage</h1>" in page and "Server storage" in page
+
+
+def test_rules_choices_name_rulesets_and_fitting_packs(client: TestClient, tmp_path: Path) -> None:
+    """Issue #452: one Rules list by name; a pack is offered only with a ruleset it fits."""
+    rules = tmp_path / "campaigns" / "rules"
+    for pack in ("sample", "d20_dr-sample"):
+        shutil.copytree(RULES_SAMPLE.parents[1] / pack, rules / pack)
+    token = login(client)
+    page = client.get("/").text
+    options = re.findall(r'<option value="([^"]*)">([^<]*)</option>', page.split('id="ruleset"')[1])
+    assert options[:3] == [
+        ("d20:sample", "Sample rules"),
+        ("d20_dr:d20_dr-sample", "Sample rules (d20 against a difficulty)"),
+        ("simple_d6", "Simple d6"),
+    ]
+    assert 'id="rules"' not in page
+    form = {"csrf": token, "name": "picked", "ruleset": "d20:sample", "character": "Wren"}
+    assert client.post("/campaigns", data=form, follow_redirects=False).status_code == 303
+    assert campaign_rules_pack(tmp_path / "campaigns" / "picked.sqlite3") == "sample"
+
+
+def test_a_new_campaign_has_no_rest_panel_before_turn_one(
+    client: TestClient, tmp_path: Path
+) -> None:
+    """Issue #452: nothing to rest from before the first turn."""
+    shutil.copytree(RULES_SAMPLE.parent, tmp_path / "campaigns" / "rules" / "sample")
+    token = login(client)
+    form = {"csrf": token, "name": "fresh", "ruleset": "d20:sample", "character": "Wren"}
+    client.post("/campaigns", data=form)
+    assert 'class="fight-panel"' not in client.get("/campaigns/fresh").text
+    client.post("/campaigns/fresh/turn", data={"action": "I wait.", "csrf": token})
+    assert 'class="fight-panel"' in client.get("/campaigns/fresh").text
+
+
+def test_first_moves_hint_only_without_a_ready_made_start(
+    client: TestClient, tmp_path: Path
+) -> None:
+    shutil.copytree(SETTING_SAMPLE, tmp_path / "campaigns" / "settings" / SETTING_SAMPLE.name)
+    token = login(client)
+    form = {"csrf": token, "ruleset": "simple_d6", "character": "Rowan", "setting": "brackenreach"}
+    client.post("/campaigns", data={**form, "name": "own"})
+    client.post("/campaigns", data={**form, "name": "brawl", "start": "washed_ashore"})
+    assert 'id="first-moves"' in client.get("/campaigns/own").text
+    assert 'id="first-moves"' not in client.get("/campaigns/brawl").text
+    client.post("/campaigns/own/turn", data={"action": ACTION, "csrf": token})
+    assert 'id="first-moves"' not in client.get("/campaigns/own").text
 
 
 def test_storage_warning_is_private_and_logs_once_per_crossing(
@@ -1162,7 +1232,7 @@ def test_storage_read_failure_keeps_pages_available_and_refuses_turn(
         raise OSError("private filesystem error")
 
     monkeypatch.setattr(web_storage, "disk_usage", unavailable)
-    assert "Server storage information is unavailable." in client.get("/").text
+    assert "Server storage information is unavailable." in client.get("/admin").text
     assert client.get("/campaigns/first").status_code == 200
     response = client.post("/campaigns/first/turn", data={"action": ACTION, "csrf": token})
     assert response.status_code == 503
@@ -1645,7 +1715,7 @@ def test_d20_campaign_uses_a_rules_pack_from_the_data_directory(
         tmp_path / "campaigns" / "rules" / "sample",
     )
     token = login(client)
-    assert '<option value="sample">sample</option>' in client.get("/").text
+    assert '<option value="d20:sample">Sample rules</option>' in client.get("/").text
     form = {"csrf": token, "name": "d20", "ruleset": "d20", "character": "Wren"}
     missing = client.post("/campaigns", data=form, follow_redirects=False)
     assert missing.status_code == 400 and "needs a rules pack" in missing.text

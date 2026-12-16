@@ -11,6 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from aigm import registry
+from aigm.core import Event
 from aigm.dice import Dice
 from aigm.memory import MemoryStore
 from aigm.pipeline import TurnPrompts, replay
@@ -219,6 +220,8 @@ def test_status_rows_show_outside_a_fight(tmp_path: Path, monkeypatch: pytest.Mo
         state = json.loads(raw)
         del state["fight"]
         db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
+    with MemoryStore(path) as store:  # a played turn: no rest panel before turn 1 (#452)
+        store.save_event(Event(turn=1, seed=1))
     monkeypatch.setenv("AIGM_PASSWORD", "pw")
     monkeypatch.setenv("AIGM_SECRET_KEY", "key")
     monkeypatch.setenv("AIGM_DATA_DIR", str(data))

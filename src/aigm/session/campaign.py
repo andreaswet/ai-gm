@@ -19,6 +19,7 @@ import shutil
 import stat
 import tempfile
 import threading
+import tomllib
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
@@ -87,6 +88,7 @@ from aigm.ruleset import (
     Resolution,
     RollCard,
     Ruleset,
+    RulesPackError,
     SheetLayout,
     SheetView,
     StateDelta,
@@ -98,6 +100,7 @@ from aigm.session.settings import (
     SettingPack,
     SettingPackError,
     SoloStartError,
+    list_rules_packs,
     load_setting,
     place_position,
     rules_pack_folder,
@@ -534,6 +537,48 @@ def campaign_rules_pack(path: Path) -> str | None:
     """The rules pack a campaign was made with, read without replaying its turns."""
     with _campaign_lock(path), MemoryStore(path, require_campaign=True) as store:
         return store.campaign_rules_pack()
+
+
+def campaign_progress(path: Path) -> tuple[int, str | None]:
+    """Turns played and the party's place now, for the saved-campaign list (issue #452).
+    Read without the campaign lock or a replay, so a turn in progress never holds it up."""
+    with MemoryStore(path, read_only=True) as store:
+        return store.usage_totals().turns, store.place_now()
+
+
+@dataclass(frozen=True)
+class RulesChoice:
+    """One game rules option on the new-campaign form: a ruleset, with a rules pack that
+    fits it if it reads one (issue #452)."""
+
+    ruleset: str
+    pack: str | None
+    name: str
+
+    @property
+    def value(self) -> str:
+        return f"{self.ruleset}:{self.pack}" if self.pack else self.ruleset
+
+
+def rules_choices(data_dir: Path) -> list[RulesChoice]:
+    """Every ruleset, by its name; one that reads a rules pack once per pack that loads for
+    it, by the pack's name."""
+    choices = []
+    packs = list_rules_packs(data_dir)
+    for ruleset_id in registry.available():
+        if not registry.uses_rules_pack(ruleset_id):
+            choices.append(RulesChoice(ruleset_id, None, registry.load(ruleset_id).name))
+            continue
+        for pack in packs:
+            folder = rules_pack_folder(pack, data_dir)
+            try:
+                ruleset = registry.load(ruleset_id, folder)
+                with (folder / "rules.toml").open("rb") as file:
+                    name = tomllib.load(file).get("name")
+            except (RulesPackError, OSError, ValueError):
+                continue  # made for another ruleset, or broken
+            choices.append(RulesChoice(ruleset_id, pack, name or ruleset.name))
+    return choices
 
 
 def load_ruleset(

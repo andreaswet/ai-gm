@@ -8,7 +8,7 @@ from collections.abc import Callable
 from aigm.ruleset import JSON, SheetBox, SheetRow, SheetSection, SheetView
 from aigm.rulesets.d20.pack import RulesPack
 
-TRAINED = "◆"
+RAISED = "◆"
 MARKED = "✓"
 
 
@@ -55,15 +55,17 @@ def _skills(pack: RulesPack, character: JSON) -> SheetSection | None:
         score = character.get(attribute)
         top = pack.base_chance[-1][0] if pack.base_chance else 0
         base = pack.base(score) if type(score) is int and score <= top else None
-        trained = base is not None and value >= 2 * base
-        note = f"Base {base} from {attribute} {score}" if base is not None else ""
-        if trained:
-            note += ", trained ×2"
-        mark = TRAINED if trained else ""
+        # Training and practice both raise a skill and the sheet keeps no record of which,
+        # so the mark and note say only how far it stands above the base chance.
+        raised = base is not None and value > base
+        note = f"Base chance {base} from {attribute} {score}" if base is not None else ""
+        if raised:
+            note += f", +{value - base} from training and practice"
+        mark = RAISED if raised else ""
         if name in marks:
             mark += MARKED
         groups.setdefault(attribute, []).append(SheetRow(name, str(value), mark, note))
-    legend = f"{TRAINED} trained" + (f" · {MARKED} marked to improve" if marks else "")
+    legend = f"{RAISED} above base chance" + (f" · {MARKED} marked to improve" if marks else "")
     ordered = tuple((a, tuple(groups[a])) for a in pack.attributes if a in groups)
     return SheetSection("Skills", ordered, legend)
 

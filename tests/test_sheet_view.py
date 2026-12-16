@@ -65,8 +65,8 @@ def test_d20_sheet_groups_skills_under_their_attribute_and_marks_trained(
     pack = session.ruleset.pack
     group, sneaking = rows["Sneaking"]
     assert group == pack.skills["Sneaking"]
-    assert sneaking.mark.endswith("✓") and sneaking.note.startswith("Base ")
-    assert all(r.mark.startswith("◆") == r.note.endswith("trained ×2") for _, r in rows.values())
+    assert sneaking.mark.endswith("✓") and sneaking.note.startswith("Base chance ")
+    assert all(r.mark.startswith("◆") == ("training" in r.note) for _, r in rows.values())
     gear = next(s for s in view.sections if s.title == "Weapons and armor")
     assert ("In hand", "Club") in [(r.label, r.value) for _, rs in gear.groups for r in rs]
     high = _d20(tmp_path / "high", MIG=99).summary().sheets[0].view  # past the base table
@@ -76,6 +76,7 @@ def test_d20_sheet_groups_skills_under_their_attribute_and_marks_trained(
 
 
 def test_d20_dr_sheet_shows_signed_abilities_and_its_facts_as_notes() -> None:
+    from aigm.rulesets.d20_dr.effects import Condition
     from aigm.rulesets.d20_dr.sheet_view import view
 
     class Pack:
@@ -84,13 +85,24 @@ def test_d20_dr_sheet_shows_signed_abilities_and_its_facts_as_notes() -> None:
         class creation:  # noqa: N801
             classes: dict = {}
 
+        class gear:  # noqa: N801
+            conditions = {"poisoned": Condition("poisoned", "Tests are harder.")}
+
     sheet = view(
         Pack(),
-        {"strength": 2, "agility": -1, "spirit": 0, "luck_die": 4, "features": ["Grit"]},
+        {
+            "strength": 2,
+            "agility": -1,
+            "spirit": 0,
+            "luck_die": 4,
+            "features": ["Grit"],
+            "conditions": ["poisoned", "odd"],
+        },
         (("Spells", "Hush (rank 1)"),),
     )
     assert [(b.short, b.value) for b in sheet.boxes] == [("STR", "+2"), ("AGI", "-1"), ("SPI", "0")]
     assert [s.title for s in sheet.sections] == ["Features", "Notes"]
+    assert sheet.conditions == ("poisoned: Tests are harder.", "odd")
     assert "luck_die" not in repr(sheet)
 
 

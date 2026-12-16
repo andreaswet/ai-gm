@@ -44,8 +44,15 @@ def view(pack: RulesPack, character: JSON, facts: tuple[tuple[str, str], ...]) -
         SheetSection("Traits", (("", traits),)),
         SheetSection("Notes", (("", tuple(SheetRow(k, v) for k, v in facts)),)),
     )
+    known = pack.gear.conditions
+    # Lasting conditions; timed ones belong to the fight panel, which knows the clock.
+    conditions = tuple(
+        f"{c}: {known[c].text}" if c in known and known[c].text else c
+        for c in _strings(character.get("conditions"))
+    )
     return SheetView(
         line=klass.name if klass else "",
+        conditions=conditions,
         boxes=boxes,
         sections=tuple(
             SheetSection(s.title, groups)

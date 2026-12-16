@@ -462,6 +462,34 @@ class SheetLayout(Protocol):
 
 
 @dataclass(frozen=True)
+class GearRow:
+    """One line of the Items drawer (issue #582): the item, how many, one state word such
+    as lit, and a button that moves it, such as "Take in hand". The button's id goes to
+    :meth:`Ruleset.press` like an Abilities drawer button."""
+
+    name: str
+    count: int = 1
+    state: str = ""
+    move: Button | None = None
+
+
+@dataclass(frozen=True)
+class GearView:
+    """A character's gear by where it is (issue #582): the ``load`` first, then ``slots``
+    as ``(title, rows)`` in the ruleset's order and words, such as worn, in hand, pack."""
+
+    load: Bar | None = None
+    slots: tuple[tuple[str, tuple[GearRow, ...]], ...] = ()
+
+
+@runtime_checkable
+class GearSlots(Protocol):
+    """Optional: the Items drawer as slots. Without it the drawer lists the items."""
+
+    def gear_view(self, actor: str, state: JSON) -> GearView: ...
+
+
+@dataclass(frozen=True)
 class AbilityRow:
     """One line of the Abilities drawer (D-093): what the ability costs and does, and its
     Use button when it is used on its own. ``note`` says how else it is used, such as on a

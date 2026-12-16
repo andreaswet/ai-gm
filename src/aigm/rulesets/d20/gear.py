@@ -19,8 +19,18 @@ from typing import TYPE_CHECKING
 from aigm.core.delta import FIGHT_TARGET
 from aigm.core.names import entity_title
 from aigm.finds import DROPPED, IN_USE, in_use, records
-from aigm.ruleset import JSON, Action, Button, IntentError, Resolution, StateDelta
-from aigm.rulesets.d20 import equipment, kit, lasting, riding, treasure
+from aigm.ruleset import (
+    JSON,
+    Action,
+    Bar,
+    Button,
+    GearRow,
+    GearView,
+    IntentError,
+    Resolution,
+    StateDelta,
+)
+from aigm.rulesets.d20 import carry, equipment, kit, lasting, lights, riding, treasure
 from aigm.rulesets.d20 import fight as fights
 
 if TYPE_CHECKING:
@@ -565,3 +575,68 @@ def press(rules: D20, actor: str, button: str, option: str | None, state: JSON) 
         slot = place[0] if place else "armor" if option in rules.pack.armor else "helmet"
         return "put_on", {"slot": slot, "item": option}
     return button, ({"item": option} if option else {})
+
+
+MOVES = {"draw": ("Take in hand", "draw"), "take": ("Take in hand", "pick_up_item"),
+         "stow": ("Put away", "stow")}  # fmt: skip
+"""Items drawer buttons (issue #582): the label and the fight panel button each one is."""
+
+
+def view(rules: D20, actor: str, state: JSON) -> GearView:
+    """The Items drawer by slot: worn, in hand, at hand, pack, with Take in hand and Put
+    away on weapon rows. In a fight a button shows only while the panel's would work."""
+    char = state["entities"][actor]
+    items, uses = _items(char), in_use(char)
+    panel = rules.panel(actor, state) if state.get("fight") else None
+    offered = {b.id: b for b in panel.buttons} if panel else None
+
+    def move(kind: str, name: str) -> Button | None:
+        label, panel_id = MOVES[kind]
+        if offered is not None:
+            pressed = offered.get(panel_id)
+            if not pressed or not pressed.enabled:
+                return None
+            if pressed.options and name not in dict(pressed.options):
+                return None
+        return Button(f"gear:{kind}:{name}", label)
+
+    def find(slot: str) -> str:
+        return uses.get(slot, {}).get("find") or str(char.get(slot))
+
+    worn = [
+        GearRow(find(s), state="visor down" if s == "helmet" and char.get(equipment.VISOR) else "")
+        for s in SLOTS
+        if char.get(s)
+    ]
+    hand: list[GearRow] = []
+    if rules._weapon(char):
+        broken = "damaged" if char.get("weapon_damaged") else ""
+        hand.append(GearRow(find("weapon"), state=broken, move=move("stow", "")))
+    if char.get("shield"):
+        hand.append(GearRow(find("shield")))
+    lit = lights.held(char)
+    if lit and lit != char.get("weapon") and items.get(lit):
+        hand.append(GearRow(lit, state="lit"))
+        items[lit] -= 1
+    kept = ready(char)
+    near = [GearRow(w, kept.count(w), move=move("draw", w)) for w in dict.fromkeys(kept)]
+    pack = []
+    for name, n in carry.carried({"items": items}).items():
+        place = _slot(rules, state, name)
+        plain = name in rules.pack.weapons and _hands_free(rules, char, name)
+        wield = plain or (place is not None and place[0] == "weapon")
+        pack.append(GearRow(name, n, move=move("take", name) if wield else None))
+    room = carry.capacity(rules.pack, char)
+    load = Bar("Load", carry.load(rules.pack, char), room) if room is not None else None
+    slots = (("Worn", worn), ("In hand", hand), ("At hand", near), ("Pack", pack))
+    return GearView(load, tuple((t, tuple(rows)) for t, rows in slots if rows))
+
+
+def press_move(rules: D20, actor: str, button: str, state: JSON) -> tuple[str, JSON]:
+    """The action kind and params for an Items drawer button, if the drawer offers it."""
+    rows = (r for _, rows in view(rules, actor, state).slots for r in rows)
+    row = next((r for r in rows if r.move and r.move.id == button), None)
+    if row is None:
+        raise IntentError(f"there is no button {button!r} now")
+    kind = button.split(":")[1]
+    return press(rules, actor, MOVES[kind][1], row.name if kind != "stow" else None, state)

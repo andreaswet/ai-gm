@@ -33,7 +33,10 @@ Each panel, card and sheet uses the same order, top to bottom:
 
 Within a sheet, the fixed order is: health (HP, WP, conditions), attributes in
 one row, skills, abilities, weapons, then anything else. Settings and
-uploads go last. Items and coins have their own Items drawer.
+uploads go last. Items and coins have their own Items drawer. Where the ruleset
+gives slots (issue #582), the drawer shows the load first, then one line per item
+under its slot in the ruleset's words (such as worn, in hand, at hand, pack), then
+coins; a weapon row carries its Take in hand or Put away button.
 The character sheet (D-157) draws only what the ruleset's `sheet_view` gives it:
 a top band, attribute boxes in one row, then the ruleset's sections. With a
 party it shows one hero at a time, behind a row of name tabs.

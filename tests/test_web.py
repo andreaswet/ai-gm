@@ -2221,14 +2221,58 @@ def test_the_character_sheet_lists_items_with_usage_examples(
     page = client.get("/campaigns/bag").text
     assert "<summary>Flask of oil × 2</summary>" in page
     assert "I throw the flask of oil at the wolf" in page
-    assert "<li>Rope</li>" in page and "<dt>Items</dt>" not in page
-    assert "Coins: 1 crown, 4 penny" in page and "<dt>Coins</dt>" not in page
+    assert "<span>Rope</span>" in page and "<dt>Items</dt>" not in page
+    assert '<p class="coins">1 crown, 4 penny</p>' in page and "<dt>Coins</dt>" not in page
     # Items have their own drawer and button, not a part of the sheet.
     assert 'id="open-items"' in page and 'aria-controls="items"' in page
     drawer = page.split('<dialog class="drawer" id="items"', 1)[1].split("</dialog>", 1)[0]
-    assert "<li>Rope</li>" in drawer
+    assert "<span>Rope</span>" in drawer
     sheet = page.split('id="character-sheet"', 1)[1].split("</dialog>", 1)[0]
-    assert "<li>Rope</li>" not in sheet
+    assert "<span>Rope</span>" not in sheet
+
+
+def test_the_items_drawer_shows_gear_by_slot_and_moves_a_weapon(
+    client: TestClient, tmp_path: Path
+) -> None:
+    """Issue #582: the load first, then one line per item under its slot; Take in hand and
+    Put away go to the ruleset, and the drawer shows the new state."""
+    shutil.copytree(
+        Path(__file__).parents[1] / "playtests" / "rules" / "sample",
+        tmp_path / "campaigns" / "rules" / "sample",
+    )
+    token = login(client)
+    form = {
+        "csrf": token,
+        "name": "slots",
+        "ruleset": "d20",
+        "character": "Wren",
+        "rules": "sample",
+    }
+    client.post("/campaigns", data=form)
+    path = tmp_path / "campaigns" / "slots.sqlite3"
+    with closing(sqlite3.connect(path)) as db, db:
+        (raw,) = db.execute("SELECT initial_state FROM campaign").fetchone()
+        state = json.loads(raw)
+        state["entities"]["player"].update(at_hand=["Spear"], items={"Rope": 1})
+        db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
+
+    def drawer() -> str:
+        page = client.get("/campaigns/slots").text
+        return page.split('<dialog class="drawer" id="items"', 1)[1].split("</dialog>", 1)[0]
+
+    items = drawer()
+    order = [items.index(w) for w in ("Load ", ">Worn<", ">In hand<", ">At hand<", ">Pack<")]
+    assert order == sorted(order)
+    assert 'value="gear:stow:"' in items and 'value="gear:draw:Spear"' in items
+    assert "at_hand" not in items and "gear:take" not in items
+    client.post(
+        "/campaigns/slots/press",
+        data={"csrf": token, "button": "gear:draw:Spear", "actor": "player"},
+    )
+    items = drawer()
+    hand = items.split(">In hand<", 1)[1].split(">At hand<", 1)[0]
+    assert "Spear" in hand and "Sword" not in hand
+    assert 'value="gear:draw:Sword"' in items
 
 
 def test_item_changes_show_under_the_turn(client: TestClient, tmp_path: Path) -> None:

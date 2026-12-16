@@ -80,6 +80,8 @@ from aigm.ruleset import (
     CreationStep,
     ExtraBars,
     FightBoards,
+    GearSlots,
+    GearView,
     HexBoards,
     ItemHints,
     Panel,
@@ -490,6 +492,8 @@ class SessionSummary:
     """What the party can take here (issue #569), or ``None``."""
     special_items: dict[str, FindView] = field(default_factory=dict)
     """The special finds the party carries, by item name (D-134)."""
+    gear: dict[str, GearView] = field(default_factory=dict)
+    """Each player character's gear by slot, where the ruleset gives it (issue #582)."""
 
 
 @dataclass(frozen=True)
@@ -1131,6 +1135,12 @@ class CampaignSession:
             label = f"I use {button.removeprefix('ability:')}"
         elif button.startswith("cast:"):  # a Cast button in the same drawer (D-101)
             label = f"I cast {button.removeprefix('cast:')}"
+        elif button.startswith("gear:"):  # Take in hand or Put away in the Items drawer (#582)
+            label = (
+                "I put my weapon away"
+                if button == "gear:stow:"
+                else (f"I take the {button.split(':', 2)[2]} in hand")
+            )
         return self._play(label, wait=True, actor=actor, pressed=(button, option))
 
     @property
@@ -1525,7 +1535,14 @@ class CampaignSession:
             bonds=_bond_views(state),
             loot=loot_view(state, self.ruleset, state.pcs(self._player_id), lead),
             special_items=carried_finds(state, self.ruleset, state.pcs(self._player_id)),
+            gear=self._gear(state),
         )
+
+    def _gear(self, state: GameState) -> dict[str, GearView]:
+        if not isinstance(self.ruleset, GearSlots):
+            return {}
+        raw = state.to_json()
+        return {pc: self.ruleset.gear_view(pc, raw) for pc in state.pcs(self._player_id)}
 
     def _abilities(
         self, state: GameState

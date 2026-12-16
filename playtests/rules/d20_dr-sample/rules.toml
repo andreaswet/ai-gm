@@ -519,6 +519,7 @@ feeds = true
 
 [features."knitting bones"]
 text = "Their bones knit back together."
+reform = 3
 
 [features.gills]
 text = "Breathes under water."

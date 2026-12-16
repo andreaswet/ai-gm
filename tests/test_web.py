@@ -2253,7 +2253,7 @@ def test_the_items_drawer_shows_gear_by_slot_and_moves_a_weapon(
     with closing(sqlite3.connect(path)) as db, db:
         (raw,) = db.execute("SELECT initial_state FROM campaign").fetchone()
         state = json.loads(raw)
-        state["entities"]["player"].update(at_hand=["Spear"], items={"Rope": 1})
+        state["entities"]["player"].update(at_hand=["Spear"], items={"Rope": 1, "Greataxe": 1})
         db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
 
     def drawer() -> str:
@@ -2261,10 +2261,21 @@ def test_the_items_drawer_shows_gear_by_slot_and_moves_a_weapon(
         return page.split('<dialog class="drawer" id="items"', 1)[1].split("</dialog>", 1)[0]
 
     items = drawer()
-    order = [items.index(w) for w in ("Load ", ">Worn<", ">In hand<", ">At hand<", ">Pack<")]
+    order = [items.index(w) for w in (" Load</span>", ">Worn<", ">In hand<", ">At hand<", ">Pack<")]
     assert order == sorted(order)
     assert 'value="gear:stow:"' in items and 'value="gear:draw:Spear"' in items
-    assert "at_hand" not in items and "gear:take" not in items
+    assert "at_hand" not in items and "gear:take" not in items  # the hand is full
+    client.post(
+        "/campaigns/slots/press",
+        data={"csrf": token, "button": "gear:stow:", "actor": "player"},
+    )
+    items = drawer()
+    pack = items.split(">Pack<", 1)[1]
+    # A pack weapon row keeps its button behind a tap, inside the row's details.
+    assert "<details><summary>Greataxe</summary><form" in pack
+    assert 'value="gear:take:Greataxe"' in pack
+    page = client.get("/campaigns/slots").text
+    assert "Put away: Sword" in page and "I put my weapon away" not in page
     client.post(
         "/campaigns/slots/press",
         data={"csrf": token, "button": "gear:draw:Spear", "actor": "player"},

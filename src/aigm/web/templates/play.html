@@ -18,12 +18,21 @@
     </div>
   {% endfor %}
 {% endmacro %}
-{# One item line: the name, a count, one state word; the details open on a tap. #}
-{% macro item_line(item, count, word="") %}
+{# One item line: the name, a count, one state word; the details open on a tap. A
+   ``fold`` (such as a pack row's Take in hand button) goes inside the details. #}
+{% macro item_line(item, count, word="", fold="") %}
   {% set find = summary.special_items.get(item) %}
+  {% set hint = summary.item_hints.get(item) %}
   {% set tail %}{% if count > 1 %} × {{ count }}{% endif %}{% if word %} <span class="item-state">{{ word }}</span>{% endif %}{% endset %}
-  {% if find %}<details><summary>{{ item }} <span class="roll-badge">Special</span><span class="find-base">{{ find.kind }}</span>{{ tail }}</summary><p class="find-effect">{{ find.effect }}</p>{% if summary.item_hints.get(item) %}<p class="item-say">“{{ summary.item_hints[item] }}”</p>{% endif %}{% if find.history %}<p class="item-say">{{ find.history }}</p>{% endif %}</details>{% elif summary.item_hints.get(item) %}<details><summary>{{ item }}{{ tail }}</summary><p class="item-say">“{{ summary.item_hints[item] }}”</p></details>{% else %}<span>{{ item }}{{ tail }}</span>{% endif %}
+  {% if find %}<details><summary>{{ item }} <span class="roll-badge">Special</span><span class="find-base">{{ find.kind }}</span>{{ tail }}</summary><p class="find-effect">{{ find.effect }}</p>{% if hint %}<p class="item-say">“{{ hint }}”</p>{% endif %}{% if find.history %}<p class="item-say">{{ find.history }}</p>{% endif %}{{ fold }}</details>{% elif hint or fold %}<details><summary>{{ item }}{{ tail }}</summary>{% if hint %}<p class="item-say">“{{ hint }}”</p>{% endif %}{{ fold }}</details>{% else %}<span>{{ item }}{{ tail }}</span>{% endif %}
 {% endmacro %}
+{# A gear row's Take in hand or Put away button (issue #582). #}
+{% macro gear_move(row, pc_id) %}<form method="post" action="{{ url_for('press', name=name).path }}" data-turn>
+          <input type="hidden" name="csrf" value="{{ session.csrf }}">
+          <input type="hidden" name="button" value="{{ row.move.id }}">
+          <input type="hidden" name="actor" value="{{ pc_id }}">
+          <button class="button secondary" type="submit" aria-label="{{ row.move.label }}: {{ row.name }}">{{ row.move.label }}</button>
+        </form>{% endmacro %}
 {% macro inventory(sheet, who, pc_id) %}
   {% set items = sheet.get("items") if sheet.get("items") is mapping else {} %}
   {% set coins = sheet.get("coins") if sheet.get("coins") is mapping else {} %}
@@ -34,22 +43,16 @@
     {% if gear.load %}
     <div class="cast-health extra-bar gear-load">
       <meter min="0" max="{{ gear.load.maximum }}" value="{{ gear.load.current }}" aria-label="{{ who }} {{ gear.load.label }}"></meter>
-      <span>{{ gear.load.label }} {{ gear.load.current }} / {{ gear.load.maximum }}</span>
+      <span>{{ gear.load.current }}/{{ gear.load.maximum }} {{ gear.load.label }}</span>
     </div>
     {% endif %}
     {% for title, rows in gear.slots %}
     <h4 class="gear-slot">{{ title }}</h4>
     <ul class="gear-rows">
       {% for row in rows %}
-      <li>{{ item_line(row.name, row.count, row.state) }}
-        {% if row.move and not waiting %}
-        <form method="post" action="{{ url_for('press', name=name).path }}" data-turn>
-          <input type="hidden" name="csrf" value="{{ session.csrf }}">
-          <input type="hidden" name="button" value="{{ row.move.id }}">
-          <input type="hidden" name="actor" value="{{ pc_id }}">
-          <button class="button secondary" type="submit" aria-label="{{ row.move.label }}: {{ row.name }}">{{ row.move.label }}</button>
-        </form>
-        {% endif %}
+      {% set button = gear_move(row, pc_id) if row.move and not waiting else "" %}
+      <li>{% if row.folded %}{{ item_line(row.name, row.count, row.state, button) }}{% else %}{{ item_line(row.name, row.count, row.state) }}
+        {{ button }}{% endif %}
       </li>
       {% endfor %}
     </ul>

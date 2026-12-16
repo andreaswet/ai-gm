@@ -465,12 +465,14 @@ class SheetLayout(Protocol):
 class GearRow:
     """One line of the Items drawer (issue #582): the item, how many, one state word such
     as lit, and a button that moves it, such as "Take in hand". The button's id goes to
-    :meth:`Ruleset.press` like an Abilities drawer button."""
+    :meth:`Ruleset.press` like an Abilities drawer button; with ``folded`` it sits behind
+    a tap on the row, so a long list doesn't show a button per line."""
 
     name: str
     count: int = 1
     state: str = ""
     move: Button | None = None
+    folded: bool = False
 
 
 @dataclass(frozen=True)

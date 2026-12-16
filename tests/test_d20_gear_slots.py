@@ -85,15 +85,34 @@ def test_a_button_the_drawer_does_not_offer_is_refused() -> None:
         RS.press("pc", "gear:draw:Club", None, state)
 
 
+def test_a_special_weapon_in_the_pack_needs_a_free_hand_too() -> None:
+    blade = {"category": "weapon", "item": "Spear", "effect": "damage_bonus", "card": "a"}
+    state = _state(items={"Old Spear": 1})
+    state["campaign"] = {"finds": {"Old Spear": blade}}
+    assert ("Old Spear", 1, "", "") in _slots(state)["Pack"]  # the sword fills the hand
+    with pytest.raises(IntentError):
+        RS.press("pc", "gear:take:Old Spear", None, state)
+    state["entities"]["pc"]["weapon"] = None
+    assert ("Old Spear", 1, "", "Take in hand") in _slots(state)["Pack"]
+    pc = _apply(state, "gear:take:Old Spear")
+    assert pc["weapon"] == "Spear" and "Old Spear" not in pc["items"]
+
+
+def test_pack_rows_fold_their_button_and_moves_share_the_panel_names() -> None:
+    state = _state(weapon=None, at_hand=["Spear"], items={"Greataxe": 1})
+    view = dict(RS.gear_view("pc", state).slots)
+    assert all(r.folded for r in view["Pack"]) and not any(r.folded for r in view["At hand"])
+    labels = {b.id: b.label for b in RS.panel("pc", _state(fight=True)).buttons}
+    assert labels["draw"] == "Take in hand" and labels["stow"] == "Put away"
+
+
 def test_in_a_fight_a_button_shows_only_while_the_panel_allows_it() -> None:
     state = _state(fight=True, weapon=None, at_hand=["Spear"], items={"Greataxe": 1})
     slots = _slots(state)
-    assert ("Greataxe", 1, "", "Take in hand") in slots["Pack"]
-    assert slots["At hand"] == [("Spear", 1, "", "Take in hand")]
-    # The action is used: taking from the pack waits, drawing stays free.
-    state["fight"]["turn"] = {"pc": "pc", "moved": 0, "action": True, "dash": False, "free": []}
-    slots = _slots(state)
-    assert ("Greataxe", 1, "", "") in slots["Pack"]
+    assert ("Greataxe", 1, "", "") in slots["Pack"]  # the panel's Pick up does it
     assert slots["At hand"] == [("Spear", 1, "", "Take in hand")]
     with pytest.raises(IntentError):
         RS.press("pc", "gear:take:Greataxe", None, state)
+    # The action is used: drawing stays free.
+    state["fight"]["turn"] = {"pc": "pc", "moved": 0, "action": True, "dash": False, "free": []}
+    assert _slots(state)["At hand"] == [("Spear", 1, "", "Take in hand")]

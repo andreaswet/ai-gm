@@ -1136,11 +1136,7 @@ class CampaignSession:
         elif button.startswith("cast:"):  # a Cast button in the same drawer (D-101)
             label = f"I cast {button.removeprefix('cast:')}"
         elif button.startswith("gear:"):  # Take in hand or Put away in the Items drawer (#582)
-            label = (
-                "I put my weapon away"
-                if button == "gear:stow:"
-                else (f"I take the {button.split(':', 2)[2]} in hand")
-            )
+            label = self._gear_label(button, actor)
         return self._play(label, wait=True, actor=actor, pressed=(button, option))
 
     @property
@@ -1537,6 +1533,17 @@ class CampaignSession:
             special_items=carried_finds(state, self.ruleset, state.pcs(self._player_id)),
             gear=self._gear(state),
         )
+
+    def _gear_label(self, button: str, actor: str | None) -> str:
+        """The story line for an Items drawer button: its label and the item's name."""
+        with self._open():
+            state = self._state
+        if not isinstance(self.ruleset, GearSlots):
+            return button
+        view = self.ruleset.gear_view(actor or self._due(state), state.to_json())
+        rows = (r for _, rows in view.slots for r in rows)
+        row = next((r for r in rows if r.move and r.move.id == button), None)
+        return f"{row.move.label}: {row.name}" if row and row.move else button
 
     def _gear(self, state: GameState) -> dict[str, GearView]:
         if not isinstance(self.ruleset, GearSlots):

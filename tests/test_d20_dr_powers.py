@@ -146,3 +146,14 @@ def test_a_feature_must_name_known_powers(tmp_path):
     toml.write_text(toml.read_text().replace('powers = ["Wail"]', 'powers = ["Howl"]'))
     with pytest.raises(Exception, match="unknown \\['Howl'\\]"):
         with_rules_pack(tmp_path / "p")
+
+
+def test_days_spent_dead_cost_no_hunger(rs):
+    # Last settled day 0; dead through day 5; revived on day 6, unfed since.
+    dead = _state(rs, ["rot"], clock=DAY * 5 + 5, _dawn=0, dead=True, hp=0)
+    assert [d.value for d in rs.upkeep(dead, Dice(1)).deltas if d.path == "_dawn"] == [6]
+    alive = _state(rs, ["rot"], clock=DAY * 7 + 5, _dawn=6, _fed=[6])
+    assert not any(d.path == "hp" for d in rs.upkeep(alive, Dice(1)).deltas)
+    hungry = _state(rs, ["rot"], clock=DAY * 7 + 5, _dawn=6)
+    done = rs.upkeep(hungry, Script(1))
+    assert done.details["notes"].count("Ann did not feed and loses 1 HP.") == 1  # day 6 only

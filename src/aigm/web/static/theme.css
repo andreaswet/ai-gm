@@ -540,9 +540,11 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
   .single-play .scene-overview { padding-block-end: var(--space-3); margin-block-end: var(--space-4); }
   .single-play .scene-overview .place-description { margin-block-start: 0; }
   .scene-rail { padding: var(--space-2) var(--space-3); }
+  /* Foes are in the fight panel; companions stay, drawn like the party cards (D-175). */
+  .cast-list:has(.in-party) > .foe, .cast-divider, .cast-list > .name-plate > .plate-role { display: none; }
   /* Room inside the scrolling strip for the pick's ring and the focus outline. */
   .cast-list:has(.acts-pick) { margin: calc(-1 * var(--space-2)); padding: var(--space-2); }
-  .name-plate.in-party {
+  .cast-list > .name-plate {
     display: flex;
     flex-direction: column;
     gap: var(--space-1);
@@ -554,8 +556,8 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
     background: none;
   }
   /* A companion's portrait sits in its profile button; the button fills the card's width. */
-  .name-plate.in-party > :is(.profile-open, .acts-pick) { order: 0; display: block; inline-size: 100%; }
-  .name-plate.in-party :is(.face, .plate-portrait) {
+  .cast-list > .name-plate > :is(.profile-open, .acts-pick) { order: 0; display: block; inline-size: 100%; }
+  .cast-list > .name-plate :is(.face, .plate-portrait) {
     order: 0;
     inline-size: 100%;
     block-size: 4.5rem;
@@ -563,18 +565,18 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
     object-position: center 20%;
     font-size: 2rem;
   }
-  .name-plate.in-party > .cast-health { order: 1; }
+  .cast-list > .name-plate > .cast-health { order: 1; }
   /* HP and the ruleset's first other bar (WP); the rest are on the sheet. The numbers are read
      out but not drawn (font size 0); a hero who is down shows the word "Down" by the striped
      bar and a greyed portrait. */
-  .name-plate.in-party > .extra-bar ~ .extra-bar { display: none; }
-  .name-plate.in-party > .cast-health { gap: 0; block-size: .8125rem; }
-  .name-plate.in-party > .extra-bar { block-size: .375rem; }
-  .name-plate.in-party > .cast-health > span { font-size: 0; }
-  .name-plate.in-party .down-word { margin-inline-start: var(--space-1); font-size: .8125rem; line-height: 1; }
-  .name-plate.in-party > .cast-health meter { block-size: .375rem; }
-  .name-plate.in-party:has(.cast-health.down) :is(.face, .plate-portrait) { filter: grayscale(1); opacity: .55; }
-  .name-plate.in-party strong {
+  .cast-list > .name-plate > .extra-bar ~ .extra-bar { display: none; }
+  .cast-list > .name-plate > .cast-health { gap: 0; block-size: .8125rem; }
+  .cast-list > .name-plate > .extra-bar { block-size: .375rem; }
+  .cast-list > .name-plate > .cast-health > span { font-size: 0; }
+  .cast-list > .name-plate .down-word { margin-inline-start: var(--space-1); font-size: .8125rem; line-height: 1; }
+  .cast-list > .name-plate > .cast-health meter { block-size: .375rem; }
+  .cast-list > .name-plate:has(.cast-health.down) :is(.face, .plate-portrait) { filter: grayscale(1); opacity: .55; }
+  .cast-list > .name-plate strong {
     order: 2;
     align-self: stretch;
     display: block;

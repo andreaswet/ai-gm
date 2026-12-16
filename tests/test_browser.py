@@ -321,11 +321,11 @@ def test_the_main_play_path(server: str, browser: object, size: str) -> None:
     page.locator(dice).click()
     expect(page.locator("#dice-panel")).to_be_visible()
     page.keyboard.press("Escape")
-    page.locator("#open-sheet").click()
+    page.locator(".campaign-tabs a[data-open-sheet]").click()  # Sheet is a tab (D-175)
     expect(page.locator("#character-sheet")).to_be_visible()
     expect(page.locator("#character-sheet")).to_contain_text("Wren")
     page.keyboard.press("Escape")
-    for tab in ("People", "Map"):
+    for tab in ("Map",):  # People and Story are in the settings menu (D-175)
         page.locator(".campaign-tabs a", has_text=tab).click()
         page.wait_for_load_state()
         expect(page.locator(".campaign-tabs a[aria-current=page]")).to_have_text(tab)

@@ -290,8 +290,8 @@ RECENT_TURNS = 2
 """How many of the latest turns' narration the narrator always sees (D-026)."""
 ANSWER_LIMIT = 300
 """Most characters in the player's answer at a waiting roll."""
-GM_ROLES = ("judge", "foe")
-"""Roles the intent model plays as the GM after the intent step (D-038, D-045)."""
+GM_ROLES = ("foe",)
+"""Roles the intent model plays as the GM after the intent step (D-045)."""
 
 
 _SHAPE_WORDS = re.compile(r"\b(IDs?|lists?|objects?|must be|whole number)\b", re.IGNORECASE)
@@ -348,7 +348,6 @@ class TurnPrompts:
     intent:    $player_input $actor $scene $action_schema $entities $recent $people
     narrator:  $player_input $scene $brief $people $memory, and $sheets from v12
     extractor: $player_input $narration $scene $entities
-    judge:     $scene $player_input $question $option $answer (the intent model, D-038)
     foe:       $scene $foe $targets $log (the intent model, D-045)
     foe_choice: $scene $question $foe $options $log (the intent model)
     sheet:     $person $seed $setting $narration (D-068)
@@ -359,7 +358,6 @@ class TurnPrompts:
     intent: PromptTemplate
     narrator: PromptTemplate
     extractor: PromptTemplate
-    judge: PromptTemplate
     foe: PromptTemplate
     foe_choice: PromptTemplate = field(default_factory=lambda: load_prompt("foe_choice", 3))
     sheet: PromptTemplate = field(default_factory=lambda: load_prompt("sheet", 4))
@@ -417,7 +415,6 @@ class TurnPrompts:
         intent: int = 13,
         narrator: int = 8,
         extractor: int = 22,
-        judge: int = 1,
         foe: int = 3,
         foe_choice: int = 3,
         sheet: int = 4,
@@ -429,7 +426,6 @@ class TurnPrompts:
             load_prompt("intent", intent),
             load_prompt("narrator", narrator),
             load_prompt("extractor", extractor),
-            load_prompt("judge", judge),
             load_prompt("foe", foe),
             load_prompt("foe_choice", foe_choice),
             load_prompt("sheet", sheet),
@@ -495,8 +491,7 @@ class _Plan:
 class Waiting:
     """A turn paused after the player's roll, until the player picks a choice or goes on.
 
-    Nothing is saved while a turn waits (D-038). ``rejection`` is the AI as GM's
-    reason for turning down the last answer, if it did.
+    Nothing is saved while a turn waits (D-038).
     """
 
     player_input: str
@@ -509,7 +504,6 @@ class Waiting:
     dice: Dice
     calls: list[LLMCall]
     recent: list[Event]
-    rejection: str | None = None
     defence: bool = False
     """Waiting for the player's defence against a foe's hit, not for their own roll."""
     pending: tuple[Action, ...] = ()
@@ -533,13 +527,6 @@ class Waiting:
     @property
     def picks(self) -> list[JSON]:
         return list(self.resolution.details.get("picks", []))
-
-
-JUDGE_SCHEMA: JSON = {
-    "type": "object",
-    "properties": {"accept": {"type": "boolean"}, "reason": {"type": "string"}},
-    "required": ["accept", "reason"],
-}
 
 
 def turn_seed(campaign_seed: int, turn: int) -> int:
@@ -1221,8 +1208,7 @@ class TurnPipeline:
         """Go on from a waiting roll with the player's pick, or with ``None`` to go on.
 
         Raises ``IntentError`` for a pick that isn't offered or lacks its option or
-        answer. When the AI as GM rejects the answer, the turn keeps waiting with
-        the reason; when the ruleset offers more choices, it waits again.
+        answer. When the ruleset offers more choices, it waits again.
         """
         action, resolution = waiting.action, waiting.resolution
         # A copy, so a failed step can be retried with the same dice.
@@ -1252,7 +1238,6 @@ class TurnPipeline:
                         choices=choices,
                         dice=dice,
                         calls=calls,
-                        rejection=None,
                     )
         if pick is not None:
             choice = next((c for c in waiting.choices if c.id == pick.choice), None)
@@ -1271,17 +1256,6 @@ class TurnPipeline:
             if waiting.phase == "before":
                 entry["phase"] = "before"
             picks = [*waiting.picks, entry]
-            rejection = None
-            if choice.judge:
-                rejection = self._judge(waiting, choice, labels.get(pick.option or ""), text, calls)
-            if rejection is not None:
-                details = {**resolution.details, "picks": picks}
-                return replace(
-                    waiting,
-                    resolution=replace(resolution, details=details),
-                    calls=calls,
-                    rejection=rejection,
-                )
             state_json = (waiting.acting_state or waiting.state).to_json()
             if not waiting.defence:  # a defence pick is read by the foes' attacks, not applied here
                 prepared = self._prepare_action(
@@ -1301,7 +1275,6 @@ class TurnPipeline:
                     choices=choices,
                     dice=dice,
                     calls=calls,
-                    rejection=None,
                 )
         if waiting.lead is not None or (waiting.pending and not waiting.defence):
             return self._after_lead(waiting, action, resolution, dice, calls)
@@ -1398,32 +1371,6 @@ class TurnPipeline:
             also=also,
             acting_state=seen,
         )
-
-    def _judge(
-        self, waiting: Waiting, choice: Choice, option: str | None, text: str, calls: list[LLMCall]
-    ) -> str | None:
-        """The AI as GM's reason for rejecting the answer, or ``None`` when it accepts.
-
-        Anything but a clear rejection with a reason counts as accepted.
-        """
-        completion = self._call(
-            "judge",
-            self.prompts.judge.render(
-                scene=_render_scene(waiting.state),
-                player_input=waiting.player_input,
-                question=choice.judge,
-                option=option or "(nothing)",
-                answer=text,
-            ),
-            calls,
-            json_schema=JUDGE_SCHEMA,
-        )
-        verdict = _intent_data(completion.text)
-        if isinstance(verdict, dict) and verdict.get("accept") is False:
-            reason = verdict.get("reason")
-            if isinstance(reason, str) and reason.strip():
-                return reason.strip()
-        return None
 
     def _board_text(self, state: GameState) -> str | None:
         """The fight board as text for the AI, when the fight in progress is on one (D-120)."""
@@ -2274,7 +2221,7 @@ class TurnPipeline:
         calls: list[LLMCall],
         json_schema: JSON | None = None,
     ) -> Completion:
-        # The judge and the foe picks are the intent model acting as the GM (D-038, D-045).
+        # The foe picks are the intent model acting as the GM (D-045).
         provider: Provider = getattr(self.providers, _provider_role(role))
         completion = provider.complete(messages, json_schema=json_schema)
         u = completion.usage
@@ -2357,13 +2304,15 @@ def replay(
 
     ``memory`` receives the replayed writes; pass a scratch store to leave the
     campaign untouched. The player's picks at a waiting roll are made again in
-    order, and the judge's answers come from the log (D-038). Pass the setting's ``names``
+    order (D-038). Pass the setting's ``names``
     to swap overused names as the turn did (#232).
     """
     scripted: dict[str, list[Completion]] = {role: [] for role in (*ROLES, "sheet", SUMMARY)}
     for call in event.llm_calls:
         usage = Usage(call.input_tokens, call.output_tokens, call.cost_usd)
-        # The judge and the foe picks are the intent model, called after the intent step.
+        if call.role == "judge":  # turns before D-170 asked the GM to judge a push's reason
+            continue
+        # The foe picks are the intent model, called after the intent step.
         scripted[_provider_role(call.role)].append(Completion(call.text, usage))
     providers = Providers(*(FakeProvider(scripted[role]) for role in ROLES))
     if scripted["sheet"]:  # a turn played without a sheet writer is replayed without one
@@ -2408,7 +2357,7 @@ def _felt(state: GameState, eid: str) -> str | None:
 
 
 def _provider_role(role: str) -> str:
-    """The provider a role's call goes to: the GM roles use the intent model (D-038, D-045)."""
+    """The provider a role's call goes to: the GM roles use the intent model (D-045)."""
     return "intent" if role in GM_ROLES else role
 
 

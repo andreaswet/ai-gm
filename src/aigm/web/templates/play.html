@@ -394,14 +394,13 @@
       {% if waiting %}
       <section id="waiting" class="composer waiting-panel" aria-labelledby="waiting-heading">
         {% if error %}<p class="notice" role="alert">{{ error }}</p>{% endif %}
-        {% if waiting.rejection %}<p class="notice" role="alert">The GM turned that down: {{ waiting.rejection }}</p>{% endif %}
         <p class="field-label" id="waiting-heading">{% if waiting.defence and waiting.choices|selectattr('options')|list %}Make your pick before the fight goes on.{% elif waiting.defence %}A blow lands. How do you meet it?{% else %}Your roll is waiting. What do you do?{% endif %}</p>
         {# Each choice says in one line what it does (#451). A choice the ruleset marks as doing
            what Continue does takes Continue's place, so two buttons never do the same. #}
         {% set go_on = waiting.choices|selectattr("enabled")|selectattr("default")|rejectattr("options")|rejectattr("ask")|first %}
         {% for choice in waiting.choices if choice.enabled and choice != go_on %}
         {% if choice.options or choice.ask %}
-        <details class="choice"{% if waiting.rejection or error %} open{% endif %}>
+        <details class="choice"{% if error %} open{% endif %}>
           <summary><span class="button secondary">{{ choice.label }}</span>{% if choice.hint %}<span class="choice-line">{{ choice.hint }}</span>{% endif %}</summary>
           <form method="post" action="{{ url_for('choose', name=name).path }}" data-turn>
             <input type="hidden" name="csrf" value="{{ session.csrf }}">

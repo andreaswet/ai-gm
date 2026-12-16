@@ -476,3 +476,11 @@ def test_a_finished_errand_does_not_hide_the_away_line() -> None:
     state = _with_companion(last_place="inn", errand=None)
     state.scene = Scene("dock", ["pc"])
     assert "away from the party" in people_brief(state, ["pc"], {})
+
+
+def test_a_companion_without_a_bond_follows_too() -> None:
+    """A befriended animal or summoned helper has the flag but no bond record."""
+    state = _state()
+    state.entities["barkeep"].attrs["companion"] = True
+    result = _run({"deltas": [], "scene": {"location": "dock", "came_along": []}}, state)
+    assert result.state.scene.present == ["pc", "barkeep"]

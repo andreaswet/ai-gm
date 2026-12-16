@@ -52,6 +52,13 @@ def bond(state: GameState, eid: str) -> JSON | None:
     return value
 
 
+def _travels(state: GameState, eid: str) -> bool:
+    """Whether ``eid`` travels with the party: any companion, including the ones a ruleset
+    adds without a bond (a befriended animal, a summoned helper)."""
+    entity = state.entities.get(eid)
+    return entity is not None and entity.attrs.get(COMPANION) is True
+
+
 def travelling_companions(ruleset: Ruleset, state: GameState, report: object) -> list[str]:
     """Companions present who move with the party by code, not by the extractor's
     ``came_along`` (D-158, golden rule 7). Left out: the dead, anyone down (no health left),
@@ -71,10 +78,7 @@ def travelling_companions(ruleset: Ruleset, state: GameState, report: object) ->
     return [
         eid
         for eid in state.scene.present
-        if bond(state, eid) is not None
-        and eid not in leaving
-        and not dead(state, eid)
-        and not down(eid)
+        if _travels(state, eid) and eid not in leaving and not dead(state, eid) and not down(eid)
     ]
 
 
@@ -82,7 +86,7 @@ def away_lines(state: GameState) -> list[str]:
     """One line for each companion who is not with the party (#319)."""
     lines = []
     for eid, entity in sorted(state.entities.items()):
-        if eid in state.scene.present or bond(state, eid) is None or entity.attrs.get("errand"):
+        if eid in state.scene.present or not _travels(state, eid) or entity.attrs.get("errand"):
             continue  # the errands brief covers a companion sent off (D-149)
         place = state.entities.get(entity.attrs.get("last_place") or "")
         where = f", last seen at {entity_title(place.attrs) or place.id}" if place else ""

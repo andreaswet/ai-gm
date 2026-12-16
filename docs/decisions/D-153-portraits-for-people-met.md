@@ -9,4 +9,6 @@
 
 **Why:** The human asked on 2026-12-16 to upload portraits for NPCs and foes. Reusing D-066's store keeps pictures out of the save file. This replaces D-066's line that "rules out NPC portraits"; the rest of D-066 stands.
 
+**Supersedes D-066** only in its line that ruled out NPC portraits.
+
 **Status:** accepted

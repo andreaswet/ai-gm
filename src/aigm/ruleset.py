@@ -17,6 +17,12 @@ JSON = dict[str, Any]
 START_FOE = "start_foe"
 """The attribute holding a start foe's kind from the rules pack (D-129)."""
 
+START_DISTANCE = "start_distance"
+"""The attribute holding how far, in meters, a start foe stands when the fight begins (#620)."""
+
+FOE_DISTANCE_MAX = 100
+"""The farthest a foe may start a fight from the party, in meters (#620)."""
+
 DANGER_WORDS = ("weak", "normal", "tough")
 """How dangerous a character is the first time it fights, in words (D-033)."""
 
@@ -47,12 +53,15 @@ class Foe:
     none. A ruleset uses it only on the character's first fight (D-033). ``creature``
     is one of :data:`CREATURE_WORDS`, or ``None``, used the same way (D-049). ``kind`` is
     a foe kind the ruleset offers, or ``None``; the ruleset checks it (D-054).
+    ``distance`` is how far from the party, in meters, the foe stands when a fight without
+    a board begins; 0 is melee (issue #620).
     """
 
     id: str
     danger: str | None = None
     creature: str | None = None
     kind: str | None = None
+    distance: int = 0
 
 
 @dataclass(frozen=True)

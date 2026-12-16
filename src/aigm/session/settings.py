@@ -15,7 +15,7 @@ from aigm.pipeline.items import NAME_LIMIT
 from aigm.pipeline.people import PERSONALITIES, Personality
 from aigm.pipeline.prepared import RUMOR_LIMIT, Goal, Rumor
 from aigm.pipeline.tables import ROW_LIMIT, Row
-from aigm.ruleset import RulesPackError
+from aigm.ruleset import FOE_DISTANCE_MAX, START_DISTANCE, RulesPackError
 
 _PACK_ID = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_-]*")
 _PLACE_ID = re.compile(r"[a-z0-9][a-z0-9_]*")
@@ -66,6 +66,8 @@ class StartFoe:
     count: int | str
     """A number, or :data:`PARTY` for one per player character."""
     name: str
+    distance: int = 0
+    """Meters from the party as the fight begins; 0 is melee (issue #620)."""
 
 
 def without_pace(summary: str) -> str:
@@ -650,14 +652,19 @@ def start_foes(start: Start, party_size: int) -> list[Entity]:
                 Entity(
                     f"{start.id}_foe_{len(made) + 1}",
                     "character",
-                    {"name": name, START_FOE: foe.kind},
+                    {
+                        "name": name,
+                        START_FOE: foe.kind,
+                        **({START_DISTANCE: foe.distance} if foe.distance else {}),
+                    },
                 )
             )
     return made
 
 
 def _start_foes(rows: object, label: str, errors: list[str]) -> tuple[StartFoe, ...]:
-    """A start's ``foes``: each a ``kind``, a ``count`` and an optional ``name`` (D-129).
+    """A start's ``foes``: each a ``kind``, a ``count``, an optional ``name`` (D-129) and an
+    optional ``distance`` in meters (issue #620).
 
     The kind is the rules pack's; the ruleset checks it when the fight begins.
     """
@@ -666,7 +673,7 @@ def _start_foes(rows: object, label: str, errors: list[str]) -> tuple[StartFoe, 
         return ()
     foes: list[StartFoe] = []
     for row in rows:
-        if row.keys() - {"kind", "count", "name"}:
+        if row.keys() - {"kind", "count", "name", "distance"}:
             errors.append(f"{label}: a foe has unknown fields")
             continue
         kind = _text(row.get("kind"), f"{label} foe kind", errors)
@@ -676,8 +683,12 @@ def _start_foes(rows: object, label: str, errors: list[str]) -> tuple[StartFoe, 
             continue
         name = row.get("name") or (kind or "").replace("-", " ").replace("_", " ").capitalize()
         name = _text(name, f"{label} foe name", errors)
+        distance = row.get("distance", 0)
+        if not (type(distance) is int and 0 <= distance <= FOE_DISTANCE_MAX):
+            errors.append(f"{label}: foe distance must be 0 to {FOE_DISTANCE_MAX} meters")
+            continue
         if kind is not None and name is not None:
-            foes.append(StartFoe(kind, count, name))
+            foes.append(StartFoe(kind, count, name, distance))
     return tuple(foes)
 
 

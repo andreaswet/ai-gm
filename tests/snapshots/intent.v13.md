@@ -49,6 +49,9 @@ unsure. If the action schema lists `foe_kinds`, also give `kind` on a foe's
 first fight: the listed kind whose numbers fit it. A new look is fine (a "frost
 wolf" can use a wolf's kind); an ordinary person uses the nearest ordinary kind.
 Never make up a kind that isn't listed.
+When this turn starts a fight and the scene puts a foe away from the player (an
+archer on a ledge, foes across a hall), also give `distance`: about how many
+meters away it stands. Leave it out for a foe within reach.
 Use an empty list when nobody fights the player.
 
 `surprise` is for the moment a fight begins: when one side attacks the other
@@ -88,22 +91,39 @@ modifiers, hit points or damage. Return JSON only.
 ---
 
 ## Acting entity ID
-$actor
+mira
 
 ## Ruleset action schema
-$action_schema
+{
+  "properties": {
+    "kind": {
+      "const": "bargain"
+    },
+    "params": {
+      "type": "object"
+    }
+  }
+}
 
 ## Current scene
-$scene
+Mira stands at the toll gate.
 
 ## Known entities
-$entities
+[
+ {
+  "id": "rowan",
+  "kind": "npc",
+  "name": "Rowan",
+  "description": "Keeps the toll gate."
+ }
+]
 
 ## Last turn
-$recent
+- turn 3: Rowan lowers the bar across the road.
 
 ## People here
-$people
+People here. Each acts only on what is listed under them:
+- Rowan (rowan)
 
 ## Player input
-$player_input
+I offer Rowan ${amount} in silver.

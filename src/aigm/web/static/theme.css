@@ -1154,16 +1154,38 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 .sheet-leader { flex: 1; min-inline-size: 1rem; border-block-end: 2px dotted var(--rule); }
 .sheet-value { flex: 0 1 auto; margin-inline-start: auto; text-align: end; font-variant-numeric: tabular-nums; font-weight: 700; }
 .sheet-group details p { padding-block-end: var(--space-2); color: var(--muted); font-size: .875rem; }
-.sheet-fold { margin-block-start: var(--space-5); }
-.sheet-fold > summary { min-block-size: 2.75rem; display: flex; align-items: center; cursor: pointer; font-weight: 600; }
-.sheet-fold .portrait-controls, .sheet-fold .bonds { margin-block-start: var(--space-3); }
-.sheet-fold :is(select, input) { min-block-size: 2.75rem; }
+.sheet-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-5);
+  margin-block-start: var(--space-5);
+  border-block-end: var(--stroke) solid var(--rule);
+}
+.sheet-tabs [role="tab"] {
+  min-block-size: 2.75rem;
+  padding: 0;
+  border: 0;
+  border-block-end: 3px solid transparent;
+  margin-block-end: -1px;
+  background: none;
+  color: var(--muted);
+  font: 600 .875rem/1.2 var(--serif);
+  cursor: pointer;
+}
+.sheet-tabs [role="tab"][aria-selected="true"] { border-color: var(--red); color: var(--red); }
+.sheet.tabbed .sheet-panel > .sheet-title {
+  position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+}
+.sheet.tabbed .sheet-panel { padding-block-start: var(--space-4); }
+.sheet-panel .portrait-controls, .sheet-panel .bonds { margin-block-start: var(--space-3); }
+.sheet-panel :is(select, input) { min-block-size: 2.75rem; }
 .character-sheet .kicker { font-size: .8125rem; }
 @media (max-width: 43rem) {
   .sheet-boxes { gap: var(--space-1); }
   .sheet-box dd { font-size: 1.4rem; }
   .sheet-who h2 { font-size: 1.6rem; }
   .sheet-rows.columns { columns: 2 9.5rem; column-gap: var(--space-4); }
+  .sheet-tabs:has(> :nth-child(5)) { justify-content: space-between; column-gap: var(--space-3); }
 }
 
 .ledger div { border-block-start: var(--stroke) solid var(--paper-edge); }

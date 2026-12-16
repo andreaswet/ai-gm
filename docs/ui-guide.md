@@ -43,7 +43,8 @@ details, so a long pack shows no row of buttons. In a fight pack rows have no
 button: the fight panel's Pick up does it and says why it can't.
 The character sheet (D-157) draws only what the ruleset's `sheet_view` gives it:
 a top band, attribute boxes in one row, then the ruleset's sections. With a
-party it shows one hero at a time, behind a row of name tabs.
+party it shows one hero at a time, behind a row of name tabs. Below the boxes, the
+sections, Bonds and Portrait sit behind tabs, one at a time (D-168).
 
 ## 3. Shown or folded
 

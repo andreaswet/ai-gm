@@ -40,7 +40,7 @@ def view(pack: RulesPack, character: JSON, facts: tuple[tuple[str, str], ...]) -
     )
     sections = (
         SheetSection("Features", (("", features), *magic)),
-        SheetSection("Weapons and armor", (("", gear),)),
+        SheetSection("Gear", (("", gear),)),
         SheetSection("Traits", (("", traits),)),
         SheetSection("Notes", (("", tuple(SheetRow(k, v) for k, v in facts)),)),
     )

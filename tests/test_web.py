@@ -1733,6 +1733,9 @@ def test_d20_campaign_uses_a_rules_pack_from_the_data_directory(
     climbing = '<span class="sheet-label">Climbing</span><span class="sheet-leader"'
     assert climbing in sheet_of(sheet) and '<span class="sheet-value">16</span>' in sheet_of(sheet)
     assert "bane on" not in sheet_of(sheet)  # no conditions (D-157)
+    tabs = re.findall(r'role="tab"[^>]*data-tab="([^"]+)"', sheet_of(sheet))
+    assert tabs[0] == "Skills" and tabs[-1] == "Portrait"  # one part at a time (D-168)
+    assert sheet_of(sheet).count('role="tabpanel"') == len(tabs)
     assert '<p class="kicker game-clock">Day 1, shift 1</p>' in sheet
     set_testing_mode(client, token, True, "d20")
     action = '{"kind":"test","params":{"skill":"Climbing","banes":["wet <rock>"]}}'

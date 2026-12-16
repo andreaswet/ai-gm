@@ -7,7 +7,7 @@
 1. A **top band**: portrait, name, one line from the ruleset ("Mallard · Mage · Old"), the HP bar and the ruleset's other bars (WP, Load, Luck), then each active condition with what it harms ("Angry: bane on INT rolls").
 2. **Attribute boxes** in one row, framed like the boxes on a paper sheet: the short label, the value, and an optional figure under it such as the damage bonus ("+D4"). A box whose attribute a condition weighs on gets a red frame and a dot.
 3. **Sections** from the ruleset, each a ruled heading over label-and-value rows with dotted leaders. Skills are grouped under the attribute they use, in two columns, with a mark for skills above their base chance and for skills marked to improve. Tapping a row with a note opens it (how the value is made, or what a feature does).
-4. "Bonds (N)" and "Change portrait" are folds at the end.
+4. "Bonds (N)" and "Change portrait" are folds at the end (now tabs, D-168).
 
 With a party, a row of name tabs at the top shows one hero at a time, starting with the hero picked to act. Without scripts, all heroes show one after another.
 

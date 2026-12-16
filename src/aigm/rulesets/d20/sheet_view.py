@@ -90,7 +90,7 @@ def _gear(character: JSON) -> SheetSection | None:
         for key, label in GEAR
         if (names := _strings(character.get(key)))
     )
-    return SheetSection("Weapons and armor", (("", rows),)) if rows else None
+    return SheetSection("Gear", (("", rows),)) if rows else None
 
 
 ABOUT = (("weakness", "Weakness"), ("memento", "Memento"), ("looks", "Looks"),

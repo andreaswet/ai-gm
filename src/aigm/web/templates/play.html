@@ -143,8 +143,15 @@
       {% endfor %}
     </dl>
     {% endif %}
+    {% set bond_count = summary.bonds|selectattr(0, "equalto", card.id)|list|length %}
+    {% set tabs = view.sections|map(attribute="title")|list + (["Bonds"] if bond_count else []) + ["Portrait"] %}
+    {# One panel per tab (D-168); without scripts every panel shows, one after another. #}
+    <div class="sheet-tabs" role="tablist" aria-label="{{ card.name }}" hidden>
+      {% for tab in tabs %}<button type="button" role="tab" id="tab-{{ card.id }}-{{ loop.index }}" aria-controls="panel-{{ card.id }}-{{ loop.index }}" data-tab="{{ tab }}" aria-selected="false" tabindex="-1">{{ tab }}</button>{% endfor %}
+    </div>
     {% for section in view.sections %}
       {% set count = section.groups|map(attribute=1)|map("length")|sum %}
+      <div class="sheet-panel" role="tabpanel" tabindex="0" id="panel-{{ card.id }}-{{ loop.index }}" aria-labelledby="tab-{{ card.id }}-{{ loop.index }}">
       <h3 class="sheet-title">{{ section.title }}</h3>
       {% if section.legend %}<p class="sheet-legend">{{ section.legend }}</p>{% endif %}
       <div class="sheet-rows{% if count > 8 %} columns{% endif %}">
@@ -160,10 +167,18 @@
         </div>
         {% endfor %}
       </div>
+      </div>
     {% endfor %}
-    {% set bond_count = summary.bonds|selectattr(0, "equalto", card.id)|list|length %}
-    {% if bond_count %}<details class="sheet-fold"><summary>Bonds ({{ bond_count }})</summary>{{ bonds(card.id) }}</details>{% endif %}
-    <details class="sheet-fold"><summary>Change portrait</summary>{{ portrait_controls(card.id, card.name) }}</details>
+    {% set n = view.sections|length %}
+    {% if bond_count %}
+    <div class="sheet-panel" role="tabpanel" tabindex="0" id="panel-{{ card.id }}-{{ n + 1 }}" aria-labelledby="tab-{{ card.id }}-{{ n + 1 }}">
+      <h3 class="sheet-title">Bonds</h3>{{ bonds(card.id) }}
+    </div>
+    {% endif %}
+    {% set last = n + (2 if bond_count else 1) %}
+    <div class="sheet-panel" role="tabpanel" tabindex="0" id="panel-{{ card.id }}-{{ last }}" aria-labelledby="tab-{{ card.id }}-{{ last }}">
+      <h3 class="sheet-title">Portrait</h3>{{ portrait_controls(card.id, card.name) }}
+    </div>
   </section>
 {% endmacro %}
 {% macro undo_fold() %}

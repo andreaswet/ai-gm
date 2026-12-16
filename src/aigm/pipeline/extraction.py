@@ -230,7 +230,8 @@ def matters(attrs: JSON) -> bool:
 
 def shortened(text: str, limit: int = MINOR_WORDS) -> str:
     """The whole sentences of ``text`` that fit in ``limit`` words; the first ``limit`` words
-    when even its first sentence is longer (D-152)."""
+    and an ellipsis when even its first sentence is longer, or when the sentences that fit
+    are a stray word such as "Dr." (D-152)."""
     if len(text.split()) <= limit:
         return text
     kept: list[str] = []
@@ -238,7 +239,9 @@ def shortened(text: str, limit: int = MINOR_WORDS) -> str:
         if len(kept) + len(sentence.split()) > limit:
             break
         kept += sentence.split()
-    return " ".join(kept or text.split()[:limit])
+    if len(kept) < 3:
+        return " ".join(text.split()[:limit]).rstrip(",;:") + "…"
+    return " ".join(kept)
 
 
 def short_description(delta: StateDelta, state: GameState) -> StateDelta:

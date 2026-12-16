@@ -36,7 +36,10 @@ def test_whole_sentences_that_fit_are_kept() -> None:
     assert shortened(LONG) == FIRST_TWO
     assert shortened("Short and sweet.") == "Short and sweet."
     one = " ".join(["word"] * 40) + "."
-    assert len(shortened(one).split()) == MINOR_WORDS  # one long sentence is cut by words
+    cut = shortened(one)  # one long sentence is cut by words, and says so
+    assert len(cut.split()) == MINOR_WORDS and cut.endswith("…")
+    doctor = "Dr. Voss is " + " ".join(["tall"] * 40) + ". Second."
+    assert shortened(doctor).startswith("Dr. Voss is tall")  # not just "Dr."
 
 
 def test_a_new_person_and_a_rewrite_are_cut_until_they_matter() -> None:

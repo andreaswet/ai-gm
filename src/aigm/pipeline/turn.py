@@ -140,7 +140,15 @@ from aigm.pipeline.law import (
     law_open,
     law_upkeep,
 )
-from aigm.pipeline.lore import MAX_ENTRIES, LoreEntry, lore_brief, pick_lore
+from aigm.pipeline.lore import (
+    LORE_CHANGE_SCHEMA,
+    LORE_CHANGES,
+    MAX_ENTRIES,
+    LoreEntry,
+    lore_brief,
+    lore_change_deltas,
+    pick_lore,
+)
 from aigm.pipeline.minds import (
     EXTRACTOR_OUTPUT,
     knowledge_deltas,
@@ -372,6 +380,7 @@ class TurnPrompts:
     """How to make up a good job, added to the narrator's brief (D-064)."""
     gm_notes: str = field(default_factory=lambda: load_fragment("gm_notes", 1))
     lore: str = field(default_factory=lambda: load_fragment("lore", 1))
+    lore_change: str = field(default_factory=lambda: "\n\n" + load_fragment("lore_change", 1))
     """How to use a prepared campaign's hidden notes, added to the narrator's brief (D-127)."""
     rumors: str = field(default_factory=lambda: load_fragment("rumors", 1))
     """How to offer a rumor, added to the narrator's brief with one rumor (D-127)."""
@@ -1787,6 +1796,10 @@ class TurnPipeline:
             extractor_messages[-1] = {**last, "content": last["content"] + self.prompts.errand}
         if rumor is not None:  # only when the brief offered one (D-127)
             offered["rumors_heard"] = rumors_heard_schema(rumor)
+        if picked:  # lore the narrator saw may change for good (#43, D-173)
+            offered[LORE_CHANGES] = LORE_CHANGE_SCHEMA
+            last = extractor_messages[-1]
+            extractor_messages[-1] = {**last, "content": last["content"] + self.prompts.lore_change}
         # The tool schema is the same every turn so the cached prompt holds (D-150); the
         # message says which optional fields are open, and code drops the rest.
         last = extractor_messages[-1]
@@ -2016,6 +2029,10 @@ class TurnPipeline:
         seen_plan, bad_plan = plan_deltas(output, new_state, plan_offer)
         dropped += [DroppedDelta(row, reason) for row, reason in bad_plan]
         new_state = _apply_scene(self.ruleset, new_state, seen_plan, turn, extracted, dropped)
+        # Lore changed for good, on its own after the rest so the campaign record is current.
+        lore_set, bad_lore = lore_change_deltas(output, picked, new_state, turn)
+        dropped += [DroppedDelta(row, reason) for row, reason in bad_lore]
+        new_state = _apply_scene(self.ruleset, new_state, lore_set, turn, extracted, dropped)
         # The scene's record of habits that pull it off the player (D-148).
         focused, bad_focus = focus_deltas(
             output, state, new_state, pcs, player_input, extractor_narration
@@ -2292,6 +2309,7 @@ OPTIONAL_FIELDS: JSON = {
     "errands": ERRAND_SCHEMA,
     "freed": FREED_SCHEMA,
     "rumors_heard": _RUMOR_ROWS,
+    LORE_CHANGES: LORE_CHANGE_SCHEMA,
 }
 EXTRACTOR_TOOL: JSON = {
     **EXTRACTOR_OUTPUT,

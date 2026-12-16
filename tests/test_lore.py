@@ -13,7 +13,7 @@ import pytest
 from aigm.core import Entity, GameState, Scene, apply_delta
 from aigm.llm import Completion, FakeProvider, Usage
 from aigm.pipeline import Providers
-from aigm.pipeline.lore import LoreEntry, current, lore_brief, lore_version_delta, pick_lore
+from aigm.pipeline.lore import LoreEntry, current, lore_brief, lore_change_deltas, pick_lore
 from aigm.session import CampaignSession
 from aigm.session.settings import SettingPackError, load_setting_pack
 
@@ -87,8 +87,10 @@ def test_the_most_relevant_entries_are_picked() -> None:
 def test_the_campaign_version_wins_and_the_pack_is_untouched() -> None:
     state = _state()
     toll = ENTRIES[0]
-    delta = lore_version_delta(state, toll, "The toll is gone.", "The rope burned.", 4)
-    changed = apply_delta(state, delta)
+    row = {"entry": "toll", "summary": "The toll is gone.", "body": "The rope  burned."}
+    deltas, bad = lore_change_deltas({"lore_changes": [row]}, ENTRIES[:1], state, 4)
+    assert bad == []
+    changed = apply_delta(state, deltas[0])
     assert current(toll, changed).summary == "The toll is gone."
     assert current(toll, state) is toll and toll.summary == "A copper a head to cross."
     picked = pick_lore(ENTRIES, changed, ["the ferry toll"])
@@ -99,6 +101,29 @@ def test_the_campaign_version_wins_and_the_pack_is_untouched() -> None:
     assert changed.campaign == {
         "lore": {"toll": {"summary": "The toll is gone.", "body": "The rope burned.", "turn": 4}}
     }
+
+
+def test_only_lore_given_this_turn_changes_within_the_limits() -> None:  # #43
+    state = _state()
+    ok = {"entry": "toll", "summary": "Gone.", "body": "Burned."}
+    rows = [
+        {"entry": "floods", "summary": "Dry.", "body": "No more."},  # not given this turn
+        {"entry": "toll", "summary": "", "body": "Burned."},
+        {"entry": "toll", "summary": "Gone.", "body": "word " * 251},
+        ok,
+        ok,
+        "toll",
+    ]
+    deltas, bad = lore_change_deltas({"lore_changes": rows}, ENTRIES[:1], state, 2)
+    assert [why for _, why in bad] == [
+        "names no lore entry given this turn",
+        "summary must be text",
+        "body is over 250 words",
+        "changes toll twice",
+        "names no lore entry given this turn",
+    ]
+    assert len(deltas) == 1
+    assert lore_change_deltas({"lore_changes": []}, ENTRIES, state, 2) == ([], [])
 
 
 def _digest(folder: Path) -> dict[str, str]:
@@ -139,3 +164,53 @@ def test_the_narrator_gets_lore_and_play_never_writes_the_pack(tmp_path: Path) -
     # The toll matches the words; the reed folk only the region the ferry village is in.
     assert sent.index("(ferry-toll)") < sent.index("(reed-folk)")
     assert _digest(pack) == before
+
+
+def test_a_lasting_change_reaches_later_turns_and_replay(tmp_path: Path) -> None:  # #43
+    narrators: list[FakeProvider] = []
+    extractors: list[FakeProvider] = []
+    burned = {
+        "entry": "ferry-toll",
+        "summary": "The ferry burned; nobody collects a toll now.",
+        "body": "Travellers wade at the ford or wait for a fisher's boat.",
+    }
+    reports = [{"lore_changes": [burned, {**burned, "entry": "nowhere"}]}, {}]
+
+    def providers(text: str) -> Providers:
+        narrator = FakeProvider([Completion("Flames take the ferry.", USAGE)])
+        extractor = FakeProvider(
+            [
+                Completion(
+                    json.dumps({"deltas": [], "scene": {"came_along": []}, **reports.pop(0)}), USAGE
+                )
+            ]
+        )
+        narrators.append(narrator)
+        extractors.append(extractor)
+        return Providers(
+            FakeProvider([Completion('{"kind":"freeform"}', USAGE)]), narrator, extractor
+        )
+
+    pack = shutil.copytree(SAMPLE, tmp_path / "data" / "settings" / "brackenreach")
+    before = _digest(pack)
+    path = tmp_path / "c.sqlite3"
+    game = CampaignSession.create(
+        path,
+        "simple_d6",
+        "Ash",
+        3,
+        providers_factory=providers,
+        setting_id="brackenreach",
+        data_dir=tmp_path / "data",
+    )
+    game.play_turn("I set fire to the ferry and its toll box.")
+    asked = json.dumps(extractors[0].calls[0].messages)
+    assert "lore_changes" in asked and "changed it for good" in asked
+    game.play_turn("I ask what crossing the ferry costs now.")
+    sent = json.dumps(narrators[-1].calls[0].messages)
+    assert "nobody collects a toll now" in sent and "a copper a head" not in sent
+    assert _digest(pack) == before
+    reopened = CampaignSession.open(path, providers_factory=providers, data_dir=tmp_path / "data")
+    lore = (reopened._state.campaign or {})["lore"]
+    assert list(lore) == ["ferry-toll"] and lore["ferry-toll"]["turn"] == 1
+    assert lore == (game._state.campaign or {})["lore"]

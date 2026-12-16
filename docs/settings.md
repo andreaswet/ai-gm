@@ -396,8 +396,9 @@ Each turn the narrator gets up to five entries whose title, tags, summary or
 body share words with what the player wrote, the last narration, the scene and
 the names of the places and people around. Title and tag words count most, so
 put the names people will use in them. Write lore in your own words: never copy
-a published setting into the repository. A campaign can keep its own changed
-version of an entry; the pack file never changes. The sample pack has three
+a published setting into the repository. When play changes the world for good,
+such as a town burning down, the campaign keeps its own changed version of the
+entry; the pack file never changes. The sample pack has three
 entries.
 
 The [map play-test](../playtests/map.toml) selects the sample with

@@ -3,7 +3,7 @@ given to the narrator each turn, with a campaign's own version of an entry winni
 
 A pack keeps its lore in a ``lore`` folder, one TOML file per entry. Loading never writes to
 the pack. A campaign's changed version of an entry is kept in the campaign record under
-``lore``, by entry ID, and only code writes it (with :func:`lore_version_delta`), so replay
+``lore``, by entry ID, and only code writes it (with :func:`lore_change_deltas`), so replay
 gives the same versions.
 """
 
@@ -19,7 +19,7 @@ from pathlib import Path
 from aigm.core import GameState
 from aigm.core.delta import CAMPAIGN_TARGET
 from aigm.core.names import entity_title
-from aigm.ruleset import StateDelta
+from aigm.ruleset import JSON, StateDelta
 
 LORE = "lore"
 """The lore folder in a pack, and the campaign record's key for changed entries."""
@@ -155,10 +155,57 @@ def lore_brief(entries: Sequence[LoreEntry], guide: str) -> str:
     return f"\n{guide}\n" + "\n".join(lines)
 
 
-def lore_version_delta(
-    state: GameState, entry: LoreEntry, summary: str, body: str, turn: int
-) -> StateDelta:
-    """The delta that saves this campaign's version of ``entry``; the pack is untouched."""
+LORE_CHANGES = "lore_changes"
+LORE_CHANGE_SCHEMA: JSON = {
+    "type": "array",
+    "description": "Lore entries given this turn that play changed for good.",
+    "items": {
+        "type": "object",
+        "required": ["entry", "summary", "body"],
+        "properties": {
+            "entry": {"type": "string"},
+            "summary": {"type": "string"},
+            "body": {"type": "string"},
+        },
+    },
+}
+
+
+def lore_change_deltas(
+    report: object, picked: Sequence[LoreEntry], state: GameState, turn: int
+) -> tuple[list[StateDelta], list[tuple[object, str]]]:
+    """Code's changes from the extractor's ``lore_changes`` (#43): the whole new summary and
+    body of an entry the narrator was given this turn, within the word limits, at most once
+    per entry. Returns one delta for the campaign record, and the rejected rows with why."""
+    rows = report.get(LORE_CHANGES, []) if isinstance(report, dict) else []
+    if not isinstance(rows, list):
+        return [], [(rows, f"{LORE_CHANGES} must be a list")]
+    given = {e.id: e for e in picked}
     record = copy.deepcopy(state.campaign or {})
-    record.setdefault(LORE, {})[entry.id] = {"summary": summary, "body": body, "turn": turn}
-    return StateDelta("set", CAMPAIGN_TARGET, "", record)
+    changed: dict[str, object] = dict(record.get(LORE) or {})
+    bad: list[tuple[object, str]] = []
+    done: set[str] = set()
+    for row in rows:
+        entry = given.get(row.get("entry")) if isinstance(row, dict) else None
+        if entry is None or not isinstance(row, dict):
+            bad.append((row, "names no lore entry given this turn"))
+            continue
+        if entry.id in done:
+            bad.append((row, f"changes {entry.id} twice"))
+            continue
+        texts = []
+        for key, limit in (("summary", SUMMARY_LIMIT), ("body", BODY_LIMIT)):
+            value = row.get(key)
+            if not isinstance(value, str) or not value.strip():
+                bad.append((row, f"{key} must be text"))
+                break
+            if len(value.split()) > limit:
+                bad.append((row, f"{key} is over {limit} words"))
+                break
+            texts.append(" ".join(value.split()))
+        else:
+            done.add(entry.id)
+            changed[entry.id] = {"summary": texts[0], "body": texts[1], "turn": turn}
+    if not done:
+        return [], bad
+    return [StateDelta("set", CAMPAIGN_TARGET, "", {**record, LORE: changed})], bad

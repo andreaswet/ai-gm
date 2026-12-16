@@ -998,6 +998,29 @@
        },
        "type": "array"
       },
+      "lore_changes": {
+       "description": "Lore entries given this turn that play changed for good. Leave this out unless the message lists it under fields open this turn.",
+       "items": {
+        "properties": {
+         "body": {
+          "type": "string"
+         },
+         "entry": {
+          "type": "string"
+         },
+         "summary": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "entry",
+         "summary",
+         "body"
+        ],
+        "type": "object"
+       },
+       "type": "array"
+      },
       "named_finds": {
        "description": "Special finds the narration named for the first time: the item as the items list shows it, the name and the one-line history the narration gave, and for a find whose item or effect is still open, the base item and effect the narration describes. Leave this out unless the message lists it under fields open this turn.",
        "items": {

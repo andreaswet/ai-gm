@@ -1778,25 +1778,23 @@ def test_waiting_roll_shows_push_and_continue(client: TestClient, tmp_path: Path
     assert push.startswith(line + "</summary>")
     assert page.count('type="radio" name="option"') == 6
     assert "Worn: MIG rolls" in page
-    assert 'name="text"' in page
+    assert 'name="text"' not in page  # a button press is enough: no reason to write (D-170)
     assert '<button class="button" type="submit" data-go-on>Continue</button>' in page
     assert '<p class="choice-line">Go on without any of these.</p>' in page
     assert 'id="action"' not in page  # the text box waits too
 
     again = client.post("/campaigns/push/turn", data={"action": climb, "csrf": token})
     assert again.status_code == 409 and "Your last roll is waiting" in again.text
-    no_option = client.post(
-        "/campaigns/push/choose", data={"choice": "push", "text": "sore arms", "csrf": token}
-    )
+    no_option = client.post("/campaigns/push/choose", data={"choice": "push", "csrf": token})
     assert no_option.status_code == 400 and "Pick one of the options" in no_option.text
     assert "Your roll is waiting" in no_option.text
 
     pushed = client.post(
         "/campaigns/push/choose",
-        data={"choice": "push", "option": "worn", "text": "<b>sore</b> arms", "csrf": token},
+        data={"choice": "push", "option": "worn", "csrf": token},
     )
     assert pushed.status_code == 200
-    assert "<dt>Pushed</dt><dd>Worn: &lt;b&gt;sore&lt;/b&gt; arms</dd>" in pushed.text
+    assert "<dt>Pushed</dt><dd>Worn</dd>" in pushed.text
     assert "<dt>Re-roll</dt><dd>16 against 16</dd>" in pushed.text
     assert "worn: bane on MIG rolls" in sheet_of(pushed.text)
     assert 'id="action"' in pushed.text and "Your roll is waiting" not in pushed.text

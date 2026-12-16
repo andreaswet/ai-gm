@@ -151,9 +151,7 @@ class Choice:
 
     The engine shows it as a button without knowing what it means. ``options``
     are ``(value, label)`` pairs; when there are any the player must pick one.
-    When ``ask`` is set the player must also write a short answer to it, and
-    when ``judge`` is set the AI as GM answers that question about the answer
-    and may reject it with a reason.
+    When ``ask`` is set the player must also write a short answer to it.
     """
 
     id: str
@@ -161,7 +159,6 @@ class Choice:
     hint: str = ""
     options: tuple[tuple[str, str], ...] = ()
     ask: str = ""
-    judge: str = ""
     enabled: bool = True
     """False for a choice shown greyed, with ``reason`` why it can't be picked now."""
     reason: str = ""
@@ -866,8 +863,7 @@ class Ruleset(Protocol):
     ) -> Resolution:
         """Apply a pick of one of :meth:`choices` and return the action's new resolution.
 
-        Raises ``IntentError`` for a pick that isn't offered. The judge, if any, has
-        already accepted the answer.
+        Raises ``IntentError`` for a pick that isn't offered.
         """
         ...
 

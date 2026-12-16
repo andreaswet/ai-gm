@@ -32,7 +32,6 @@ PROMPTS = TurnPrompts(
         "Narrate.", "Facts: $brief\nMemory:\n$memory\nScene: $scene\n$player_input"
     ),
     extractor=PromptTemplate("Extract.", "Entities: $entities\nScene: $scene\n$narration"),
-    judge=PromptTemplate("Judge.", "$question [$option] $answer"),
     foe=PromptTemplate("Foe.", "$foe: $targets\n$log"),
 )
 

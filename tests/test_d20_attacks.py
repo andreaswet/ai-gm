@@ -567,24 +567,22 @@ def test_a_failed_attack_can_be_pushed_for_one_new_try() -> None:
     missed = RS.resolve(action, state, Scripted(15))  # Blades 12: a miss
     (push,) = RS.choices(action, missed, state)
     assert push.id == "push" and "worn" in dict(push.options)
-    pushed = RS.choose(
-        action, missed, Pick("push", "worn", "one more try"), state, Scripted(5, 4, 3)
-    )
+    pushed = RS.choose(action, missed, Pick("push", "worn"), state, Scripted(5, 4, 3))
     assert pushed.success and pushed.details["attack"]["damage"] == 7
     assert pushed.details["pushed"]["condition"] == "worn" and _hp_after(pushed) == 12 - 7
     assert any(d.path == "conditions" and d.value == "worn" for d in pushed.deltas)
     assert RS.choices(action, pushed, state) == []  # only one push
     earlier = replace_details(missed, attacks=[{"attacker": "x"}], harm=[{"name": "Wren"}])
-    kept = RS.choose(action, earlier, Pick("push", "worn", "z"), state, Scripted(5, 4, 3))
+    kept = RS.choose(action, earlier, Pick("push", "worn"), state, Scripted(5, 4, 3))
     assert kept.details["attacks"] == [{"attacker": "x"}] and kept.details["harm"] == [
         {"name": "Wren"}
     ]
     brief = RS.narration_brief(pushed)
-    assert "first try failed" in brief and "one more try" in brief and "worn" in brief
-    again = RS.choose(action, missed, Pick("push", "worn", "x"), state, Scripted(16))
+    assert "first try failed" in brief and "pushing on leaves them worn" in brief
+    again = RS.choose(action, missed, Pick("push", "worn"), state, Scripted(16))
     assert not again.success and RS.choices(action, again, state) == []
     with pytest.raises(IntentError):
-        RS.choose(action, missed, Pick("push", "nonsense", "x"), state, Scripted(5))
+        RS.choose(action, missed, Pick("push", "nonsense"), state, Scripted(5))
 
 
 def test_a_hit_or_a_natural_20_offers_no_push() -> None:
@@ -604,10 +602,10 @@ def test_a_failed_topple_can_be_pushed_but_keeps_the_foes_roll() -> None:
     assert not lost.success
     (push,) = RS.choices(action, lost, state)
     # Only the player's dice are rolled again: 4 beats nothing against the foe's 3.
-    still = RS.choose(action, lost, Pick("push", "worn", "again"), state, Scripted(4, 18))
+    still = RS.choose(action, lost, Pick("push", "worn"), state, Scripted(4, 18))
     assert not still.success and still.details["pushed"]["condition"] == "worn"
     assert RS.choices(action, still, state) == []
-    won = RS.choose(action, lost, Pick("push", "worn", "again"), state, Scripted(2))
+    won = RS.choose(action, lost, Pick("push", "worn"), state, Scripted(2))
     assert won.success and any(d.target == FIGHT_TARGET for d in won.deltas)
 
 
@@ -623,7 +621,7 @@ def test_the_pushed_condition_is_a_bane_on_a_later_critical_extra_attack() -> No
     action = Action("attack", "pc", {"target": "orc"})
     missed = RS.resolve(action, state, Scripted(15))
     # The push re-roll: a natural 1 (a critical hit), a d8, a d4 and the doubled d8.
-    pushed = RS.choose(action, missed, Pick("push", "worn", "z"), state, Scripted(1, 4, 6, 3))
+    pushed = RS.choose(action, missed, Pick("push", "worn"), state, Scripted(1, 4, 6, 3))
     assert pushed.details["crit"]
     # Worn (MIG) is a bane on Blades (MIG): two d20 are rolled for the extra attack (3, 19: a miss).
     extra = RS.choose(action, pushed, Pick("crit_attack", "imp"), state, Scripted(3, 19))

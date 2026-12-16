@@ -199,7 +199,7 @@ def test_round_rest_spends_the_action_and_is_limited_by_the_shift() -> None:
     assert fights.turn_used(result.state.fight, "pc")["action"]
     buttons = {b.id: b for b in RULES.panel("pc", result.state.to_json()).buttons}
     assert not buttons["attack"].enabled and not buttons["rest_round"].enabled
-    assert buttons["move_away"].enabled and buttons["hold"].label == "Done"
+    assert buttons["move_away"].enabled and buttons["hold"].label == "End my turn"
     done = RULES.press("pc", "hold", None, result.state.to_json())
     ended = _replayed(result.state, 3, action=done)
     assert ended.state.clock == 1 and ended.state.entities["pc"].attrs["injuries"] == []

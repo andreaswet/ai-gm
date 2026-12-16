@@ -1279,11 +1279,14 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 /* A waiting roll (D-038): the ruleset's choices replace the text box until the player picks. */
 .waiting-panel { max-block-size: 60dvh; overflow: auto; overscroll-behavior: contain; }
 .waiting-panel > * + * { margin-block-start: var(--space-2); }
-.waiting-panel .choice > summary { list-style: none; cursor: pointer; inline-size: 100%; }
+.waiting-panel .choice > summary { display: block; list-style: none; cursor: pointer; inline-size: 100%; }
 .waiting-panel .choice > summary::-webkit-details-marker { display: none; }
 .waiting-panel .choice[open] > summary { display: none; }
 .waiting-panel > form .button, .waiting-panel .choice .button { inline-size: 100%; }
-.waiting-panel .choice-hint { margin: 0; font-size: .9rem; }
+/* Each choice's one line: what it does and what it costs (#451). */
+.waiting-panel .choice-line { display: block; margin: var(--space-1) 0 0; color: var(--muted); font-size: .875rem; line-height: 1.35; }
+.waiting-panel form > .choice-line:first-of-type { margin-block: 0 var(--space-2); }
+.waiting-panel form > .button + .choice-line { margin-block: var(--space-1) 0; }
 .waiting-panel .thinking { display: block; }
 .waiting-panel .thinking:empty { display: none; }
 .choice-options {
@@ -1562,11 +1565,49 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 }
 .fight-targets .button { font-size: .9rem; }
 
-.fight-locked > summary, .fight-status > summary { font-size: .86rem; color: var(--muted); }
+.fight-locked > summary, .fight-status > summary {
+  display: flex;
+  align-items: center;
+  min-block-size: 2.75rem;
+  font-size: .86rem;
+  color: var(--muted);
+  cursor: pointer;
+}
+.fight-locked > summary::before, .fight-status > summary::before { content: "▸"; margin-inline-end: var(--space-1); }
+:is(.fight-locked, .fight-status)[open] > summary::before { content: "▾"; }
+.fight-locked > summary::-webkit-details-marker, .fight-status > summary::-webkit-details-marker { display: none; }
+.fight-locked > summary, .fight-status > summary { list-style: none; }
 .fight-locked ul { margin: var(--space-2) 0 0; padding: 0; list-style: none; font-size: .86rem; }
 .fight-locked li { padding-block: var(--space-1); }
 .fight-locked strong { font-weight: 600; }
 .fight-why { color: var(--muted); }
+
+/* The order strip (#451): one line above the actions, the fighter whose turn it is stressed. */
+.fight-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: .8125rem;
+  font-variant-numeric: tabular-nums;
+}
+.fight-strip li {
+  display: inline-flex;
+  align-items: center;
+  gap: .3rem;
+  padding: .15rem .45rem;
+  border: var(--stroke) solid var(--paper-edge);
+  border-radius: var(--radius);
+  background: var(--card);
+  color: var(--ink);
+}
+.fight-strip .strip-initial { font-weight: 700; }
+.fight-strip .is-actor { border-color: var(--red); box-shadow: inset 0 0 0 var(--stroke) var(--red); }
+.fight-strip .is-actor .strip-initial { color: var(--red); }
+.fight-strip .acted { color: var(--muted); }
+.fight-strip .down .strip-hp { color: var(--bad); font-weight: 700; }
 
 .fight-status { margin-block-start: var(--space-3); }
 .fight-order, .fight-log { margin: 0; padding: 0; list-style: none; }
@@ -1591,8 +1632,19 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 .pinned-play .fight-panel + .composer { border-block-start: var(--stroke) solid var(--rule); }
 
 @media (max-width: 43rem) {
-  .fight-panel > summary { padding-inline: var(--space-3); }
-  .fight-body { max-block-size: 34dvh; padding-inline: var(--space-3); }
+  .fight-panel > summary { align-items: center; padding-inline: var(--space-3); font-size: 1.05rem; }
+  .fight-panel > summary::after { flex: none; }
+  .fight-body { max-block-size: 28dvh; padding-inline: var(--space-3); }
+  /* A soft edge at the bottom while more of the panel is below; it scrolls away at the end. */
+  .fight-body {
+    background:
+      linear-gradient(transparent, var(--facing-paper) 70%) bottom / 100% var(--space-5) no-repeat local,
+      linear-gradient(transparent, var(--rule)) bottom / 100% var(--space-3) no-repeat scroll;
+  }
+  /* An open fight panel leaves the story at least half the screen: the scene rail and the
+     text box's tools step aside while it is open (#451). */
+  .single-play:has(.fight-panel[open]) :is(.scene-rail, .composer-tools) { display: none; }
+  .fight-status .kicker { font-size: .8125rem; }
   .single-page .margin-note { inline-size: auto; margin-inline-start: 0; }
 }
 
@@ -1651,6 +1703,7 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
   .web-play .scene-rail { grid-area: 1 / 1 / 3 / 2; justify-self: end; }
   .web-play .fight-panel { grid-area: 1 / 3 / 3 / 4; border: 0; background: none; }
   .web-play .fight-panel > summary, .web-play .fight-status > summary { display: none; }
+  .web-play .fight-strip { display: none; } /* the order card beside it already shows the order */
   .web-play .fight-body { max-block-size: none; padding: 0; overflow: visible; }
   .web-play :is(.scene-rail, .fight-controls, .fight-status) {
     padding: var(--space-4);
@@ -2036,6 +2089,35 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 .undo-turn { margin-block-start: var(--space-2); color: var(--muted); font-size: .85rem; }
 .undo-turn summary { cursor: pointer; }
 .undo-turn form { margin-block-start: var(--space-2); }
+/* On a phone Undo moves into the settings menu (#451); elsewhere it stays under the text box. */
+.settings-undo { display: none; }
+@media (max-width: 43rem) {
+  .settings-undo { display: list-item; }
+  .settings-undo .undo-turn { margin: 0; }
+  .settings-undo { max-inline-size: 16rem; }
+  .settings-undo .undo-turn { color: var(--ink); font-size: .9rem; }
+  .settings-undo .undo-turn > summary {
+    inline-size: auto;
+    justify-content: center;
+    border: var(--stroke) solid var(--rule);
+    border-radius: var(--radius);
+    color: var(--red);
+    font-weight: 650;
+  }
+  .single-play > .undo-turn { display: none; }
+  /* A cut-off pick fades at the panel's bottom edge, as the fight order does (#449). */
+  .waiting-panel { max-block-size: 35dvh; }
+  .waiting-panel::after {
+    content: "";
+    display: block;
+    position: sticky;
+    inset-block-end: 0;
+    block-size: var(--space-5);
+    margin-block-start: calc(-1 * var(--space-2));
+    background: linear-gradient(transparent, var(--paper));
+    pointer-events: none;
+  }
+}
 
 /* Things to take (issue #569): special finds as cards under the story, then the plain finds. */
 .finds { margin-block-start: var(--space-4); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }

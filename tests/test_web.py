@@ -1695,9 +1695,16 @@ def test_waiting_roll_shows_push_and_continue(client: TestClient, tmp_path: Path
     page = played.text
     assert "Your roll is waiting. What do you do?" in page
     assert "<dt>Roll</dt><dd>17 against 16</dd>" in page
-    assert '<summary class="button">Push</summary>' in page
+    # Each choice says in one visible line what it does and costs; each condition what it
+    # harms; Continue is the default button and says what it does too (#451).
+    push = page.split('<summary><span class="button secondary">Push</span>', 1)[1]
+    line = '<span class="choice-line">Roll again; the new roll stands. Costs a condition.</span>'
+    assert push.startswith(line + "</summary>")
     assert page.count('type="radio" name="option"') == 6
-    assert 'name="text"' in page and ">Continue</button>" in page
+    assert "Worn: MIG rolls" in page
+    assert 'name="text"' in page
+    assert '<button class="button" type="submit" data-go-on>Continue</button>' in page
+    assert '<p class="choice-line">Go on without any of these.</p>' in page
     assert 'id="action"' not in page  # the text box waits too
 
     again = client.post("/campaigns/push/turn", data={"action": climb, "csrf": token})

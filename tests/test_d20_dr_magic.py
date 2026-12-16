@@ -357,3 +357,11 @@ def test_a_pc_save_against_magic_keeps_its_penalties(rs):
     grip = Effect("Grip", "harm", save=12, save_ability="agility")
     casting.apply(grip, rs.pack, changes, "rat", ["ann"], Script(12), ["ann"])
     assert not any("resists" in n for n in changes.notes)  # 12 misses DR 14
+
+
+def test_a_long_cast_that_ends_after_dawn_locks_until_the_next(rs):
+    state = _state(rs, rituals=["Sea legs"])
+    state["clock"] = DAY - 5
+    done = _do(rs, state, "cast_ritual", Script(1, 2, 2), ritual="Sea legs", time="minute")
+    after = _apply(state, done)
+    assert not done.success and after["entities"]["ann"]["rituals_locked"]["Sea legs"] == 2 * DAY

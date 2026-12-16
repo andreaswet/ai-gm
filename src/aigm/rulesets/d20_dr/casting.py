@@ -300,6 +300,7 @@ def cast(
             changes.notes.append(f"{changes.name(helper)} has no rituals left to help with.")
             helper = None
     shift, minutes = TIMES[time]
+    dawn = _dawn(clock + minutes)  # a failure locks the ritual until the dawn after it ends
     if blood:
         changes.notes.append(f"{who} spills {blood} HP in blood.")
         sheet.take_damage(changes, eid, blood, dice, pack, pc=eid in party)
@@ -316,7 +317,7 @@ def cast(
             changes.set(helper, "casts", {**theirs, "left": int(theirs["left"]) - 1})
         else:
             changes.set(helper, "casts", theirs)
-            locked = {**(changes[helper].get("rituals_locked") or {}), name: _dawn(clock)}
+            locked = {**(changes[helper].get("rituals_locked") or {}), name: dawn}
             changes.set(helper, "rituals_locked", locked)
     changes.tick(minutes)
     changes.notes.append(f"{name}: d20 {strike.d20} {strike.modifier:+d} vs DR {strike.dr}.")
@@ -327,7 +328,7 @@ def cast(
         apply(ritual, pack, changes, eid, targets, dice, party, ritual=name)
         return True, strike
     changes.set(eid, "casts", casts)
-    changes.set(eid, "rituals_locked", {**(char.get("rituals_locked") or {}), name: _dawn(clock)})
+    changes.set(eid, "rituals_locked", {**(char.get("rituals_locked") or {}), name: dawn})
     mishap(magic, pack, changes, eid, dice, party, name)
     return False, strike
 

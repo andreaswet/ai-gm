@@ -238,6 +238,15 @@ fragile = true
 [conditions.shielded]
 text = "A skin of seawater."
 soak = "d2"
+[conditions.frantic]
+text = "Swinging wild: two attacks a turn, each 4 harder to land. Ends with the fight."
+attack_dr = 4
+attacks = 2
+fight_only = true
+[conditions.steady]
+text = "Fear sharpened into focus: attacks are 2 easier to land. Ends with the fight."
+attack_dr = -2
+fight_only = true
 
 [weapons."Sleep darts"]
 damage = "d4"
@@ -441,12 +450,14 @@ damage = "d4"
 price = 0
 
 [tables.afflictions]
-die = 4
+die = 6
 rows = [
   { roll = 1, text = "a drowned sailor's voice", feature = "drowned voice", class = "roll" },
   { roll = 2, text = "bones that knit", feature = "knitting bones", class = "roll" },
   { roll = 3, text = "a thirst for blood", feature = "thirst", class = "roll" },
   { roll = 4, text = "a rotting hunger", feature = "rot", class = "roll" },
+  { roll = 5, text = "a door for spirits", feature = "spirit door", class = "roll" },
+  { roll = 6, text = "visions of the deep", feature = "deep visions", class = "roll" },
 ]
 
 [tables.fables]
@@ -520,6 +531,14 @@ feeds = true
 [features."knitting bones"]
 text = "Their bones knit back together."
 reform = 3
+
+[features."spirit door"]
+text = "Each dawn a spirit lends them a ritual. Left uncast by the next dawn, it costs d2 HP."
+dawn_ritual = "d2"
+
+[features."deep visions"]
+text = "Dark visions crowd in as a fight begins."
+fight_start = { ability = "presence", dr = 12, fail = "frantic", pass = "steady" }
 
 [features.gills]
 text = "Breathes under water."

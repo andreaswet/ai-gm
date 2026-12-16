@@ -7,8 +7,9 @@
   (added to the DR of attacks on them and taken off their defence DR; below 0 makes
   them easier to hit), ``damage`` (added to what their attacks deal), ``soak`` (dice
   taken off each hit on them, on top of armor), ``fixed_dr`` (they attack and defend
-  at this DR) and ``fragile`` (it ends when they attack or are hurt). A negative ``dr``
-  makes every test easier.
+  at this DR), ``fragile`` (it ends when they attack or are hurt), ``attacks`` (how
+  many attacks they make in a turn) and ``fight_only`` (it ends with the fight). A
+  negative ``dr`` makes every test easier.
 - An ``on_hit`` row on a weapon or a foe's attack: the one hit tests ``ability`` against
   ``dr`` (a creature rolls a plain d20) or suffers ``condition`` (for ``rounds``, or until
   cured) and/or extra ``damage``. ``text`` is the book's wording.
@@ -43,6 +44,8 @@ class Condition:
     soak: Roll | None = None
     fixed_dr: int = 0
     fragile: bool = False
+    attacks: int = 0
+    fight_only: bool = False
 
 
 @dataclass(frozen=True)
@@ -73,9 +76,12 @@ def read_conditions(data: dict[str, Any]) -> dict[str, Condition]:
             if escape.get("ability") not in ABILITY_IDS or type(escape.get("dr")) is not int:
                 raise ValueError(f"conditions.{name}.escape needs an ability and a dr")
             escape = (escape["ability"], escape["dr"])
-        keys = ("dr", "attack_dr", "hard_to_hit", "damage", "fixed_dr")
+        keys = ("dr", "attack_dr", "hard_to_hit", "damage", "fixed_dr", "attacks")
         numbers = {k: row.get(k, 0) for k in keys}
-        if any(type(v) is not int for v in numbers.values()) or numbers["fixed_dr"] < 0:
+        if (
+            any(type(v) is not int for v in numbers.values())
+            or min(numbers["fixed_dr"], numbers["attacks"]) < 0
+        ):
             raise ValueError(f"conditions.{name}: {', '.join(keys)} are whole numbers")
         soak = roll_of(row["soak"], f"conditions.{name}.soak") if "soak" in row else None
         out[name] = Condition(
@@ -86,6 +92,7 @@ def read_conditions(data: dict[str, Any]) -> dict[str, Condition]:
             escape=escape,
             soak=soak,
             fragile=row.get("fragile") is True,
+            fight_only=row.get("fight_only") is True,
             **numbers,
         )
     return out

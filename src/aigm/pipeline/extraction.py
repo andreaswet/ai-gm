@@ -54,6 +54,7 @@ CODE_ONLY = (
     "traps",
     "law",
     "tasks",
+    "order_round",
 )
 """Fields only code writes: the last known place, a place's treasure cards (D-134),
 a faction's founder, a person's sheet,
@@ -61,6 +62,7 @@ what they know about the player, how they feel about them, whether and how they 
 with the party, and the promises between them and the player (D-032, D-059, D-067, D-068,
 D-070, D-079), and a group's standing with the player and its past goals (D-080),
 and a place's crimes (D-083), who keeps its law (D-143) and its tasks (D-145),
+a companion's last ordered fight round (D-146),
 what a character borrowed (D-087)
 what they believe after the player lied (D-088),
 a person's past wants (D-089)

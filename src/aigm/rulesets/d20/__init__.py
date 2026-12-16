@@ -802,6 +802,11 @@ class D20:
     def coin_units(self) -> dict[str, int]:
         return dict(self.pack.money)
 
+    def order_test(self, actor: str, companion: str) -> Action | None:
+        """A risky order is a persuasion roll (D-035, D-146)."""
+        skill = self.pack.npc.persuasion if self.pack.npc else None
+        return Action("test", actor, {"skill": skill}) if skill else None
+
     def task_action(self, actor: str, roll: str) -> Action | None:
         """A task's try is an ordinary test of the skill or attribute (D-145)."""
         rolls = (*self.pack.skills, *self.pack.attributes)

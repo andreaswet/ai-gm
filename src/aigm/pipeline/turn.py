@@ -2032,6 +2032,7 @@ class TurnPipeline:
             pcs,
             player_input,
             extractor_narration,
+            was_here,
         )
         dropped += [DroppedDelta(row, reason) for row, reason in bad_sent]
         new_state = _apply_scene(self.ruleset, new_state, sent, turn, extracted, dropped)

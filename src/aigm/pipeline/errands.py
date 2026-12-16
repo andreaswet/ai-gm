@@ -89,14 +89,23 @@ def away(state: GameState) -> list[str]:
     return [eid for eid in sorted(state.entities) if _errand(state, eid) is not None]
 
 
-def _cannot_go(state: GameState, ruleset: Ruleset, eid: str, pcs: Collection[str]) -> str | None:
-    """Why ``eid`` can't be sent off now, or ``None``."""
-    if eid in pcs or eid not in state.scene.present or dead(state, eid):
+def _cannot_go(
+    state: GameState,
+    ruleset: Ruleset,
+    eid: str,
+    pcs: Collection[str],
+    here: Collection[str] | None = None,
+) -> str | None:
+    """Why ``eid`` can't be sent off now, or ``None``. ``here`` is who was present this
+    turn, so someone the narration already walked off still counts."""
+    here = state.scene.present if here is None else here
+    if eid in pcs or eid not in here or eid not in state.entities or dead(state, eid):
         return "not someone present to send"
     if state.fight:
         return "not during a fight"
     if bond(state, eid) is not None:
-        return refusal(state, eid)
+        why = refusal(state, eid)
+        return None if why == "not a companion here" and eid in here else why
     if isinstance(ruleset, Errands) and ruleset.hired(eid, state.to_json()):
         return None
     return "not a companion or a hire"
@@ -108,7 +117,7 @@ def _held_here(state: GameState) -> list[str]:
         for eid in away(state)
         if (e := _errand(state, eid)) is not None
         and e.get("held") is True
-        and e.get("place") in (None, state.scene.location)
+        and e.get("place") == state.scene.location
     ]
 
 
@@ -137,8 +146,11 @@ def errand_deltas(
     pcs: Collection[str],
     player_input: str,
     narration: str,
+    was_here: Collection[str] = (),
 ) -> tuple[list[StateDelta], list[tuple[JSON, str]]]:
-    """Errands sent and held people freed this turn, and the rows code refused."""
+    """Errands sent and held people freed this turn, and the rows code refused.
+    ``was_here`` is who was present before this turn's scene report."""
+    here = {*state.scene.present, *was_here}
     data = output if isinstance(output, dict) else {}
     deltas: list[StateDelta] = []
     bad: list[tuple[JSON, str]] = []
@@ -148,7 +160,7 @@ def errand_deltas(
         if not isinstance(row, dict):
             continue
         eid = row.get("who")
-        why = _cannot_go(state, ruleset, eid, pcs) if isinstance(eid, str) else "no ID"
+        why = _cannot_go(state, ruleset, eid, pcs, here) if isinstance(eid, str) else "no ID"
         if why is None and eid in sent:
             why = "one errand at a time"
         if why is None and not units:
@@ -170,13 +182,15 @@ def errand_deltas(
             "where": row["where"],
             "due": state.clock + DAYS[row.get("far") is True] * units[-1].size,
         }
+        # Where they can be held and freed: the place named, else where they set out from.
         if isinstance(place, str) and (p := state.entities.get(place)) and p.kind == "place":
             record["place"] = place
+        elif state.scene.location is not None:
+            record["place"] = state.scene.location
         sent.add(eid)
-        deltas += [
-            StateDelta("set", eid, ERRAND, record),
-            StateDelta("remove", SCENE_TARGET, "present", eid),
-        ]
+        deltas.append(StateDelta("set", eid, ERRAND, record))
+        if eid in state.scene.present:
+            deltas.append(StateDelta("remove", SCENE_TARGET, "present", eid))
     rows = data.get("freed")
     held = _held_here(state)
     for row in rows if isinstance(rows, list) else []:

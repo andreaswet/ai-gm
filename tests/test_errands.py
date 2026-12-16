@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 from aigm import registry
-from aigm.core import Entity, GameState, Scene, apply_delta
+from aigm.core import SCENE_TARGET, Entity, GameState, Scene, apply_delta
 from aigm.dice import Dice
 from aigm.llm import Completion, FakeProvider, Usage
 from aigm.memory import MemoryStore
@@ -19,7 +19,8 @@ from aigm.pipeline.errands import (
     errand_upkeep,
     errands_brief,
 )
-from aigm.ruleset import Errands
+from aigm.pipeline.returns import candidates
+from aigm.ruleset import Errands, StateDelta
 
 SAMPLE = Path(__file__).resolve().parents[1] / "playtests" / "rules" / "sample"
 DR_SAMPLE = SAMPLE.parent / "d20_dr-sample"
@@ -145,3 +146,26 @@ def test_a_turn_sends_brin_off_and_the_narration_cannot_keep_them() -> None:
         assert after.entities["brin"].attrs[ERRAND]["what"] == "ask about the stolen bell"
         pipeline.run("I order a drink.", after, 2)
     assert "Brin is away" in narrator.calls[1].messages[-1]["content"]
+
+
+def test_without_a_place_id_they_are_held_where_they_set_out_from() -> None:
+    state = _state()
+    row = {k: v for k, v in SEND.items() if k != "place"}
+    deltas, _ = errand_deltas({"errands": [row]}, state, RS, UNITS, ["pc"], SAY, "")
+    assert _apply(state, deltas).entities["brin"].attrs[ERRAND]["place"] == "inn"
+
+
+def test_someone_the_narration_already_walked_off_can_still_be_sent() -> None:
+    state = _state()
+    state = _apply(state, [StateDelta("remove", SCENE_TARGET, "present", "brin")])
+    deltas, bad = errand_deltas(
+        {"errands": [SEND]}, state, RS, UNITS, ["pc"], SAY, "", ["pc", "brin"]
+    )
+    assert bad == [] and [d.path for d in deltas] == [ERRAND]
+
+
+def test_someone_away_does_not_come_back_as_an_old_acquaintance() -> None:
+    state = _sent()
+    state.entities["brin"].attrs.update({"knows_player": {"how": "met"}, "last_day": 0})
+    state.clock = 30 * DAY
+    assert "brin" not in candidates(state, ["pc"], UNITS)

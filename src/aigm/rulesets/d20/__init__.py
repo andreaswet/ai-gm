@@ -817,7 +817,10 @@ class D20:
         skill = self.pack.errands.get(kind)
         chance = self.pack.npc_skill
         if skill is not None:
-            chance = self._target(char, skill, entity_title(char) or person, npc=True)[1]
+            try:
+                chance = self._target(char, skill, entity_title(char) or person, npc=True)[1]
+            except (IntentError, ValueError):  # a school they have no rank in (D-101)
+                chance = self.pack.npc_skill
         (roll,) = dice.roll(1, SIDES, label=f"errand: {kind}")
         if roll == SIDES:
             outcome = "held"

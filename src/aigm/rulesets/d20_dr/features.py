@@ -19,6 +19,8 @@ A feature's words are the pack's; code only reads what it changes. ``[features.<
 - ``dawn_ritual``: at each dawn a random ritual comes to them, cast once with no Spirit
   test and no daily cast spent; if it is still unused at the next dawn they lose these
   dice of HP.
+- ``dries_out``: they die after 1 + Toughness days (at least 1) without using a power
+  that ``soaks``.
 - ``fight_start``: ``{ability, dr, fail, pass}``, a test as each fight starts; the
   condition named by ``fail`` or ``pass`` follows (one that ``fight_only`` ends with it).
 
@@ -64,6 +66,7 @@ class Feature:
     reform: int = 0
     dawn_ritual: Roll | None = None
     fight_start: FightStart | None = None
+    dries_out: bool = False
 
 
 @dataclass(frozen=True)
@@ -123,6 +126,7 @@ def read(
             int(row.get("reform", 0)),
             roll_of(row["dawn_ritual"], f"{where}.dawn_ritual") if "dawn_ritual" in row else None,
             _fight_start(row["fight_start"], where, conditions) if "fight_start" in row else None,
+            row.get("dries_out") is True,
         )
     return out
 

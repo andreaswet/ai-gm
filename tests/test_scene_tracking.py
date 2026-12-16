@@ -363,3 +363,31 @@ def test_scene_deltas_apply_purely() -> None:
     assert after.scene == Scene(None, ["pc", "barkeep", "dock"])
     removed = apply_delta(before, StateDelta("remove", "inn", "", None))
     assert removed.scene.location is None
+
+
+def test_opening_summary_goes_only_to_turn_one(tmp_path: Path) -> None:
+    """The start's text is sent on turn 1 only; later turns leave it out (#321)."""
+    recorded: list[Providers] = []
+
+    def recording(text: str) -> Providers:
+        recorded.append(scripted(text))
+        return recorded[-1]
+
+    session = CampaignSession.create(
+        tmp_path / "c.sqlite3", "simple_d6", "Ash", 3, providers_factory=recording
+    )
+    summary = scene_of(session).summary
+    assert summary
+    for text in ("I enter the library", "What is your favourite food?"):
+        session.play_turn(text)
+    first, second = (
+        [
+            m["content"]
+            for p in (r.intent, r.narrator, r.extractor)
+            for c in p.calls
+            for m in c.messages
+        ]
+        for r in recorded
+    )
+    assert any(summary in content for content in first)
+    assert not any(summary in content for content in second)

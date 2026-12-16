@@ -353,6 +353,8 @@ class TurnPrompts:
     trap: str = field(default_factory=lambda: load_fragment("trap", 1))
     """A treasure's trap that code sprang this turn, added to the narrator's brief (#593)."""
     bonds: str = field(default_factory=lambda: "\n\n" + load_fragment("bonds", 1))
+    """How to report acts between player characters, added to the extractor's message on
+    turns where one may have acted toward another (D-102)."""
     law: str = field(default_factory=lambda: "\n\n" + load_fragment("law", 1))
     """How to report the player's answer to the law, added to the extractor's message while
     the law is at the party's place (D-143)."""
@@ -362,8 +364,6 @@ class TurnPrompts:
     """How to use the released parts of a hidden plan, in the narrator's brief (D-144)."""
     plan_report: str = field(default_factory=lambda: "\n\n" + load_fragment("plan_report", 1))
     """How to report plan moves shown and news heard, for the extractor (D-144)."""
-    """How to report acts between player characters, added to the extractor's message on
-    turns where one may have acted toward another (D-102)."""
 
     @classmethod
     def load(
@@ -1487,12 +1487,13 @@ class TurnPipeline:
             resolution = replace(resolution, deltas=deltas)
 
         rules_location = new_state.scene.location
+        # A refused action leaves the fight and the hero's turn as they were (D-133);
+        # decided before upkeep, whose own resolution must not count as the action's.
+        refused = (intent_error is not None or resolution_failed) and resolution is None
         # 3a. Rules that run every turn, such as death rolls (D-035)
         new_state, resolution = self._upkeep(new_state, resolution, dice, turn)
 
         # 3b. The foes' attacks, after the player's action (D-033)
-        # A refused action leaves the fight and the hero's turn as they were (D-133).
-        refused = (intent_error is not None or resolution_failed) and resolution is None
         # Giving up to the law that came to stop the fight: no more blows (D-143).
         intent_data = next((_intent_data(c.text) for c in calls if c.role == "intent"), None)
         yielded = gives_up(intent_data, state, self.ruleset)
@@ -1679,7 +1680,9 @@ class TurnPipeline:
             schema = {**schema, "properties": {**schema["properties"], "law": LAW_SCHEMA}}
             last = extractor_messages[-1]
             extractor_messages[-1] = {**last, "content": last["content"] + self.prompts.law}
-        if plan_fields := plan_schemas(plan_offer):  # what the plan released (D-144)
+        if plan_fields := plan_schemas(
+            plan_offer, self.hidden_plan
+        ):  # what the plan released (D-144)
             schema = {**schema, "properties": {**schema["properties"], **plan_fields}}
             last = extractor_messages[-1]
             extractor_messages[-1] = {**last, "content": last["content"] + self.prompts.plan_report}
@@ -2056,6 +2059,9 @@ class TurnPipeline:
         if resolution is None:
             return state, Resolution(True, "", committed, extra.details)
         merged = {**resolution.details, **extra.details}
+        notes = [*resolution.details.get("notes", ()), *extra.details.get("notes", ())]
+        if notes:  # the action's notes and upkeep's both reach the narrator
+            merged["notes"] = notes
         return state, replace(resolution, deltas=[*resolution.deltas, *committed], details=merged)
 
     def _apply_resolution(

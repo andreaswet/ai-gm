@@ -12,7 +12,17 @@ from aigm.core import Entity, GameState, Scene
 from aigm.llm import Completion, FakeProvider, Usage
 from aigm.memory import MemoryStore
 from aigm.pipeline import Providers, TurnPipeline, TurnPrompts
-from aigm.pipeline.plan import PLAN, Clue, Move, Offer, Plan, plan_brief, plan_deltas, plan_upkeep
+from aigm.pipeline.plan import (
+    PLAN,
+    Clue,
+    Move,
+    Offer,
+    Plan,
+    plan_brief,
+    plan_deltas,
+    plan_schemas,
+    plan_upkeep,
+)
 from aigm.session.settings import SettingPackError, load_setting_pack
 
 SAMPLE = Path(__file__).resolve().parents[1] / "playtests" / "rules" / "sample"
@@ -161,3 +171,9 @@ def test_a_turn_offers_the_move_and_marks_it_shown() -> None:
     assert "Happening now (fire)" in narrator.calls[0].messages[-1]["content"]
     assert "## The hidden plan" in extractor.calls[0].messages[-1]["content"]
     assert _record(after)["shown"] == ["fire"] and _record(after)["done"] == ["fire"]
+
+
+def test_the_extractor_fields_name_each_offered_id_with_its_text() -> None:
+    fields = plan_schemas(Offer(("fire",), "ford"), PLAN_)
+    assert "fire: Smoke rises from the mill." in fields["plan_shown"]["description"]
+    assert "ford: A rope bars the ford." in fields["plan_heard"]["description"]

@@ -58,7 +58,13 @@ from aigm.rulesets.d20_dr.sea import HEADINGS, STORES, Sea
 from aigm.rulesets.d20_dr.sheet import Changes
 
 SEA_FIGHT_ACTIONS = ("ship_turn", "crew_morale", "sing")
-MAGIC_TESTS = ("use_relic", "cast_ritual", "pray", "cast_spell")  # their Spirit tests take luck
+MAGIC_TESTS = (
+    "use_relic",
+    "cast_ritual",
+    "pray",
+    "cast_spell",
+    "use_power",
+)  # their Spirit tests take luck
 """What may be done in a sea fight: the ship's turn, and a morale test the GM calls."""
 CODE_ONLY = (
     *ABILITIES,
@@ -283,6 +289,8 @@ class D20DR:
         prayer = {**({"enum": list(prayers)} if prayers else {"type": "string"})}
         spells = magic.spells if magic is not None else {}
         spell = {**({"enum": list(spells)} if spells else {"type": "string"})}
+        powers = magic.powers if magic is not None else {}
+        power = {**({"enum": list(powers)} if powers else {"type": "string"})}
         ritual = {**({"enum": list(rituals)} if rituals else {"type": "string"})}
         targets = {"type": "array", "items": {"type": "string"}}
         songs = self.pack.sea.shanties if self.pack.sea is not None else {}
@@ -440,6 +448,15 @@ class D20DR:
                     "properties": {
                         "kind": {"const": "pray"},
                         "params": {"properties": {"prayer": prayer, "targets": targets}},
+                    },
+                },
+                {
+                    "description": "Use a power one of the character's features gives "
+                    "(some once a night, hour or day). It takes the action; some need a "
+                    "Spirit test. Name the targets when it has any.",
+                    "properties": {
+                        "kind": {"const": "use_power"},
+                        "params": {"properties": {"power": power, "targets": targets}},
                     },
                 },
                 {
@@ -662,6 +679,7 @@ class D20DR:
             "level_up": self._level_up,
             "pray": self._pray,
             "cast_spell": self._cast_spell,
+            "use_power": self._use_power,
             "learn_shanty": self._learn_shanty,
             "share_plunder": self._share_plunder,
             "ship_turn": self._ship_turn,
@@ -993,7 +1011,7 @@ class D20DR:
     ) -> None:
         """Give a harmful power's targets with no HP yet their fight numbers, as a first
         attack would."""
-        asked = [action.params.get(k) for k in ("relic", "ritual", "prayer", "spell")]
+        asked = [action.params.get(k) for k in ("relic", "ritual", "prayer", "spell", "power")]
         name = casting.find(table, next((a for a in asked if a), None))
         if name is None or table[name].effect != "harm":
             return
@@ -1101,6 +1119,29 @@ class D20DR:
             else f"{who} casts a spell" + ("" if ok else ", and it fizzles")
         )
         return self._daily_result(ok, summary, changes, strike, name or "Spell")
+
+    def _use_power(
+        self,
+        action: Action,
+        state: JSON,
+        changes: Changes,
+        dice: Dice,
+        over: fight.Overrides | None = None,
+    ) -> Resolution:
+        if self.pack.magic is not None:
+            self._ready_targets(action, changes, dice, self.pack.magic.powers)
+        here, party = self._magic_here(state, action.actor)
+        ok, strike = casting.use_power(
+            self.pack, changes, action.actor, action.params, dice, here, party, over
+        )
+        name = casting.find(self.pack.magic.powers, action.params.get("power")) or "Power"
+        who = changes.name(action.actor)
+        summary = (
+            f"{who} can't use {name} again yet"
+            if ok is None
+            else f"{who} uses {name}" + ("" if ok else ", and it fails")
+        )
+        return self._daily_result(ok, summary, changes, strike, name)
 
     def _daily_result(
         self,
@@ -1347,6 +1388,9 @@ class D20DR:
         if length == "short":
             changes.tick(rest.short_minutes * sheet.MINUTE)
             for pc in resters:
+                if features.no_rest_heal(self.pack.features, changes[pc]):
+                    lines.append(f"{changes.name(pc)} can't heal by resting")
+                    continue
                 gained = sheet.heal(changes, pc, sheet.roll(dice, rest.short_heal, "short rest"))
                 lines.append(f"{changes.name(pc)} heals {gained}")
         else:
@@ -1388,6 +1432,8 @@ class D20DR:
                 loss = sheet.roll(dice, rest.starving_loss, f"{name} starving")
                 sheet.take_damage(changes, pc, loss, dice, self.pack, pc=True)
                 line = f"{name} is starving and loses {loss} HP"
+        elif features.no_rest_heal(self.pack.features, char):
+            line = f"{name} eats but can't heal by resting"
         else:
             gained = sheet.heal(changes, pc, sheet.roll(dice, rest.long_heal, f"{name} rest"))
             line = f"{name} eats and heals {gained}"
@@ -1429,11 +1475,15 @@ class D20DR:
         cured = [c for c in held if c in treatment.cures]
         for condition in cured:  # lasting and timed alike
             sheet.lift_condition(changes, target, condition)
-        gained = sheet.heal(changes, target, sheet.roll(dice, treatment.heal, "treatment"))
         cures = f", ends {', '.join(cured)}" if cured else ""
+        if features.no_rest_heal(self.pack.features, changes[target]):
+            healed = f"{whom} can't heal this way"  # stopping bleeding and cures still work
+        else:
+            gained = sheet.heal(changes, target, sheet.roll(dice, treatment.heal, "treatment"))
+            healed = f"heals {gained}"
         return Resolution(
             True,
-            f"{who} treats {whom} with {kit}: heals {gained}{cures}",
+            f"{who} treats {whom} with {kit}: {healed}{cures}",
             deltas=changes.deltas,
         )
 
@@ -1728,6 +1778,7 @@ class D20DR:
             "cast_ritual": self._cast_ritual,
             "pray": self._pray,
             "cast_spell": self._cast_spell,
+            "use_power": self._use_power,
         }.get(action.kind, self._attack)
         # A reroll rolls everything anew; any other spend keeps the other rolls as they fell.
         # Magic rerolls only its Spirit tests (the caster's and a helper's): the day's casts
@@ -1836,6 +1887,7 @@ class D20DR:
         _bleed_out(changes)
         present = (state.get("scene") or {}).get("present") or []
         casting.dismiss(changes, _party(state), list(present))
+        casting.dawn(self.pack, changes, _party(state), dice)
         fighting = bool(state.get("fight"))
         casting.return_from_death(self.pack, changes, _party(state), fighting)
         if not changes.deltas:

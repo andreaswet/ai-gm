@@ -98,8 +98,8 @@ notes = "Goblins sleep in the loft by day. A loose stone by the wheel hides a si
 - **Rumors in order** is optional: `rumors_in_order = true`, near the top before
   the first `[[places]]` block, keeps the rumors in the order listed, for a
   series of missions handed out one after another. Code doesn't shuffle them;
-  one is open at a time, and the next opens once the party reaches the site of
-  the one before (D-156).
+  one is open at a time, and the next opens once the one before has been told
+  and the party has then reached its site (D-156).
 
 ```toml
 [[rumors]]

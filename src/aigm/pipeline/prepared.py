@@ -10,8 +10,8 @@ extractor's ``rumors_heard`` marks it heard. When no available rumor is left unh
 next ones open. A rumor whose site the party has already reached is passed over.
 
 A pack may keep its rumors in the listed order (D-156), such as a series of missions: none
-is shuffled, one is open at a time, and the next opens once the last open one's site is
-reached.
+is shuffled, one is open at a time, and the next opens once the last one has been heard and
+its site reached after that. A site reached early never skips a mission.
 """
 
 from __future__ import annotations
@@ -78,12 +78,14 @@ def start_rumors(rumors: Sequence[Rumor], dice: Dice, in_order: bool = False) ->
         order[i], order[j - 1] = order[j - 1], order[i]
     record: JSON = {"order": order, "open": 0, "heard": [], "reached": []}
     if in_order:
-        record["in_order"] = True
+        record |= {"in_order": True, "done": []}
     return _released(record, {r.id: r.site for r in rumors})
 
 
 def _available(record: JSON, sites: Mapping[str, str]) -> list[str]:
     heard, reached = set(record["heard"]), set(record["reached"])
+    if record.get("in_order"):
+        return [rid for rid in record["order"][: record["open"]] if rid not in heard]
     return [
         rid
         for rid in record["order"][: record["open"]]
@@ -93,12 +95,12 @@ def _available(record: JSON, sites: Mapping[str, str]) -> list[str]:
 
 def _released(record: JSON, sites: Mapping[str, str]) -> JSON:
     """Open the next rumors while none is left to hear; in listed order, the next one once
-    the last open one's site is reached."""
+    the last is done (heard, then its site reached) or gone from the pack."""
     record = {**record}
     if record.get("in_order"):
-        order, reached = record["order"], set(record["reached"])
+        order, done = record["order"], set(record["done"])
         while record["open"] < len(order) and (
-            record["open"] == 0 or sites.get(order[record["open"] - 1]) in reached
+            record["open"] == 0 or (last := order[record["open"] - 1]) in done or last not in sites
         ):
             record["open"] += 1
         return record
@@ -171,6 +173,11 @@ def rumor_deltas(
     new["reached"] += sorted(
         {site for site in sites.values() if site in here} - set(new["reached"])
     )
+    if new.get("in_order"):  # a mission is done once its site is reached after it was heard
+        new["done"] = [
+            *new["done"],
+            *(r for r in new["heard"] if sites.get(r) in here and r not in new["done"]),
+        ]
     new = _released(new, sites)
     if new == record:
         return [], bad

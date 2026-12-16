@@ -140,24 +140,56 @@ def test_rumors_in_order_open_one_at_a_time_without_dice() -> None:
         "heard": [],
         "reached": [],
         "in_order": True,
+        "done": [],
     }
     assert dice.log == []
 
 
-def test_the_next_mission_opens_only_once_the_last_site_is_reached() -> None:
+def _turn(state: GameState, report: dict | None = None) -> GameState:
+    (delta,), _ = rumor_deltas(report or {}, state, MISSIONS, ["pc"])
+    state.campaign = {"rumors": delta.value["rumors"]}
+    return state
+
+
+def _tell(state: GameState, rid: str) -> GameState:
+    return _turn(state, {"rumors_heard": [{"rumor": rid, "teller": "osk"}]})
+
+
+def test_the_next_mission_opens_once_the_last_is_heard_and_its_site_reached() -> None:
     state = _talk("mereward", start_rumors(MISSIONS, Dice(5), in_order=True))
     assert offered_rumor(state, MISSIONS, ["pc"]).id == "m1"
-    (delta,), _ = rumor_deltas(
-        {"rumors_heard": [{"rumor": "m1", "teller": "osk"}]}, state, MISSIONS, ["pc"]
-    )
-    heard = delta.value["rumors"]
-    assert heard["heard"] == ["m1"] and heard["open"] == 1  # m1's site isn't reached yet
-    state = _talk("mereward", heard)
+    state = _tell(state, "m1")
+    assert state.campaign["rumors"]["open"] == 1  # m1's site isn't reached yet
     assert offered_rumor(state, MISSIONS, ["pc"]) is None  # m2 waits
     state.scene.location = "alderbank"
-    (delta,), _ = rumor_deltas({}, state, MISSIONS, ["pc"])
-    state.campaign = {"rumors": delta.value["rumors"]}
-    assert delta.value["rumors"]["open"] == 2
+    state = _turn(state)
+    assert state.campaign["rumors"]["open"] == 2
+    assert offered_rumor(state, MISSIONS, ["pc"]).id == "m2"
+
+
+def test_a_site_reached_early_skips_no_mission() -> None:
+    state = _talk("reedcross", start_rumors(MISSIONS, Dice(5), in_order=True))
+    state.scene.location = "alderbank"  # m1's site, before anyone told it
+    state = _turn(state)
+    assert state.campaign["rumors"]["open"] == 1
+    assert offered_rumor(state, MISSIONS, ["pc"]).id == "m1"
+    state = _tell(state, "m1")  # told here: m1 is done at once
+    assert offered_rumor(state, MISSIONS, ["pc"]).id == "m2"
+    state.scene.location = "reedcross"
+    state = _tell(state, "m2")  # m3 shares m2's site, reached long ago, and is still told
+    assert offered_rumor(state, MISSIONS, ["pc"]).id == "m3"
+
+
+def test_a_mission_gone_from_the_pack_does_not_stall_the_rest() -> None:
+    record = {
+        "order": ["gone", "m2"],
+        "open": 1,
+        "heard": [],
+        "reached": [],
+        "in_order": True,
+        "done": [],
+    }
+    state = _turn(_talk("mereward", record))
     assert offered_rumor(state, MISSIONS, ["pc"]).id == "m2"
 
 

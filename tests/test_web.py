@@ -1834,7 +1834,7 @@ def test_a_party_is_created_from_comma_separated_names_and_an_actor_is_chosen(
     token = login(client)
     data = {"csrf": token, "name": "trio", "ruleset": "simple_d6"}
     too_many = client.post("/campaigns", data={**data, "character": "A, B, C, D, E, F, G"})
-    assert too_many.status_code == 400 and "1 to 6 character names" in too_many.text
+    assert too_many.status_code == 400 and "Choose rules and 1 to 6 heroes." in too_many.text
     created = client.post(
         "/campaigns", data={**data, "character": "Ash, Bram"}, follow_redirects=False
     )
@@ -2097,10 +2097,14 @@ def test_characters_are_made_step_by_step_before_the_first_turn(
         page = again.get(f"{url}?step=motto").text
         # Picked options go by their name, never their id (#449).
         assert "<dt>Colour</dt><dd>Red</dd>" in page and "1 step left" in page
-        # An option with details opens on the facing page, where it is chosen (#470).
+        # A tap on an option with details picks it and shows them (#470, D-174).
         colour = again.get(f"{url}?step=colour&pick=blue").text
-        assert 'pick=red#detail"' in colour and '<p class="chosen">' not in colour
+        assert '<input type="hidden" name="show" value="1">' in colour
+        assert 'value="red"' in colour and '<p class="chosen">' not in colour
         assert '<button class="option" name="choice" value="blue"' in colour
+        tap = {"csrf": token, "action": "choose", "step": "colour", "choice": "red", "show": "1"}
+        tapped = again.post(url, data=tap, follow_redirects=False)
+        assert tapped.headers["location"].endswith("?step=colour&pick=red#detail")
         colour = again.get(f"{url}?step=colour").text  # the picked one shows by itself
         assert '<p class="lede">Warm.</p>' in colour and '<p class="chosen">Chosen</p>' in colour
         assert "Picked so far" in again.get(f"{url}?step=colour&pick=").text
@@ -2130,7 +2134,7 @@ def test_a_d20_character_from_the_sample_pack(client: TestClient, tmp_path: Path
     assert "marsh-folk" in page and "11 steps left" in page and "Your hero" not in page
     assert "<title>Make Wren ·" in page
     assert "Age and name" in page and "Derived ratings" not in page
-    assert "Starting alone" in page  # a party of one (D-108)
+    assert "Second heroic ability" in page  # a party of one (D-108)
     # Each step on a panel is its own block, so a search filters only its own cards.
     who = client.get(f"{url}?step=name").text
     assert 'data-step="age"' in who and 'data-step="name"' in who
@@ -2162,6 +2166,51 @@ def test_names_typed_on_the_form_are_the_heroes_names(client: TestClient, tmp_pa
         tmp_path / "campaigns" / "two.sqlite3", providers_factory=fake_providers
     )
     assert [n for _, n, _ in session.summary().party] == ["Ilsa", "Brom"]
+
+
+def test_the_form_asks_how_many_heroes_and_creation_names_them(
+    client: TestClient, tmp_path: Path
+) -> None:
+    """Playtest (D-174): no names on the new campaign form; the Name step asks for each."""
+    shutil.copytree(
+        Path(__file__).parents[1] / "playtests" / "rules" / "sample",
+        tmp_path / "campaigns" / "rules" / "sample",
+    )
+    token = login(client)
+    page = client.get("/").text
+    assert 'id="character"' not in page and '<option value="6">6</option>' in page
+    form = {"csrf": token, "ruleset": "d20", "rules": "sample", "heroes": "2"}
+    client.post("/campaigns", data={**form, "name": "two", "build": "on"})
+    url = "/campaigns/two/create/player"
+    assert "<title>Make Your hero ·" in client.get(url).text
+    client.post(url, data={"csrf": token, "action": "finish"})
+    assert client.get(url).status_code == 200  # refused: the name is still open
+    pick = {"csrf": token, "action": "choose", "step": "profession", "choice": "ferryhand"}
+    landed = client.post(url, data=pick, follow_redirects=False).headers["location"]
+    assert landed.endswith("?step=profession&pick=ferryhand#picked")  # back at the picked card
+    ability = client.get(f"{url}?step=ability").text
+    client.post(url, data={"csrf": token, "action": "roll_rest"})
+    assert '<summary class="group-head">other' in ability  # folded until asked (D-174)
+    skills = client.get(f"{url}?step=skills").text
+    assert re.search(r'<p class="lede">(\d)/\1</p>', skills)  # all of them, as "5/5"
+    assert "Pick again" not in skills and "Choose one" not in skills  # tallies only
+    assert re.search(r'group-head">profession <span>\d/\d</span>', skills)
+    client.post(url, data={"csrf": token, "action": "finish"})
+    session = CampaignSession.open(
+        tmp_path / "campaigns" / "two.sqlite3", providers_factory=fake_providers
+    )
+    names = [n for _, n, _ in session.summary().party]
+    assert len(names) == 2
+    assert names[0] not in ("", "Hero", "player") and names[0][0].isupper()  # a rolled name
+    plain_form = {"csrf": token, "name": "plain", "ruleset": "simple_d6", "heroes": "2"}
+    client.post("/campaigns", data=plain_form)
+    plain = CampaignSession.open(
+        tmp_path / "campaigns" / "plain.sqlite3", providers_factory=fake_providers
+    )
+    assert [n for _, n, _ in plain.summary().party] == ["Hero", "Hero 2"]
+    for count in ("0", "7", "1000000000", "9" * 30):  # bounded before any list is made
+        none = client.post("/campaigns", data={**form, "name": "none", "heroes": count})
+        assert none.status_code == 400
 
 
 def test_the_creator_shows_pictures_from_the_rules_pack(client: TestClient, tmp_path: Path) -> None:

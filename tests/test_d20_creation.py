@@ -52,13 +52,13 @@ def test_choices_by_hand_and_refusals() -> None:
     draft: dict = {}
     for step, choice in (
         ("kin", "marsh-folk"), ("profession", "ferryhand"), ("age", "young"),
-        ("name", "  Orrin   Reed "), ("attributes", "roll"), ("attributes", "swap:MIG:FIN"),
+        ("name", "  Orrin   Reed "), ("attributes", "roll"),
         ("ability", "River-wise"), ("weakness", "none"), ("gear", "kit2"), ("picks", "0:Eel trap"),
         ("memento", "A cracked whistle"), ("look", "Short and sunburnt"),
     ):  # fmt: skip
         draft = RS.apply_creation_choice(draft, step, choice, dice)
     assert draft["name"] == "Orrin Reed"
-    with pytest.raises(CreationError, match="once"):
+    with pytest.raises(CreationError, match="no swap"):  # D-174
         RS.apply_creation_choice(draft, "attributes", "swap:GRT:WIT", dice)
     with pytest.raises(CreationError, match="already rolled"):
         RS.apply_creation_choice(draft, "attributes", "roll", dice)
@@ -71,7 +71,7 @@ def test_choices_by_hand_and_refusals() -> None:
         draft = RS.apply_creation_choice(draft, "skills", skill, dice)
     with pytest.raises(CreationError, match="only 5 skills"):
         RS.apply_creation_choice(draft, "skills", "Mending", dice)
-    with pytest.raises(CreationError, match="up to"):
+    with pytest.raises(CreationError, match="words at most"):
         RS.apply_creation_choice(draft, "look", "word " * 31, dice)
     sheet = RS.finish(draft)
     assert sheet["weapon"] == "Spear" and "armor" not in sheet and sheet["items"]
@@ -169,6 +169,58 @@ def test_professions_in_a_group_are_variants_of_one_choice(tmp_path: Path) -> No
     assert variants["drifter"] == ""
 
 
+def test_a_pack_default_age_needs_no_pick(tmp_path: Path) -> None:  # D-174
+    import shutil
+
+    pack = tmp_path / "sample"
+    shutil.copytree(SAMPLE, pack)
+    rules = pack / "rules.toml"
+    text = rules.read_text().replace("[creation]\n", '[creation]\ndefault_age = "adult"\n', 1)
+    rules.write_text(text)
+    rs = registry.load("d20", pack)
+    age = {s.id: s for s in rs.creation_steps({})}["age"]
+    assert age.open == 0 and age.picked == ("adult",)
+    assert rs.roll_rest({}, Dice(3))["age"] == "adult"
+    young = rs.apply_creation_choice({}, "age", "young", Dice(1))
+    assert rs.roll_rest(young, Dice(3))["age"] == "young"
+    rules.write_text(text.replace('default_age = "adult"', 'default_age = "ancient"'))
+    with pytest.raises(ValueError, match="default_age"):
+        registry.load("d20", pack)
+
+
+def test_the_skills_step_counts_profession_and_free_picks() -> None:  # D-174
+    draft = {"kin": "marsh-folk", "profession": "ferryhand", "age": "young"}
+    step = {s.id: s for s in RS.creation_steps(draft)}["skills"]
+    assert step.tallies == (("profession", 0, 4), ("other", 0, 1))
+    draft = RS.apply_creation_choice(draft, "skills", "Sneaking", Dice(1))
+    step = {s.id: s for s in RS.creation_steps(draft)}["skills"]
+    assert step.tallies == (("profession", 0, 4), ("other", 1, 1))
+    assert len(step.picked) + step.open == 5
+
+
+def test_abilities_past_the_professions_are_grouped_and_folded(tmp_path: Path) -> None:
+    """D-174: the profession's own come first, the rest by kind, folded; each has its text."""
+    import shutil
+
+    pack = tmp_path / "sample"
+    shutil.copytree(SAMPLE, pack)
+    rules = pack / "rules.toml"
+    text = rules.read_text().replace(
+        '[abilities."Quick exit"]\n', '[abilities."Quick exit"]\ngroup = "defending"\n'
+    )
+    rules.write_text(text)
+    rs = registry.load("d20", pack)
+    draft = {"kin": "marsh-folk", "profession": "ferryhand", "age": "young", "party_size": 2}
+    step = {s.id: s for s in rs.creation_steps(draft)}["ability"]
+    families = [o.family for o in step.options]
+    assert families[:2] == ["profession", "profession"] and families[2] == "defending"
+    assert step.folded == ("defending", "other")
+    assert all(o.description for o in step.options)
+    with pytest.raises(ValueError, match="group must be text"):
+        rules.write_text(text.replace('group = "defending"', "group = 3"))
+        registry.load("d20", pack)
+
+
 def test_a_kin_can_give_several_abilities(tmp_path: Path) -> None:  # issue #455
     import shutil
 
@@ -237,18 +289,14 @@ def test_a_mages_school_is_one_of_the_profession_skills() -> None:  # issue #457
 
 
 def test_the_creator_is_quicker_on_a_phone() -> None:
-    """Issue #535: one panel for age and name, swaps under each attribute, profession skills
-    first, the hero's numbers with damage bonuses, no empty gear choices."""
+    """Issue #535: one panel for age and name, profession skills first, the hero's numbers
+    with damage bonuses, no empty gear choices. D-174: no swap, and each score shows once."""
     draft = RS.roll_rest({"party_size": 1}, Dice(5))
     steps = {s.id: s for s in RS.creation_steps(draft)}
     assert {steps[k].panel for k in ("age", "name", "gender", "nickname")} == {"Age and name"}
     assert steps["derived"].summary and "Derived" not in steps["derived"].title
-    fresh = {k: v for k, v in draft.items() if k != "swapped"}
-    swaps = {o.id: o for o in {s.id: s for s in RS.creation_steps(fresh)}["attributes"].options}
-    assert "swap:MIG:FIN" in swaps and "swap:FIN:MIG" in swaps
-    assert swaps["swap:FIN:MIG"].variant_of == "FIN"
-    swapped = RS.apply_creation_choice(fresh, "attributes", "swap:FIN:MIG", Dice(1))
-    assert swapped["rolled"]["MIG"] == fresh["rolled"]["FIN"]
+    assert steps["attributes"].options == () and len(steps["attributes"].facts) == 6
+    assert not any(f.startswith("MIG ") for f in steps["derived"].facts)
     families = [o.family for o in steps["skills"].options]
     assert families == sorted(families, key=lambda f: f != "profession")
     bonus = RS.creation_steps({**draft, "rolled": {**draft["rolled"], "MIG": 18}})
@@ -264,16 +312,16 @@ def test_an_overloaded_hero_is_warned_on_the_last_step() -> None:
 
 
 def test_gender_is_an_optional_choice_on_the_age_and_name_panel() -> None:
-    """The player may pick or type a gender; it goes on the sheet for the narrator."""
+    """The player may pick a listed gender, not type one; it goes on the sheet."""
     draft = RS.roll_rest({"party_size": 1}, Dice(5))
     step = {s.id: s for s in RS.creation_steps(draft)}["gender"]
-    assert step.open == 0 and step.free_text and step.panel == "Age and name"
-    assert [o.id for o in step.options] == ["Female", "Male"]
+    assert step.open == 0 and not step.free_text and step.panel == "Age and name"
+    assert [o.id for o in step.options] == ["Female", "Male", "Non-binary"]
     assert "gender" not in RS.finish(draft)
-    picked = RS.apply_creation_choice(draft, "gender", "Female", Dice(1))
-    assert RS.finish(picked)["gender"] == "Female"
-    typed = RS.apply_creation_choice(draft, "gender", "  non-binary ", Dice(1))
-    assert RS.finish(typed)["gender"] == "non-binary"
+    picked = RS.apply_creation_choice(draft, "gender", "Non-binary", Dice(1))
+    assert RS.finish(picked)["gender"] == "Non-binary"
+    with pytest.raises(CreationError):
+        RS.apply_creation_choice(draft, "gender", "something else", Dice(1))
 
 
 def test_a_kit_lists_repeated_items_once_with_a_count(tmp_path: Path) -> None:  # #565

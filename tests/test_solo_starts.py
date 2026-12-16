@@ -105,7 +105,7 @@ def test_the_form_marks_a_solo_start_and_refuses_a_party(
         }
         refused = client.post("/campaigns", data={**form, "character": "Ash, Bo"})
         assert refused.status_code == 400
-        assert "That start is for one hero. Enter only one character name." in refused.text
+        assert "That start is for one hero. Choose 1 hero." in refused.text
         assert not (data / "lone.sqlite3").exists()
         made = client.post("/campaigns", data={**form, "character": "Ash"}, follow_redirects=False)
         assert made.status_code == 303

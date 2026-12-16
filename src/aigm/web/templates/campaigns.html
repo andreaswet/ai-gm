@@ -29,8 +29,10 @@
     <input id="name" name="name" pattern="[A-Za-z0-9][A-Za-z0-9_\-]{0,63}"
            title="Use 1–64 letters, numbers, hyphens or underscores."
            maxlength="64" required>
-    <label class="field-label" for="character">Character name (up to 6, separated by commas)</label>
-    <input id="character" name="character" maxlength="320" required>
+    <label class="field-label" for="heroes">Heroes</label>
+    <select id="heroes" name="heroes">
+      {% for n in range(1, max_party + 1) %}<option value="{{ n }}">{{ n }}</option>{% endfor %}
+    </select>
     <label class="field-label" for="ruleset">Rules</label>
     <select id="ruleset" name="ruleset" required>
       {% for choice in rules %}<option value="{{ choice.value }}">{{ choice.name }}</option>{% endfor %}

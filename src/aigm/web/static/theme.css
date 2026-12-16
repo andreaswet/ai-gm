@@ -1891,10 +1891,16 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 .creator-page .masthead-inner, .creator { max-inline-size: 100rem; margin-inline: auto; }
 .creator { padding: 0 var(--gutter) var(--space-3); overflow-wrap: break-word; }
 .creator .button { border-radius: 2rem; white-space: nowrap; }
-.creator-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); padding-block-end: var(--space-3); color: var(--on-desk); }
+.creator-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: var(--space-2) var(--space-4); padding-block-end: var(--space-3); color: var(--on-desk); }
 .creator-top h1 { font-size: 1.7rem; font-weight: 600; }
 .creator-top .section-note { color: inherit; opacity: .8; font-size: 1.1rem; }
 .creator-tools { display: flex; gap: var(--space-2); }
+/* Roll the rest and Start over, as icons beside the title (D-174). */
+.tool { display: grid; place-items: center; inline-size: 2.75rem; block-size: 2.75rem; padding: 0; border: var(--stroke) solid color-mix(in srgb, currentColor 45%, transparent); border-radius: 50%; background: none; color: inherit; }
+.tool svg { inline-size: 1.4rem; block-size: 1.4rem; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.tool circle { fill: currentColor; stroke: none; }
+.tool.plain { border-color: transparent; opacity: .75; }
+.creator-top :focus-visible { outline-color: var(--on-desk); }
 .creator-book { display: grid; grid-template-columns: minmax(0, 1fr); min-inline-size: 0; }
 .creator-book > * { min-inline-size: 0; }
 
@@ -1959,6 +1965,11 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
   text-transform: uppercase;
 }
 .group-head span { color: var(--muted); font-style: italic; font-weight: 400; letter-spacing: 0; }
+/* A folded kind of option: tap the head to open it (D-174). */
+summary.group-head { min-block-size: 2.75rem; align-items: center; cursor: pointer; list-style: none; }
+summary.group-head::-webkit-details-marker { display: none; }
+summary.group-head::after { content: "+"; margin-inline-start: auto; color: var(--muted); font-size: 1.1rem; }
+details[open] > summary.group-head::after { content: "–"; }
 .group-rule { margin-block: var(--space-3); border: 0; border-block-start: var(--stroke) solid var(--paper-edge); }
 .option-grid { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(6.25rem, 1fr)); gap: var(--space-2); padding: 0; margin: 0; }
 .option {
@@ -1975,10 +1986,15 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
   background: none;
   color: var(--ink);
   font: 600 1rem/1.2 var(--serif);
+  min-block-size: 2.75rem;
   text-align: center;
   text-decoration: none;
   hyphens: none;
 }
+#picked, .creator-step { scroll-margin-block-start: var(--space-4); }
+/* Options that are sentences, such as weaknesses or kits, read as a one-column list (D-174). */
+.option-grid.long { grid-template-columns: minmax(0, 1fr); }
+.option-grid.long .option { justify-items: start; padding-inline: var(--space-3); text-align: start; }
 .option:hover, .option[aria-current] { background: color-mix(in srgb, var(--card) 55%, transparent); }
 .option.picked { background: var(--card); border-color: var(--gold); box-shadow: 0 1px 2px var(--shadow); }
 .glyph { color: var(--ink); font: 500 3rem/1.05 var(--display); }
@@ -2014,10 +2030,10 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 .tiles b { color: var(--ink); }
 .tiles .plain { flex-basis: 100%; justify-items: start; color: var(--ink); font-size: 1rem; font-weight: 400; letter-spacing: 0; text-transform: none; }
 .free-text { display: grid; gap: var(--space-2); margin-block-start: var(--space-5); max-inline-size: 28rem; }
-.free-text input { padding: var(--space-2) var(--space-3); border: var(--stroke) solid var(--rule); border-radius: var(--radius); background: var(--card); color: var(--ink); }
+.free-text input, .free-text textarea { padding: var(--space-2) var(--space-3); border: var(--stroke) solid var(--rule); border-radius: var(--radius); background: var(--card); color: var(--ink); }
 .free-text .button { justify-self: start; }
 
-.to-list { display: inline-block; margin-block-end: var(--space-3); font-size: .9rem; }
+.to-list { display: inline-flex; align-items: center; min-block-size: 2.75rem; margin-block-end: var(--space-1); font-size: .9rem; }
 .detail-head { display: grid; grid-template-columns: minmax(5.5rem, 34%) minmax(0, 1fr); align-items: center; gap: var(--space-4) var(--space-5); }
 .detail-head h2 { font-size: clamp(2.2rem, 4.5vw, 3.4rem); }
 .plate {
@@ -2067,6 +2083,13 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 .traits li { padding: var(--space-2) 0 var(--space-2) 1.6rem; border-block-end: var(--stroke) solid var(--paper-edge); }
 .traits li::before { content: "★"; float: inline-start; margin-inline-start: -1.6rem; color: var(--ink); }
 .creator-right .ledger div { display: block; padding-block: var(--space-2); }
+/* Picked so far: two short picks to a row, long ones and lists across (D-174). */
+.picked-ledger { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--space-4); }
+.picked-ledger .wide, .picked-ledger .section-note { grid-column: 1 / -1; }
+.creator-right .picked-ledger div { padding-block: var(--space-1) var(--space-2); }
+.creator-right .picked-ledger dd::first-letter { text-transform: uppercase; }
+.tags { list-style: none; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); margin: 0; padding: 0; }
+.tags li { padding: 0 var(--space-2); border: var(--stroke) solid var(--paper-edge); border-radius: var(--radius); font-size: .95rem; }
 
 .creator-bar {
   position: sticky;

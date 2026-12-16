@@ -43,6 +43,7 @@ from aigm.session import (
     CampaignEndedError,
     CampaignSession,
     CreationError,
+    CreationView,
     IntentError,
     OldCampaignError,
     PortraitError,
@@ -110,6 +111,20 @@ Field = Annotated[str, Form()]
 SETTING_FORM_LIMIT = SETTING_UPLOAD_LIMIT + 64 * 1024  # Multipart framing and CSRF field.
 PORTRAIT_FORM_LIMIT = PORTRAIT_LIMIT + 64 * 1024
 BAD_PICK_MESSAGE = "Pick one of the options, or write the short answer asked for, then try again."
+
+
+def _after_pick(view: CreationView, step: str, choice: str, detail: bool) -> str:
+    """Where the creator lands after a pick (D-174): the next open step on the same page, else
+    the picked option's description, else the picked card."""
+    steps = view.steps
+    here = next((s for s in steps if s.id == step), None)
+    if here is not None and here.panel:
+        for other in steps:
+            if other.panel == here.panel and other.id != step and other.open and other.options:
+                return f"#step-{quote(other.id)}"
+    if here is None or all(o.id != choice for o in here.options):
+        return ""  # typed text
+    return f"&pick={quote(choice)}#{'detail' if detail else 'picked'}"
 
 
 def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
@@ -251,6 +266,7 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
             campaigns=[(name, note) for _, name, note in sorted(saved, reverse=True)],
             rules=rules_choices(data_dir),
             settings=settings,
+            max_party=MAX_PARTY,
             error=error,
             status_code=status_code,
         )
@@ -377,6 +393,7 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
         name: Field = "",
         ruleset: Field = "",
         character: Field = "",
+        heroes: Field = "1",
         setting: Field = "",
         rules: Field = "",
         start: Field = "",
@@ -390,7 +407,10 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
             return campaign_list(request, error=exc.detail, status_code=exc.status_code)
         ruleset, _, pack = ruleset.partition(":")  # the form's rules: ruleset and pack (#452)
         rules = rules or pack
+        # The form asks how many heroes; creation names them. Typed names still work for scripts.
         names = [part.strip() for part in character.split(",") if part.strip()]
+        if not names and heroes in {str(n) for n in range(1, MAX_PARTY + 1)}:
+            names = [""] * int(heroes)  # checked first: no huge list from a forged form
         if (
             ruleset not in available()
             or not 1 <= len(names) <= MAX_PARTY
@@ -398,7 +418,7 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
         ):
             return campaign_list(
                 request,
-                error=f"Choose a ruleset and enter 1 to {MAX_PARTY} character names.",
+                error=f"Choose rules and 1 to {MAX_PARTY} heroes.",
                 status_code=400,
             )
         try:
@@ -421,7 +441,7 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
         except SoloStartError:
             return campaign_list(
                 request,
-                error="That start is for one hero. Enter only one character name.",
+                error="That start is for one hero. Choose 1 hero.",
                 status_code=400,
             )
         except (SettingPackError, RulesPackError) as exc:
@@ -613,7 +633,12 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
             return play_page(request, name, session, intent_turn=intent_turn, rules_turn=rules_turn)
 
     def creator_page(
-        request: Request, name: str, session: CampaignSession, pc: str, error: str = ""
+        request: Request,
+        name: str,
+        session: CampaignSession,
+        pc: str,
+        error: str = "",
+        at: str = "",
     ) -> Response:
         try:
             view = session.creation(pc)
@@ -621,7 +646,7 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
             raise HTTPException(404, "No character is being made here.") from exc
         pages = [s for s in view.steps if not s.summary]
         ids = [s.id for s in pages]
-        step_id = request.query_params.get("step")
+        step_id = at or request.query_params.get("step")  # a refused pick stays on its page
         if step_id not in ids:  # the first step with choices left, else the first
             step_id = next((s.id for s in pages if s.open), ids[0])
         step = pages[ids.index(step_id)]
@@ -670,6 +695,7 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
             panel=panel,
             nav=nav,
             shown=shown,
+            pick=pick,
             picked_names=picked_names,
             pictures=pictures,
             stats=stats,
@@ -690,6 +716,7 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
         action: Field = "",
         step: Field = "",
         choice: Field = "",
+        show: Field = "",
         csrf: Field = "",
     ) -> Response:
         verify_form(request, csrf)
@@ -699,12 +726,17 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
             except KeyError as exc:
                 raise HTTPException(404, "No character is being made here.") from exc
             except CreationError as exc:
-                return creator_page(request, name, session, pc, error=str(exc))
+                return creator_page(request, name, session, pc, error=str(exc), at=step)
             if action == "finish":
                 location = request.url_for("play", name=name).path
             else:
                 location = request.url_for("creator", name=name, pc=pc).path
-                location += f"?step={quote(step)}" if action == "choose" else ""
+                if action == "roll_rest":
+                    location += "?pick=#detail"  # show what was rolled (D-174)
+                if action == "choose":
+                    location += f"?step={quote(step)}" + _after_pick(
+                        session.creation(pc), step, choice, bool(show)
+                    )
             return RedirectResponse(location, status_code=303)
 
     @app.get("/campaigns/{name}/rules/pictures/{file}")

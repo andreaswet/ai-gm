@@ -24,11 +24,15 @@
   {% set at = ids.index(panel[0].id) %}
   <main class="creator">
     <header class="creator-top">
-      <h1>Create a character{% if view.of > 1 %} <span class="section-note">· character {{ view.number }} of {{ view.of }}</span>{% endif %}</h1>
+      <h1>Character Creation{% if view.of > 1 %} <span class="section-note">· character {{ view.number }} of {{ view.of }}</span>{% endif %}</h1>
       <form method="post" action="{{ here }}" class="creator-tools">
         <input type="hidden" name="csrf" value="{{ session.csrf }}">
-        <button class="button secondary" name="action" value="roll_rest">Roll the rest</button>
-        <button class="button secondary" name="action" value="start_over">Start over</button>
+        <button class="tool" name="action" value="roll_rest" aria-label="Roll the rest" title="Roll the rest">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="3.5"/><circle cx="8.5" cy="8.5" r="1.2"/><circle cx="15.5" cy="8.5" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="8.5" cy="15.5" r="1.2"/><circle cx="15.5" cy="15.5" r="1.2"/></svg>
+        </button>
+        <button class="tool plain" name="action" value="start_over" aria-label="Start over" title="Start over" data-confirm="Start over? This clears every pick but the name.">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 12a7.5 7.5 0 1 0 2.4-5.5"/><path d="M4.5 4.5v4.2h4.2"/></svg>
+        </button>
       </form>
     </header>
     <div class="creator-book">
@@ -50,15 +54,13 @@
         {% if error %}<p role="alert" class="notice">{{ error }}</p>{% endif %}
         {% for step in panel %}
         {% if not loop.first %}<hr class="group-rule">{% endif %}
-        <div class="creator-step" data-step="{{ step.id }}">
+        <div class="creator-step" data-step="{{ step.id }}" id="step-{{ step.id }}">
         <header class="page-head">
           <div>
             <h2{% if loop.first %} id="step-heading"{% endif %}>{{ step.title }}</h2>
-            {% if step.options and step.open %}
-              <p class="lede">{% if step.open == 1 %}Choose one.{% else %}Choose {{ step.open }} more.{% endif %}</p>
-            {% elif step.options and step.picked %}
-              <p class="lede">Chosen. Pick again to change it.</p>
-            {% endif %}
+            {# No instructions here, only a running tally where there is more than one pick (D-174). #}
+            {% set total = step.picked|length + step.open %}
+            {% if step.options and total > 1 %}<p class="lede">{{ step.picked|length }}/{{ total }}</p>{% endif %}
           </div>
           {% if step.options|length > 6 %}
             <input type="search" class="option-search" placeholder="Search" aria-label="Search {{ step.title }}" data-filter>
@@ -70,7 +72,7 @@
         {% for family in families if family and step.options|selectattr('family', 'equalto', family)|list|length > 1 %}
           {% set _ = headed.append(family) %}
         {% endfor %}
-        {% if headed|length > 1 %}
+        {% if headed|length > 1 and not step.folded %}
           <p class="chips" role="group" aria-label="Show">
             <button type="button" class="chip" data-family="" aria-pressed="true">All</button>
             {% for family in headed %}<button type="button" class="chip" data-family="{{ family }}" aria-pressed="false">{{ family }}</button>{% endfor %}
@@ -80,15 +82,21 @@
           <input type="hidden" name="csrf" value="{{ session.csrf }}">
           <input type="hidden" name="action" value="choose">
           <input type="hidden" name="step" value="{{ step.id }}">
+          {% if step.options|selectattr('description')|list or step.options|selectattr('facts')|list %}<input type="hidden" name="show" value="1">{% endif %}
           {% for family in families %}
             {% set group = step.options|selectattr('family', 'equalto', family)|list %}
-            <div class="option-group">
-              {% if family in headed and headed|length > 1 %}
-                <h3 class="group-head">{{ family }} <span>{{ group|length }}</span></h3>
+            {% set fold = family in step.folded %}
+            {# A folded kind opens only when the player asks, or holds the pick (D-174). #}
+            <{{ 'details' if fold else 'div' }} class="option-group"{% if fold and (group|selectattr('id', 'in', step.picked)|list or (shown and shown in group)) %} open{% endif %}>
+              {% if fold %}
+                <summary class="group-head">{{ family }} <span>{{ group|length }}</span></summary>
+              {% elif family in headed and headed|length > 1 %}
+                {% set tally = step.tallies|selectattr(0, 'equalto', family)|first %}
+                <h3 class="group-head">{{ family }} <span>{% if tally %}{{ tally[1] }}/{{ tally[2] }}{% else %}{{ group|length }}{% endif %}</span></h3>
               {% elif not loop.first %}
                 <hr class="group-rule">
               {% endif %}
-              <ul class="option-grid">
+              <ul class="option-grid{% if group|map(attribute='name')|map('length')|max > 24 %} long{% endif %}">
                 {% set seen = namespace(groups=[]) %}
                 {% for option in group if option.variant_of not in seen.groups %}
                   {# Variants of one choice share a card, named after their group (D-126). #}
@@ -96,8 +104,9 @@
                   {% if option.variant_of %}{% set seen.groups = seen.groups + [option.variant_of] %}{% endif %}
                   {% set picked = variants|selectattr('id', 'in', step.picked)|list|length > 0 %}
                   {% set label = option.variant_of or option.name %}
-                  <li data-family="{{ option.family }}" data-text="{{ (label ~ ' ' ~ variants|map(attribute='name')|join(' ') ~ ' ' ~ option.tags|join(' '))|lower }}">
-                    {% if option.description or option.facts %}
+                  <li{% if pick and variants|selectattr('id', 'equalto', pick)|list %} id="picked"{% endif %} data-family="{{ option.family }}" data-text="{{ (label ~ ' ' ~ variants|map(attribute='name')|join(' ') ~ ' ' ~ option.tags|join(' '))|lower }}">
+                    {% set linked = variants|length > 1 %}
+                    {% if linked %}
                       {% set target = (variants|selectattr('id', 'in', step.picked)|first or option) %}
                       <a class="option{% if picked %} picked{% endif %}" href="{{ here }}?step={{ step.id }}&amp;pick={{ target.id|urlencode }}#detail"
                          {% if shown and shown in variants %}aria-current="true"{% endif %}>
@@ -111,11 +120,11 @@
                       {% if picked %}<span class="option-note">Chosen</span>
                       {% elif variants|length > 1 %}<span class="option-note">{{ variants|length }} choices</span>
                       {% elif option.tags %}<span class="option-note">{{ option.tags|join(", ") }}</span>{% endif %}
-                    {% if option.description or option.facts %}</a>{% else %}</button>{% endif %}
+                    {% if linked %}</a>{% else %}</button>{% endif %}
                   </li>
                 {% endfor %}
               </ul>
-            </div>
+            </{{ 'details' if fold else 'div' }}>
           {% else %}
             {% if not step.free_text and step.open %}<p class="section-note">Make the earlier choices first.</p>{% endif %}
           {% endfor %}
@@ -125,8 +134,13 @@
             <input type="hidden" name="csrf" value="{{ session.csrf }}">
             <input type="hidden" name="action" value="choose">
             <input type="hidden" name="step" value="{{ step.id }}">
-            <label class="field-label" for="own-{{ step.id }}">Or write your own</label>
-            <input id="own-{{ step.id }}" name="choice" maxlength="300" value="{{ step.picked[0] if step.picked else '' }}">
+            {% if step.options %}
+              <label class="field-label" for="own-{{ step.id }}">Or write your own</label>
+              <input id="own-{{ step.id }}" name="choice" maxlength="300" value="{{ step.picked[0] if step.picked else '' }}">
+            {% else %}
+              <label class="field-label" for="own-{{ step.id }}">In your own words</label>
+              <textarea id="own-{{ step.id }}" name="choice" maxlength="300" rows="3">{{ step.picked[0] if step.picked else '' }}</textarea>
+            {% endif %}
             <button class="button secondary">Use this</button>
           </form>
         {% endif %}
@@ -149,7 +163,7 @@
               {% if variants %}<p class="variant-name">{{ short(shown) }}</p>{% endif %}
               {% if shown.description %}<p class="lede">{{ sentences[0] }}{% if sentences|length > 1 %}.{% endif %}</p>{% endif %}
               <dl class="stats">
-                {% if shown.family %}<div><dt>{{ step.title }}</dt><dd>{{ shown.family }}</dd></div>{% endif %}
+                {% if shown.family and not step.folded %}<div><dt>{{ step.title }}</dt><dd>{{ shown.family }}</dd></div>{% endif %}
                 {% for fact in shown.facts if ": " in fact and fact|length < 40 %}
                   {% set label, _, value = fact.partition(": ") %}
                   <div><dt>{{ label }}</dt><dd>{{ value }}</dd></div>
@@ -204,9 +218,16 @@
           </div>
           {% if stats %}{{ tiles(stats) }}{% endif %}
           <h3 class="group-head">Picked so far</h3>
-          <dl class="ledger">
-            {% for s in view.steps if s.picked and not s.summary %}
-              <div><dt>{{ s.title }}</dt><dd>{{ picked_names[s.id]|join(', ') }}</dd></div>
+          {# Short picks sit two to a row; steps of one page share a row; lists show as tags (D-174). #}
+          <dl class="ledger picked-ledger">
+            {% set done = [] %}
+            {% for s in view.steps if s.picked and not s.summary and s.panel not in done %}
+              {% if s.panel %}{% set _ = done.append(s.panel) %}{% endif %}
+              {% set members = view.steps|selectattr('panel', 'equalto', s.panel)|selectattr('picked')|list if s.panel else [s] %}
+              {% set values = [] %}
+              {% for m in members %}{% set _ = values.extend(picked_names[m.id]) %}{% endfor %}
+              {% set tags = members|length == 1 and values|length > 1 %}
+              <div{% if tags or values|join(' · ')|length > 16 %} class="wide"{% endif %}><dt>{{ s.panel or s.title }}</dt><dd>{% if tags %}<ul class="tags">{% for v in values %}<li>{{ v }}</li>{% endfor %}</ul>{% else %}{{ values|join(' · ') }}{% endif %}</dd></div>
             {% else %}
               <p class="section-note">Nothing yet.</p>
             {% endfor %}

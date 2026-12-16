@@ -106,7 +106,7 @@ def test_hunger_costs_hp_at_dawn_unless_they_fed(rs):
     assert [d.value for d in first.deltas if d.path == "_dawn"] == [0]
     state["entities"]["ann"]["_dawn"] = 0
     # Fed on day 0: dawn of day 1 costs nothing.
-    state["entities"]["ann"]["_fed"] = 0
+    state["entities"]["ann"]["_fed"] = [0]
     assert not any(d.path == "hp" for d in rs.upkeep({**state, "clock": DAY + 5}, Dice(1)).deltas)
     # Not fed: d2 HP lost at the next dawn.
     del state["entities"]["ann"]["_fed"]
@@ -118,7 +118,17 @@ def test_hunger_costs_hp_at_dawn_unless_they_fed(rs):
 def test_eating_feeds_and_a_brain_heals(rs):
     state = _state(rs, ["rot"], clock=DAY * 2 + 3)
     done = _use(rs, state, "Eat a brain", Script(3, 4))
-    assert _hp(done, "ann") == 10 and any(d.path == "_fed" and d.value == 2 for d in done.deltas)
+    assert _hp(done, "ann") == 10 and any(d.path == "_fed" and d.value == [2] for d in done.deltas)
+
+
+def test_feeding_after_an_unsettled_dawn_keeps_yesterdays_meal(rs):
+    # Fed on day 0; the clock passed dawn mid-fight before upkeep settled it.
+    state = _state(rs, ["rot"], clock=DAY, _dawn=0, _fed=[0])
+    done = _use(rs, state, "Eat flesh", Dice(1))
+    fed = next(d.value for d in done.deltas if d.path == "_fed")
+    assert fed == [0, 1]
+    state["entities"]["ann"]["_fed"] = fed
+    assert not any(d.path == "hp" for d in rs.upkeep(state, Dice(1)).deltas)
 
 
 def test_daily_luck_is_rolled_at_each_dawn(rs):

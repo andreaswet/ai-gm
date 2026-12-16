@@ -576,7 +576,7 @@ def _work(
 POWERS_USED = "_powers"
 """When each power (or power group) was last used: the night, hour or day's number."""
 FED = "_fed"
-"""The day a character with hunger last fed."""
+"""The last few days on which a character with hunger fed."""
 DAWN = "_dawn"
 """The last dawn whose hunger and luck were settled for the character."""
 PERIODS = {"night": (DAY, DAY // 2), "hour": (HOUR, 0), "day": (DAY, 0)}
@@ -612,8 +612,10 @@ def use_power(
             changes.notes.append(f"{who} has used {power.group or name} {PER_WORDS[power.per]}.")
             return None, None
         changes.set(eid, POWERS_USED, {**used, key: now})
-    if power.feeds:
-        changes.set(eid, FED, clock // DAY)
+    if power.feeds:  # kept for a few days: a dawn may not be settled yet
+        old = char.get(FED) if isinstance(char.get(FED), list) else []
+        fed = [d for d in old if type(d) is int]
+        changes.set(eid, FED, sorted({*fed, clock // DAY})[-3:])
     return _work(pack, changes, eid, name, power, targets, dice, party, over, "It fails.")
 
 
@@ -637,7 +639,8 @@ def dawn(pack: RulesPack, changes: Changes, party: list[str], dice: Dice) -> Non
             continue
         who = changes.name(eid)
         for day in range(last, today):
-            if hunger and char.get(FED) != day and not sheet.is_dead(changes[eid]):
+            fed = char.get(FED) if isinstance(char.get(FED), list) else []
+            if hunger and day not in fed and not sheet.is_dead(changes[eid]):
                 lost = sheet.roll(dice, hunger[0], f"{who} hunger")
                 changes.notes.append(f"{who} did not feed and loses {lost} HP.")
                 sheet.take_damage(changes, eid, lost, dice, pack, pc=True)

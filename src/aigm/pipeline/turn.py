@@ -1966,6 +1966,9 @@ class TurnPipeline:
         if resolution is None:
             return state, Resolution(True, "", committed, extra.details)
         merged = {**resolution.details, **extra.details}
+        notes = [*resolution.details.get("notes", ()), *extra.details.get("notes", ())]
+        if notes:  # the action's notes and upkeep's both reach the narrator
+            merged["notes"] = notes
         return state, replace(resolution, deltas=[*resolution.deltas, *committed], details=merged)
 
     def _apply_resolution(

@@ -9,6 +9,7 @@ from __future__ import annotations
 from aigm.core.names import entity_title
 from aigm.dice import Dice
 from aigm.ruleset import JSON, StateDelta
+from aigm.rulesets.d20_dr import effects
 from aigm.rulesets.d20_dr.pack import ABILITIES, BrokenRow, RulesPack
 from aigm.rulesets.d20_dr.rolls import Roll, roll_of
 
@@ -127,6 +128,16 @@ def take_damage(
     current = hp(char)
     if amount <= 0 or current is None or is_dead(char):
         return
+    break_fragile(pack, changes, eid)  # any hurt ends them, whatever its source
+    spare = char.get("temp_hp", 0)
+    if type(spare) is int and spare > 0:  # magic HP go first
+        used = min(spare, amount)
+        changes.set(eid, "temp_hp", spare - used)
+        amount -= used
+        if not amount:
+            changes.notes.append(f"{changes.name(eid)}'s extra HP take the hit.")
+            return
+        changes.notes.append(f"{changes.name(eid)}'s extra HP take {used} of the hit.")
     left = current - amount
     name = changes.name(eid)
     if not pc and left <= 0 and current > 0:
@@ -143,6 +154,24 @@ def take_damage(
         broken(changes, eid, dice, pack)
     elif left == 0:
         changes.notes.append(f"{name} is down.")
+
+
+def break_fragile(pack: RulesPack, changes: Changes, eid: str) -> None:
+    """Conditions that end when the character attacks or is hurt end now."""
+    for name in effects.active(changes[eid], changes.clock):
+        condition = pack.gear.conditions.get(name)
+        if condition is not None and condition.fragile:
+            lift_condition(changes, eid, condition.name)
+            changes.notes.append(f"{changes.name(eid)} is no longer {condition.name}.")
+
+
+def lift_condition(changes: Changes, eid: str, condition: str) -> None:
+    char = changes[eid]
+    if condition in (char.get("conditions") or ()):
+        changes.set(eid, "conditions", [c for c in char["conditions"] if c != condition])
+    timed = char.get("effects")
+    if isinstance(timed, dict) and condition in timed:
+        changes.set(eid, "effects", {k: v for k, v in timed.items() if k != condition})
 
 
 def _rises(changes: Changes, eid: str, dice: Dice) -> bool:

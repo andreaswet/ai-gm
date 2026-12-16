@@ -223,6 +223,21 @@ escape = { ability = "strength", dr = 12 }
 [conditions.panicked]
 text = "Running scared."
 skip_turn = true
+[conditions.blessed]
+text = "Luck rides the blade."
+attack_dr = -1
+damage = 1
+[conditions.cursed]
+text = "The sea wants them."
+dr = 4
+hard_to_hit = -4
+[conditions.unseen]
+text = "Gone from sight."
+fixed_dr = 6
+fragile = true
+[conditions.shielded]
+text = "A skin of seawater."
+soak = "d2"
 
 [weapons."Sleep darts"]
 damage = "d4"
@@ -749,6 +764,37 @@ once = true
 effect = "heal"
 roll = "d6"
 spirit = true
+
+[relics."Gilt cross"]
+effect = "condition"
+condition = "blessed"
+roll = "d6"
+
+[relics."Ink eye"]
+effect = "condition"
+condition = "unseen"
+target = "self"
+roll = "d6"
+spirit = true
+
+[relics."Tide crown"]
+effect = "condition"
+condition = "shielded"
+target = "self"
+roll = "d2"
+spirit = true
+
+[relics."Jade knuckle"]
+effect = "temp_hp"
+target = "self"
+roll = "d8"
+
+[rituals."Sea kiss"]
+effect = "boost"
+abilities = ["strength", "agility", "toughness"]
+amount = 1
+roll = "d4"
+unit = "days"
 
 [rituals."Sea legs"]
 effect = "note"

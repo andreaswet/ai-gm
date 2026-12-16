@@ -2,7 +2,13 @@
 
 - ``[conditions.<name>]`` in the pack: ``text``; ``skip_turn`` (can't act while it lasts);
   ``dr`` (added to every test); ``sick`` (costs HP each morning instead of healing);
-  ``escape`` (``{ability, dr}``: an ``escape`` action ends it).
+  ``escape`` (``{ability, dr}``: an ``escape`` action ends it). For fights:
+  ``attack_dr`` (added to the DR of their attacks; below 0 helps), ``hard_to_hit``
+  (added to the DR of attacks on them and taken off their defence DR; below 0 makes
+  them easier to hit), ``damage`` (added to what their attacks deal), ``soak`` (dice
+  taken off each hit on them, on top of armor), ``fixed_dr`` (they attack and defend
+  at this DR) and ``fragile`` (it ends when they attack or are hurt). A negative ``dr``
+  makes every test easier.
 - An ``on_hit`` row on a weapon or a foe's attack: the one hit tests ``ability`` against
   ``dr`` (a creature rolls a plain d20) or suffers ``condition`` (for ``rounds``, or until
   cured) and/or extra ``damage``. ``text`` is the book's wording.
@@ -31,6 +37,12 @@ class Condition:
     dr: int = 0
     sick: bool = False
     escape: tuple[str, int] | None = None
+    attack_dr: int = 0
+    hard_to_hit: int = 0
+    damage: int = 0
+    soak: Roll | None = None
+    fixed_dr: int = 0
+    fragile: bool = False
 
 
 @dataclass(frozen=True)
@@ -61,16 +73,20 @@ def read_conditions(data: dict[str, Any]) -> dict[str, Condition]:
             if escape.get("ability") not in ABILITY_IDS or type(escape.get("dr")) is not int:
                 raise ValueError(f"conditions.{name}.escape needs an ability and a dr")
             escape = (escape["ability"], escape["dr"])
-        dr = row.get("dr", 0)
-        if type(dr) is not int:
-            raise ValueError(f"conditions.{name}.dr must be a whole number")
+        keys = ("dr", "attack_dr", "hard_to_hit", "damage", "fixed_dr")
+        numbers = {k: row.get(k, 0) for k in keys}
+        if any(type(v) is not int for v in numbers.values()) or numbers["fixed_dr"] < 0:
+            raise ValueError(f"conditions.{name}: {', '.join(keys)} are whole numbers")
+        soak = roll_of(row["soak"], f"conditions.{name}.soak") if "soak" in row else None
         out[name] = Condition(
             name,
             str(row.get("text", "")),
             row.get("skip_turn") is True,
-            dr,
-            row.get("sick") is True,
-            escape,
+            sick=row.get("sick") is True,
+            escape=escape,
+            soak=soak,
+            fragile=row.get("fragile") is True,
+            **numbers,
         )
     return out
 

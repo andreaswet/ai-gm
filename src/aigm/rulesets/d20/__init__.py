@@ -3239,6 +3239,9 @@ class D20:
                 fight = fights.on_board(fight, board, self.pack.reach or 2, ids)
             else:
                 fight = fights.place(fight, ids)
+                for foe in foes if existing is None else ():  # foes away at the start (#620)
+                    if foe.distance:
+                        fight = fights.with_distance(fight, foe.id, foe.distance)
             if existing is None and sneaks and party_surprise:  # their first blow (issue #410)
                 fight = {**fight, "sneak": list(party_surprise)}
             if existing is None and self._starts_brawl(action, changes, foes):

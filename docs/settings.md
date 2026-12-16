@@ -214,7 +214,9 @@ job_examples = ["clear a lair", "hunt a beast", "lay a ghost to rest"]
   from the rules pack's foe sheets, a `count` (1 to 12, or `"party"` for one
   per player character) and an optional `name`. Several of one kind are
   numbered ("Goblin archer 1", "Goblin archer 2"). They join the fight on the
-  first turn and get their sheet from the rules pack then.
+  first turn and get their sheet from the rules pack then. An optional
+  `distance` (0 to 100 meters) puts them that far away when the fight begins,
+  such as archers on a ledge; without it they start in melee.
 
 ```toml
 [[starts.foes]]

@@ -348,7 +348,7 @@ class TurnPrompts:
     def load(
         cls,
         *,
-        intent: int = 12,
+        intent: int = 13,
         narrator: int = 8,
         extractor: int = 20,
         judge: int = 1,

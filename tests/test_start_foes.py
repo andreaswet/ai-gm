@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from aigm.core import Entity, GameState
+from aigm.core.events import action_from_json, action_to_json
 from aigm.llm import Completion, FakeProvider, Usage
 from aigm.memory import MemoryStore
 from aigm.pipeline.companions import COMPANION
@@ -19,7 +20,7 @@ from aigm.pipeline.intent import (
     with_loose_target,
 )
 from aigm.pipeline.turn import Providers, TurnPipeline, TurnPrompts, TurnResult
-from aigm.ruleset import Action, Foe
+from aigm.ruleset import START_DISTANCE, Action, Foe
 from aigm.rulesets.d20 import with_rules_pack
 from aigm.session import CampaignSession
 from aigm.session.providers import fake_providers
@@ -165,3 +166,39 @@ def test_a_loosely_named_companion_the_player_attacks_is_a_foe() -> None:
     state.entities["drigel"].attrs[COMPANION] = True
     data = {"params": {"target": "the drigel"}, "foes": [{"id": "drigel"}]}
     assert [f.id for f in _parse_foes(data, state, "pc", 1)] == ["drigel"]
+
+
+def test_a_start_foe_may_stand_away_and_keeps_it_only_for_the_first_fight(
+    tmp_path: Path,
+) -> None:
+    # Issue #620: archers on a ledge start the fight at range, not point blank.
+    pack = _pack(tmp_path, '\n[[starts.foes]]\nkind = "cutpurse"\ndistance = 20\n')
+    starts = {s.id: s for s in load_setting_pack(pack).starts}
+    assert starts["ferry_brawl"].foes[0].distance == 20
+    state = _state()
+    state.entities["goblin_archer"].attrs.update({START_FOE: "goblin-scout", START_DISTANCE: 20})
+    assert start_foes_in(state, ())[0].distance == 20
+    assert _parse_foes({"foes": [{"id": "goblin"}]}, state, "pc", 1)[0].distance == 20
+    state.turn = 1  # a later fight starts in reach unless the intent step says otherwise
+    assert _parse_foes({"foes": [{"id": "goblin"}]}, state, "pc", 1)[0].distance == 0
+
+
+@pytest.mark.parametrize("meters", ["-1", "101", '"far"'])
+def test_a_bad_start_foe_distance_is_refused(tmp_path: Path, meters: str) -> None:
+    pack = _pack(tmp_path, f'\n[[starts.foes]]\nkind = "cutpurse"\ndistance = {meters}\n')
+    with pytest.raises(SettingPackError, match="distance"):
+        load_setting_pack(pack)
+
+
+def test_the_intent_step_may_place_a_foe_at_range() -> None:
+    state = _state()
+    far = _parse_foes({"foes": [{"id": "goblin_archer", "distance": 15}]}, state, "pc", 1)
+    assert far == (Foe("goblin_archer", distance=15),)
+    bad = _parse_foes({"foes": [{"id": "goblin_archer", "distance": 500}]}, state, "pc", 1)
+    assert bad == (Foe("goblin_archer"),)
+
+
+def test_a_foe_distance_is_kept_in_the_event_log() -> None:
+    action = Action("freeform", "pc", foes=(Foe("goblin_archer", distance=20), Foe("drigel")))
+    assert action_from_json(action_to_json(action)) == action
+    assert "distance" not in action_to_json(action)["foes"][1]

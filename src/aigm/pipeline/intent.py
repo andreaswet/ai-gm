@@ -11,7 +11,16 @@ from typing import Any
 from aigm.core import GameState
 from aigm.pipeline.companions import COMPANION
 from aigm.pipeline.minds import MINDS_SCHEMA
-from aigm.ruleset import CREATURE_WORDS, DANGER_WORDS, JSON, START_FOE, Action, Foe
+from aigm.ruleset import (
+    CREATURE_WORDS,
+    DANGER_WORDS,
+    FOE_DISTANCE_MAX,
+    JSON,
+    START_DISTANCE,
+    START_FOE,
+    Action,
+    Foe,
+)
 
 log = logging.getLogger("aigm.pipeline.turn")  # one logger for the whole turn, as before
 
@@ -133,6 +142,14 @@ def _intent_schema(environments: Sequence[str] = (), omen: JSON | None = None) -
                         "danger": {"enum": list(DANGER_WORDS)},
                         "creature": {"enum": list(CREATURE_WORDS)},
                         "kind": {"type": "string"},
+                        "distance": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": FOE_DISTANCE_MAX,
+                            "description": "Only as a fight begins: meters from the party "
+                            "when the scene puts the foe away (an archer on a ledge, foes "
+                            "across a hall). Leave out for a foe in reach.",
+                        },
                     },
                 },
             },
@@ -264,7 +281,11 @@ def _parse_foes(data: Any, state: GameState, defender: str, turn: int) -> tuple[
                 log.warning("turn %d: dropped foe kind %r for foe %r", turn, kind, eid)
                 kind = None
             kind = state.entities[eid].attrs.get(START_FOE) or (kind and kind.strip())
-            foes.setdefault(eid, Foe(eid, danger, creature, kind))
+            distance = item.get("distance", _start_distance(state, eid))
+            if type(distance) is not int or not 0 <= distance <= FOE_DISTANCE_MAX:
+                log.warning("turn %d: dropped distance %r for foe %r", turn, distance, eid)
+                distance = 0
+            foes.setdefault(eid, Foe(eid, danger, creature, kind, distance))
             continue
         log.warning("turn %d: dropped intent foe %r: %s", turn, item, reason)
     return tuple(foes.values())
@@ -277,11 +298,23 @@ def start_foes_in(state: GameState, foes: tuple[Foe, ...]) -> tuple[Foe, ...]:
         return foes
     named = {f.id for f in foes}
     more = tuple(
-        Foe(eid, kind=state.entities[eid].attrs[START_FOE])
+        Foe(
+            eid,
+            kind=state.entities[eid].attrs[START_FOE],
+            distance=_start_distance(state, eid),
+        )
         for eid in state.scene.present
         if eid not in named and START_FOE in state.entities[eid].attrs
     )
     return (*foes, *more)
+
+
+def _start_distance(state: GameState, eid: str) -> int:
+    """How far a setting's start foe stands as play begins, or 0 (issue #620)."""
+    if state.turn != 0 or state.fight:
+        return 0
+    meters = state.entities[eid].attrs.get(START_DISTANCE, 0)
+    return meters if type(meters) is int else 0
 
 
 def _parse_surprise(

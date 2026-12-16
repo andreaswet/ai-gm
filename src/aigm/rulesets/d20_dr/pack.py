@@ -312,9 +312,18 @@ def parse(data: dict[str, Any]) -> RulesPack:
         creation=creation,
         ships=read_ships(data),
         sea=read_sea(data),
-        magic=read_magic(data, gear.conditions, gear.foes),
+        magic=_powers_known(features, read_magic(data, gear.conditions, gear.foes)),
         levels=read_levels(data, creation.tables),
     )
+
+
+def _powers_known(features: dict[str, Feature], magic: Magic | None) -> Magic | None:
+    known = magic.powers if magic is not None else {}
+    for feature in features.values():
+        unknown = [p for p in feature.powers if p not in known]
+        if unknown:
+            raise ValueError(f"features.{feature.name}.powers: unknown {unknown}")
+    return magic
 
 
 def _armor(value: object, where: str) -> int:

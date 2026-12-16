@@ -10,6 +10,10 @@ A feature's words are the pack's; code only reads what it changes. ``[features.<
 - ``reload``: the actions a gun takes to reload with this feature.
 - ``keeps_weapon``: a fumble drops the weapon instead of breaking it.
 - ``most``: how many times the feature may be taken (default 1); each time stacks.
+- ``powers``: names from ``[powers]`` the character may use as actions.
+- ``no_rest_heal``: resting and treatment heal no HP (treatment still stops bleeding).
+- ``hunger``: dice of HP lost at each dawn after a day without a power that ``feeds``.
+- ``daily_luck``: dice rolled at each dawn for the character's luck.
 
 A character's ``features`` list names them; a name listed twice counts twice.
 """
@@ -21,6 +25,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from aigm.ruleset import JSON
+from aigm.rulesets.d20_dr.rolls import Roll, roll_of
 
 SITUATIONS = (
     "melee",
@@ -44,6 +49,10 @@ class Feature:
     reload: int = 0
     keeps_weapon: bool = False
     most: int = 1
+    powers: tuple[str, ...] = ()
+    no_rest_heal: bool = False
+    hunger: Roll | None = None
+    daily_luck: Roll | None = None
 
 
 def read(data: dict[str, Any], weapons: set[str]) -> dict[str, Feature]:
@@ -72,6 +81,10 @@ def read(data: dict[str, Any], weapons: set[str]) -> dict[str, Feature]:
             numbers["reload"],
             row.get("keeps_weapon") is True,
             max(1, most),
+            tuple(str(p) for p in row.get("powers", ())),
+            row.get("no_rest_heal") is True,
+            roll_of(row["hunger"], f"{where}.hunger") if "hunger" in row else None,
+            roll_of(row["daily_luck"], f"{where}.daily_luck") if "daily_luck" in row else None,
         )
     return out
 
@@ -106,6 +119,14 @@ def reload_actions(known: dict[str, Feature], char: JSON) -> int:
     """The fewest actions a feature lets a gun reload in, or 0 for the gun's own."""
     found = [f.reload for f, _ in held(known, char) if f.reload]
     return min(found) if found else 0
+
+
+def powers(known: dict[str, Feature], char: JSON) -> list[str]:
+    return [p for f, _ in held(known, char) for p in f.powers]
+
+
+def no_rest_heal(known: dict[str, Feature], char: JSON) -> bool:
+    return any(f.no_rest_heal for f, _ in held(known, char))
 
 
 def keeps_weapon(known: dict[str, Feature], char: JSON, weapon: str) -> bool:

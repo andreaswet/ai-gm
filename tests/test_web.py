@@ -971,6 +971,7 @@ def test_campaign_pages_show_tabs_and_a_settings_cog_not_the_name(client: TestCl
     created = create_campaign(client, token, "The-Salt-Road")
     assert created.headers["location"] == "/campaigns/The-Salt-Road"
     page = client.get(created.headers["location"]).text
+    assert "<title>The Salt Road · AI Game Master</title>" in page  # the name's one place now
     for path in ("", "/people", "/story"):
         shown = client.get(created.headers["location"] + path).text
         assert 'class="brand"' not in shown and 'class="campaign-tabs"' in shown

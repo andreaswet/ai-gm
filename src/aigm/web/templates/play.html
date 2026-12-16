@@ -64,11 +64,10 @@
   </section>
   {% endif %}
 {% endmacro %}
-{% block title %}{{ name }} · AI Game Master{% endblock %}
+{% block title %}{{ name|replace("-", " ") }} · AI Game Master{% endblock %}
 {% block viewport %}, viewport-fit=cover, interactive-widget=resizes-content{% endblock %}
 {% block body_attributes %} class="single-page reading-page pinned-play web-play"{% endblock %}
 {% set active_tab = "play" %}
-{% set campaign_title = name|replace("-", " ") %}
 {% block settings %}
   <li>
     <form method="post" action="{{ url_for('testing_mode').path }}">

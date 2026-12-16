@@ -461,6 +461,10 @@ class KeptDice(Dice):
                 return out
         return self._inner.roll(count, sides, label)
 
+    def unused(self) -> list[JSON]:
+        """The kept rolls this resolution never asked for."""
+        return list(self._kept)
+
 
 def rolls_since(dice: Dice, start: int) -> list[JSON]:
     """The rolls made since ``start``, as JSON for a resolution's details."""

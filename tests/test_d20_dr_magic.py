@@ -335,3 +335,13 @@ def test_a_helpers_new_day_is_kept_and_a_solo_caster_is_a_pc(rs):
     assert _apply(state, done)["entities"]["bob"]["casts"] == {"day": 0, "left": 3}
     here, pcs = rs._magic_here({**state, "party": []}, "ann")
     assert pcs == ["ann"]
+
+
+def test_a_power_roll_survives_a_failed_reroll(rs):
+    state = _state(rs, rituals=["Cold fire"], luck=2)
+    action = Action("cast_ritual", "ann", {"ritual": "Cold fire", "targets": ["rat"]})
+    hit = rs.resolve(action, state, Script(4, 15, 3))
+    missed = rs.choose(action, hit, Pick("luck", "reroll"), state, Script(9, 2))
+    assert not missed.success
+    again = rs.choose(action, missed, Pick("luck", "dr"), state, Script())
+    assert again.success and _apply(state, again)["entities"]["rat"]["hp"] == 7  # still 3

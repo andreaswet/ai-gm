@@ -1586,6 +1586,9 @@ class D20DR:
             "own": len(mine),
             "rolls": fight.rolls_since(dice, start),
         }
+        if magic and isinstance(rolling, fight.KeptDice):
+            # A power not rolled this time (the test failed) keeps its roll for a later spend.
+            details["rolls"] = [*details["rolls"], *rolling.unused()]
         return Resolution(again.success, again.summary, [*kept, *mine], details)
 
     def defence_choices(

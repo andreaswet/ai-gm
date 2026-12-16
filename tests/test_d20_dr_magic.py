@@ -249,3 +249,15 @@ def test_a_helper_needs_the_ritual_free_and_luck_lowers_their_dr(rs):
     assert not failed.success  # 9 + 1 < 12
     again = rs.choose(action, failed, Pick("luck", "dr"), state, Script(3))
     assert again.success  # 9 + 1 meets DR 8
+
+
+def test_a_luck_reroll_redraws_the_helper_test_too(rs):
+    state = _state(rs, rituals=["Cold fire"], luck=1)
+    state["entities"]["bob"] = {**state["entities"]["ann"], "name": "Bob"}
+    state["scene"]["present"].append("bob")
+    action = Action(
+        "cast_ritual", "ann", {"ritual": "Cold fire", "targets": ["rat"], "helper": "bob"}
+    )
+    failed = rs.resolve(action, state, Script(4, 2, 9, 2))
+    again = rs.choose(action, failed, Pick("luck", "reroll"), state, Script(2, 15, 3))
+    assert again.success and again.details["test"]["d20"] == 15

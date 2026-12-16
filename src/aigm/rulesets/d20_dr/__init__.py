@@ -1564,11 +1564,14 @@ class D20DR:
             "cast_ritual": self._cast_ritual,
         }.get(action.kind, self._attack)
         # A reroll rolls everything anew; any other spend keeps the other rolls as they fell.
-        # Magic rerolls only its Spirit test: the day's casts and the power's rolls stay.
+        # Magic rerolls only its Spirit tests (the caster's and a helper's): the day's casts
+        # and the power's rolls stay.
         kept = resolution.details.get("rolls") if pick.option != "reroll" or magic else None
         if magic and pick.option == "reroll" and isinstance(kept, list):
-            label = f"{changes.name(action.actor)} {self.pack.abilities['spirit'].name}"
-            kept = [r for r in kept if not (isinstance(r, dict) and r.get("label") == label)]
+            spirit = self.pack.abilities["spirit"].name
+            casters = [action.actor, action.params.get("helper")]
+            labels = {f"{changes.name(c)} {spirit}" for c in casters if c in changes}
+            kept = [r for r in kept if not (isinstance(r, dict) and r.get("label") in labels)]
         start = len(dice.log)
         rolling = fight.KeptDice(dice, list(kept)) if isinstance(kept, list) else dice
         again = handler(action, state, changes, rolling, over)

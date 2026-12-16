@@ -428,17 +428,17 @@
         {% for button in panel.buttons if button.enabled %}
         {% if button.options|length > 1 %}
         <details class="fight-pick" name="fight-pick">
-          <summary class="button secondary">{{ button.label }}</summary>
+          <summary class="button secondary"><span>{{ button.label }}{% if button.roll %}<span class="fight-roll">{{ button.roll }}</span>{% endif %}</span></summary>
           <div class="fight-targets" role="group" aria-label="{{ button.label }}: pick one">
           {% for value, label in button.options %}
-          {% call press_form(button, value) %}{{ label }}{% endcall %}
+          {% call press_form(button, value) %}{{ label }}{% if button.option_rolls[loop.index0] %}<span class="fight-roll">{{ button.option_rolls[loop.index0] }}</span>{% endif %}{% endcall %}
           {% endfor %}
           </div>
         </details>
         {% elif button.options %}
-        {% call press_form(button, button.options[0][0]) %}{{ button.label }}<span class="fight-target">{{ button.options[0][1] }}</span>{% endcall %}
+        {% call press_form(button, button.options[0][0]) %}{{ button.label }}<span class="fight-target">{{ button.options[0][1] }}</span>{% if button.roll %}<span class="fight-roll">{{ button.roll }}</span>{% endif %}{% endcall %}
         {% else %}
-        {% call press_form(button) %}{{ button.label }}{% endcall %}
+        {% call press_form(button) %}{{ button.label }}{% if button.roll %}<span class="fight-roll">{{ button.roll }}</span>{% endif %}{% endcall %}
         {% endif %}
         {% endfor %}
         </div>
@@ -559,10 +559,10 @@
                 <input type="hidden" name="actor" value="{{ pc_id }}">
                 {% if row.use.options %}
                 <select name="option" aria-label="{{ row.use.label }} on" required>
-                  {% for value, label in row.use.options %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
+                  {% for value, label in row.use.options %}<option value="{{ value }}">{{ label }}{% if row.use.option_rolls[loop.index0] %} · {{ row.use.option_rolls[loop.index0] }}{% endif %}</option>{% endfor %}
                 </select>
                 {% endif %}
-                <button class="button secondary" type="submit">{{ row.use.label }}</button>
+                <button class="button secondary" type="submit">{{ row.use.label }}{% if row.use.roll %}<span class="fight-roll">{{ row.use.roll }}</span>{% endif %}</button>
               </form>
               {% elif row.use %}
               <p class="muted">{{ row.use.reason or "Not now: a roll is waiting." }}</p>

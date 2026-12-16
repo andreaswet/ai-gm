@@ -192,6 +192,24 @@ class Button:
     options: tuple[tuple[str, str], ...] = ()
     intent: bool = False
     """Send its label and selected option as player intent for a GM judgment (D-057)."""
+    roll: str = ""
+    """The roll a press makes, from :class:`RollPreviews` (D-165): what every option shares."""
+    option_rolls: tuple[str, ...] = ()
+    """What each option adds to ``roll``, in the order of ``options`` (D-165)."""
+
+
+@runtime_checkable
+class RollPreviews(Protocol):
+    """Optional: the roll a button press will make, shown on the button before the press
+    (D-165)."""
+
+    def roll_preview(
+        self, actor: str, button: str, option: str | None, state: JSON
+    ) -> tuple[str, ...]:
+        """The roll in player words: first the skill and the number to roll against, then
+        one part for each boon or bane known now, such as ``("Swords 14", "bane: dark")``.
+        Empty when the press makes no such roll."""
+        ...
 
 
 @dataclass(frozen=True)

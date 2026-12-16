@@ -8746,6 +8746,22 @@ class D20:
         rows += [AbilityRow(*row) for row in casting.rows(self, actor, state)]
         return tuple(rows)
 
+    def roll_preview(
+        self, actor: str, button: str, option: str | None, state: JSON
+    ) -> tuple[str, ...]:
+        """The skill roll a press makes, read from a trial run on throwaway dice, so it is
+        the very roll that the press then makes (D-165)."""
+        try:
+            action = self.press(actor, button, option, state)
+            details = self.resolve(action, state, Dice(0)).details
+        except Exception:  # a press that can't resolve now shows no roll, never an error
+            return ()
+        skill, target = details.get("skill"), details.get("chance", details.get("target"))
+        if not isinstance(skill, str) or type(target) is not int:
+            return ()
+        boons = [f"boon: {r}" for r in details.get("boons") or []]
+        return (f"{skill} {target}", *boons, *(f"bane: {r}" for r in details.get("banes") or []))
+
     def press(self, actor: str, button: str, option: str | None, state: JSON) -> Action:
         if button.startswith("cast:"):
             return casting.press(self, actor, button, option, state)

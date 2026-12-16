@@ -116,3 +116,16 @@ def test_in_a_fight_a_button_shows_only_while_the_panel_allows_it() -> None:
     # The action is used: drawing stays free.
     state["fight"]["turn"] = {"pc": "pc", "moved": 0, "action": True, "dash": False, "free": []}
     assert _slots(state)["At hand"] == [("Spear", 1, "", "Take in hand")]
+
+
+def test_put_away_with_no_room_at_hand_goes_to_the_pack() -> None:
+    state = _state(weapon="Spear", at_hand=["Dirk", "Sword"], items={})
+    action = RS.press("pc", "gear:stow:", None, state)
+    result = RS.resolve(action, state, Dice(1))
+    assert result.success
+    assert all(RS.validate_delta(d, state) for d in result.deltas)
+    for delta in result.deltas:
+        state["entities"][delta.target][delta.path] = delta.value
+    pc = state["entities"]["pc"]
+    assert pc["weapon"] is None and pc["at_hand"] == ["Dirk", "Sword"]
+    assert pc["items"]["Spear"] == 1

@@ -164,6 +164,9 @@ def resolve(rules: D20, action: Action, state: JSON) -> Resolution:
             items[special] = items.get(special, 0) + 1
             fields = {"weapon": None, "items": items, IN_USE: _uses(char, "weapon", None)}
             return done(f"{who} puts {special} away in the pack", **fields)
+        if len(kept) + 1 >= rules.pack.at_hand:  # no room left at hand: into the pack
+            items[held] = items.get(held, 0) + 1
+            return done(f"{who} puts the {held} away in the pack", weapon=None, items=items)
         return done(f"{who} puts the {held} away", weapon=None, at_hand=[*kept, held])
     ground = list(fight.get(GROUND, [])) if fight else []
     if action.kind == "drop":

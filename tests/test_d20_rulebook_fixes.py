@@ -26,7 +26,6 @@ PROMPTS = TurnPrompts(
     intent=PromptTemplate("Intent.", "$action_schema\n[$actor @ $scene] $player_input"),
     narrator=PromptTemplate("Narrate.", "Facts: $brief\n$memory\n$scene\n$player_input"),
     extractor=PromptTemplate("Extract.", "$entities\n$scene\n$narration"),
-    judge=PromptTemplate("Judge.", "$question [$option] $answer"),
     foe=PromptTemplate("Foe.", "$foe: $targets\n$log"),
 )
 
@@ -264,10 +263,10 @@ def test_a_pushed_lead_roll_can_still_carry_the_group() -> None:
     action = _test(skill="Sneaking", group=["pc2"])
     first = RS.resolve(action, state, Scripted(18, 4))
     assert not first.success
-    pushed = RS.choose(action, first, Pick("push", "worn", "I crawl"), state, Scripted(2))
+    pushed = RS.choose(action, first, Pick("push", "worn"), state, Scripted(2))
     assert pushed.success and "whole group gets through" in pushed.summary
     bo_failed = RS.resolve(action, state, Scripted(18, 19))
-    again = RS.choose(action, bo_failed, Pick("push", "worn", "I crawl"), state, Scripted(2))
+    again = RS.choose(action, bo_failed, Pick("push", "worn"), state, Scripted(2))
     assert not again.success and "whole group away" in again.summary
 
 

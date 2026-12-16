@@ -12,4 +12,4 @@
 
 **Why:** Issue #451 and the 15 December QA run: on a phone the open panel took most of the screen after every turn, the order list was cut off, Undo was cut off, and a defence pause showed "Take it" and "Continue" doing the same thing. The engine still knows no game words (golden rule 2): the ruleset says which choice equals Continue and what each choice does. This rules out a template that hides Continue by a choice's id.
 
-**Status:** accepted
+**Status:** accepted; partly superseded by D-168 (the push no longer asks for a written reason)

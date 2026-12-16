@@ -105,7 +105,7 @@ PackInstaller = Callable[..., None]
 Field = Annotated[str, Form()]
 SETTING_FORM_LIMIT = SETTING_UPLOAD_LIMIT + 64 * 1024  # Multipart framing and CSRF field.
 PORTRAIT_FORM_LIMIT = PORTRAIT_LIMIT + 64 * 1024
-BAD_PICK_MESSAGE = "Pick one of the options and write a short answer, then try again."
+BAD_PICK_MESSAGE = "Pick one of the options, or write the short answer asked for, then try again."
 
 
 def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:

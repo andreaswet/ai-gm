@@ -409,8 +409,8 @@ def test_campaign_records_its_pack_and_rolls_a_skill(tmp_path: Path) -> None:
 CONDITIONS = ["worn", "feverish", "clumsy", "muddled", "fearful", "glum"]
 
 
-def _push(condition: str = "clumsy", text: str = "I scrape my knuckles raw") -> Pick:
-    return Pick("push", condition, text)
+def _push(condition: str = "clumsy") -> Pick:
+    return Pick("push", condition)
 
 
 def test_push_is_offered_under_a_failed_roll_with_the_conditions_not_held() -> None:
@@ -419,7 +419,7 @@ def test_push_is_offered_under_a_failed_roll_with_the_conditions_not_held() -> N
     (push,) = RS.choices(_action("Climbing"), failed, state)
     assert (push.id, push.label) == ("push", "Push")
     assert [value for value, _ in push.options] == ["feverish", "clumsy", "muddled", "fearful"]
-    assert push.ask and push.judge
+    assert not push.ask  # a button press is enough (D-168)
     # Each condition says what it harms; the short hint says what the push costs (#451).
     assert push.options[0][1] == "Feverish: GRT rolls"
     assert push.hint == "Roll again; the new roll stands. Costs a condition."
@@ -448,18 +448,15 @@ def test_push_rerolls_once_with_the_same_boons_and_banes_and_adds_the_condition(
     assert pushed.success and pushed.details["roll"] == 15  # the new result stands
     assert pushed.deltas == [StateDelta("add", "pc", "conditions", "clumsy")]
     assert all(RS.validate_delta(d, state) for d in pushed.deltas)
-    assert pushed.details["pushed"] == {
-        "condition": "clumsy",
-        "reason": "I scrape my knuckles raw",
-        "first_roll": 18,
-    }
+    assert pushed.details["pushed"] == {"condition": "clumsy", "first_roll": 18}
     assert pushed.details["slip"][-2:] == [
-        ["Pushed", "Clumsy: I scrape my knuckles raw"],
+        ["Pushed", "Clumsy"],
         ["Re-roll", "15 against 16"],
     ]
     brief = RS.narration_brief(pushed)
     assert "fails at Climbing (rolled 18" in brief
-    assert "pushes the roll, becoming clumsy (I scrape my knuckles raw)" in brief
+    assert "pushes the roll, becoming clumsy, and re-rolls" in brief
+    assert "Show in the story how pushing on leaves them clumsy." in brief
     assert "re-rolls: succeeds (rolled 15 against 16)" in brief
     assert RS.choices(action, pushed, state) == []  # already pushed
 

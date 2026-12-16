@@ -12,4 +12,4 @@
 
 **Why:** D-035 makes the game pause after a player's roll for pushing, and later for heroic abilities, the start of a round and the defence pause, so the pause belongs in the engine, shown without game words (golden rule 2). Pausing before anything is saved keeps one turn as one event, and keeping the pause in memory avoids breaking every saved campaign for a state that lasts seconds. This rules out a pause that saves half a turn, game-specific buttons in the page, and the AI deciding a push's result.
 
-**Status:** proposed
+**Status:** proposed; partly superseded by D-168 (the push's written reason and the judge)

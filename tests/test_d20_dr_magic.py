@@ -264,3 +264,13 @@ def test_a_luck_reroll_redraws_the_helper_test_too(rs):
     failed = rs.resolve(action, state, Script(4, 2, 9, 2))
     again = rs.choose(action, failed, Pick("luck", "reroll"), state, Script(2, 15, 3))
     assert again.success and again.details["test"]["d20"] == 15
+
+
+def test_a_round_condition_on_a_foe_that_went_first_lasts_its_next_turn(rs):
+    state = _state(rs, rituals=["Drowning curse"])
+    state["fight"] = {"first": "foes", "foes": ["rat"]}
+    done = _do(
+        rs, state, "cast_ritual", Script(4, 15, 2, 1), ritual="Drowning curse", targets=["rat"]
+    )
+    assert done.success
+    assert _apply(state, done)["entities"]["rat"]["effects"]["entangled"] == 3  # 2 + 1

@@ -21,7 +21,7 @@ from aigm.rulesets.d20_dr import fight, sheet
 from aigm.rulesets.d20_dr.magic import UNITS, Effect, Magic
 from aigm.rulesets.d20_dr.pack import RulesPack
 from aigm.rulesets.d20_dr.rolls import Roll
-from aigm.rulesets.d20_dr.sheet import DAY, HOUR, MINUTE, Changes
+from aigm.rulesets.d20_dr.sheet import DAY, HOUR, MINUTE, ROUND, Changes
 
 TIMES = {"action": (0, 0), "minute": (-2, MINUTE), "hour": (-4, HOUR)}
 """How long a ritual takes: the DR change and the time it adds."""
@@ -142,6 +142,8 @@ def _on_target(
             return
         timed = dict(changes[eid].get("effects") or {})
         until = changes.clock + max(1, amount) * UNITS[effect.unit]
+        if UNITS[effect.unit] == ROUND and eid in changes.acted:
+            until += 1  # they have had this round's turn: it lasts through their next
         timed[effect.condition] = max(until, int(timed.get(effect.condition, 0)))
         changes.set(eid, "effects", timed)
         notes.append(f"{name} is {effect.condition} for {max(1, amount)} {effect.unit}.")

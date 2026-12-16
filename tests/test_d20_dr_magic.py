@@ -365,3 +365,11 @@ def test_a_long_cast_that_ends_after_dawn_locks_until_the_next(rs):
     done = _do(rs, state, "cast_ritual", Script(1, 2, 2), ritual="Sea legs", time="minute")
     after = _apply(state, done)
     assert not done.success and after["entities"]["ann"]["rituals_locked"]["Sea legs"] == 2 * DAY
+
+
+def test_a_round_condition_on_the_caster_lasts_their_next_turn(rs):
+    state = _state(rs, rituals=["Drowning curse"])
+    done = _do(
+        rs, state, "cast_ritual", Script(4, 15, 2, 1), ritual="Drowning curse", targets=["ann"]
+    )
+    assert _apply(state, done)["entities"]["ann"]["effects"]["entangled"] == 3  # 2 + 1

@@ -214,6 +214,7 @@ def use_relic(
     if type(asleep) is int and asleep > changes.clock:
         raise IntentError(f"the {name} sleeps until dawn")
     targets = _targets(relic, eid, params, changes, here)
+    changes.acted.add(eid)  # this is their turn: a round-long effect on them lasts their next
     apply(relic, pack, changes, eid, targets, dice, party)
     if relic.once:
         sheet.use_item(changes, eid, name)
@@ -228,7 +229,6 @@ def use_relic(
     if strike.hit:
         return True, strike
     if magic.stun:
-        changes.acted.add(eid)  # they just acted: the stun takes their next turn
         fight.give_condition(changes, eid, magic.stun, Roll(0, 1, 1), dice)  # the next round
     sleeping = {**(changes[eid].get("relics_asleep") or {}), name: _dawn(changes.clock)}
     changes.set(eid, "relics_asleep", sleeping)
@@ -300,6 +300,7 @@ def cast(
             changes.notes.append(f"{changes.name(helper)} has no rituals left to help with.")
             helper = None
     shift, minutes = TIMES[time]
+    changes.acted.add(eid)  # this is their turn: a round-long effect on them lasts their next
     dawn = _dawn(clock + minutes)  # a failure locks the ritual until the dawn after it ends
     if blood:
         changes.notes.append(f"{who} spills {blood} HP in blood.")

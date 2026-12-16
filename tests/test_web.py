@@ -1698,10 +1698,10 @@ def test_waiting_roll_shows_push_and_continue(client: TestClient, tmp_path: Path
     # Each choice says in one visible line what it does and costs; each condition what it
     # harms; Continue is the default button and says what it does too (#451).
     push = page.split('<summary><span class="button secondary">Push</span>', 1)[1]
-    assert push.startswith('<span class="choice-line">Roll Climbing again once;')
-    assert "Costs a condition you pick.</span></summary>" in push
+    line = '<span class="choice-line">Roll again; the new roll stands. Costs a condition.</span>'
+    assert push.startswith(line + "</summary>")
     assert page.count('type="radio" name="option"') == 6
-    assert "Worn: bane on MIG rolls" in page
+    assert "Worn: MIG rolls" in page
     assert 'name="text"' in page
     assert '<button class="button" type="submit" data-go-on>Continue</button>' in page
     assert '<p class="choice-line">Go on without any of these.</p>' in page

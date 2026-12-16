@@ -485,6 +485,17 @@ def test_shove_needs_a_strength_bonus_at_least_the_targets() -> None:
     assert "shove" not in [c.id for c in RS.choices(action, result, strong)]
 
 
+def test_double_dice_ends_the_pause_as_continue_does_even_with_a_shove_open() -> None:
+    state = _state(MIG=11, hp=20, max_hp=20)
+    action = RS.press("pc", "attack", "orc", state)
+    result = RS.resolve(action, state, Scripted(1, 4, 6, 3))  # a critical hit, the orc stands
+    offered = [c.id for c in RS.choices(action, result, state)]
+    assert offered[0] == "crit_damage" and "shove" in offered
+    # The default button stands in for Continue (D-163): no second pause offers Shove again.
+    double = RS.choose(action, result, Pick("crit_damage"), state, Scripted())
+    assert RS.choices(action, double, state) == []
+
+
 def test_a_turn_that_is_over_leaves_no_parry_or_dodge_even_after_a_move_or_a_hold() -> None:
     for kind in ("hold", "move"):
         action = Action(kind, "pc", foes=(Foe("orc"),))

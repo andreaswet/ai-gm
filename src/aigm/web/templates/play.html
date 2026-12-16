@@ -460,11 +460,12 @@
         </form>
         {% endmacro %}
         {% if turn_of %}
-        {# One line of who acts in which order: initial, HP and a mark once acted (#451). #}
+        {# One line of who acts in which order: a short name, HP and a mark once acted (#451).
+           The short name keeps a trailing number, so two foes of one kind stay apart. #}
         <ol class="fight-strip" aria-label="Order this round">
           {% for row in panel.rows %}
           <li class="{{ 'is-actor' if row.id == me }}{{ ' acted' if row.acted }}{{ ' down' if row.hp and row.hp[0] == 0 }}" title="{{ row.name }}">
-            <span class="strip-initial" aria-hidden="true">{{ row.name[:1] }}</span><span class="visually-hidden">{{ row.name }}</span>
+            {% set tail = row.name.rsplit(" ", 1) %}<span class="strip-initial" aria-hidden="true">{{ row.name[:3] }}{% if tail|length == 2 and tail[1].isdigit() %} {{ tail[1] }}{% endif %}</span><span class="visually-hidden">{{ row.name }}</span>
             {% if row.hp %}<span class="strip-hp">{{ row.hp[0] }}<span class="visually-hidden"> of {{ row.hp[1] }} HP</span></span>{% endif %}
             {% if row.acted %}<span class="strip-acted" aria-hidden="true">✓</span><span class="visually-hidden">, has acted</span>{% endif %}
           </li>

@@ -2504,13 +2504,10 @@ class D20:
             Choice(
                 id="push",
                 label="Push",
-                hint=f"Roll {details['skill']} again once; the new result stands. "
-                "Costs a condition you pick" + (" or an ability's WP." if spare else "."),
+                hint="Roll again; the new roll stands. Costs a condition"
+                + (" or WP." if spare else "."),
                 options=(
-                    *(
-                        (c, f"{c.capitalize()}: bane on {self.pack.conditions[c]} rolls")
-                        for c in free
-                    ),
+                    *((c, f"{c.capitalize()}: {self.pack.conditions[c]} rolls") for c in free),
                     *spare,
                 ),
                 ask=f"Why does {name} push on, and how does it leave them?",
@@ -2577,6 +2574,8 @@ class D20:
         failed attack or topple that isn't a natural 20: Push."""
         if (details.get("pushed") or {}).get("down"):
             return []
+        if details.get("crit_pick") == "crit_damage":
+            return []  # Double dice stands in for Continue, which ends the pauses (D-163)
         if "maneuver" in details:  # push only if the player's own roll failed (D-038)
             own = _rolled(details["target"], details["roll"]).success
             if own or "pushed" in details or details["natural"] == NATURAL_FAILURE:
@@ -3004,7 +3003,7 @@ class D20:
                 "parry",
                 "Parry",
                 f"{whom}Roll {weapon.skill if weapon else 'the weapon skill'} "
-                f"to turn {attacker}'s blow aside.{crit}",
+                "to turn the blow aside." + crit,
                 options=tuple((item, item) for item in parries) if len(parries) > 1 else (),
                 enabled=not no_parry,
                 reason=no_parry,
@@ -3042,7 +3041,7 @@ class D20:
             Choice(
                 "take",
                 "Take it",
-                f"{whom}{spent + ' ' if spent else ''}Let {attacker}'s blow land.",
+                f"{whom}{spent + ' ' if spent else ''}Let the blow land.",
                 default=True,
             ),
         ]

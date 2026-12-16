@@ -287,4 +287,4 @@ def test_a_defence_pause_shows_one_line_per_choice_and_take_it_in_place_of_conti
     assert "Continue" not in waiting
     assert '<input type="hidden" name="choice" value="take">' in waiting
     assert '<button class="button" type="submit" data-go-on>Take it</button>' in waiting
-    assert '<p class="choice-line">Let Orc&#39;s blow land.</p>' in waiting
+    assert '<p class="choice-line">Let the blow land.</p>' in waiting

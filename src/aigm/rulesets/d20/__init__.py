@@ -7072,10 +7072,12 @@ class D20:
             )
             if more_dice:
                 dealt = replace(dealt, damage=(dealt.damage[0] + more_dice, dealt.damage[1]))
+            mark = len(dice.log)
             weapon_dice, doubled, extra = self._weapon_damage(
                 char, dealt, dice, name, prone, roll.natural == NATURAL_SUCCESS, kind,
                 bare=use.unarmed is not None,
             )  # fmt: skip
+            damage_dice = [[r.sides, face] for r in dice.log[mark:] for face in r.results]
             if stopped and not weapon.piercing:  # piercing never harms a parry (#408)
                 if broken := equipment.break_parry(
                     target, foe, item, parrying, weapon_dice + doubled + extra
@@ -7187,7 +7189,7 @@ class D20:
                     armor_times=times,
                     armor_cut=cut,
                 )
-                details.update(crit_dice=doubled, armor=armor)
+                details.update(crit_dice=doubled, armor=armor, damage_dice=damage_dice)
                 details["harm"] = self._killed(deltas, foe_name)
         elif roll.natural == NATURAL_FAILURE and (mishaps := self._mishaps(char, weapon, ranged)):
             changes = _Changes({**state, "fight": fight})

@@ -288,12 +288,23 @@ class CardHealth:
 
 
 @dataclass(frozen=True)
+class CardDie:
+    """One die as it landed: how many sides it has and the face it shows."""
+
+    sides: int
+    face: int
+
+
+@dataclass(frozen=True)
 class RollCard:
     """What the dice panel shows for one roll (D-065). The ruleset writes every word; the
     engine draws it without knowing what it means.
 
     ``outcome`` is the badge, such as "Hit"; ``good`` colours it, from the roller's side
     (``None`` for neither). ``tags`` sit beside ``subtitle``, such as a weapon's damage.
+
+    ``dice`` are the dice to show spinning (D-155). The play page spins the dice of a turn's
+    first card that has any, so a ruleset gives them to the player's own rolls only.
     """
 
     title: str
@@ -305,6 +316,7 @@ class RollCard:
     versus: CardVersus | None = None
     health: tuple[CardHealth, ...] = ()
     notes: tuple[str, ...] = ()
+    dice: tuple[CardDie, ...] = ()
 
 
 @dataclass(frozen=True)

@@ -22,6 +22,7 @@ from aigm.ruleset import (
     Action,
     AttackRecord,
     Bar,
+    CardDie,
     CardPart,
     CardVersus,
     Choice,
@@ -2141,7 +2142,7 @@ def _test_card(title: str, outcome: str, good: bool, test: JSON) -> RollCard:
         "Roll", str(total), (("d20", str(d20)), (str(test.get("ability", "")), f"{modifier:+d}"))
     )
     versus = CardVersus(str(total), f"DR {dr}", f"by {abs(total - dr)}", good)
-    return RollCard(title, outcome, good, "Test", (), (part,), versus)
+    return RollCard(title, outcome, good, "Test", (), (part,), versus, dice=(CardDie(20, d20),))
 
 
 def _defence_card(attack: AttackRecord, defence: JSON) -> RollCard:
@@ -2161,6 +2162,7 @@ def _defence_card(attack: AttackRecord, defence: JSON) -> RollCard:
         (),
         (*card.parts, CardPart("Damage", str(attack.damage))),
         card.versus,
+        dice=card.dice,
     )
 
 

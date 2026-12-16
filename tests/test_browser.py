@@ -154,13 +154,21 @@ def _foe_hp(page: object) -> str:
     return plate.locator(".cast-health span").first.text_content()
 
 
+def _read_on(page: object) -> None:
+    """Close the roll card (D-155) when a sent turn opened it."""
+    if page.locator("#roll-show[open]").count():
+        page.keyboard.press("Escape")
+
+
 def _settle(page: object) -> None:
     """Answer a waiting roll with its first choice, or Continue, until none waits."""
+    _read_on(page)
     for _ in range(10):
         if not page.locator("#waiting").count():
             return
         page.locator("#waiting form:has(button:text-is('Continue')) button").click()
         page.wait_for_load_state()
+        _read_on(page)
     raise AssertionError("a roll kept waiting")
 
 
@@ -179,6 +187,7 @@ def _attack(page: object) -> bool:
     else:
         return False
     page.wait_for_load_state()
+    _read_on(page)
     return True
 
 
@@ -192,6 +201,7 @@ def _beat_the_foe(page: object) -> None:
             page.fill("#action", f'{{"kind":"attack","params":{{"target":"{FOE}"}}}}')
             page.locator("#action").press("Enter")
             page.wait_for_load_state()
+            _read_on(page)
         _settle(page)
     raise AssertionError("the foe never went down")
 
@@ -235,7 +245,26 @@ def test_the_main_play_path(server: str, browser: object, size: str) -> None:
     expect(page.locator(".play-scroll")).to_contain_text("cutpurse")
     _shot(page, size, "1-start")
 
-    # 3. A fight: attack until the foe is down, answering any waiting roll.
+    # 3. The roll card (D-155): a sent attack opens it, a click on the dice lands them at
+    # once, Read on closes it, and a plain reload does not open it again.
+    page.fill("#action", f'{{"kind":"attack","params":{{"target":"{FOE}"}}}}')
+    page.locator("#action").press("Enter")
+    page.wait_for_load_state()
+    card = page.locator("#roll-show")
+    expect(card).to_be_visible()
+    expect(card.locator(".roll-badge")).to_be_hidden()
+    card.locator(".roll-stage").click()
+    expect(card.locator(".roll-badge")).to_have_text(re.compile("Hit|Miss|Stopped", re.I))
+    expect(card.locator(".roll-stage")).to_be_disabled()
+    _shot(page, size, "2-roll-card")
+    card.locator("button", has_text="Read on").click()
+    expect(card).to_be_hidden()
+    expect(page.locator("#latest-turn")).to_be_focused()
+    page.reload()
+    expect(card).to_be_hidden()
+    _settle(page)
+
+    # A fight: attack until the foe is down, answering any waiting roll.
     _beat_the_foe(page)
     _shot(page, size, "2-fight")
     hp_after = _foe_hp(page) if page.locator(".name-plate.foe").count() else None

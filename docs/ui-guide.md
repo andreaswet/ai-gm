@@ -2,7 +2,7 @@
 
 Every screen change follows this guide (D-132). The `ui-ux` agent in
 `.claude/agents/ui-ux.md` plans and checks changes against it, and Codex reviews
-against it. It builds on D-028 (book theme), D-065 and D-076 (dice), D-074
+against it. It builds on D-028 (book theme), D-065, D-076 and D-155 (dice), D-074
 (theme tokens, light and dark) and the UI critiques of 8 and 10 December.
 
 When a rule here and a decision in `docs/decisions/` differ, the decision wins.
@@ -15,6 +15,10 @@ Then fix this guide in the same PR.
   state: a fight, a rest, a roll waiting for a choice, an open fold.
 - Nothing floats over story text or over a button. Panels dock beside or below
   the story (D-035, D-040), never on top of it.
+- One exception (D-155): right after the player sends a turn that rolled, one
+  roll card with the spinning dice opens over the story. It shows one roll,
+  closes on one tap or key, never opens with reduced motion and never opens on
+  a plain page load.
 - After a result, the player reads what happened first and acts second. A panel
   that reopens after each turn starts folded to one summary line on a phone,
   for example "Fight · Round 2 · your move".

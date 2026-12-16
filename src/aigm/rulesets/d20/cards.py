@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from aigm.ruleset import CardHealth, CardPart, CardVersus, Resolution, RollCard
+from aigm.ruleset import CardDie, CardHealth, CardPart, CardVersus, Resolution, RollCard
 
 JSON = dict[str, Any]
 ROLL_KEYS = ("dice", "boons", "banes")
@@ -66,6 +66,17 @@ def _roll_part(label: str, roll: int, dice: object, boons: object, banes: object
     else:
         lines.append(("d20", str(roll)))
     return CardPart(label, str(roll), tuple(lines))
+
+
+def _dice(roll: int, rolled: object, damage: object = None) -> tuple[CardDie, ...]:
+    """The dice to spin for the player's own roll (D-155): every d20 rolled, or the kept one
+    on an older turn, then each damage die where the turn saved them."""
+    d20s = [v for v in rolled if type(v) is int] if isinstance(rolled, list) else []
+    dice = [CardDie(20, v) for v in d20s or [roll]]
+    for row in damage if isinstance(damage, list) else ():
+        if isinstance(row, list) and len(row) == 2 and all(type(v) is int for v in row):
+            dice.append(CardDie(row[0], row[1]))
+    return tuple(dice)
 
 
 def _texts(values: object, kind: type) -> list[str]:
@@ -141,6 +152,7 @@ def _attack_card(details: JSON, attack: JSON) -> RollCard:
         versus,
         health,
         tuple(notes),
+        _dice(roll, details.get("dice"), details.get("damage_dice") if attack.get("hit") else None),
     )
 
 
@@ -229,6 +241,7 @@ def _test_card(details: JSON, success: bool) -> RollCard:
         _versus(roll, target),
         (),
         tuple(notes),
+        _dice(roll, details.get("dice")),
     )
 
 

@@ -395,7 +395,7 @@ def pray(
     uses = dict(char.get("_prayed") or {})
     if uses.get("day") != clock // DAY:  # rolled at the first prayer of the day
         spirit = sheet.ability(char, "spirit", clock)
-        left = max(0, sheet.roll(dice, magic.prayer_uses, f"{who} prayers today") + spirit)
+        left = max(0, sheet.roll(dice, magic.prayer_uses, f"{who}'s prayers today") + spirit)
         uses = {"day": clock // DAY, "left": left}
         times = {0: "not at all", 1: "once"}.get(left, f"{left} times")
         changes.notes.append(f"{who} can pray {times} today.")

@@ -509,13 +509,13 @@ def test_map_tab_hidden_without_picture(
     )
     assert response.status_code == 303
     page = client.get(response.headers["location"]).text
-    assert '<a href="/campaigns/first/people">People</a>' in page
+    assert '<a class="button secondary" href="/campaigns/first/people">People</a>' in page
     assert "/campaigns/first/map" not in page
     assert ('class="place-description"' in page) == with_setting
     assert client.get("/campaigns/first/map").status_code == 404
     assert client.get("/campaigns/first/map/picture").status_code == 404
     people = client.get("/campaigns/first/people").text
-    assert '<a href="/campaigns/first/people" aria-current="page">People</a>' in people
+    assert 'href="/campaigns/first/people" aria-current="page">People</a>' in people
     assert "You haven't met anyone yet." in people
 
 
@@ -1135,9 +1135,9 @@ def test_a_new_campaign_has_no_rest_panel_before_turn_one(
     token = login(client)
     form = {"csrf": token, "name": "fresh", "ruleset": "d20:sample", "character": "Wren"}
     client.post("/campaigns", data=form)
-    assert 'class="fight-panel"' not in client.get("/campaigns/fresh").text
+    assert 'id="open-rest"' not in client.get("/campaigns/fresh").text
     client.post("/campaigns/fresh/turn", data={"action": "I wait.", "csrf": token})
-    assert 'class="fight-panel"' in client.get("/campaigns/fresh").text
+    assert 'id="open-rest"' in client.get("/campaigns/fresh").text
 
 
 def test_first_moves_hint_only_without_a_ready_made_start(
@@ -1334,7 +1334,7 @@ def test_testing_mode_shows_diagnostics_and_is_remembered(client: TestClient) ->
     # Off by default: the story, sheet and story link only.
     normal = client.get("/campaigns/first").text
     assert not [d for d in DIAGNOSTICS if d in normal]
-    assert 'aria-controls="character-sheet"' in normal
+    assert "data-open-sheet" in normal and 'id="open-data"' not in normal
     assert "10/10 HP" in sheet_of(normal)
     assert "<dt>Odds</dt><dd>Normal</dd>" in normal
     assert "<dt>Test</dt><dd>Body test</dd>" in normal
@@ -1357,6 +1357,7 @@ def test_testing_mode_shows_diagnostics_and_is_remembered(client: TestClient) ->
         page = client.get(f"/campaigns/{name}").text
         assert [d for d in DIAGNOSTICS if d not in page] == []
         assert 'aria-pressed="true">Testing mode: on' in page
+        assert 'id="open-data"' in page and ">Data</button>" in page
     assert client.get("/campaigns/first/turn").status_code == 405  # nothing else changed
 
     # Off again; a bad campaign name just goes back to the list.
@@ -1980,14 +1981,14 @@ def test_each_party_member_has_their_own_portrait(client: TestClient) -> None:
     assert client.get("/campaigns/trio/portrait/pc1").status_code == 404
 
 
-def test_story_is_a_tab_in_the_top_bar(client: TestClient) -> None:
+def test_story_is_in_the_settings_menu(client: TestClient) -> None:
     token = login(client)
     create_campaign(client, token)
 
     journal = client.get("/campaigns/first/story").text
     masthead = journal.split('<header class="masthead">', 1)[1].split("</header>", 1)[0]
 
-    assert '<a href="/campaigns/first/story" aria-current="page">Story</a>' in masthead
+    assert 'href="/campaigns/first/story" aria-current="page">Story</a>' in masthead
     assert '<a href="/campaigns/first">Play</a>' in masthead
 
 
@@ -2375,12 +2376,10 @@ def test_the_character_sheet_lists_items_with_usage_examples(
     assert "I throw the flask of oil at the wolf" in page
     assert "<span>Rope</span>" in page and "<dt>Items</dt>" not in page
     assert '<p class="coins">1 crown, 4 penny</p>' in page and "<dt>Coins</dt>" not in page
-    # Items have their own drawer and button, not a part of the sheet.
-    assert 'id="open-items"' in page and 'aria-controls="items"' in page
-    drawer = page.split('<dialog class="drawer" id="items"', 1)[1].split("</dialog>", 1)[0]
-    assert "<span>Rope</span>" in drawer
+    # Items are a tab of the sheet (D-175).
     sheet = page.split('id="character-sheet"', 1)[1].split("</dialog>", 1)[0]
-    assert "<span>Rope</span>" not in sheet
+    items = sheet.split('<h3 class="sheet-title">Items</h3>', 1)[1].split('class="sheet-panel"')[0]
+    assert "<span>Rope</span>" in items
 
 
 def test_the_items_drawer_shows_gear_by_slot_and_moves_a_weapon(
@@ -2410,7 +2409,10 @@ def test_the_items_drawer_shows_gear_by_slot_and_moves_a_weapon(
 
     def drawer() -> str:
         page = client.get("/campaigns/slots").text
-        return page.split('<dialog class="drawer" id="items"', 1)[1].split("</dialog>", 1)[0]
+        sheet = page.split('id="character-sheet"', 1)[1]
+        return sheet.split('<h3 class="sheet-title">Items</h3>', 1)[1].split('class="sheet-panel"')[
+            0
+        ]
 
     items = drawer()
     order = [items.index(w) for w in (" Load</span>", ">Worn<", ">In hand<", ">At hand<", ">Pack<")]

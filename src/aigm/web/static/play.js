@@ -97,10 +97,22 @@ document.querySelectorAll(".sheet-tabs").forEach((list) => {
   });
 });
 showSheet("");
-document.querySelector("#open-sheet")?.addEventListener("click", () => {
+// The Sheet tab opens the sheet drawer here, on the hero picked to act (D-175).
+function openSheet() {
+  const sheet = document.querySelector("#character-sheet");
+  if (!sheet) return;
   showSheet(document.querySelector("#actor")?.value || "");
-  document.querySelector("#character-sheet").showModal();
+  sheet.showModal();
+}
+document.querySelector("[data-open-sheet]")?.addEventListener("click", (event) => {
+  if (!document.querySelector("#character-sheet")) return;
+  event.preventDefault();
+  openSheet();
 });
+if (window.location.hash === "#sheet") {
+  history.replaceState(null, "", window.location.pathname + window.location.search);
+  openSheet();
+}
 
 document.querySelector("#open-abilities")?.addEventListener("click", () => {
   document.querySelector("#abilities").showModal();
@@ -108,8 +120,11 @@ document.querySelector("#open-abilities")?.addEventListener("click", () => {
 document.querySelector("#open-orders")?.addEventListener("click", () => {
   document.querySelector("#orders").showModal();
 });
-document.querySelector("#open-items")?.addEventListener("click", () => {
-  document.querySelector("#items").showModal();
+document.querySelector("#open-rest")?.addEventListener("click", () => {
+  document.querySelector("#rest").showModal();
+});
+document.querySelector("#open-data")?.addEventListener("click", () => {
+  document.querySelector("#diagnostics").showModal();
 });
 document.querySelector("#open-jobs")?.addEventListener("click", () => {
   document.querySelector("#jobs").showModal();

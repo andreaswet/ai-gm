@@ -97,7 +97,8 @@ def _intent_schema(
     ``environments`` are the kinds of fight board the setting offers when a fight here
     would need one (D-120); the ``board`` field is offered only then. ``omen`` is the
     ``omen`` field's schema, offered only while the GM may ask for an omen (D-128).
-    ``extra`` holds more fields offered this turn, such as a task here (D-145).
+    ``extra`` holds more fields offered this turn, such as giving up to the law (D-143)
+    or a task here (D-145).
     """
     board: JSON = {
         "board": {

@@ -16,7 +16,8 @@ The pack gives the tables and classes; code rolls and checks every pick.
   added to Toughness), ``luck_die``, ``weapon_die`` / ``clothing_die`` / ``hat_die`` (0 for
   none), or a fixed ``weapon``; ``items``; ``grants`` (features every member has);
   ``features`` (tables rolled at the start, each once); ``level_features`` (tables rolled
-  for a new feature at each level up); ``best_of_four`` (roll 4d6 and
+  for a new feature at each level up); ``prayers`` (how many random prayers members know
+  at the start; they learn one more at each level up); ``best_of_four`` (roll 4d6 and
   drop the lowest for each ability, for those with no class).
 """
 
@@ -83,6 +84,7 @@ class Klass:
     grants: tuple[str, ...] = ()
     best_of_four: bool = False
     level_features: tuple[str, ...] = ()
+    prayers: int = 0
 
 
 @dataclass(frozen=True)
@@ -190,6 +192,7 @@ def read(
             grants=grants,
             best_of_four=row.get("best_of_four") is True,
             level_features=levelled,
+            prayers=int(row.get("prayers", 0)),
         )
     if not classes:
         raise ValueError("creation needs [classes]")
@@ -392,8 +395,18 @@ def _take(c: Creation, table: Table, number: int, dice: Dice, kit: JSON, depth: 
         _take(c, sub, n, dice, kit, depth + 1)
 
 
+def random_prayer(pack: Any, known: list[str], dice: Dice) -> str:
+    """A prayer the character doesn't know yet, or "" when they know them all."""
+    prayers = pack.magic.prayers if pack.magic is not None else {}
+    left = [p for p in prayers if p not in known]
+    if not left:
+        return ""
+    (n,) = dice.roll(1, len(left), label="prayer")
+    return left[n - 1]
+
+
 def _kit(c: Creation, pack: Any, klass: Klass, abilities: dict[str, int], dice: Dice) -> JSON:
-    kit: JSON = {"lines": [], "items": {}, "silver": 0, "features": []}
+    kit: JSON = {"lines": [], "items": {}, "silver": 0, "features": [], "prayers": []}
     for tid in c.gear:
         table = c.tables[tid]
         (n,) = dice.roll(1, table.die, label=tid)
@@ -418,6 +431,11 @@ def _kit(c: Creation, pack: Any, klass: Klass, abilities: dict[str, int], dice: 
         table = c.tables[tid]
         (n,) = dice.roll(1, table.die, label=tid)
         _take(c, table, n, dice, kit)
+    for _ in range(klass.prayers):
+        prayer = random_prayer(pack, kit["prayers"], dice)
+        if prayer:
+            kit["prayers"].append(prayer)
+            kit["lines"].append(f"Prayer: {prayer}")
     weapon = pack.gear.weapons.get(kit.get("weapon", ""))
     if weapon is not None and weapon.gun and pack.gear.shot:
         shot = max(0, c.shot + abilities.get("presence", 0))
@@ -468,6 +486,7 @@ def finish(c: Creation, pack: Any, draft: JSON) -> JSON:
         "items": dict(kit["items"]),
         "coins": {"silver": kit["silver"]},
         "features": list(kit["features"]),
+        **({"prayers": list(kit["prayers"])} if kit.get("prayers") else {}),
         # The feature's own words, for the player and the narrator (D-122).
         "feature_text": {
             f: pack.features[f].text for f in kit["features"] if pack.features[f].text

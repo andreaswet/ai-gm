@@ -34,6 +34,8 @@ SHEET_KEYS = (
     "mishaps",
     "returns_at",
     "died_at",
+    "prayers",
+    "_prayed",
 )
 
 
@@ -368,6 +370,52 @@ def cast(
     changes.set(eid, "rituals_locked", {**(char.get("rituals_locked") or {}), name: dawn})
     mishap(magic, pack, changes, eid, dice, party, name)
     return False, strike
+
+
+def pray(
+    pack: RulesPack,
+    changes: Changes,
+    eid: str,
+    params: JSON,
+    dice: Dice,
+    here: set[str],
+    party: list[str],
+    over: fight.Overrides | None = None,
+) -> tuple[bool | None, fight.Strike | None]:
+    """Say a known prayer from the day's uses; returns None when none are left today,
+    else whether it worked, and its Spirit test (None for a prayer with no roll)."""
+    magic = _magic(pack)
+    char, who, clock = changes[eid], changes.name(eid), changes.clock
+    name = find(magic.prayers, params.get("prayer"))
+    if name is None or name not in (char.get("prayers") or ()):
+        known = ", ".join(char.get("prayers") or ()) or "none"
+        raise IntentError(f"{who} knows these prayers: {known}")
+    prayer = magic.prayers[name]
+    targets = _targets(prayer, eid, params, changes, here)
+    uses = dict(char.get("_prayed") or {})
+    if uses.get("day") != clock // DAY:  # rolled at the first prayer of the day
+        spirit = sheet.ability(char, "spirit", clock)
+        left = max(0, sheet.roll(dice, magic.prayer_uses, f"{who}'s prayers today") + spirit)
+        uses = {"day": clock // DAY, "left": left}
+        times = {0: "not at all", 1: "once"}.get(left, f"{left} times")
+        changes.notes.append(f"{who} can pray {times} today.")
+    if int(uses.get("left", 0)) <= 0:
+        changes.set(eid, "_prayed", uses)
+        changes.notes.append(f"{who} has said all the prayers they can today.")
+        return None, None
+    changes.acted.add(eid)  # this is their turn: a round-long effect on them lasts their next
+    changes.set(eid, "_prayed", {**uses, "left": int(uses["left"]) - 1})
+    strike = None
+    if prayer.dr:
+        strike = fight.test(pack, changes, eid, "spirit", prayer.dr, dice, [], over)
+        changes.notes.append(f"{name}: d20 {strike.d20} {strike.modifier:+d} vs DR {strike.dr}.")
+        if strike.crit or strike.fumble:
+            changes.notes.append(f"A natural {strike.d20}: the GM decides what more comes of it.")
+        if not strike.hit:
+            changes.notes.append("The prayer goes unanswered.")
+            return False, strike
+    apply(prayer, pack, changes, eid, targets, dice, party)
+    return True, strike
 
 
 def _today(magic: Magic, changes: Changes, eid: str, dice: Dice) -> JSON:

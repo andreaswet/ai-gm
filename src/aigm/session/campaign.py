@@ -1744,8 +1744,13 @@ def _bond_side(attrs: JSON) -> str:
 
 def _for_player(attrs: JSON) -> JSON:
     """A copy of a character's attributes the player may see: hidden ``notes`` and the
-    ``sheet`` are only for the AI and never reach the browser (D-032, D-068)."""
-    shown = {k: copy.deepcopy(v) for k, v in attrs.items() if k not in HIDDEN and k != IN_USE}
+    ``sheet`` are only for the AI and never reach the browser (D-032, D-068). A field whose
+    name starts with ``_`` is a ruleset's bookkeeping, such as a day's count of uses."""
+    shown = {
+        k: copy.deepcopy(v)
+        for k, v in attrs.items()
+        if k not in HIDDEN and k != IN_USE and not k.startswith("_")
+    }
     for slot, row in in_use(attrs).items():  # a special find by its name (D-136)
         shown[slot] = row["find"]
     return shown

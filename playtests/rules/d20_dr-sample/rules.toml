@@ -371,6 +371,16 @@ rows = [
   { roll = 6, text = "a scrap of a ritual", ritual = true },
 ]
 
+[classes.chaplain]
+name = "Chaplain"
+text = "Prays for the crew, and sometimes is heard."
+abilities = { spirit = 1, strength = -1 }
+hp = "d8"
+luck_die = 4
+weapon_die = 4
+clothing_die = 2
+prayers = 1
+
 # Made-up milestones for tests (issue #487).
 [levels]
 milestones = ["took a prize", "found the old wreck"]
@@ -768,6 +778,32 @@ armor = 1
 armor_by_class = { diver = 2 }
 no_rituals = ["brawler"]
 metal = ["Spear"]
+prayer_uses = "d2"
+
+# Made-up prayers for tests (issue #487).
+[prayers.Mend]
+effect = "heal"
+roll = "d8"
+
+[prayers.Smite]
+effect = "harm"
+roll = "d8"
+spirit = true
+dr = 10
+text = "A word that burns."
+
+[prayers."Lift up"]
+effect = "revive"
+dr = 10
+
+[prayers.Shelter]
+effect = "heal"
+roll = "d4"
+target = "many"
+
+[prayers."Still water"]
+effect = "note"
+text = "The sea lies flat for a while."
 
 [relics."Bone whistle"]
 effect = "harm"

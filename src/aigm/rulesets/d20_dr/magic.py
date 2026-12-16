@@ -11,6 +11,9 @@
   it is gone, and they come back with 1 HP the next round.
 - ``[rituals.<name>]``: a ritual a character can learn.
 - ``[[mishaps]]``: the table rolled when a ritual fails, one row per number.
+- ``[prayers.<name>]``: a prayer a class may know (``prayers`` on the class). ``[magic]``
+  ``prayer_uses`` (dice, plus Spirit) is how many prayers a day, new at dawn. A prayer
+  takes the action and needs no roll, unless it gives ``dr``: a Spirit test against it.
 
 Each relic, ritual and mishap does one thing (``effect``), with its numbers:
 
@@ -75,6 +78,7 @@ class Effect:
     target: str = "one"
     once: bool = False
     passive: bool = False
+    dr: int = 0
     abilities: tuple[str, ...] = ()
 
     @property
@@ -95,6 +99,8 @@ class Magic:
     relics: Mapping[str, Effect] = field(default_factory=dict)
     rituals: Mapping[str, Effect] = field(default_factory=dict)
     mishaps: tuple[Effect, ...] = ()
+    prayers: Mapping[str, Effect] = field(default_factory=dict)
+    prayer_uses: Roll = Roll(1, 2)
 
     def armor_for(self, klass: object) -> int:
         return dict(self.armor_by_class).get(str(klass), self.armor)
@@ -118,12 +124,14 @@ def _effect(name: str, row: object, where: str, conditions: Mapping[str, Any]) -
         raise ValueError(f"{where}.abilities: a list of abilities")
     if row["effect"] == "boost" and (not abilities or "roll" not in row):
         raise ValueError(f"{where}: a boost needs abilities and a roll for how long")
-    numbers = {k: row.get(k, 0) for k in ("save", "amount")}
+    numbers = {k: row.get(k, 0) for k in ("save", "amount", "dr")}
     flags = {k: row.get(k, False) for k in ("spirit", "once", "passive")}
     if any(type(v) is not int for v in numbers.values()) or any(
         type(v) is not bool for v in flags.values()
     ):
-        raise ValueError(f"{where}: save and amount are whole numbers; spirit, once, passive flags")
+        raise ValueError(
+            f"{where}: save, amount and dr are whole numbers; spirit, once, passive flags"
+        )
     if flags["passive"] and row["effect"] != "revive":
         raise ValueError(f"{where}: only a revive relic can be passive")
     return Effect(
@@ -181,4 +189,8 @@ def read(data: Mapping[str, Any], conditions: Mapping[str, Any]) -> Magic | None
             _effect(f"mishap {i + 1}", r, f"mishaps[{i}]", conditions)
             for i, r in enumerate(data.get("mishaps", ()))
         ),
+        prayers={
+            n: _effect(n, r, f"prayers.{n}", conditions) for n, r in data.get("prayers", {}).items()
+        },
+        prayer_uses=roll_of(raw.get("prayer_uses", "d2"), "magic.prayer_uses"),
     )

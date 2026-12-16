@@ -5,7 +5,7 @@ from __future__ import annotations
 from aigm.dice import Dice
 from aigm.ruleset import IntentError
 from aigm.rulesets.d20_dr import casting, sheet
-from aigm.rulesets.d20_dr.creation import ABILITY_IDS, Row, Table
+from aigm.rulesets.d20_dr.creation import ABILITY_IDS, Row, Table, random_prayer
 from aigm.rulesets.d20_dr.levels import Levels
 from aigm.rulesets.d20_dr.pack import RulesPack
 from aigm.rulesets.d20_dr.sheet import Changes
@@ -48,6 +48,13 @@ def level_up(pack: RulesPack, levels: Levels, changes: Changes, eid: str, dice: 
     klass = pack.creation.classes.get(str(char.get("class", "")))
     for tid in klass.level_features if klass else ():
         parts += _new_feature(pack, changes, eid, pack.creation.tables[tid], dice)
+    if klass is not None and klass.prayers:
+        known = list(changes[eid].get("prayers") or ())
+        prayer = random_prayer(pack, known, dice)
+        if prayer:
+            changes.set(eid, "prayers", [*known, prayer])
+            changes.notes.append(f"{who} learns the prayer {prayer}.")
+            parts.append(f"prayer: {prayer}")
     return parts
 
 

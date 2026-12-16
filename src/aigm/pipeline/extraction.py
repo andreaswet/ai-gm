@@ -501,7 +501,9 @@ def extractor_entities(state: GameState, found: Collection[str]) -> JSON:
     """What the extractor sees of the world (D-032): full records for the characters
     present, the current place chain and the records memory search ``found``; every other
     entity is one short line, its name or label, so the input doesn't grow with every
-    character ever met."""
+    character ever met. Only what the extractor can use is sent (D-151): no map positions,
+    only the sheet fields it reads, and no lines for places outside the player's region,
+    which memory search still finds by name."""
     full = set(state.scene.present) | {p.id for p in state.place_chain(state.scene.location)}
     full |= (
         set(found)
@@ -514,12 +516,39 @@ def extractor_entities(state: GameState, found: Collection[str]) -> JSON:
         | {eid for eid, e in state.entities.items() if e.kind in (JOB, APPOINTMENT)}
         | {eid for eid, e in state.entities.items() if e.kind == "place" and "crimes" in e.attrs}
     )
+    far = _far_places(state)
     known = state.to_json()["entities"]
     return {
-        eid: record if eid in full else _short_line(record)
+        eid: _for_extractor(record) if eid in full else _short_line(record)
         for eid, record in sorted(known.items())
         if (record.get("kind") != JOB or record.get("status") in ("offered", "accepted"))
         and (record.get("kind") != APPOINTMENT or record.get("status") == "open")
+        and (eid in full or eid not in far)
+    }
+
+
+EXTRACTOR_SHEET = ("wants", "secret")
+"""The sheet fields the extractor's prompt refers to (D-151); the rest are the narrator's,
+and the public ones are already in ``description``."""
+
+
+def _for_extractor(record: JSON) -> JSON:
+    shown = {k: v for k, v in record.items() if k != "position"}
+    sheet = shown.get("sheet")
+    if isinstance(sheet, dict):
+        shown["sheet"] = {k: sheet[k] for k in EXTRACTOR_SHEET if k in sheet}
+    return shown
+
+
+def _far_places(state: GameState) -> set[str]:
+    """Places outside the broadest region around the player; none when there is no region."""
+    regions = [p.id for p in state.place_chain(state.scene.location) if p.scale == "region"]
+    if not regions:
+        return set()
+    return {
+        eid
+        for eid, e in state.entities.items()
+        if e.kind == "place" and regions[-1] not in {p.id for p in state.place_chain(eid)}
     }
 
 

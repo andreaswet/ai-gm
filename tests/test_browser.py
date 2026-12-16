@@ -8,13 +8,16 @@ pull request at a desktop and a phone size. ``AIGM_CHROMIUM`` may name a Chromiu
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
 import socket
+import sqlite3
 import threading
 import time
 from collections.abc import Iterator
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -273,5 +276,57 @@ def test_the_main_play_path(server: str, browser: object, size: str) -> None:
     expect(page.locator(".scene-overview h1")).to_contain_text("Beech Hollow")
     _shot(page, size, "5-journey")
 
+    assert watch.problems == []
+    page.close()
+
+
+def _add_job(path: Path) -> None:
+    """Give the campaign's starting state an offered job, as a turn would."""
+    with closing(sqlite3.connect(path)) as db, db:
+        (raw,) = db.execute("SELECT initial_state FROM campaign").fetchone()
+        state = json.loads(raw)
+        state["entities"]["osk"] = {"kind": "character", "name": "Osk"}
+        state["entities"]["job_1"] = {
+            "kind": "job",
+            "giver": "osk",
+            "asked": "Find my goat.",
+            "goal": "Bring the goat home",
+            "steps": [{"text": "Find the goat", "done_when": "it is found", "done": False}],
+            "reward": "cheese",
+            "status": "offered",
+        }
+        db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
+
+
+@pytest.mark.parametrize("size", list(SIZES))
+def test_a_new_job_shows_on_the_jobs_button(server: str, browser: object, size: str) -> None:
+    """Issue #658: the first job of a campaign shows a count until Jobs is opened."""
+    width, height = SIZES[size]
+    page = browser.new_page(viewport={"width": width, "height": height})
+    watch = Watch(page)
+    expect = sync_api.expect
+    page.goto(f"{server}/login")
+    page.fill("input[name=password]", PASSWORD)
+    page.locator("form button[type=submit]").click()
+    page.fill("#name", f"news-{size}")
+    page.fill("#character", "Wren")
+    page.select_option("#ruleset", "simple_d6")
+    page.locator("form:has(#name) button[type=submit]").click()
+    page.wait_for_load_state()
+    expect(page.locator("#open-jobs")).to_have_count(0)
+
+    _add_job(Path(os.environ["AIGM_DATA_DIR"]) / f"news-{size}.sqlite3")
+    page.reload()
+    expect(page.locator("#jobs-news")).to_have_text("1")
+    expect(page.locator("#open-jobs")).to_have_attribute("aria-label", "Jobs, 1 new")
+    _shot(page, size, "6-new-job")
+    page.locator("#open-jobs").click()
+    expect(page.locator("#jobs [data-news-tag]")).to_be_visible()
+    expect(page.locator("#jobs-news")).to_be_hidden()
+    page.keyboard.press("Escape")
+
+    page.reload()
+    expect(page.locator("#open-jobs")).to_be_visible()
+    expect(page.locator("#jobs-news")).to_be_hidden()
     assert watch.problems == []
     page.close()

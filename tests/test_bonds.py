@@ -176,7 +176,8 @@ def test_a_turn_moves_the_bond_and_solo_turns_cost_the_same(tmp_path: Path) -> N
     session.play_turn("Ash climbs the wall")
     extractor = calls.made[-1].extractor.calls[0]
     assert extractor.json_schema == EXTRACTOR_TOOL  # the same tool every turn (D-150)
-    assert "Fields open this turn: none." in extractor.messages[-1]["content"]
+    assert "Fields open this turn\n" in extractor.messages[-1]["content"]
+    assert extractor.messages[-1]["content"].endswith("- none")
     narrator = calls.made[-1].narrator.calls[0].messages[-1]["content"]
     assert "Bonds between" not in narrator and "Ash owes me" not in narrator
 

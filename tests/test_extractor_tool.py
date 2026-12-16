@@ -24,7 +24,7 @@ def test_fields_not_open_this_turn_are_dropped() -> None:
 
 
 def test_the_message_names_open_fields_and_spells_out_narrowed_ones() -> None:
-    assert _open_fields({}) == "\n\nFields open this turn: none."
+    assert _open_fields({}).endswith("\n- none")
     rumor = rumors_heard_schema(Rumor("r1", "The mill burned", "mill"))
     text = _open_fields({"law": OPTIONAL_FIELDS["law"], "rumors_heard": rumor})
     assert "\n- law\n" in text

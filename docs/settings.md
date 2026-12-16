@@ -103,6 +103,43 @@ text = "Goblins have been seen carrying sacks up to the old mill."
 site = "old_mill"
 ```
 
+- **Plan** is optional: a hidden `[plan]` for the campaign's other side, which
+  moves on the game clock while the party is elsewhere (D-144). `who` says who
+  wants what and why (at most 60 words). Each `[[plan.moves]]` has a unique
+  `id`, a `day` (the clock's day number, Day 1 at the start), a `place` ID,
+  `what` happens and the `trace` it leaves (each at most 40 words); mark the
+  last move `final = true` for where it comes to a head. Each `[[plan.clues]]`
+  has a `place` and a `text`. Code marks a move done when its day comes, never
+  by turns. A move at the party's place comes into the scene (a quiet scene
+  holds it back); one elsewhere leaves its trace there and becomes news someone
+  may tell. The final move happens where the party is. The narrator sees only
+  these released parts and the clues where the party is; the player never sees
+  the plan.
+
+```toml
+[plan]
+who = "The miller's widow wants the ford toll back and pays goblins to scare travellers off."
+
+[[plan.moves]]
+id = "bridge_burned"
+day = 3
+place = "old_mill"
+what = "Goblins set the footbridge by the mill alight."
+trace = "The footbridge is charred, and goblin tracks lead uphill."
+
+[[plan.moves]]
+id = "toll_taken"
+day = 6
+place = "old_mill"
+what = "The widow's hirelings block the ford and demand the toll."
+trace = "A rope and a toll box stand across the ford."
+final = true
+
+[[plan.clues]]
+place = "old_mill"
+text = "A purse with the widow's mark lies in the goblins' loft."
+```
+
 - **Goal** is optional: a `[goal]` table for a campaign goal made of hidden
   pieces. `item` is the piece's item name, `pieces` how many there are, `sites`
   the places that may hold one, and `given` (optional, default 0) how many the

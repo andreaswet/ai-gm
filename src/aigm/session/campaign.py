@@ -1163,6 +1163,7 @@ class CampaignSession:
             pipeline.gates = self.setting.gates
             pipeline.encounters = self.setting.encounters
             pipeline.omens = self.setting.omens
+            pipeline.hidden_plan = self.setting.plan
         return pipeline
 
     def refusal(self, turn: int) -> str | None:

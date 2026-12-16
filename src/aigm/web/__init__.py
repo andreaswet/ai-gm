@@ -49,6 +49,7 @@ from aigm.session import (
     SettingPackError,
     SettingUploadNoSpace,
     SettingUploadTooLarge,
+    SoloStartError,
     TurnView,
     TurnWaitingError,
     campaign_access,
@@ -387,6 +388,12 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
         except KeyError:  # a start from another setting, or with none (#233)
             return campaign_list(
                 request, error="Choose a start from the chosen setting.", status_code=400
+            )
+        except SoloStartError:
+            return campaign_list(
+                request,
+                error="That start is for one hero. Enter only one character name.",
+                status_code=400,
             )
         except (SettingPackError, RulesPackError) as exc:
             return campaign_list(request, error=str(exc), status_code=400)

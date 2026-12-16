@@ -62,6 +62,7 @@ from aigm.session.setting_upload import (
 from aigm.session.settings import (
     SettingPack,
     SettingPackError,
+    SoloStartError,
     data_directory,
     list_rules_packs,
     list_settings,
@@ -101,6 +102,7 @@ __all__ = [
     "SettingPackError",
     "SettingUploadNoSpace",
     "SettingUploadTooLarge",
+    "SoloStartError",
     "StoryPage",
     "TurnRolls",
     "TurnView",

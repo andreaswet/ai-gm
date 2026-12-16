@@ -49,6 +49,10 @@ class SettingPackError(ValueError):
         super().__init__(f"{message}: {'. '.join(problems)}" if problems else message)
 
 
+class SoloStartError(ValueError):
+    """A start for one player character, chosen for a bigger party (D-156)."""
+
+
 PACES = {
     "relaxed": "Start gently: let the player look around and choose what to do.",
     "action": "Start in the middle of the action: something is already happening.",
@@ -92,6 +96,8 @@ class Start:
     pace: str
     foes: tuple[StartFoe, ...] = ()
     """Foes present when play begins (D-129)."""
+    solo: bool = False
+    """Only for a campaign with one player character (D-156)."""
 
     @property
     def summary(self) -> str:
@@ -138,6 +144,8 @@ class SettingPack:
     """Site maps by place ID, shown on the Map tab while the party is there (D-130)."""
     plan: Plan | None = None
     """The campaign's hidden plan, moving on the game clock (D-144)."""
+    rumors_in_order: bool = False
+    """Rumors open one at a time in the listed order, not shuffled (D-156)."""
 
     @property
     def has_map_tab(self) -> bool:
@@ -417,6 +425,9 @@ def load_setting_pack(folder: Path) -> SettingPack:
     encounters = _encounters(data.get("encounters", []), state, errors)
     omens = _rows(data.get("omens", []), "omens", errors)
     plan = _plan(data["plan"], state, errors) if "plan" in data else None
+    in_order = data.get("rumors_in_order", False)
+    if not isinstance(in_order, bool):
+        errors.append("rumors_in_order must be true or false")
     if errors:
         raise SettingPackError(f"Setting {folder.name!r}", tuple(errors))
     assert name is not None
@@ -443,6 +454,7 @@ def load_setting_pack(folder: Path) -> SettingPack:
         omens,
         place_maps,
         plan,
+        in_order is True,
     )
 
 
@@ -668,14 +680,16 @@ def _boards(folder: Path, rows: object, state: GameState, errors: list[str]) -> 
 
 
 def _starts(rows: object, state: GameState, errors: list[str]) -> tuple[Start, ...]:
-    """Optional ``[[starts]]``: id, title, situation, place, people, pace and foes (#233, D-129)."""
+    """Optional ``[[starts]]``: id, title, situation, place, people, pace, foes (#233, D-129)
+    and ``solo`` (D-156)."""
     if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
         errors.append("starts must be a list of start tables")
         return ()
     starts: list[Start] = []
     for index, row in enumerate(rows, 1):
         label = str(row.get("id") or f"start {index}")
-        unknown = row.keys() - {"id", "title", "situation", "place", "people", "pace", "foes"}
+        keys = {"id", "title", "situation", "place", "people", "pace", "foes", "solo"}
+        unknown = row.keys() - keys
         if unknown:
             errors.append(f"{label}: unknown fields {', '.join(sorted(unknown))}")
         texts = {k: _text(row.get(k), f"{label} {k}", errors) for k in ("id", "title", "situation")}
@@ -692,6 +706,9 @@ def _starts(rows: object, state: GameState, errors: list[str]) -> tuple[Start, .
         if row.get("pace") not in PACES:
             errors.append(f"{label}: pace must be one of {', '.join(PACES)}")
         foes = _start_foes(row.get("foes", []), label, errors)
+        solo = row.get("solo", False)
+        if not isinstance(solo, bool):
+            errors.append(f"{label}: solo must be true or false")
         if any(s.id == texts["id"] for s in starts):
             errors.append(f"{label}: start IDs must be unique")
         if None not in texts.values() and place is not None and row.get("pace") in PACES:
@@ -704,6 +721,7 @@ def _starts(rows: object, state: GameState, errors: list[str]) -> tuple[Start, .
                     tuple(people),
                     row["pace"],
                     foes,
+                    solo is True,
                 )
             )
     return tuple(starts)

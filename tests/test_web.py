@@ -2977,11 +2977,11 @@ def test_orders_send_one_order_per_hero_as_one_turn(client: TestClient) -> None:
         data={
             "csrf": token,
             "who": ["player", "pc2", "nobody"],
-            "order": ["I scout  ahead.", "", "I steal."],
+            "order": ["", "I scout  ahead.", "I steal."],
         },
     )
     assert sent.status_code == 200
     story = client.get(f"{url}/story").text
-    assert "Ash: I scout ahead." in story and "Bram:" not in story and "I steal." not in story
+    assert "Bram: I scout ahead." in story and "Ash:" not in story and "I steal." not in story
     solo = client.post("/campaigns", data={**data, "name": "solo", "character": "Ash"})
     assert 'id="open-orders"' not in client.get(solo.history[0].headers["location"]).text

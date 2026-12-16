@@ -968,12 +968,12 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
                 )
             if who:  # the Orders drawer: one order per hero, sent as one turn (#181)
                 names = {pc: pc_name for pc, pc_name, _ in session.summary().party}
-                lines = [
-                    f"{names[pc]}: {' '.join(text.split())}"
+                given = [
+                    (pc, " ".join(text.split()))
                     for pc, text in zip(who, order, strict=False)
                     if pc in names and text.strip()
                 ]
-                if not lines:
+                if not given:
                     return play_page(
                         request,
                         name,
@@ -981,7 +981,9 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
                         status_code=400,
                         error="Write an order for at least one hero.",
                     )
-                action, actor = "\n".join(lines), ""
+                # The first hero with an order leads; the story labels the turn with them.
+                action = "\n".join(f"{names[pc]}: {text}" for pc, text in given)
+                actor = given[0][0]
             text = action.strip()
             if not 1 <= len(text) <= 8000:
                 return play_page(

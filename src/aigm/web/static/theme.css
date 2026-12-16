@@ -894,6 +894,7 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 
   .pinned-play .composer textarea { block-size: 2.75rem; min-block-size: 0; padding-block: var(--space-2); }
   .composer-tools .field-label { display: none; }
+  .composer-tools .button { padding-inline: var(--space-2); }
   .composer-foot { min-block-size: 0; }
   .composer-foot:has(.thinking:empty) { display: none; }
 }

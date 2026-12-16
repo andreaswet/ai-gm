@@ -67,7 +67,7 @@ from aigm.pipeline.bonds import (
     bond_scene,
     bonds_brief,
 )
-from aigm.pipeline.companions import bond, companion_deltas
+from aigm.pipeline.companions import bond, companion_deltas, travelling_companions
 from aigm.pipeline.crimes import crime_deltas, crimes_brief
 from aigm.pipeline.deaths import dead, death_deltas
 from aigm.pipeline.errands import (
@@ -1895,7 +1895,13 @@ class TurnPipeline:
                 if report.came_along is None
                 else [e for e in report.came_along if not dead(new_state, e)],
             )
-            presence = _presence_deltas(ruled, new_state.scene, report, state.pcs(self.player_id))
+            presence = _presence_deltas(
+                ruled,
+                new_state.scene,
+                report,
+                state.pcs(self.player_id),
+                travelling_companions(self.ruleset, new_state, output),
+            )
             new_state = _apply_scene(self.ruleset, new_state, presence, turn, extracted, dropped)
         # 6b'. Deaths outside a fight (#305): checked by code, before the upkeep below.
         died, bad_deaths = death_deltas(output, new_state, new_state.pcs(self.player_id))

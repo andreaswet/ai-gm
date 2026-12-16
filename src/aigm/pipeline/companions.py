@@ -13,8 +13,9 @@ from __future__ import annotations
 from collections.abc import Collection
 
 from aigm.core import SCENE_TARGET, GameState
+from aigm.core.names import entity_title
 from aigm.pipeline.deaths import dead
-from aigm.ruleset import JSON, StateDelta
+from aigm.ruleset import JSON, Ruleset, StateDelta
 
 COMPANION = "companion"
 """``True`` while a character travels with the party (the flag the rulesets read)."""
@@ -49,6 +50,45 @@ def bond(state: GameState, eid: str) -> JSON | None:
     if entity is None or entity.attrs.get(COMPANION) is not True or not isinstance(value, dict):
         return None
     return value
+
+
+def travelling_companions(ruleset: Ruleset, state: GameState, report: object) -> list[str]:
+    """Companions present who move with the party by code, not by the extractor's
+    ``came_along`` (D-158, golden rule 7). Left out: the dead, anyone down (no health left),
+    and anyone the report says parts ways (``parts``). Anyone in ``left`` already stays."""
+    data = report if isinstance(report, dict) else {}
+    rows = data.get("parts")
+    leaving = (
+        {row.get("id") for row in rows if isinstance(row, dict)}
+        if isinstance(rows, list)
+        else set()
+    )
+
+    def down(eid: str) -> bool:
+        health = ruleset.health(state.entities[eid].to_json())
+        return health is not None and health[0] <= 0
+
+    return [
+        eid
+        for eid in state.scene.present
+        if bond(state, eid) is not None
+        and eid not in leaving
+        and not dead(state, eid)
+        and not down(eid)
+    ]
+
+
+def away_lines(state: GameState) -> list[str]:
+    """One line for each companion who is not with the party (#319)."""
+    lines = []
+    for eid, entity in sorted(state.entities.items()):
+        if eid in state.scene.present or bond(state, eid) is None or "errand" in entity.attrs:
+            continue  # the errands brief covers a companion sent off (D-149)
+        place = state.entities.get(entity.attrs.get("last_place") or "")
+        where = f", last seen at {entity_title(place.attrs) or place.id}" if place else ""
+        name = entity_title(entity.attrs) or eid
+        lines.append(f"- {name} ({eid}) is a companion but away from the party{where}.")
+    return lines
 
 
 def companion_line(state: GameState, eid: str) -> str | None:

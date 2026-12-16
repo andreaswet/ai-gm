@@ -20,7 +20,7 @@ from aigm.core import Event, GameState
 from aigm.core.names import entity_name, entity_title
 from aigm.pipeline.appointments import APPOINTMENT_SCHEMAS
 from aigm.pipeline.beliefs import LIED_TO_SCHEMA, belief_lines
-from aigm.pipeline.companions import ID_ROWS, JOINS_SCHEMA, companion_line
+from aigm.pipeline.companions import ID_ROWS, JOINS_SCHEMA, away_lines, companion_line
 from aigm.pipeline.crimes import COMMON, CRIME_SCHEMAS, common_in, crime_lines
 from aigm.pipeline.deaths import DEATHS_SCHEMA
 from aigm.pipeline.extraction import EXTRACTOR_SCHEMA, LAST_PLACE
@@ -213,8 +213,9 @@ def people_brief(
     they hold, and nothing about anyone else's hidden fields (D-070). Empty when nobody is
     here."""
     here = people_here(state, pcs)
+    away = away_lines(state)
     if not here:
-        return ""
+        return "\n".join(away)
     secrets = {
         eid: sheet["secret"]
         for eid, e in sorted(state.entities.items())
@@ -246,7 +247,7 @@ def people_brief(
         lines += [f"  - {line}" for line in belief_lines(state, eid)]
         lines += [f"  - {line}" for line in promise_lines(state, eid)]
         lines += [f"  - {line}" for line in crime_lines(state, eid, _places_of(state, eid))]
-    return "\n".join(lines)
+    return "\n".join([*lines, *away])
 
 
 def knowledge_deltas(

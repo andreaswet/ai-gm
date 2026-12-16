@@ -129,6 +129,7 @@ from aigm.ruleset import (
     FindLines,
     Foe,
     FoeTurn,
+    GearView,
     IntentError,
     Panel,
     PanelRow,
@@ -8771,15 +8772,6 @@ class D20:
                 raise IntentError(f"pick one of {', '.join(dict(row.use.options))}")
             params = {"name": row.name, **({"target": option} if option else {})}
             return Action("ability", actor, params)
-        panel = self.panel(actor, state)
-        offered = {b.id: b for b in panel.buttons} if panel else {}
-        pressed = offered.get(button)
-        if pressed is None:
-            raise IntentError(f"there is no button {button!r} now")
-        if not pressed.enabled:
-            raise IntentError(pressed.reason)
-        if pressed.options and option not in dict(pressed.options):
-            raise IntentError(f"pick one of {', '.join(dict(pressed.options))}")
         chars = state["entities"]
         up = self._foes_up(state) if state.get("fight") else []
         foes = tuple(
@@ -8791,6 +8783,18 @@ class D20:
             )
             for eid in up
         )
+        if button.startswith("gear:"):  # Take in hand or Put away in the Items drawer (#582)
+            kind, params = gear.press_move(self, actor, button, state)
+            return Action(kind, actor, params, foes)
+        panel = self.panel(actor, state)
+        offered = {b.id: b for b in panel.buttons} if panel else {}
+        pressed = offered.get(button)
+        if pressed is None:
+            raise IntentError(f"there is no button {button!r} now")
+        if not pressed.enabled:
+            raise IntentError(pressed.reason)
+        if pressed.options and option not in dict(pressed.options):
+            raise IntentError(f"pick one of {', '.join(dict(pressed.options))}")
         if button in ("hold", "pick_up", "escape", "release"):
             return Action(button, actor, foes=foes)
         if button == "end_session" and (end := experience.button(self, actor, state)):
@@ -9332,6 +9336,9 @@ class D20:
     def item_hint(self, name: str) -> str | None:
         """The pack's usage line for an item (issue #229), matched without case."""
         return next((r.say for k, r in self.pack.items.items() if k.lower() == name.lower()), None)
+
+    def gear_view(self, actor: str, state: JSON) -> GearView:
+        return gear.view(self, actor, state)
 
     def bars(self, character: JSON) -> tuple[Bar, ...]:
         """Willpower under the HP bar (issue #282), named by the pack's attribute."""

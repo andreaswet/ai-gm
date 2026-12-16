@@ -19,8 +19,18 @@ from typing import TYPE_CHECKING
 from aigm.core.delta import FIGHT_TARGET
 from aigm.core.names import entity_title
 from aigm.finds import DROPPED, IN_USE, in_use, records
-from aigm.ruleset import JSON, Action, Button, IntentError, Resolution, StateDelta
-from aigm.rulesets.d20 import equipment, kit, lasting, riding, treasure
+from aigm.ruleset import (
+    JSON,
+    Action,
+    Bar,
+    Button,
+    GearRow,
+    GearView,
+    IntentError,
+    Resolution,
+    StateDelta,
+)
+from aigm.rulesets.d20 import carry, equipment, kit, lasting, lights, riding, treasure
 from aigm.rulesets.d20 import fight as fights
 
 if TYPE_CHECKING:
@@ -154,6 +164,9 @@ def resolve(rules: D20, action: Action, state: JSON) -> Resolution:
             items[special] = items.get(special, 0) + 1
             fields = {"weapon": None, "items": items, IN_USE: _uses(char, "weapon", None)}
             return done(f"{who} puts {special} away in the pack", **fields)
+        if len(kept) + 1 >= rules.pack.at_hand:  # no room left at hand: into the pack
+            items[held] = items.get(held, 0) + 1
+            return done(f"{who} puts the {held} away in the pack", weapon=None, items=items)
         return done(f"{who} puts the {held} away", weapon=None, at_hand=[*kept, held])
     ground = list(fight.get(GROUND, [])) if fight else []
     if action.kind == "drop":
@@ -526,9 +539,9 @@ def buttons(rules: D20, char: JSON, state: JSON, up: bool, acts: bool, why: str)
 
     return [
         Button(
-            "draw", "Draw or swap", up and bool(kept), why or "No other weapon at hand.", pick(kept)
+            "draw", "Take in hand", up and bool(kept), why or "No other weapon at hand.", pick(kept)
         ),  # fmt: skip
-        Button("stow", "Put weapon away", up and bool(held), why or "No weapon in hand."),
+        Button("stow", "Put away", up and bool(held), why or "No weapon in hand."),
         Button("drop", "Drop", up and bool(droppable), why or "Nothing to drop.", pick(droppable)),
         Button(
             "pick_up_item",
@@ -565,3 +578,71 @@ def press(rules: D20, actor: str, button: str, option: str | None, state: JSON) 
         slot = place[0] if place else "armor" if option in rules.pack.armor else "helmet"
         return "put_on", {"slot": slot, "item": option}
     return button, ({"item": option} if option else {})
+
+
+MOVES = {"draw": "draw", "take": "pick_up_item", "stow": "stow"}
+"""Items drawer buttons (issue #582) and the fight panel button each one is; both say
+"Take in hand" or "Put away"."""
+
+
+def view(rules: D20, actor: str, state: JSON) -> GearView:
+    """The Items drawer by slot: worn, in hand, at hand, pack, with Take in hand and Put
+    away on weapon rows. A pack row's button sits behind a tap (``folded``). In a fight a
+    button shows only while the panel's would work, and pack rows have none: the panel's
+    Pick up takes from the pack and says why it can't."""
+    char = state["entities"][actor]
+    items, uses = _items(char), in_use(char)
+    panel = rules.panel(actor, state) if state.get("fight") else None
+    offered = {b.id: b for b in panel.buttons} if panel else None
+
+    def move(kind: str, name: str) -> Button | None:
+        panel_id = MOVES[kind]
+        label = "Put away" if kind == "stow" else "Take in hand"
+        if offered is not None:
+            pressed = offered.get(panel_id)
+            if not pressed or not pressed.enabled:
+                return None
+            if pressed.options and name not in dict(pressed.options):
+                return None
+        return Button(f"gear:{kind}:{name}", label)
+
+    def find(slot: str) -> str:
+        return uses.get(slot, {}).get("find") or str(char.get(slot))
+
+    worn = [
+        GearRow(find(s), state="down" if s == "helmet" and char.get(equipment.VISOR) else "")
+        for s in SLOTS
+        if char.get(s)
+    ]
+    hand: list[GearRow] = []
+    if rules._weapon(char):
+        broken = "damaged" if char.get("weapon_damaged") else ""
+        hand.append(GearRow(find("weapon"), state=broken, move=move("stow", "")))
+    if char.get("shield"):
+        hand.append(GearRow(find("shield")))
+    lit = lights.held(char)
+    if lit and lit != char.get("weapon") and items.get(lit):
+        hand.append(GearRow(lit, state="lit"))
+        items[lit] -= 1
+    kept = ready(char)
+    near = [GearRow(w, kept.count(w), move=move("draw", w)) for w in dict.fromkeys(kept)]
+    pack = []
+    for name, n in carry.carried({"items": items}).items():
+        place = _slot(rules, state, name)
+        base = place[1] if place and place[0] == "weapon" else name
+        wield = not panel and base in rules.pack.weapons and _hands_free(rules, char, base)
+        pack.append(GearRow(name, n, move=move("take", name) if wield else None, folded=True))
+    room = carry.capacity(rules.pack, char)
+    load = Bar("Load", carry.load(rules.pack, char), room) if room is not None else None
+    slots = (("Worn", worn), ("In hand", hand), ("At hand", near), ("Pack", pack))
+    return GearView(load, tuple((t, tuple(rows)) for t, rows in slots if rows))
+
+
+def press_move(rules: D20, actor: str, button: str, state: JSON) -> tuple[str, JSON]:
+    """The action kind and params for an Items drawer button, if the drawer offers it."""
+    rows = (r for _, rows in view(rules, actor, state).slots for r in rows)
+    row = next((r for r in rows if r.move and r.move.id == button), None)
+    if row is None:
+        raise IntentError(f"there is no button {button!r} now")
+    kind = button.split(":")[1]
+    return press(rules, actor, MOVES[kind], row.name if kind != "stow" else None, state)

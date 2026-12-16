@@ -2061,6 +2061,18 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 .inventory li { padding-block: var(--space-1); border-block-end: var(--stroke) solid var(--paper-edge); }
 .inventory summary { cursor: pointer; }
 .item-say { margin: var(--space-1) 0 0; color: var(--muted); font-style: italic; }
+/* Gear by slot (issue #582): the load first, then one line per item with its button. */
+.gear-load { margin-block-end: var(--space-2); font-size: .875rem; }
+.inventory .gear-slot { margin: var(--space-3) 0 0; font-size: 1rem; }
+.inventory .gear-rows li { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-2); min-block-size: 2.75rem; }
+.gear-rows li > details, .gear-rows li > span { flex: 1; min-inline-size: 0; overflow-wrap: anywhere; }
+.gear-rows form { flex: none; }
+.gear-rows li > span { align-self: center; }
+.gear-rows details form { margin-block-start: var(--space-2); }
+/* A pack row's fold is the way to its button: a full 44 px tap target. */
+.inventory .gear-rows li:has(> details) { padding-block: 0; }
+.gear-rows summary { padding-block: .6rem; }
+.item-state { color: var(--muted); font-size: .875rem; }
 
 /* Item notes under a turn (#283): gains and losses that code applied. */
 .item-notes { margin: var(--space-2) 0 0; padding: 0; list-style: none; font-size: .86rem; }

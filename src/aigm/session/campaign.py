@@ -80,6 +80,8 @@ from aigm.ruleset import (
     CreationStep,
     ExtraBars,
     FightBoards,
+    GearSlots,
+    GearView,
     HexBoards,
     ItemHints,
     Panel,
@@ -491,6 +493,8 @@ class SessionSummary:
     """What the party can take here (issue #569), or ``None``."""
     special_items: dict[str, FindView] = field(default_factory=dict)
     """The special finds the party carries, by item name (D-134)."""
+    gear: dict[str, GearView] = field(default_factory=dict)
+    """Each player character's gear by slot, where the ruleset gives it (issue #582)."""
 
 
 @dataclass(frozen=True)
@@ -1138,6 +1142,8 @@ class CampaignSession:
             label = f"I use {button.removeprefix('ability:')}"
         elif button.startswith("cast:"):  # a Cast button in the same drawer (D-101)
             label = f"I cast {button.removeprefix('cast:')}"
+        elif button.startswith("gear:"):  # Take in hand or Put away in the Items drawer (#582)
+            label = self._gear_label(button, actor)
         return self._play(label, wait=True, actor=actor, pressed=(button, option))
 
     @property
@@ -1532,7 +1538,25 @@ class CampaignSession:
             bonds=_bond_views(state),
             loot=loot_view(state, self.ruleset, state.pcs(self._player_id), lead),
             special_items=carried_finds(state, self.ruleset, state.pcs(self._player_id)),
+            gear=self._gear(state),
         )
+
+    def _gear_label(self, button: str, actor: str | None) -> str:
+        """The story line for an Items drawer button: its label and the item's name."""
+        with self._open():
+            state = self._state
+        if not isinstance(self.ruleset, GearSlots):
+            return button
+        view = self.ruleset.gear_view(actor or self._due(state), state.to_json())
+        rows = (r for _, rows in view.slots for r in rows)
+        row = next((r for r in rows if r.move and r.move.id == button), None)
+        return f"{row.move.label}: {row.name}" if row and row.move else button
+
+    def _gear(self, state: GameState) -> dict[str, GearView]:
+        if not isinstance(self.ruleset, GearSlots):
+            return {}
+        raw = state.to_json()
+        return {pc: self.ruleset.gear_view(pc, raw) for pc in state.pcs(self._player_id)}
 
     def _abilities(
         self, state: GameState

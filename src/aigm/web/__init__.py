@@ -409,8 +409,8 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
         rules = rules or pack
         # The form asks how many heroes; creation names them. Typed names still work for scripts.
         names = [part.strip() for part in character.split(",") if part.strip()]
-        if not names and heroes.isdigit():
-            names = [""] * int(heroes)
+        if not names and heroes in {str(n) for n in range(1, MAX_PARTY + 1)}:
+            names = [""] * int(heroes)  # checked first: no huge list from a forged form
         if (
             ruleset not in available()
             or not 1 <= len(names) <= MAX_PARTY

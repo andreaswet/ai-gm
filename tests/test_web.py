@@ -2208,8 +2208,9 @@ def test_the_form_asks_how_many_heroes_and_creation_names_them(
         tmp_path / "campaigns" / "plain.sqlite3", providers_factory=fake_providers
     )
     assert [n for _, n, _ in plain.summary().party] == ["Hero", "Hero 2"]
-    none = client.post("/campaigns", data={**form, "name": "none", "heroes": "0"})
-    assert none.status_code == 400
+    for count in ("0", "7", "1000000000", "9" * 30):  # bounded before any list is made
+        none = client.post("/campaigns", data={**form, "name": "none", "heroes": count})
+        assert none.status_code == 400
 
 
 def test_the_creator_shows_pictures_from_the_rules_pack(client: TestClient, tmp_path: Path) -> None:

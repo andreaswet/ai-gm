@@ -221,7 +221,6 @@ def test_the_main_play_path(server: str, browser: object, size: str) -> None:
     page.fill("input[name=password]", PASSWORD)
     page.locator("form button[type=submit]").click()
     page.fill("#name", f"check-{size}")
-    page.fill("#character", "Wren")
     page.select_option("#ruleset", "d20:sample")  # one Rules list: ruleset and pack (D-166)
     page.select_option("#setting", "forest-road")
     page.select_option("#start", "cutpurse_ambush")
@@ -231,11 +230,16 @@ def test_the_main_play_path(server: str, browser: object, size: str) -> None:
     assert tick["width"] < 40 and tick["x"] - words["x"] < 8
     page.locator("form:has(#name) button[type=submit]").click()
 
-    # 1. The creator: the typed name is kept, one pick by hand, then Roll the rest.
-    expect(page).to_have_title(re.compile("^Make Wren"))
+    # 1. The creator: one pick by hand, Roll the rest, then the name is typed here (D-174).
     page.locator("button.option").first.click()
     page.wait_for_load_state()
     page.locator("button[name=action][value=roll_rest]").first.click()
+    page.wait_for_load_state()
+    page.goto(page.url.split("?")[0].split("#")[0] + "?step=name")
+    page.fill("#own-name", "Wren")
+    page.locator("form.free-text:has(#own-name) button").click()
+    page.wait_for_load_state()
+    expect(page).to_have_title(re.compile("^Make Wren"))
     page.locator("button[name=action][value=finish]").first.click()
     page.wait_for_load_state()
 
@@ -373,7 +377,6 @@ def test_a_new_job_shows_on_the_jobs_button(server: str, browser: object, size: 
     page.fill("input[name=password]", PASSWORD)
     page.locator("form button[type=submit]").click()
     page.fill("#name", f"news-{size}")
-    page.fill("#character", "Wren")
     page.select_option("#ruleset", "simple_d6")
     page.locator("form:has(#name) button[type=submit]").click()
     page.wait_for_load_state()

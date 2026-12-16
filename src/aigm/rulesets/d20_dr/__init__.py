@@ -1453,14 +1453,15 @@ class D20DR:
         cured = [c for c in held if c in treatment.cures]
         for condition in cured:  # lasting and timed alike
             sheet.lift_condition(changes, target, condition)
+        cures = f", ends {', '.join(cured)}" if cured else ""
         if features.no_rest_heal(self.pack.features, changes[target]):
-            gained = 0  # stopping the bleeding and curing still work
+            healed = f"{whom} can't heal this way"  # stopping bleeding and cures still work
         else:
             gained = sheet.heal(changes, target, sheet.roll(dice, treatment.heal, "treatment"))
-        cures = f", ends {', '.join(cured)}" if cured else ""
+            healed = f"heals {gained}"
         return Resolution(
             True,
-            f"{who} treats {whom} with {kit}: heals {gained}{cures}",
+            f"{who} treats {whom} with {kit}: {healed}{cures}",
             deltas=changes.deltas,
         )
 

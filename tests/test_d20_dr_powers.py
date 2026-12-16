@@ -95,6 +95,9 @@ def test_no_rest_heal_stops_resting_and_treatment(rs):
     rest = rs.resolve(Action("rest", "ann", {"length": "short"}), state, Dice(1))
     assert "can't heal by resting" in rest.summary
     assert not any(d.path == "hp" for d in rest.deltas)
+    state["entities"]["ann"]["items"] = {k: 1 for k in rs.pack.treatment.items[:1]}
+    treat = rs.resolve(Action("treat", "ann", {"target": "ann"}), state, Dice(1))
+    assert treat.summary.endswith(": Ann can't heal this way")
 
 
 def test_hunger_costs_hp_at_dawn_unless_they_fed(rs):

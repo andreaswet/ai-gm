@@ -1449,12 +1449,13 @@ class TurnPipeline:
             resolution = replace(resolution, deltas=deltas)
 
         rules_location = new_state.scene.location
+        # A refused action leaves the fight and the hero's turn as they were (D-133);
+        # decided before upkeep, whose own resolution must not count as the action's.
+        refused = (intent_error is not None or resolution_failed) and resolution is None
         # 3a. Rules that run every turn, such as death rolls (D-035)
         new_state, resolution = self._upkeep(new_state, resolution, dice, turn)
 
         # 3b. The foes' attacks, after the player's action (D-033)
-        # A refused action leaves the fight and the hero's turn as they were (D-133).
-        refused = (intent_error is not None or resolution_failed) and resolution is None
         if (foes or new_state.fight) and not (refused and state.fight):
             new_state, resolution = self._resolve_attacks(
                 action or Action(FREEFORM, defender, foes=foes, board=board),

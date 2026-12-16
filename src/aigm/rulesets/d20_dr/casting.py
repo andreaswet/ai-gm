@@ -677,9 +677,13 @@ def dawn(pack: RulesPack, changes: Changes, party: list[str], dice: Dice) -> Non
             if any(f.dries_out for f in held) and type(char.get(SOAKED)) is int:
                 if char[SOAKED] < today:  # days spent dead are not dry days
                     changes.set(eid, SOAKED, today)
-            if type(char.get(DAWN)) is int and char[DAWN] <= today:
-                # Nor hungry ones: a day begun dead is settled through the next dawn.
-                changes.set(eid, DAWN, today + 1)
+            if type(char.get(DAWN)) is int and char[DAWN] < today:
+                changes.set(eid, DAWN, today)  # nor hungry ones
+            if any(f.hunger for f in held):  # a day begun dead costs no hunger
+                old = char.get(FED) if isinstance(char.get(FED), list) else []
+                if today not in old:
+                    fed = [d for d in old if type(d) is int]
+                    changes.set(eid, FED, sorted({*fed, today})[-3:])
             continue
         hunger = [f.hunger for f in held if f.hunger]
         luck = [f.daily_luck for f in held if f.daily_luck]

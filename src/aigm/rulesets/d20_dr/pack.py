@@ -22,6 +22,8 @@ Tables:
 - Weapons, armor, hats, guns and foe sheets: see :mod:`aigm.rulesets.d20_dr.gear`.
 - ``[ships.<id>]``: ship types, see :mod:`aigm.rulesets.d20_dr.ships`.
 - ``[sea]``: sea fights, see :mod:`aigm.rulesets.d20_dr.sea`.
+- ``[magic]``, ``[relics]``, ``[rituals]``, ``[[mishaps]]``: see
+  :mod:`aigm.rulesets.d20_dr.magic`.
 """
 
 from __future__ import annotations
@@ -38,6 +40,8 @@ from aigm.rulesets.d20_dr.features import Feature
 from aigm.rulesets.d20_dr.features import read as read_features
 from aigm.rulesets.d20_dr.gear import Gear
 from aigm.rulesets.d20_dr.gear import read as read_gear
+from aigm.rulesets.d20_dr.magic import Magic
+from aigm.rulesets.d20_dr.magic import read as read_magic
 from aigm.rulesets.d20_dr.rolls import Roll, roll_of
 from aigm.rulesets.d20_dr.sea import Sea
 from aigm.rulesets.d20_dr.sea import read as read_sea
@@ -166,6 +170,8 @@ class RulesPack:
     """Ship types (D-123)."""
     sea: Sea | None = None
     """The sea-fight board, range, DR and sinking table (D-123); ``None`` without ships."""
+    magic: Magic | None = None
+    """Relics, rituals and mishaps (issue #486); ``None`` without them."""
 
     def modifier(self, total: int) -> int:
         """The ability modifier for a 3d6 (or best-of-4d6) total."""
@@ -301,6 +307,7 @@ def parse(data: dict[str, Any]) -> RulesPack:
         ),
         ships=read_ships(data),
         sea=read_sea(data),
+        magic=read_magic(data, gear.conditions),
     )
 
 

@@ -715,3 +715,74 @@ text = "A great blast tears her apart."
 up_to = 8
 effect = "magazine"
 text = "The powder store goes up."
+
+# --- relics, rituals and mishaps (issue #486) ---
+
+[magic]
+dr = 12
+stun = "stunned"
+fumble_hp = "d2"
+casts = "d4"
+armor = 1
+armor_by_class = { diver = 2 }
+no_rituals = ["brawler"]
+metal = ["Spear"]
+
+[relics."Bone whistle"]
+effect = "harm"
+roll = "d6"
+spirit = true
+text = "A shriek no one should hear."
+
+[relics."Glass eye"]
+effect = "note"
+roll = "d4"
+spirit = true
+unit = "rounds"
+text = "Hidden doors glimmer."
+
+[relics."Last coin"]
+effect = "revive"
+once = true
+
+[relics."Salt cup"]
+effect = "heal"
+roll = "d6"
+spirit = true
+
+[rituals."Sea legs"]
+effect = "note"
+roll = "d4"
+spirit = true
+unit = "hours"
+text = "A few may breathe the sea."
+
+[rituals."Drowning curse"]
+effect = "condition"
+condition = "entangled"
+roll = "d6"
+save = 12
+
+[rituals."Cold fire"]
+effect = "harm"
+target = "many"
+roll = "d6"
+
+[[mishaps]]
+effect = "self_harm"
+roll = "d2"
+text = "The sea bites back."
+
+[[mishaps]]
+effect = "forget"
+text = "The words are gone."
+
+[[mishaps]]
+effect = "learn"
+text = "Whispers teach a new rite."
+
+[[mishaps]]
+effect = "raise"
+ability = "spirit"
+amount = 1
+text = "Something old looks out of your eyes."

@@ -10,6 +10,7 @@ the book's own words (D-122); no book text is in this repo.
 from __future__ import annotations
 
 import copy
+from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
 
@@ -37,6 +38,7 @@ from aigm.ruleset import (
     UnknownTargetError,
 )
 from aigm.rulesets.d20_dr import (
+    casting,
     creation,
     effects,
     features,
@@ -50,14 +52,17 @@ from aigm.rulesets.d20_dr import (
     voyage,
     yard,
 )
+from aigm.rulesets.d20_dr.magic import Effect
 from aigm.rulesets.d20_dr.pack import ABILITIES, RulesPack, load_rules_pack
 from aigm.rulesets.d20_dr.sea import HEADINGS, STORES, Sea
 from aigm.rulesets.d20_dr.sheet import Changes
 
 SEA_FIGHT_ACTIONS = ("ship_turn", "crew_morale", "sing")
+MAGIC_TESTS = ("use_relic", "cast_ritual")  # their Spirit tests take luck
 """What may be done in a sea fight: the ship's turn, and a morale test the GM calls."""
 CODE_ONLY = (
     *ABILITIES,
+    *casting.SHEET_KEYS,
     "hp",
     "max_hp",
     "luck",
@@ -230,6 +235,11 @@ class D20DR:
                 f"{h.id}: {h.name}" + (f" ({h.text})" if h.text else "") for h in hands.values()
             ),
         }
+        magic = self.pack.magic
+        relics, rituals = (magic.relics, magic.rituals) if magic is not None else ({}, {})
+        relic = {**({"enum": list(relics)} if relics else {"type": "string"})}
+        ritual = {**({"enum": list(rituals)} if rituals else {"type": "string"})}
+        targets = {"type": "array", "items": {"type": "string"}}
         songs = self.pack.sea.shanties if self.pack.sea is not None else {}
         song = {
             **({"enum": list(songs)} if songs else {"type": "string"}),
@@ -368,6 +378,42 @@ class D20DR:
                                 "what": {"type": "string"},
                             },
                         },
+                    },
+                },
+                {
+                    "description": "Use a relic the character carries (its power works, "
+                    "then a Spirit test). Name the targets when it has any.",
+                    "properties": {
+                        "kind": {"const": "use_relic"},
+                        "params": {"properties": {"relic": relic, "targets": targets}},
+                    },
+                },
+                {
+                    "description": "Cast a ritual the character knows: a Spirit test from "
+                    "the day's casts. time: action, minute (DR -2) or hour (DR -4); duress: "
+                    "DR added when pressed; blood: HP spent, DR -1 each; helper: the id of "
+                    "another caster here who knows it and casts too (they test as well). "
+                    "A failure brings a mishap.",
+                    "properties": {
+                        "kind": {"const": "cast_ritual"},
+                        "params": {
+                            "properties": {
+                                "ritual": ritual,
+                                "targets": targets,
+                                "time": {"enum": list(casting.TIMES)},
+                                "duress": {"type": "integer"},
+                                "blood": {"type": "integer"},
+                                "helper": {"type": "string"},
+                            },
+                        },
+                    },
+                },
+                {
+                    "description": "The character learns a ritual (from a tome, a teacher "
+                    "or the story).",
+                    "properties": {
+                        "kind": {"const": "learn_ritual"},
+                        "params": {"properties": {"ritual": ritual}},
                     },
                 },
                 {
@@ -533,6 +579,9 @@ class D20DR:
             "crew_event": self._crew_event,
             "crew_specialist": self._crew_specialist,
             "sing": self._sing,
+            "use_relic": self._use_relic,
+            "cast_ritual": self._cast_ritual,
+            "learn_ritual": self._learn_ritual,
             "learn_shanty": self._learn_shanty,
             "share_plunder": self._share_plunder,
             "ship_turn": self._ship_turn,
@@ -879,6 +928,80 @@ class D20DR:
         here, block, _ = self._at_rest(action, state, changes)
         yard.stow(changes, here, block, action.params)
         return self._done(here, "cargo", changes)
+
+    def _magic_here(self, state: JSON, actor: str) -> tuple[set[str], list[str]]:
+        here = {*((state.get("scene") or {}).get("present") or ()), actor}
+        return here, self._pcs(state, actor)
+
+    def _ready_targets(
+        self, action: Action, changes: Changes, dice: Dice, table: Mapping[str, Effect]
+    ) -> None:
+        """Give a harmful power's targets with no HP yet their fight numbers, as a first
+        attack would."""
+        name = casting.find(table, action.params.get("relic") or action.params.get("ritual"))
+        if name is None or table[name].effect != "harm":
+            return
+        for target in action.params.get("targets") or ():
+            if isinstance(target, str) and target in changes and target != action.actor:
+                if changes[target].get("kind") not in NOT_FIGHTERS:
+                    found = next((f for f in action.foes if f.id == target), Foe(target))
+                    self._first_fight(changes, found, dice)
+
+    def _magic_result(
+        self, ok: bool, summary: str, changes: Changes, strike: fight.Strike | None
+    ) -> Resolution:
+        details: JSON = {"notes": changes.notes}
+        if strike is not None:  # a Spirit test that luck can change
+            details["test"] = _test_record(self.pack.abilities["spirit"].name, strike)
+        return Resolution(ok, summary, deltas=changes.deltas, details=details)
+
+    def _use_relic(
+        self,
+        action: Action,
+        state: JSON,
+        changes: Changes,
+        dice: Dice,
+        over: fight.Overrides | None = None,
+    ) -> Resolution:
+        if self.pack.magic is not None:
+            self._ready_targets(action, changes, dice, self.pack.magic.relics)
+        here, party = self._magic_here(state, action.actor)
+        ok, strike = casting.use_relic(
+            self.pack, changes, action.actor, action.params, dice, here, party, over
+        )
+        summary = f"{changes.name(action.actor)} uses a relic"
+        return self._magic_result(ok, summary, changes, strike)
+
+    def _cast_ritual(
+        self,
+        action: Action,
+        state: JSON,
+        changes: Changes,
+        dice: Dice,
+        over: fight.Overrides | None = None,
+    ) -> Resolution:
+        if state.get("fight") and action.params.get("time", "action") != "action":
+            raise IntentError("in a fight a ritual takes an action, not a minute or an hour")
+        if self.pack.magic is not None:
+            self._ready_targets(action, changes, dice, self.pack.magic.rituals)
+        here, party = self._magic_here(state, action.actor)
+        ok, strike = casting.cast(
+            self.pack, changes, action.actor, action.params, dice, here, party, over
+        )
+        who = changes.name(action.actor)
+        summary = (
+            f"{who} has no rituals left today"
+            if ok is None
+            else f"{who} casts a ritual" + ("" if ok else ", and it fails")
+        )
+        return self._magic_result(bool(ok), summary, changes, strike)
+
+    def _learn_ritual(
+        self, action: Action, state: JSON, changes: Changes, dice: Dice
+    ) -> Resolution:
+        found = casting.learn(self.pack, changes, action.actor, action.params.get("ritual"))
+        summary = f"{changes.name(action.actor)} learns {found}"
+        return Resolution(True, summary, deltas=changes.deltas, details={"notes": changes.notes})
 
     def _sing(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
         sea = self.pack.sea
@@ -1443,17 +1566,31 @@ class D20DR:
             raise IntentError(f"no choice {pick.choice!r} is offered")
         spent = [*(resolution.details.get("luck_spent") or ()), pick.option]
         test = resolution.details["test"]
+        magic = action.kind in MAGIC_TESTS
         over = fight.Overrides(
-            d20=None if pick.option == "reroll" else test.get("d20"),
+            # Magic may roll its Spirit test twice: its kept rolls give the d20s back.
+            d20=None if pick.option == "reroll" or magic else test.get("d20"),
             dr_shift=fight.LUCK_DR * spent.count("dr"),
             max_damage="max" in spent,
             no_fumble="fumble" in spent,
         )
         changes = Changes(state)
         changes.acted = _acted_before(state, action)
-        handler = {"test": self._test, "escape": self._escape}.get(action.kind, self._attack)
+        handler = {
+            "test": self._test,
+            "escape": self._escape,
+            "use_relic": self._use_relic,
+            "cast_ritual": self._cast_ritual,
+        }.get(action.kind, self._attack)
         # A reroll rolls everything anew; any other spend keeps the other rolls as they fell.
-        kept = resolution.details.get("rolls") if pick.option != "reroll" else None
+        # Magic rerolls only its Spirit tests (the caster's and a helper's): the day's casts
+        # and the power's rolls stay.
+        kept = resolution.details.get("rolls") if pick.option != "reroll" or magic else None
+        if magic and pick.option == "reroll" and isinstance(kept, list):
+            spirit = self.pack.abilities["spirit"].name
+            casters = [action.actor, action.params.get("helper")]
+            labels = {f"{changes.name(c)} {spirit}" for c in casters if c in changes}
+            kept = [r for r in kept if not (isinstance(r, dict) and r.get("label") in labels)]
         start = len(dice.log)
         rolling = fight.KeptDice(dice, list(kept)) if isinstance(kept, list) else dice
         again = handler(action, state, changes, rolling, over)
@@ -1469,6 +1606,9 @@ class D20DR:
             "own": len(mine),
             "rolls": fight.rolls_since(dice, start),
         }
+        if magic and isinstance(rolling, fight.KeptDice):
+            # A power not rolled this time (the test failed) keeps its roll for a later spend.
+            details["rolls"] = [*details["rolls"], *rolling.unused()]
         return Resolution(again.success, again.summary, [*kept, *mine], details)
 
     def defence_choices(
@@ -1540,11 +1680,7 @@ class D20DR:
 
     def _skipping(self, char: JSON, clock: int) -> str | None:
         """The active condition that costs the character their turn, if any."""
-        for condition in effects.active(char, clock):
-            rule = self.pack.gear.conditions.get(condition)
-            if rule is not None and rule.skip_turn:
-                return condition
-        return None
+        return fight.skipping(self.pack, char, clock)
 
     def upkeep(self, state: JSON, dice: Dice) -> Resolution | None:
         """Those bleeding out die when their time runs out."""
@@ -1584,6 +1720,9 @@ class D20DR:
             return type(value) is int and 2 <= value <= 20
         if delta.path == "armor":
             return type(value) is int and value in fight.ARMOR_DIE
+        if delta.path == "rituals":
+            known = self.pack.magic.rituals if self.pack.magic is not None else {}
+            return isinstance(value, list) and all(r in known for r in value)
         if delta.path == "coins":  # kept by code (issue #323)
             units = self.coin_units()
             return isinstance(value, dict) and all(

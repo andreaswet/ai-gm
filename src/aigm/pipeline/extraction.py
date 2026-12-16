@@ -679,20 +679,25 @@ def _is_id_list(value: Any) -> bool:
 
 
 def _presence_deltas(
-    before: Scene, now: Scene, report: SceneReport, pcs: Collection[str]
+    before: Scene,
+    now: Scene,
+    report: SceneReport,
+    pcs: Collection[str],
+    companions: Collection[str] = (),
 ) -> list[StateDelta]:
     """Who joins and leaves the scene, given the scene ``now`` (after any move).
 
     People stay until they leave (``left``) or the location changes. A move
-    keeps the player, those in ``came_along`` and anyone present who is also
-    listed in ``arrived``; everyone else is left behind. If ``came_along`` is
+    keeps the player, the ``companions`` code says travel along (D-158), those in
+    ``came_along`` and anyone present who is also listed in ``arrived``; everyone
+    else is left behind. If ``came_along`` is
     missing or invalid, only ``arrived`` counts, as in D-019. The player never
     arrives or leaves, and neither does any other player character. IDs that aren't
     entities are rejected when the delta is applied. See D-019 and D-021.
     """
     arrived, left = report.arrived, report.left
     moved = now.location != before.location
-    coming = set(arrived) | set(report.came_along or [])
+    coming = set(arrived) | set(report.came_along or []) | set(companions)
     present = list(now.present)
     deltas: list[StateDelta] = []
     for eid in now.present:

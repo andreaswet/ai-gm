@@ -20,7 +20,7 @@ from aigm.pipeline.minds import (
     people_brief,
     people_sheets,
 )
-from aigm.pipeline.people import SHEET
+from aigm.pipeline.people import PUBLIC, SHEET
 from aigm.ruleset import StateDelta
 from aigm.session import CampaignSession
 
@@ -230,7 +230,9 @@ def test_people_sheets_lists_each_sheet_once_without_secrets_or_public_fields() 
     # At step 1 the description is one short line, so the narrator gets the looks (D-152).
     sheets = people_sheets(state, ["pc"])
     assert sheets == '- Brannoc (brannoc): {"looks": "Broad.", "past": "A bad pour."}'
-    state.entities["brannoc"].attrs[SHEET]["step"] = 2
+    state.entities["brannoc"].attrs[SHEET]["step"] = 2  # a sheet missing public fields
+    assert '"looks": "Broad."' in people_sheets(state, ["pc"])  # formed no description
+    state.entities["brannoc"].attrs[SHEET].update(dict.fromkeys(PUBLIC, "Broad."))
     sheets = people_sheets(state, ["pc"])
     assert sheets == '- Brannoc (brannoc): {"past": "A bad pour."}'
     brief = people_brief(state, ["pc"], {}, sheets=False)

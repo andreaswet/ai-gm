@@ -194,7 +194,8 @@ def people_sheets(state: GameState, pcs: Collection[str]) -> str:
         attrs = state.entities[eid].attrs
         sheet = attrs.get(SHEET)
         if isinstance(sheet, dict):
-            hidden = skip | set(PUBLIC) if sheet.get(STEP) == 2 else skip
+            formed = sheet.get(STEP) == 2 and all(isinstance(sheet.get(k), str) for k in PUBLIC)
+            hidden = skip | set(PUBLIC) if formed else skip
             own = {k: v for k, v in sheet.items() if k not in hidden}
             lines.append(f"- {entity_title(attrs)} ({eid}): {json.dumps(own, sort_keys=True)}")
     return "\n".join(lines)

@@ -223,9 +223,10 @@ def check_extracted(
 
 
 def matters(attrs: JSON) -> bool:
-    """Whether a person has started to matter: their sheet has step 2 (D-068, D-152)."""
+    """Whether a person has started to matter: their sheet has step 2, or they travel with
+    the party, sheet or not (D-068, D-152)."""
     sheet = attrs.get(SHEET)
-    return isinstance(sheet, dict) and sheet.get(STEP, 1) >= 2
+    return attrs.get("companion") is True or (isinstance(sheet, dict) and sheet.get(STEP, 1) >= 2)
 
 
 def shortened(text: str, limit: int = MINOR_WORDS) -> str:

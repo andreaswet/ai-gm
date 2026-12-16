@@ -56,6 +56,7 @@ def test_a_new_person_and_a_rewrite_are_cut_until_they_matter() -> None:
 def test_matters_reads_the_sheet_step() -> None:
     assert not matters({}) and not matters({"sheet": {"step": 1}})
     assert matters({"sheet": {"step": 2}})
+    assert matters({"companion": True})  # a companion whose sheet never got written
 
 
 def test_the_extractor_sees_the_sheet_step() -> None:

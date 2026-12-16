@@ -17,7 +17,7 @@ much the person matters.
   only when the person has none. The public sheet fields (looks, public life, voice, fighting,
   temperament) go to the narrator with the rest of the sheet, so nothing is lost.
 - **People who matter** (sheet at step 2: met again in a later scene, a relationship step moved, or
-  they joined, D-068): step 2 writes the full description from the public sheet fields, and the
+  they joined, D-068; or a companion, even one whose sheet was never written): step 2 writes the full description from the public sheet fields, and the
   extractor may rewrite it up to D-032's 100 words with what the player has seen or been told.
 - The extractor sees the sheet's `step` (added to D-151's list) so it knows which limit applies.
 

@@ -6,7 +6,7 @@
     {% set current, maximum = entity.health %}
     <div class="cast-health{% if current == 0 %} down{% endif %}">
       <meter min="0" max="{{ maximum }}" value="{{ current }}" aria-label="{{ entity.title }} HP"></meter>
-      <span>{{ current }}/{{ maximum }} HP{% if current == 0 %} · Down{% endif %}</span>
+      <span>{{ current }}/{{ maximum }} HP{% if current == 0 %} · <span class="down-word">Down</span>{% endif %}</span>
     </div>
   {% endif %}
   {% for bar in entity.bars %}
@@ -16,21 +16,21 @@
     </div>
   {% endfor %}
 {% endmacro %}
-{% macro inventory(sheet) %}
+{% macro inventory(sheet, who) %}
   {% set items = sheet.get("items") if sheet.get("items") is mapping else {} %}
   {% set coins = sheet.get("coins") if sheet.get("coins") is mapping else {} %}
-  {% if items or coins %}
-  <section class="inventory" aria-label="Items">
-    <h3 class="kicker">Items</h3>
+  <section class="inventory" aria-label="{{ who }}'s items">
+    {% if summary.party|length > 1 %}<h3>{{ who }}</h3>{% endif %}
     {% if coins %}<p class="coins">Coins: {% for coin, count in coins.items() %}{{ count }} {{ coin }}{% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+    {% if items %}
     <ul>
       {% for item, count in items.items() %}
       {% set find = summary.special_items.get(item) %}
       <li>{% if find %}<details><summary>{{ item }} <span class="roll-badge">Special</span><span class="find-base">{{ find.kind }}</span></summary><p class="find-effect">{{ find.effect }}</p>{% if summary.item_hints.get(item) %}<p class="item-say">“{{ summary.item_hints[item] }}”</p>{% endif %}{% if find.history %}<p class="item-say">{{ find.history }}</p>{% endif %}</details>{% elif summary.item_hints.get(item) %}<details><summary>{{ item }}{% if count > 1 %} × {{ count }}{% endif %}</summary><p class="item-say">“{{ summary.item_hints[item] }}”</p></details>{% else %}{{ item }}{% if count > 1 %} × {{ count }}{% endif %}{% endif %}</li>
       {% endfor %}
     </ul>
+    {% elif not coins %}<p class="muted">Nothing carried.</p>{% endif %}
   </section>
-  {% endif %}
 {% endmacro %}
 {% macro name_plate(entity, in_party) %}
   <li class="name-plate{% if in_party %} in-party{% endif %}{% if entity.foe %} foe{% endif %}">
@@ -105,8 +105,13 @@
   </li>
 {% endblock %}
 {% block page %}
+  {% set kept = namespace(items=false) %}
+  {% if summary %}{% for sheet in [summary.sheet] + summary.party|map(attribute=2)|list %}{% if "items" in sheet or "coins" in sheet %}{% set kept.items = true %}{% endif %}{% endfor %}{% endif %}
   <div class="wrapper">
     <div class="folio single-play">
+      {% if scene and (scene.clock or scene.place_chain) %}
+      <p class="place-line" aria-hidden="true">{% if scene.clock %}<span>{{ scene.clock }}</span>{% endif %}{% if scene.clock and scene.place_chain %} · {% endif %}{{ scene.place_chain[:2]|map(attribute="title")|join(" · ") }}</p>
+      {% endif %}
       {% if scene and (scene.present or (scene.player and scene.player.health is not none)) %}
       {% set party_ids = summary.party|map(attribute=0)|list if summary else [] %}
       <aside class="scene-rail" aria-labelledby="cast-heading">
@@ -441,7 +446,8 @@
             {% for pc_id, pc_name, _ in summary.party %}<option value="{{ pc_id }}">{{ pc_name }}</option>{% endfor %}
           </select>
           {% endif %}
-          {% if summary %}<button class="button secondary" id="open-sheet" type="button" aria-controls="character-sheet" aria-haspopup="dialog">Character sheet</button>{% endif %}
+          {% if summary %}<button class="button secondary" id="open-sheet" type="button" aria-controls="character-sheet" aria-haspopup="dialog">Sheet</button>
+          {% if kept.items %}<button class="button secondary" id="open-items" type="button" aria-controls="items" aria-haspopup="dialog">Items</button>{% endif %}{% endif %}
           {% if summary and summary.abilities %}<button class="button secondary" id="open-abilities" type="button" aria-controls="abilities" aria-haspopup="dialog">Abilities</button>{% endif %}
           {% if summary and (summary.jobs or summary.rumors) %}<button class="button secondary" id="open-jobs" type="button" aria-controls="jobs" aria-haspopup="dialog">Jobs</button>{% endif %}
         </div>
@@ -471,7 +477,7 @@
       <dialog class="drawer" id="character-sheet" aria-labelledby="sheet-label character-name">
         <header class="sheet-heading">
           <div>
-            <p class="kicker" id="sheet-label">Character sheet</p>
+            <p class="kicker" id="sheet-label">Sheet</p>
             <h2 id="character-name">{{ summary.player_name }}</h2>
           </div>
           <form method="dialog"><button class="button secondary">Close</button></form>
@@ -487,7 +493,6 @@
           {% endfor %}
           {% for label, value in summary.sheet_facts.get(summary.player_id, ()) %}<div><dt>{{ label }}</dt><dd>{{ value }}</dd></div>{% endfor %}
         </dl>
-        {{ inventory(summary.sheet) }}
         {{ bonds(summary.player_id) }}
         {% for pc_id, pc_name, pc_sheet in summary.party[1:] %}
         <h3>{{ pc_name }}</h3>
@@ -498,10 +503,19 @@
           {% endfor %}
           {% for label, value in summary.sheet_facts.get(pc_id, ()) %}<div><dt>{{ label }}</dt><dd>{{ value }}</dd></div>{% endfor %}
         </dl>
-        {{ inventory(pc_sheet) }}
         {{ bonds(pc_id) }}
         {% endfor %}
       </dialog>
+      {% if kept.items %}
+      <dialog class="drawer" id="items" aria-labelledby="items-heading">
+        <header class="sheet-heading">
+          <h2 id="items-heading">Items</h2>
+          <form method="dialog"><button class="button secondary">Close</button></form>
+        </header>
+        {{ inventory(summary.sheet, summary.player_name) }}
+        {% for pc_id, pc_name, pc_sheet in summary.party[1:] %}{{ inventory(pc_sheet, pc_name) }}{% endfor %}
+      </dialog>
+      {% endif %}
       {% if summary.abilities %}
       <dialog class="drawer" id="abilities" aria-labelledby="abilities-heading">
         <header class="sheet-heading">

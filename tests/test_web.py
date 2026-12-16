@@ -1595,7 +1595,10 @@ def test_combat_roll_slip_and_scene_health(web_config: Path) -> None:
     assert "<strong>Miller</strong>" in play
     rail = play.split('<ul class="cast-list">', 1)[1].split("</ul>", 1)[0]
     assert rail.index("<strong>Rowan</strong>") < rail.index("Also here") < rail.index("Miller")
-    assert 'class="cast-health down"' in play and "0/2 HP · Down" in play
+    assert (
+        'class="cast-health down"' in play
+        and '0/2 HP · <span class="down-word">Down</span>' in play
+    )
     assert "9/10 HP" in play and "<dt>HP</dt><dd>9 / 10</dd>" in play
 
 
@@ -2192,6 +2195,12 @@ def test_the_character_sheet_lists_items_with_usage_examples(
     assert "I throw the flask of oil at the wolf" in page
     assert "<li>Rope</li>" in page and "<dt>Items</dt>" not in page
     assert "Coins: 1 crown, 4 penny" in page and "<dt>Coins</dt>" not in page
+    # Items have their own drawer and button, not a part of the sheet.
+    assert 'id="open-items"' in page and 'aria-controls="items"' in page
+    drawer = page.split('<dialog class="drawer" id="items"', 1)[1].split("</dialog>", 1)[0]
+    assert "<li>Rope</li>" in drawer
+    sheet = page.split('id="character-sheet"', 1)[1].split("</dialog>", 1)[0]
+    assert "<li>Rope</li>" not in sheet
 
 
 def test_item_changes_show_under_the_turn(client: TestClient, tmp_path: Path) -> None:

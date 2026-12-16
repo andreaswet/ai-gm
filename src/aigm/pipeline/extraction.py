@@ -40,6 +40,7 @@ CODE_ONLY = (
     "founder",
     "sheet",
     "sheet_tries",
+    "more_tries",
     "knows_player",
     "relationship",
     "companion",

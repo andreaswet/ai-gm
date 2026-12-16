@@ -110,6 +110,7 @@ HIDDEN = (
     "notes",
     "sheet",
     "sheet_tries",
+    "more_tries",
     "relationship",
     "knows_player",
     "companionship",

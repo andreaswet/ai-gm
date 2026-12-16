@@ -160,6 +160,7 @@ from aigm.pipeline.orders import (
 )
 from aigm.pipeline.people import (
     MORE_SCHEMA,
+    MORE_TRIES,
     PERSONALITIES,
     SHEET,
     SHEET_TRIES,
@@ -360,8 +361,8 @@ class TurnPrompts:
     judge: PromptTemplate
     foe: PromptTemplate
     foe_choice: PromptTemplate = field(default_factory=lambda: load_prompt("foe_choice", 3))
-    sheet: PromptTemplate = field(default_factory=lambda: load_prompt("sheet", 3))
-    sheet_more: PromptTemplate = field(default_factory=lambda: load_prompt("sheet_more", 2))
+    sheet: PromptTemplate = field(default_factory=lambda: load_prompt("sheet", 4))
+    sheet_more: PromptTemplate = field(default_factory=lambda: load_prompt("sheet_more", 3))
     summary: PromptTemplate = field(default_factory=lambda: load_prompt("summary", 1))
     jobs: str = field(default_factory=lambda: load_fragment("jobs", 1))
     """How to make up a good job, added to the narrator's brief (D-064)."""
@@ -418,8 +419,8 @@ class TurnPrompts:
         judge: int = 1,
         foe: int = 3,
         foe_choice: int = 3,
-        sheet: int = 3,
-        sheet_more: int = 2,
+        sheet: int = 4,
+        sheet_more: int = 3,
         summary: int = 1,
     ) -> TurnPrompts:
         """Load the given revision of each prompt from ``prompts/``; defaults are the latest."""
@@ -2109,7 +2110,7 @@ class TurnPipeline:
     ) -> GameState:
         """Write people sheets, at most ``SHEETS_PER_TURN`` a turn. A sheet that fails the
         checks is dropped whole; the person gets another try the next time they're due, up to
-        ``MAX_SHEET_TRIES`` refused step 1 sheets."""
+        ``MAX_SHEET_TRIES`` refused sheets for each step."""
         if self.providers.sheet is None:
             return state
         pcs = state.pcs(self.player_id)
@@ -2149,10 +2150,11 @@ class TurnPipeline:
             if reason := check(data, state, eid):
                 log.warning("turn %d: dropped sheet for %r: %s", state.turn, eid, reason)
                 dropped.append(DroppedDelta({"sheet": eid, "output": text}, reason))
-                if new:  # count it, so a sheet that keeps failing stops costing a call
-                    tries = state.entities[eid].attrs.get(SHEET_TRIES, 0) + 1
-                    count = [StateDelta("set", eid, SHEET_TRIES, tries)]
-                    state = _apply_scene(self.ruleset, state, count, state.turn, extracted, dropped)
+                # count it, so a sheet that keeps failing stops costing a call
+                key = SHEET_TRIES if new else MORE_TRIES
+                tries = state.entities[eid].attrs.get(key, 0) + 1
+                count = [StateDelta("set", eid, key, tries)]
+                state = _apply_scene(self.ruleset, state, count, state.turn, extracted, dropped)
                 continue
             old = state.entities[eid].attrs.get(SHEET, {})
             deltas = (

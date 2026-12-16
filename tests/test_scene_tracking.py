@@ -7,6 +7,7 @@ import pytest
 
 from aigm import registry
 from aigm.core import SCENE_TARGET, DeltaError, Entity, GameState, Scene, apply_delta
+from aigm.core.delta import apply_recorded_delta
 from aigm.llm import Completion, FakeProvider, Usage
 from aigm.memory import MemoryStore
 from aigm.pipeline import Providers, TurnPipeline, TurnPrompts, TurnResult, replay
@@ -357,10 +358,11 @@ def test_scene_delta_errors(delta: StateDelta, message: str) -> None:
 
 def test_scene_deltas_apply_purely() -> None:
     before = _state()
+    before.add(Entity("sailor", "character", {"name": "Sailor"}))
     after = apply_delta(before, StateDelta("set", SCENE_TARGET, "location", None))
-    after = apply_delta(after, StateDelta("add", SCENE_TARGET, "present", "dock"))
+    after = apply_delta(after, StateDelta("add", SCENE_TARGET, "present", "sailor"))
     assert before.scene == Scene("inn", ["pc", "barkeep"])
-    assert after.scene == Scene(None, ["pc", "barkeep", "dock"])
+    assert after.scene == Scene(None, ["pc", "barkeep", "sailor"])
     removed = apply_delta(before, StateDelta("remove", "inn", "", None))
     assert removed.scene.location is None
 
@@ -391,3 +393,29 @@ def test_opening_summary_goes_only_to_turn_one(tmp_path: Path) -> None:
     )
     assert any(summary in content for content in first)
     assert not any(summary in content for content in second)
+
+
+@pytest.mark.parametrize("kind", ["character", "item", "faction", "job"])
+def test_the_scene_cannot_move_to_anything_but_a_place(kind: str) -> None:
+    """Moving the scene to a non-place is dropped with a reason; the location stays (#320)."""
+    state = _state()
+    state.add(Entity("olla", kind, {"name": "Olla"}))
+    result = _run({"deltas": [], "scene": {"location": "olla", "came_along": []}}, state)
+    assert result.state.scene.location == "inn"
+    assert any("must be a place" in d.reason for d in result.dropped)
+
+
+@pytest.mark.parametrize("kind", ["place", "faction", "job"])
+def test_only_people_and_things_can_arrive(kind: str) -> None:
+    """A place, faction or job in ``arrived`` is dropped with a reason (#320)."""
+    state = _state()
+    state.add(Entity("thing", kind, {"name": "Thing"}))
+    result = _run({"deltas": [], "scene": {"arrived": ["thing"]}}, state)
+    assert "thing" not in result.state.scene.present
+    assert any("character or item" in d.reason for d in result.dropped)
+
+
+def test_old_saves_with_a_person_as_location_still_load() -> None:
+    state = _state()
+    replayed = apply_recorded_delta(state, StateDelta("set", SCENE_TARGET, "location", "barkeep"))
+    assert replayed.scene.location == "barkeep"

@@ -32,10 +32,11 @@ Scene deltas target the reserved ID :data:`SCENE_TARGET` (``"@scene"``); entity
 IDs may not start with ``@``. See D-019.
 
 ``set`` ``location``
-    Move the scene to entity ``value`` (which must exist), or to nowhere with
+    Move the scene to place ``value`` (which must exist), or to nowhere with
     ``None``.
 ``add`` ``present``
-    Entity ``value`` (which must exist and not be present yet) joins the scene.
+    Character or item ``value`` (which must exist and not be present yet) joins
+    the scene.
 ``remove`` ``present``
     Entity ``value`` (which must be present) leaves the scene. Its record stays.
 
@@ -117,8 +118,30 @@ def _check_text(delta: StateDelta) -> None:
             stack.extend(node)
 
 
+NOT_PRESENT_KINDS = ("place", "faction", "job", "appointment")
+"""Kinds that are never present in a scene: only people and things are (#320)."""
+
+
+def _check_scene_kind(state: GameState, delta: StateDelta) -> None:
+    """A new location must be a place, a new arrival a character or item (#320).
+
+    Recorded deltas skip this, so older saves still load.
+    """
+    entity = state.entities.get(delta.value) if isinstance(delta.value, str) else None
+    if entity is None:
+        return  # the scene delta itself reports a missing or malformed ID
+    if (delta.op, delta.path) == ("set", "location") and entity.kind != "place":
+        raise DeltaError(f"the location must be a place, {delta.value!r} is a {entity.kind}")
+    if (delta.op, delta.path) == ("add", "present") and entity.kind in NOT_PRESENT_KINDS:
+        raise DeltaError(
+            f"only a character or item can be present, {delta.value!r} is a {entity.kind}"
+        )
+
+
 def apply_delta(state: GameState, delta: StateDelta) -> GameState:
     check_value_depth(delta.value)
+    if delta.target == SCENE_TARGET:
+        _check_scene_kind(state, delta)
     if delta.target in (SCENE_TARGET, CLOCK_TARGET, FIGHT_TARGET, PARTY_TARGET, CAMPAIGN_TARGET):
         return apply_recorded_delta(state, delta)
     _check_text(delta)

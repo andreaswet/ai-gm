@@ -44,6 +44,7 @@ from aigm.rulesets.d20_dr import (
     features,
     fight,
     gear,
+    growth,
     panel,
     seafight,
     shanty,
@@ -235,6 +236,8 @@ class D20DR:
                 f"{h.id}: {h.name}" + (f" ({h.text})" if h.text else "") for h in hands.values()
             ),
         }
+        milestones = list(self.pack.levels.milestones) if self.pack.levels else []
+        milestone = {**({"enum": milestones} if milestones else {"type": "string"})}
         magic = self.pack.magic
         relics, rituals = (magic.relics, magic.rituals) if magic is not None else ({}, {})
         relic = {**({"enum": list(relics)} if relics else {"type": "string"})}
@@ -532,6 +535,20 @@ class D20DR:
                     },
                 },
                 {
+                    "description": "The GM's call: the party gets better after one of "
+                    "these moments, now just past. Give the moment and why. Not in a fight.",
+                    "properties": {
+                        "kind": {"const": "level_up"},
+                        "params": {
+                            "required": ["milestone", "reason"],
+                            "properties": {
+                                "milestone": milestone,
+                                "reason": {"type": "string"},
+                            },
+                        },
+                    },
+                },
+                {
                     "description": "Roll how a creature whose attitude is uncertain reacts "
                     "on meeting the party.",
                     "properties": {
@@ -582,6 +599,7 @@ class D20DR:
             "use_relic": self._use_relic,
             "cast_ritual": self._cast_ritual,
             "learn_ritual": self._learn_ritual,
+            "level_up": self._level_up,
             "learn_shanty": self._learn_shanty,
             "share_plunder": self._share_plunder,
             "ship_turn": self._ship_turn,
@@ -1001,6 +1019,23 @@ class D20DR:
     ) -> Resolution:
         found = casting.learn(self.pack, changes, action.actor, action.params.get("ritual"))
         summary = f"{changes.name(action.actor)} learns {found}"
+        return Resolution(True, summary, deltas=changes.deltas, details={"notes": changes.notes})
+
+    def _level_up(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:
+        levels = self.pack.levels
+        if levels is None:
+            raise IntentError("this game has no levelling up")
+        moment = growth.milestone(levels, action.params.get("milestone"))
+        if not str(action.params.get("reason") or "").strip():
+            raise IntentError("say why the party gets better now")
+        if state.get("fight"):
+            raise IntentError("no one gets better in the middle of a fight")
+        pcs = [p for p in self._pcs(state, action.actor) if p in changes]
+        living = [p for p in pcs if not sheet.is_dead(changes[p])]
+        for pc in living:
+            growth.level_up(self.pack, levels, changes, pc, dice)
+            growth.find(self.pack, levels, changes, pc, dice)
+        summary = f"The party gets better after {moment}"
         return Resolution(True, summary, deltas=changes.deltas, details={"notes": changes.notes})
 
     def _sing(self, action: Action, state: JSON, changes: Changes, dice: Dice) -> Resolution:

@@ -354,6 +354,30 @@ rows = [
   { roll = 2, text = "always knows which way is north", feature = "north sense" },
 ]
 
+[tables.toughs]
+die = 2
+rows = [
+  { roll = 1, text = "hits harder", feature = "heavy blows" },
+  { roll = 2, text = "shoots straighter", feature = "keen eye" },
+]
+
+[tables.finds]
+die = 6
+rows = [
+  { from = 1, to = 2, text = "" },
+  { roll = 3, text = "a weapon", table = "weapons" },
+  { roll = 4, text = "a purse", silver = "3d10" },
+  { roll = 5, text = "a relic", relic = true },
+  { roll = 6, text = "a scrap of a ritual", ritual = true },
+]
+
+# Made-up milestones for tests (issue #487).
+[levels]
+milestones = ["took a prize", "found the old wreck"]
+hp = "d6"
+sure_up_to = 1
+find = "finds"
+
 [classes.drifter]
 name = "Drifter"
 text = "No trade, no master, best of four dice."
@@ -399,6 +423,7 @@ luck_die = 2
 weapon_die = 4
 clothing_die = 4
 hat_die = 2
+level_features = ["toughs"]
 
 [classes.diver]
 name = "Diver"
@@ -410,6 +435,7 @@ weapon = "Throwing stars"
 clothing_die = 2
 items = { rope = 1 }
 features = ["knacks"]
+level_features = ["knacks"]
 
 # Made-up ship types for tests (D-123).
 [ships.skiff]

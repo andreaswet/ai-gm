@@ -5,7 +5,8 @@ The pack gives the tables and classes; code rolls and checks every pick.
 - ``[tables.<id>]``: ``die`` and ``rows``. A row has ``roll`` (or ``from`` and ``to``),
   ``text``, and what it gives: ``items`` (name to a count or dice such as ``"d4"``),
   ``weapon``, ``armor``, ``hat``, ``silver`` (dice) times ``silver_times``, ``feature`` (a
-  name from ``[features]``),
+  name from ``[features]``), ``relic`` / ``ritual`` (true: a random relic, or a random
+  ritual learned),
   and ``table`` (another table rolled as well, such as a pet).
 - ``[creation]``: ``gear`` (tables every character rolls), ``weapons``, ``clothing`` and
   ``hats`` (the tables a class rolls with its own die), ``traits`` (tables the player may
@@ -14,7 +15,8 @@ The pack gives the tables and classes; code rolls and checks every pick.
 - ``[classes.<id>]``: ``name``, ``text``, ``abilities`` (modifier changes), ``hp`` (dice
   added to Toughness), ``luck_die``, ``weapon_die`` / ``clothing_die`` / ``hat_die`` (0 for
   none), or a fixed ``weapon``; ``items``; ``grants`` (features every member has);
-  ``features`` (tables rolled at the start, each once); ``best_of_four`` (roll 4d6 and
+  ``features`` (tables rolled at the start, each once); ``level_features`` (tables rolled
+  for a new feature at each level up); ``best_of_four`` (roll 4d6 and
   drop the lowest for each ability, for those with no class).
 """
 
@@ -44,6 +46,8 @@ class Row:
     silver_times: int = 1
     feature: str = ""
     table: str = ""
+    relic: bool = False
+    ritual: bool = False
 
 
 @dataclass(frozen=True)
@@ -78,6 +82,7 @@ class Klass:
     features: tuple[str, ...] = ()
     grants: tuple[str, ...] = ()
     best_of_four: bool = False
+    level_features: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -115,6 +120,8 @@ def _row(row: dict[str, Any], where: str) -> Row:
         times,
         str(row.get("feature", "")),
         str(row.get("table", "")),
+        row.get("relic") is True,
+        row.get("ritual") is True,
     )
 
 
@@ -158,8 +165,9 @@ def read(
         if any(k not in ABILITY_IDS or type(v) is not int for k, v in mods.items()):
             raise ValueError(f"{where}.abilities must give whole numbers for abilities")
         tables_rolled = tuple(row.get("features", ()))
-        if any(f not in tables for f in tables_rolled):
-            raise ValueError(f"{where}.features must name tables")
+        levelled = tuple(row.get("level_features", ()))
+        if any(f not in tables for f in tables_rolled + levelled):
+            raise ValueError(f"{where}.features and level_features must name tables")
         grants = tuple(row.get("grants", ()))
         if any(g not in features for g in grants):
             raise ValueError(f"{where}.grants must name features")
@@ -181,6 +189,7 @@ def read(
             features=tables_rolled,
             grants=grants,
             best_of_four=row.get("best_of_four") is True,
+            level_features=levelled,
         )
     if not classes:
         raise ValueError("creation needs [classes]")

@@ -1651,7 +1651,9 @@ class TurnPipeline:
             schema = {**schema, "properties": {**schema["properties"], "law": LAW_SCHEMA}}
             last = extractor_messages[-1]
             extractor_messages[-1] = {**last, "content": last["content"] + self.prompts.law}
-        if plan_fields := plan_schemas(plan_offer):  # what the plan released (D-144)
+        if plan_fields := plan_schemas(
+            plan_offer, self.hidden_plan
+        ):  # what the plan released (D-144)
             schema = {**schema, "properties": {**schema["properties"], **plan_fields}}
             last = extractor_messages[-1]
             extractor_messages[-1] = {**last, "content": last["content"] + self.prompts.plan_report}

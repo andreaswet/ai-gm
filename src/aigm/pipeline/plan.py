@@ -150,19 +150,23 @@ def plan_brief(
     return f"\n{Template(guide).safe_substitute()}\n" + "\n".join(lines), offer
 
 
-def plan_schemas(offer: Offer) -> JSON:
-    """The extractor's fields for what the brief released this turn."""
+def plan_schemas(offer: Offer, plan: Plan | None) -> JSON:
+    """The extractor's fields for what the brief released this turn, each ID with its text
+    so the extractor can tell which one the narration showed."""
     fields: JSON = {}
+    moves = {m.id: m for m in plan.moves} if plan else {}
     if offer.live:
+        shown = "; ".join(f"{mid}: {moves[mid].what}" for mid in offer.live if mid in moves)
         fields["plan_shown"] = {
             "type": "array",
-            "description": "Moves of the hidden plan the narration showed happening.",
+            "description": f"Moves of the hidden plan the narration showed happening ({shown}).",
             "items": {"enum": list(offer.live)},
         }
-    if offer.news:
+    if offer.news and offer.news in moves:
+        news = f"{offer.news}: {moves[offer.news].trace}"
         fields["plan_heard"] = {
             "type": "array",
-            "description": "News of the hidden plan a person present told the party.",
+            "description": f"News of the hidden plan a person present told the party ({news}).",
             "items": {"enum": [offer.news]},
         }
     return fields

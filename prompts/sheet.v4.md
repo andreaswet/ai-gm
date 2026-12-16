@@ -8,6 +8,7 @@ Fields the player will see:
 - `looks`: one or two sentences, only what can be seen from outside.
 - `public_life`: what they do, where they are usually found, how people know them.
 - `voice`: how they talk.
+- `fighting`: how they fight, or why they don't.
 - `temperament`: one word or a short phrase.
 
 Hidden fields, only for the game master:

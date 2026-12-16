@@ -28,6 +28,8 @@ from aigm.ruleset import JSON, StateDelta
 
 SHEET_TRIES = "sheet_tries"
 """How many step 1 sheets code has refused for a person. Code only writes it."""
+MORE_TRIES = "more_tries"
+"""How many step 2 sheets code has refused for a person (D-154). Code only writes it."""
 MAX_SHEET_TRIES = 2
 """After this many refused sheets a person stays without one, so a sheet the AI keeps
 getting wrong doesn't cost a call every turn."""
@@ -95,10 +97,10 @@ HIDDEN = {
 added after comparing with hand-written NPC pages (#263)."""
 OPTIONAL = {"secret": 30, "offers": 30}
 """Hidden fields the AI may leave out, with word limits."""
-FIRST = ("looks", "public_life", "voice", "temperament", "wants", "manner")
+FIRST = ("looks", "public_life", "voice", "fighting", "temperament", "wants", "manner")
 """The short sheet of step 1: enough to play the person the same way each time, and their
 ``wants`` for code. Everything else waits for step 2, once they matter (D-154)."""
-LATER = ("fighting", "past", "core", "moment_of_truth")
+LATER = ("past", "core", "moment_of_truth")
 """Step 1 fields that moved to step 2 (D-154). Required there; a sheet saved before D-154
 already has them, and those stay as written."""
 ROMANCE = (
@@ -215,6 +217,8 @@ def need_more(
         sheet = after.entities[eid].attrs.get(SHEET)
         if not isinstance(sheet, dict) or sheet.get(STEP) != 1:
             continue
+        if after.entities[eid].attrs.get(MORE_TRIES, 0) >= MAX_SHEET_TRIES:
+            continue  # a step 2 the AI keeps getting wrong stops costing a call (D-154)
         back = eid not in before.scene.present and sheet.get(WRITTEN, after.turn) < after.turn
         if back or eid in also:
             due.append(eid)
@@ -293,8 +297,11 @@ def check_more(data: object, state: GameState, eid: str) -> str | None:
     """Why step 2 of a sheet can't be saved, or ``None`` (D-068)."""
     if not isinstance(data, dict):
         return "the sheet is not an object"
-    for key in (*LATER, *MORE):
-        if reason := _text(data, key, LIMITS[key]):
+    entity = state.entities.get(eid)
+    sheet = entity.attrs.get(SHEET) if entity else None
+    have = sheet if isinstance(sheet, dict) else {}
+    for key in (*LATER, *MORE):  # a field an older sheet has stays, so it isn't needed
+        if reason := _text(data, key, LIMITS[key], required=key not in have):
             return reason
     if reason := _text(data, "teaches", TEACHES_LIMIT, required=False):
         return reason

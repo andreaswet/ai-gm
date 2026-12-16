@@ -21,6 +21,7 @@ from aigm.pipeline.people import (
     FIRST,
     LATER,
     MORE,
+    MORE_TRIES,
     PUBLIC,
     SHEET,
     check_more,
@@ -45,6 +46,7 @@ SHEET_ONE = {
     "looks": "A broad one-eyed smith in a scorched apron.",
     "public_life": "Keeps the forge by the gate; everyone brings him their hinges.",
     "voice": "Short words, long silences.",
+    "fighting": "Swings a hammer like he means it.",
     "temperament": "stubborn",
     "wants": "To make one blade worth a song.",
     "manner": "Gruff with strangers, gentle with apprentices, stammers when sincere.",
@@ -52,7 +54,6 @@ SHEET_ONE = {
     "roots": ["forge"],
 }
 SHEET_TWO = {
-    "fighting": "Swings a hammer like he means it.",
     "past": "He lost an eye to a bad pour. He trusts nothing he hasn't tested.",
     "core": "Up before dawn, humming off key.",
     "moment_of_truth": "He bars the door and hands out every blade he has.",
@@ -277,7 +278,7 @@ def test_meeting_them_again_adds_step_two_once(tmp_path: Path) -> None:
     assert script.used() == []
     session.play_turn("I go to the marsh")
     session.play_turn("I go back to the forge")
-    assert script.used() == ["fighting"]
+    assert script.used() == ["past"]
     sheet = session._state.entities["brannoc"].attrs[SHEET]
     assert sheet["step"] == 2 and sheet["link"] == "tova"
     assert sheet["wants"] == SHEET_ONE["wants"]  # step 1 stays as written
@@ -432,7 +433,7 @@ def test_the_people_tab_cuts_an_old_long_text_until_they_matter(tmp_path: Path) 
 
 
 def test_step_two_keeps_a_lasting_change_in_the_short_line() -> None:  # D-152
-    old = {**{k: {**SHEET_ONE, **SHEET_TWO}[k] for k in PUBLIC}, "step": 1}
+    old = {**{k: SHEET_ONE[k] for k in PUBLIC}, "step": 1}
     _, grown = more_deltas("brannoc", old, SHEET_TWO, "The one-armed smith.")
     assert grown.value.startswith("The one-armed smith. " + SHEET_ONE["voice"])
     _, full = more_deltas("brannoc", old, SHEET_TWO)
@@ -442,3 +443,15 @@ def test_step_two_keeps_a_lasting_change_in_the_short_line() -> None:  # D-152
     assert again.value == full.value
     _, capped = more_deltas("brannoc", old, SHEET_TWO, "Old text. " * 60)
     assert len(capped.value.split()) <= 100
+
+
+def test_step_two_needs_no_field_an_older_sheet_has_and_stops_after_two_tries() -> None:
+    state = _state()
+    state.entities["brannoc"].attrs[SHEET] = {"step": 1, "turn": 0, "past": "Old."}
+    no_past = {k: v for k, v in SHEET_TWO.items() if k != "past"}
+    assert check_more(no_past, state, "brannoc") is None  # D-154
+    before = state.copy()
+    state.turn = 1
+    assert need_more(before, state, ["pc"], also=["brannoc"]) == ["brannoc"]
+    state.entities["brannoc"].attrs[MORE_TRIES] = 2
+    assert need_more(before, state, ["pc"], also=["brannoc"]) == []

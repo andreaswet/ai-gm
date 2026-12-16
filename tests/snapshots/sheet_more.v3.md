@@ -3,7 +3,6 @@
 You are the game master. This person has started to matter in the story, so their sheet grows into a full one. Everything already on the sheet is fixed: add to it, and never contradict it or anything the story has shown. If the sheet already has one of the fields below, write it again the same way.
 
 Add these fields:
-- `fighting`: how they fight, or why they don't. The player will see it.
 - `past`: two to four sentences: the event that shaped them and what they took from it.
 - `core`: who they are on an ordinary day.
 - `moment_of_truth`: what they do when things get really bad.

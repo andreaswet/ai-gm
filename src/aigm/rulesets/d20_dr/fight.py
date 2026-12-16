@@ -319,7 +319,7 @@ def player_attack(
     strike.damage = max(0, damage - strike.soak)
     if strike.crit:
         drop_tier(changes, target)
-    sheet.take_damage(changes, target, strike.damage, dice, pack, pc=target_is_pc)
+    sheet.take_damage(changes, target, strike.damage, dice, pack, pc=target_is_pc, spec=spec)
     on_hit = weapon.on_hit if weapon is not None else own[0].on_hit if own else None
     if on_hit is not None:
         befall(pack, changes, target, on_hit, dice, pc=target_is_pc)
@@ -349,7 +349,7 @@ def befall(
         give_condition(changes, eid, hit.condition, hit.rounds, dice)
     if hit.damage is not None:
         extra = max(0, sheet.roll(dice, hit.damage, f"{name} extra damage"))
-        sheet.take_damage(changes, eid, extra, dice, pack, pc=pc)
+        sheet.take_damage(changes, eid, extra, dice, pack, pc=pc, spec=hit.damage)
 
 
 def give_condition(
@@ -392,7 +392,7 @@ def _fumble(pack: RulesPack, changes: Changes, eid: str, weapon: Weapon | None, 
         changes.notes.append(f"{name}'s {weapon.name} misfires: {row.text}")
         if row.backfire is not None:
             hurt = max(0, sheet.roll(dice, row.backfire, f"{name} backfire"))
-            sheet.take_damage(changes, eid, hurt, dice, pack, pc=True)
+            sheet.take_damage(changes, eid, hurt, dice, pack, pc=True, spec=row.backfire)
         if row.broken:
             break_weapon(changes, eid, weapon.name)
         return
@@ -507,7 +507,7 @@ def defend(
         drop_tier(changes, defender)
     row["damage"] = damage
     row["soak"] = taken_off
-    sheet.take_damage(changes, defender, damage, dice, pack, pc=True)
+    sheet.take_damage(changes, defender, damage, dice, pack, pc=True, spec=attack.damage)
     if attack.on_hit is not None and not ignored:  # a hat that takes the blow takes it all
         befall(pack, changes, defender, attack.on_hit, dice, pc=True)
     return row, strike

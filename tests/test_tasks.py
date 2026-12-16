@@ -9,6 +9,7 @@ import pytest
 
 from aigm import registry
 from aigm.core import Entity, GameState, Scene
+from aigm.dice import Dice
 from aigm.llm import Completion, FakeProvider, Usage
 from aigm.memory import MemoryStore
 from aigm.pipeline import Providers, TurnPipeline, TurnPrompts
@@ -67,14 +68,14 @@ def test_a_try_counts_charges_and_closes_once() -> None:
     state = _state()
     tried = task_try({"task": "wheel"}, state, "pc", RS, UNITS)
     assert isinstance(tried, tuple)
-    deltas, line = task_deltas(tried[0], True, state, RS, UNITS)
+    deltas, line = task_deltas(tried[0], True, state, RS, UNITS, Dice(seed=1))
     state = _apply(state, deltas)
     (task,) = state.entities["mill"].attrs[TASKS]
     assert task["progress"] == 1 and task.get("status", "open") == "open"
     assert state.clock == STRETCH and state.entities["pc"].attrs["items"] == {"rope": 2}
     assert state.entities["pc"].attrs["wp"] == RS.new_character({"name": "x"})["wp"] - 1
     assert "1 of 2 successes" in line and "1 stretch, 1 wp, one rope" in line
-    deltas, line = task_deltas(Try("mill", task, "pc"), True, state, RS, UNITS)
+    deltas, line = task_deltas(Try("mill", task, "pc"), True, state, RS, UNITS, Dice(seed=1))
     state = _apply(state, deltas)
     assert state.entities["mill"].attrs[TASKS][0]["status"] == "done"
     assert "The task is done: The wheel turns" in line
@@ -88,7 +89,7 @@ def test_too_many_failures_fail_the_task() -> None:
     state = _state(fails=1)
     tried = task_try({"task": "wheel"}, state, "pc", RS, UNITS)
     assert isinstance(tried, tuple)
-    deltas, line = task_deltas(tried[0], False, state, RS, UNITS)
+    deltas, line = task_deltas(tried[0], False, state, RS, UNITS, Dice(seed=1))
     state = _apply(state, deltas)
     assert state.entities["mill"].attrs[TASKS][0]["status"] == "failed"
     assert "The wheel cracks for good" in line
@@ -149,3 +150,69 @@ def test_a_pack_place_may_list_tasks(tmp_path: Path) -> None:
     (folder / "setting.toml").write_text(head + task.replace("successes = 2", "successes = 0"))
     with pytest.raises(SettingPackError):
         load_setting_pack(folder)
+
+
+def test_a_try_is_still_paid_when_the_roll_spent_the_points() -> None:
+    state = _state()
+    tried = task_try({"task": "wheel"}, state, "pc", RS, UNITS)
+    assert isinstance(tried, tuple)
+    state.entities["pc"].attrs["wp"] = 0  # a push spent the last WP after the try began
+    state.entities["pc"].attrs["items"] = {}
+    deltas, line = task_deltas(tried[0], False, state, RS, UNITS, Dice(seed=1))
+    assert [d for d in deltas if d.target == "@clock"] == [
+        type(deltas[0])("add", "@clock", "", STRETCH)
+    ]
+    assert not any(d.path in ("wp", "items") for d in deltas)
+    assert "a failure" in line
+
+
+def test_task_time_runs_the_rulesets_clock() -> None:
+    state = _state()
+    state.entities["pc"].attrs["injuries"] = [{"text": "a cut", "until": 1}]
+    deltas, lines = RS.task_time("pc", STRETCH, state.to_json(), Dice(seed=1))
+    assert deltas[0].target == "@clock" and deltas[0].value == STRETCH
+    assert any(d.target == "pc" and d.path == "injuries" and not d.value for d in deltas)
+    assert any("a cut" in line for line in lines)
+
+
+def test_a_try_whose_roll_never_happened_is_not_counted() -> None:
+    # The orc goes first and the task's roll never happens (seed 4): nothing is counted.
+    state = _state()
+    state.scene.present.append("orc")
+    state.add(Entity("orc", "character", {"name": "Orc"}))
+    state.entities["pc"].attrs["hp"] = 1
+    usage = Usage(0, 0, 0.0)
+    first = {"kind": "freeform", "task": "wheel", "foes": [{"id": "orc", "danger": "dire"}]}
+    intent = FakeProvider([Completion(json.dumps({**first, "surprise": ["orc"]}), usage)])
+    narrator = FakeProvider([Completion("The orc strikes first.", usage)])
+    extractor = FakeProvider([Completion(json.dumps({"deltas": []}), usage)])
+    with MemoryStore(":memory:") as memory:
+        pipeline = TurnPipeline(
+            RS, Providers(intent, narrator, extractor), memory, TurnPrompts.load(), "pc"
+        )
+        after = pipeline.run("I work at the wheel.", state, 4).state
+    (task,) = after.entities["mill"].attrs[TASKS]
+    assert task.get("progress", 0) + task.get("fails", 0) == 0
+
+
+def test_task_time_runs_on_the_paid_state(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[int] = []
+
+    def time(actor: str, amount: int, state: dict, dice: Dice) -> list:
+        seen.append(state["entities"][actor]["wp"])
+        return [], []
+
+    monkeypatch.setattr(RS, "task_time", time)
+    state = _state()
+    tried = task_try({"task": "wheel"}, state, "pc", RS, UNITS)
+    assert isinstance(tried, tuple)
+    task_deltas(tried[0], True, state, RS, UNITS, Dice(seed=1))
+    assert seen == [state.entities["pc"].attrs["wp"] - 1]
+
+
+def test_a_task_item_matches_without_case() -> None:
+    state = _state(item="Rope")
+    tried = task_try({"task": "wheel"}, state, "pc", RS, UNITS)
+    assert isinstance(tried, tuple)
+    deltas, _ = task_deltas(tried[0], True, state, RS, UNITS, Dice(seed=1))
+    assert {"rope": 2} in [d.value for d in deltas if d.path == "items"]

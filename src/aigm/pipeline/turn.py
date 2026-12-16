@@ -146,7 +146,15 @@ from aigm.pipeline.minds import (
     people_sheets,
 )
 from aigm.pipeline.names import rarer_names
-from aigm.pipeline.orders import order_marks, orders_brief, parse_orders, unmarked
+from aigm.pipeline.orders import (
+    PERSUADED,
+    TEST,
+    order_marks,
+    orders_brief,
+    parse_orders,
+    persuaded,
+    unmarked,
+)
 from aigm.pipeline.people import (
     MORE_SCHEMA,
     PERSONALITIES,
@@ -203,7 +211,7 @@ from aigm.pipeline.render import (
     _turn_line,
     _without_turns,
 )
-from aigm.pipeline.returns import QUIET_SCHEMA, parted_deltas, return_deltas, return_open
+from aigm.pipeline.returns import QUIET_SCHEMA, parted_deltas, return_deltas
 from aigm.pipeline.story import ROLE as SUMMARY
 from aigm.pipeline.story import (
     STORY_EVERY,
@@ -222,7 +230,14 @@ from aigm.pipeline.tables import (
     roll_row,
 )
 from aigm.pipeline.talk import talk_brief, talk_deltas
-from aigm.pipeline.tasks import open_tasks, task_deltas, task_lines, task_schema, task_try
+from aigm.pipeline.tasks import (
+    TASK_ROLLED,
+    open_tasks,
+    task_deltas,
+    task_lines,
+    task_schema,
+    task_try,
+)
 from aigm.pipeline.treasure import (
     NAMED_SCHEMA,
     clues_brief,
@@ -646,7 +661,7 @@ class TurnPipeline:
                     else None,
                     {
                         **(tasks or {}),
-                        **(QUIET_SCHEMA if return_open(state, self.ruleset.clock_units()) else {}),
+                        **(QUIET_SCHEMA if self.ruleset.clock_units() else {}),
                         **(YIELD_SCHEMA if state.fight and law_here(state, self.ruleset) else {}),
                         **(ignored_schema(state) or {}),
                     },
@@ -773,6 +788,14 @@ class TurnPipeline:
                 if resolution is None and action is not None:
                     prepared = self._prepare_action(action, acting_state, calls)
                     resolution = self.ruleset.resolve(prepared, state_json, dice)
+                    if (
+                        isinstance(data, dict)
+                        and data.get("task") is not None
+                        and not resolution.details.get("refused")
+                    ):
+                        # The task's own roll resolved; a refusal rolled nothing (D-145).
+                        details = {**resolution.details, TASK_ROLLED: True}
+                        resolution = replace(resolution, details=details)
                 if resolution is not None:
                     resolution = self._gated(resolution, acting_state)
             except UnknownTargetError as exc:
@@ -873,7 +896,11 @@ class TurnPipeline:
                 also = self._resolve_also(
                     more, state, [resolution] if resolution else [], dice, turn
                 )
-            if action is None and also:
+            in_fight = bool(foes or state.fight)
+            if action is None and resolution is None and also and in_fight:
+                # Orders never lead a fight turn: the hero stays the one the foes face (D-146).
+                resolution = Resolution(True, "")
+            if action is None and resolution is None and also:
                 action, resolution = also.pop(0)
                 acting = action.actor
                 # A replay must parse the intent the same way, not force this actor on it.
@@ -912,6 +939,7 @@ class TurnPipeline:
                 calls,
                 recent,
                 acting_state=acting_state,
+                also=also,
             )
         )
         if waiting is not None:
@@ -1013,7 +1041,9 @@ class TurnPipeline:
         for action in actions:
             rolled = len(dice.log)
             action, risky = unmarked(action)
-            if risky and not (earlier and earlier[-1][1].success):
+            action, test = unmarked(action, TEST)
+            # Only the order's own passed test lets it go, not whatever resolved last.
+            if risky and not (earlier and persuaded(earlier[-1][1])):
                 log.warning("turn %d: dropped order %r: not persuaded", turn, action)
                 continue
             try:
@@ -1025,6 +1055,8 @@ class TurnPipeline:
                 else:
                     result = ruleset.resolve(action, before, dice)
                 result = self._gated(result, scratch)
+                if test:
+                    result = replace(result, details={**result.details, PERSUADED: True})
                 scratch, _ = self._apply_resolution(scratch, result.deltas, turn)
             except (IntentError, UnknownTargetError) as exc:
                 log.warning("turn %d: dropped also action %r: %s", turn, action, exc)
@@ -1053,6 +1085,7 @@ class TurnPipeline:
         phase: str = "after",
         plan: _Plan | None = None,
         acting_state: GameState | None = None,
+        also: Sequence[tuple[Action, Resolution]] = (),
     ) -> tuple[Waiting | None, Resolution]:
         """A pause for the player's defence when a foe's attack is about to hit a character.
 
@@ -1070,6 +1103,8 @@ class TurnPipeline:
             ahead = copy.deepcopy(dice)  # the dry run plays the same rolls the turn will
             if phase == "after":  # the foes who go first (D-041) face the state as it stands
                 after, _ = self._apply_resolution(after, resolution.deltas, after.turn)
+                for _, extra in also:  # companions' orders, as the turn will apply them
+                    after, _ = self._apply_resolution(after, extra.deltas, after.turn)
                 after, _ = self._upkeep(after, None, ahead, after.turn)
             upkept = copy.deepcopy(ahead)  # the dice as the attacks will find them
             while (
@@ -1105,6 +1140,7 @@ class TurnPipeline:
             phase=phase,
             plan=plan,
             acting_state=acting_state,
+            done=tuple(also),
         ), resolution
 
     def _pick_target(self, turn: FoeTurn, state: GameState, calls: list[LLMCall]) -> JSON:
@@ -1275,6 +1311,7 @@ class TurnPipeline:
             phase=waiting.phase,
             plan=waiting.plan,
             acting_state=waiting.acting_state,
+            also=waiting.done,
         )
         if again is not None:
             return again
@@ -1302,6 +1339,7 @@ class TurnPipeline:
             acting=action.actor,
             pending=waiting.pending,
             acting_state=waiting.acting_state,
+            also=waiting.done,
         )
 
     def _after_lead(
@@ -1601,7 +1639,8 @@ class TurnPipeline:
         units = self.ruleset.clock_units()
         intent_out = next((_intent_data(c.text) for c in calls if c.role == "intent"), None)
         # Someone the player knows may come back, once a game day (D-147).
-        quiet = isinstance(intent_out, dict) and intent_out.get("quiet") is True
+        # Only an intent that answered "not quiet" lets it roll; a pressed button waits.
+        quiet = not isinstance(intent_out, dict) or intent_out.get("quiet") is not False
         came_back, return_text = return_deltas(
             new_state, new_state.pcs(self.player_id), units, dice, quiet
         )
@@ -1609,12 +1648,14 @@ class TurnPipeline:
         # A try at a task here, counted and paid by code (D-145).
         task_text = ""
         tried = task_try(intent_out, state, acting, self.ruleset, units)
-        if isinstance(tried, tuple) and action is not None and resolution is not None:
-            if (action.kind, action.params) == (tried[1].kind, tried[1].params):
-                counted, task_text = task_deltas(
-                    tried[0], resolution.success, new_state, self.ruleset, units
-                )
-                new_state = _apply_scene(self.ruleset, new_state, counted, turn, laid, dropped)
+        rolled = resolution is not None and resolution.details.get(TASK_ROLLED) is True
+        if isinstance(tried, tuple) and rolled and resolution is not None:
+            # Only a roll that happened; its result after any push (D-145).
+            success = resolution.success
+            counted, task_text = task_deltas(
+                tried[0], success, new_state, self.ruleset, units, dice
+            )
+            new_state = _apply_scene(self.ruleset, new_state, counted, turn, laid, dropped)
         omen = None
         if isinstance(intent_out, dict) and isinstance(intent_out.get("omen"), dict):
             if omen_open(state, self.omens, self.goal, units):
@@ -1631,8 +1672,9 @@ class TurnPipeline:
         brief += orders_brief(new_state, intent_out, new_state.pcs(self.player_id), took_part)
         # Last turn's habits that pulled the scene off the player (D-148).
         ignored = isinstance(intent_out, dict) and intent_out.get("ignored") is True
-        brief += focus_brief(state, player_input, ignored)
-        marks = order_marks(new_state, [a.actor for a, _ in also if a.actor not in pcs_then])
+        brief += focus_brief(state, new_state, player_input, ignored)
+        # The round the orders were given in, not the one the foes' attacks moved on to.
+        marks = order_marks(state, [a.actor for a, _ in also if a.actor not in pcs_then])
         new_state = _apply_scene(self.ruleset, new_state, marks, turn, laid, dropped)
         brief += player_factions(new_state) + groups_brief(new_state) + crimes_brief(new_state)
         coins = self.ruleset.coin_units() if isinstance(self.ruleset, Coins) else {}
@@ -1860,7 +1902,10 @@ class TurnPipeline:
         # 6c. Code keeps where each character was last seen (D-032, golden rule 7).
         here = last_place_deltas(new_state, new_state.pcs(self.player_id))
         units_now = self.ruleset.clock_units()  # who parted from the party today (D-147)
-        here += parted_deltas(new_state, was_here, new_state.pcs(self.player_id), units_now)
+        # Everyone here at any point this turn, including those the rules moved off (a
+        # journey leaves people behind before ``was_here`` is taken).
+        seen_here = list(dict.fromkeys([*state.scene.present, *was_here]))
+        here += parted_deltas(new_state, seen_here, new_state.pcs(self.player_id), units_now)
         # Who belonged to each group before the dead leave: killing a member still counts
         # toward their group's standing this turn (D-080).
         belonged = {

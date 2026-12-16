@@ -73,14 +73,16 @@ def _name(state: GameState, eid: str) -> str:
     return (entity_title(entity.attrs) if entity else None) or eid
 
 
+_PLAIN = {"a", "an", "the", "old", "young", "of", "and", "little", "big"}
+"""Words in a name too common to tell that the player meant that person."""
+
+
 def _named(state: GameState, eid: str, player_input: str) -> bool:
-    """Whether the player's words turn to ``eid``: their name or ID, as whole words."""
-    text = _words(player_input)
-    for name in (_name(state, eid), eid):
-        said = _words(name)
-        if said and any(text[i : i + len(said)] == said for i in range(len(text))):
-            return True
-    return False
+    """Whether the player's words turn to ``eid``: its ID, or any telling word of its name
+    ("Bram" for "Old Bram", "goblin" for "a goblin scout")."""
+    text = set(_words(player_input))
+    telling = {w for w in _words(_name(state, eid)) if w not in _PLAIN and len(w) > 2}
+    return bool(text & telling) or eid.lower() in text
 
 
 def ignored_schema(state: GameState) -> JSON | None:
@@ -97,20 +99,23 @@ def ignored_schema(state: GameState) -> JSON | None:
     }
 
 
-def focus_brief(state: GameState, player_input: str, ignored: bool) -> str:
-    """The narrator's lines from the record kept last turn; ``state`` is before this turn."""
+def focus_brief(state: GameState, now: GameState, player_input: str, ignored: bool) -> str:
+    """The narrator's lines from the record kept last turn (``state``, before this turn),
+    for the scene as it is now (``now``): none once the party has moved on."""
+    if now.scene.location != state.scene.location:
+        return ""
     record = _record(state)
     lines = [
         f"{_name(state, eid)} goes back to their own business and stays out of the "
         "player's until the player turns to them."
         for eid in record.get("out", [])
-        if eid in state.scene.present and not _named(state, eid, player_input)
+        if eid in now.scene.present and not _named(state, eid, player_input)
     ]
     lines += [
         f"{_name(state, eid)} says what they would do, or does it, instead of listing the "
         "player's choices."
         for eid in record.get("listed", [])
-        if eid in state.scene.present
+        if eid in now.scene.present
     ]
     asked = record.get("asked")
     if ignored and isinstance(asked, str):
@@ -136,6 +141,7 @@ def focus_deltas(
     report = output.get(FOCUS) if isinstance(output, dict) else None
     report = report if isinstance(report, dict) else {}
     bad: list[tuple[JSON, str]] = []
+    here = {p.id for p in state.place_chain(state.scene.location)}  # their home is here
 
     def good(key: str) -> list[str]:
         rows = report.get(key)
@@ -144,11 +150,12 @@ def focus_deltas(
             if not isinstance(row, dict):
                 continue
             eid = row.get("who")
-            if eid not in state.scene.present or eid in pcs:
+            entity = state.entities.get(eid) if isinstance(eid, str) else None
+            if entity is None or eid not in state.scene.present or eid in pcs:
                 bad.append((row, "not someone present"))
             elif not _quoted(row.get("quote"), narration):
                 bad.append((row, "quote not in the narration"))
-            elif key == "cut_in" and state.entities[eid].attrs.get(HOME) == state.scene.location:
+            elif key == "cut_in" and entity.attrs.get(HOME) in here:
                 bad.append((row, "they run this place"))
             elif key == "listed" and bond(state, eid) is None:
                 bad.append((row, "not a companion"))

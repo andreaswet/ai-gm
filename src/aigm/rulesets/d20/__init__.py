@@ -838,17 +838,29 @@ class D20:
         return Action("test", actor, {"skill": roll}) if roll in rolls else None
 
     def task_points(
-        self, actor: str, points: Mapping[str, int], state: JSON
+        self, actor: str, points: Mapping[str, int], state: JSON, most: bool = False
     ) -> list[StateDelta] | None:
         """HP (never to 0) or WP a task's try costs (D-145)."""
         sheet_ = state["entities"].get(actor, {})
         deltas = []
         for key, amount in points.items():
-            have = sheet_.get(key)
-            if key not in ("hp", "wp") or type(have) is not int or have - amount < (key == "hp"):
+            have, floor = sheet_.get(key), int(key == "hp")
+            if key not in ("hp", "wp") or type(have) is not int:
                 return None
-            deltas.append(StateDelta("set", actor, key, have - amount))
+            if have - amount < floor and not most:
+                return None
+            if (left := max(have - amount, min(have, floor))) != have:
+                deltas.append(StateDelta("set", actor, key, left))
         return deltas
+
+    def task_time(
+        self, actor: str, amount: int, state: JSON, dice: Dice
+    ) -> tuple[list[StateDelta], list[str]]:
+        """A task's time runs the clock like any activity: injuries, lights, effects."""
+        changes = _Changes(state)
+        details = self._elapse(state, changes, amount, dice, actor)
+        lines = [*details.get("injuries_healed", []), *details.get("hazard_lines", [])]
+        return changes.deltas, [str(line) for line in lines]
 
     def sentence(self, size: str) -> tuple[int, int]:
         """The law's fine in the smallest coin and the days in the cells (D-143). Our own

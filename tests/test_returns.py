@@ -14,6 +14,7 @@ from aigm.pipeline import Providers, TurnPipeline, TurnPrompts
 from aigm.pipeline.returns import (
     DAYS_APART,
     LAST_DAY,
+    _near,
     candidates,
     parted_deltas,
     return_deltas,
@@ -108,3 +109,29 @@ def test_a_turn_offers_quiet_to_the_intent_and_a_quiet_turn_waits() -> None:
         after = pipeline.run("I rest by the fire.", _state(), 1).state
     assert "quiet" in json.dumps(intent.calls[0].json_schema)
     assert "return_day" not in (after.campaign or {}) and "hob" not in after.scene.present
+
+
+def test_a_meeting_needs_the_same_nearest_region_not_just_the_same_world() -> None:
+    state = _state()
+    state.add(Entity("world", "place", {"name": "World", "scale": "region"}))
+    state.add(Entity("east", "place", {"name": "East", "scale": "region", "inside": "world"}))
+    state.add(Entity("far", "place", {"name": "Far", "scale": "location", "inside": "east"}))
+    state.entities["vale"].attrs["inside"] = "world"
+    assert _near(state, "hob")  # the mill and the inn share the vale
+    state.entities["hob"].attrs["last_place"] = "far"
+    assert not _near(state, "hob")  # only the world is shared
+
+
+def test_a_turn_without_an_answer_on_quiet_does_not_roll() -> None:
+    usage = Usage(0, 0, 0.0)
+    intent = FakeProvider([Completion('{"kind":"freeform"}', usage)])
+    narrator = FakeProvider([Completion("You walk on.", usage)])
+    extractor = FakeProvider([Completion(json.dumps({"deltas": []}), usage)])
+    rs = registry.load("d20", SAMPLE)
+    with MemoryStore(":memory:") as memory:
+        pipeline = TurnPipeline(
+            rs, Providers(intent, narrator, extractor), memory, TurnPrompts.load(), "pc"
+        )
+        after = pipeline.run("I walk on.", _state(), 1).state
+    assert "quiet" in intent.calls[0].json_schema["required"]
+    assert "return_day" not in (after.campaign or {})

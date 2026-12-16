@@ -14,7 +14,7 @@ from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
 
-from aigm.core import hexes
+from aigm.core import CLOCK_TARGET, hexes
 from aigm.dice import Dice
 from aigm.ruleset import (
     DANGER_WORDS,
@@ -103,6 +103,8 @@ CODE_ONLY = (
     "effects",
     "conditions",
     "class",
+    creation.CALLING,
+    growth.RISEN,
     "features",
     "feature_text",
     "coins",
@@ -223,13 +225,22 @@ class D20DR:
         return Action("test", actor, {"ability": roll}) if roll in ABILITIES else None
 
     def task_points(
-        self, actor: str, points: Mapping[str, int], state: JSON
+        self, actor: str, points: Mapping[str, int], state: JSON, most: bool = False
     ) -> list[StateDelta] | None:
         """HP a task's try costs, never to 0 (D-145)."""
         have = state["entities"].get(actor, {}).get("hp")
-        if set(points) != {"hp"} or type(have) is not int or have - points["hp"] < 1:
+        if set(points) != {"hp"} or type(have) is not int:
             return None
-        return [StateDelta("set", actor, "hp", have - points["hp"])]
+        if have - points["hp"] < 1 and not most:
+            return None
+        left = max(have - points["hp"], min(have, 1))
+        return [StateDelta("set", actor, "hp", left)] if left != have else []
+
+    def task_time(
+        self, actor: str, amount: int, state: JSON, dice: Dice
+    ) -> tuple[list[StateDelta], list[str]]:
+        """Time passes; these rules read timed effects from the clock itself (D-145)."""
+        return [StateDelta("add", CLOCK_TARGET, "", amount)], []
 
     def sentence(self, size: str) -> tuple[int, int]:
         """The law's fine in silver and the days in the cells (D-143); our own amounts."""
@@ -1450,13 +1461,14 @@ class D20DR:
             changes.set(pc, "unfed_days", unfed)
         if sick:
             loss = sheet.roll(dice, rest.sick_loss, f"{name} sickness")
-            sheet.take_damage(changes, pc, loss, dice, self.pack, pc=True)
+            sheet.take_damage(changes, pc, loss, dice, self.pack, pc=True, spec=rest.sick_loss)
             line = f"{name} is {', '.join(sick)} and loses {loss} HP"
         elif food is None:
             line = f"{name} has nothing to eat and heals nothing"
             if unfed > rest.starving_after:
                 loss = sheet.roll(dice, rest.starving_loss, f"{name} starving")
-                sheet.take_damage(changes, pc, loss, dice, self.pack, pc=True)
+                spec = rest.starving_loss
+                sheet.take_damage(changes, pc, loss, dice, self.pack, pc=True, spec=spec)
                 line = f"{name} is starving and loses {loss} HP"
         elif features.no_rest_heal(self.pack.features, char):
             line = f"{name} eats but can't heal by resting"
@@ -1908,14 +1920,16 @@ class D20DR:
 
     def upkeep(self, state: JSON, dice: Dice) -> Resolution | None:
         """Those bleeding out die when their time runs out; a passive relic brings its
-        dead carrier back; summoned creatures leave at dawn."""
+        dead carrier back, or the pack's after-death class does; summoned creatures leave
+        at dawn."""
         changes = Changes(state)
         _bleed_out(changes)
         present = (state.get("scene") or {}).get("present") or []
         casting.dismiss(changes, _party(state), list(present))
-        casting.dawn(self.pack, changes, _party(state), dice)
+        casting.dawn(self.pack, changes, _heroes(state), dice)
         fighting = bool(state.get("fight"))
         casting.return_from_death(self.pack, changes, _party(state), fighting)
+        growth.rise_again(self.pack, changes, _heroes(state), dice)
         if not changes.deltas:
             return None
         return Resolution(True, " ".join(changes.notes), changes.deltas, {"notes": changes.notes})
@@ -1924,7 +1938,10 @@ class D20DR:
         entities = state["entities"]
         gone = [entities.get(pc) or {} for pc in pcs]
         return bool(pcs) and all(
-            sheet.is_dead(c) and not casting.will_return(self.pack, c) for c in gone
+            sheet.is_dead(c)
+            and not casting.will_return(self.pack, c)
+            and not growth.will_rise(self.pack, c)
+            for c in gone
         )
 
     def validate_delta(self, delta: StateDelta, state: JSON) -> bool:
@@ -2055,6 +2072,14 @@ def _roster(fight: JSON, foes: list[Foe], changes: Changes) -> list[Foe]:
 
 def _party(state: JSON) -> list[str]:
     return [p for p in state.get("party") or () if isinstance(p, str)]
+
+
+SOLO_HERO = "player"  # the engine's id for the lone player character
+
+
+def _heroes(state: JSON) -> list[str]:
+    """The player characters: the party, or the lone hero when there is no party."""
+    return _party(state) or [SOLO_HERO]
 
 
 def _bleed_out(changes: Changes) -> None:

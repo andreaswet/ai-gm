@@ -11,7 +11,8 @@ The pack gives the tables and classes; code rolls and checks every pick.
 - ``[creation]``: ``gear`` (tables every character rolls), ``weapons``, ``clothing`` and
   ``hats`` (the tables a class rolls with its own die), ``traits`` (tables the player may
   pick from or roll), ``names`` (a table of names, optional), ``shot`` (shot a gun-user
-  starts with, plus Presence).
+  starts with, plus Presence), ``after_death`` (an optional class a dead player character
+  comes back as, once; off unless set).
 - ``[classes.<id>]``: ``name``, ``text``, ``abilities`` (modifier changes), ``hp`` (dice
   added to Toughness), ``luck_die``, ``weapon_die`` / ``clothing_die`` / ``hat_die`` (0 for
   none), or a fixed ``weapon``; ``items``; ``grants`` (features every member has);
@@ -114,6 +115,7 @@ class Creation:
     traits: tuple[str, ...]
     names: str
     shot: int
+    after_death: str = ""
 
     def offered(self) -> list[str]:
         """The classes a player may pick or roll."""
@@ -237,6 +239,9 @@ def read(
         for row in each.rows:
             if row.klass and row.klass != ROLL and row.klass not in classes:
                 raise ValueError(f"tables.{each.id}: unknown class {row.klass!r}")
+    after_death = str(spec.get("after_death", ""))
+    if after_death and not (after_death in classes and classes[after_death].kinds):
+        raise ValueError(f"creation.after_death: {after_death!r} is not an optional class")
     for key in ("gear", "traits"):
         unknown = [t for t in spec.get(key, ()) if t not in tables]
         if unknown:
@@ -251,6 +256,7 @@ def read(
         tuple(spec.get("traits", ())),
         table("names", required=False),
         int(spec.get("shot", 0)),
+        after_death,
     )
 
 
@@ -347,7 +353,7 @@ def _calling_lines(c: Creation, draft: JSON) -> tuple[str, ...]:
     return tuple(lines)
 
 
-def _calling(c: Creation, klass: Klass, dice: Dice) -> JSON:
+def calling(c: Creation, klass: Klass, dice: Dice) -> JSON:
     """Roll an optional class's kind, any further table its row names, and the class
     whose numbers the character uses."""
     rows, base, table = [], klass.id, c.tables[klass.kinds]
@@ -393,7 +399,7 @@ def apply(c: Creation, pack: Any, draft: JSON, step: str, choice: str, dice: Dic
             draft = {k: v for k, v in draft.items() if k not in ("abilities", "kit", "calling")}
         draft["class"] = choice
         if c.classes[choice].kinds and "calling" not in draft:
-            draft["calling"] = _calling(c, c.classes[choice], dice)
+            draft["calling"] = calling(c, c.classes[choice], dice)
         return draft
     if step == "abilities":
         klass = _base(c, draft)

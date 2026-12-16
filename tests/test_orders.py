@@ -7,12 +7,21 @@ from pathlib import Path
 
 from aigm import registry
 from aigm.core import Entity, GameState, Scene
+from aigm.dice import Dice
 from aigm.llm import Completion, FakeProvider, Usage
 from aigm.memory import MemoryStore
 from aigm.pipeline import Providers, TurnPipeline, TurnPrompts
 from aigm.pipeline.companions import BOND, COMPANION, LADDER
-from aigm.pipeline.orders import ORDERED, RISKY, parse_orders, refusal
-from aigm.ruleset import Orders
+from aigm.pipeline.orders import (
+    ORDERED,
+    RISKY,
+    TEST,
+    order_marks,
+    orders_brief,
+    parse_orders,
+    refusal,
+)
+from aigm.ruleset import Action, Orders, Resolution
 
 SAMPLE = Path(__file__).resolve().parents[1] / "playtests" / "rules" / "sample"
 RS = registry.load("d20", SAMPLE)
@@ -88,7 +97,7 @@ def test_a_risky_order_needs_a_persuasion_test_first() -> None:
     assert isinstance(RS, Orders)
     actions = parse_orders({"also": [{**DRINK, "risky": True}]}, _state(), ["pc"], "pc", RS, 1)
     test, order = actions
-    assert test.actor == "pc" and test.params == {"skill": RS.pack.npc.persuasion}
+    assert test.actor == "pc" and test.params == {"skill": RS.pack.npc.persuasion, TEST: True}
     assert order.actor == "brin" and order.params[RISKY] is True
     after, _, event = _turn(_state(), [{**DRINK, "risky": True}])
     persuaded = any(
@@ -106,3 +115,41 @@ def test_in_a_fight_a_companion_follows_one_order_a_round() -> None:
     state.fight = {"round": 3}
     assert refusal(state, "brin") is None
     assert len(parse_orders({"also": [DRINK]}, state, ["pc"], "pc", RS, 1)) == 1
+
+
+def test_a_risky_order_goes_only_on_its_own_passed_test() -> None:
+    pipeline = TurnPipeline(RS, Providers(None, None, None), None, TurnPrompts.load(), "pc")  # type: ignore[arg-type]
+    order = Action("use_item", "brin", {"item": POTION, RISKY: True})
+    lock = Resolution(True, "The lock opens.")  # a success, but not the persuasion test
+    done = pipeline._resolve_also([order], _state(), [lock], Dice(seed=1), 1)
+    assert done == []
+
+
+def test_marks_use_the_round_the_order_was_given_in() -> None:
+    state = _state()
+    state.fight = {"round": 2}
+    assert [d.value for d in order_marks(state, ["brin"])] == [2]
+    assert ORDERED == "order_round"  # not d20's own tactician mark
+
+
+def test_a_second_order_to_the_same_companion_is_told_as_refused() -> None:
+    second = {"kind": "use_item", "actor": "brin", "params": {"item": "rope"}}
+    line = orders_brief(_state(), {"also": [DRINK, second]}, ["pc"], ["brin"])
+    assert "Brin does not follow the order: already following another order." in line
+
+
+def test_in_a_fight_an_order_does_not_take_the_heros_place() -> None:
+    usage = Usage(0, 0, 0.0)
+    intent = {"kind": "freeform", "foes": [{"id": "ox"}], "surprise": [], "also": [DRINK]}
+    providers = Providers(
+        FakeProvider([Completion(json.dumps(intent), usage)] * 3),
+        FakeProvider([Completion("Brin drinks as the ox charges.", usage)] * 3),
+        FakeProvider([Completion(json.dumps({"deltas": []}), usage)] * 3),
+    )
+    with MemoryStore(":memory:") as memory:
+        pipeline = TurnPipeline(RS, providers, memory, TurnPrompts.load(), "pc")
+        result = pipeline.run("Brin, drink your potion!", _state(), 5)
+    after = getattr(result, "state", None)
+    assert after is not None, "no defence pause expected here"
+    assert after.entities["brin"].attrs.get("items", {}).get(POTION, 0) == 0
+    assert result.event.action is None or result.event.action.actor == "pc"

@@ -41,7 +41,7 @@ QUIET_SCHEMA: JSON = {
     "quiet": {
         "type": "boolean",
         "description": "True when this turn is a quiet moment: rest, a meal, sleep, training, "
-        "easy travel or a tender scene.",
+        "easy travel or a tender scene; false otherwise.",
     }
 }
 
@@ -74,12 +74,21 @@ def return_open(state: GameState, units: Sequence[ClockUnit]) -> bool:
     return day is not None and not state.fight and (state.campaign or {}).get("return_day") != day
 
 
+def _local(state: GameState, pid: object) -> set[str]:
+    """A place and those around it, up to its nearest region: not the wider world beyond."""
+    ids: set[str] = set()
+    for place in state.place_chain(pid if isinstance(pid, str) else None):
+        ids.add(place.id)
+        if place.scale == "region":
+            break
+    return ids
+
+
 def _near(state: GameState, eid: str) -> bool:
-    here = {p.id for p in state.place_chain(state.scene.location)}
+    """Whether ``eid``'s last place or home shares the party's nearest region."""
+    here = _local(state, state.scene.location)
     attrs = state.entities[eid].attrs
-    return any(
-        p.id in here for key in (LAST_PLACE, HOME) for p in state.place_chain(attrs.get(key))
-    )
+    return any(here & _local(state, attrs.get(key)) for key in (LAST_PLACE, HOME))
 
 
 def _kind(state: GameState, eid: str, pcs: Collection[str], roll: int) -> str | None:

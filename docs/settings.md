@@ -379,8 +379,26 @@ When a running campaign is opened, it copies in every pack place and person whos
 ID it does not have yet. It never changes places it already has, so renaming or
 rewriting an old place in the pack only affects new campaigns. Don't reuse an
 old ID for a new place. The game reads the pack without modifying it.
-Lore files can live alongside the manifest, for example in a `lore` folder.
-The game does not load lore files yet.
+### Lore
+
+A pack can hold lore, facts of its world, in a `lore` folder beside
+`setting.toml`: one TOML file per entry (D-014, D-173).
+
+```toml
+id = "ferry-toll"            # lowercase letters, digits, - or _; unique in the pack
+title = "The ferry toll"
+tags = ["ferry", "toll"]     # words that should find this entry
+summary = "Crossing the river costs a copper a head."   # at most 40 words
+body = "The toll pays for the rope and the barge."       # at most 250 words
+```
+
+Each turn the narrator gets up to five entries whose title, tags, summary or
+body share words with what the player wrote, the last narration, the scene and
+the names of the places and people around. Title and tag words count most, so
+put the names people will use in them. Write lore in your own words: never copy
+a published setting into the repository. A campaign can keep its own changed
+version of an entry; the pack file never changes. The sample pack has three
+entries.
 
 The [map play-test](../playtests/map.toml) selects the sample with
 `setting = "brackenreach"`. Play-tests look for packs in `settings` next to

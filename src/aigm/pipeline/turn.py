@@ -140,6 +140,7 @@ from aigm.pipeline.law import (
     law_open,
     law_upkeep,
 )
+from aigm.pipeline.lore import MAX_ENTRIES, LoreEntry, lore_brief, pick_lore
 from aigm.pipeline.minds import (
     EXTRACTOR_OUTPUT,
     knowledge_deltas,
@@ -370,6 +371,7 @@ class TurnPrompts:
     jobs: str = field(default_factory=lambda: load_fragment("jobs", 1))
     """How to make up a good job, added to the narrator's brief (D-064)."""
     gm_notes: str = field(default_factory=lambda: load_fragment("gm_notes", 1))
+    lore: str = field(default_factory=lambda: load_fragment("lore", 1))
     """How to use a prepared campaign's hidden notes, added to the narrator's brief (D-127)."""
     rumors: str = field(default_factory=lambda: load_fragment("rumors", 1))
     """How to offer a rumor, added to the narrator's brief with one rumor (D-127)."""
@@ -563,6 +565,10 @@ class TurnPipeline:
     """The setting's hidden GM notes by place ID (D-127)."""
     background: str | None = None
     """The setting's hidden campaign background (D-127)."""
+    lore: Sequence[LoreEntry] = ()
+    """The setting's lore entries (D-014, D-173)."""
+    lore_max_entries: int = MAX_ENTRIES
+    """Lore entries the narrator sees per turn at most (D-014)."""
     rumors: Sequence[Rumor] = ()
     """The setting's rumors, released by code (D-127)."""
     goal: Goal | None = None
@@ -1679,6 +1685,9 @@ class TurnPipeline:
         brief += grimoires_brief(new_state, pcs_now, self.prompts.grimoire)
         brief += talk_brief(new_state)
         brief += notes_brief(new_state, self.place_notes, self.background, self.prompts.gm_notes)
+        said = [player_input, recent[-1].narration if recent else ""]
+        picked = pick_lore(self.lore, new_state, said, self.lore_max_entries)
+        brief += lore_brief(picked, self.prompts.lore)
         rumor = offered_rumor(new_state, self.rumors, new_state.pcs(self.player_id))
         brief += rumors_brief(new_state, rumor, self.prompts.rumors)
         tellers = [e for e in new_state.scene.present if e not in pcs_now]

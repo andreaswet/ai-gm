@@ -549,7 +549,7 @@
         </header>
         <ul class="job-list">
           {% for job in summary.jobs %}
-          <li class="job job-{{ job.status }}" data-news="job:{{ job.id }}">
+          <li class="job job-{{ job.status }}" data-news="job:{{ job.id }}:{{ job.goal }}">
             <p class="kicker"><span data-news-tag hidden>New · </span>{{ job.status|capitalize }} · from {{ job.giver }}</p>
             <h3>{{ job.goal }}</h3>
             <p class="job-asked">{{ job.asked }}</p>

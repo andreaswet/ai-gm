@@ -352,6 +352,7 @@ class PersonView:
     score: int | None
     health: tuple[int, int] | None
     description: str
+    role: str | None = None
 
 
 @dataclass(frozen=True)
@@ -1458,6 +1459,7 @@ class CampaignSession:
             place = state.entities.get(place_id)
             rel = relationship(state, eid)
             description = seen.get("description")
+            role = seen.get("role")
             if isinstance(description, str) and not matters(entity.attrs):
                 description = shortened(description)  # one short line until they matter (D-152)
             people.append(
@@ -1469,6 +1471,7 @@ class CampaignSession:
                     rel["score"] if rel else None,
                     self.ruleset.health(entity.to_json()),
                     description if isinstance(description, str) else "",
+                    role.strip() if isinstance(role, str) and role.strip() else None,
                 )
             )
         return people[::-1]

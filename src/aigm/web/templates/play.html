@@ -2,7 +2,7 @@
 {% from "_story_turn.html" import story_turn %}
 {% from "_dice_panel.html" import dice_panel %}
 {% from "_roll_show.html" import roll_show %}
-{% from "_portrait.html" import portrait_controls with context %}
+{% from "_portrait.html" import portrait_controls, profile_opener, person_profile with context %}
 {% macro health_bar(entity) %}
   {% if entity.health is not none %}
     {% set current, maximum = entity.health %}
@@ -36,7 +36,8 @@
 {% endmacro %}
 {% macro name_plate(entity, in_party) %}
   <li class="name-plate{% if in_party %} in-party{% endif %}{% if entity.foe %} foe{% endif %}">
-    {% if entity.id in portraits %}<img class="plate-portrait" src="{{ url_for('portrait', name=name, character=entity.id).path }}" alt="">
+    {% if entity.id in profiles %}{{ profile_opener(entity.id, entity.title, false) }}
+    {% elif entity.id in portraits %}<img class="plate-portrait" src="{{ url_for('portrait', name=name, character=entity.id).path }}" alt="">
     {% else %}<span class="face" aria-hidden="true">{{ entity.title[:1] }}</span>{% endif %}
     <strong>{{ entity.title }}</strong>
     {% if entity.foe %}<span class="plate-role foe-tag">Foe</span>
@@ -65,16 +66,10 @@
   </section>
   {% endif %}
 {% endmacro %}
-{% block title %}{{ name }} · AI Game Master{% endblock %}
+{% block title %}{{ name|replace("-", " ") }} · AI Game Master{% endblock %}
 {% block viewport %}, viewport-fit=cover, interactive-widget=resizes-content{% endblock %}
 {% block body_attributes %} class="single-page reading-page pinned-play web-play"{% endblock %}
 {% set active_tab = "play" %}
-{% set campaign_title = name|replace("-", " ") %}
-{% block brand %}
-  <a class="brand" href="{{ url_for('campaigns').path }}" aria-label="{{ campaign_title }} · All campaigns">
-    <span class="imprint" aria-hidden="true"></span>{{ campaign_title }}
-  </a>
-{% endblock %}
 {% block settings %}
   <li>
     <form method="post" action="{{ url_for('testing_mode').path }}">
@@ -90,9 +85,6 @@
   {% if summary %}{% for sheet in [summary.sheet] + summary.party|map(attribute=2)|list %}{% if "items" in sheet or "coins" in sheet %}{% set kept.items = true %}{% endif %}{% endfor %}{% endif %}
   <div class="wrapper">
     <div class="folio single-play">
-      {% if scene and (scene.clock or scene.place_chain) %}
-      <p class="place-line" aria-hidden="true">{% if scene.clock %}<span>{{ scene.clock }}</span>{% endif %}{% if scene.clock and scene.place_chain %} · {% endif %}{{ scene.place_chain[:2]|map(attribute="title")|join(" · ") }}</p>
-      {% endif %}
       {% if scene and (scene.present or (scene.player and scene.player.health is not none)) %}
       {% set party_ids = summary.party|map(attribute=0)|list if summary else [] %}
       <aside class="scene-rail" aria-labelledby="cast-heading">
@@ -109,6 +101,9 @@
           {% endif %}
         </ul>
       </aside>
+      {% endif %}
+      {% if scene and (scene.clock or scene.place_chain) %}
+      <p class="place-line" aria-hidden="true">{% if scene.clock %}<span>{{ scene.clock }}</span>{% endif %}{% if scene.clock and scene.place_chain %} · {% endif %}{{ scene.place_chain[:2]|map(attribute="title")|join(" · ") }}</p>
       {% endif %}
       <main class="play-scroll" tabindex="0">
         {{ self.storage_notice() }}
@@ -488,6 +483,7 @@
         {{ bonds(pc_id) }}
         {% endfor %}
       </dialog>
+      {% for person in (profiles or {}).values() %}{{ person_profile(person) }}{% endfor %}
       {% if kept.items %}
       <dialog class="drawer" id="items" aria-labelledby="items-heading">
         <header class="sheet-heading">

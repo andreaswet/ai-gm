@@ -527,6 +527,7 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
             usage=session.usage(),
             narrator=session.narrator_input(),
             scene=scene,
+            profiles={p.id: p for p in session.people() if p.id in {e.id for e in scene.present}},
             scene_now=scene.display(),
             has_map=session.map_view() is not None,
             portraits=portraits,

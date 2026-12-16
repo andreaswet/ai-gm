@@ -972,13 +972,20 @@ def test_failed_replacement_preserves_pack(
     assert [folder.name for folder in root.iterdir()] == ["brackenreach"]
 
 
-def test_play_masthead_uses_spaces_in_campaign_name(client: TestClient) -> None:
+def test_campaign_pages_show_tabs_and_a_settings_cog_not_the_name(client: TestClient) -> None:
     token = login(client)
     created = create_campaign(client, token, "The-Salt-Road")
     assert created.headers["location"] == "/campaigns/The-Salt-Road"
     page = client.get(created.headers["location"]).text
-    assert 'aria-label="The Salt Road · All campaigns"' in page
-    assert '<span class="imprint" aria-hidden="true"></span>The Salt Road' in page
+    assert "<title>The Salt Road · AI Game Master</title>" in page  # the name's one place now
+    for path in ("", "/people", "/story"):
+        shown = client.get(created.headers["location"] + path).text
+        assert 'class="brand"' not in shown and 'class="campaign-tabs"' in shown
+        # The cogwheel opens the settings; the way back to the list is its first entry.
+        assert '<summary aria-label="Settings" title="Settings">' in shown
+        assert '<li><a class="button secondary" href="/">All campaigns</a></li>' in shown
+    listing = client.get("/").text
+    assert 'class="brand"' in listing and "All campaigns</a></li>" not in listing
     assert 'action="/campaigns/The-Salt-Road/turn"' in page
 
 
@@ -1592,7 +1599,8 @@ def test_combat_roll_slip_and_scene_health(web_config: Path) -> None:
         combat = page.split('aria-label="Turn 2"', 1)[1].split("</article>", 1)[0]
         assert "<dt>Result</dt>" not in combat
 
-    assert re.findall(r'<meter.*?aria-label="(.*?) HP"', play) == [
+    rail = play.split('class="scene-rail"', 1)[1].split("</aside>", 1)[0]
+    assert re.findall(r'<meter.*?aria-label="(.*?) HP"', rail) == [
         "Rowan",
         "Hound",
         "Mill guard",
@@ -2425,8 +2433,32 @@ def test_a_foe_met_gets_a_portrait_from_the_people_tab_and_on_the_board(
     assert "Replace portrait" in people and "Remove portrait" in people
     assert client.get("/campaigns/road/portrait/orc").content == PNG
 
+    # The portrait opens the person's profile: the picture and what the People tab shows.
+    assert 'data-opens="profile-orc" aria-haspopup="dialog">' in people
+    profile = people.split('<dialog class="drawer profile" id="profile-orc"', 1)[1]
+    profile = profile.split("</dialog>", 1)[0]
+    assert (
+        '<img class="profile-picture" loading="lazy" src="/campaigns/road/portrait/orc"' in profile
+    )
+    assert '<h2 id="profile-name-orc">Orc</h2>' in profile and 'aria-label="Orc HP"' in profile
+    assert "Upload portrait" not in profile and "Replace portrait" not in profile
+
     play = client.get("/campaigns/road").text
+    # On the play page the foe's plate portrait opens the same profile; a hero's does not.
+    assert 'data-opens="profile-orc" aria-haspopup="dialog" aria-label="About Orc">' in play
+    assert (
+        play.count("data-opens=") == 1 and '<dialog class="drawer profile" id="profile-orc"' in play
+    )
     assert '<img class="plate-portrait" src="/campaigns/road/portrait/orc"' in play
+    # A companion's card is a party card, but they have no Sheet: the portrait opens the profile.
+    with sqlite3.connect(path) as db:
+        state["entities"]["orc"]["companion"] = True
+        db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
+    before = client.get("/campaigns/road").text.split('data-opens="profile-orc"', 1)[0]
+    assert 'class="name-plate in-party' in before.rsplit("<li", 1)[1]
+    with sqlite3.connect(path) as db:
+        del state["entities"]["orc"]["companion"]
+        db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
     # The board marker shows the picture, clipped to the foe's square, with its mark on a badge.
     assert '<image href="/campaigns/road/portrait/orc"' in play
     assert 'class="b-foe b-outline"' in play and 'class="b-mark b-badge"' in play

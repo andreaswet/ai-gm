@@ -150,3 +150,24 @@ def test_after_death_must_name_an_optional_class(tmp_path):
     toml.write_text(toml.read_text().replace("shot = 3\n", 'shot = 3\nafter_death = "hexer"\n'))
     with pytest.raises(Exception, match="not an optional class"):
         with_rules_pack(tmp_path / "p")
+
+
+def test_a_lone_hero_with_no_party_comes_back_too(rs):
+    rs = _after_death(rs)
+    hero = {**rs.new_character({"name": "Ann"}), "kind": "character", "dead": True, "hp": 0}
+    state = {"entities": {"player": {**hero, "class": "brawler"}}, "scene": {"present": []}}
+    assert not rs.campaign_over(state, ["player"])
+    done = rs.upkeep(state, Script(1))
+    sets = {d.path: d.value for d in done.deltas if d.target == "player"}
+    assert sets["dead"] is False and sets["hp"] == 1
+
+
+def test_a_derelict_blast_offers_its_dice_again(rs):
+    from aigm.rulesets.d20_dr import seafight
+
+    state = _state(rs, features=["knitting bones"], hp=1, agility=0)
+    fight_now = {"aboard": {"wreck": ["ann"]}}
+    state["entities"]["wreck"] = {"kind": "place", "name": "The Wreck"}
+    sail = seafight.Sail(rs.pack, rs.pack.sea, Changes(state), fight_now, Script(6, 2, 4, 1))
+    sail.sinking("wreck")  # sinking 6: small blast; agility 2 fails; d6 4 kills; d6 1 reforms
+    assert sail.changes["ann"]["hp"] == 1 and not sail.changes["ann"].get("dead")

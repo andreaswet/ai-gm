@@ -1867,10 +1867,10 @@ class D20DR:
         _bleed_out(changes)
         present = (state.get("scene") or {}).get("present") or []
         casting.dismiss(changes, _party(state), list(present))
-        casting.dawn(self.pack, changes, _party(state), dice)
+        casting.dawn(self.pack, changes, _heroes(state), dice)
         fighting = bool(state.get("fight"))
         casting.return_from_death(self.pack, changes, _party(state), fighting)
-        growth.rise_again(self.pack, changes, _party(state), dice)
+        growth.rise_again(self.pack, changes, _heroes(state), dice)
         if not changes.deltas:
             return None
         return Resolution(True, " ".join(changes.notes), changes.deltas, {"notes": changes.notes})
@@ -2013,6 +2013,14 @@ def _roster(fight: JSON, foes: list[Foe], changes: Changes) -> list[Foe]:
 
 def _party(state: JSON) -> list[str]:
     return [p for p in state.get("party") or () if isinstance(p, str)]
+
+
+SOLO_HERO = "player"  # the engine's id for the lone player character
+
+
+def _heroes(state: JSON) -> list[str]:
+    """The player characters: the party, or the lone hero when there is no party."""
+    return _party(state) or [SOLO_HERO]
 
 
 def _bleed_out(changes: Changes) -> None:

@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Sequence
+from dataclasses import replace
 from typing import Any
 
 from aigm.core import GameState
@@ -32,8 +33,13 @@ log = logging.getLogger(__name__)
 RISKY = "@order_risky"
 """Marks an order that needs the persuasion test just before it; stripped before the rules
 see the action."""
-ORDERED = "ordered"
-"""The fight round a companion last followed an order in, kept by code."""
+TEST = "@order_test"
+"""Marks the persuasion test for a risky order; stripped before the rules see it."""
+PERSUADED = "order_test"
+"""The detail code sets on the test's result, so only that result can let the order go."""
+ORDERED = "order_round"
+"""The fight round a companion last followed an order in, kept by code. Its own name, so no
+ruleset mark (such as d20's tactician order) is mistaken for it."""
 REFUSES = LADDER.index("refuses to take part")
 
 
@@ -83,7 +89,7 @@ def parse_orders(
             if test is None:
                 reason = "these rules can't persuade a companion"
             else:
-                actions.append(test)
+                actions.append(replace(test, params={**test.params, TEST: True}))
                 params = {**params, RISKY: True}
         if reason is not None:
             log.warning("turn %d: refused an order to %r: %s", turn, actor, reason)
@@ -93,12 +99,18 @@ def parse_orders(
     return actions
 
 
-def unmarked(action: Action) -> tuple[Action, bool]:
-    """The order without its risky mark, and whether it had one."""
-    if RISKY not in action.params:
+def unmarked(action: Action, mark: str = RISKY) -> tuple[Action, bool]:
+    """The action without ``mark`` (the risky order's or the test's), and whether it had it."""
+    if mark not in action.params:
         return action, False
-    params = {k: v for k, v in action.params.items() if k != RISKY}
-    return Action(action.kind, action.actor, params, action.foes, action.surprise), True
+    params = {k: v for k, v in action.params.items() if k != mark}
+    return replace(action, params=params), True
+
+
+def persuaded(result: object) -> bool:
+    """Whether ``result`` is a persuasion test for an order, and it passed."""
+    details = getattr(result, "details", {})
+    return details.get(PERSUADED) is True and getattr(result, "success", False) is True
 
 
 def order_marks(state: GameState, done: Sequence[str]) -> list[StateDelta]:
@@ -112,12 +124,20 @@ def order_marks(state: GameState, done: Sequence[str]) -> list[StateDelta]:
 def orders_brief(state: GameState, data: Any, pcs: Sequence[str], done: Sequence[str]) -> str:
     """Narrator context: orders to companions that code did not carry out, and why."""
     lines = []
+    seen: set[str] = set()
     for item in _entries(data):
         eid = item.get("actor")
-        if not isinstance(eid, str) or eid in pcs or eid in done or bond(state, eid) is None:
+        if not isinstance(eid, str) or eid in pcs or bond(state, eid) is None:
+            continue
+        if eid in done and eid not in seen:
+            seen.add(eid)
             continue
         name = entity_title(state.entities[eid].attrs) or eid
-        why = refusal(state, eid) or "they weren't persuaded, or the rules didn't allow it"
+        why = (
+            "already following another order"
+            if eid in seen
+            else refusal(state, eid) or "they weren't persuaded, or the rules didn't allow it"
+        )
         lines.append(f"- {name} does not follow the order: {why}.")
     if not lines:
         return ""

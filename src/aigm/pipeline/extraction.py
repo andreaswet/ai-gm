@@ -54,7 +54,7 @@ CODE_ONLY = (
     "traps",
     "law",
     "tasks",
-    "ordered",
+    "order_round",
 )
 """Fields only code writes: the last known place, a place's treasure cards (D-134),
 a faction's founder, a person's sheet,

@@ -131,7 +131,15 @@ from aigm.pipeline.minds import (
     people_sheets,
 )
 from aigm.pipeline.names import rarer_names
-from aigm.pipeline.orders import order_marks, orders_brief, parse_orders, unmarked
+from aigm.pipeline.orders import (
+    PERSUADED,
+    TEST,
+    order_marks,
+    orders_brief,
+    parse_orders,
+    persuaded,
+    unmarked,
+)
 from aigm.pipeline.people import (
     MORE_SCHEMA,
     PERSONALITIES,
@@ -864,7 +872,11 @@ class TurnPipeline:
                 also = self._resolve_also(
                     more, state, [resolution] if resolution else [], dice, turn
                 )
-            if action is None and also:
+            in_fight = bool(foes or state.fight)
+            if action is None and resolution is None and also and in_fight:
+                # Orders never lead a fight turn: the hero stays the one the foes face (D-146).
+                resolution = Resolution(True, "")
+            if action is None and resolution is None and also:
                 action, resolution = also.pop(0)
                 acting = action.actor
                 # A replay must parse the intent the same way, not force this actor on it.
@@ -903,6 +915,7 @@ class TurnPipeline:
                 calls,
                 recent,
                 acting_state=acting_state,
+                also=also,
             )
         )
         if waiting is not None:
@@ -1004,7 +1017,9 @@ class TurnPipeline:
         for action in actions:
             rolled = len(dice.log)
             action, risky = unmarked(action)
-            if risky and not (earlier and earlier[-1][1].success):
+            action, test = unmarked(action, TEST)
+            # Only the order's own passed test lets it go, not whatever resolved last.
+            if risky and not (earlier and persuaded(earlier[-1][1])):
                 log.warning("turn %d: dropped order %r: not persuaded", turn, action)
                 continue
             try:
@@ -1016,6 +1031,8 @@ class TurnPipeline:
                 else:
                     result = ruleset.resolve(action, before, dice)
                 result = self._gated(result, scratch)
+                if test:
+                    result = replace(result, details={**result.details, PERSUADED: True})
                 scratch, _ = self._apply_resolution(scratch, result.deltas, turn)
             except (IntentError, UnknownTargetError) as exc:
                 log.warning("turn %d: dropped also action %r: %s", turn, action, exc)
@@ -1044,6 +1061,7 @@ class TurnPipeline:
         phase: str = "after",
         plan: _Plan | None = None,
         acting_state: GameState | None = None,
+        also: Sequence[tuple[Action, Resolution]] = (),
     ) -> tuple[Waiting | None, Resolution]:
         """A pause for the player's defence when a foe's attack is about to hit a character.
 
@@ -1061,6 +1079,8 @@ class TurnPipeline:
             ahead = copy.deepcopy(dice)  # the dry run plays the same rolls the turn will
             if phase == "after":  # the foes who go first (D-041) face the state as it stands
                 after, _ = self._apply_resolution(after, resolution.deltas, after.turn)
+                for _, extra in also:  # companions' orders, as the turn will apply them
+                    after, _ = self._apply_resolution(after, extra.deltas, after.turn)
                 after, _ = self._upkeep(after, None, ahead, after.turn)
             upkept = copy.deepcopy(ahead)  # the dice as the attacks will find them
             while (
@@ -1096,6 +1116,7 @@ class TurnPipeline:
             phase=phase,
             plan=plan,
             acting_state=acting_state,
+            done=tuple(also),
         ), resolution
 
     def _pick_target(self, turn: FoeTurn, state: GameState, calls: list[LLMCall]) -> JSON:
@@ -1266,6 +1287,7 @@ class TurnPipeline:
             phase=waiting.phase,
             plan=waiting.plan,
             acting_state=waiting.acting_state,
+            also=waiting.done,
         )
         if again is not None:
             return again
@@ -1293,6 +1315,7 @@ class TurnPipeline:
             acting=action.actor,
             pending=waiting.pending,
             acting_state=waiting.acting_state,
+            also=waiting.done,
         )
 
     def _after_lead(
@@ -1611,7 +1634,8 @@ class TurnPipeline:
                 took_part.update(str(e) for e in done.details.get("acting", []))
         brief += _passive_pcs(new_state, self.player_id, took_part)
         brief += orders_brief(new_state, intent_out, new_state.pcs(self.player_id), took_part)
-        marks = order_marks(new_state, [a.actor for a, _ in also if a.actor not in pcs_then])
+        # The round the orders were given in, not the one the foes' attacks moved on to.
+        marks = order_marks(state, [a.actor for a, _ in also if a.actor not in pcs_then])
         new_state = _apply_scene(self.ruleset, new_state, marks, turn, laid, dropped)
         brief += player_factions(new_state) + groups_brief(new_state) + crimes_brief(new_state)
         coins = self.ruleset.coin_units() if isinstance(self.ruleset, Coins) else {}

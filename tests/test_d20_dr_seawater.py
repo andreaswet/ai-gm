@@ -107,3 +107,17 @@ def test_a_lift_must_name_a_known_condition(tmp_path):
     toml.write_text(text)
     with pytest.raises(Exception, match="unknown condition"):
         with_rules_pack(tmp_path / "p")
+
+
+def test_days_spent_dead_are_not_dry_days(rs):
+    # Soaked on day 5 and died that day; dead through day 8, revived on day 9.
+    dead = _state(rs, clock=DAY * 8 + 5, _dawn=5, _soaked=5, died_at=DAY * 5 + 1, dead=True)
+    assert _sets(rs.upkeep(dead, Dice(1)))["_soaked"] == 8
+    state = _state(rs, clock=DAY * 9 + 5, _dawn=5, _soaked=8, died_at=DAY * 5 + 1)
+    done = rs.upkeep(state, Dice(1))
+    assert done is None or "dead" not in _sets(done)
+    # Brought back in the same upkeep as the death: the death's day counts as wet.
+    again = _state(rs, clock=DAY * 7 + 5, _dawn=6, _soaked=1, died_at=DAY * 6)
+    assert "dead" not in _sets(rs.upkeep(again, Dice(1)))
+    sheet = _state(rs, _soaked=5, died_at=DAY * 8)["entities"]["ann"]
+    assert ("Seawater", "Needed before dawn of day 12, or death") in rs.sheet_facts(sheet)

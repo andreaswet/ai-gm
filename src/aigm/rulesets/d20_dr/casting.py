@@ -669,10 +669,15 @@ def dawn(pack: RulesPack, changes: Changes, party: list[str], dice: Dice) -> Non
     a new one. A character's first check notes the day and brings the first ritual."""
     today = changes.clock // DAY
     for eid in party:
-        if eid not in changes or sheet.is_dead(changes[eid]):
+        if eid not in changes:
             continue
         char = changes[eid]
         held = [f for f, _ in features.held(pack.features, char)]
+        if sheet.is_dead(char):
+            if any(f.dries_out for f in held) and type(char.get(SOAKED)) is int:
+                if char[SOAKED] < today:  # days spent dead are not dry days
+                    changes.set(eid, SOAKED, today)
+            continue
         hunger = [f.hunger for f in held if f.hunger]
         luck = [f.daily_luck for f in held if f.daily_luck]
         unused = [f.dawn_ritual for f in held if f.dawn_ritual]
@@ -711,12 +716,21 @@ def dry_days(char: JSON) -> int:
     return max(1, 1 + (toughness if type(toughness) is int else 0))
 
 
+def last_wet(char: JSON) -> int | None:
+    """The day dry days count from: the last day in seawater, or a later death (days
+    spent dead don't count)."""
+    soaked, died = char.get(SOAKED), char.get("died_at")
+    if type(soaked) is not int:
+        return None
+    return max(soaked, died // DAY) if type(died) is int else soaked
+
+
 def _dry_out(changes: Changes, eid: str, today: int) -> None:
     """One who must be in seawater dies after 1 + Toughness days (at least 1) without it.
     Their first check counts as a day in the sea."""
     char, who = changes[eid], changes.name(eid)
-    last = char.get(SOAKED)
-    if type(last) is not int:
+    last = last_wet(char)
+    if last is None:
         changes.set(eid, SOAKED, today)
         return
     dry = today - last - 1  # whole days gone by since the day they were last in seawater

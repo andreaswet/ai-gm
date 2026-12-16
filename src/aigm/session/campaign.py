@@ -67,6 +67,7 @@ from aigm.pipeline.items import ITEMS, carried
 from aigm.pipeline.jobs import STATUSES, jobs
 from aigm.pipeline.prepared import heard_rumors, start_goal, start_rumors
 from aigm.pipeline.relations import relationship, step
+from aigm.pipeline.threats import threat_line
 from aigm.ruleset import (
     JSON,
     AbilityLists,
@@ -299,6 +300,8 @@ class SceneSnapshot:
     player: EntityView | None = None
     clock: str | None = None
     """Game time in the ruleset's two largest units, such as "Day 1, shift 2" (D-039)."""
+    threat: str | None = None
+    """The danger level where the party is, such as "Danger here: 3 of 6" (D-160)."""
 
     def display(self) -> SceneView:
         return SceneView(
@@ -1181,6 +1184,7 @@ class CampaignSession:
             pipeline.encounters = self.setting.encounters
             pipeline.omens = self.setting.omens
             pipeline.hidden_plan = self.setting.plan
+            pipeline.threats = self.setting.threats
         return pipeline
 
     def refusal(self, turn: int) -> str | None:
@@ -1350,6 +1354,7 @@ class CampaignSession:
             },
             player=view(state.pcs(self._player_id)[0]),
             clock=clock_label(state.clock, self.ruleset.clock_units()),
+            threat=threat_line(state, self.setting.threats) if self.setting else None,
         )
 
     def hex_view(self) -> HexView | None:

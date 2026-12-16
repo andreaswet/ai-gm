@@ -176,6 +176,7 @@
           {% if scene and scene.location and scene.location.description %}
             <p class="place-description">{{ scene.location.description }}</p>
           {% endif %}
+          {% if scene and scene.threat %}<p class="threat-line">{{ scene.threat }}</p>{% endif %}
         </header>
         {% if hex_svg %}
         <details class="fight-board" open>

@@ -112,6 +112,16 @@ from aigm.pipeline.items import (
     spent_by_rules,
 )
 from aigm.pipeline.jobs import job_deltas, jobs_brief
+from aigm.pipeline.law import (
+    LAW_SCHEMA,
+    YIELD_SCHEMA,
+    gives_up,
+    law_brief,
+    law_deltas,
+    law_here,
+    law_open,
+    law_upkeep,
+)
 from aigm.pipeline.minds import (
     EXTRACTOR_OUTPUT,
     knowledge_deltas,
@@ -341,6 +351,9 @@ class TurnPrompts:
     trap: str = field(default_factory=lambda: load_fragment("trap", 1))
     """A treasure's trap that code sprang this turn, added to the narrator's brief (#593)."""
     bonds: str = field(default_factory=lambda: "\n\n" + load_fragment("bonds", 1))
+    law: str = field(default_factory=lambda: "\n\n" + load_fragment("law", 1))
+    """How to report the player's answer to the law, added to the extractor's message while
+    the law is at the party's place (D-143)."""
     """How to report acts between player characters, added to the extractor's message on
     turns where one may have acted toward another (D-102)."""
 
@@ -350,7 +363,7 @@ class TurnPrompts:
         *,
         intent: int = 13,
         narrator: int = 8,
-        extractor: int = 20,
+        extractor: int = 21,
         judge: int = 1,
         foe: int = 3,
         foe_choice: int = 3,
@@ -588,6 +601,7 @@ class TurnPipeline:
                     OMEN_SCHEMA
                     if omen_open(state, self.omens, self.goal, self.ruleset.clock_units())
                     else None,
+                    YIELD_SCHEMA if state.fight and law_here(state, self.ruleset) else None,
                 ),
             )
             data = _intent_data(intent.text)
@@ -1456,7 +1470,10 @@ class TurnPipeline:
         new_state, resolution = self._upkeep(new_state, resolution, dice, turn)
 
         # 3b. The foes' attacks, after the player's action (D-033)
-        if (foes or new_state.fight) and not (refused and state.fight):
+        # Giving up to the law that came to stop the fight: no more blows (D-143).
+        intent_data = next((_intent_data(c.text) for c in calls if c.role == "intent"), None)
+        yielded = gives_up(intent_data, state, self.ruleset)
+        if (foes or new_state.fight) and not (refused and state.fight) and not yielded:
             new_state, resolution = self._resolve_attacks(
                 action or Action(FREEFORM, defender, foes=foes, board=board),
                 resolution,
@@ -1487,6 +1504,9 @@ class TurnPipeline:
         new_state = _apply_scene(self.ruleset, new_state, sprung, turn, laid, dropped)
         if resolution is not None and trap_rows:  # the turn's outcome tells it (issue #622)
             resolution = replace(resolution, details={**resolution.details, "traps": trap_rows})
+        # 3c'. Owed fines past their date, and crimes nobody saw coming to light (D-143).
+        found_out = law_upkeep(new_state, dice, self.ruleset.clock_units())
+        new_state = _apply_scene(self.ruleset, new_state, found_out, turn, laid, dropped)
 
         # 4. Retrieve memory for this scene
         brief = self.ruleset.narration_brief(resolution) if resolution else NO_MECHANICS
@@ -1520,6 +1540,9 @@ class TurnPipeline:
                 took_part.update(str(e) for e in done.details.get("acting", []))
         brief += _passive_pcs(new_state, self.player_id, took_part)
         brief += player_factions(new_state) + groups_brief(new_state) + crimes_brief(new_state)
+        coins = self.ruleset.coin_units() if isinstance(self.ruleset, Coins) else {}
+        brief += law_brief(new_state, self.ruleset, self.ruleset.clock_units(), coins)
+        law_at = new_state.scene.location  # where the law met the player (D-143)
         brief += usually_here_brief(new_state, new_state.pcs(self.player_id))
         brief += jobs_brief(
             new_state, new_state.pcs(self.player_id), self.prompts.jobs, self.job_examples
@@ -1611,6 +1634,10 @@ class TurnPipeline:
             }
             last = extractor_messages[-1]
             extractor_messages[-1] = {**last, "content": last["content"] + naming}
+        if law_open(new_state, self.ruleset):  # the law is here, or a fine is owed (D-143)
+            schema = {**schema, "properties": {**schema["properties"], "law": LAW_SCHEMA}}
+            last = extractor_messages[-1]
+            extractor_messages[-1] = {**last, "content": last["content"] + self.prompts.law}
         if rumor is not None:  # only when the brief offered one (D-127)
             schema = {
                 **schema,
@@ -1774,7 +1801,9 @@ class TurnPipeline:
         found = found_delta(new_state, claims, bad_items)  # only pieces the party got
         new_state = _apply_scene(self.ruleset, new_state, found, turn, extracted, dropped)
         # Places remember the player's crimes, and who knows about them (D-083).
-        wrongs, bad_crimes = crime_deltas(output, new_state, pcs)
+        clock = self.ruleset.clock_units()
+        today = new_state.clock // clock[-1].size if clock else None
+        wrongs, bad_crimes = crime_deltas(output, new_state, pcs, today)
         # Things set for a later time on the clock (D-084).
         dates, bad_dates = appointment_deltas(
             output, new_state, self.ruleset.clock_units(), extractor_narration
@@ -1814,6 +1843,13 @@ class TurnPipeline:
             extracted,
             dropped,
         )
+        # The player's answer to the law, after this turn's coins and crimes (D-143).
+        coins = self.ruleset.coin_units() if isinstance(self.ruleset, Coins) else {}
+        fined, bad_law = law_deltas(
+            output, new_state, self.ruleset, self.ruleset.clock_units(), coins, pcs, law_at
+        )
+        dropped += [DroppedDelta(row, reason) for row, reason in bad_law]
+        new_state = _apply_scene(self.ruleset, new_state, fined, turn, extracted, dropped)
         if omen is not None:  # no second omen today (D-128)
             marked = [omen_mark(new_state, self.ruleset.clock_units())]
             new_state = _apply_scene(self.ruleset, new_state, marked, turn, extracted, dropped)

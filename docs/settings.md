@@ -161,6 +161,12 @@ text = "The river runs red for an hour."
   rules pack's treasure deck the first time the party is there, with the
   turn's seeded dice, and lays them there as items (D-134). A special card
   lies there as "unusual <item>" until the story names it.
+- **Law** is optional on a place: who keeps the law there, in at most 12
+  words, such as `law = "the town watch"`, or `law = "none"` where nobody
+  patrols. A place without it uses the place it is inside. When the player's
+  crime is wanted there, the law comes; code sets the fine or the time in the
+  cells from the rules pack, and what the player can't pay is owed for a week
+  (D-143). Without a keeper anywhere, crimes are only remembered (D-083).
 - **Placed treasure** is optional on a place: `specials` lists treasures laid
   there the first time the party arrives (D-138). Either write one out (name,
   history, category, item, effect) or name a rules-pack card by its ID, such as

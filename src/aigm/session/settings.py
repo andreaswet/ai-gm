@@ -819,6 +819,12 @@ def _place(index: int, row: dict[str, object], errors: list[str]) -> Entity | No
             errors.append(f"{label}: items needs a whole-number count of 1 or more by item name")
         else:
             attrs["items"] = {" ".join(k.split()): n for k, n in items.items()}
+    if "law" in row:  # who keeps the law here, or "none" (D-143)
+        law = _text(row["law"], f"{label} law", errors)
+        if law is not None and len(law.split()) > LAW_LIMIT:
+            errors.append(f"{label}: law must be at most {LAW_LIMIT} words")
+        elif law is not None:
+            attrs["law"] = " ".join(law.split())
     if "treasure" in row:  # cards drawn from the rules pack's deck on first entry (D-134)
         if type(row["treasure"]) is not int or not 1 <= row["treasure"] <= 10:
             errors.append(f"{label}: treasure needs a whole number of cards from 1 to 10")
@@ -867,6 +873,8 @@ def _specials(value: object, label: str, errors: list[str]) -> list[dict[str, st
     return rows
 
 
+LAW_LIMIT = 12
+"""Words in who keeps a place's law, such as "the town watch" (D-143)."""
 PLACE_NOTES_LIMIT = 200
 """Words in a place's hidden notes, as for a person's (D-032, D-127)."""
 BACKGROUND_LIMIT = 300

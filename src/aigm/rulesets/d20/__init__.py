@@ -192,6 +192,9 @@ logger = logging.getLogger(__name__)
 
 NATURAL_SUCCESS = 1
 NATURAL_FAILURE = 20
+SENTENCES = {"minor": (50, 1), "serious": (300, 7), "grave": (1000, 30)}
+"""What the law asks for a crime of each size: a fine in the smallest coin, and days in
+the cells (D-143)."""
 CLOCK_UNITS = (
     ClockUnit("round", 1),
     ClockUnit("stretch", 90),
@@ -798,6 +801,12 @@ class D20:
 
     def coin_units(self) -> dict[str, int]:
         return dict(self.pack.money)
+
+    def sentence(self, size: str) -> tuple[int, int]:
+        """The law's fine in the smallest coin and the days in the cells (D-143). Our own
+        amounts, sized for a pack whose smallest coin is a tenth of the next."""
+        fine, days = SENTENCES.get(size, SENTENCES["minor"])
+        return fine, days * CLOCK_UNITS[-1].size
 
     def draw_treasure(self, count: int, drawn: Sequence[str], dice: Dice) -> list[Find]:
         pack = self.pack

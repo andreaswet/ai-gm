@@ -1691,8 +1691,11 @@ class TurnPipeline:
                 log.warning("turn %d: refused an omen: none is due today", turn)
         # 3e. A new place the GM asked for, rolled on the region's table (D-167). The
         # narrator names and writes it from the roll; the extractor saves it as any place.
+        # A failed roll for the action means the party doesn't get there this turn.
         if isinstance(intent_out, dict) and isinstance(intent_out.get("new_place"), dict):
-            if (place_table := region_table(state, self.new_places)) is not None:
+            if resolution is not None and not resolution.success:
+                log.info("turn %d: no new place: the action failed", turn)
+            elif (place_table := region_table(state, self.new_places)) is not None:
                 rolled = roll_table(place_table, self.tables, dice, "new place")
                 brief += "\n" + Template(self.prompts.new_place).safe_substitute(text=rolled)
             else:

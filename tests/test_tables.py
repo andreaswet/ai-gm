@@ -300,3 +300,17 @@ def test_the_new_place_field_is_offered_only_where_a_table_is() -> None:
             pipeline.run("I look around.", _state(where), 1)
         schema = intent.calls[0].json_schema
         assert ("new_place" in schema["properties"]) == offered
+
+
+def test_a_failed_action_brings_no_new_place() -> None:
+    ask = {"kind": "test", "actor": "pc", "params": {"attribute": "body"}}
+    ask["new_place"] = {"reason": "a climb into a side cave"}
+    seen = set()
+    for seed in range(12):
+        sent, result = _turn(
+            seed, ask, _state(), new_places={"mereward": PLACES["space"]}, tables=PLACES
+        )
+        success = result.event.resolution.success
+        seen.add(success)
+        assert ("comes into a new place" in sent) == success
+    assert seen == {True, False}

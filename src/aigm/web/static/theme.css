@@ -567,6 +567,7 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
      bar and a greyed portrait. */
   .name-plate.in-party > .extra-bar ~ .extra-bar { display: none; }
   .name-plate.in-party > .cast-health { gap: 0; block-size: .8125rem; }
+  .name-plate.in-party > .extra-bar { block-size: .375rem; }
   .name-plate.in-party > .cast-health > span { font-size: 0; }
   .name-plate.in-party .down-word { margin-inline-start: var(--space-1); font-size: .8125rem; line-height: 1; }
   .name-plate.in-party > .cast-health meter { block-size: .375rem; }

@@ -24,7 +24,7 @@ def board_svg(
 ) -> Markup:
     """The board with its markers, the current actor ringed and reachable squares shaded.
 
-    ``portraits`` maps a marker's id to its uploaded portrait's URL (D-152): that marker
+    ``portraits`` maps a marker's id to its uploaded portrait's URL (D-153): that marker
     shows the picture, with its mark as a small badge so look-alikes stay apart."""
     portraits = portraits or {}
     board = view.board

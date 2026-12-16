@@ -2384,7 +2384,7 @@ def test_a_board_with_artwork_draws_it_under_the_markers(
 def test_a_foe_met_gets_a_portrait_from_the_people_tab_and_on_the_board(
     client: TestClient, tmp_path: Path
 ) -> None:
-    """D-152: NPCs and foes the player has met can have an uploaded portrait."""
+    """D-153: NPCs and foes the player has met can have an uploaded portrait."""
     path = _board_campaign(tmp_path)
     with sqlite3.connect(path) as db:
         (raw,) = db.execute("SELECT initial_state FROM campaign").fetchone()

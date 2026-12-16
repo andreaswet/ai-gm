@@ -764,7 +764,7 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
 
     @app.post("/campaigns/{name}/portrait")
     async def portrait_upload(request: Request, name: str) -> Response:
-        """Upload, replace or remove a portrait of a hero (D-066) or someone met (D-152)."""
+        """Upload, replace or remove a portrait of a hero (D-066) or someone met (D-153)."""
         people = request.query_params.get("back") == "people"  # sent from the People tab
         form = await upload_form(request, PORTRAIT_FORM_LIMIT, max_fields=3)
         if not isinstance(form, FormData):
@@ -837,7 +837,7 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
                 return refuse(problem, status_code)
             summary = session.summary()
             characters = {pc for pc, _, _ in summary.party} or {summary.player_id}
-            characters |= {person.id for person in session.people()}  # NPCs and foes (D-152)
+            characters |= {person.id for person in session.people()}  # NPCs and foes (D-153)
             try:
                 if character not in characters:
                     raise PortraitError("Unknown character.")

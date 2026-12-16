@@ -1,4 +1,4 @@
-# D-152 · Uploaded portraits for NPCs and foes
+# D-153 · Uploaded portraits for NPCs and foes
 
 **Date:** 2026-12-16
 

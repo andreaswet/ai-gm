@@ -696,6 +696,14 @@ crown = 100
 mark = 10
 penny = 1
 
+# Optional: the skill a person sent off on an errand rolls, by kind (D-149). Kinds
+# without a row use npc_skill.
+[errands]
+ask = "Pleading"
+buy = "Pleading"
+scout = "Sneaking"
+deliver = "Tracking"
+
 # Optional: carrying capacity (issue #323). Capacity = the attribute / divide, rounded up;
 # over it, roll that attribute to move in a fight or walk a shift. Every coins_per_row coins
 # take a row, fewer are free. Made-up numbers.

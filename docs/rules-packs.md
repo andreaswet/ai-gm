@@ -344,6 +344,10 @@ such item counts, and it takes no row itself). An item not listed takes one row.
 (one coin must be worth 1). Characters keep `coins` by name; the extractor
 reports coins changing hands like items, and code makes change.
 
+`[errands]` is optional: for each kind of errand (`ask`, `buy`, `scout`,
+`deliver`), the skill a person sent off rolls under (D-149). A kind without a
+row uses `npc_skill`.
+
 `[carry]` is optional: capacity is `attribute` divided by `divide`, rounded up.
 Every `coins_per_row` coins take a row. Weapons, armor, helmet and shield never
 count. Over capacity, or carrying a person, the character rolls `attribute` to

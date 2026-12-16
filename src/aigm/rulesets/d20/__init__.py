@@ -193,6 +193,8 @@ logger = logging.getLogger(__name__)
 NATURAL_SUCCESS = 1
 NATURAL_FAILURE = 20
 SENTENCES = {"minor": (50, 1), "serious": (300, 7), "grave": (1000, 30)}
+ERRAND_LEAD = 5
+"""How far over the chance an errand's roll still brings back a lead (D-149)."""
 """What the law asks for a crime of each size: a fine in the smallest coin, and days in
 the cells (D-143)."""
 CLOCK_UNITS = (
@@ -806,6 +808,29 @@ class D20:
         """A risky order is a persuasion roll (D-035, D-146)."""
         skill = self.pack.npc.persuasion if self.pack.npc else None
         return Action("test", actor, {"skill": skill}) if skill else None
+
+    def errand(self, person: str, kind: str, state: JSON, dice: Dice) -> tuple[str, str]:
+        """Roll under the person's skill for the kind (the pack's ``[errands]``), else the
+        NPC chance: a 1 or under is done, up to 5 over is a lead, a 20 has them caught
+        (D-149)."""
+        char = state["entities"].get(person, {})
+        skill = self.pack.errands.get(kind)
+        chance = self.pack.npc_skill
+        if skill is not None:
+            chance = self._target(char, skill, entity_title(char) or person, npc=True)[1]
+        (roll,) = dice.roll(1, SIDES, label=f"errand: {kind}")
+        if roll == SIDES:
+            outcome = "held"
+        elif roll == 1 or roll <= chance:
+            outcome = "done"
+        else:
+            outcome = "part" if roll <= chance + ERRAND_LEAD else "failed"
+        return outcome, f"rolled {roll} against {chance}"
+
+    def hired(self, person: str, state: JSON) -> bool:
+        """A bodyguard whose hire still runs (D-149)."""
+        hire = state["entities"].get(person, {}).get(trade.HIRED)
+        return isinstance(hire, dict) and hire.get("until", 0) > state.get("clock", 0)
 
     def task_action(self, actor: str, roll: str) -> Action | None:
         """A task's try is an ordinary test of the skill or attribute (D-145)."""

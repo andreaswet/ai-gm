@@ -277,6 +277,13 @@ class D20DR:
         known = character.get(casting.SPELL_RANKS)
         if isinstance(known, dict) and known:
             facts.append(("Spells", ", ".join(f"{n} (rank {r})" for n, r in known.items())))
+        soaked = character.get(casting.SOAKED)
+        held = features.held(self.pack.features, character)
+        alive = not sheet.is_dead(character)
+        if alive and type(soaked) is int and any(f.dries_out for f, _ in held):
+            # Death comes at the dawn after the last dry day; the screen counts days from 1.
+            day = soaked + casting.dry_days(character) + 2
+            facts.append(("Seawater", f"Needed before dawn of day {day}, or death"))
         gift = character.get(casting.GIFT)
         if isinstance(gift, str) and gift:
             facts.append(("Ritual from the spirits", gift))

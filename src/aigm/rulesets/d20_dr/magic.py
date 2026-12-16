@@ -19,7 +19,8 @@
 - ``[powers.<name>]``: a power a feature gives (the feature's ``powers``), used as an
   action. ``per`` (``night``, ``hour`` or ``day``) limits it to once in that time; powers
   with the same ``group`` share the limit. ``dr`` is a Spirit test, as for prayers.
-  ``feeds``: using it counts as the day's meal for a feature with ``hunger``.
+  ``feeds``: using it counts as the day's meal for a feature with ``hunger``; ``soaks``:
+  using it counts as the day's seawater for a feature that ``dries_out``.
 
 Each relic, ritual and mishap does one thing (``effect``), with its numbers:
 
@@ -29,6 +30,7 @@ Each relic, ritual and mishap does one thing (``effect``), with its numbers:
 - ``heal``: each target regains ``roll`` HP.
 - ``condition``: each target gets ``condition`` for ``roll`` ``unit`` (or for good);
   ``save`` as for harm.
+- ``lift``: each target's ``condition`` ends.
 - ``revive``: a dead target comes back with 1 HP.
 - ``temp_hp``: each target gains ``roll`` HP that are lost first, before their own.
 - ``boost``: each target's ``abilities`` rise by ``amount`` for ``roll`` ``unit``.
@@ -58,6 +60,7 @@ KINDS = (
     "harm",
     "heal",
     "condition",
+    "lift",
     "revive",
     "temp_hp",
     "boost",
@@ -95,6 +98,7 @@ class Effect:
     per: str = ""
     group: str = ""
     feeds: bool = False
+    soaks: bool = False
 
     @property
     def needs_targets(self) -> bool:
@@ -133,7 +137,7 @@ def _effect(
     if unit not in UNITS or target not in TARGETS:
         raise ValueError(f"{where}: unit is one of {', '.join(UNITS)}; target {TARGETS}")
     condition, ability = str(row.get("condition", "")), str(row.get("ability", ""))
-    if row["effect"] == "condition" and condition not in conditions:
+    if row["effect"] in ("condition", "lift") and condition not in conditions:
         raise ValueError(f"{where}: unknown condition {condition!r}")
     if (row["effect"] == "raise" or row.get("save_ability")) and (
         (ability or row.get("save_ability")) not in ABILITY_IDS
@@ -150,12 +154,13 @@ def _effect(
     if row.get("per", "") not in PERIODS:
         raise ValueError(f"{where}.per is one of {', '.join(p for p in PERIODS if p)}")
     numbers = {k: row.get(k, 0) for k in ("save", "amount", "dr")}
-    flags = {k: row.get(k, False) for k in ("spirit", "once", "passive", "feeds")}
+    flags = {k: row.get(k, False) for k in ("spirit", "once", "passive", "feeds", "soaks")}
     if any(type(v) is not int for v in numbers.values()) or any(
         type(v) is not bool for v in flags.values()
     ):
         raise ValueError(
-            f"{where}: save, amount and dr are whole numbers; spirit, once, passive, feeds flags"
+            f"{where}: save, amount and dr are whole numbers; "
+            "spirit, once, passive, feeds and soaks are flags"
         )
     if flags["passive"] and row["effect"] != "revive":
         raise ValueError(f"{where}: only a revive relic can be passive")

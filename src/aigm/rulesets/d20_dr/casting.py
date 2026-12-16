@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from aigm.core.delta import SCENE_TARGET
 from aigm.dice import Dice
 from aigm.ruleset import JSON, IntentError, StateDelta
-from aigm.rulesets.d20_dr import features, fight, sheet
+from aigm.rulesets.d20_dr import effects, features, fight, sheet
 from aigm.rulesets.d20_dr.magic import UNITS, Effect, Magic
 from aigm.rulesets.d20_dr.pack import RulesPack
 from aigm.rulesets.d20_dr.rolls import Roll
@@ -50,6 +50,7 @@ SHEET_KEYS = (
     "_fed",
     "_dawn",
     "_gift",
+    "_soaked",
 )
 
 
@@ -91,7 +92,7 @@ def _targets(
     return [str(t) for t in raw]
 
 
-ON_TARGET = ("harm", "heal", "condition", "revive", "temp_hp", "boost")
+ON_TARGET = ("harm", "heal", "condition", "lift", "revive", "temp_hp", "boost")
 
 
 def apply(
@@ -236,6 +237,13 @@ def _on_target(
         timed[effect.condition] = max(until, int(timed.get(effect.condition, 0)))
         changes.set(eid, "effects", timed)
         notes.append(f"{name} is {effect.condition} for {max(1, amount)} {effect.unit}.")
+    elif effect.effect == "lift":
+        held = effects.active(changes[eid], changes.clock)
+        if effect.condition in held:
+            sheet.lift_condition(changes, eid, effect.condition)
+            notes.append(f"{name} is no longer {effect.condition}.")
+        else:
+            notes.append(f"{name} isn't {effect.condition}.")
     elif effect.effect == "temp_hp":
         before = changes[eid].get("temp_hp", 0)
         total = max(amount, before if type(before) is int else 0)
@@ -609,6 +617,8 @@ FED = "_fed"
 """The last few days on which a character with hunger fed."""
 DAWN = "_dawn"
 """The last dawn whose hunger and luck were settled for the character."""
+SOAKED = "_soaked"
+"""The last day the character was in seawater, for a feature that dries out."""
 GIFT = "_gift"
 """The ritual the spirits brought at the last dawn, while it is unused."""
 PERIODS = {"night": (DAY, DAY // 2), "hour": (HOUR, 0), "day": (DAY, 0)}
@@ -648,6 +658,8 @@ def use_power(
         old = char.get(FED) if isinstance(char.get(FED), list) else []
         fed = [d for d in old if type(d) is int]
         changes.set(eid, FED, sorted({*fed, clock // DAY})[-3:])
+    if power.soaks:
+        changes.set(eid, SOAKED, clock // DAY)
     return _work(pack, changes, eid, name, power, targets, dice, party, over, "It fails.")
 
 
@@ -664,7 +676,8 @@ def dawn(pack: RulesPack, changes: Changes, party: list[str], dice: Dice) -> Non
         hunger = [f.hunger for f in held if f.hunger]
         luck = [f.daily_luck for f in held if f.daily_luck]
         unused = [f.dawn_ritual for f in held if f.dawn_ritual]
-        if not hunger and not luck and not unused:
+        dries = any(f.dries_out for f in held)
+        if not hunger and not luck and not unused and not dries:
             continue
         last = char.get(DAWN)
         if type(last) is int and last >= today:
@@ -686,8 +699,35 @@ def dawn(pack: RulesPack, changes: Changes, party: list[str], dice: Dice) -> Non
                 lost = sheet.roll(dice, unused[0], f"{who} unused ritual")
                 changes.notes.append(f"{who} did not cast {char[GIFT]} and loses {lost} HP.")
                 sheet.take_damage(changes, eid, lost, dice, pack, pc=True, spec=unused[0])
+        if dries and not sheet.is_dead(changes[eid]):
+            _dry_out(changes, eid, today)
         if unused and not sheet.is_dead(changes[eid]):
             _bring_ritual(pack, changes, eid, dice)
+
+
+def dry_days(char: JSON) -> int:
+    """The most whole days one who dries out may go without seawater: 1 + Toughness."""
+    toughness = char.get("toughness", 0)
+    return max(1, 1 + (toughness if type(toughness) is int else 0))
+
+
+def _dry_out(changes: Changes, eid: str, today: int) -> None:
+    """One who must be in seawater dies after 1 + Toughness days (at least 1) without it.
+    Their first check counts as a day in the sea."""
+    char, who = changes[eid], changes.name(eid)
+    last = char.get(SOAKED)
+    if type(last) is not int:
+        changes.set(eid, SOAKED, today)
+        return
+    dry = today - last - 1  # whole days gone by since the day they were last in seawater
+    most = dry_days(char)
+    if dry >= most:
+        changes.set(eid, "hp", 0)
+        sheet.kill(changes, eid)
+        days = "1 day" if dry == 1 else f"{dry} days"
+        changes.notes.append(f"{who} has gone {days} without seawater and dies.")
+    elif dry == most - 1:
+        changes.notes.append(f"{who} must be in seawater before the next dawn, or die.")
 
 
 def _bring_ritual(pack: RulesPack, changes: Changes, eid: str, dice: Dice) -> None:

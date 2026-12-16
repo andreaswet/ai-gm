@@ -238,6 +238,9 @@ fragile = true
 [conditions.shielded]
 text = "A skin of seawater."
 soak = "d2"
+[conditions.underwater]
+text = "Beneath the waves, where they belong: every DR is 4 lower."
+dr = -4
 [conditions.frantic]
 text = "Swinging wild: two attacks a turn, each 4 harder to land. Ends with the fight."
 attack_dr = 4
@@ -517,6 +520,19 @@ target = "self"
 per = "hour"
 group = "blood"
 
+[powers.Dive]
+effect = "condition"
+condition = "underwater"
+target = "self"
+soaks = true
+text = "They slip into the sea."
+
+[powers.Surface]
+effect = "lift"
+condition = "underwater"
+target = "self"
+text = "They come up for air."
+
 [powers."Eat flesh"]
 effect = "note"
 text = "They eat their fill of flesh."
@@ -541,7 +557,9 @@ text = "Dark visions crowd in as a fight begins."
 fight_start = { ability = "presence", dr = 12, fail = "frantic", pass = "steady" }
 
 [features.gills]
-text = "Breathes under water."
+text = "Breathes under water. Dive: underwater, every DR is 4 lower, until they Surface. Must Dive at least once every 1 + Toughness days (at least 1), or die."
+powers = ["Dive", "Surface"]
+dries_out = true
 
 [features."deep breath"]
 text = "Holds their breath for ten minutes."

@@ -2258,7 +2258,8 @@ class TurnPipeline:
         return completion
 
 
-_OPEN_ONLY = "Leave this out unless the message lists it under fields open this turn."
+_OPEN_ONLY = load_fragment("open_only", 1)
+_OPEN_FIELDS = Template(load_fragment("open_fields", 1))
 
 
 def _open_only(spec: JSON) -> JSON:
@@ -2300,13 +2301,11 @@ since a changed tool resets the provider's prompt cache (D-150)."""
 def _open_fields(offered: JSON) -> str:
     """The message's list of optional fields open this turn. A field whose schema this turn
     is narrower than the fixed tool's (allowed IDs, the rumor's text) is given in full."""
-    if not offered:
-        return "\n\nFields open this turn: none."
     lines = [
         f"- {name}" if spec is OPTIONAL_FIELDS.get(name) else f"- {name}: {json.dumps(spec)}"
         for name, spec in offered.items()
     ]
-    return "\n\nFields open this turn:\n" + "\n".join(lines)
+    return "\n\n" + _OPEN_FIELDS.substitute(fields="\n".join(lines) or "- none")
 
 
 def _only_offered(output: Any, offered: JSON) -> Any:

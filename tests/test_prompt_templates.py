@@ -132,6 +132,8 @@ def test_only_the_loaded_prompt_versions_are_kept() -> None:
         "summary.v1.md",
         "anthropic-respond.v1.md",
         "jobs.v1.md",
+        "open_only.v1.md",
+        "open_fields.v1.md",
         "bonds.v1.md",
         "bond_line.v1.md",
         "gm_notes.v1.md",

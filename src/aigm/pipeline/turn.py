@@ -1480,8 +1480,12 @@ class TurnPipeline:
         drawn = draw_deltas(new_state, self.ruleset, dice)
         new_state = _apply_scene(self.ruleset, new_state, drawn, turn, laid, dropped)
         # A trap among them springs on the first player character here (issue #593).
-        sprung, caught = trap_deltas(new_state, self.ruleset, dice, new_state.pcs(self.player_id))
+        sprung, caught, trap_rows = trap_deltas(
+            new_state, self.ruleset, dice, new_state.pcs(self.player_id)
+        )
         new_state = _apply_scene(self.ruleset, new_state, sprung, turn, laid, dropped)
+        if resolution is not None and trap_rows:  # the turn's outcome tells it (issue #622)
+            resolution = replace(resolution, details={**resolution.details, "traps": trap_rows})
 
         # 4. Retrieve memory for this scene
         brief = self.ruleset.narration_brief(resolution) if resolution else NO_MECHANICS

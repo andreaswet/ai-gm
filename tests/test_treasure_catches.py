@@ -13,7 +13,7 @@ from aigm.core import Entity, GameState, Scene, apply_delta
 from aigm.dice import BACKGROUND, Dice, Roll
 from aigm.finds import GRIMOIRES, HIDDEN
 from aigm.pipeline.treasure import TRAPS, draw_deltas, trap_deltas
-from aigm.ruleset import Action, IntentError, StateDelta
+from aigm.ruleset import Action, IntentError, Resolution, StateDelta
 from aigm.rulesets.d20 import D20
 from aigm.rulesets.d20.pack import load_rules_pack
 
@@ -88,21 +88,22 @@ def test_a_sprung_trap_hurts_through_armor_and_lays_nothing(tmp_path: Path) -> N
     assert state.entities["vault"].attrs[TRAPS] == [
         {"skill": "Evading", "damage": [1, 6], "item": None}
     ]
-    deltas, lines = trap_deltas(state, rules, Scripted(20, 5), ["pc"])
+    deltas, lines, rows = trap_deltas(state, rules, Scripted(20, 5), ["pc"])
     state = _apply(state, deltas)
+    assert (rows[0]["id"], rows[0]["state"], rows[0]["line"]) == ("pc", "wounded", lines[0])
     assert state.entities["pc"].attrs["hp"] == 5  # all 5: armor doesn't help
     assert (
         "springs a hidden trap" in lines[0]
         and TRAPS not in state.entities["vault"].attrs
         or (state.entities["vault"].attrs[TRAPS] is None)
     )
-    assert trap_deltas(state, rules, Dice(1), ["pc"]) == ([], [])
+    assert trap_deltas(state, rules, Dice(1), ["pc"]) == ([], [], [])
 
 
 def test_a_dodged_trap_does_nothing(tmp_path: Path) -> None:
     rules = _rules(tmp_path, NAIL)
     state = _apply(_state(), draw_deltas(_state(), rules, Dice(1)))
-    deltas, lines = trap_deltas(state, rules, Scripted(1), ["pc"])
+    deltas, lines, _ = trap_deltas(state, rules, Scripted(1), ["pc"])
     assert "avoids" in lines[0]
     assert all(d.target == "vault" for d in deltas)
 
@@ -111,7 +112,7 @@ def test_a_poison_trap_poisons_with_a_rolled_poison(tmp_path: Path) -> None:
     rules = _rules(tmp_path, DAGGER)
     state = _apply(_state(), draw_deltas(_state(), rules, Dice(1)))
     assert state.entities["vault"].attrs["items"] == {"Sword": 1}
-    deltas, lines = trap_deltas(state, rules, Scripted(20, 1, 20, 1), ["pc"])
+    deltas, lines, _ = trap_deltas(state, rules, Scripted(20, 1, 20, 1), ["pc"])
     state = _apply(state, deltas)
     assert "springs a trap on the Sword" in lines[0]
     assert state.entities["pc"].attrs["poisoned"]["kind"] == "lethal"
@@ -188,3 +189,15 @@ def test_a_grimoire_with_no_spells_still_limits_learning(tmp_path: Path) -> None
     rules = _rules(tmp_path, book)
     state = _apply(_state(), draw_deltas(_state(), rules, Scripted(1, 1, 4, 2)))
     assert state.campaign[GRIMOIRES] == {"Grimoire of Tidecraft": []}
+
+
+def test_the_outcome_tells_the_trap_and_the_status_counts_it(tmp_path: Path) -> None:
+    # Issue #622: a trap's harm shows in the turn's outcome and the fight's status line.
+    from aigm.rulesets.d20 import _tidy
+
+    rules = _rules(tmp_path, NAIL)
+    trap = {"id": "pc", "state": "wounded", "line": "Wren springs a hidden trap: 1 damage"}
+    details = {"fight": [{"id": "pc", "name": "Wren", "state": "unhurt"}], "traps": [trap]}
+    brief = rules.narration_brief(Resolution(True, "", [], details))
+    assert "Wren springs a hidden trap: 1 damage." in brief and "Wren is wounded" in brief
+    assert _tidy(["Ogre roars.", "Ogre roars.", "All flee.."]) == "Ogre roars. All flee."

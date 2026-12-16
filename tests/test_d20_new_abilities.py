@@ -458,3 +458,12 @@ def test_a_guard_and_an_order_end_with_the_fight(rules: D20) -> None:
         (abilities.WARDING, None),
         (abilities.ORDERED, None),
     }
+
+
+def test_a_second_shot_at_a_downed_foe_is_refused_with_a_reason(rules: D20) -> None:
+    # Issue #622: the second arrow was dropped without a word.
+    state = _state(rules, weapon="Sling", items={"Stones": 5})
+    state["entities"]["imp"] = {**state["entities"]["orc"], "name": "Imp", "hp": 0}
+    state["scene"]["present"].append("imp")
+    with pytest.raises(IntentError, match="Imp can't be the second target"):
+        _attack(rules, state, Dice(4), "Stone after stone", also="imp")

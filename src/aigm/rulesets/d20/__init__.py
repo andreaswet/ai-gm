@@ -5728,13 +5728,15 @@ class D20:
         mine = roll_under(max(0, total), [], [], dice, "stun")
         _, chance = self._target(foe, hp, foe_name, npc=hp not in foe)
         theirs = roll_under(chance, [], [], dice, f"{foe_name} {hp}")
-        slip.append(
-            ["Stun", f"{mine.kept} against {total}; {foe_name} {theirs.kept} against {chance}"]
+        # One readable line: who rolls what, and how it ends (issue #622).
+        rolls = (
+            f"the shot rolls {mine.kept} against {total}; "
+            f"{foe_name} rolls {hp} {theirs.kept} against {chance}"
         )
         if not _wins(mine, theirs):
-            slip.append(["Stun", f"{foe_name} shrugs it off"])
+            slip.append(["Stun", f"{rolls}, and shrugs it off"])
             return []
-        slip.append(["Stun", f"{foe_name} is stunned and loses their next action"])
+        slip.append(["Stun", f"{rolls}, and is stunned: loses their next action"])
         done = target in fight.get("acted", []) or target in fight.get("reacted", [])
         key = lasting.STUNNED if done else "reacted"
         stunned = {**fight, key: [*fight.get(key, []), target]}
@@ -7225,6 +7227,15 @@ class D20:
         params.pop("also", None)
         params.pop("off_hand", None)
         first_kw: JSON = {}
+        if (
+            ability.effect in ("twin_shot", "quick_shot")
+            and also != target
+            and also not in self._foes_up(state)
+        ):  # the second arrow is not lost without a word (issue #622)
+            who = entity_title(state["entities"].get(also) or {}) or also
+            raise IntentError(
+                f"{who} can't be the second target of {ability.name}: pick a foe still standing"
+            )
         second_weapon: Weapon | None = None
         reuse, banes = True, ()
         melee = weapon.range is None and not action.params.get("ranged")
@@ -9529,13 +9540,15 @@ class D20:
             lines.append(f"{row['name']} gets a free attack as they break away: {outcome}.")
             lines.extend(f"{effect.rstrip('.')}." for effect in row.get("effects", []))
         lines += self._death_lines(details)
+        traps = [t for t in details.get("traps", []) if isinstance(t, dict)]
+        lines.extend(f"{t['line']}." for t in traps)  # a treasure's trap (issue #622)
         if time := details.get("time_of_day"):
             lines.append(f"Game time is now {time}.")
         lines.extend(f"{healed}." for healed in details.get("injuries_healed", []))
         lines.extend(f"{line}." for line in details.get("hazard_lines", []))
         lines.extend(f"{line}." for line in experience.brief(details))
         if "fight" not in details:
-            return " ".join(lines)
+            return _tidy(lines)
         rows = details.get("attacks", [])
         for attack, row in zip(resolution.foe_attacks, rows, strict=False):
             size = _size(attack.damage, row.get("target_max", top))
@@ -9618,10 +9631,25 @@ class D20:
             lines.extend(f"{line}." for line in spoils["lines"])
         lines.extend(f"{line}." for line in details.get("brawl_turned", []))
         if details["fight"]:
-            states = "; ".join(f"{f['name']} is {f['state']}" for f in details["fight"])
+            after = {t["id"]: t["state"] for t in traps if "id" in t and "state" in t}
+            states = "; ".join(
+                f"{f['name']} is {after.get(f.get('id'), f['state'])}" for f in details["fight"]
+            )
             lines.append(f"Now: {states}.")
         lines.append(FIGHT_RULES)
-        return " ".join(lines)
+        return _tidy(lines)
+
+
+def _tidy(lines: list[str]) -> str:
+    """The brief's lines as one text: a line ends in one period, and a line the same as the
+    one before it is said once (issue #622)."""
+    out: list[str] = []
+    for line in lines:
+        while line.endswith(".."):
+            line = line[:-1]
+        if not out or out[-1] != line:
+            out.append(line)
+    return " ".join(out)
 
 
 def _applied(state: JSON, deltas: list[StateDelta]) -> JSON:

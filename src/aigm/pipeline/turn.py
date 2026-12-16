@@ -206,7 +206,14 @@ from aigm.pipeline.tables import (
     roll_row,
 )
 from aigm.pipeline.talk import talk_brief, talk_deltas
-from aigm.pipeline.tasks import open_tasks, task_deltas, task_lines, task_schema, task_try
+from aigm.pipeline.tasks import (
+    TASK_ROLLED,
+    open_tasks,
+    task_deltas,
+    task_lines,
+    task_schema,
+    task_try,
+)
 from aigm.pipeline.treasure import (
     NAMED_SCHEMA,
     clues_brief,
@@ -749,6 +756,14 @@ class TurnPipeline:
                 if resolution is None and action is not None:
                     prepared = self._prepare_action(action, acting_state, calls)
                     resolution = self.ruleset.resolve(prepared, state_json, dice)
+                    if (
+                        isinstance(data, dict)
+                        and data.get("task") is not None
+                        and not resolution.details.get("refused")
+                    ):
+                        # The task's own roll resolved; a refusal rolled nothing (D-145).
+                        details = {**resolution.details, TASK_ROLLED: True}
+                        resolution = replace(resolution, details=details)
                 if resolution is not None:
                     resolution = self._gated(resolution, acting_state)
             except UnknownTargetError as exc:
@@ -1574,12 +1589,14 @@ class TurnPipeline:
         # A try at a task here, counted and paid by code (D-145).
         task_text = ""
         tried = task_try(intent_out, state, acting, self.ruleset, units)
-        if isinstance(tried, tuple) and action is not None and resolution is not None:
-            if (action.kind, action.params) == (tried[1].kind, tried[1].params):
-                counted, task_text = task_deltas(
-                    tried[0], resolution.success, new_state, self.ruleset, units
-                )
-                new_state = _apply_scene(self.ruleset, new_state, counted, turn, laid, dropped)
+        rolled = resolution is not None and resolution.details.get(TASK_ROLLED) is True
+        if isinstance(tried, tuple) and rolled and resolution is not None:
+            # Only a roll that happened; its result after any push (D-145).
+            success = resolution.success
+            counted, task_text = task_deltas(
+                tried[0], success, new_state, self.ruleset, units, dice
+            )
+            new_state = _apply_scene(self.ruleset, new_state, counted, turn, laid, dropped)
         omen = None
         if isinstance(intent_out, dict) and isinstance(intent_out.get("omen"), dict):
             if omen_open(state, self.omens, self.goal, units):

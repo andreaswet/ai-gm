@@ -490,10 +490,19 @@ class Tasks(Protocol):
         ...
 
     def task_points(
-        self, actor: str, points: Mapping[str, int], state: JSON
+        self, actor: str, points: Mapping[str, int], state: JSON, most: bool = False
     ) -> list[StateDelta] | None:
         """Deltas taking ``points`` such as ``hp`` or ``wp`` from ``actor``, or ``None``
-        when they can't be paid."""
+        when they can't be paid. With ``most``, take what can be taken instead: the try
+        was paid for when it began, but the roll or a blow may have spent some since."""
+        ...
+
+    def task_time(
+        self, actor: str, amount: int, state: JSON, dice: Dice
+    ) -> tuple[list[StateDelta], list[str]]:
+        """Deltas passing ``amount`` of the smallest clock unit, with everything these
+        rules run as time passes (healing, lights, effects running out), and a line for
+        the narrator for each such change."""
         ...
 
 

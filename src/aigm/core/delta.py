@@ -192,9 +192,16 @@ def apply_delta(state: GameState, delta: StateDelta) -> GameState:
 
 def apply_recorded_delta(state: GameState, delta: StateDelta) -> GameState:
     """Apply a committed delta as recorded, without the checks it passed when it was made."""
+    new = state.copy()
+    apply_recorded_in_place(new, delta)
+    return new
+
+
+def apply_recorded_in_place(new: GameState, delta: StateDelta) -> None:
+    """:func:`apply_recorded_delta` on ``new`` itself, for a replay that owns its copy
+    (issue #322). A failed delta may leave ``new`` half changed."""
     if delta.op not in OPS:
         raise DeltaError(f"unknown op {delta.op!r}")
-    new = state.copy()
     if delta.target == SCENE_TARGET:
         _apply_scene(new, delta)
     elif delta.target == FIGHT_TARGET:
@@ -236,7 +243,6 @@ def apply_recorded_delta(state: GameState, delta: StateDelta) -> GameState:
             raise DeltaError(f"no entity {delta.target!r}")
         parts = _split(delta.path)
         _apply_attr(new.entities[delta.target].attrs, parts, delta)
-    return new
 
 
 def _place_fields(entity: Entity | None) -> JSON | None:

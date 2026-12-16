@@ -43,7 +43,7 @@ from aigm.core import (
 from aigm.core.board import Board
 from aigm.core.board import reach as board_reach
 from aigm.core.clock import clock_label
-from aigm.core.delta import apply_recorded_delta
+from aigm.core.delta import apply_recorded_delta, apply_recorded_in_place
 from aigm.core.hexes import HexBoard
 from aigm.dice import BACKGROUND, Dice
 from aigm.finds import IN_USE, in_use
@@ -1606,7 +1606,7 @@ class CampaignSession:
                 if event.turn == last:
                     break
                 old = {eid: _dump(before, eid) for eid in touched}
-                before = _replayed(before, event)
+                _replay(before, event)
                 seen.update({e: event.turn for e in touched if _dump(before, e) != old[e]})
             store.undo_turn(
                 last,
@@ -1620,15 +1620,18 @@ class CampaignSession:
 
     def _catch_up(self, store: MemoryStore) -> None:
         """Apply turns committed since this session last looked, in order."""
-        state = self._state
-        for event in store.iter_events(after_turn=state.turn):
+        state = None  # one copy for all the new turns, so a bad record leaves ours as it was
+        for event in store.iter_events(after_turn=self._state.turn):
+            if state is None:
+                state = self._state.copy()
             party = state.party or [self._player_id]
             before = {pc: carried(state.entities[pc].attrs) for pc in party}
-            state = _replayed(state, event)
+            _replay(state, event)
             self._item_changes[event.turn] = _item_changes(state, before)
             self._latest = event
             self._record_location(state)
-        self._state = state
+        if state is not None:
+            self._state = state
 
     def _record_location(self, state: GameState) -> None:
         if state.scene.location is not None:
@@ -1694,13 +1697,20 @@ class CampaignSession:
 
 
 def _replayed(state: GameState, event: Event) -> GameState:
-    """``state`` after ``event``'s logged deltas, as reopening a campaign applies them."""
-    for delta in event.resolution.deltas if event.resolution else ():
-        state = apply_recorded_delta(state, delta)
-    for delta in event.extracted:
-        state = apply_recorded_delta(state, delta)
-    state.turn = event.turn
+    """A copy of ``state`` after ``event``'s logged deltas."""
+    state = state.copy()
+    _replay(state, event)
     return state
+
+
+def _replay(state: GameState, event: Event) -> None:
+    """Apply ``event``'s logged deltas to ``state`` itself, as reopening a campaign does.
+    One copy per delta made a long campaign slow to open (issue #322)."""
+    for delta in event.resolution.deltas if event.resolution else ():
+        apply_recorded_in_place(state, delta)
+    for delta in event.extracted:
+        apply_recorded_in_place(state, delta)
+    state.turn = event.turn
 
 
 def _dump(state: GameState, eid: str) -> str | None:

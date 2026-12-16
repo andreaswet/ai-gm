@@ -2959,3 +2959,42 @@ def test_map_tab_lists_the_places_beyond_the_map(client: TestClient, mapped_camp
     page = client.get("/campaigns/mapped/map?whole=true").text
     assert "<h1>Brackenreach</h1>" in page and 'class="map-marker"' not in page
     assert '<a href="/campaigns/mapped/map">Show the places beyond the map</a>' in page
+
+
+def test_orders_send_one_order_per_hero_as_one_turn(
+    client: TestClient, tmp_path: Path
+) -> None:  # #181
+    token = login(client)
+    data = {"csrf": token, "name": "pair", "ruleset": "simple_d6", "character": "Ash, Bram"}
+    created = client.post("/campaigns", data=data, follow_redirects=False)
+    url = created.headers["location"]
+    page = client.get(url).text
+    assert 'id="open-orders"' in page and '<label class="field-label" for="order-pc2">Bram' in page
+    empty = client.post(
+        f"{url}/turn", data={"csrf": token, "who": ["player", "pc2"], "order": [" ", ""]}
+    )
+    assert empty.status_code == 400 and "Write an order for at least one hero." in empty.text
+    sent = client.post(
+        f"{url}/turn",
+        data={
+            "csrf": token,
+            "who": ["player", "pc2", "nobody"],
+            "order": ["", "I scout  ahead.", "I steal."],
+        },
+    )
+    assert sent.status_code == 200
+    story = client.get(f"{url}/story").text
+    assert "Bram: I scout ahead." in story and "Ash:" not in story and "I steal." not in story
+    solo = client.post("/campaigns", data={**data, "name": "solo", "character": "Ash"})
+    assert 'id="open-orders"' not in client.get(solo.history[0].headers["location"]).text
+    # In a fight, even in a ruleset without a turn order, each hero acts at their card.
+    path = tmp_path / "campaigns" / "pair.sqlite3"
+    with closing(sqlite3.connect(path)) as db, db:
+        (raw,) = db.execute("SELECT initial_state FROM campaign").fetchone()
+        db.execute(
+            "UPDATE campaign SET initial_state = ?",
+            (json.dumps({**json.loads(raw), "fight": {"round": 1}}),),
+        )
+    assert 'id="open-orders"' not in client.get(url).text
+    fought = client.post(f"{url}/turn", data={"csrf": token, "who": ["pc2"], "order": ["I run."]})
+    assert fought.status_code == 409 and "Orders are for turns outside a fight." in fought.text

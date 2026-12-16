@@ -105,6 +105,9 @@ document.querySelector("#open-sheet")?.addEventListener("click", () => {
 document.querySelector("#open-abilities")?.addEventListener("click", () => {
   document.querySelector("#abilities").showModal();
 });
+document.querySelector("#open-orders")?.addEventListener("click", () => {
+  document.querySelector("#orders").showModal();
+});
 document.querySelector("#open-items")?.addEventListener("click", () => {
   document.querySelector("#items").showModal();
 });

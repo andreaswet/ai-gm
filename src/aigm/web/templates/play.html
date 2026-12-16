@@ -211,6 +211,7 @@
 {% block page %}
   {% set kept = namespace(items=false) %}
   {% if summary %}{% for sheet in [summary.sheet] + summary.party|map(attribute=2)|list %}{% if "items" in sheet or "coins" in sheet %}{% set kept.items = true %}{% endif %}{% endfor %}{% endif %}{% if summary and summary.gear %}{% set kept.items = true %}{% endif %}
+  {% set orders_each = summary and summary.party|length > 1 and not in_fight and not turn_of and not waiting and not ended %}
   <div class="wrapper">
     <div class="folio single-play">
       {% if scene and (scene.present or (scene.player and scene.player.health is not none)) %}
@@ -608,6 +609,7 @@
           <input type="hidden" id="actor" name="actor" value="">
           {% if summary.party|length > 1 %}<p class="acts-note" id="acts-note" aria-live="polite">Tap a portrait to pick who acts</p>{% endif %}
           {% endif %}
+          {% if orders_each %}<button class="button secondary" id="open-orders" type="button" aria-controls="orders" aria-haspopup="dialog">Orders</button>{% endif %}
           {% if summary %}<button class="button secondary" id="open-sheet" type="button" aria-controls="character-sheet" aria-haspopup="dialog">Sheet</button>
           {% if kept.items %}<button class="button secondary" id="open-items" type="button" aria-controls="items" aria-haspopup="dialog">Items</button>{% endif %}{% endif %}
           {% if summary and summary.abilities %}<button class="button secondary" id="open-abilities" type="button" aria-controls="abilities" aria-haspopup="dialog">Abilities</button>{% endif %}
@@ -642,6 +644,26 @@
         {% for card in summary.sheets %}{{ sheet_card(card) }}{% endfor %}
       </dialog>
       {% for person in (profiles or {}).values() %}{{ person_profile(person) }}{% endfor %}
+      {% if orders_each %}
+      {# One order per hero, sent as one turn; an empty one leaves that hero passive (#181). #}
+      <dialog class="drawer" id="orders" aria-labelledby="orders-heading">
+        <header class="sheet-heading">
+          <h2 id="orders-heading">Orders</h2>
+          <form method="dialog"><button class="button secondary">Close</button></form>
+        </header>
+        <form class="orders-form" method="post" action="{{ url_for('turn', name=name).path }}" data-turn>
+          <input type="hidden" name="csrf" value="{{ session.csrf }}">
+          <p class="section-note">One order for each hero. A hero with no order does nothing this turn.</p>
+          {% for pc_id, pc_name, _ in summary.party %}
+          <input type="hidden" name="who" value="{{ pc_id }}">
+          <label class="field-label" for="order-{{ pc_id }}">{{ pc_name }}</label>
+          <textarea id="order-{{ pc_id }}" name="order" rows="2" maxlength="1900"></textarea>
+          {% endfor %}
+          <button class="button" type="submit">Send orders</button>
+          <span class="thinking" role="status"></span>
+        </form>
+      </dialog>
+      {% endif %}
       {% if kept.items %}
       <dialog class="drawer" id="items" aria-labelledby="items-heading">
         <header class="sheet-heading">

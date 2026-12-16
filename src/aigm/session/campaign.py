@@ -1250,6 +1250,11 @@ class CampaignSession:
             option_whys=why_extra if button.options and any(why_extra) else (),
         )
 
+    def in_fight(self) -> bool:
+        """Whether a fight is underway, in any ruleset (#181)."""
+        with self._open():
+            return self._state.fight is not None
+
     def turn_of(self) -> str | None:
         """The player character whose turn it is in a fight, or ``None`` (D-044)."""
         with self._open():

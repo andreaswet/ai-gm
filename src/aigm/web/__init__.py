@@ -561,6 +561,7 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
             panel_actor=panel_actor,
             first_moves=not history and summary.scene == OPENING_SCENE,
             turn_of=session.turn_of(),
+            in_fight=session.in_fight(),
             latest=latest,
             usage=session.usage(),
             narrator=session.narrator_input(),
@@ -949,7 +950,13 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
 
     @app.post("/campaigns/{name}/turn")
     def turn(
-        request: Request, name: str, action: Field = "", actor: Field = "", csrf: Field = ""
+        request: Request,
+        name: str,
+        action: Field = "",
+        actor: Field = "",
+        csrf: Field = "",
+        who: Annotated[list[str], Form()] = [],  # noqa: B006 - FastAPI copies form defaults
+        order: Annotated[list[str], Form()] = [],  # noqa: B006
     ) -> Response:
         verify_form(request, csrf)
         path = existing_campaign_path(name)
@@ -960,6 +967,32 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
                 return RedirectResponse(
                     request.url_for("creator", name=name, pc=pc).path, status_code=303
                 )
+            if who:  # the Orders drawer: one order per hero, sent as one turn (#181)
+                names = {pc: pc_name for pc, pc_name, _ in session.summary().party}
+                given = [
+                    (pc, " ".join(text.split()))
+                    for pc, text in zip(who, order, strict=False)
+                    if pc in names and text.strip()
+                ]
+                if session.in_fight():  # in a fight each hero acts at their card
+                    return play_page(
+                        request,
+                        name,
+                        session,
+                        status_code=409,
+                        error="Orders are for turns outside a fight.",
+                    )
+                if not given:
+                    return play_page(
+                        request,
+                        name,
+                        session,
+                        status_code=400,
+                        error="Write an order for at least one hero.",
+                    )
+                # The first hero with an order leads; the story labels the turn with them.
+                action = "\n".join(f"{names[pc]}: {text}" for pc, text in given)
+                actor = given[0][0]
             text = action.strip()
             if not 1 <= len(text) <= 8000:
                 return play_page(

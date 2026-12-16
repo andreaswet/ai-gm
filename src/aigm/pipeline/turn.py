@@ -397,13 +397,13 @@ class TurnPrompts:
     plan: str = field(default_factory=lambda: load_fragment("plan", 1))
     """How to use the released parts of a hidden plan, in the narrator's brief (D-144)."""
     plan_report: str = field(default_factory=lambda: "\n\n" + load_fragment("plan_report", 1))
+    """How to report plan moves shown and news heard, for the extractor (D-144)."""
     focus: str = field(default_factory=lambda: "\n\n" + load_fragment("focus", 1))
+    """How to report habits that pull the scene off the player, added to the extractor's
+    message while anyone but the PCs is present (D-148)."""
     errand: str = field(default_factory=lambda: "\n\n" + load_fragment("errand", 1))
     """How to report people sent off on errands and held people freed, added to the
     extractor's message while either can happen (D-149)."""
-    """How to report habits that pull the scene off the player, added to the extractor's
-    message while anyone but the PCs is present (D-148)."""
-    """How to report plan moves shown and news heard, for the extractor (D-144)."""
 
     @classmethod
     def load(

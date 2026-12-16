@@ -187,6 +187,8 @@ def law_deltas(
         if choice != "pay":
             return [], [(row, "with the law not here, the player can only pay what is owed")]
         here = at, _answered(state, at)
+    if here is not None and not here[1] and state.fight and choice in ("pay", "cells"):
+        return [StateDelta("set", FIGHT_TARGET, "", None)], []  # they stop when told to
     if here is None or not here[1]:
         return [], [(row, "the law isn't here for any of the player's crimes")]
     if choice in ("run", "fight"):

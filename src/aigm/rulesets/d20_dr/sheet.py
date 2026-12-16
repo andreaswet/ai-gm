@@ -33,6 +33,8 @@ class Changes:
         self.acted: set[str] = set()
         """Who has had their turn this round already: a condition timed in rounds given
         to them lasts one round more, so it still costs them a turn."""
+        self.cards: list[JSON] = []
+        """Rolls made on the way, such as a test as a fight starts, for the dice panel."""
 
     def __contains__(self, entity_id: str) -> bool:
         return entity_id in self._entities

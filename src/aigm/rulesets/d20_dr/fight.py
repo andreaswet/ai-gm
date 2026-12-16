@@ -352,6 +352,27 @@ def befall(
         sheet.take_damage(changes, eid, extra, dice, pack, pc=pc, spec=hit.damage)
 
 
+def end_fight_conditions(pack: RulesPack, changes: Changes, ids: list[str]) -> None:
+    """Conditions that last only for the fight end with it."""
+    conditions = pack.gear.conditions
+    for eid in ids:
+        held = changes[eid].get("conditions") if eid in changes else None
+        if not isinstance(held, list):
+            continue
+        kept = [c for c in held if not (c in conditions and conditions[c].fight_only)]
+        if kept != held:
+            changes.set(eid, "conditions", kept)
+            for gone in (c for c in held if c not in kept):
+                changes.notes.append(f"{changes.name(eid)} is no longer {gone}.")
+
+
+def attacks_a_turn(pack: RulesPack, char: JSON, clock: int) -> int:
+    """How many attacks the character makes in a turn: one, unless a condition says more."""
+    conditions = pack.gear.conditions
+    most = [conditions[c].attacks for c in effects.active(char, clock) if c in conditions]
+    return max([1, *most])
+
+
 def give_condition(
     changes: Changes,
     eid: str,
@@ -545,6 +566,18 @@ class KeptDice(Dice):
     def unused(self) -> list[JSON]:
         """The kept rolls this resolution never asked for."""
         return list(self._kept)
+
+
+class Labelled(Dice):
+    """Dice that add a word to every label, so a turn's later attack keeps its own rolls
+    apart from the first's when a luck spend gives them back."""
+
+    def __init__(self, inner: Dice, suffix: str) -> None:
+        super().__init__(inner.seed, inner.log)
+        self._inner, self._suffix = inner, suffix
+
+    def roll(self, count: int, sides: int, label: str = "") -> tuple[int, ...]:
+        return self._inner.roll(count, sides, f"{label} {self._suffix}")
 
 
 def rolls_since(dice: Dice, start: int) -> list[JSON]:

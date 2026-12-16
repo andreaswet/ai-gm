@@ -16,6 +16,11 @@ A feature's words are the pack's; code only reads what it changes. ``[features.<
 - ``daily_luck``: dice rolled at each dawn for the character's luck.
 - ``reform``: when damage kills the character, those damage dice are rolled again; at or
   under this number they come back with 1 HP instead.
+- ``dawn_ritual``: at each dawn a random ritual comes to them, cast once with no Spirit
+  test and no daily cast spent; if it is still unused at the next dawn they lose these
+  dice of HP.
+- ``fight_start``: ``{ability, dr, fail, pass}``, a test as each fight starts; the
+  condition named by ``fail`` or ``pass`` follows (one that ``fight_only`` ends with it).
 
 A character's ``features`` list names them; a name listed twice counts twice.
 """
@@ -27,6 +32,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from aigm.ruleset import JSON
+from aigm.rulesets.d20_dr.effects import ABILITY_IDS, Condition
 from aigm.rulesets.d20_dr.rolls import Roll, roll_of
 
 SITUATIONS = (
@@ -56,9 +62,35 @@ class Feature:
     hunger: Roll | None = None
     daily_luck: Roll | None = None
     reform: int = 0
+    dawn_ritual: Roll | None = None
+    fight_start: FightStart | None = None
 
 
-def read(data: dict[str, Any], weapons: set[str]) -> dict[str, Feature]:
+@dataclass(frozen=True)
+class FightStart:
+    """A test as each fight starts, and the condition that follows a failure or a pass."""
+
+    ability: str
+    dr: int
+    fail: str = ""
+    passed: str = ""
+
+
+def _fight_start(row: object, where: str, conditions: dict[str, Condition]) -> FightStart:
+    if not isinstance(row, dict) or row.get("ability") not in ABILITY_IDS:
+        raise ValueError(f"{where}.fight_start needs an ability")
+    dr, fail, passed = row.get("dr"), row.get("fail", ""), row.get("pass", "")
+    if type(dr) is not int or dr < 1:
+        raise ValueError(f"{where}.fight_start needs a dr")
+    unknown = [c for c in (fail, passed) if c and c not in conditions]
+    if unknown:
+        raise ValueError(f"{where}.fight_start: unknown condition {unknown}")
+    return FightStart(row["ability"], dr, str(fail), str(passed))
+
+
+def read(
+    data: dict[str, Any], weapons: set[str], conditions: dict[str, Condition]
+) -> dict[str, Feature]:
     out = {}
     for name, row in data.get("features", {}).items():
         where = f"features.{name}"
@@ -89,6 +121,8 @@ def read(data: dict[str, Any], weapons: set[str]) -> dict[str, Feature]:
             roll_of(row["hunger"], f"{where}.hunger") if "hunger" in row else None,
             roll_of(row["daily_luck"], f"{where}.daily_luck") if "daily_luck" in row else None,
             int(row.get("reform", 0)),
+            roll_of(row["dawn_ritual"], f"{where}.dawn_ritual") if "dawn_ritual" in row else None,
+            _fight_start(row["fight_start"], where, conditions) if "fight_start" in row else None,
         )
     return out
 

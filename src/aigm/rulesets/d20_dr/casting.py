@@ -49,6 +49,7 @@ SHEET_KEYS = (
     "_powers",
     "_fed",
     "_dawn",
+    "_gift",
 )
 
 
@@ -363,6 +364,8 @@ def cast(
     if str(char.get("class")) in magic.no_rituals:
         raise IntentError(f"{who} can't use rituals")
     name = find(magic.rituals, params.get("ritual"))
+    if name is not None and name == char.get(GIFT):
+        return _gifted(magic, pack, changes, eid, name, params, dice, here, party), None
     if name is None or name not in (char.get("rituals") or ()):
         known = ", ".join(char.get("rituals") or ()) or "none yet"
         raise IntentError(f"{who} knows these rituals: {known}")
@@ -436,6 +439,31 @@ def cast(
     changes.set(eid, "rituals_locked", {**(char.get("rituals_locked") or {}), name: dawn})
     mishap(magic, pack, changes, eid, dice, party, name)
     return False, strike
+
+
+def _gifted(
+    magic: Magic,
+    pack: RulesPack,
+    changes: Changes,
+    eid: str,
+    name: str,
+    params: JSON,
+    dice: Dice,
+    here: set[str],
+    party: list[str],
+) -> bool:
+    """The ritual the spirits brought at dawn: cast once, with no Spirit test and no
+    daily cast spent."""
+    why = blocked(magic, pack, changes[eid])
+    if why:
+        raise IntentError(why)
+    ritual = magic.rituals[name]
+    targets = _targets(ritual, eid, params, changes, here)
+    changes.acted.add(eid)
+    changes.set(eid, GIFT, None)
+    changes.notes.append(f"{name}: the spirits cast it through {changes.name(eid)}, then leave.")
+    apply(ritual, pack, changes, eid, targets, dice, party, ritual=name)
+    return True
 
 
 @dataclass(frozen=True)
@@ -581,6 +609,8 @@ FED = "_fed"
 """The last few days on which a character with hunger fed."""
 DAWN = "_dawn"
 """The last dawn whose hunger and luck were settled for the character."""
+GIFT = "_gift"
+"""The ritual the spirits brought at the last dawn, while it is unused."""
 PERIODS = {"night": (DAY, DAY // 2), "hour": (HOUR, 0), "day": (DAY, 0)}
 """A period's length and its start: a night runs from sunset."""
 PER_WORDS = {"night": "tonight", "hour": "this hour", "day": "today"}
@@ -622,34 +652,54 @@ def use_power(
 
 
 def dawn(pack: RulesPack, changes: Changes, party: list[str], dice: Dice) -> None:
-    """At each dawn: the hungry who did not feed the day before lose HP, and luck that is
-    rolled daily is rolled anew. A character's first check only notes the day."""
+    """At each dawn: the hungry who did not feed the day before lose HP, luck that is
+    rolled daily is rolled anew, and a ritual left unused costs HP before the spirits bring
+    a new one. A character's first check notes the day and brings the first ritual."""
     today = changes.clock // DAY
     for eid in party:
         if eid not in changes or sheet.is_dead(changes[eid]):
             continue
         char = changes[eid]
-        hunger = [f.hunger for f, _ in features.held(pack.features, char) if f.hunger]
-        luck = [f.daily_luck for f, _ in features.held(pack.features, char) if f.daily_luck]
-        if not hunger and not luck:
+        held = [f for f, _ in features.held(pack.features, char)]
+        hunger = [f.hunger for f in held if f.hunger]
+        luck = [f.daily_luck for f in held if f.daily_luck]
+        unused = [f.dawn_ritual for f in held if f.dawn_ritual]
+        if not hunger and not luck and not unused:
             continue
         last = char.get(DAWN)
         if type(last) is int and last >= today:
             continue
         changes.set(eid, DAWN, today)
-        if type(last) is not int:
-            continue
         who = changes.name(eid)
-        for day in range(last, today):
-            fed = char.get(FED) if isinstance(char.get(FED), list) else []
-            if hunger and day not in fed and not sheet.is_dead(changes[eid]):
-                lost = sheet.roll(dice, hunger[0], f"{who} hunger")
-                changes.notes.append(f"{who} did not feed and loses {lost} HP.")
-                sheet.take_damage(changes, eid, lost, dice, pack, pc=True, spec=hunger[0])
-        if luck and not sheet.is_dead(changes[eid]):
-            rolled = sheet.roll(dice, luck[0], f"{who} luck")
-            changes.set(eid, "luck", rolled)
-            changes.notes.append(f"{who} has {rolled} luck today.")
+        if type(last) is int:
+            for day in range(last, today):
+                fed = char.get(FED) if isinstance(char.get(FED), list) else []
+                if hunger and day not in fed and not sheet.is_dead(changes[eid]):
+                    lost = sheet.roll(dice, hunger[0], f"{who} hunger")
+                    changes.notes.append(f"{who} did not feed and loses {lost} HP.")
+                    sheet.take_damage(changes, eid, lost, dice, pack, pc=True, spec=hunger[0])
+            if luck and not sheet.is_dead(changes[eid]):
+                rolled = sheet.roll(dice, luck[0], f"{who} luck")
+                changes.set(eid, "luck", rolled)
+                changes.notes.append(f"{who} has {rolled} luck today.")
+            if unused and char.get(GIFT) and not sheet.is_dead(changes[eid]):
+                lost = sheet.roll(dice, unused[0], f"{who} unused ritual")
+                changes.notes.append(f"{who} did not cast {char[GIFT]} and loses {lost} HP.")
+                sheet.take_damage(changes, eid, lost, dice, pack, pc=True, spec=unused[0])
+        if unused and not sheet.is_dead(changes[eid]):
+            _bring_ritual(pack, changes, eid, dice)
+
+
+def _bring_ritual(pack: RulesPack, changes: Changes, eid: str, dice: Dice) -> None:
+    rituals = list(pack.magic.rituals) if pack.magic is not None else []
+    if not rituals:
+        return
+    (pick,) = dice.roll(1, len(rituals), label=f"{changes.name(eid)} ritual from the spirits")
+    changes.set(eid, GIFT, rituals[pick - 1])
+    changes.notes.append(
+        f"The spirits bring {changes.name(eid)} a ritual for today: {rituals[pick - 1]}. "
+        "Cast it before the next dawn."
+    )
 
 
 def _today(magic: Magic, changes: Changes, eid: str, dice: Dice) -> JSON:

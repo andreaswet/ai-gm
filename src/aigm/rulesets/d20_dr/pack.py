@@ -264,7 +264,7 @@ def parse(data: dict[str, Any]) -> RulesPack:
     carry = data["carry"]
     treat = data["treatment"]
     gear = read_gear(data)
-    features = read_features(data, set(gear.weapons))
+    features = read_features(data, set(gear.weapons), gear.conditions)
     creation = read_creation(
         data, set(gear.weapons), set(gear.armor), set(gear.hats), set(features)
     )

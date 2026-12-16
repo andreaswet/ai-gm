@@ -5,12 +5,12 @@
 {% macro roll_show(turn) %}
 {% set card = turn.cards|selectattr("dice")|first %}
 {% if card %}
-<dialog class="roll-show" id="roll-show" aria-labelledby="roll-show-title">
+<dialog class="roll-show" id="roll-show" data-roll="{{ turn.turn }}" aria-labelledby="roll-show-title">
   <h2 id="roll-show-title">{{ card.title }}</h2>
   {% if card.subtitle or card.tags %}
   <p class="roll-show-sub">{{ card.subtitle }}{% if card.tags %} <span class="muted">{{ card.tags|join(" · ") }}</span>{% endif %}</p>
   {% endif %}
-  <button class="roll-stage" type="button" aria-label="Stop the dice">
+  <button class="roll-stage{% if card.dice|length > 1 %} many{% endif %}" type="button" aria-label="Stop the dice">
     <canvas role="img" data-dice="{% for die in card.dice %}{{ die.sides }}:{{ die.face }}{{ ' ' if not loop.last }}{% endfor %}" aria-label="{% for die in card.dice %}{{ die.sides }}-sided die: {{ die.face }}{{ ', ' if not loop.last }}{% endfor %}"></canvas>
   </button>
   <div class="roll-show-result">

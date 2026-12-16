@@ -1,5 +1,7 @@
 // The roll card with spinning dice (D-155). It only shows what the engine already rolled:
 // every face comes from the page, and nothing here is random.
+// One block, so no name here can clash with play.js.
+{
 const PHI = (1 + Math.sqrt(5)) / 2;
 const COS36 = Math.cos(Math.PI / 5);
 
@@ -93,6 +95,7 @@ const stage = document.querySelector("#roll-show .roll-stage");
 const canvas = stage?.querySelector("canvas");
 const show = document.querySelector("#roll-show");
 const SPIN_MS = 1600;
+const SPREAD = (count) => (count === 1 ? 0.38 : 0.48); // a die's reach in its cell
 const TILT = times(spinX(-0.32), spinY(0.3));
 let started = 0;
 let landed = false;
@@ -116,7 +119,7 @@ function drawDie(ctx, die, index, left, top, size, t, look) {
   const rest = 1 - ease;
   const ox = left + size / 2;
   const oy = top + size / 2 - rest * size * 0.12 * Math.abs(Math.sin(t * 9));
-  const scale = size * (dice.length === 1 ? 0.38 : 0.46) * (0.6 + 0.4 * Math.min(1, t * 4));
+  const scale = size * SPREAD(dice.length) * (0.6 + 0.4 * Math.min(1, t * 4));
   ctx.lineJoin = "round";
   if (!die.faces) {
     // A size with no shape here: a flat token with its number.
@@ -128,7 +131,7 @@ function drawDie(ctx, die, index, left, top, size, t, look) {
     ctx.lineWidth = Math.max(1.5, size / 32);
     ctx.stroke();
     ctx.fillStyle = t < 1 ? look.ink : look.red;
-    ctx.font = `600 ${scale * 0.8}px ${look.font}`;
+    ctx.font = `600 ${Math.max(13, scale * 0.8)}px ${look.font}`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillText(String(die.face), ox, oy);
@@ -184,16 +187,21 @@ function draw(now) {
   canvas.height = box.height * ratio;
   const ctx = canvas.getContext("2d");
   ctx.scale(ratio, ratio);
+  // The grid that gives the dice the biggest cells. A number that would draw under 13 px
+  // (many dice, or a d20 in a small cell) turns every die into a flat token instead.
   const count = dice.length;
-  const columns = Math.ceil(Math.sqrt(count));
+  let columns = 1;
+  const cell = (c) => Math.min(box.width / c, box.height / Math.ceil(count / c));
+  for (let c = 2; c <= count; c += 1) if (cell(c) > cell(columns)) columns = c;
   const rows = Math.ceil(count / columns);
-  const size = (count === 1 ? box.width : box.width * 0.8) / columns; // all inside the circle
+  const size = cell(columns) * (count === 1 ? 1 : 0.96);
+  const flat = dice.some((die) => die.faces && size * SPREAD(count) * die.faces[0].reach < 13);
   const look = colours();
   dice.forEach((die, i) => {
     const inRow = Math.min(columns, count - Math.floor(i / columns) * columns);
     const left = (box.width - inRow * size) / 2 + (i % columns) * size;
     const top = (box.height - rows * size) / 2 + Math.floor(i / columns) * size;
-    drawDie(ctx, count > 6 ? { ...die, faces: null } : die, i, left, top, size, t, look);
+    drawDie(ctx, flat ? { ...die, faces: null } : die, i, left, top, size, t, look);
   });
   if (t < 1) requestAnimationFrame(draw);
   else if (!landed) land();
@@ -207,7 +215,7 @@ function land() {
   const badge = show.querySelector("[data-outcome]");
   badge.textContent = badge.dataset.outcome;
   const next = show.querySelector('form[method="dialog"] button');
-  next.focus();
+  next.focus({ preventScroll: true });
   stage.disabled = true;
   stage.removeAttribute("aria-label");
 }
@@ -226,14 +234,20 @@ document.querySelectorAll("form[data-turn]").forEach((form) => {
 });
 
 let sent = false;
+let seen = "";
+// The same roll is not shown twice: a waiting roll's page and the page after its choice
+// carry the same card. Any other page in between (an undo) lets it show again.
+const mark = show ? `${window.location.pathname} ${show.dataset.roll} ${canvas.dataset.dice}` : "";
 try {
   sent = sessionStorage.getItem("roll-show") === "1";
+  seen = sessionStorage.getItem("roll-shown");
   sessionStorage.removeItem("roll-show");
+  sessionStorage.setItem("roll-shown", mark);
 } catch {
   sent = false;
 }
 
-if (show && sent && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+function openCard() {
   dice = canvas.dataset.dice.split(" ").map((pair) => {
     const [sides, face] = pair.split(":").map(Number);
     return { sides, face, faces: build(sides) };
@@ -253,8 +267,22 @@ if (show && sent && !window.matchMedia("(prefers-reduced-motion: reduce)").match
       (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom);
     if (outside || event.target.closest("[data-dice-turn]")) show.close();
   });
+  const latest = document.querySelector("#latest-turn");
+  const panel = document.querySelector("#dice-panel");
   show.addEventListener("close", () => {
     landed = true;
-    if (!document.querySelector("#dice-panel")?.open) document.querySelector("#latest-turn")?.focus();
+    if (!panel?.open) latest?.focus();
   });
+  // The drawer opened from the card has no opener left to give focus back to.
+  panel?.addEventListener("close", () => {
+    if (document.activeElement === document.body) latest?.focus();
+  });
+}
+
+// After the page has loaded: the browser's own move to "#latest-turn" would take the focus
+// from the dice, and then Space and Enter would not stop them.
+if (show && sent && mark !== seen && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+  if (document.readyState === "complete") openCard();
+  else window.addEventListener("load", () => setTimeout(openCard));
+}
 }

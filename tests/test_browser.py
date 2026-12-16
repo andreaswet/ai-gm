@@ -253,7 +253,11 @@ def test_the_main_play_path(server: str, browser: object, size: str) -> None:
     card = page.locator("#roll-show")
     expect(card).to_be_visible()
     expect(card.locator(".roll-badge")).to_be_hidden()
-    card.locator(".roll-stage").click()
+    if size == "desktop":  # the dice hold the focus, so Enter stops them too
+        expect(card.locator(".roll-stage")).to_be_focused()
+        page.keyboard.press("Enter")
+    else:
+        card.locator(".roll-stage").click()
     expect(card.locator(".roll-badge")).to_have_text(re.compile("Hit|Miss|Stopped", re.I))
     expect(card.locator(".roll-stage")).to_be_disabled()
     _shot(page, size, "2-roll-card")

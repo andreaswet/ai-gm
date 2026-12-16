@@ -69,6 +69,8 @@ def test_d20_sheet_groups_skills_under_their_attribute_and_marks_trained(
     assert all(r.mark.startswith("◆") == r.note.endswith("trained ×2") for _, r in rows.values())
     gear = next(s for s in view.sections if s.title == "Weapons and armor")
     assert ("In hand", "Club") in [(r.label, r.value) for _, rs in gear.groups for r in rs]
+    high = _d20(tmp_path / "high", MIG=99).summary().sheets[0].view  # past the base table
+    assert next(b for b in high.boxes if b.short == "MIG").value == "99"
     shown = repr(view)
     assert "max_wp" not in shown and "session" not in shown
 

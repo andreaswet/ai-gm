@@ -53,7 +53,8 @@ def _skills(pack: RulesPack, character: JSON) -> SheetSection | None:
         if type(value) is not int or attribute not in pack.attributes:
             continue
         score = character.get(attribute)
-        base = pack.base(score) if type(score) is int else None
+        top = pack.base_chance[-1][0] if pack.base_chance else 0
+        base = pack.base(score) if type(score) is int and score <= top else None
         trained = base is not None and value >= 2 * base
         note = f"Base {base} from {attribute} {score}" if base is not None else ""
         if trained:

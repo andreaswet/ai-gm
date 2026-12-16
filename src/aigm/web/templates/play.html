@@ -77,7 +77,7 @@
     {% else %}
     {% if acts %}<button class="acts-pick" type="button" data-acts="{{ entity.id }}" aria-pressed="false" aria-label="{{ entity.title }} acts">{% endif %}
     {% if entity.id in portraits %}<img class="plate-portrait" src="{{ url_for('portrait', name=name, character=entity.id).path }}" alt="">
-    {% else %}<span class="face" aria-hidden="true">{{ entity.title[:1] }}</span>{% endif %}
+    {% else %}<span class="face" aria-hidden="true">{{ entity.title|initial }}</span>{% endif %}
     {% if acts %}</button>{% endif %}
     {% endif %}
     <strong>{{ entity.title }}</strong>
@@ -113,7 +113,7 @@
   <section class="sheet" id="sheet-{{ card.id }}" aria-labelledby="sheet-name-{{ card.id }}">
     <header class="sheet-band">
       {% if card.id in portraits %}<img class="sheet-portrait" src="{{ url_for('portrait', name=name, character=card.id).path }}" alt="">
-      {% else %}<span class="face sheet-portrait" aria-hidden="true">{{ card.name[:1] }}</span>{% endif %}
+      {% else %}<span class="face sheet-portrait" aria-hidden="true">{{ card.name|initial }}</span>{% endif %}
       <div class="sheet-who">
         <h2 id="sheet-name-{{ card.id }}">{{ card.name }}</h2>
         {% if view.line %}<p class="sheet-line">{{ view.line }}</p>{% endif %}

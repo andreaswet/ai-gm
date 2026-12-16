@@ -30,7 +30,10 @@
   {% else %}
   <figure class="campaign-map">
     <div class="map-picture"{% if not campaign_map.show_dots %} data-hidden-dots{% endif %}>
-      <img src="{{ url_for('map_picture', name=name).path }}{% if campaign_map.place %}?place={{ campaign_map.place|urlencode }}{% endif %}" alt="Map of {{ campaign_map.name }}">
+      {% set picture = url_for('map_picture', name=name).path ~ ("?place=" ~ campaign_map.place|urlencode if campaign_map.place else "") %}
+      <img src="{{ picture }}" alt="Map of {{ campaign_map.name }}">
+      {# On a phone a tap on the map, away from the dots, opens it full-screen to zoom (issue #453). #}
+      <button class="map-full-open" type="button" data-opens="map-full" aria-haspopup="dialog" aria-label="Open the map full-screen"></button>
       {% for point in campaign_map.points %}
         <a class="map-dot" href="#map-place-{{ point.id }}" aria-label="{{ point.name }}"
            title="{{ point.name }}" style="--x: {{ point.x }}%; --y: {{ point.y }}%"></a>
@@ -40,6 +43,11 @@
               style="--x: {{ campaign_map.marker.x }}%; --y: {{ campaign_map.marker.y }}%"><span class="map-pin"></span></span>
       {% endif %}
     </div>
+    <p class="section-note map-zoom-note">Tap the map to open it full-screen.</p>
+    <dialog class="map-full" id="map-full" aria-label="Map of {{ campaign_map.name }}">
+      <form method="dialog" class="profile-close"><button aria-label="Close">×</button></form>
+      <img src="{{ picture }}" alt="Map of {{ campaign_map.name }}" loading="lazy">
+    </dialog>
     {% if campaign_map.points %}
       <figcaption class="map-details">
         <p class="section-note map-instructions">Choose a dot to read about a place.</p>

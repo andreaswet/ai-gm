@@ -143,7 +143,7 @@
           <a class="to-list" href="#step-heading">Back to the list</a>
           <div class="detail-head">
             {% if picture %}<span class="portrait-frame"><img class="option-portrait" src="{{ picture.large }}" alt="" data-picture></span>{% endif %}
-            <span class="plate" aria-hidden="true">{{ shown.name[:1]|upper }}</span>
+            <span class="plate" aria-hidden="true">{{ shown.name|initial }}</span>
             <div>
               <h2>{{ shown.variant_of or shown.name }}</h2>
               {% if variants %}<p class="variant-name">{{ short(shown) }}</p>{% endif %}
@@ -196,7 +196,7 @@
           {% endif %}
         {% else %}
           <div class="detail-head">
-            <span class="plate" aria-hidden="true">{{ view.name[:1]|upper }}</span>
+            <span class="plate" aria-hidden="true">{{ view.name|initial }}</span>
             <div>
               <h2>{{ view.name }}</h2>
               <p class="lede">{% if view.open %}{{ view.open }} {{ "step" if view.open == 1 else "steps" }} left{% else %}Ready to play{% endif %}</p>
@@ -216,7 +216,7 @@
     </div>
     <footer class="creator-bar">
       <a class="hero" href="{{ here }}?step={{ step.id }}&amp;pick=#detail" aria-label="{{ view.name }}: picked so far">
-        <span class="face" aria-hidden="true">{{ view.name[:1]|upper }}</span>
+        <span class="face" aria-hidden="true">{{ view.name|initial }}</span>
         <span class="hero-name">{{ view.name }}
           <small class="left">{% if view.open %}{{ view.open }} {{ "step" if view.open == 1 else "steps" }} left{% else %}Ready{% endif %}</small>
         </span>

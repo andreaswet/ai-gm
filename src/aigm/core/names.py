@@ -36,3 +36,11 @@ def entity_title(attrs: JSON) -> str | None:
 def display_name(entity_id: str, title: str | None) -> str:
     """An entity as "Title (id)", or just its ID when it has no other title."""
     return f"{title} ({entity_id})" if title and title != entity_id else entity_id
+
+
+def initial(title: str) -> str:
+    """The letter on a badge for ``title``: "the smith" gives "S", not "T" (issue #453)."""
+    words = title.split()
+    if len(words) > 1 and words[0].lower() in ("the", "a", "an"):
+        words = words[1:]
+    return words[0][:1].upper() if words else ""

@@ -61,6 +61,7 @@ from aigm.session import (
     data_directory,
     delete_campaign,
     delete_portraits,
+    initial,
     install_rules_archive,
     install_setting_archive,
     list_settings,
@@ -130,6 +131,7 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     templates = Jinja2Templates(directory=ASSETS / "templates")
     templates.env.filters["narration_blocks"] = narration_blocks
+    templates.env.filters["initial"] = initial
     # Browsers keep static files for a day; a changed file gets a new address.
     assets = sorted((ASSETS / "static").glob("*.*"))
     templates.env.globals["asset_version"] = sha256(

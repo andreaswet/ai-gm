@@ -769,11 +769,12 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
         form = await upload_form(request, PORTRAIT_FORM_LIMIT, max_fields=3)
         if not isinstance(form, FormData):
             problem = "The picture must be 2 MB or smaller." if form else "Invalid upload form."
+            # The form was not read, so the People tab's card comes from the address.
             return await run_in_threadpool(
                 change_portrait,
                 request,
                 name,
-                "",
+                request.query_params.get("person", "") if people else "",
                 None,
                 problem,
                 413 if form else 400,
@@ -839,7 +840,9 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
             characters = {pc for pc, _, _ in summary.party} or {summary.player_id}
             characters |= {person.id for person in session.people()}  # NPCs and foes (D-153)
             try:
-                if character not in characters:
+                # A picture can always be removed, even once its NPC is gone from the game.
+                gone = data is None and character in portrait_ids(data_dir, name)
+                if character not in characters and not gone:
                     raise PortraitError("Unknown character.")
                 if data is None:
                     remove_portrait(data_dir, name, character)

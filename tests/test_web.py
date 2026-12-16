@@ -2394,7 +2394,7 @@ def test_a_foe_met_gets_a_portrait_from_the_people_tab_and_on_the_board(
     token = login(client)
     people = client.get("/campaigns/road/people").text
     assert "<summary>Portrait</summary>" in people and "Portrait of Orc" in people
-    assert 'action="/campaigns/road/portrait?back=people#person-orc"' in people
+    assert 'action="/campaigns/road/portrait?back=people&amp;person=orc#person-orc"' in people
     assert 'class="b-outline"' not in client.get("/campaigns/road").text
 
     uploaded = client.post(
@@ -2424,7 +2424,23 @@ def test_a_foe_met_gets_a_portrait_from_the_people_tab_and_on_the_board(
     )
     assert refused.status_code == 400 and "Choose a PNG, JPEG or WebP picture." in refused.text
     assert '<details class="person-portrait" open>' in refused.text
+    # Too big to read: the card comes from the address, so the error shows on it.
+    big = b"\x89PNG\r\n\x1a\n" + b"0" * 2_100_000
+    huge = client.post(
+        "/campaigns/road/portrait?back=people&person=orc",
+        data={"csrf": token, "character": "orc"},
+        files={"picture": ("orc.png", big, "image/png")},
+    )
+    assert huge.status_code == 413 and "2 MB or smaller" in huge.text
+    assert '<details class="person-portrait" open>' in huge.text
 
+    # Once the orc is no longer on the People tab, its picture can still be removed.
+    with sqlite3.connect(path) as db:
+        (raw,) = db.execute("SELECT initial_state FROM campaign").fetchone()
+        state = json.loads(raw)
+        del state["entities"]["orc"]["last_place"]
+        db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
+    assert "Portrait of Orc" not in client.get("/campaigns/road/people").text
     removed = client.post(
         "/campaigns/road/portrait?back=people",
         data={"csrf": token, "character": "orc", "remove": "on"},

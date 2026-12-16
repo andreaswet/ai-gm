@@ -103,6 +103,8 @@ CODE_ONLY = (
     "effects",
     "conditions",
     "class",
+    creation.CALLING,
+    growth.RISEN,
     "features",
     "feature_text",
     "coins",

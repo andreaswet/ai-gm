@@ -171,3 +171,11 @@ def test_a_derelict_blast_offers_its_dice_again(rs):
     sail = seafight.Sail(rs.pack, rs.pack.sea, Changes(state), fight_now, Script(6, 2, 4, 1))
     sail.sinking("wreck")  # sinking 6: small blast; agility 2 fails; d6 4 kills; d6 1 reforms
     assert sail.changes["ann"]["hp"] == 1 and not sail.changes["ann"].get("dead")
+
+
+def test_a_model_cannot_write_the_coming_back_records(rs):
+    from aigm.ruleset import StateDelta
+
+    state = _state(rs)
+    for key in ("_risen", "_calling"):
+        assert not rs.validate_delta(StateDelta("create", "ann", key, True), state)

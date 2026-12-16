@@ -95,6 +95,7 @@ from aigm.ruleset import (
 from aigm.session.loot import FindView, LootView, carried_finds, loot_view
 from aigm.session.settings import (
     CARD,
+    START_KEY,
     SettingPack,
     SettingPackError,
     SoloStartError,
@@ -564,6 +565,8 @@ def _initialize_campaign(
     chosen = setting.find_start(start) if setting is not None and start is not None else None
     if chosen is not None and chosen.solo and more_names:
         raise SoloStartError(f"{chosen.title!r} is a solo start: make one character only")
+    if setting is not None:
+        setting = setting.for_start(start)  # a start may carry its own story (D-161)
     player = Entity(PLAYER_ID, "character", ruleset.new_character({"name": name}))
     members = [player] + [
         Entity(f"pc{i}", "character", ruleset.new_character({"name": other}))
@@ -596,6 +599,8 @@ def _initialize_campaign(
             "rumors": start_rumors(setting.rumors, dice, setting.rumors_in_order),
             "goal": start_goal(setting.goal, dice),
         }
+        if chosen is not None and chosen.own_story:  # which story to play, every turn (D-161)
+            record[START_KEY] = chosen.id
         state.campaign = {k: v for k, v in record.items() if v is not None} or None
         if setting.goal is not None and setting.goal.given:  # pieces the party starts with
             items = player.attrs.setdefault(ITEMS, {})
@@ -754,6 +759,8 @@ class CampaignSession:
     ) -> None:
         self.path = path
         self.ruleset = ruleset
+        if setting is not None:  # the story of the start the campaign began at (D-161)
+            setting = setting.for_start((state.campaign or {}).get(START_KEY))
         self.setting = setting
         # Plotted places by the map they sit on: the site map of the nearest place above
         # them that has one, else the setting's map (None) (D-030, D-130).

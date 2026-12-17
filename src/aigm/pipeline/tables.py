@@ -9,6 +9,10 @@ A region may have a table for new places (D-167): when the GM brings the party i
 nobody has described yet, it asks in its intent answer and code rolls what the place is
 like. A row or a table may lead on to other tables, and a table may be rolled more than once.
 
+A region may also offer named tables the GM asks for when the story calls for one, such as
+what a search turns up or what a scavenger finds (D-186); a table may be rolled only when
+the action succeeded, and its rows may give treasure cards, which code draws.
+
 The GM may ask for an omen in its intent answer, at most once a game day, until the
 campaign goal is reached (D-127); code rolls which one. Tables live only in the private
 pack (golden rule 5) and every roll goes through seeded dice (golden rule 3).
@@ -57,6 +61,8 @@ class Row:
     text: str
     weight: int = 1
     then: tuple[str, ...] = ()
+    treasure: int = 0
+    """Treasure cards code draws at the party's place when this row comes up (D-186)."""
 
 
 @dataclass(frozen=True)
@@ -86,7 +92,13 @@ def roll_row(rows: Sequence[Row], dice: Dice, label: str) -> str:
     return pick(rows, dice, label).text
 
 
-def roll_table(table: Table, tables: Mapping[str, Table], dice: Dice, label: str) -> str:
+def roll_table(
+    table: Table,
+    tables: Mapping[str, Table],
+    dice: Dice,
+    label: str,
+    picked: list[Row] | None = None,
+) -> str:
     """The text of a roll on ``table`` and every table it leads on to (D-167).
 
     A row's own follow-ups go in brackets after it; rows rolled more than once are joined
@@ -98,7 +110,9 @@ def roll_table(table: Table, tables: Mapping[str, Table], dice: Dice, label: str
     texts = []
     for _ in range(times):
         row = pick(table.rows, dice, label)
-        more = [roll_table(tables[t], tables, dice, t) for t in (*row.then, *table.then)]
+        if picked is not None:
+            picked.append(row)
+        more = [roll_table(tables[t], tables, dice, t, picked) for t in (*row.then, *table.then)]
         texts.append(row.text + (f" ({'; '.join(more)})" if more else ""))
     return "; ".join(texts)
 
@@ -147,3 +161,50 @@ def omen_mark(state: GameState, units: Sequence[ClockUnit]) -> StateDelta:
     """The record of an omen today, set on the campaign record as it is now."""
     campaign = {**(state.campaign or {}), "omen_day": _day(state, units)}
     return StateDelta("set", CAMPAIGN_TARGET, "", campaign)
+
+
+@dataclass(frozen=True)
+class Asked:
+    """A named table the GM may ask for in a region (D-186)."""
+
+    table: str
+    ask: str
+    """When to ask for it, for the intent model."""
+    on_success: bool = False
+    """Rolled only when the turn's action succeeded."""
+
+
+def asked_here(state: GameState, asks: Mapping[str, Sequence[Asked]]) -> list[Asked]:
+    """The tables the GM may ask for where the party is: those of every region around it."""
+    return [a for p in state.place_chain(state.scene.location) for a in asks.get(p.id, ())]
+
+
+def asked_schema(offered: Sequence[Asked]) -> JSON | None:
+    """The intent's ``table`` field while any table may be asked for here (D-186)."""
+    if not offered:
+        return None
+    whens = "; ".join(f"{a.table}: {a.ask}" for a in offered)
+    return {
+        "table": {
+            "enum": [a.table for a in offered],
+            "description": "Only as GM: a table code rolls for this turn, when the action "
+            f"calls for it ({whens}).",
+        }
+    }
+
+
+def roll_asked(
+    choice: object,
+    offered: Sequence[Asked],
+    tables: Mapping[str, Table],
+    success: bool | None,
+    dice: Dice,
+) -> tuple[str, int] | None:
+    """The asked table's roll and the treasure cards it gives, or ``None`` when no table
+    was asked for, it isn't offered here, or it needs a success the action didn't have."""
+    asked = next((a for a in offered if a.table == choice), None)
+    if asked is None or (asked.on_success and success is not True):
+        return None
+    rows: list[Row] = []
+    text = roll_table(tables[asked.table], tables, dice, asked.table, rows)
+    return text, sum(r.treasure for r in rows)

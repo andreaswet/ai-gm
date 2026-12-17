@@ -220,6 +220,12 @@ text = "The river runs red for an hour."
   from the roll (D-167).
 - An `[[encounters]]` block may name a `table` instead of giving `rows`, and
   `always = true` makes every encounter there come from the table (D-167).
+- **Asked tables** are optional: an `[[asks]]` block names a `region`, one of
+  the named `table`s, `ask` (when the GM should ask for it, at most 30 words)
+  and `on_success` (roll it only when the action succeeded). While the party is
+  in that region the GM may ask for it; code rolls it and the narrator keeps
+  the result. A row's `treasure = N` (0 to 6) has code draw that many treasure
+  cards at the party's place (D-186).
 
 ```toml
 [[tables]]

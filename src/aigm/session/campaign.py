@@ -1347,6 +1347,7 @@ class CampaignSession:
             pipeline.encounters = self.setting.encounters
             pipeline.new_places = self.setting.new_places
             pipeline.tables = self.setting.tables
+            pipeline.asks = self.setting.asks
             pipeline.omens = self.setting.omens
             pipeline.hidden_plan = self.setting.plan
             pipeline.threats = self.setting.threats

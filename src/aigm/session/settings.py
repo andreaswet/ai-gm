@@ -1196,6 +1196,8 @@ def _tasks(value: object, label: str, errors: list[str]) -> list[JSON]:
             errors.append(f"{where}: failed must be text")
         elif "blocks" in row and not isinstance(row["blocks"], bool):
             errors.append(f"{where}: blocks must be true or false")
+        elif "trap" in row and _task_trap(row["trap"]) is None:
+            errors.append(f"{where}: trap needs a skill and damage dice like 2d6")
         elif any(t["id"] == texts["id"] for t in rows):
             errors.append(f"{where}: task IDs must be unique at a place")
         else:
@@ -1208,8 +1210,22 @@ def _tasks(value: object, label: str, errors: list[str]) -> list[JSON]:
                 task["failed"] = " ".join(failed.split())
             if row.get("blocks") is True:
                 task["blocks"] = True
+            if "trap" in row:
+                task["trap"] = _task_trap(row["trap"])
             rows.append(task)
     return rows
+
+
+def _task_trap(value: object) -> JSON | None:
+    """A task's trap (D-183): the roll to avoid it and its damage dice, kept as [count, sides]
+    like a treasure's trap; ``None`` when it isn't one."""
+    if not isinstance(value, dict) or set(value) != {"skill", "damage"}:
+        return None
+    skill, damage = value["skill"], value["damage"]
+    m = re.fullmatch(r"\s*([1-9]\d?)d([1-9]\d?)\s*", damage) if isinstance(damage, str) else None
+    if not isinstance(skill, str) or not skill.strip() or m is None:
+        return None
+    return {"skill": skill.strip(), "damage": [int(m[1]), int(m[2])]}
 
 
 TASK_KEYS = (
@@ -1224,6 +1240,7 @@ TASK_KEYS = (
     "done",
     "failed",
     "blocks",
+    "trap",
 )
 LAW_LIMIT = 12
 """Words in who keeps a place's law, such as "the town watch" (D-143)."""

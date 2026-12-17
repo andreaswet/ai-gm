@@ -266,6 +266,9 @@ always = true
   place or to another place beside it, only deeper in, back out, or elsewhere.
   Use it for a waypoint's obstacle, such as a hidden door to find; leave out
   `failures` so a failure costs time rather than ending the task.
+  A task may also have a `trap = { skill = "Evade", damage = "2d6" }` (D-183):
+  on each failed try it springs on whoever tried, who rolls that skill to avoid
+  it and otherwise takes the damage, armor not helping, as a treasure's trap.
 
 ```toml
 [[places.tasks]]

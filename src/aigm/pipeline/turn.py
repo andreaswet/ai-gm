@@ -260,6 +260,7 @@ from aigm.pipeline.tasks import (
     task_deltas,
     task_lines,
     task_schema,
+    task_trap,
     task_try,
     way_refusal,
 )
@@ -1680,6 +1681,13 @@ class TurnPipeline:
                 tried[0], success, new_state, self.ruleset, units, dice
             )
             new_state = _apply_scene(self.ruleset, new_state, counted, turn, laid, dropped)
+            if not success:  # a failed try may spring the task's trap (D-183)
+                hurt, trap_text, row = task_trap(tried[0], new_state, self.ruleset, dice)
+                new_state = _apply_scene(self.ruleset, new_state, hurt, turn, laid, dropped)
+                task_text += trap_text
+                if row is not None:  # the turn's outcome tells it, as other traps (#622)
+                    rows = [*(resolution.details.get("traps") or []), row]
+                    resolution = replace(resolution, details={**resolution.details, "traps": rows})
         # A place's threat grows with time spent there, a task's time too (D-160).
         grown, threat_text = threat_deltas(state, new_state, self.threats, units)
         new_state = _apply_scene(self.ruleset, new_state, grown, turn, laid, dropped)

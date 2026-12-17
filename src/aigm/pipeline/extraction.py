@@ -10,7 +10,7 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from aigm.core import SCENE_TARGET, DeltaError, Entity, GameState, Scene
-from aigm.core.delta import PlaceLinkError
+from aigm.core.delta import ENTITY_ID, PlaceLinkError
 from aigm.core.events import delta_to_json
 from aigm.core.names import entity_title
 from aigm.pipeline.apply import _apply_checked, _is_place_create
@@ -83,12 +83,24 @@ EXTRACTOR_SCHEMA: JSON = {
     "properties": {
         "scene": {
             "type": "object",
-            "required": ["came_along"],
+            "required": ["came_along", "shown"],
             "properties": {
                 "location": {"type": "string"},
                 "came_along": {"type": "array", "items": {"type": "string"}},
                 "arrived": {"type": "array", "items": {"type": "string"}},
                 "left": {"type": "array", "items": {"type": "string"}},
+                "shown": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "required": ["id", "label", "count"],
+                        "properties": {
+                            "id": {"type": "string"},
+                            "label": {"type": "string"},
+                            "count": {"type": "integer"},
+                        },
+                    },
+                },
             },
         },
         "deltas": {
@@ -724,6 +736,73 @@ def _presence_deltas(
             deltas.append(StateDelta("add", SCENE_TARGET, "present", eid))
             present.append(eid)
     return deltas
+
+
+SHOWN_MAX = 12
+"""The most alike beings one ``shown`` entry stands for (issue #725)."""
+LABEL_WORDS = 8
+
+
+def shown_deltas(
+    raw: Any, state: GameState, pcs: Collection[str]
+) -> tuple[list[StateDelta], list[DroppedDelta]]:
+    """Everyone the narration shows with the player, put in the scene by code (issue #725,
+    D-182), so the player can always act on them.
+
+    Each entry of the scene report's ``shown`` names a character: an existing one, or a new
+    one that code creates with its ``label`` when the extractor didn't. A ``count`` above 1
+    stands for a group of alike beings: code makes ``<id>_2`` and on, like the first.
+    """
+    rows = raw.get("shown") if isinstance(raw, dict) else None
+    if rows is None:
+        return [], []
+    if not isinstance(rows, list):
+        return [], [DroppedDelta(raw, "scene 'shown' is not a list")]
+    deltas: list[StateDelta] = []
+    bad: list[DroppedDelta] = []
+    present = set(state.scene.present)
+    left = raw.get("left") if isinstance(raw.get("left"), list) else []
+    made: dict[str, JSON] = {}
+    for row in rows:
+        eid = row.get("id") if isinstance(row, dict) else None
+        count = row.get("count", 1) if isinstance(row, dict) else 1
+        label = row.get("label") if isinstance(row, dict) else None
+        label = " ".join(label.split()[:LABEL_WORDS]) if isinstance(label, str) else ""
+        if not isinstance(eid, str) or not ENTITY_ID.fullmatch(eid) or eid == state.scene.location:
+            bad.append(DroppedDelta(row, "a shown being needs a character ID"))
+            continue
+        if type(count) is not int or count < 1:
+            count = 1
+        entity = state.entities.get(eid)
+        if eid in pcs or (entity is not None and entity.kind != "character"):
+            if eid not in pcs:
+                bad.append(DroppedDelta(row, "only a character can be shown"))
+            continue
+        if eid in left or (entity is not None and entity.attrs.get("dead") is True):
+            continue  # the report says they left: that wins
+        if entity is None and eid not in made:
+            if not label:
+                bad.append(DroppedDelta(row, "a new shown being needs a label"))
+                continue
+            made[eid] = {"kind": "character", "label": label}
+            deltas.append(StateDelta("create", eid, "", made[eid]))
+        attrs = entity.attrs if entity is not None else {}
+        like: JSON = {"kind": "character", "label": label or str(attrs.get("label") or "")}
+        if isinstance(attrs.get("description"), str):
+            like["description"] = attrs["description"]
+        ids = [eid, *(f"{eid}_{n}" for n in range(2, min(count, SHOWN_MAX) + 1))]
+        for other in ids[1:]:
+            if other not in state.entities and other not in made and like["label"]:
+                made[other] = like
+                deltas.append(StateDelta("create", other, "", like))
+        for other in ids:
+            known = state.entities.get(other)
+            if other in present or (known is not None and known.attrs.get("dead") is True):
+                continue
+            if known is not None or other in made:
+                present.add(other)
+                deltas.append(StateDelta("add", SCENE_TARGET, "present", other))
+    return deltas, bad
 
 
 def _apply_extracted(

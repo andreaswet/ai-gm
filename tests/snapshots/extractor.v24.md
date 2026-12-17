@@ -353,24 +353,36 @@ report only changes:
   Create any new arrivals in `deltas` first.
 - `left`: IDs of present characters who leave the player's company without
   the player moving.
+- `shown`: always include this list. Every person or creature the narration
+  shows with the player when it ends, named or not, friendly or not, already
+  present or new: anyone the player could speak to, look at or attack next.
+  Each entry has the `id` (from Existing entities, or the ID of a character
+  you create in `deltas`), a short `label` such as "a robed cultist", and a
+  `count`: 1 for one being, or how many when the narration shows a group of
+  alike unnamed beings, such as `4` for "four robed figures" (one entry and
+  one created character, never one per member). Leave out the player
+  characters, people only spoken of or seen far off, and the dead. Code puts
+  everyone listed in the scene, so a being the narration shows is never
+  missing from it.
 
 Never list the player character in `came_along`, `arrived` or `left`. If
-nothing changed, return `{"deltas": [], "scene": {"came_along": []}}`. The
+nothing changed and nobody is shown, return
+`{"deltas": [], "scene": {"came_along": [], "shown": []}}`. The
 engine validates proposals before applying them. Return JSON only.
 
 ---
 
 ## Current scene
-$scene
+Mira stands at the toll gate.
 
 ## Game clock
-$clock
+Now: Day 1, shift 2. Units: shift (the smallest); 1 day = 4 shift.
 
 ## Existing entities
-$entities
+{"rowan": {"kind": "npc", "name": "Rowan"}}
 
 ## Player input
-$player_input
+I offer Rowan ${amount} in silver.
 
 ## Narration
-$narration
+Rowan closes the gate. A copper bell hangs beside it.

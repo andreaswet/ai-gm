@@ -98,6 +98,7 @@ from aigm.pipeline.extraction import (
     last_place_deltas,
     player_factions,
     short_description,
+    shown_deltas,
     usually_here_brief,
     world_faction,
 )
@@ -438,7 +439,7 @@ class TurnPrompts:
         *,
         intent: int = 13,
         narrator: int = 8,
-        extractor: int = 23,
+        extractor: int = 24,
         foe: int = 3,
         foe_choice: int = 3,
         sheet: int = 4,
@@ -1933,6 +1934,10 @@ class TurnPipeline:
                 travelling_companions(self.ruleset, new_state, output),
             )
             new_state = _apply_scene(self.ruleset, new_state, presence, turn, extracted, dropped)
+            # Everyone the narration shows is in the scene, made by code if need be (#725).
+            shown, bad_shown = shown_deltas(report.raw, new_state, state.pcs(self.player_id))
+            dropped += bad_shown
+            new_state = _apply_scene(self.ruleset, new_state, shown, turn, extracted, dropped)
         # The foes the setting keeps where the party now is, in the scene the first time
         # too (D-180), before code records where everyone present is (6c).
         fresh = [e for e in new_state.entities if e not in state.entities]

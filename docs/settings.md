@@ -73,6 +73,12 @@ position = { x = 30, y = 45 }
   narrator gets the notes of the place the party is at and of the places it is
   inside, never other places' notes, so it can't spoil a site the party hasn't
   reached. Notes stay in the pack and never show to the player (D-127).
+- **Foes** are optional on a place: the foes that wait there, as `[[places.foes]]`
+  blocks with a `kind`, a `count` and a `name`, like a start's foes below (no
+  `distance`). The first time the party is at the place, code puts them in the
+  scene, so the hero can talk to them, sneak past or attack them by name. They
+  are made once per campaign: if they die or flee, they don't come back (D-177).
+  Say in the notes how they behave.
 - **Background** is optional: hidden text of at most 300 words about the whole
   campaign, which the narrator gets every turn and the player never sees. Put it
   near the top, before the first `[[places]]` block (D-127).

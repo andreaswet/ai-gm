@@ -118,6 +118,7 @@ from aigm.pipeline.intent import (
     _parse_foes,
     _parse_surprise,
     loose_id,
+    place_foe_deltas,
     start_foes_in,
     with_loose_target,
 )
@@ -572,6 +573,8 @@ class TurnPipeline:
     """The setting's fight boards (D-120)."""
     place_notes: Mapping[str, str] = field(default_factory=dict)
     """The setting's hidden GM notes by place ID (D-127)."""
+    place_foes: Mapping[str, Sequence[Entity]] = field(default_factory=dict)
+    """The setting's foes waiting at each place, made for this party (D-177)."""
     background: str | None = None
     """The setting's hidden campaign background (D-127)."""
     lore: Sequence[LoreEntry] = ()
@@ -1584,6 +1587,9 @@ class TurnPipeline:
         laid: list[StateDelta] = []
         drawn = draw_deltas(new_state, self.ruleset, dice)
         new_state = _apply_scene(self.ruleset, new_state, drawn, turn, laid, dropped)
+        # The foes the setting keeps here, before the narrator tells the scene (D-177).
+        waiting = place_foe_deltas(new_state, self.place_foes)
+        new_state = _apply_scene(self.ruleset, new_state, waiting, turn, laid, dropped)
         # A trap among them springs on the first player character here (issue #593).
         sprung, caught, trap_rows = trap_deltas(
             new_state, self.ruleset, dice, new_state.pcs(self.player_id)
@@ -1931,6 +1937,9 @@ class TurnPipeline:
         # so it is there before the items below and in the next turn's brief.
         drawn = draw_deltas(new_state, self.ruleset, dice)
         new_state = _apply_scene(self.ruleset, new_state, drawn, turn, extracted, dropped)
+        # The foes the setting keeps there are in the scene the first time too (D-177).
+        waiting = place_foe_deltas(new_state, self.place_foes)
+        new_state = _apply_scene(self.ruleset, new_state, waiting, turn, extracted, dropped)
         # 6c'. Who now knows the player, and who was told a secret (D-070).
         # How they feel about the player, priced by code (D-067).
         pcs = new_state.pcs(self.player_id)

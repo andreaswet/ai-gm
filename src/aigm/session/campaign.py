@@ -107,6 +107,7 @@ from aigm.session.settings import (
     SettingPack,
     SettingPackError,
     SoloStartError,
+    foe_entities,
     list_rules_packs,
     load_setting,
     place_position,
@@ -1330,6 +1331,11 @@ class CampaignSession:
             pipeline.job_examples = self.setting.job_examples
             pipeline.boards = self.setting.boards
             pipeline.place_notes = self.setting.place_notes
+            party = len(self._state.pcs(self._player_id))
+            pipeline.place_foes = {
+                place: foe_entities(f"{place}_foe", foes, party)
+                for place, foes in self.setting.place_foes.items()
+            }
             pipeline.background = self.setting.background
             pipeline.lore = self.setting.lore
             pipeline.rumors = self.setting.rumors

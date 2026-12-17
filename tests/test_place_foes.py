@@ -1,0 +1,93 @@
+"""Foes a setting keeps at a place, placed by code when the party is there (D-177)."""
+
+from __future__ import annotations
+
+import shutil
+from pathlib import Path
+
+import pytest
+
+from aigm.core import Entity, GameState, apply_delta
+from aigm.pipeline.intent import PLACED_FOES, START_FOE, place_foe_deltas
+from aigm.session import CampaignSession
+from aigm.session.providers import fake_providers
+from aigm.session.settings import SettingPackError, StartFoe, foe_entities, load_setting_pack
+
+SETTING_SAMPLE = Path(__file__).parents[1] / "playtests" / "settings" / "brackenreach"
+DOCK = "position = { x = 39, y = 50 }\n"
+FOES = '\n[[places.foes]]\nkind = "cutpurse"\ncount = 4\nname = "Cultist"\n'
+
+
+def _pack(tmp_path: Path, foes: str = FOES, start: str = "alderbank") -> Path:
+    pack = shutil.copytree(SETTING_SAMPLE, tmp_path / "data" / "settings" / "brackenreach")
+    toml = pack / "setting.toml"
+    text = toml.read_text().replace('start = "alderbank"', f'start = "{start}"', 1)
+    at = text.index(DOCK) + len(DOCK)
+    toml.write_text(text[:at] + foes + text[at:])
+    return pack
+
+
+def test_a_place_lists_its_foes(tmp_path: Path) -> None:
+    (foe,) = load_setting_pack(_pack(tmp_path)).place_foes["east_landing"]
+    assert (foe.kind, foe.count, foe.name) == ("cutpurse", 4, "Cultist")
+
+
+def test_a_place_foe_takes_no_distance(tmp_path: Path) -> None:
+    pack = _pack(tmp_path, FOES + "distance = 10\n")
+    with pytest.raises(SettingPackError, match="take no distance"):
+        load_setting_pack(pack)
+
+
+def _state(location: str) -> GameState:
+    state = GameState()
+    state.add(Entity("pc", "character", {"name": "Richard"}))
+    state.add(Entity("altar", "place", {"name": "Altar", "scale": "area"}))
+    state.add(Entity("hall", "place", {"name": "Hall", "scale": "area"}))
+    state.scene.present = ["pc"]
+    state.scene.location = location
+    return state
+
+
+def test_the_foes_are_placed_once_when_the_party_is_there() -> None:
+    waiting = {"altar": [Entity("altar_foe_1", "character", {"name": "Cultist", START_FOE: "x"})]}
+    assert place_foe_deltas(_state("hall"), waiting) == []
+    state = _state("altar")
+    for delta in place_foe_deltas(state, waiting):
+        state = apply_delta(state, delta)
+    assert "altar_foe_1" in state.scene.present
+    assert state.entities["altar_foe_1"].attrs[START_FOE] == "x"
+    assert state.campaign == {PLACED_FOES: ["altar"]}
+    state.scene.present = ["pc"]  # they fled, or died
+    assert place_foe_deltas(state, waiting) == []  # never made again
+
+
+def test_four_cultists_are_in_the_scene_after_a_turn_there(tmp_path: Path) -> None:
+    _pack(tmp_path, start="east_landing")
+    game = CampaignSession.create(
+        tmp_path / "c.sqlite3",
+        "simple_d6",
+        "Richard",
+        1,
+        providers_factory=fake_providers,
+        setting_id="brackenreach",
+        data_dir=tmp_path / "data",
+    )
+    assert not any(START_FOE in game._state.entities[e].attrs for e in game._state.scene.present)
+    game.play_turn("I look around the dock")
+    state = game._state
+    foes = [state.entities[e] for e in state.scene.present if START_FOE in state.entities[e].attrs]
+    assert [f.attrs["name"] for f in foes] == [f"Cultist {n}" for n in range(1, 5)]
+    game.play_turn("I wait")
+    assert (
+        len([e for e in game._state.scene.present if START_FOE in game._state.entities[e].attrs])
+        == 4
+    )
+
+
+def test_a_party_count_makes_one_each() -> None:
+    made = foe_entities("x_foe", [StartFoe("cutpurse", "party", "Thief")], 3)
+    assert [(e.id, e.attrs["name"]) for e in made] == [
+        ("x_foe_1", "Thief 1"),
+        ("x_foe_2", "Thief 2"),
+        ("x_foe_3", "Thief 3"),
+    ]

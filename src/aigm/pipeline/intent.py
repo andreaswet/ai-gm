@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from typing import Any
 
-from aigm.core import GameState
+from aigm.core import CAMPAIGN_TARGET, SCENE_TARGET, Entity, GameState
 from aigm.pipeline.companions import COMPANION
 from aigm.pipeline.minds import MINDS_SCHEMA
 from aigm.ruleset import (
@@ -20,6 +20,7 @@ from aigm.ruleset import (
     START_FOE,
     Action,
     Foe,
+    StateDelta,
 )
 
 log = logging.getLogger("aigm.pipeline.turn")  # one logger for the whole turn, as before
@@ -313,6 +314,34 @@ def start_foes_in(state: GameState, foes: tuple[Foe, ...]) -> tuple[Foe, ...]:
         if eid not in named and START_FOE in state.entities[eid].attrs
     )
     return (*foes, *more)
+
+
+PLACED_FOES = "placed_foes"
+"""The campaign record's list of places whose waiting foes are in play (D-177)."""
+
+
+def place_foe_deltas(state: GameState, waiting: Mapping[str, Sequence[Entity]]) -> list[StateDelta]:
+    """The foes a setting keeps at the party's place, put in the scene the first time the
+    party is there (D-177): code places them, so the hero can always target them.
+
+    ``waiting`` holds each place's foes as made for this party. Once placed, a place's
+    foes are never made again, even if they die or leave.
+    """
+    here = state.scene.location
+    foes = waiting.get(here or "")
+    record = dict(state.campaign or {})
+    placed = record.get(PLACED_FOES)
+    placed = list(placed) if isinstance(placed, list) else []
+    if not foes or here in placed:
+        return []
+    deltas: list[StateDelta] = []
+    for foe in foes:
+        if foe.id in state.entities:
+            continue
+        deltas.append(StateDelta("create", foe.id, "", {"kind": foe.kind, **foe.attrs}))
+        deltas.append(StateDelta("add", SCENE_TARGET, "present", foe.id))
+    record[PLACED_FOES] = [*placed, here]
+    return [*deltas, StateDelta("set", CAMPAIGN_TARGET, "", record)]
 
 
 def _start_distance(state: GameState, eid: str) -> int:

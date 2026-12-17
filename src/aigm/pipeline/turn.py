@@ -1603,6 +1603,17 @@ class TurnPipeline:
             resolution = replace(resolution, deltas=deltas)
 
         rules_location = new_state.scene.location
+        # Every place the rules moved the party to this turn, in order (D-184).
+        ruled_arrivals = [
+            d.value
+            for part in (resolution, *parts)
+            if part is not None
+            for d in part.deltas
+            if d.target == SCENE_TARGET
+            and d.path == "location"
+            and d.op == "set"
+            and isinstance(d.value, str)
+        ]
         # A refused action leaves the fight and the hero's turn as they were (D-133);
         # decided before upkeep, whose own resolution must not count as the action's.
         refused = (intent_error is not None or resolution_failed) and resolution is None
@@ -2007,7 +2018,7 @@ class TurnPipeline:
         new_state = _apply_scene(self.ruleset, new_state, waiting, turn, extracted, dropped)
         # Where the party now stands, on the trail of its waypoints (D-184).
         if self.waypoints:
-            walked = trail_deltas(new_state, state.scene.location)
+            walked = trail_deltas(new_state, state.scene.location, *ruled_arrivals)
             new_state = _apply_scene(self.ruleset, new_state, walked, turn, extracted, dropped)
         # 6b'. Deaths outside a fight (#305): checked by code, before the upkeep below.
         died, bad_deaths = death_deltas(output, new_state, new_state.pcs(self.player_id))

@@ -75,6 +75,8 @@ def test_the_trail_keeps_each_first_arrival() -> None:
     moved = _state("ledge", ["depths"])  # the first turn left the start for a new place
     (delta,) = trail_deltas(moved, "tomb")
     assert delta.value[TRAIL] == ["depths", "path", "tomb", "ledge"]
+    (delta,) = trail_deltas(_state("ledge", ["depths"]), "path", "tomb")  # the rules moved it
+    assert delta.value[TRAIL] == ["depths", "path", "tomb", "ledge"]
 
 
 def test_standing_in_an_area_reaches_the_place_around_it() -> None:

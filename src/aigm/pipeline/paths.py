@@ -49,12 +49,13 @@ def _walk(state: GameState, kept: list[str], *places: str | None) -> list[str]:
     return walked
 
 
-def trail_deltas(state: GameState, came_from: str | None = None) -> list[StateDelta]:
+def trail_deltas(state: GameState, *passed: str | None) -> list[StateDelta]:
     """The places the party stood at this turn added to the trail, each the first time:
-    ``came_from``, where the turn began, then where it stands now."""
+    those it ``passed`` (where the turn began, then where the rules moved it), in order,
+    then where it stands now."""
     saved = (state.campaign or {}).get(TRAIL)
     kept = [p for p in saved if isinstance(p, str)] if isinstance(saved, list) else []
-    walked = _walk(state, kept, came_from, state.scene.location)
+    walked = _walk(state, kept, *passed, state.scene.location)
     if walked == kept:
         return []
     return [StateDelta("set", CAMPAIGN_TARGET, "", {**(state.campaign or {}), TRAIL: walked})]

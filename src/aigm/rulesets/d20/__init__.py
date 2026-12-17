@@ -139,6 +139,7 @@ from aigm.ruleset import (
     RollPreview,
     SheetView,
     StateDelta,
+    StoryOnly,
     UnknownTargetError,
 )
 from aigm.rulesets.d20 import (
@@ -1209,7 +1210,8 @@ class D20:
                             "description": "Use up one item the character carries on "
                             "themselves or on someone present, such as drinking or giving "
                             "a potion, oiling worn armor or the weapon in hand, or fixing a "
-                            "fitting to the weapon or shield in hand.",
+                            "fitting to the weapon or shield in hand. A torch, lamp or "
+                            "candle is lit or put out with the light action.",
                             "properties": {
                                 "kind": {"const": "use_item"},
                                 "params": {
@@ -5487,6 +5489,7 @@ class D20:
             self.pack.sunlight,
             self.pack.gear.don_time,  # armor half on ticks each round (D-140)
             any(r.oil for r in self.pack.items.values()),  # flames burn down (D-140)
+            any(r.light for r in self.pack.items.values()),  # a dropped light goes out
         )
         if rules is None and not any(extra):
             return None
@@ -5501,6 +5504,7 @@ class D20:
         poisoned += equipment.bleed(self, state, changes, harm)
         poisoned += kit.upkeep(self, state, changes, dice, harm)  # flames (D-140)
         equipment.don_tick(state, changes)
+        lights.tidy(state, changes)
         poisoned += needs.upkeep(self, state, changes)
         for eid in self._downed(state) if rules else []:
             char, name = changes[eid], changes.name(eid)  # after bleeding this turn (D-140)
@@ -8049,8 +8053,14 @@ class D20:
         own = next((k for k in mine if k.lower() == wanted.lower() and mine[k]), None)
         if rule is not None and (rule.oil or rule.fitting) and own:  # D-140, issue #600
             return kit.use(self, action, state, dice, own, rule)
+        item = next((k for k in self.pack.items if k.lower() == wanted.lower()), "")
+        wielded = item and chars[action.actor].get("weapon") == item
+        if rule is not None and rule.light is not None and (own or wielded):  # lit or put out
+            out = lights.held(chars[action.actor]) == item
+            light = Action("light", action.actor, {"item": item, "out": out})
+            return lights.resolve(self, light, state, dice)
         if rule is None or rule.heal is None:
-            raise IntentError(f"the rules give {wanted} no effect to use")
+            raise StoryOnly(f"the rules give {wanted} no effect to use")
         targets = action.params.get("targets") or [action.actor]
         here = (*state["scene"]["present"], action.actor)
         if not isinstance(targets, list) or any(t not in chars or t not in here for t in targets):

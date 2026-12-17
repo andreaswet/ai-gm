@@ -540,16 +540,21 @@ def usually_here_brief(state: GameState, pcs: Collection[str]) -> str:
     )
 
 
-def extractor_entities(state: GameState, found: Collection[str]) -> JSON:
+def extractor_entities(
+    state: GameState, found: Collection[str], leads: Collection[str] = ()
+) -> JSON:
     """What the extractor sees of the world (D-032): full records for the characters
     present, the current place chain and the records memory search ``found``; every other
     entity is one short line, its name or label, so the input doesn't grow with every
     character ever met. Only what the extractor can use is sent (D-151): no map positions,
     only the sheet fields it reads, and no lines for places outside the player's region,
-    which memory search still finds by name."""
+    which memory search still finds by name. ``leads`` are the saved places the party's
+    leads go to (D-177): full records, with short lines for the rest of their region, so a
+    move there reuses the pack's place instead of making up a new one."""
     full = set(state.scene.present) | {p.id for p in state.place_chain(state.scene.location)}
     full |= (
         set(found)
+        | set(leads)
         | set(usual_here(state, ()))
         | {
             eid
@@ -559,7 +564,7 @@ def extractor_entities(state: GameState, found: Collection[str]) -> JSON:
         | {eid for eid, e in state.entities.items() if e.kind in (JOB, APPOINTMENT)}
         | {eid for eid, e in state.entities.items() if e.kind == "place" and "crimes" in e.attrs}
     )
-    far = _far_places(state)
+    far = _far_places(state, leads)
     known = state.to_json()["entities"]
     return {
         eid: _for_extractor(record) if eid in full else _short_line(record)
@@ -584,15 +589,23 @@ def _for_extractor(record: JSON) -> JSON:
     return shown
 
 
-def _far_places(state: GameState) -> set[str]:
-    """Places outside the broadest region around the player; none when there is no region."""
-    regions = [p.id for p in state.place_chain(state.scene.location) if p.scale == "region"]
-    if not regions:
+def _far_places(state: GameState, leads: Collection[str] = ()) -> set[str]:
+    """Places outside the broadest region around the player and around each of ``leads``;
+    none when the player is in no region."""
+
+    def broadest(eid: str | None) -> str | None:
+        regions = [p.id for p in state.place_chain(eid) if p.scale == "region"]
+        return regions[-1] if regions else None
+
+    near = {broadest(state.scene.location)}
+    if near == {None}:
         return set()
+    near |= {broadest(site) for site in leads}
+    near.discard(None)
     return {
         eid
         for eid, e in state.entities.items()
-        if e.kind == "place" and regions[-1] not in {p.id for p in state.place_chain(eid)}
+        if e.kind == "place" and not near & {p.id for p in state.place_chain(eid)}
     }
 
 

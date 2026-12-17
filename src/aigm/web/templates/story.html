@@ -36,7 +36,7 @@
       {% endif %}
       {% set journal.previous = ids %}
       <article class="turn journal-entry" aria-label="Turn {{ turn.turn }}">
-        {{ story_turn(turn, summary.player_name) }}
+        {{ story_turn(turn, summary.player_name, arrival_title=false) }}
       </article>
     {% endfor %}
     {% if story.page == story.pages %}

@@ -30,6 +30,7 @@ from aigm.ruleset import (
     IntentError,
     Resolution,
     StateDelta,
+    StoryOnly,
 )
 from aigm.rulesets.d20 import carry, equipment, kit, lasting, lights, riding, treasure
 from aigm.rulesets.d20 import fight as fights
@@ -259,7 +260,8 @@ def resolve(rules: D20, action: Action, state: JSON) -> Resolution:
             return done(f"{who} takes up the {key}", shield=key, items=items)
         weapon = place[1] if place and place[0] == "weapon" else key
         if key is None or weapon not in rules.pack.weapons:
-            raise IntentError(f"there is no {thing or 'such weapon'} to pick up")
+            # Outside a fight, what lies here is the story's to move (D-176).
+            raise StoryOnly(f"there is no {thing or 'such weapon'} to pick up")
         swap: dict[str, object] = {}
         if weapon != key and held:  # a special find swaps for the weapon in hand (issue #622)
             if special:

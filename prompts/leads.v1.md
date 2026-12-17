@@ -1,0 +1,1 @@
+Places the party has a lead to (D-177). They are already saved, under these names. When the party sets out for one and gets there, it arrives at that place: call it by its name, not a new one you make up, and describe it from what is written here.

@@ -586,6 +586,17 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
             usage=session.usage(),
             narrator=session.narrator_input(),
             scene=scene,
+            # The place's description shows in the turn that arrived there, when that turn
+            # is on screen; otherwise at the top (D-177).
+            arrived_here=bool(
+                scene.location
+                and any(
+                    t.entered
+                    and t.entered.id == scene.location.id
+                    and t.entered.description == scene.location.description
+                    for t in history
+                )
+            ),
             profiles={p.id: p for p in session.people() if p.id in {e.id for e in scene.present}},
             scene_now=scene.display(),
             has_map=session.map_view() is not None,

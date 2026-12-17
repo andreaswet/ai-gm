@@ -197,6 +197,8 @@ from aigm.pipeline.prepared import (
     found_delta,
     gate_refusal,
     goal_brief,
+    lead_sites,
+    leads_brief,
     notes_brief,
     offered_rumor,
     piece_rows,
@@ -291,6 +293,7 @@ from aigm.ruleset import (
     Ruleset,
     Sessions,
     StateDelta,
+    StoryOnly,
     UnknownTargetError,
 )
 
@@ -385,6 +388,8 @@ class TurnPrompts:
     """How to use a prepared campaign's hidden notes, added to the narrator's brief (D-127)."""
     rumors: str = field(default_factory=lambda: load_fragment("rumors", 1))
     """How to offer a rumor, added to the narrator's brief with one rumor (D-127)."""
+    leads: str = field(default_factory=lambda: load_fragment("leads", 1))
+    """How to name the places the party's leads go to, added to the narrator's brief (D-177)."""
     encounter: str = field(default_factory=lambda: load_fragment("encounter", 1))
     """An encounter from the setting's table, added to the narrator's brief (D-128)."""
     omen: str = field(default_factory=lambda: load_fragment("omen", 1))
@@ -804,6 +809,7 @@ class TurnPipeline:
         intent_error: str | None = None
         refusal: str | None = None  # the rules' own reason, for the player (#559)
         resolution_failed = False
+        story_only = False  # no rules matter: told as story, nothing refused (D-176)
         if action is not None and action.actor not in state.entities:
             intent_error = f"unknown actor {action.actor!r}"
         elif spent is None:
@@ -827,6 +833,13 @@ class TurnPipeline:
                     resolution = self._gated(resolution, acting_state)
             except UnknownTargetError as exc:
                 intent_error = f"unknown target ID {exc}"
+            except StoryOnly as exc:
+                if state.fight:
+                    intent_error = str(exc)
+                    refusal = _readable(intent_error, state)
+                else:
+                    story_only = True
+                    log.info("turn %d: told as story, %s, in %r", turn, exc, action)
             except IntentError as exc:
                 intent_error = str(exc)
                 refusal = _readable(intent_error, state)
@@ -838,7 +851,7 @@ class TurnPipeline:
         if intent_error is not None:
             log.warning("turn %d: intent failure, %s, in %r", turn, intent_error, action)
         first_actor = action.actor if action is not None else None
-        if intent_error is not None or resolution_failed:
+        if intent_error is not None or resolution_failed or story_only:
             action = None
             if pre is None:
                 dice = Dice(seed)
@@ -1705,6 +1718,7 @@ class TurnPipeline:
         brief += lore_brief(picked, self.prompts.lore)
         rumor = offered_rumor(new_state, self.rumors, new_state.pcs(self.player_id))
         brief += rumors_brief(new_state, rumor, self.prompts.rumors)
+        brief += leads_brief(new_state, lead_sites(new_state, self.rumors), self.prompts.leads)
         tellers = [e for e in new_state.scene.present if e not in pcs_now]
         plan_text, plan_offer = plan_brief(new_state, self.hidden_plan, tellers, self.prompts.plan)
         brief += plan_text + task_text + return_text + errand_text
@@ -1769,7 +1783,10 @@ class TurnPipeline:
             narration=narration,
             scene=_render_scene(new_state, opening=new_state.turn == 1),
             clock=clock_text(new_state.clock, self.ruleset.clock_units()),
-            entities=json.dumps(extractor_entities(new_state, hits), sort_keys=True),
+            entities=json.dumps(
+                extractor_entities(new_state, hits, lead_sites(new_state, self.rumors)),
+                sort_keys=True,
+            ),
         )
         offered: JSON = {}  # optional fields open this turn, as their schema for this turn
         # The bond-act field only when one PC may have acted toward another (D-102).
@@ -1974,7 +1991,7 @@ class TurnPipeline:
         bonds, bad_bonds = companion_deltas(output, new_state, pcs)
         # Items change hands only through code (D-055, issue #271).
         units = self.ruleset.coin_units() if isinstance(self.ruleset, Coins) else None
-        spent = spent_by_rules(state, new_state)  # not taken twice (issue #491)
+        spent = spent_by_rules(state, new_state, self._gear(state), self._gear(new_state))
         earned = earned_by_rules(state, new_state, units)  # nor paid twice
         beaten, gear = self._beaten(new_state), self._gear(new_state)
         # Here at the start of the turn: died since, or left behind as the party moved on.

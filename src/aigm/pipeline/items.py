@@ -104,15 +104,29 @@ def borrowed(attrs: JSON) -> list[JSON]:
     return [r for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []
 
 
-def spent_by_rules(before: GameState, after: GameState) -> dict[str, dict[str, int]]:
+def spent_by_rules(
+    before: GameState,
+    after: GameState,
+    gear_before: Gear | None = None,
+    gear_after: Gear | None = None,
+) -> dict[str, dict[str, int]]:
     """How many of each item (by lower-case name) each character lost to the rules' own
-    deltas between ``before`` and ``after`` (issue #491)."""
+    deltas between ``before`` and ``after`` (issue #491), counting what they had in hand
+    or on when the gear is given, such as a torch in hand that burned out."""
     out: dict[str, dict[str, int]] = {}
+
+    def held(attrs: JSON, eid: str, gear: Gear | None) -> dict[str, int]:
+        counts = carried(attrs)
+        for name, offs in (gear(eid) if gear else {}).items():
+            counts[name] = counts.get(name, 0) + len(offs)
+        return counts
+
     for eid, entity in before.entities.items():
         now = after.entities.get(eid)
         if now is None:
             continue
-        had, has = carried(entity.attrs), carried(now.attrs)
+        had = held(entity.attrs, eid, gear_before)
+        has = held(now.attrs, eid, gear_after)
         for key, count in had.items():
             lost = count - has.get(key, 0)
             if lost > 0:

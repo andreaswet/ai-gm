@@ -9,7 +9,7 @@ from test_d20_sneak_attacks import RS
 from test_d20_surroundings import _state as _fight_state
 
 from aigm.dice import Dice
-from aigm.ruleset import Action, IntentError, Resolution
+from aigm.ruleset import Action, IntentError, Resolution, StoryOnly
 from aigm.rulesets.d20 import SHIFT, STRETCH, _Changes, lights
 
 
@@ -97,3 +97,56 @@ def test_putting_a_light_out() -> None:
     state["entities"]["p"]["lit"] = {"item": "Torch", "at": 0}
     out = _light(state, item="Torch", out=True)
     assert _set(out, "lit") is None
+
+
+def test_using_a_torch_lights_it_or_puts_it_out() -> None:
+    """The AI may ask to "use" a torch instead of lighting it: code lights it, or puts it
+    out when it is already lit, instead of refusing it as an item with no effect."""
+    lit = RS.resolve(
+        Action("use_item", "p", {"item": "torch"}), _state(Torch=1, Tinderbox=1), Dice(1)
+    )
+    assert lit.success and _set(lit, "lit")["item"] == "Torch"
+    state = _state(Torch=1)
+    state["entities"]["p"]["lit"] = {"item": "Torch", "at": 0}
+    out = RS.resolve(Action("use_item", "p", {"item": "Torch"}), state, Dice(1))
+    assert _set(out, "lit") is None
+
+
+def test_picking_up_what_is_not_carried_is_story_outside_a_fight() -> None:
+    """ "Take all" may come back as a pick_up action too: outside a fight that is the
+    story's item report to move, not a refusal (D-176)."""
+    with pytest.raises(StoryOnly, match="no torch to pick up"):
+        RS.resolve(Action("pick_up", "p", {"item": "torch"}), _state(), Dice(1))
+
+
+def test_a_torch_put_out_is_spent_and_a_dropped_light_goes_out() -> None:
+    """Putting out a torch uses it up, so a thrown-away stub can't be picked up again, and a
+    light no longer held stops being lit (playtest: "Torch lit" after it was dropped)."""
+    state = _state(Torch=2)
+    state["entities"]["p"]["lit"] = {"item": "Torch", "at": 0}
+    out = _light(state, item="Torch", out=True)
+    assert _set(out, "items") == {"Torch": 1} and "spent" in out.summary
+    dropped = _state()
+    dropped["entities"]["p"]["lit"] = {"item": "Torch", "at": 0}
+    assert lights.held(dropped["entities"]["p"]) is None
+    changes = _Changes(dropped)
+    lights.tidy(dropped, changes)
+    assert changes["p"]["lit"] is None
+    wielded = _state()
+    wielded["entities"]["p"].update(weapon="Torch", lit={"item": "Torch", "at": 0})
+    assert lights.held(wielded["entities"]["p"]) == "Torch"
+
+
+def test_putting_out_a_wielded_torch_spends_that_one_not_a_spare() -> None:
+    state = _state(Torch=1)
+    state["entities"]["p"].update(weapon="Torch", lit={"item": "Torch", "at": 0})
+    out = _light(state, item="Torch", out=True)
+    assert _set(out, "weapon") is None
+    assert "items" not in [d.path for d in out.deltas if d.target == "p"]
+
+
+def test_using_a_torch_in_hand_puts_it_out() -> None:
+    state = _state()
+    state["entities"]["p"].update(weapon="Torch", lit={"item": "Torch", "at": 0})
+    out = RS.resolve(Action("use_item", "p", {"item": "Torch"}), state, Dice(1))
+    assert _set(out, "weapon") is None and _set(out, "lit") is None

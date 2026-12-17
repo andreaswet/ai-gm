@@ -120,11 +120,12 @@ def way_refusal(before: GameState, now: GameState, to: str) -> str | None:
     return None
 
 
-def counted_try(state: GameState, tid: object, success: bool) -> GameState:
-    """``state`` with a try at the open task ``tid`` here counted, only so later steps of the
-    same turn see whether it is done (D-179). Costs and saving stay with ``task_deltas``."""
-    found = next(((p, t) for p, t in open_tasks(state) if t.get("id") == tid), None)
-    if found is None or not success:
+def counted_try(state: GameState, tid: object, success: bool, start: GameState) -> GameState:
+    """``state`` with a try at the open task ``tid`` counted, only so later steps of the same
+    turn see whether it is done (D-179). The task is found where the turn began, ``start``,
+    whatever moved since. Costs and saving stay with ``task_deltas``."""
+    found = next(((p, t) for p, t in open_tasks(start) if t.get("id") == tid), None)
+    if found is None or not success or found[0] not in state.entities:
         return state
     rows = [dict(t) for t in state.entities[found[0]].attrs.get(TASKS) or []]
     t = next(r for r in rows if r.get("id") == tid)

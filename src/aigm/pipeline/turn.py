@@ -1080,12 +1080,13 @@ class TurnPipeline:
             return done
         scratch = state.copy()
         earlier = []
+        lead = before[0] if before else None
         for resolution in before:  # the lead's result, then the others' already settled
             earlier.append((scratch.to_json(), resolution))
             scratch, _ = self._apply_resolution(scratch, resolution.deltas, turn)
-        if before and before[0].details.get(TASK_ROLLED) is True:
-            # The lead's task try counts before the others move on (D-179).
-            scratch = counted_try(scratch, before[0].details.get(TASK_TRIED), before[0].success)
+            if resolution is lead and lead.details.get(TASK_ROLLED) is True:
+                # The lead's task try counts before anyone moves on (D-179).
+                scratch = counted_try(scratch, lead.details.get(TASK_TRIED), lead.success, state)
         ruleset = self.ruleset
         for action in actions:
             rolled = len(dice.log)

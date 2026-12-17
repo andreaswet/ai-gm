@@ -334,3 +334,22 @@ def test_a_follow_up_journey_sees_the_leads_task_done(monkeypatch: pytest.Monkey
 def test_a_retreat_first_does_not_open_the_way(monkeypatch: pytest.MonkeyPatch) -> None:
     back = Resolution(True, "", [StateDelta("set", SCENE_TARGET, "location", "path")])
     assert not _also_moves(monkeypatch, _waypoints(), back, "altar")
+
+
+def test_the_leads_task_stays_done_after_another_moved_on(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    state = _waypoints()
+    state.add(Entity("crypt", "place", {"name": "Crypt", "scale": "area", "inside": "path"}))
+    lead = Resolution(True, "", [], {TASK_ROLLED: True, TASK_TRIED: "door"})
+    second = Resolution(True, "", [StateDelta("set", SCENE_TARGET, "location", "altar")])
+    move = Resolution(True, "", [StateDelta("set", SCENE_TARGET, "location", "crypt")])
+    monkeypatch.setattr(RS, "resolve_followup", lambda *_: move)
+    with MemoryStore(":memory:") as memory:
+        pipeline = TurnPipeline(
+            RS, Providers(*[FakeProvider([])] * 3), memory, TurnPrompts.load(), "pc"
+        )
+        ((_, kept),) = pipeline._resolve_also(
+            [Action("journey", "pc", {})], state, [lead, second], Dice(1), 1
+        )
+    assert kept.deltas == move.deltas

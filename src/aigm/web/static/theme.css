@@ -47,7 +47,7 @@
   --gold: #a87e2e;
   --gold-hi: #e2c06e;
   --pool: #2b4f86;
-  /* The play page lies on a leather cover; its pages have grain (D-189). */
+  /* The play page lies on a leather cover; its pages have grain (D-190). */
   --leather: #4a2a1c;
   --leather-2: #2e1810;
   --leather-grain: #ffffff06;
@@ -2297,7 +2297,7 @@ details[open] > summary.group-head::after { content: "–"; }
   border-radius: var(--radius);
 }
 
-/* The richer book (D-189): the play page is an open book on a leather cover. Pages carry
+/* The richer book (D-190): the play page is an open book on a leather cover. Pages carry
    grain and a gilt double rule, the player's words are a red rubric, rolls are a gloss under
    them, and portraits are framed like miniatures. Only tokens name colours. */
 /* The root gets a plain colour so the leather paints on the fixed body itself, not on a

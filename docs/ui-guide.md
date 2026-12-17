@@ -137,7 +137,7 @@ characters.
 
 - Every colour, corner and shadow comes from the tokens at the top of
   `theme.css` (D-074). No new rule names a colour.
-- The play page is an open book on leather (D-189): grain and a gilt double
+- The play page is an open book on leather (D-190): grain and a gilt double
   rule on the pages, the player's words as a red rubric, rolls as a gloss line,
   framed upright portraits. Words that sit on the leather use `--on-leather`.
 - Check every changed screen in both themes.

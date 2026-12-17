@@ -77,8 +77,8 @@ def test_a_waiting_foe_whose_id_is_taken_gets_a_free_one() -> None:
     assert "altar_foe_1_2" in state.scene.present
 
 
-def test_four_cultists_are_in_the_scene_after_a_turn_there(tmp_path: Path) -> None:
-    _pack(tmp_path, start="east_landing")
+def test_a_campaign_under_way_gets_the_foes_on_its_next_turn_there(tmp_path: Path) -> None:
+    _pack(tmp_path, foes="", start="east_landing")  # the pack gains its foes later
     game = CampaignSession.create(
         tmp_path / "c.sqlite3",
         "simple_d6",
@@ -87,6 +87,11 @@ def test_four_cultists_are_in_the_scene_after_a_turn_there(tmp_path: Path) -> No
         providers_factory=fake_providers,
         setting_id="brackenreach",
         data_dir=tmp_path / "data",
+    )
+    shutil.rmtree(tmp_path / "data")
+    _pack(tmp_path, start="east_landing")
+    game = CampaignSession.open(
+        tmp_path / "c.sqlite3", providers_factory=fake_providers, data_dir=tmp_path / "data"
     )
     assert not any(START_FOE in game._state.entities[e].attrs for e in game._state.scene.present)
     game.play_turn("I look around the dock")
@@ -142,3 +147,26 @@ def test_a_cultist_the_extractor_saved_on_arrival_is_one_of_the_waiting_foes(
     foes = [e for e in after.scene.present if START_FOE in after.entities[e].attrs]
     assert sorted(foes) == ["altar_foe_2", "hooded_cultist"]
     assert {after.entities[e].attrs.get(LAST_PLACE) for e in foes} == {"altar"}
+
+
+def test_foes_waiting_where_play_begins_are_there_before_the_first_action(
+    tmp_path: Path,
+) -> None:
+    _pack(tmp_path, start="east_landing")
+    game = CampaignSession.create(
+        tmp_path / "c.sqlite3",
+        "simple_d6",
+        "Richard",
+        1,
+        providers_factory=fake_providers,
+        setting_id="brackenreach",
+        data_dir=tmp_path / "data",
+    )
+    present = game._state.scene.present
+    assert [e for e in present if START_FOE in game._state.entities[e].attrs] == [
+        f"east_landing_waiting_foe_{n}" for n in range(1, 5)
+    ]
+    reopened = CampaignSession.open(
+        tmp_path / "c.sqlite3", providers_factory=fake_providers, data_dir=tmp_path / "data"
+    )
+    assert reopened._state.scene.present == present

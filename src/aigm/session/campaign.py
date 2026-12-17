@@ -65,7 +65,7 @@ from aigm.pipeline.bonds import LINE_WORDS, bonds_of, set_bond
 from aigm.pipeline.companions import BOND, COMPANION
 from aigm.pipeline.deaths import dead
 from aigm.pipeline.extraction import LAST_PLACE, matters, shortened
-from aigm.pipeline.intent import START_FOE
+from aigm.pipeline.intent import START_FOE, place_foe_deltas
 from aigm.pipeline.items import ITEMS, carried
 from aigm.pipeline.jobs import OPEN, STATUSES, jobs, next_step
 from aigm.pipeline.prepared import heard_rumors, start_goal, start_rumors
@@ -717,6 +717,9 @@ def _initialize_campaign(
         if setting.goal is not None and setting.goal.given:  # pieces the party starts with
             items = player.attrs.setdefault(ITEMS, {})
             items[setting.goal.item] = items.get(setting.goal.item, 0) + setting.goal.given
+        # Foes waiting where play begins are there before the first action (D-180).
+        for delta in place_foe_deltas(state, _waiting_foes(setting, len(members))):
+            apply_recorded_in_place(state, delta)
     with _campaign_lock(path):
         # Reserve the path exclusively so creating can never overwrite a campaign.
         path.touch(exist_ok=False)
@@ -1335,10 +1338,7 @@ class CampaignSession:
             pipeline.boards = self.setting.boards
             pipeline.place_notes = self.setting.place_notes
             party = len(self._state.pcs(self._player_id))
-            pipeline.place_foes = {
-                place: foe_entities(f"{place}_waiting_foe", foes, party)
-                for place, foes in self.setting.place_foes.items()
-            }
+            pipeline.place_foes = _waiting_foes(self.setting, party)
             pipeline.background = self.setting.background
             pipeline.lore = self.setting.lore
             pipeline.rumors = self.setting.rumors
@@ -1962,6 +1962,14 @@ class CampaignSession:
             cards=tuple(self.ruleset.roll_cards(resolution)) if resolution and event.rolls else (),
             item_changes=self._item_changes.get(event.turn, ()),
         )
+
+
+def _waiting_foes(setting: SettingPack, party: int) -> dict[str, list[Entity]]:
+    """Each place's waiting foes, made for a party of ``party`` (D-180)."""
+    return {
+        place: foe_entities(f"{place}_waiting_foe", foes, party)
+        for place, foes in setting.place_foes.items()
+    }
 
 
 def _replayed(state: GameState, event: Event) -> GameState:

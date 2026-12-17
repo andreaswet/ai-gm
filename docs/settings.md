@@ -168,6 +168,11 @@ text = "A purse with the widow's mark lies in the goblins' loft."
   danger level from 1 to 6. It rises by one on each turn that takes a stretch of
   game time or more; at 6 the narrator is told the threat strikes now and the
   level goes back to 1. The play screen shows "Danger here: N of 6" (D-160).
+- **Path** is optional on a place: `path = { after = "<place>", unknown = N }`.
+  The party reaches the place only after it has stood at `after` and then at `N`
+  places the pack doesn't describe (waypoints made in play); `unknown` is 0 to 6
+  and defaults to 0. Code keeps the places reached in the campaign's trail and
+  tells the intent model and narrator what comes next (D-184).
 
 ```toml
 [goal]
@@ -266,6 +271,9 @@ always = true
   place or to another place beside it, only deeper in, back out, or elsewhere.
   Use it for a waypoint's obstacle, such as a hidden door to find; leave out
   `failures` so a failure costs time rather than ending the task.
+  A task may also have a `trap = { skill = "Evade", damage = "2d6" }` (D-183):
+  on each failed try it springs on whoever tried, who rolls that skill to avoid
+  it and otherwise takes the damage, armor not helping, as a treasure's trap.
 
 ```toml
 [[places.tasks]]

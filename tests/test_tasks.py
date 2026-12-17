@@ -353,3 +353,59 @@ def test_the_leads_task_stays_done_after_another_moved_on(
             [Action("journey", "pc", {})], state, [lead, second], Dice(1), 1
         )
     assert kept.deltas == move.deltas
+
+
+def test_a_failed_try_springs_the_tasks_trap() -> None:
+    trap = {"skill": "Evading", "damage": [2, 6]}
+    for seed in range(40):
+        after, _, narrator = _turn(_state(trap=trap), seed)
+        (task,) = after.entities["mill"].attrs[TASKS]
+        if task.get("fails"):
+            break
+    else:
+        pytest.fail("no seed failed the try")
+    sent = narrator.calls[0].messages[-1]["content"]
+    assert "A failed try at a task here set off its trap" in sent
+    again, _, _ = _turn(_state(trap=trap), seed)
+    assert again.entities["pc"].attrs["hp"] == after.entities["pc"].attrs["hp"]  # replays
+
+
+def test_a_success_springs_no_trap() -> None:
+    trap = {"skill": "Evading", "damage": [2, 6]}
+    for seed in range(40):
+        after, _, narrator = _turn(_state(trap=trap), seed)
+        if after.entities["mill"].attrs[TASKS][0].get("progress"):
+            break
+    assert "set off its trap" not in narrator.calls[0].messages[-1]["content"]
+
+
+@pytest.mark.parametrize(
+    "trap", ['{ skill = "Evade" }', '{ skill = "Evade", damage = "lots" }', '"spikes"']
+)
+def test_a_pack_task_trap_needs_a_skill_and_dice(tmp_path: Path, trap: str) -> None:
+    folder = tmp_path / "vale"
+    folder.mkdir()
+    head = 'name = "Vale"\n[[places]]\nid = "tomb"\nname = "Tomb"\nscale = "location"\n'
+    head += 'description = "A tomb."\n[[places.tasks]]\nid = "door"\nname = "Find the door"\n'
+    head += 'roll = "Awareness"\nsuccesses = 1\ndone = "Found."\n'
+    (folder / "setting.toml").write_text(head + 'trap = { skill = "Evade", damage = "2d6" }\n')
+    (place,) = load_setting_pack(folder).places
+    assert place.attrs[TASKS][0]["trap"] == {"skill": "Evade", "damage": [2, 6]}
+    (folder / "setting.toml").write_text(head + f"trap = {trap}\n")
+    with pytest.raises(SettingPackError):
+        load_setting_pack(folder)
+
+
+def test_the_rules_brief_is_redone_after_a_task_trap(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The rules' own lines (such as a fight's "Now:" status) must see the trap's result.
+    told = RS.narration_brief
+    monkeypatch.setattr(
+        RS, "narration_brief", lambda r: told(r) + f" [traps {len(r.details.get('traps', []))}]"
+    )
+    trap = {"skill": "Evading", "damage": [2, 6]}
+    for seed in range(40):
+        after, _, narrator = _turn(_state(trap=trap), seed)
+        if after.entities["mill"].attrs[TASKS][0].get("fails"):
+            break
+    sent = narrator.calls[0].messages[-1]["content"]
+    assert "[traps 1]" in sent and "[traps 0]" not in sent

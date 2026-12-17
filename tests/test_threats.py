@@ -225,3 +225,16 @@ def test_a_declined_fear_push_settles_its_setback() -> None:
         assert settled.details.get("setback") in (1, 2)
         seen += 1
     assert seen
+
+
+def test_a_threat_never_strikes_without_a_turn_at_five_first() -> None:
+    state = _state()
+    state.campaign = {**(state.campaign or {}), THREATS: {"keep": 4}}
+    threats = THREATS_HERE
+    deltas, line = threat_deltas(state, state, threats, (), setback=2)
+    for delta in deltas:
+        state = apply_delta(state, delta)
+    assert level(state, "keep") == 5
+    assert "show a sign of it this turn" in line and "strikes now" not in line
+    deltas, line = threat_deltas(state, state, threats, (), setback=1)
+    assert "It strikes now" in line

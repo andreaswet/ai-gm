@@ -134,6 +134,7 @@ def test_only_the_loaded_prompt_versions_are_kept() -> None:
         "named.v1.md",
         "clue.v1.md",
         "trap.v1.md",
+        "tell.v1.md",
         "grimoire.v1.md",
         "encounter.v2.md",
         "omen.v1.md",

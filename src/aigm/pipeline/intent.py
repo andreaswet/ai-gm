@@ -9,7 +9,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from typing import Any
 
-from aigm.core import CAMPAIGN_TARGET, SCENE_TARGET, Entity, GameState
+from aigm.core import CAMPAIGN_TARGET, SCENE_TARGET, Entity, GameState, entity_title
 from aigm.pipeline.companions import COMPANION
 from aigm.pipeline.minds import MINDS_SCHEMA
 from aigm.ruleset import (
@@ -366,6 +366,30 @@ def place_foe_deltas(
         deltas.append(StateDelta("add", SCENE_TARGET, "present", eid))
     record[PLACED_FOES] = [*placed, here]
     return [*deltas, StateDelta("set", CAMPAIGN_TARGET, "", record)]
+
+
+def foe_signs(state: GameState, waiting: Mapping[str, Sequence[Entity]]) -> str:
+    """For the narrator: the places next to the party's, or inside it, where a setting's
+    foes still wait unmet, so they can be seen or heard before the party walks in (D-196)."""
+    here = state.entities.get(state.scene.location or "")
+    if here is None or state.fight:
+        return ""
+    placed = (state.campaign or {}).get(PLACED_FOES)
+    placed = placed if isinstance(placed, list) else []
+    around = here.attrs.get("inside")
+    near = [*state.places_inside(here.id), *(state.places_inside(around) if around else ())]
+    names = [
+        entity_title(p.attrs) or p.id
+        for p in near
+        if p.id != here.id and waiting.get(p.id) and p.id not in placed
+    ]
+    if not names:
+        return ""
+    return (
+        f"\nFoes wait, not yet met, at: {', '.join(dict.fromkeys(names))}. They are not in "
+        "the scene. When the place allows it, let the party see or hear a sign of them from "
+        "here, so the player can choose how to go in."
+    )
 
 
 def _is_foe(entity: Entity, foe: Entity, kind: str) -> bool:

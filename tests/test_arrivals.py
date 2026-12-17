@@ -209,3 +209,17 @@ def test_a_known_character_comes_back_in_by_id() -> None:
         "an arriving ID must be a known character",
         "an arriving ID must be a known character",
     ]
+
+
+def test_foes_waiting_next_door_are_named_for_a_sign() -> None:
+    from aigm.pipeline.intent import PLACED_FOES, foe_signs
+
+    state = _state()
+    state.add(Entity("vale", "place", {"name": "Vale", "scale": "region"}))
+    state.entities["gate"].attrs["inside"] = "vale"
+    state.add(Entity("altar", "place", {"name": "The Altar", "scale": "area", "inside": "vale"}))
+    waiting = {"altar": [Entity("cultist", "character", {"name": "Cultist"})]}
+    assert "Foes wait, not yet met, at: The Altar." in foe_signs(state, waiting)
+    state.campaign = {PLACED_FOES: ["altar"]}
+    assert foe_signs(state, waiting) == ""
+    assert foe_signs(state, {}) == ""

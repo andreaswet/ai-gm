@@ -140,6 +140,7 @@ from aigm.pipeline.intent import (
     _parse_also,
     _parse_foes,
     _parse_surprise,
+    foe_signs,
     loose_id,
     place_foe_deltas,
     start_foes_in,
@@ -296,6 +297,8 @@ from aigm.pipeline.tasks import (
 from aigm.pipeline.threats import Threat, threat_deltas
 from aigm.pipeline.treasure import (
     NAMED_SCHEMA,
+    TOUCHES,
+    TOUCHES_SCHEMA,
     TREASURE,
     clues_brief,
     draw_deltas,
@@ -303,8 +306,10 @@ from aigm.pipeline.treasure import (
     grimoires_brief,
     named_deltas,
     named_prompt,
+    tell_deltas,
     trap_deltas,
     used_up,
+    warned_traps,
 )
 from aigm.pipeline.wants import want_deltas
 from aigm.ruleset import (
@@ -447,6 +452,7 @@ class TurnPrompts:
     grimoire: str = field(default_factory=lambda: load_fragment("grimoire", 1))
     """A found grimoire the party carries and its spells, for the narrator (issue #593)."""
     trap: str = field(default_factory=lambda: load_fragment("trap", 1))
+    tell: str = field(default_factory=lambda: load_fragment("tell", 1))
     """A treasure's trap that code sprang this turn, added to the narrator's brief (#593)."""
     bonds: str = field(default_factory=lambda: "\n\n" + load_fragment("bonds", 1))
     """How to report acts between player characters, added to the extractor's message on
@@ -764,6 +770,8 @@ class TurnPipeline:
                         **(asked_schema(asked_here(state, self.asks)) or {}),
                         # Who comes into the scene, cast before it is told (D-191).
                         **({} if state.fight else {ARRIVALS: ARRIVALS_SCHEMA}),
+                        # A trap whose tell was shown springs when the find is touched (D-196).
+                        **(TOUCHES_SCHEMA if warned_traps(state) else {}),
                     },
                 ),
             )
@@ -1731,10 +1739,14 @@ class TurnPipeline:
         waiting = place_foe_deltas(new_state, self.place_foes, fresh_cast)
         new_state = _apply_scene(self.ruleset, new_state, waiting, turn, laid, dropped)
         # A trap among them springs on the first player character here (issue #593).
+        # Only after its tell was shown, and when the find is touched or taken (D-196).
+        touched = isinstance(intent_data, dict) and intent_data.get(TOUCHES) is True
         sprung, caught, trap_rows = trap_deltas(
-            new_state, self.ruleset, dice, new_state.pcs(self.player_id)
+            new_state, self.ruleset, dice, new_state.pcs(self.player_id), touched
         )
         new_state = _apply_scene(self.ruleset, new_state, sprung, turn, laid, dropped)
+        told, tells = tell_deltas(new_state, new_state.pcs(self.player_id))
+        new_state = _apply_scene(self.ruleset, new_state, told, turn, laid, dropped)
         if resolution is not None and trap_rows:  # the turn's outcome tells it (issue #622)
             resolution = replace(resolution, details={**resolution.details, "traps": trap_rows})
         # 3c'. Owed fines past their date, and crimes nobody saw coming to light (D-143).
@@ -1855,23 +1867,16 @@ class TurnPipeline:
                     new_state = _apply_scene(
                         self.ruleset, new_state, drawn_here, turn, laid, dropped
                     )
-                    # A trap among the cards springs now, as on a first visit (#593).
-                    sprung, caught, rows = trap_deltas(
-                        new_state, self.ruleset, dice, new_state.pcs(self.player_id)
-                    )
-                    new_state = _apply_scene(self.ruleset, new_state, sprung, turn, laid, dropped)
-                    if resolution is not None and rows:  # the turn's outcome tells it (#622)
-                        traps = [*(resolution.details.get("traps") or []), *rows]
-                        details = {**resolution.details, "traps": traps}
-                        resolution = replace(resolution, details=details)
-                        redone = self.ruleset.narration_brief(resolution)
-                        brief, mechanics = brief.replace(mechanics, redone, 1), redone
-                    brief += "".join(
-                        "\n" + Template(self.prompts.trap).safe_substitute(what=line)
-                        for line in caught
-                    )
+                    # A trap among the cards shows its tell first, as on a first visit (D-196).
+                    told, more = tell_deltas(new_state, new_state.pcs(self.player_id))
+                    new_state = _apply_scene(self.ruleset, new_state, told, turn, laid, dropped)
+                    tells += more
                 name = str(intent_out["table"]).replace("_", " ")
                 brief += "\n" + Template(self.prompts.asked).safe_substitute(name=name, text=text)
+        brief += "".join(
+            "\n" + Template(self.prompts.tell).safe_substitute(what=what) for what in tells
+        )
+        brief += foe_signs(new_state, self.place_foes)
         took_part = {acting, *(a.actor for a, _ in also)}
         pcs_then = state.pcs(self.player_id)
         for done in (resolution, *parts):  # others the ruleset says took part (issue #201)

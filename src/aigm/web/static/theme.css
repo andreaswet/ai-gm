@@ -824,6 +824,9 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 
 .story { grid-area: story; min-inline-size: 0; }
 .turn { max-inline-size: var(--measure); }
+/* Focus lands on the new turn after a send so it is read out first; that is not a keyboard
+   move, so no ring is drawn around the story (phones showed one after every turn). */
+#latest-turn:focus { outline: none; }
 .turn + .ornament { margin-block: var(--space-4); }
 .turn p, .single-page .journal-entry, .prose.drop-cap { font-size: 1rem; line-height: 1.6; }
 

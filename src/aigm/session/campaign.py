@@ -813,10 +813,17 @@ class CampaignBusyError(RuntimeError):
 
 
 @contextmanager
-def campaign_access(path: Path) -> Iterator[None]:
-    """Keep a campaign available across a front end's sequence of session calls."""
-    with _campaign_lock(path):
+def campaign_access(path: Path, *, timeout: float = -1) -> Iterator[None]:
+    """Keep a campaign available across a front end's sequence of session calls.
+
+    With a ``timeout`` in seconds, raise ``CampaignBusyError`` if the campaign stays busy."""
+    lock = _campaign_lock(path)
+    if not lock.acquire(timeout=timeout):
+        raise CampaignBusyError
+    try:
         yield
+    finally:
+        lock.release()
 
 
 def delete_campaign(path: Path) -> None:

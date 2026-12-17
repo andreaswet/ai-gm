@@ -33,6 +33,7 @@
             </button>
           </li>
           {% block settings %}{% endblock %}
+          {% if devnotes %}<li><button class="button secondary" type="button" data-devnote-open aria-keyshortcuts="F1">Write a note</button></li>{% endif %}
           <li><a class="button secondary" href="{{ url_for('admin').path }}">Packs and storage</a></li>
           <li>
             <form method="post" action="{{ url_for('logout').path }}">
@@ -61,6 +62,11 @@
     </main>
   </div>
   {% endblock %}
+  {% if devnotes and session.authenticated %}
+  {% include "_devnote.html" %}
+  <script src="{{ url_for('static', path='/modern-screenshot.js').path }}?v={{ asset_version }}" defer></script>
+  <script src="{{ url_for('static', path='/devnote.js').path }}?v={{ asset_version }}" defer></script>
+  {% endif %}
   {% block scripts %}{% endblock %}
 </body>
 </html>

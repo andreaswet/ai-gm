@@ -175,7 +175,7 @@ def _with_stranger() -> GameState:
 def test_extractor_must_report_came_along() -> None:
     # D-021: the schema forces the model to decide who comes along every turn.
     assert EXTRACTOR_SCHEMA["required"] == ["deltas", "scene"]
-    assert EXTRACTOR_SCHEMA["properties"]["scene"]["required"] == ["came_along"]
+    assert EXTRACTOR_SCHEMA["properties"]["scene"]["required"] == ["came_along", "shown"]
     system = TurnPrompts.load().extractor.system
     assert "`came_along`: always include this list" in system
     assert "must have a `label`" in system

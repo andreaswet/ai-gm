@@ -7,4 +7,6 @@ at the table: `roll` when the attempt could fail and is rolled this turn as the
 action you chose (never with `"kind": "freeform"`); `met` when the action
 plainly does what gets past it, with nothing left to chance (the price is paid,
 the key is used, whoever held the way is gone); `no` when this action can't get
-past it. Leave `obstacle` out when the player does anything else.
+past it. With `met`, code opens the way when the turn ends, and only when
+nothing the party was to hand over was refused; the party goes on past it on
+its next turn. Leave `obstacle` out when the player does anything else.

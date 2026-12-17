@@ -14,6 +14,7 @@ from aigm.pipeline.barriers import (
     barrier_deltas,
     barrier_lines,
     barrier_refusal,
+    claimed_deltas,
     gone_deltas,
     met_deltas,
     obstacle_schema,
@@ -116,7 +117,7 @@ def test_a_place_keeps_a_few_open_obstacles_at_most() -> None:
     assert bad[0][1] == f"a place keeps at most {OPEN_MAX} open obstacles"
 
 
-def test_only_a_passed_roll_or_a_met_condition_opens_the_way() -> None:
+def test_only_a_passed_roll_opens_the_way_at_once() -> None:
     state = _kept(_state(), {**GUARD, "bars": "town"})
     eid = "the_toll_guard_at_the_gate"
 
@@ -127,7 +128,8 @@ def test_only_a_passed_roll_or_a_met_condition_opens_the_way() -> None:
             now = apply_delta(now, delta)
         return barrier_refusal(state, now, "town") is None, line
 
-    assert after("met", None)[0]
+    assert not after("met", None)[0]  # a claim: opened when the turn ends
+    assert "on their next turn" in after("met", None)[1]
     assert after("roll", True)[0]
     assert "the way is open" in after("roll", True)[1]
     for how, rolled in (("roll", False), ("roll", None), ("no", True), ("walk", True)):
@@ -135,6 +137,15 @@ def test_only_a_passed_roll_or_a_met_condition_opens_the_way() -> None:
         assert not opened and "does not get past" in line
     assert met_deltas({"obstacle": {"id": "moat", "how": "met"}}, state, None) == ([], "")
     assert met_deltas({}, state, True) == ([], "")
+
+
+def test_a_met_condition_opens_the_way_unless_a_handover_was_refused() -> None:
+    state = _kept(_state(), {**GUARD, "bars": "town"})
+    said = {"obstacle": {"id": "the_toll_guard_at_the_gate", "how": "met"}}
+    assert claimed_deltas(said, state, refused=True) == []
+    assert claimed_deltas({"obstacle": {**said["obstacle"], "how": "roll"}}, state, False) == []
+    (delta,) = claimed_deltas(said, state, refused=False)
+    assert barrier_refusal(state, apply_delta(state, delta), "town") is None
 
 
 def test_an_obstacle_someone_holds_opens_when_they_die() -> None:
@@ -145,11 +156,21 @@ def test_an_obstacle_someone_holds_opens_when_they_die() -> None:
     assert apply_delta(state, delta).entities["road"].attrs[BARRIERS][0]["status"] == "done"
 
 
+def test_a_dead_holder_opens_an_obstacle_kept_on_a_place_around_the_party() -> None:
+    state = _state()
+    state.scene.location = "vale"
+    state = _kept(state, {**GUARD, "who": "guard"})
+    state.scene.location = "road"
+    state.entities["guard"].attrs["dead"] = True
+    (delta,) = gone_deltas(state)
+    assert delta.target == "vale" and delta.value[0]["status"] == "done"
+
+
 def test_an_obstacle_dealt_with_is_not_kept_again() -> None:
     state = _kept(_state(), GUARD)
-    (delta,) = met_deltas(
-        {"obstacle": {"id": "the_toll_guard_at_the_gate", "how": "met"}}, state, None
-    )[0]
+    (delta,) = claimed_deltas(
+        {"obstacle": {"id": "the_toll_guard_at_the_gate", "how": "met"}}, state, False
+    )
     state = apply_delta(state, delta)
     assert barrier_deltas({BARRIERS: [GUARD]}, state, ["pc"])[1][0][1] == "already kept here"
 
@@ -195,6 +216,10 @@ def test_a_turn_keeps_the_obstacle_then_refuses_the_move_past_it(tmp_path: Path)
     assert "In the way here now" in providers.extractor.calls[0].messages[-1]["content"]
 
     paid = {**free, "obstacle": {"id": "the_toll_guard_at_the_gate", "how": "met"}}
+    # The toll is met: the way opens when the turn ends, and the party goes on the turn after.
     third, providers = _turn(tmp_path, second.state, paid, move)
-    assert third.state.scene.location == "town"
-    assert "the way is open" in providers.narrator.calls[0].messages[-1]["content"]
+    assert third.state.scene.location == "road"
+    assert "on their next turn" in providers.narrator.calls[0].messages[-1]["content"]
+    assert open_barriers(third.state) == []
+    fourth, _ = _turn(tmp_path, third.state, free, move)
+    assert fourth.state.scene.location == "town"

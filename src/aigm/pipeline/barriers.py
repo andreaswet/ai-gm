@@ -7,8 +7,9 @@ on the party's place under ``in_the_way``, which only code writes, beside the pl
 tasks, and refuses a move past it as it does for a task that blocks the way on (D-179).
 
 It opens only by code: the intent step names the obstacle the player works at and ``how``
-the action meets it (``roll``, ``met`` or ``no``); a roll that succeeded or a met
-condition opens it. One held by someone opens when they are dead.
+the action meets it (``roll``, ``met`` or ``no``); a roll that succeeded opens it at once, a
+met condition when the turn ends, unless code refused what was to change hands. One held
+by someone opens when they are dead.
 """
 
 from __future__ import annotations
@@ -146,38 +147,65 @@ def _closed(state: GameState, place: str, eid: str) -> StateDelta:
     return StateDelta("set", place, BARRIERS, rows)
 
 
+def _answer(data: object, state: GameState) -> tuple[str, JSON, object] | None:
+    answer = data.get(OBSTACLE) if isinstance(data, dict) else None
+    if not isinstance(answer, dict):
+        return None
+    return next(
+        ((p, r, answer.get("how")) for p, r in open_barriers(state) if r["id"] == answer.get("id")),
+        None,
+    )
+
+
 def met_deltas(data: object, state: GameState, rolled: bool | None) -> tuple[list[StateDelta], str]:
     """The intent's ``obstacle`` answer, checked: the deltas that open the way and the
     narrator's line. ``rolled`` is the success of the action's own roll, or ``None`` when
-    nothing was rolled: ``roll`` opens the way only after a roll that succeeded."""
-    answer = data.get(OBSTACLE) if isinstance(data, dict) else None
-    if not isinstance(answer, dict):
-        return [], ""
-    found = next(((p, r) for p, r in open_barriers(state) if r["id"] == answer.get("id")), None)
+    nothing was rolled: ``roll`` opens the way only after a roll that succeeded. ``met`` is
+    only a claim here and opens nothing: see ``claimed_deltas``."""
+    found = _answer(data, state)
     if found is None:
         return [], ""
-    place, row = found
-    how = answer.get("how")
-    if how == "met" or (how == "roll" and rolled is True):
+    place, row, how = found
+    if how == "roll" and rolled is True:
         line = f"\nThe party gets past what was in the way ({row['what']}): the way is open."
         return [_closed(state, place, row["id"])], line
+    if how == "met":
+        return [], (
+            f"\nThe party does what it takes to get past what is in the way ({row['what']}): "
+            "show it done and the way opening. They go on past it on their next turn, not "
+            "this one."
+        )
     return [], (
         f"\nThe party does not get past what is in the way ({row['what']}) this turn. "
         "Tell why, and what it would take."
     )
 
 
+def claimed_deltas(data: object, state: GameState, refused: bool) -> list[StateDelta]:
+    """An obstacle the intent said the action ``met``, opened when the turn's changes are
+    in: never when code ``refused`` what the party was to hand over or take, so a toll
+    that was not paid opens no gate."""
+    found = _answer(data, state)
+    if found is None or found[2] != "met" or refused:
+        return []
+    return [_closed(state, found[0], found[1]["id"])]
+
+
 def gone_deltas(state: GameState) -> list[StateDelta]:
-    """An obstacle someone holds opens when they are dead."""
-    here = state.scene.location
-    rows = _rows(state, here)
-    changed = False
-    for row in rows:
-        who = state.entities.get(row.get("who") or "")
-        if row.get("status") == "open" and "who" in row:
-            if who is None or who.attrs.get("dead") is True:
-                row["status"], changed = "done", True
-    return [StateDelta("set", here, BARRIERS, rows)] if changed and here else []
+    """An obstacle someone holds opens when they are dead, at the party's place and the
+    places it is inside."""
+    deltas: list[StateDelta] = []
+    for place in state.place_chain(state.scene.location):
+        rows = _rows(state, place.id)
+        changed = False
+        for row in rows:
+            who = state.entities.get(row.get("who") or "")
+            if row.get("status") == "open" and "who" in row:
+                if who is None or who.attrs.get("dead") is True:
+                    row["status"], changed = "done", True
+        if changed:
+            deltas.append(StateDelta("set", place.id, BARRIERS, rows))
+    return deltas
 
 
 def barrier_refusal(before: GameState, now: GameState, to: str) -> str | None:

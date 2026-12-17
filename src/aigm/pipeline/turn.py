@@ -72,6 +72,7 @@ from aigm.pipeline.barriers import (
     barrier_deltas,
     barrier_lines,
     barrier_refusal,
+    claimed_deltas,
     gone_deltas,
     met_deltas,
     obstacle_schema,
@@ -2289,6 +2290,8 @@ class TurnPipeline:
         dropped += [DroppedDelta(row, reason) for row, reason in bad_focus]
         new_state = _apply_scene(self.ruleset, new_state, focused, turn, extracted, dropped)
         # What the narration put in the party's way, kept where the turn ended (D-192).
+        met_now = claimed_deltas(intent_data, new_state, bool(bad_items))
+        new_state = _apply_scene(self.ruleset, new_state, met_now, turn, extracted, dropped)
         barred_now, bad_barred = barrier_deltas(output, new_state, pcs)
         dropped += [DroppedDelta(row, reason) for row, reason in bad_barred]
         new_state = _apply_scene(self.ruleset, new_state, barred_now, turn, extracted, dropped)

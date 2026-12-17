@@ -475,14 +475,30 @@ def test_play_shows_current_place_description_and_map_tab(
             )
         )
     page = client.get("/campaigns/mapped").text
+    # The turn that arrived shows the description before its narration, not the top (D-177).
     assert re.search(
-        r'<h1>Workshop · Alderbank · Mereward</h1>.*?<p class="place-line" aria-hidden="true">'
-        r'.*?</p>\s*<p class="place-description">'
+        r'<h1>Workshop · Alderbank · Mereward</h1>\s*<p class="place-line" aria-hidden="true">'
+        r"Workshop · Alderbank</p>\s*</header>",
+        page,
+    )
+    assert re.search(
+        r'<article class="turn" aria-label="Turn 1".*?</figure>\s*<div class="arrival">\s*'
+        r'<p class="kicker">Workshop</p>\s*<p class="place-description">'
         r"Tools lie beneath a &lt;high&gt; roof\.</p>",
         page,
         re.S,
     )
     assert "A ferry village of weathered cottages" not in page
+    with MemoryStore(mapped_campaign) as store:
+        store.save_event(Event(2, 2))  # staying put shows no second arrival
+    page = client.get("/campaigns/mapped").text
+    assert page.count('class="arrival"') == 1
+    with MemoryStore(mapped_campaign) as store:  # a changed description shows at the top
+        store.save_event(
+            Event(3, 3, extracted=[StateDelta("set", "workshop", "description", "Now empty.")])
+        )
+    page = client.get("/campaigns/mapped").text
+    assert re.search(r'</p>\s*<p class="place-description">Now empty\.</p>\s*</header>', page)
 
 
 @pytest.mark.parametrize("with_setting", [False, True])

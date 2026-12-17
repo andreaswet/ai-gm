@@ -211,6 +211,8 @@ class TurnView:
     """What the party gained or lost this turn, from the deltas code applied (issue #283)."""
     actor_name: str | None = None
     """Who acted this turn, for the story's turn heading (#565)."""
+    entered: EntityView | None = None
+    """The place this turn moved the party to, with its description then (D-177)."""
 
 
 @dataclass(frozen=True)
@@ -899,6 +901,7 @@ class CampaignSession:
         self._state = state
         self._latest: Event | None = None
         self._locations: dict[int, tuple[EntityView, ...]] = {}
+        self._record_location(state)  # where the party starts, so turn 1 can show a move
         self._item_changes: dict[int, tuple[ItemChange, ...]] = {}
         self._providers_factory = providers_factory
         self._prompts = TurnPrompts.load()
@@ -1839,6 +1842,7 @@ class CampaignSession:
         self._state.has_map = has_map
         self._latest = None
         self._locations.clear()
+        self._record_location(self._state)
         self._item_changes.clear()
         self._undos = _undos.get(self.path.resolve(), 0)
         self._catch_up(store)
@@ -1922,6 +1926,8 @@ class CampaignSession:
             if combat_test is None and not (player_attack or foe_attacks):
                 combat_test = own[0].label  # the action's own roll, after the foes' (#565)
         chain = self._locations.get(event.turn, ())
+        before = self._locations.get(event.turn - 1)
+        moved = bool(chain and before and chain[0].id != before[0].id)
         actor = event.action.actor if event.action is not None else None
         actor = (resolution.details.get("actor") if resolution else None) or actor
         known = self._state.entities.get(actor) if isinstance(actor, str) else None
@@ -1943,6 +1949,7 @@ class CampaignSession:
             roll_success=roll_success,
             location=chain[0] if chain else None,
             place_chain=chain,
+            entered=chain[0] if moved else None,
             attacks=(player_attack, *foe_attacks) if player_attack else foe_attacks,
             combat_test=combat_test,
             slip=slip,

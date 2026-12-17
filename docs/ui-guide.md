@@ -118,7 +118,9 @@ characters.
   on, a "Data" button opens the turn diagnostics.
 - On a phone, the Play page's top shows the party as portrait cards (portrait,
   HP bar, the ruleset's first other bar such as WP, name). The story then opens
-  with one small line with the time and place, above the place's description.
+  with one small line with the time and place, above the place's description,
+  unless a turn on screen arrived there: then the description shows in that turn,
+  before its narration (D-177).
   Companions and others in the scene follow the party in the same row, drawn
   like the party cards; foes stay in the fight panel (D-175).
   The place line shows the time and the two nearest places on one line, and may

@@ -196,6 +196,8 @@ from aigm.pipeline.prepared import (
     found_delta,
     gate_refusal,
     goal_brief,
+    lead_sites,
+    leads_brief,
     notes_brief,
     offered_rumor,
     piece_rows,
@@ -385,6 +387,8 @@ class TurnPrompts:
     """How to use a prepared campaign's hidden notes, added to the narrator's brief (D-127)."""
     rumors: str = field(default_factory=lambda: load_fragment("rumors", 1))
     """How to offer a rumor, added to the narrator's brief with one rumor (D-127)."""
+    leads: str = field(default_factory=lambda: load_fragment("leads", 1))
+    """How to name the places the party's leads go to, added to the narrator's brief (D-177)."""
     encounter: str = field(default_factory=lambda: load_fragment("encounter", 1))
     """An encounter from the setting's table, added to the narrator's brief (D-128)."""
     omen: str = field(default_factory=lambda: load_fragment("omen", 1))
@@ -1708,6 +1712,7 @@ class TurnPipeline:
         brief += lore_brief(picked, self.prompts.lore)
         rumor = offered_rumor(new_state, self.rumors, new_state.pcs(self.player_id))
         brief += rumors_brief(new_state, rumor, self.prompts.rumors)
+        brief += leads_brief(new_state, lead_sites(new_state, self.rumors), self.prompts.leads)
         tellers = [e for e in new_state.scene.present if e not in pcs_now]
         plan_text, plan_offer = plan_brief(new_state, self.hidden_plan, tellers, self.prompts.plan)
         brief += plan_text + task_text + return_text + errand_text
@@ -1772,7 +1777,10 @@ class TurnPipeline:
             narration=narration,
             scene=_render_scene(new_state, opening=new_state.turn == 1),
             clock=clock_text(new_state.clock, self.ruleset.clock_units()),
-            entities=json.dumps(extractor_entities(new_state, hits), sort_keys=True),
+            entities=json.dumps(
+                extractor_entities(new_state, hits, lead_sites(new_state, self.rumors)),
+                sort_keys=True,
+            ),
         )
         offered: JSON = {}  # optional fields open this turn, as their schema for this turn
         # The bond-act field only when one PC may have acted toward another (D-102).

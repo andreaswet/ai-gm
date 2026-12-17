@@ -128,6 +128,7 @@ def test_only_the_loaded_prompt_versions_are_kept() -> None:
         "lore.v1.md",
         "lore_change.v1.md",
         "rumors.v1.md",
+        "leads.v1.md",
         "piece.v1.md",
         "shut.v1.md",
         "find.v1.md",

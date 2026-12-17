@@ -242,7 +242,7 @@
           {% if scene and (scene.clock or scene.place_chain) %}
           <p class="place-line" aria-hidden="true">{% if scene.clock %}<span>{{ scene.clock }}</span>{% endif %}{% if scene.clock and scene.place_chain %} · {% endif %}{{ scene.place_chain[:2]|map(attribute="title")|join(" · ") }}</p>
           {% endif %}
-          {% if scene and scene.location and scene.location.description %}
+          {% if scene and scene.location and scene.location.description and not arrived_here %}
             <p class="place-description">{{ scene.location.description }}</p>
           {% endif %}
           {% if scene and scene.threat %}<p class="threat-line">{{ scene.threat }}</p>{% endif %}

@@ -106,9 +106,10 @@ characters.
 ## 6. Phone and desktop
 
 - Check every changed screen at **390 × 844** (phone) and **1440 × 900**
-  (desktop). The phone layout starts at `max-width: 43rem`; the docked rolls
-  start at `min-width: 80rem` (D-076); from there the play page is an open book, with the
-  place, opening and people on the left page and the story on the right (D-190).
+  (desktop). The phone layout starts at `max-width: 43rem`. From
+  `min-width: 80rem` the play page is an open book, with the place, opening and people
+  on the left page and the story on the right; in a fight the people stay a narrow list
+  so the fight panel fits beside the story (D-190).
 - On a phone, buttons that open drawers sit in one row. No floating edge tabs.
 - Maps and boards open full-screen on a tap on a phone.
 - A campaign's pages show the tabs Play, Sheet and Map (when there is a map) and a

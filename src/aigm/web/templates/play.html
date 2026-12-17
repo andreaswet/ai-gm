@@ -224,8 +224,8 @@
            move here, and the copies in the story hide. Hidden on narrower screens. #}
         {% set chain = scene.place_chain or [] %}
         <header class="page-scene">
-          {% if scene.clock or chain[1:] %}<p class="page-runner">{{ (chain[1:2]|map(attribute="title")|list + ([scene.clock] if scene.clock else []))|join(", ") }}</p>{% endif %}
-          <p class="page-title">{{ chain[0].title if chain else name }}</p>
+          {% if scene.clock or chain[1:] %}<p class="page-runner" aria-hidden="true">{{ (chain[1:2]|map(attribute="title")|list + ([scene.clock] if scene.clock else []))|join(", ") }}</p>{% endif %}
+          <p class="page-title" aria-hidden="true">{{ chain[0].title if chain else name }}</p>
           {% if summary and (not history or history[0].turn == 1) %}{% set opening = summary.scene %}<p class="drop-cap prose page-opening">{% if opening[1:2] == " " %}{{ opening[0] }}<span class="cap-space"> </span>{{ opening[2:] }}{% else %}{{ opening }}{% endif %}</p>{% endif %}
           {% if scene.location and scene.location.description and not arrived_here %}<p class="page-look">{{ scene.location.description }}</p>{% endif %}
         </header>

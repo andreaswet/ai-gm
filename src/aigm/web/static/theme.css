@@ -2516,16 +2516,14 @@ html:has(> body.web-play) { background: var(--leather-2); }
     border-radius: 0 0 var(--radius-lg) 0;
     box-shadow: inset 2.5rem 0 2.5rem -2rem var(--spine);
   }
-  /* The two pages share the width; the right column is only for an open fight panel. */
-  .web-play .single-play {
-    grid-template-columns: minmax(0, 1fr) minmax(0, calc(var(--measure) + 2 * var(--page-pad))) minmax(0, 21rem);
-  }
+  /* Out of a fight the two pages share the width. In a fight the people stay a narrow
+     list beside the story so the fight panel fits on the right. */
   .web-play .single-play:not(:has(.fight-panel)) {
     grid-template-columns: minmax(0, 1fr) minmax(0, calc(var(--measure) + 2 * var(--page-pad)));
     inline-size: min(100%, 88rem);
     margin-inline: auto;
   }
-  .web-play .scene-rail {
+  .web-play .single-play:not(:has(.fight-panel)) .scene-rail {
     display: flex;
     flex-direction: column;
     justify-self: stretch;
@@ -2533,24 +2531,24 @@ html:has(> body.web-play) { background: var(--leather-2); }
     padding: var(--space-7) var(--space-6) var(--space-5);
   }
   /* The left page: the place, the opening, then the people as a row of framed portraits. */
-  .web-play .page-scene { display: block; text-align: center; }
-  .web-play .page-runner { color: var(--muted); font: italic 1.05rem var(--display); }
-  .web-play .page-title { margin-block-start: var(--space-2); color: var(--red); font: 600 clamp(2.4rem, 3.4vw, 3.2rem)/1 var(--display); text-wrap: balance; }
-  .web-play .page-title::after { content: "⁘ ❦ ⁘"; display: block; margin-block: var(--space-3) var(--space-4); color: var(--gold); font-size: 1rem; letter-spacing: .5rem; }
-  .web-play .page-scene :is(.page-opening, .page-look) { text-align: start; }
-  .web-play .page-look { margin-block-start: var(--space-4); color: var(--muted); font-style: italic; line-height: 1.45; }
+  .web-play .single-play:not(:has(.fight-panel)) .page-scene { display: block; text-align: center; }
+  .web-play .single-play:not(:has(.fight-panel)) .page-runner { color: var(--muted); font: italic 1.05rem var(--display); }
+  .web-play .single-play:not(:has(.fight-panel)) .page-title { margin-block-start: var(--space-2); color: var(--red); font: 600 clamp(2.4rem, 3.4vw, 3.2rem)/1 var(--display); text-wrap: balance; }
+  .web-play .single-play:not(:has(.fight-panel)) .page-title::after { content: "⁘ ❦ ⁘"; display: block; margin-block: var(--space-3) var(--space-4); color: var(--gold); font-size: 1rem; letter-spacing: .5rem; }
+  .web-play .single-play:not(:has(.fight-panel)) .page-scene :is(.page-opening, .page-look) { text-align: start; }
+  .web-play .single-play:not(:has(.fight-panel)) .page-look { margin-block-start: var(--space-4); color: var(--muted); font-style: italic; line-height: 1.45; }
   /* Their copies in the story hide; the story's heading stays for screen readers. */
-  .web-play .single-play:has(.page-scene) .scene-overview :is(h1, .game-clock) {
+  .web-play .single-play:not(:has(.fight-panel)):has(.page-scene) .scene-overview :is(h1, .game-clock) {
     position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
   }
-  .web-play .single-play:has(.page-scene) .scene-overview::after,
-  .web-play .single-play:has(.page-scene) .scene-overview > .place-description,
-  .web-play .single-play:has(.page-opening) .story > .drop-cap { display: none; }
-  .web-play .single-play:has(.page-scene) .scene-overview { margin: 0; padding: 0; }
-  .web-play .scene-rail > h2 {
+  .web-play .single-play:not(:has(.fight-panel)):has(.page-scene) .scene-overview::after,
+  .web-play .single-play:not(:has(.fight-panel)):has(.page-scene) .scene-overview > .place-description,
+  .web-play .single-play:not(:has(.fight-panel)):has(.page-opening) .story > .drop-cap { display: none; }
+  .web-play .single-play:not(:has(.fight-panel)):has(.page-scene) .scene-overview { margin: 0; padding: 0; }
+  .web-play .single-play:not(:has(.fight-panel)) .scene-rail > h2 {
     position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
   }
-  .web-play .cast-list {
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list {
     flex-direction: row;
     flex-wrap: wrap;
     justify-content: center;
@@ -2559,8 +2557,8 @@ html:has(> body.web-play) { background: var(--leather-2); }
     padding-block-start: var(--space-5);
     border-block-start: var(--stroke) solid var(--paper-edge);
   }
-  .web-play .cast-list > .name-plate,
-  .web-play .cast-list > .name-plate.in-party {
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list > .name-plate,
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list > .name-plate.in-party {
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -2569,9 +2567,9 @@ html:has(> body.web-play) { background: var(--leather-2); }
     padding: 0;
     text-align: center;
   }
-  .web-play .name-plate + .name-plate { border: 0; }
-  .web-play .cast-divider { display: none; }
-  .web-play .cast-list > .name-plate :is(.face, .plate-portrait) {
+  .web-play .single-play:not(:has(.fight-panel)) .name-plate + .name-plate { border: 0; }
+  .web-play .single-play:not(:has(.fight-panel)) .cast-divider { display: none; }
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list > .name-plate :is(.face, .plate-portrait) {
     inline-size: 4.5rem;
     block-size: 5.75rem;
     border: 2px solid var(--gold);
@@ -2581,16 +2579,34 @@ html:has(> body.web-play) { background: var(--leather-2); }
     font-size: 2rem;
   }
   /* Up to three people get the big frames. */
-  .web-play .cast-list:not(:has(> .name-plate:nth-of-type(4))) > .name-plate :is(.face, .plate-portrait) {
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list:not(:has(> .name-plate:nth-of-type(4))) > .name-plate :is(.face, .plate-portrait) {
     inline-size: 6.5rem;
     block-size: 8.25rem;
     font-size: 2.75rem;
   }
-  .web-play .cast-list > .name-plate.foe :is(.face, .plate-portrait) { border-color: var(--bad); box-shadow: 0 0 0 2px var(--paper), 0 0 0 3px var(--bad); }
-  .web-play .cast-list > .name-plate:has(.cast-health.down) :is(.face, .plate-portrait) { filter: grayscale(1); opacity: .6; }
-  .web-play .cast-list > .name-plate strong { margin-block-start: var(--space-2); font: 700 1.3rem/1.1 var(--display); }
-  .web-play .cast-list > .name-plate .plate-role { font: italic .95rem var(--display); letter-spacing: 0; text-transform: none; }
-  .web-play .cast-list > .name-plate > .cast-health { inline-size: 100%; }
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list > .name-plate.foe :is(.face, .plate-portrait) { border-color: var(--bad); box-shadow: 0 0 0 2px var(--paper), 0 0 0 3px var(--bad); }
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list > .name-plate:has(.cast-health.down) :is(.face, .plate-portrait) { filter: grayscale(1); opacity: .6; }
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list > .name-plate strong { margin-block-start: var(--space-2); font: 700 1.3rem/1.1 var(--display); }
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list > .name-plate .plate-role { font: italic .95rem var(--display); letter-spacing: 0; text-transform: none; }
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list > .name-plate > .cast-health { inline-size: 100%; }
+  /* Five people or more: smaller frames, one-line names, HP only, so eight fit two rows. */
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list:has(> .name-plate:nth-of-type(5)) { gap: var(--space-3); }
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list:has(> .name-plate:nth-of-type(5)) > .name-plate { inline-size: 6rem; }
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list:has(> .name-plate:nth-of-type(5)) > .name-plate :is(.face, .plate-portrait) { inline-size: 3.5rem; block-size: 4.5rem; font-size: 1.5rem; }
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list:has(> .name-plate:nth-of-type(5)) > .name-plate strong { max-inline-size: 100%; overflow: hidden; font-size: 1.05rem; text-overflow: ellipsis; white-space: nowrap; }
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list:has(> .name-plate:nth-of-type(5)) > .name-plate :is(.extra-bar, .plate-role) { display: none; }
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list:has(> .name-plate:nth-of-type(5)) > .name-plate > .cast-health meter { min-inline-size: 1.5rem; }
+  /* More than that scrolls, with a fade at the page's foot as its visible edge. */
+  .web-play .single-play:not(:has(.fight-panel)) .scene-rail:has(.cast-list > .name-plate:nth-of-type(9))::after {
+    content: "";
+    position: sticky;
+    inset-block-end: calc(-1 * var(--space-5));
+    flex: none;
+    block-size: var(--space-6);
+    margin-block-start: calc(-1 * var(--space-6));
+    background: linear-gradient(transparent, var(--paper));
+    pointer-events: none;
+  }
   /* The rolls are in the story's gloss lines; the docked card goes (D-190). */
   .web-play .dice-dock { display: none; }
   .web-play .single-play:has(.dice-dock) .fight-panel { max-block-size: 100%; }

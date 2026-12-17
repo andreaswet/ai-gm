@@ -4,9 +4,9 @@
 
 **Decision:** Andreas picked the "richer book" direction from three mockups (bolder game, richer book, cleaner and simpler), with rectangular portraits. The play page now looks like an open book on a leather cover:
 - The page around the book is leather; the top bar's tabs sit on it in gilt italic, the open tab between two flourishes.
-- Pages have a faint paper grain and a gilt double rule. On wide screens (80rem and up) the book is two pages with a spine shadow: the left page holds the place (name, region and time, flourish), the scene's opening with its illuminated initial and the place description, then the people in the scene as a row of framed portraits; the right page is the story and the text box. The fight panel stays as a card to the right of the book.
+- Pages have a faint paper grain and a gilt double rule. On wide screens (80rem and up) the book is two pages with a spine shadow: the left page holds the place (name, region and time, flourish), the scene's opening with its illuminated initial and the place description, then the people in the scene as a row of framed portraits (smaller, HP only, from five people); the right page is the story and the text box. In a fight the left page goes back to a narrow list of people with the place heading in the story, so the fight panel fits to the right of the book.
 - The docked "Latest rolls" card of D-076 is gone: each turn's rolls already show as a gloss line in the story, and the Dice edge tab (D-065) still opens the full dice. This supersedes the docked card in D-076.
-- Loot is one framed line ("On Cutpurse: Club, Leather") with one row of actions: Take all, or pick one and Take.
+- Loot is one framed line ("On Cutpurse: Club, Leather") with its actions on one row on wide screens: Take all, or pick one and Take.
 - The place name is red and centred, with the time as a quiet italic line and a flourish under it. The opening letter is an illuminated initial.
 - The player's words are a red rubric with a pilcrow in the margin. A turn's rolls read as one gloss line under the words, not a boxed slip.
 - Tool buttons under the story are red italic words; the text box is a ruled line with a quill; Send and other main buttons on this page are a round red seal.

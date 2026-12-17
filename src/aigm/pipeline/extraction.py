@@ -765,6 +765,7 @@ def shown_deltas(
     present = set(state.scene.present)
     left = raw.get("left") if isinstance(raw.get("left"), list) else []
     made: dict[str, JSON] = {}
+    expanded: set[str] = set()
     for row in rows:
         eid = row.get("id") if isinstance(row, dict) else None
         count = row.get("count", 1) if isinstance(row, dict) else 1
@@ -794,7 +795,8 @@ def shown_deltas(
             like["description"] = attrs["description"]
         # Only a being first met this turn is expanded into a group. Once made, each
         # member is its own character, listed by its own ID.
-        new = entity is None or eid in fresh
+        new = (entity is None or eid in fresh) and eid not in expanded
+        expanded.add(eid)  # a repeated entry never makes the group bigger
         ids = [eid]
         free = (f"{eid}_{n}" for n in itertools.count(2))  # never someone else's ID
         while new and like["label"] and len(ids) < min(count, SHOWN_MAX):

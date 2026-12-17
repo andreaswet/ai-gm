@@ -129,3 +129,9 @@ def test_a_new_group_never_takes_in_someone_elses_id() -> None:
     state, _ = _apply(state, [{"id": "guard", "label": "a gate guard", "count": 2}])
     assert state.scene.present == ["pc", "guard", "guard_3"]
     assert state.entities["guard_3"].attrs["label"] == "a gate guard"
+
+
+def test_a_repeated_group_entry_is_made_once() -> None:
+    row = {"id": "figure", "label": "a figure", "count": 4}
+    state, _ = _apply(_state(), [row, row])
+    assert len(state.scene.present) == 5

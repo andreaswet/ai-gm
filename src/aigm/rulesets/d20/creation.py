@@ -888,10 +888,16 @@ def finish(pack: RulesPack, draft: JSON) -> JSON:
         sheet["languages"] = list(kin.languages)
     picks = draft.get("picks") or {}
     weapons = kit.armed(picks)
+    guard = next((w for w in weapons if (r := pack.weapons.get(w)) and r.shield), None)
+    first = next((w for w in weapons if w != guard), None)
+    if guard and not ((w := pack.weapons.get(first or "")) and w.grip == 2):
+        sheet["shield"] = guard  # a shield goes in the shield hand, beside the weapon
+        weapons.remove(guard)
+    room = pack.at_hand - bool(sheet.get("shield"))
     if weapons:
         sheet["weapon"] = weapons[0]
     if weapons[1:]:
-        sheet["at_hand"] = weapons[1 : pack.at_hand]
+        sheet["at_hand"] = weapons[1:room]
     for slot in ("armor", "helmet"):
         if getattr(kit, slot):
             sheet[slot] = getattr(kit, slot)

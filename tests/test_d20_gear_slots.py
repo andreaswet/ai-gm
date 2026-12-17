@@ -8,7 +8,7 @@ import pytest
 
 from aigm import registry
 from aigm.dice import Dice
-from aigm.ruleset import GearSlots, IntentError
+from aigm.ruleset import Action, GearSlots, IntentError
 from aigm.rulesets.d20 import D20
 from aigm.rulesets.d20 import fight as fights
 
@@ -129,3 +129,51 @@ def test_put_away_with_no_room_at_hand_goes_to_the_pack() -> None:
     pc = state["entities"]["pc"]
     assert pc["weapon"] is None and pc["at_hand"] == ["Dirk", "Sword"]
     assert pc["items"]["Spear"] == 1
+
+
+def test_a_shield_goes_in_hand_beside_a_one_handed_weapon() -> None:
+    """A sword and a shield both in hand: a shield takes the other hand (issue #582 bug)."""
+    state = _state(at_hand=["Buckler"], items={})
+    assert _slots(state)["At hand"] == [("Buckler", 1, "", "Take in hand")]
+    pc = _apply(state, "gear:draw:Buckler")
+    assert pc["weapon"] == "Sword" and pc["shield"] == "Buckler" and pc["at_hand"] == []
+    assert _slots(state)["In hand"] == [
+        ("Sword", 1, "", "Put away"),
+        ("Buckler", 1, "", "Put away"),
+    ]
+    pc = _apply(state, "gear:stow:Buckler")
+    assert pc["weapon"] == "Sword" and pc["shield"] is None and pc["at_hand"] == ["Buckler"]
+
+
+def test_a_shield_from_the_pack_goes_in_the_shield_hand() -> None:
+    state = _state(items={"Buckler": 1})
+    assert ("Buckler", 1, "", "Take in hand") in _slots(state)["Pack"]
+    pc = _apply(state, "gear:take:Buckler")
+    assert pc["weapon"] == "Sword" and pc["shield"] == "Buckler" and "Buckler" not in pc["items"]
+
+
+def test_a_shield_puts_a_two_handed_weapon_away() -> None:
+    state = _state(weapon="Hookblade", at_hand=["Buckler"], items={})
+    pc = _apply(state, "gear:draw:Buckler")
+    assert pc["weapon"] is None and pc["shield"] == "Buckler" and pc["at_hand"] == ["Hookblade"]
+    with pytest.raises(IntentError, match="both hands"):  # nor joins a shield
+        RS.resolve(Action("draw", "pc", {"item": "Hookblade"}), state, Dice(1))
+
+
+def test_a_starting_kit_shield_starts_in_the_shield_hand() -> None:
+    from dataclasses import replace
+
+    from aigm.rulesets.d20 import creation
+
+    draft = RS.roll_rest({"name": "Hedda"}, Dice(7))
+    pack, key = RS.pack, draft["profession"]
+    assert pack.creation is not None
+    job = pack.creation.professions[key]
+    n = int(draft["kit"].removeprefix("kit")) - 1
+    kit = replace(job.kits[n], weapons=(("Buckler",), ("Sword",), ("Spear",)))
+    kits = (*job.kits[:n], kit, *job.kits[n + 1 :])
+    jobs = {**pack.creation.professions, key: replace(job, kits=kits)}
+    pack = replace(pack, creation=replace(pack.creation, professions=jobs))
+    sheet = creation.finish(pack, draft)
+    assert sheet["shield"] == "Buckler" and sheet["weapon"] == "Sword"
+    assert sheet["at_hand"] == ["Spear"]

@@ -203,3 +203,25 @@ def test_any_demon_among_the_rolls_makes_the_setback_two() -> None:
     assert _setback(Resolution(False, "", [], {"roll": 15}), {"fight": {"round": 1}}).details == {
         "roll": 15
     }
+
+
+def test_a_declined_fear_push_settles_its_setback() -> None:
+    from aigm.dice import Dice
+    from aigm.ruleset import Action
+
+    rules = registry.load("d20", Path(__file__).resolve().parents[1] / "playtests/rules/sample")
+    state = GameState()
+    state.add(Entity("pc", "character", rules.new_character({"name": "Wren"})))
+    state.scene.present = ["pc"]
+    state.party = ["pc"]
+    fear = Action("fear", "pc", {"targets": ["pc"], "reason": "a dark figure"})
+    seen = 0
+    for seed in range(40):
+        pending = rules.resolve(fear, state.to_json(), Dice(seed))
+        if "fear_pending" not in pending.details:
+            continue
+        settled = rules.decline_choice(fear, pending, state.to_json(), Dice(seed))
+        assert settled is not None and not settled.success
+        assert settled.details.get("setback") in (1, 2)
+        seen += 1
+    assert seen

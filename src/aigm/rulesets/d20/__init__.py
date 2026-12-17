@@ -2759,9 +2759,9 @@ class D20:
     ) -> Resolution | None:
         action = self._potion_cast(action, state)  # a spell potion is a cast
         if action.kind == "fear" and "fear_pending" in resolution.details:
-            return fear.continue_fear(self, resolution, state, dice)
+            return _setback(fear.continue_fear(self, resolution, state, dice), state)
         if action.kind == "npc_cast" and answers.ANSWER in resolution.details:
-            return answers.choose(self, action, resolution, None, state, dice)
+            return _setback(answers.choose(self, action, resolution, None, state, dice), state)
         return None
 
     def resolve_compelled(self, action: Action, state: JSON, dice: Dice) -> Resolution | None:

@@ -177,3 +177,15 @@ def test_a_starting_kit_shield_starts_in_the_shield_hand() -> None:
     sheet = creation.finish(pack, draft)
     assert sheet["shield"] == "Buckler" and sheet["weapon"] == "Sword"
     assert sheet["at_hand"] == ["Spear"]
+
+
+def test_put_away_a_shield_with_no_room_at_hand_goes_to_the_pack() -> None:
+    state = _state(weapon=None, shield="Buckler", at_hand=["Sword", "Spear"], items={})
+    action = RS.press("pc", "gear:stow:Buckler", None, state)
+    result = RS.resolve(action, state, Dice(1))
+    assert result.success and all(RS.validate_delta(d, state) for d in result.deltas)
+    for delta in result.deltas:
+        state["entities"][delta.target][delta.path] = delta.value
+    pc = state["entities"]["pc"]
+    assert pc["shield"] is None and pc["at_hand"] == ["Sword", "Spear"]
+    assert pc["items"]["Buckler"] == 1

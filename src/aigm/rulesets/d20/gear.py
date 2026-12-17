@@ -183,6 +183,9 @@ def resolve(rules: D20, action: Action, state: JSON) -> Resolution:
                 items[guard] = items.get(guard, 0) + 1
                 fields = {"shield": None, "items": items, IN_USE: _uses(char, "shield", None)}
                 return done(f"{who} puts {guard} away in the pack", **fields)
+            if len(kept) + 1 >= rules.pack.at_hand:  # no room left at hand: into the pack
+                items[shield] = items.get(shield, 0) + 1
+                return done(f"{who} puts the {shield} away in the pack", shield=None, items=items)
             return done(f"{who} puts the {shield} away", shield=None, at_hand=[*kept, shield])
         if not held:
             raise IntentError(f"{who} has no weapon in hand")

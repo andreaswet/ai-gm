@@ -208,6 +208,39 @@ def rumor_deltas(
     return [StateDelta("set", CAMPAIGN_TARGET, "", campaign)], bad
 
 
+def lead_sites(state: GameState, rumors: Sequence[Rumor]) -> list[str]:
+    """Saved sites of heard rumors the party has not reached yet, in the order heard (D-177);
+    in listed order, of the missions not yet done."""
+    record = _record(state)
+    if record is None:
+        return []
+    sites = _sites(rumors)
+    gone = set(record.get("done", [])) if record.get("in_order") else None
+    reached = set(record["reached"])
+    return [
+        site
+        for rid in record["heard"]
+        if (site := sites.get(rid)) in state.entities
+        and (rid not in gone if gone is not None else site not in reached)
+    ]
+
+
+def leads_brief(state: GameState, sites: Sequence[str], guide: str) -> str:
+    """Brief text naming the saved places the party's leads go to, with their descriptions,
+    after ``guide``, the leads prompt. A site the party is in already is left out (D-177)."""
+    here = {place.id for place in state.place_chain(state.scene.location)}
+    lines = []
+    for site in sites:
+        place = state.entities.get(site)
+        if place is None or site in here:
+            continue
+        line = f"- {display_name(site, entity_title(place.attrs))}"
+        if description := place.place_description:
+            line += f": {description}"
+        lines.append(line)
+    return f"\n{guide}\n" + "\n".join(lines) if lines else ""
+
+
 def heard_rumors(state: GameState, rumors: Sequence[Rumor]) -> list[tuple[str, str]]:
     """``(text, site name)`` of each heard rumor, in the order heard, for the Jobs tab."""
     record = _record(state)

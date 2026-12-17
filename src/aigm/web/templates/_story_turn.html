@@ -1,4 +1,4 @@
-{% macro story_turn(turn, player_name, dice=false) %}
+{% macro story_turn(turn, player_name, dice=false, arrival_title=true) %}
   <figure class="margin-note">
     <figcaption class="kicker">{{ turn.actor_name or player_name }} · Turn {{ turn.turn }}</figcaption>
     <blockquote class="prose">{{ turn.player_input }}</blockquote>
@@ -29,5 +29,11 @@
     </ul>
     {% endif %}
   </figure>
+  {% if turn.entered and turn.entered.description %}
+  <div class="arrival">
+    {% if arrival_title %}<p class="kicker">{{ turn.entered.title }}</p>{% endif %}
+    <p class="place-description">{{ turn.entered.description }}</p>
+  </div>
+  {% endif %}
   {{ turn.narration|narration_blocks }}
 {% endmacro %}

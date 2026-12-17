@@ -252,6 +252,8 @@ from aigm.pipeline.render import (
     _without_turns,
 )
 from aigm.pipeline.returns import QUIET_SCHEMA, parted_deltas, return_deltas
+from aigm.pipeline.stalls import counted as stall_counted
+from aigm.pipeline.stalls import moves_brief, stall_deltas, want_lines
 from aigm.pipeline.story import ROLE as SUMMARY
 from aigm.pipeline.story import (
     STORY_EVERY,
@@ -463,6 +465,8 @@ class TurnPrompts:
     """How to say whether the player's action gets past a thing in the way (D-192)."""
     barred: str = field(default_factory=lambda: load_fragment("barred", 1))
     """While something is in the way here, added to the narrator's brief (D-192)."""
+    move: str = field(default_factory=lambda: load_fragment("move", 1))
+    """The ask for one move in a stalled scene, before the list code builds (D-193)."""
     path: str = field(default_factory=lambda: load_fragment("path", 1))
     """Unknown waypoints still to come on a mission path, for intent and narrator (D-184)."""
     plan: str = field(default_factory=lambda: load_fragment("plan", 1))
@@ -748,7 +752,7 @@ class TurnPipeline:
                     {
                         **(tasks or {}),
                         **(barred or {}),
-                        **(QUIET_SCHEMA if self.ruleset.clock_units() else {}),
+                        **QUIET_SCHEMA,  # every turn: a stall is not a quiet turn (D-193)
                         **(YIELD_SCHEMA if state.fight and law_here(state, self.ruleset) else {}),
                         **(ignored_schema(state) or {}),
                         **(
@@ -1767,6 +1771,10 @@ class TurnPipeline:
         # Someone the player knows may come back, once a game day (D-147).
         # Only an intent that answered "not quiet" lets it roll; a pressed button waits.
         quiet = not isinstance(intent_out, dict) or intent_out.get("quiet") is not False
+        # A turn that is not quiet, with no roll and no fight, counts toward a stall (D-193).
+        own_roll = action is not None and action.kind != FREEFORM and resolution is not None
+        calm = not quiet and not own_roll and not (foes or state.fight or new_state.fight)
+        stall_count, move_due = stall_counted(state, calm)
         came_back, return_text = return_deltas(
             new_state, new_state.pcs(self.player_id), units, dice, quiet
         )
@@ -1880,10 +1888,11 @@ class TurnPipeline:
         brief += law_brief(new_state, self.ruleset, self.ruleset.clock_units(), coins)
         law_at = new_state.scene.location  # where the law met the player (D-143)
         brief += usually_here_brief(new_state, new_state.pcs(self.player_id))
-        brief += jobs_brief(
+        job_text = jobs_brief(
             new_state, new_state.pcs(self.player_id), self.prompts.jobs, self.job_examples
         )
-        brief += appointments_brief(new_state, self.ruleset.clock_units())
+        due_text = appointments_brief(new_state, self.ruleset.clock_units())
+        brief += job_text + due_text
         units = self.ruleset.coin_units() if isinstance(self.ruleset, Coins) else None
         pcs_now = new_state.pcs(self.player_id)
         brief += items_brief(
@@ -1920,6 +1929,19 @@ class TurnPipeline:
             new_state.pcs(self.player_id),
             (self.prompts.piece, self.prompts.shut),
         )
+        if move_due:  # one move, only from what the game already holds (D-193)
+            moves = want_lines(new_state, pcs_now)
+            if due_text:
+                moves.append("- Something set for later comes closer, and it shows here.")
+            if job_text:
+                moves.append("- A job: someone here asks for help, or an open job presses.")
+            if plan_text:
+                moves.append("- The hidden plan's move, trace or news given above.")
+            if rumor is not None:
+                moves.append("- Someone here tells the rumour given above.")
+            if threat_text:
+                moves.append("- A sign of the danger code keeps here, never its strike.")
+            brief += moves_brief(self.prompts.move, moves)
         # Bonds between PCs, only while two share the scene (D-102, D-104).
         brief += bonds_brief(new_state, new_state.pcs(self.player_id))
         session = None
@@ -2305,6 +2327,9 @@ class TurnPipeline:
         new_state = _apply_scene(
             self.ruleset, new_state, gone_deltas(new_state), turn, extracted, dropped
         )
+        # The stall count, back to nothing when the party moved (D-193).
+        stalled = stall_deltas(state, new_state, stall_count)
+        new_state = _apply_scene(self.ruleset, new_state, stalled, turn, extracted, dropped)
         # People sent off on errands, and held people freed (D-149); away means not here.
         sent, bad_sent = errand_deltas(
             output,

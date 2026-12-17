@@ -83,3 +83,24 @@ def test_the_narrator_is_sent_facts_and_the_next_turn_logs_its_own(tmp_path: Pat
     assert fact_of(saved) == "You waited."
     # The intent step still reads the last turn as it was told.
     assert "dying ox" in providers.intent.calls[0].messages[-1]["content"]
+
+
+def test_speech_in_curly_quotes_is_kept_too() -> None:
+    event = _event(2, narration="Rain.\n\nOlla: “The password is turnip.”")
+    assert "  Olla: “The password is turnip.”" in _fact_line(event, spoken=True)
+
+
+def test_a_name_code_swapped_is_swapped_in_the_fact_too() -> None:
+    from aigm.ruleset import StateDelta
+
+    made = {
+        "op": "create",
+        "target": "healer",
+        "value": {"kind": "character", "name": "Elara Voss"},
+    }
+    text = json.dumps({"deltas": [made], "happened": "Elara the healer bound your arm."})
+    saved = StateDelta("create", "healer", "", {"kind": "character", "name": "Ysolde Voss"})
+    event = Event(
+        turn=3, seed=0, narration="x", llm_calls=[LLMCall("extractor", text)], extracted=[saved]
+    )
+    assert fact_of(event) == "Ysolde the healer bound your arm."

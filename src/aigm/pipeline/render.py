@@ -212,7 +212,7 @@ def _turn_line(event: Event) -> str:
 
 FACT_WORDS = 30
 """The most words kept of a turn's ``happened`` line (D-194)."""
-_SPOKEN = re.compile(r'^[^\n:"]{1,60}: ".*"$', re.MULTILINE)
+_SPOKEN = re.compile(r'^[^\n:"“]{1,60}: (?:".*"|“.*”)$', re.MULTILINE)
 """A spoken line in the narrator's own dialogue format: ``Speaker (manner): "Words."``"""
 
 
@@ -225,7 +225,31 @@ def fact_of(event: Event) -> str | None:
     except (json.JSONDecodeError, RecursionError):
         return None
     line = data.get("happened") if isinstance(data, dict) else None
-    return capped(line, FACT_WORDS) or None if isinstance(line, str) else None
+    if not isinstance(line, str):
+        return None
+    for old, new in _renamed(data, event).items():
+        line = re.sub(rf"\b{re.escape(old)}\b", new, line)
+    return capped(line, FACT_WORDS) or None
+
+
+def _name(path: object, value: object) -> str | None:
+    name = value if path == "name" else value.get("name") if isinstance(value, dict) else None
+    return name if isinstance(name, str) else None
+
+
+def _renamed(data: JSON, event: Event) -> dict[str, str]:
+    """The names code swapped after the extractor wrote them (rarer names, #232): each word
+    of a name the extractor proposed that the saved record holds differently."""
+    saved = {d.target: n for d in event.extracted if (n := _name(d.path, d.value))}
+    swaps: dict[str, str] = {}
+    rows = data.get("deltas")
+    for row in rows if isinstance(rows, list) else []:
+        if not isinstance(row, dict) or not isinstance(row.get("target"), str):
+            continue
+        raw, kept = _name(row.get("path"), row.get("value")), saved.get(row["target"])
+        if raw and kept and len(raw.split()) == len(kept.split()):
+            swaps |= {a: b for a, b in zip(raw.split(), kept.split(), strict=True) if a != b}
+    return swaps
 
 
 def _fact_line(event: Event, *, spoken: bool = False) -> str:

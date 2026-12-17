@@ -394,3 +394,18 @@ def test_a_pack_task_trap_needs_a_skill_and_dice(tmp_path: Path, trap: str) -> N
     (folder / "setting.toml").write_text(head + f"trap = {trap}\n")
     with pytest.raises(SettingPackError):
         load_setting_pack(folder)
+
+
+def test_the_rules_brief_is_redone_after_a_task_trap(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The rules' own lines (such as a fight's "Now:" status) must see the trap's result.
+    told = RS.narration_brief
+    monkeypatch.setattr(
+        RS, "narration_brief", lambda r: told(r) + f" [traps {len(r.details.get('traps', []))}]"
+    )
+    trap = {"skill": "Evading", "damage": [2, 6]}
+    for seed in range(40):
+        after, _, narrator = _turn(_state(trap=trap), seed)
+        if after.entities["mill"].attrs[TASKS][0].get("fails"):
+            break
+    sent = narrator.calls[0].messages[-1]["content"]
+    assert "[traps 1]" in sent and "[traps 0]" not in sent

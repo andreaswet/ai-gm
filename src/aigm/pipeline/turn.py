@@ -1647,7 +1647,8 @@ class TurnPipeline:
         new_state = _apply_scene(self.ruleset, new_state, came_home, turn, laid, dropped)
 
         # 4. Retrieve memory for this scene
-        brief = self.ruleset.narration_brief(resolution) if resolution else NO_MECHANICS
+        mechanics = self.ruleset.narration_brief(resolution) if resolution else NO_MECHANICS
+        brief = mechanics
         brief += "".join(
             "\n" + Template(self.prompts.trap).safe_substitute(what=line) for line in caught
         )
@@ -1692,6 +1693,9 @@ class TurnPipeline:
                 if row is not None:  # the turn's outcome tells it, as other traps (#622)
                     rows = [*(resolution.details.get("traps") or []), row]
                     resolution = replace(resolution, details={**resolution.details, "traps": rows})
+                    # The rules' lines again, so who the trap dropped is told as they are now.
+                    redone = self.ruleset.narration_brief(resolution)
+                    brief, mechanics = brief.replace(mechanics, redone, 1), redone
         # A place's threat grows with time spent there, a task's time too (D-160).
         grown, threat_text = threat_deltas(state, new_state, self.threats, units)
         new_state = _apply_scene(self.ruleset, new_state, grown, turn, laid, dropped)

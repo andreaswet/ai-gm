@@ -123,3 +123,21 @@ def test_picking_up_a_torch_that_lies_here_is_not_refused_outside_a_fight() -> N
     del state["entities"]["chapel"]
     with pytest.raises(IntentError, match="no torch to pick up"):
         RS.resolve(Action("pick_up", "p", {"item": "torch"}), state, Dice(1))
+
+
+def test_a_torch_put_out_is_spent_and_a_dropped_light_goes_out() -> None:
+    """Putting out a torch uses it up, so a thrown-away stub can't be picked up again, and a
+    light no longer held stops being lit (playtest: "Torch lit" after it was dropped)."""
+    state = _state(Torch=2)
+    state["entities"]["p"]["lit"] = {"item": "Torch", "at": 0}
+    out = _light(state, item="Torch", out=True)
+    assert _set(out, "items") == {"Torch": 1} and "spent" in out.summary
+    dropped = _state()
+    dropped["entities"]["p"]["lit"] = {"item": "Torch", "at": 0}
+    assert lights.held(dropped["entities"]["p"]) is None
+    changes = _Changes(dropped)
+    lights.tidy(dropped, changes)
+    assert changes["p"]["lit"] is None
+    wielded = _state()
+    wielded["entities"]["p"].update(weapon="Torch", lit={"item": "Torch", "at": 0})
+    assert lights.held(wielded["entities"]["p"]) == "Torch"

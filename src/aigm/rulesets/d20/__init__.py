@@ -5488,6 +5488,7 @@ class D20:
             self.pack.sunlight,
             self.pack.gear.don_time,  # armor half on ticks each round (D-140)
             any(r.oil for r in self.pack.items.values()),  # flames burn down (D-140)
+            any(r.light for r in self.pack.items.values()),  # a dropped light goes out
         )
         if rules is None and not any(extra):
             return None
@@ -5502,6 +5503,7 @@ class D20:
         poisoned += equipment.bleed(self, state, changes, harm)
         poisoned += kit.upkeep(self, state, changes, dice, harm)  # flames (D-140)
         equipment.don_tick(state, changes)
+        lights.tidy(state, changes)
         poisoned += needs.upkeep(self, state, changes)
         for eid in self._downed(state) if rules else []:
             char, name = changes[eid], changes.name(eid)  # after bleeding this turn (D-140)

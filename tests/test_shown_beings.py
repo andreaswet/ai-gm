@@ -135,3 +135,10 @@ def test_a_repeated_group_entry_is_made_once() -> None:
     row = {"id": "figure", "label": "a figure", "count": 4}
     state, _ = _apply(_state(), [row, row])
     assert len(state.scene.present) == 5
+
+
+def test_a_long_group_id_still_makes_every_member() -> None:
+    long = "a" * 64
+    state, _ = _apply(_state(), [{"id": long, "label": "a figure", "count": 3}])
+    assert len(state.scene.present) == 4
+    assert all(len(e) <= 64 for e in state.scene.present)

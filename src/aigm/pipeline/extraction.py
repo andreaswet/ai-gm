@@ -798,7 +798,8 @@ def shown_deltas(
         new = (entity is None or eid in fresh) and eid not in expanded
         expanded.add(eid)  # a repeated entry never makes the group bigger
         ids = [eid]
-        free = (f"{eid}_{n}" for n in itertools.count(2))  # never someone else's ID
+        # Never someone else's ID, and always within the 64-character limit.
+        free = (f"{eid[: 63 - len(str(n))]}_{n}" for n in itertools.count(2))
         while new and like["label"] and len(ids) < min(count, SHOWN_MAX):
             other = next(o for o in free if o not in state.entities and o not in made)
             made[other] = like

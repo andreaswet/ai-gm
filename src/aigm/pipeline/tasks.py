@@ -249,9 +249,17 @@ def task_trap(
         return [], "", None
     if tried.actor not in state.entities:
         return [], "", None
+    tier = None
+    if isinstance(rows := trap.get("severity"), list):  # how bad, rolled first (D-185)
+        (rolled,) = dice.roll(1, rows[-1][0], label="trap severity")
+        tier = next(r for r in rows if rolled <= r[0])
+        trap = {"skill": trap["skill"], "damage": tier[2]}
     result = ruleset.spring_trap(trap, tried.actor, state.to_json(), dice)
-    line = "\n" + Template(guide).safe_substitute(what=result.summary)
-    return result.deltas, line, {**result.details, "line": result.summary}
+    summary = result.summary
+    if tier is not None and not result.success:
+        summary += f" ({tier[1]} harm)"
+    line = "\n" + Template(guide).safe_substitute(what=summary)
+    return result.deltas, line, {**result.details, "line": summary}
 
 
 def _spent(t: JSON) -> str:

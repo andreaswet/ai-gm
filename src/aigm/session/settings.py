@@ -1197,7 +1197,9 @@ def _tasks(value: object, label: str, errors: list[str]) -> list[JSON]:
         elif "blocks" in row and not isinstance(row["blocks"], bool):
             errors.append(f"{where}: blocks must be true or false")
         elif "trap" in row and _task_trap(row["trap"]) is None:
-            errors.append(f"{where}: trap needs a skill and damage dice like 2d6")
+            errors.append(
+                f"{where}: trap needs a skill and damage dice like 2d6, or a severity table"
+            )
         elif any(t["id"] == texts["id"] for t in rows):
             errors.append(f"{where}: task IDs must be unique at a place")
         else:
@@ -1217,15 +1219,36 @@ def _tasks(value: object, label: str, errors: list[str]) -> list[JSON]:
 
 
 def _task_trap(value: object) -> JSON | None:
-    """A task's trap (D-183): the roll to avoid it and its damage dice, kept as [count, sides]
-    like a treasure's trap; ``None`` when it isn't one."""
+    """A task's trap (D-183): the roll to avoid it and its damage, kept as [count, sides]
+    like a treasure's trap; ``None`` when it isn't one. The damage may instead be a severity
+    table (D-185): rows of ``up_to``, ``name`` and ``dice``, rolled on a die as big as the
+    last row's ``up_to``, kept as ``severity`` rows of [up_to, name, [count, sides]]."""
     if not isinstance(value, dict) or set(value) != {"skill", "damage"}:
         return None
     skill, damage = value["skill"], value["damage"]
-    m = re.fullmatch(r"\s*([1-9]\d?)d([1-9]\d?)\s*", damage) if isinstance(damage, str) else None
-    if not isinstance(skill, str) or not skill.strip() or m is None:
+    if not isinstance(skill, str) or not skill.strip():
         return None
-    return {"skill": skill.strip(), "damage": [int(m[1]), int(m[2])]}
+    if not isinstance(damage, list):
+        dice = _dice(damage)
+        return None if dice is None else {"skill": skill.strip(), "damage": dice}
+    rows, last = [], 0
+    for row in damage:
+        if not isinstance(row, dict) or set(row) != {"up_to", "name", "dice"}:
+            return None
+        up_to, name, dice = row["up_to"], row["name"], _dice(row["dice"])
+        if type(up_to) is not int or up_to <= last or dice is None:
+            return None
+        if not isinstance(name, str) or not name.strip():
+            return None
+        rows.append([up_to, name.strip(), dice])
+        last = up_to
+    return {"skill": skill.strip(), "severity": rows} if rows else None
+
+
+def _dice(value: object) -> list[int] | None:
+    """Dice like 2d6 as [count, sides]."""
+    m = re.fullmatch(r"\s*([1-9]\d?)d([1-9]\d?)\s*", value) if isinstance(value, str) else None
+    return None if m is None else [int(m[1]), int(m[2])]
 
 
 TASK_KEYS = (

@@ -20,6 +20,7 @@ from aigm.pipeline.tasks import (
     Try,
     open_tasks,
     task_deltas,
+    task_trap,
     task_try,
     way_refusal,
 )
@@ -409,3 +410,42 @@ def test_the_rules_brief_is_redone_after_a_task_trap(monkeypatch: pytest.MonkeyP
             break
     sent = narrator.calls[0].messages[-1]["content"]
     assert "[traps 1]" in sent and "[traps 0]" not in sent
+
+
+SEVERITY = [[2, "Slight", [1, 6]], [5, "Moderate", [2, 6]], [6, "Severe", [2, 10]]]
+
+
+def test_a_trap_rolls_its_severity_first() -> None:
+    trap = {"skill": "Evading", "severity": SEVERITY}
+    tried = Try("mill", {**WHEEL, "trap": trap}, "pc")
+    seen = set()
+    for seed in range(60):
+        dice = Dice(seed)
+        _, line, row = task_trap(tried, _state(), RS, dice, "$what")
+        assert dice.log[0].label == "trap severity" and dice.log[0].sides == 6
+        tier = next(t for t in SEVERITY if dice.log[0].results[0] <= t[0])
+        if row is not None and row.get("id") is not None:  # hit
+            assert f"({tier[1]} harm)" in line
+            hurt = [r for r in dice.log if r.label == "trap damage"][0]
+            assert (len(hurt.results), hurt.sides) == tuple(tier[2])
+            seen.add(tier[1])
+    assert seen == {"Slight", "Moderate", "Severe"}
+
+
+def test_a_pack_trap_may_have_a_severity_table(tmp_path: Path) -> None:
+    folder = tmp_path / "vale"
+    folder.mkdir()
+    head = 'name = "Vale"\n[[places]]\nid = "tomb"\nname = "Tomb"\nscale = "location"\n'
+    head += 'description = "A tomb."\n[[places.tasks]]\nid = "door"\nname = "Find the door"\n'
+    head += 'roll = "Awareness"\nsuccesses = 1\ndone = "Found."\n'
+    table = (
+        'trap = { skill = "Evade", damage = [{ up_to = 2, name = "Slight", dice = "1d6" }, '
+        '{ up_to = 5, name = "Moderate", dice = "2d6" }, '
+        '{ up_to = 6, name = "Severe", dice = "2d10" }] }\n'
+    )
+    (folder / "setting.toml").write_text(head + table)
+    (place,) = load_setting_pack(folder).places
+    assert place.attrs[TASKS][0]["trap"] == {"skill": "Evade", "severity": SEVERITY}
+    (folder / "setting.toml").write_text(head + table.replace("up_to = 5", "up_to = 1"))
+    with pytest.raises(SettingPackError):
+        load_setting_pack(folder)

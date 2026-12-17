@@ -1722,7 +1722,12 @@ class TurnPipeline:
                     brief, mechanics = brief.replace(mechanics, redone, 1), redone
         # A place's threat grows with time spent there, a task's time too (D-160), and
         # with a failed roll (D-185).
-        setback = resolution.details.get("setback") if resolution is not None else None
+        setbacks = [
+            r.details.get("setback")
+            for r in (resolution, *parts)
+            if r is not None and r.details.get("setback") in (1, 2)
+        ]  # the worst of everyone's rolls this turn, not their sum
+        setback = max(setbacks, default=None)
         grown, threat_text = threat_deltas(state, new_state, self.threats, units, setback)
         new_state = _apply_scene(self.ruleset, new_state, grown, turn, laid, dropped)
         brief += threat_text

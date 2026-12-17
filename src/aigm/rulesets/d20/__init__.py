@@ -461,6 +461,15 @@ def _rolled(target: int, kept: int) -> D20Roll:
     return D20Roll(target, (kept,), kept, success)
 
 
+def _setback(result: Resolution, state: JSON) -> Resolution:
+    """``result`` with its ``setback`` for the roll that stands (D-185): 1 for a failed roll
+    outside a fight, 2 for a demon, none otherwise, so a push sets it anew."""
+    details = {k: v for k, v in result.details.items() if k != "setback"}
+    if "roll" in details and not result.success and not state.get("fight"):
+        details["setback"] = 2 if details.get("natural") == NATURAL_FAILURE else 1
+    return result if details == result.details else replace(result, details=details)
+
+
 def _ties(mine: D20Roll, theirs: D20Roll) -> bool:
     """Whether an open opposed roll must be rolled again."""
     return mine.success == theirs.success and (not mine.success or mine.kept == theirs.kept)
@@ -1812,12 +1821,7 @@ class D20:
             now = _applied(state, result.deltas)["entities"].get(action.actor) or {}
             if gone := kit.tidy(now, action.actor):
                 result = replace(result, deltas=[*result.deltas, *gone])
-        natural = result.details.get("natural")
-        if "roll" in result.details and not result.success and not state.get("fight"):
-            # A failed roll costs the mission time; a demon costs it more (D-185).
-            setback = 2 if natural == NATURAL_FAILURE else 1
-            result = replace(result, details={**result.details, "setback": setback})
-        return experience.on_roll(self, action, state, result)
+        return experience.on_roll(self, action, state, _setback(result, state))
 
     def _injury_hurts(
         self, action: Action, state: JSON, result: Resolution, dice: Dice
@@ -2666,7 +2670,7 @@ class D20:
         if action.kind in ("end_session", "train"):
             return experience.choose(self, action, resolution, pick, state, dice)
         chosen = self._choose(action, resolution, pick, state, dice)
-        return experience.on_roll(self, action, state, chosen)
+        return experience.on_roll(self, action, state, _setback(chosen, state))
 
     def _choose(
         self, action: Action, resolution: Resolution, pick: Pick, state: JSON, dice: Dice

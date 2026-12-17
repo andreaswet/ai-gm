@@ -161,3 +161,27 @@ def test_the_d20_ruleset_marks_a_failed_roll_as_a_setback() -> None:
             )
             seen.add(setback)
     assert {None, 1} <= seen
+
+
+def test_a_pushed_roll_sets_its_own_setback() -> None:
+    from aigm.dice import Dice
+    from aigm.ruleset import Action, Pick
+
+    rules = registry.load("d20", Path(__file__).resolve().parents[1] / "playtests/rules/sample")
+    state = GameState()
+    state.add(Entity("pc", "character", rules.new_character({"name": "Wren"})))
+    test = Action("test", "pc", params={"skill": "Noticing"})
+    failed = next(
+        r
+        for seed in range(60)
+        if (r := rules.resolve(test, state.to_json(), Dice(seed))).details.get("setback") == 1
+    )
+    seen = set()
+    for seed in range(40):
+        if not any(c.id == "push" for c in rules.choices(test, failed, state.to_json())):
+            break
+        pushed = rules.choose(test, failed, Pick("push", "worn"), state.to_json(), Dice(seed))
+        want = None if pushed.success else 2 if pushed.details.get("natural") == 20 else 1
+        assert pushed.details.get("setback") == want
+        seen.add(want)
+    assert None in seen and 1 in seen

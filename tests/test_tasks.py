@@ -8,13 +8,22 @@ from pathlib import Path
 import pytest
 
 from aigm import registry
-from aigm.core import Entity, GameState, Scene
+from aigm.core import SCENE_TARGET, Entity, GameState, Scene
 from aigm.dice import Dice
 from aigm.llm import Completion, FakeProvider, Usage
 from aigm.memory import MemoryStore
 from aigm.pipeline import Providers, TurnPipeline, TurnPrompts
-from aigm.pipeline.tasks import TASKS, Try, open_tasks, task_deltas, task_try, way_refusal
-from aigm.ruleset import Tasks
+from aigm.pipeline.tasks import (
+    TASK_ROLLED,
+    TASK_TRIED,
+    TASKS,
+    Try,
+    open_tasks,
+    task_deltas,
+    task_try,
+    way_refusal,
+)
+from aigm.ruleset import Action, Resolution, StateDelta, Tasks
 from aigm.session.settings import SettingPackError, load_setting_pack
 
 SAMPLE = Path(__file__).resolve().parents[1] / "playtests" / "rules" / "sample"
@@ -296,3 +305,32 @@ def test_a_pack_task_may_block_the_way(tmp_path: Path) -> None:
     (folder / "setting.toml").write_text(head + task.replace("true", '"yes"'))
     with pytest.raises(SettingPackError):
         load_setting_pack(folder)
+
+
+def _also_moves(
+    monkeypatch: pytest.MonkeyPatch, state: GameState, lead: Resolution, to: str
+) -> list[StateDelta]:
+    """Another character's journey to ``to`` after the lead's result, as code keeps it."""
+    move = Resolution(True, "", [StateDelta("set", SCENE_TARGET, "location", to)])
+    monkeypatch.setattr(RS, "resolve_followup", lambda *_: move)
+    with MemoryStore(":memory:") as memory:
+        pipeline = TurnPipeline(
+            RS, Providers(*[FakeProvider([])] * 3), memory, TurnPrompts.load(), "pc"
+        )
+        ((_, kept),) = pipeline._resolve_also(
+            [Action("journey", "pc", {})], state, [lead], Dice(1), 1
+        )
+    return kept.deltas
+
+
+def test_a_follow_up_journey_sees_the_leads_task_done(monkeypatch: pytest.MonkeyPatch) -> None:
+    rolled = {TASK_ROLLED: True, TASK_TRIED: "door"}
+    done = _also_moves(monkeypatch, _waypoints(), Resolution(True, "", [], rolled), "altar")
+    assert done  # the lead found the door this turn: the way on is open
+    failed = _also_moves(monkeypatch, _waypoints(), Resolution(False, "", [], rolled), "altar")
+    assert not failed
+
+
+def test_a_retreat_first_does_not_open_the_way(monkeypatch: pytest.MonkeyPatch) -> None:
+    back = Resolution(True, "", [StateDelta("set", SCENE_TARGET, "location", "path")])
+    assert not _also_moves(monkeypatch, _waypoints(), back, "altar")

@@ -31,6 +31,8 @@ from aigm.ruleset import JSON, Action, ClockUnit, Ruleset, StateDelta, Tasks
 TASKS = "tasks"
 TASK_ROLLED = "task_roll"
 """The resolution detail the pipeline sets when a task's own roll resolved: its success."""
+TASK_TRIED = "task_tried"
+"""The resolution detail beside it: the ID of the task that was tried."""
 KEYS = (
     "id",
     "name",
@@ -116,6 +118,22 @@ def way_refusal(before: GameState, now: GameState, to: str) -> str | None:
             name = entity_title(place.attrs) or place.id
             return f"the way on from {name} is shut until this is done: {shut[0]['name']}"
     return None
+
+
+def counted_try(state: GameState, tid: object, success: bool) -> GameState:
+    """``state`` with a try at the open task ``tid`` here counted, only so later steps of the
+    same turn see whether it is done (D-179). Costs and saving stay with ``task_deltas``."""
+    found = next(((p, t) for p, t in open_tasks(state) if t.get("id") == tid), None)
+    if found is None or not success:
+        return state
+    rows = [dict(t) for t in state.entities[found[0]].attrs.get(TASKS) or []]
+    t = next(r for r in rows if r.get("id") == tid)
+    t["progress"] = t.get("progress", 0) + 1
+    if t["progress"] >= t["successes"]:
+        t["status"] = "done"
+    counted = state.copy()
+    counted.entities[found[0]].attrs[TASKS] = rows
+    return counted
 
 
 def _time(t: JSON, units: Sequence[ClockUnit]) -> int | str:

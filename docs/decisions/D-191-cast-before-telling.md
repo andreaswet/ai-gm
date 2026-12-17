@@ -7,7 +7,7 @@
 **Decision:**
 - **Decide, then tell.** Nobody new is described within reach of the player unless code has already put them in the scene this turn.
 - **Arrivals from the intent step.** The intent step, as game master, may list `arrivals`: the beings who come into the scene this turn because the player's action or the place makes it likely. Each has a short label, a count and, when the ruleset lists foe kinds, the kind whose numbers fit a being that may fight. Code checks each row, creates the characters and puts them in the scene before the narrator runs. A row code can't use is dropped and logged.
-- **Encounters are cast first.** When the rules roll an encounter, from the setting's table or made up, who it is goes through the same check before it is narrated.
+- **Encounters arrive a beat later.** On the turn the rules roll an encounter, from the setting's table or made up, its beings are not in the scene yet, so the narrator shows them far off or coming. On the next turn the intent step lists them as arrivals. The player gets a turn to hide, flee or get ready, and no new model call is needed.
 - **The narrator's rule.** Only the beings listed as present may be shown close enough to speak to, touch or fight. Anyone else may only be seen far off or spoken of. The brief marks who is new this turn, and the narration shows them arriving.
 - **The net stays.** The extractor's `shown` list (D-182) still puts in the scene anyone the narration showed anyway.
 

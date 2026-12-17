@@ -79,6 +79,17 @@ def test_an_item_the_rules_used_up_is_not_taken_again() -> None:
     assert deltas == [] and bad == [(rows[0], "the rules already used it up")]
 
 
+def test_gear_in_hand_the_rules_used_up_counts_too() -> None:
+    """A torch in hand that the rules put out is spent: not a spare taken again (D-176)."""
+    before, after = _state(), _state()
+    before.entities["pc"].attrs["weapon"] = "Torch"
+
+    def gear(state: GameState):  # noqa: ANN202 - the test's stand-in for worn_gear
+        return lambda eid: {w: [None]} if (w := state.entities[eid].attrs.get("weapon")) else {}
+
+    assert spent_by_rules(before, after, gear(before), gear(after)) == {"pc": {"torch": 1}}
+
+
 def test_only_the_rest_of_a_bigger_report_is_taken() -> None:
     before, after = _rules_ate_one()
     rows = [{"id": "pc", "item": "Ration", "change": "used", "count": 2}]

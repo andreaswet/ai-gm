@@ -52,6 +52,7 @@ from aigm.llm import (
     load_prompt,
 )
 from aigm.memory import EntityRecord, RetrievedMemory
+from aigm.pipeline.aims import aim_brief
 from aigm.pipeline.apply import _apply_checked, _committed_delta
 from aigm.pipeline.appointments import (
     appointment_deltas,
@@ -1922,7 +1923,8 @@ class TurnPipeline:
         if open_barriers(new_state):  # what the story put in the way (D-192)
             brief += "\n" + self.prompts.barred + "\n" + barrier_lines(new_state)
         brief += way_text
-        brief += path_brief(new_state, self.waypoints, self.pack_places, self.prompts.path)
+        path_text = path_brief(new_state, self.waypoints, self.pack_places, self.prompts.path)
+        brief += path_text + aim_brief(new_state, path_text)
         brief += goal_brief(
             new_state,
             self.goal,

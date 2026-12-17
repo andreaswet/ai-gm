@@ -61,6 +61,7 @@ CODE_ONLY = (
     "traps",
     "law",
     "tasks",
+    "in_the_way",
     "order_round",
     "last_day",
     "errand",

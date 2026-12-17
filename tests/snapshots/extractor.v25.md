@@ -315,6 +315,22 @@ there say about the player now, in at most 25 words, and why: a `deed` in at
 most 15 words, or the `crime` number from that place's `crimes`. Code keeps the
 place's `talk`; never write it yourself.
 
+## Things in the way
+
+`in_the_way` is an optional field, open only when the message lists it. Fill it
+when the narration puts something between the party and a way on that they
+can't simply walk past: someone who refuses to let them through, a door or
+gate that is locked or barred, a gap, a flood or a wall that takes doing
+something to cross. One entry each: `what` it is, in at most 10 plain words
+("the toll guard at the north gate"); `past`, what would get the party past
+it, in at most 15 words ("pay the toll, show a pass, or talk him round");
+`bars`, the ID of the saved place it keeps them out of, or leave it out when
+it bars the way on to somewhere not yet saved; and `who`, the ID of the person
+present who holds the way, when someone does. Leave out anything the message
+already lists as in the way here, a danger that harms but does not stop them,
+and anything the party got past in this narration. Leave `in_the_way` out
+when there is none.
+
 ## Things set for later
 
 Code keeps things set for a later time on the game clock; never create or
@@ -375,16 +391,16 @@ engine validates proposals before applying them. Return JSON only.
 ---
 
 ## Current scene
-$scene
+Mira stands at the toll gate.
 
 ## Game clock
-$clock
+Now: Day 1, shift 2. Units: shift (the smallest); 1 day = 4 shift.
 
 ## Existing entities
-$entities
+{"rowan": {"kind": "npc", "name": "Rowan"}}
 
 ## Player input
-$player_input
+I offer Rowan ${amount} in silver.
 
 ## Narration
-$narration
+Rowan closes the gate. A copper bell hangs beside it.

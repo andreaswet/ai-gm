@@ -1,0 +1,1 @@
+In the way here (D-192). Code keeps each way below shut until the party deals with what bars it, so never tell the party past one, or arriving beyond it, unless this brief says the way is open. Show what bars the way and let the party work at it. They can always go back the way they came.

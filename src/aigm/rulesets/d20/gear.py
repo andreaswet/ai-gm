@@ -29,6 +29,7 @@ from aigm.ruleset import (
     IntentError,
     Resolution,
     StateDelta,
+    StoryOnly,
 )
 from aigm.rulesets.d20 import carry, equipment, kit, lasting, lights, riding, treasure
 from aigm.rulesets.d20 import fight as fights
@@ -111,12 +112,6 @@ def _hands_free(rules: D20, char: JSON, name: str) -> bool:
         and not (weapon and weapon.grip == 2 and char.get("shield"))
         and count(rules, after) <= rules.pack.at_hand
     )
-
-
-def _lies_here(state: JSON, thing: str) -> bool:
-    """Whether ``thing`` lies at the current place, outside anyone's hands."""
-    place = state["entities"].get(state["scene"].get("location") or "") or {}
-    return any(k.lower() == thing.lower() and n for k, n in (place.get("items") or {}).items())
 
 
 def resolve(rules: D20, action: Action, state: JSON) -> Resolution:
@@ -217,9 +212,6 @@ def resolve(rules: D20, action: Action, state: JSON) -> Resolution:
         found = next(
             (k for k, w in rules.pack.weapons.items() if w.improvised and k == thing), None
         )
-        if key is None and not fight and _lies_here(state, thing):
-            # Outside a fight, the story's item report moves what lies here: not refused.
-            return Resolution(True, f"{who} picks up the {thing}", [])
         if key is None and found is not None:  # the GM says the scene has one (issue #372)
             if not _hands_free(rules, char, found):
                 raise IntentError(f"{who} has no free hand for the {found}")
@@ -234,7 +226,8 @@ def resolve(rules: D20, action: Action, state: JSON) -> Resolution:
             return done(f"{who} takes up {key}", **fields)
         weapon = place[1] if place and place[0] == "weapon" else key
         if key is None or weapon not in rules.pack.weapons:
-            raise IntentError(f"there is no {thing or 'such weapon'} to pick up")
+            # Outside a fight, what lies here is the story's to move (D-176).
+            raise StoryOnly(f"there is no {thing or 'such weapon'} to pick up")
         swap: dict[str, object] = {}
         if weapon != key and held:  # a special find swaps for the weapon in hand (issue #622)
             if special:

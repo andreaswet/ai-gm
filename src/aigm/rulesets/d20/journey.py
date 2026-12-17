@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from aigm.core.delta import SCENE_TARGET
-from aigm.ruleset import JSON, Action, IntentError, Resolution, StateDelta
+from aigm.ruleset import JSON, Action, IntentError, Resolution, StateDelta, StoryOnly
 from aigm.rulesets.d20 import treasure
 
 if TYPE_CHECKING:
@@ -343,7 +343,7 @@ def travel(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
     if params.get("km") is not None or params.get("to") is not None:
         km = params.get("km")
         if type(km) is not int or km < 1 or not str(params.get("to") or "").strip():
-            raise IntentError("a new journey needs where to and its distance in km")
+            raise StoryOnly("a new journey needs where to and its distance in km")
         to = str(params["to"]).strip()
         place = _place(state, to)
         trip = {"to": changes.name(place) if place else to, "km": km, "done": 0, "lost": False}
@@ -351,7 +351,7 @@ def travel(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
             trip["place"] = place  # where code moves the party on arrival (#560)
         start = f"{names[actor]} sets out for {trip['to']}, {km} km away ({_why(params)})"
     elif not trip:
-        raise IntentError("name where the journey goes and how far it is")
+        raise StoryOnly("name where the journey goes and how far it is")
     else:
         start = f"The journey to {trip['to']} goes on"
     day = changes.clock // DAY

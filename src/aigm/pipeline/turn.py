@@ -290,6 +290,7 @@ from aigm.ruleset import (
     Ruleset,
     Sessions,
     StateDelta,
+    StoryOnly,
     UnknownTargetError,
 )
 
@@ -801,6 +802,7 @@ class TurnPipeline:
         intent_error: str | None = None
         refusal: str | None = None  # the rules' own reason, for the player (#559)
         resolution_failed = False
+        story_only = False  # no rules matter: told as story, nothing refused (D-176)
         if action is not None and action.actor not in state.entities:
             intent_error = f"unknown actor {action.actor!r}"
         elif spent is None:
@@ -824,6 +826,13 @@ class TurnPipeline:
                     resolution = self._gated(resolution, acting_state)
             except UnknownTargetError as exc:
                 intent_error = f"unknown target ID {exc}"
+            except StoryOnly as exc:
+                if state.fight:
+                    intent_error = str(exc)
+                    refusal = _readable(intent_error, state)
+                else:
+                    story_only = True
+                    log.info("turn %d: told as story, %s, in %r", turn, exc, action)
             except IntentError as exc:
                 intent_error = str(exc)
                 refusal = _readable(intent_error, state)
@@ -835,7 +844,7 @@ class TurnPipeline:
         if intent_error is not None:
             log.warning("turn %d: intent failure, %s, in %r", turn, intent_error, action)
         first_actor = action.actor if action is not None else None
-        if intent_error is not None or resolution_failed:
+        if intent_error is not None or resolution_failed or story_only:
             action = None
             if pre is None:
                 dice = Dice(seed)

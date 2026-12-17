@@ -9,7 +9,7 @@ from test_d20_sneak_attacks import RS
 from test_d20_surroundings import _state as _fight_state
 
 from aigm.dice import Dice
-from aigm.ruleset import Action, IntentError, Resolution
+from aigm.ruleset import Action, IntentError, Resolution, StoryOnly
 from aigm.rulesets.d20 import SHIFT, STRETCH, _Changes, lights
 
 
@@ -112,17 +112,11 @@ def test_using_a_torch_lights_it_or_puts_it_out() -> None:
     assert _set(out, "lit") is None
 
 
-def test_picking_up_a_torch_that_lies_here_is_not_refused_outside_a_fight() -> None:
-    """ "Take all" may come back as a pick_up action too: what lies at the place is moved
-    by the story's item report, so the rules don't refuse it as no weapon to pick up."""
-    state = _state()
-    state["scene"]["location"] = "chapel"
-    state["entities"]["chapel"] = {"kind": "place", "items": {"Torch": 1}}
-    took = RS.resolve(Action("pick_up", "p", {"item": "torch"}), state, Dice(1))
-    assert took.success and "items" not in [d.path for d in took.deltas]
-    del state["entities"]["chapel"]
-    with pytest.raises(IntentError, match="no torch to pick up"):
-        RS.resolve(Action("pick_up", "p", {"item": "torch"}), state, Dice(1))
+def test_picking_up_what_is_not_carried_is_story_outside_a_fight() -> None:
+    """ "Take all" may come back as a pick_up action too: outside a fight that is the
+    story's item report to move, not a refusal (D-176)."""
+    with pytest.raises(StoryOnly, match="no torch to pick up"):
+        RS.resolve(Action("pick_up", "p", {"item": "torch"}), _state(), Dice(1))
 
 
 def test_a_torch_put_out_is_spent_and_a_dropped_light_goes_out() -> None:

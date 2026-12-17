@@ -45,6 +45,12 @@ class IntentError(ValueError):
     """
 
 
+class StoryOnly(IntentError):
+    """The action is no matter for the rules, such as walking to a spot in the same place
+    or using an item with no rule effect (D-176). Outside a fight the turn goes on as
+    story, with no refusal shown; in a fight it is refused like any intent failure."""
+
+
 @dataclass(frozen=True)
 class Foe:
     """A present character fighting the actor this turn, as the intent model named it.

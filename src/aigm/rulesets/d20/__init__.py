@@ -139,6 +139,7 @@ from aigm.ruleset import (
     RollPreview,
     SheetView,
     StateDelta,
+    StoryOnly,
     UnknownTargetError,
 )
 from aigm.rulesets.d20 import (
@@ -8058,7 +8059,7 @@ class D20:
             light = Action("light", action.actor, {"item": item, "out": out})
             return lights.resolve(self, light, state, dice)
         if rule is None or rule.heal is None:
-            raise IntentError(f"the rules give {wanted} no effect to use")
+            raise StoryOnly(f"the rules give {wanted} no effect to use")
         targets = action.params.get("targets") or [action.actor]
         here = (*state["scene"]["present"], action.actor)
         if not isinstance(targets, list) or any(t not in chars or t not in here for t in targets):

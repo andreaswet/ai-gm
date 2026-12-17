@@ -198,7 +198,7 @@ def test_freeform_turn_rolls_nothing() -> None:
     result = TurnPipeline(RS, providers, memory, PROMPTS, "pc").run("look", _state(), 1)
     assert result.event.action is None and result.event.resolution is None
     assert result.event.rolls == []
-    assert "No mechanics apply" in providers.narrator.calls[0].messages[1]["content"]
+    assert "No mechanics apply" in providers.narrator.calls[0].messages[-1]["content"]
     assert memory.entities == []  # nothing changed, nothing saved
     assert memory.events == [result.event]
 
@@ -526,7 +526,7 @@ def test_narrator_memory_drops_entities_removed_this_turn(tmp_path: Path) -> Non
             store.save_entity(e, last_seen_turn=0)
         pipeline = TurnPipeline(Removing(), providers, store, PROMPTS, "pc")  # type: ignore[arg-type]
         pipeline.run("Guard", _state(), 1)
-    memory_text = providers.narrator.calls[0].messages[1]["content"]
+    memory_text = providers.narrator.calls[0].messages[-1]["content"]
     assert "Guard" not in memory_text.split("Scene:")[0]
 
 
@@ -536,7 +536,7 @@ def test_full_turn_with_real_prompts(tmp_path: Path) -> None:
         pipeline = TurnPipeline(RS, providers, store, TurnPrompts.load(), "pc")
         result = pipeline.run("I attack the guard", _state(), 1)
     assert result.event.narration == "Steel rings."
-    user = providers.narrator.calls[0].messages[1]["content"]
+    user = providers.narrator.calls[0].messages[-1]["content"]
     assert result.event.resolution and RS.narration_brief(result.event.resolution) in user
     assert "I attack the guard" in providers.intent.calls[0].messages[1]["content"]
 
@@ -622,7 +622,7 @@ def test_intent_and_narrator_see_the_place_chain_and_local_destinations() -> Non
     )
 
     for provider in (providers.intent, providers.narrator):
-        body = provider.calls[0].messages[1]["content"]
+        body = provider.calls[0].messages[-1]["content"]
         scene = json.loads(body.split("## Current scene\n")[1].split("\n\n## ")[0])
         assert [place["id"] for place in scene["place_chain"]] == [
             "tavern",
@@ -669,7 +669,7 @@ def test_unknown_entity_id_is_a_logged_intent_failure(
     # No crash: the turn is narrated without mechanics and saved.
     assert result.event.action is None and result.event.resolution is None
     assert result.event.rolls == []
-    assert "No mechanics apply" in providers.narrator.calls[0].messages[1]["content"]
+    assert "No mechanics apply" in providers.narrator.calls[0].messages[-1]["content"]
     assert memory.events == [result.event]
 
 
@@ -689,7 +689,7 @@ def test_resolve_errors_log_the_cause_and_discard_partial_rolls(
     assert result.intent_error is None and result.resolution_failed
     assert result.event.action is None and result.event.resolution is None
     assert result.event.rolls == [] and memory.events == [result.event]
-    assert "No mechanics apply" in providers.narrator.calls[0].messages[1]["content"]
+    assert "No mechanics apply" in providers.narrator.calls[0].messages[-1]["content"]
     (error,) = [record for record in caplog.records if record.levelno == logging.ERROR]
     assert error.exc_info is not None and error.exc_info[1] is cause
 
@@ -711,7 +711,7 @@ def test_narrator_always_sees_the_last_two_turns_once(tmp_path: Path) -> None:
         # Search finds turns 1 and 3; turn 2 is recent but not found.
         result = TurnPipeline(RS, providers, store, PROMPTS, "pc").run("crow fire", state, 1)
 
-    memory = providers.narrator.calls[0].messages[1]["content"].split("Scene:")[0]
+    memory = providers.narrator.calls[0].messages[-1]["content"].split("Scene:")[0]
     related, recent = memory.split("Recent turns:\n")
     assert "- turn 1: A crow lands on the sill." in related
     assert "turn 2" not in related and "turn 3" not in related
@@ -728,7 +728,7 @@ def test_first_turn_has_no_recent_turns(tmp_path: Path) -> None:
     providers = _providers({"kind": "freeform"}, "You wait.", {"deltas": []})
     with MemoryStore(tmp_path / "c.sqlite") as store:
         TurnPipeline(RS, providers, store, PROMPTS, "pc").run("wait", _state(), 1)
-    assert "Recent turns:\n- (none)" in providers.narrator.calls[0].messages[1]["content"]
+    assert "Recent turns:\n- (none)" in providers.narrator.calls[0].messages[-1]["content"]
 
 
 def test_narrator_input_is_recorded_beside_the_event_and_not_replayed(tmp_path: Path) -> None:
@@ -794,7 +794,7 @@ def test_foes_attack_after_the_players_action_and_replay(tmp_path: Path) -> None
     assert attack["attacker"] == "npc" and attack["hit"]
     assert result.state.entities["pc"].attrs["hp"] == 10 - attack["damage"]
     assert result.state.entities["npc"].attrs["danger"] == "tough"  # a later word changes nothing
-    brief = providers.narrator.calls[0].messages[1]["content"]
+    brief = providers.narrator.calls[0].messages[-1]["content"]
     assert "Guard attacks Ash: hit for" in brief and "Now: Ash is wounded" in brief
 
     again = replay(event, before, ruleset=RS, memory=SpyMemory(), prompts=PROMPTS, player_id="pc")
@@ -821,7 +821,7 @@ def test_foes_attack_on_a_freeform_turn() -> None:
     res = result.event.resolution
     assert res is not None and res.summary == "" and len(res.details["attacks"]) == 1
     assert result.event.rolls and result.event.rolls[0].label == "Guard attack"
-    assert "No mechanics apply" not in providers.narrator.calls[0].messages[1]["content"]
+    assert "No mechanics apply" not in providers.narrator.calls[0].messages[-1]["content"]
 
 
 @pytest.mark.parametrize(

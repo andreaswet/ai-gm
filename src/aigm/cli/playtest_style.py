@@ -27,12 +27,8 @@ STYLE_KINDS = (
     "ominous ending",
     "spent in scene",
 )
-BANNED = re.compile(
-    r"[\u2014\u2013]|\b(?:delve|delves|delving|tapestry|testament|vibrant|intricate|palpable"
-    r"|pivotal|suddenly|somehow)\b",
-    re.IGNORECASE,
-)
-"""Dashes and overused words a turn must not contain (D-071)."""
+BANNED = re.compile(r"[\u2014\u2013]")
+"""Dashes a turn must not contain (D-071; the word list was dropped in D-189)."""
 OMINOUS = re.compile(
     r"\b(?:something|someone|somewhere|watching|watched|waiting|unseen|shadows?|darkness"
     r"|lurk\w*|ominous|foreboding|not alone|yet to come|little do|unaware|stirs?)\b",

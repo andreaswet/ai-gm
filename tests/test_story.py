@@ -63,7 +63,7 @@ def test_the_story_is_rewritten_every_five_turns_and_read_by_the_narrator() -> N
     assert "Turn 5: Narration 5." in first
     assert "You met Olla." in second and "Turn 6: Narration 6." in second
     assert "Turn 10: Narration 10." in second and "Turn 5:" not in second
-    narrated = [call.messages[1]["content"] for call in providers.narrator.calls]
+    narrated = [call.messages[-1]["content"] for call in providers.narrator.calls]
     assert "Story so far" not in narrated[4]
     assert "Story so far:\nYou met Olla.\nPresent:" in narrated[5]
     assert "You met Olla and took the key." in narrated[10]

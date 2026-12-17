@@ -1,4 +1,4 @@
-"""D-071's play-test checks and the narrator candidate (v12) (issue #253)."""
+"""D-071's play-test checks and the narrator's D-071 rules (issue #253, D-189)."""
 
 from __future__ import annotations
 
@@ -25,11 +25,10 @@ def _checks(narration: str, scene: SceneSnapshot | None = None, spent=None) -> d
     [
         ("The smith wipes his hands and nods.", ""),
         ("The smith nods — then laughs.", "—"),
-        ("A vibrant market, a tapestry of noise.", "tapestry, vibrant"),
-        ("Suddenly the door opens.", "suddenly"),
+        ("A vibrant market, a tapestry of noise.", ""),  # the word list is gone (D-189)
     ],
 )
-def test_banned_words_and_dashes(narration: str, found: str) -> None:
+def test_dashes(narration: str, found: str) -> None:
     check = _checks(narration)["banned words"]
     assert (check.text, check.passed) == (found, not found)
 
@@ -57,8 +56,8 @@ def test_props_are_spent_for_the_scene_but_not_elsewhere() -> None:
     assert _checks("Tova taps the cracked anvil too.", mill, spent)["spent in scene"].passed
 
 
-def test_narrator_v12_has_the_d071_rules_and_a_credit_line() -> None:
-    system = " ".join(load_prompt("narrator", 12).system.split())
+def test_narrator_v13_has_the_d071_rules_and_a_credit_line() -> None:
+    system = " ".join(load_prompt("narrator", 13).system.split())
     for rule in (
         "A quiet turn ends inside the moment.",
         "Never invent danger.",
@@ -73,7 +72,7 @@ def test_narrator_v12_has_the_d071_rules_and_a_credit_line() -> None:
         assert word.casefold() not in system.casefold()
 
 
-@pytest.mark.parametrize("version", [8, 12])
+@pytest.mark.parametrize("version", [13])
 def test_the_runner_reports_the_new_checks_per_narrator_version(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, version: int
 ) -> None:

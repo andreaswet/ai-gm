@@ -1,0 +1,1 @@
+Mission path: $left before $place, and code keeps the way to $place shut until then. When the party moves on along the path, it comes to a new place nobody has described yet (the GM asks for one), not to a place already known.

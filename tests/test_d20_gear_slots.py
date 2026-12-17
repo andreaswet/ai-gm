@@ -178,6 +178,10 @@ def test_a_starting_kit_shield_starts_in_the_shield_hand() -> None:
     assert sheet["shield"] == "Buckler" and sheet["weapon"] == "Sword"
     assert sheet["at_hand"] == ["Spear"]
 
+    one = replace(pack, at_hand=1)  # one ready place: no shield hand
+    sheet = creation.finish(one, draft)
+    assert sheet["weapon"] == "Buckler" and "shield" not in sheet
+
 
 def test_put_away_a_shield_with_no_room_at_hand_goes_to_the_pack() -> None:
     state = _state(weapon=None, shield="Buckler", at_hand=["Sword", "Spear"], items={})

@@ -890,7 +890,8 @@ def finish(pack: RulesPack, draft: JSON) -> JSON:
     weapons = kit.armed(picks)
     guard = next((w for w in weapons if (r := pack.weapons.get(w)) and r.shield), None)
     first = next((w for w in weapons if w != guard), None)
-    if guard and not ((w := pack.weapons.get(first or "")) and w.grip == 2):
+    two = (w := pack.weapons.get(first or "")) is not None and w.grip == 2
+    if guard and not two and (first is None or pack.at_hand > 1):  # room for both
         sheet["shield"] = guard  # a shield goes in the shield hand, beside the weapon
         weapons.remove(guard)
     room = pack.at_hand - bool(sheet.get("shield"))

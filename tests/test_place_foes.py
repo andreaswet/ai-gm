@@ -11,6 +11,7 @@ import pytest
 from aigm.core import Entity, GameState, apply_delta
 from aigm.llm import Completion, FakeProvider, Usage
 from aigm.memory import MemoryStore
+from aigm.pipeline.extraction import LAST_PLACE
 from aigm.pipeline.intent import PLACED_FOES, START_FOE, place_foe_deltas
 from aigm.pipeline.turn import Providers, TurnPipeline, TurnPrompts, TurnResult
 from aigm.rulesets.simple_d6 import SimpleD6
@@ -130,3 +131,4 @@ def test_a_cultist_the_extractor_saved_on_arrival_is_one_of_the_waiting_foes(
     assert after.scene.location == "altar"
     foes = [e for e in after.scene.present if START_FOE in after.entities[e].attrs]
     assert sorted(foes) == ["altar_foe_2", "hooded_cultist"]
+    assert {after.entities[e].attrs.get(LAST_PLACE) for e in foes} == {"altar"}

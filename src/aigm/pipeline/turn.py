@@ -1913,6 +1913,11 @@ class TurnPipeline:
                 travelling_companions(self.ruleset, new_state, output),
             )
             new_state = _apply_scene(self.ruleset, new_state, presence, turn, extracted, dropped)
+        # The foes the setting keeps where the party now is, in the scene the first time
+        # too (D-177), before code records where everyone present is (6c).
+        fresh = [e for e in new_state.entities if e not in state.entities]
+        waiting = place_foe_deltas(new_state, self.place_foes, fresh)
+        new_state = _apply_scene(self.ruleset, new_state, waiting, turn, extracted, dropped)
         # 6b'. Deaths outside a fight (#305): checked by code, before the upkeep below.
         died, bad_deaths = death_deltas(output, new_state, new_state.pcs(self.player_id))
         dropped += [DroppedDelta(row, reason) for row, reason in bad_deaths]
@@ -1937,10 +1942,6 @@ class TurnPipeline:
         # so it is there before the items below and in the next turn's brief.
         drawn = draw_deltas(new_state, self.ruleset, dice)
         new_state = _apply_scene(self.ruleset, new_state, drawn, turn, extracted, dropped)
-        # The foes the setting keeps there are in the scene the first time too (D-177).
-        fresh = [e for e in new_state.entities if e not in state.entities]
-        waiting = place_foe_deltas(new_state, self.place_foes, fresh)
-        new_state = _apply_scene(self.ruleset, new_state, waiting, turn, extracted, dropped)
         # 6c'. Who now knows the player, and who was told a secret (D-070).
         # How they feel about the player, priced by code (D-067).
         pcs = new_state.pcs(self.player_id)

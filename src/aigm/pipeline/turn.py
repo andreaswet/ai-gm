@@ -169,6 +169,7 @@ from aigm.pipeline.orders import (
     persuaded,
     unmarked,
 )
+from aigm.pipeline.paths import Waypoint, path_brief, path_refusal, trail_deltas
 from aigm.pipeline.people import (
     MORE_SCHEMA,
     MORE_TRIES,
@@ -609,6 +610,10 @@ class TurnPipeline:
     """The setting's omen table, until the campaign goal is reached (D-128)."""
     threats: Mapping[str, Threat] = field(default_factory=dict)
     """Dangers that grow while the party lingers, by place ID (D-160)."""
+    waypoints: Mapping[str, Waypoint] = field(default_factory=dict)
+    """Mission waypoints the party must reach in order, by place ID (D-184)."""
+    pack_places: frozenset[str] = frozenset()
+    """The setting's own place IDs: any other place is one made in play (D-184)."""
     hidden_plan: Plan | None = None
     """The setting's hidden plan, moving on the game clock (D-144)."""
 
@@ -684,6 +689,8 @@ class TurnPipeline:
             if tasks:  # open tasks here the player may work at (D-145)
                 text = "\n\n" + self.prompts.task + "\n" + task_lines(state)
                 messages[-1] = {**messages[-1], "content": messages[-1]["content"] + text}
+            if path := path_brief(state, self.waypoints, self.pack_places):  # D-184
+                messages[-1] = {**messages[-1], "content": messages[-1]["content"] + "\n" + path}
             intent = self._call(
                 "intent",
                 messages,
@@ -1471,6 +1478,8 @@ class TurnPipeline:
         shut = way_refusal(start or state, state, moves[-1])
         if shut is None and self.gates:
             shut = gate_refusal(state, self.gates, state.pcs(self.player_id), moves[-1])
+        if shut is None and self.waypoints:  # a mission's waypoints in order (D-184)
+            shut = path_refusal(state, self.waypoints, self.pack_places, moves[-1])
         if shut is None:
             return resolution
         kept = _without_move(resolution.deltas)
@@ -1749,6 +1758,7 @@ class TurnPipeline:
             brief += task_lines(new_state)
             if any(t.get("blocks") for _, t in open_tasks(new_state)):
                 brief += "\n" + self.prompts.way
+        brief += path_brief(new_state, self.waypoints, self.pack_places)
         brief += goal_brief(
             new_state,
             self.goal,
@@ -1921,6 +1931,13 @@ class TurnPipeline:
                 # An open task where the turn began can block the way on (D-179).
                 if way := way_refusal(state, new_state, report.location):
                     dropped.append(DroppedDelta(report.raw, way))
+                # A mission's waypoints are reached in order (D-184).
+                elif self.waypoints and (
+                    skip := path_refusal(
+                        new_state, self.waypoints, self.pack_places, report.location
+                    )
+                ):
+                    dropped.append(DroppedDelta(report.raw, skip))
                 # A gated place stays shut until the party holds its items (D-127).
                 # Hidden pieces taken this turn count, as they come before the move.
                 elif self.gates and (
@@ -1968,6 +1985,10 @@ class TurnPipeline:
         fresh = [e for e in new_state.entities if e not in state.entities]
         waiting = place_foe_deltas(new_state, self.place_foes, fresh)
         new_state = _apply_scene(self.ruleset, new_state, waiting, turn, extracted, dropped)
+        # Where the party now stands, on the trail of its waypoints (D-184).
+        if self.waypoints:
+            walked = trail_deltas(new_state)
+            new_state = _apply_scene(self.ruleset, new_state, walked, turn, extracted, dropped)
         # 6b'. Deaths outside a fight (#305): checked by code, before the upkeep below.
         died, bad_deaths = death_deltas(output, new_state, new_state.pcs(self.player_id))
         dropped += [DroppedDelta(row, reason) for row, reason in bad_deaths]

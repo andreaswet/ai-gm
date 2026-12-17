@@ -14,6 +14,7 @@ from aigm.core.state import PLACE_SCALES, Entity, GameState
 from aigm.pipeline.intent import START_FOE
 from aigm.pipeline.items import NAME_LIMIT
 from aigm.pipeline.lore import LoreEntry, load_lore
+from aigm.pipeline.paths import Waypoint
 from aigm.pipeline.people import PERSONALITIES, Personality
 from aigm.pipeline.plan import Clue, Move, Plan
 from aigm.pipeline.prepared import RUMOR_LIMIT, Goal, Rumor
@@ -173,6 +174,8 @@ class SettingPack:
     """The pack's lore entries from its ``lore`` folder, read-only (D-014, D-173)."""
     place_foes: dict[str, tuple[StartFoe, ...]] = field(default_factory=dict)
     """Foes waiting at a place, met the first time the party is there (D-180)."""
+    waypoints: dict[str, Waypoint] = field(default_factory=dict)
+    """Mission waypoints the party must reach in order, by place ID (D-184)."""
 
     @property
     def has_map_tab(self) -> bool:
@@ -394,6 +397,7 @@ def load_setting_pack(folder: Path) -> SettingPack:
     gates: dict[str, dict[str, int]] = {}
     threats: dict[str, Threat] = {}
     place_foes: dict[str, tuple[StartFoe, ...]] = {}
+    waypoints: dict[str, Waypoint] = {}
     rows = data.get("places")
     if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
         errors.append("places must be a list of place tables")
@@ -428,6 +432,9 @@ def load_setting_pack(folder: Path) -> SettingPack:
                     errors.append(f"{place.id}: a place's foes take no distance")
                 elif foes:
                     place_foes[place.id] = foes
+            if place is not None and "path" in row:  # a mission waypoint (D-184)
+                if (point := _waypoint(row["path"], place.id, errors)) is not None:
+                    waypoints[place.id] = point
             if place is not None and "notes" in row:
                 note = _limited(row, "notes", f"{place.id} notes", PLACE_NOTES_LIMIT, errors)
                 if note is not None:
@@ -447,6 +454,9 @@ def load_setting_pack(folder: Path) -> SettingPack:
                 errors.append(f"{place.id}: {exc}")
         if start is not None and start not in state.entities:
             errors.append(f"start must name an existing place, got {start!r}")
+        for pid, point in waypoints.items():
+            if point.after not in state.entities:
+                errors.append(f"{pid} path: after must name a place, got {point.after!r}")
     personalities = _personalities(data.get("personalities"), errors)
     names = _names(data.get("rarer_names", {}), errors)
     places = tuple(state.entities.values())
@@ -522,6 +532,7 @@ def load_setting_pack(folder: Path) -> SettingPack:
         tables,
         lore,
         place_foes=place_foes,
+        waypoints=waypoints,
     )
 
 
@@ -1245,6 +1256,22 @@ def _threat(table: object, place: str, errors: list[str]) -> Threat | None:
     text = _limited(table, "text", f"{place} threat text", THREAT_LIMIT, errors)
     strikes = _limited(table, "strikes", f"{place} threat strikes", THREAT_LIMIT, errors)
     return Threat(text, strikes) if text and strikes else None
+
+
+def _waypoint(table: object, place: str, errors: list[str]) -> Waypoint | None:
+    """A place's ``path``: the waypoint before it and how many unknown places come
+    between (D-184)."""
+    if not isinstance(table, dict) or not table.keys() <= {"after", "unknown"}:
+        errors.append(f"{place} path has only after and unknown")
+        return None
+    after, unknown = table.get("after"), table.get("unknown", 0)
+    if not isinstance(after, str) or not after.strip() or after == place:
+        errors.append(f"{place} path needs after, another place's ID")
+        return None
+    if not (type(unknown) is int and 0 <= unknown <= 6):
+        errors.append(f"{place} path unknown must be 0 to 6")
+        return None
+    return Waypoint(after, unknown)
 
 
 def _limited(

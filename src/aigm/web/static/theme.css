@@ -2584,7 +2584,11 @@ html:has(> body.web-play) { background: var(--leather-2); }
     block-size: 8.25rem;
     font-size: 2.75rem;
   }
-  .web-play .single-play:not(:has(.fight-panel)) .cast-list > .name-plate.foe :is(.face, .plate-portrait) { border-color: var(--bad); box-shadow: 0 0 0 2px var(--paper), 0 0 0 3px var(--bad); }
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list > .name-plate .acts-pick[aria-pressed="true"] :is(.face, .plate-portrait) {
+    border-color: var(--red);
+    box-shadow: 0 0 0 2px var(--paper), 0 0 0 4px var(--red);
+  }
+.web-play .single-play:not(:has(.fight-panel)) .cast-list > .name-plate.foe :is(.face, .plate-portrait) { border-color: var(--bad); box-shadow: 0 0 0 2px var(--paper), 0 0 0 3px var(--bad); }
   .web-play .single-play:not(:has(.fight-panel)) .cast-list > .name-plate:has(.cast-health.down) :is(.face, .plate-portrait) { filter: grayscale(1); opacity: .6; }
   .web-play .single-play:not(:has(.fight-panel)) .cast-list > .name-plate strong { margin-block-start: var(--space-2); font: 700 1.3rem/1.1 var(--display); }
   .web-play .single-play:not(:has(.fight-panel)) .cast-list > .name-plate .plate-role { font: italic .95rem var(--display); letter-spacing: 0; text-transform: none; }

@@ -428,6 +428,8 @@ class TurnPrompts:
     """How to name work at a task here, added to the intent message (D-145)."""
     way: str = field(default_factory=lambda: load_fragment("way", 1))
     """While a task here blocks the way on, added to the narrator's brief (D-179)."""
+    path: str = field(default_factory=lambda: load_fragment("path", 1))
+    """Unknown waypoints still to come on a mission path, for intent and narrator (D-184)."""
     plan: str = field(default_factory=lambda: load_fragment("plan", 1))
     """How to use the released parts of a hidden plan, in the narrator's brief (D-144)."""
     plan_report: str = field(default_factory=lambda: "\n\n" + load_fragment("plan_report", 1))
@@ -689,7 +691,9 @@ class TurnPipeline:
             if tasks:  # open tasks here the player may work at (D-145)
                 text = "\n\n" + self.prompts.task + "\n" + task_lines(state)
                 messages[-1] = {**messages[-1], "content": messages[-1]["content"] + text}
-            if path := path_brief(state, self.waypoints, self.pack_places):  # D-184
+            if path := path_brief(
+                state, self.waypoints, self.pack_places, self.prompts.path
+            ):  # D-184
                 messages[-1] = {**messages[-1], "content": messages[-1]["content"] + "\n" + path}
             intent = self._call(
                 "intent",
@@ -1758,7 +1762,7 @@ class TurnPipeline:
             brief += task_lines(new_state)
             if any(t.get("blocks") for _, t in open_tasks(new_state)):
                 brief += "\n" + self.prompts.way
-        brief += path_brief(new_state, self.waypoints, self.pack_places)
+        brief += path_brief(new_state, self.waypoints, self.pack_places, self.prompts.path)
         brief += goal_brief(
             new_state,
             self.goal,

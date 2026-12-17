@@ -18,6 +18,7 @@ from aigm.session.settings import SettingPackError, load_setting_pack
 SAMPLE = Path(__file__).resolve().parents[1] / "playtests" / "rules" / "sample"
 RS = registry.load("d20", SAMPLE)
 POINTS = {"tomb": Waypoint("path"), "altar": Waypoint("tomb", 2)}
+TEXT = TurnPrompts.load().path
 KNOWN = frozenset({"depths", "vault", "path", "tomb", "altar"})
 
 
@@ -62,21 +63,27 @@ def test_unknown_waypoints_come_before_the_next_known_one() -> None:
     assert path_refusal(been, POINTS, KNOWN, "altar") is None
 
 
-def test_the_trail_keeps_each_arrival() -> None:
+def test_the_trail_keeps_each_first_arrival() -> None:
     state = _state("path", ["vault"])
     (delta,) = trail_deltas(state)
     assert delta.target == CAMPAIGN_TARGET and delta.value[TRAIL] == ["vault", "path"]
     state.campaign = delta.value
     assert trail_deltas(state) == []
-    assert trail(_state()) == []
+    state.scene.location = "vault"  # back again: already on the trail
+    assert trail_deltas(state) == [] and trail(state) == ["vault", "path"]
+    assert trail(_state()) == ["vault"]  # where the party stands counts before it is saved
+
+
+def test_a_campaign_starting_at_a_waypoint_may_go_on() -> None:
+    assert path_refusal(_state("path"), POINTS, KNOWN, "tomb") is None
 
 
 def test_the_brief_names_what_comes_next() -> None:
     at_tomb = _state("tomb", ["path", "tomb"])
-    assert "2 unknown waypoints before Altar" in path_brief(at_tomb, POINTS, KNOWN)
+    assert "2 unknown waypoints before Altar" in path_brief(at_tomb, POINTS, KNOWN, TEXT)
     found = _state("stair", ["path", "tomb", "ledge", "stair"])
-    assert "the next waypoint is Altar" in path_brief(found, POINTS, KNOWN)
-    assert path_brief(_state(), POINTS, KNOWN) == ""  # not on the path yet
+    assert "the next waypoint is Altar" in path_brief(found, POINTS, KNOWN, TEXT)
+    assert path_brief(_state(), POINTS, KNOWN, TEXT) == ""  # not on the path yet
 
 
 def test_a_turn_refuses_a_skipped_waypoint_and_walks_the_trail() -> None:
@@ -95,6 +102,7 @@ def test_a_turn_refuses_a_skipped_waypoint_and_walks_the_trail() -> None:
     assert result.state.scene.location == "tomb"
     assert "2 unknown waypoints before Altar" in narrator.calls[0].messages[-1]["content"]
     assert trail(result.state) == ["path", "tomb"]
+    assert result.state.campaign[TRAIL] == ["path", "tomb"]
 
 
 def test_a_pack_place_may_name_its_path(tmp_path: Path) -> None:

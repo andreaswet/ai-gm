@@ -37,7 +37,7 @@
   --paper-edge: #c9b184;
   --rule: #a08a62;
   --ink: #2b1f15;
-  --muted: #65513b;
+  --muted: #54422f;
   --binding: #3b2116;
   --on-binding: #f4e6c4;
   --shadow: #3a221040;
@@ -92,7 +92,7 @@
   --paper-edge: #4c3b28;
   --rule: #6b5840;
   --ink: #eadcc0;
-  --muted: #b19d80;
+  --muted: #c4b294;
   --binding: #1d120c;
   --on-binding: #eadcc0;
   --shadow: #000000a0;
@@ -637,38 +637,6 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
   font-size: .8125rem;
   text-decoration: underline;
   cursor: pointer;
-}
-
-/* A slim tab on the right edge opens the dice panel on wider screens, also during a pause. */
-.dice-tab {
-  position: fixed;
-  /* Physical sides: the vertical text turns inline and block around. */
-  right: 0;
-  top: 40%;
-  z-index: 5;
-  width: 2.75rem;
-  min-height: 5rem;
-  padding: var(--space-3) 0;
-  border: var(--stroke) solid var(--rule);
-  border-right: 0;
-  border-radius: var(--radius) 0 0 var(--radius);
-  background: var(--card);
-  color: var(--red);
-  font-size: .8125rem;
-  font-weight: 700;
-  letter-spacing: .12em;
-  text-transform: uppercase;
-  writing-mode: vertical-rl;
-  cursor: pointer;
-  box-shadow: var(--lift);
-}
-.dice-tab:hover { background: var(--facing-paper); }
-/* On a phone the tab would cover the ends of story lines, so a Dice button in the row above
-   the text box opens the panel instead (ui-guide §6: no floating edge tabs on a phone). */
-.composer-tools .dice-open { display: none; }
-@media (max-width: 43rem) {
-  .dice-tab { display: none; }
-  .composer-tools .dice-open { display: inline-flex; }
 }
 
 .dice-turn + .dice-turn { margin-block-start: var(--space-5); }
@@ -2310,7 +2278,7 @@ html:has(> body.web-play) { background: var(--leather-2); }
     linear-gradient(var(--leather), var(--leather-2));
 }
 .web-play .masthead { border-block-end: 0; background: none; color: var(--on-leather); }
-.web-play .campaign-tabs a { font: italic 600 1.25rem/1 var(--display); }
+.web-play .campaign-tabs a { font: 600 1.3rem/1 var(--display); }
 .web-play .campaign-tabs a[aria-current="page"] { border-block-end-color: transparent; font-weight: 700; }
 .web-play .campaign-tabs a[aria-current="page"]::before,
 .web-play .campaign-tabs a[aria-current="page"]::after {
@@ -2341,7 +2309,7 @@ html:has(> body.web-play) { background: var(--leather-2); }
 .web-play .scene-overview h1 { color: var(--red); font-weight: 600; }
 .web-play .scene-overview .game-clock {
   margin-block-start: var(--space-2);
-  font: italic 1.1rem var(--display);
+  font: 1.1rem var(--display);
   letter-spacing: 0;
   text-transform: none;
 }
@@ -2383,64 +2351,68 @@ html:has(> body.web-play) { background: var(--leather-2); }
   color: var(--red);
   font: 700 1.6rem/1 var(--display);
 }
-.web-play .margin-note .kicker { font: italic .95rem var(--display); letter-spacing: 0; text-transform: none; }
-.web-play .margin-note blockquote { font: italic 600 1.4rem/1.3 var(--display); }
-/* Rolls read as a gloss under the words, not a boxed slip. */
+.web-play .margin-note .kicker { font-size: .8125rem; letter-spacing: 0; text-transform: none; }
+/* The one italic on the page: what the player said. */
+.web-play .margin-note blockquote { font: italic 600 1.45rem/1.3 var(--display); }
+/* What the dice decided: an upright slip with a gilt edge, set apart from words and story. */
 .web-play .margin-note .roll-slip {
   display: block;
-  inline-size: auto;
+  inline-size: fit-content;
+  max-inline-size: 100%;
   margin-block-start: var(--space-2);
-  padding: 0;
+  padding: var(--space-2) var(--space-4) var(--space-2) var(--space-3);
   border: 0;
-  background: none;
-  color: var(--muted);
-  font: italic 1.05rem/1.45 var(--display);
+  border-inline-start: 3px solid var(--gold);
+  border-radius: 0 var(--radius) var(--radius) 0;
+  background: var(--facing-paper);
+  color: var(--ink);
+  font: .9rem/1.5 var(--serif);
 }
-.web-play .margin-note .roll-slip :is(dt, dd, .attack-row) { display: inline; }
-.web-play .margin-note .roll-slip dt { color: var(--muted); }
-.web-play .margin-note .roll-slip dd { margin-inline: .3em var(--space-4); color: var(--ink); }
-.web-play .margin-note .roll-slip strong { color: var(--red); font-style: normal; }
+.web-play .margin-note .roll-slip :is(dt, dd) { display: inline; }
+.web-play .margin-note .roll-slip .attack-row { display: block; }
+.web-play .margin-note .roll-slip dt { color: var(--ink); font-weight: 600; }
+.web-play .margin-note .roll-slip dd { margin-inline: .4em var(--space-4); }
+.web-play .margin-note .roll-slip strong { color: var(--red); }
 .web-play .margin-note .roll-slip .attack-row + .attack-row { margin: 0; padding: 0; border: 0; }
-.web-play .margin-note .attack-row::after { content: ""; display: block; }
 .web-play .margin-note .dice-link { margin-inline-start: 0; }
+.web-play .place-description { color: var(--ink); }
 
-/* Tools are red italic words; the text box is a ruled line with a quill; Send is a seal. */
-.web-play .composer-tools .button {
-  padding-inline: var(--space-2);
-  border-color: transparent;
-  background: none;
-  font: italic 600 1.15rem/1 var(--display);
+/* One button shape on the page: the same corner and a red edge; the main one is filled. */
+.web-play :is(.button, .fight-pick > summary) { border-radius: 1.375rem; }
+.web-play .button:is(.secondary, .quiet) { border-color: currentColor; }
+.web-play .button:not(.secondary, .quiet) { box-shadow: 0 2px 0 var(--red-dark); }
+
+/* The writing desk: tools, the text and Send are one framed control. */
+.web-play .composer-tools:has(.button, .acts-note) {
+  margin: 0;
+  padding: var(--space-2);
+  border: var(--stroke) solid var(--rule);
+  border-block-end-color: var(--paper-edge);
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  background: var(--card);
 }
-.web-play .composer-tools .button:hover:not(:disabled) { background: var(--facing-paper); }
+.web-play .composer-tools .button { min-block-size: 2.75rem; padding-block: 0; }
+/* Without a text box (a waiting roll, the end) the tool row is a small panel of its own. */
+.web-play .single-play > .composer-tools { inline-size: fit-content; border-block-end-color: var(--rule); border-radius: var(--radius-lg); }
 .web-play .say-box {
-  align-items: center;
-  padding: 0 0 var(--space-1);
-  border: 0;
-  border-block-end: var(--stroke) solid var(--ink);
-  border-radius: 0;
-  background: none;
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
+  border-color: var(--rule);
+  border-radius: var(--radius-lg);
 }
-.web-play .say-box::before { content: "✒"; color: var(--gold); font-size: 1.2rem; }
-.web-play .say-box textarea { padding-inline: var(--space-2); font: italic 1.35rem/1.3 var(--display); }
-.web-play .say-box textarea::placeholder { font-style: italic; }
-.web-play .button:not(.secondary, .quiet) {
-  border: 0;
-  border-radius: 2rem;
-  background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--red) 88%, var(--on-red)), var(--red) 60%);
-  box-shadow: 0 2px 0 var(--red-dark);
-}
-.web-play .button:not(.secondary, .quiet):hover:not(:disabled) { background: var(--red-dark); }
+.web-play .composer-tools:has(.button, .acts-note) ~ .say-box { border-block-start: 0; border-radius: 0 0 var(--radius-lg) var(--radius-lg); }
+.web-play .say-box textarea { padding-inline: 0; }
+.web-play .say-box textarea::placeholder { font-style: normal; }
 
 /* The left page's place and opening show only in the open book (wide screens). */
 .web-play .page-scene { display: none; }
 
-/* Loot: one framed note with one row of actions. */
-.web-play .finds:has(.find-line) { padding: var(--space-3) var(--space-4); border: var(--stroke) solid var(--gold); background: var(--facing-paper); }
-.web-play .find-line { color: var(--red); font: 600 1.2rem/1.3 var(--display); }
-.web-play .finds > .fight-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); margin-block-start: var(--space-2); }
-.web-play .finds > .fight-actions .find-pick { display: flex; flex: 1 1 14rem; gap: var(--space-2); }
-.web-play .finds > .fight-actions .find-pick select { flex: 1; margin: 0; }
-.web-play .finds > .fight-actions .button { flex: none; inline-size: auto; padding-inline: var(--space-5); }
+/* Loot: a line of the story with one button per thing; no box, no picker. */
+.web-play .finds:has(.find-line) { margin-block-start: var(--space-4); padding-block-start: var(--space-3); border-block-start: var(--stroke) solid var(--paper-edge); }
+.web-play .find-line { font: 600 1.3rem/1.3 var(--display); }
+.web-play .finds .fight-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-block-start: var(--space-2); }
+.web-play .finds .fight-actions .button { flex: none; inline-size: auto; padding-inline: var(--space-4); }
+.web-play .find-more { flex-basis: 100%; }
+.web-play .find-more > summary { min-block-size: 2.75rem; align-content: center; }
 
 /* Portraits are framed like miniatures: upright, with a gilt double frame. */
 .web-play .name-plate.in-party :is(.face, .plate-portrait) {
@@ -2453,7 +2425,6 @@ html:has(> body.web-play) { background: var(--leather-2); }
   object-position: center 15%;
 }
 .web-play .acts-pick { border-radius: 2px; }
-.web-play .dice-tab:focus-visible { outline-color: var(--on-leather); }
 .web-play .acts-pick[aria-pressed="true"] :is(.face, .plate-portrait) { border-color: var(--red); box-shadow: 0 0 0 2px var(--paper), 0 0 0 4px var(--red); }
 .web-play .acts-pick[aria-pressed="true"] { box-shadow: none; }
 .web-play .name-plate strong { font: 700 1.2rem/1.1 var(--display); }
@@ -2532,11 +2503,11 @@ html:has(> body.web-play) { background: var(--leather-2); }
   }
   /* The left page: the place, the opening, then the people as a row of framed portraits. */
   .web-play .single-play:not(:has(.fight-panel)) .page-scene { display: block; text-align: center; }
-  .web-play .single-play:not(:has(.fight-panel)) .page-runner { color: var(--muted); font: italic 1.05rem var(--display); }
+  .web-play .single-play:not(:has(.fight-panel)) .page-runner { color: var(--muted); font: 1.1rem var(--display); }
   .web-play .single-play:not(:has(.fight-panel)) .page-title { margin-block-start: var(--space-2); color: var(--red); font: 600 clamp(2.4rem, 3.4vw, 3.2rem)/1 var(--display); text-wrap: balance; }
   .web-play .single-play:not(:has(.fight-panel)) .page-title::after { content: "⁘ ❦ ⁘"; display: block; margin-block: var(--space-3) var(--space-4); color: var(--gold); font-size: 1rem; letter-spacing: .5rem; }
   .web-play .single-play:not(:has(.fight-panel)) .page-scene :is(.page-opening, .page-look) { text-align: start; }
-  .web-play .single-play:not(:has(.fight-panel)) .page-look { margin-block-start: var(--space-4); color: var(--muted); font-style: italic; line-height: 1.45; }
+  .web-play .single-play:not(:has(.fight-panel)) .page-look { margin-block-start: var(--space-4); font-style: italic; line-height: 1.45; }
   /* Their copies in the story hide; the story's heading stays for screen readers. */
   .web-play .single-play:not(:has(.fight-panel)):has(.page-scene) .scene-overview :is(h1, .game-clock) {
     position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
@@ -2552,10 +2523,9 @@ html:has(> body.web-play) { background: var(--leather-2); }
     flex-direction: row;
     flex-wrap: wrap;
     justify-content: center;
-    gap: var(--space-4) var(--space-5);
-    margin-block-start: auto;
+    gap: var(--space-5) var(--space-4);
+    margin-block: auto;
     padding-block-start: var(--space-5);
-    border-block-start: var(--stroke) solid var(--paper-edge);
   }
   .web-play .single-play:not(:has(.fight-panel)) .cast-list > .name-plate,
   .web-play .single-play:not(:has(.fight-panel)) .cast-list > .name-plate.in-party {
@@ -2563,45 +2533,50 @@ html:has(> body.web-play) { background: var(--leather-2); }
     flex-direction: column;
     align-items: center;
     gap: var(--space-1);
-    inline-size: 8.5rem;
+    inline-size: 7.25rem;
+    min-inline-size: 0;
     padding: 0;
     text-align: center;
   }
   .web-play .single-play:not(:has(.fight-panel)) .name-plate + .name-plate { border: 0; }
   .web-play .single-play:not(:has(.fight-panel)) .cast-divider { display: none; }
   .web-play .single-play:not(:has(.fight-panel)) .cast-list > .name-plate :is(.face, .plate-portrait) {
-    inline-size: 4.5rem;
-    block-size: 5.75rem;
+    inline-size: 6.5rem;
+    block-size: 8.25rem;
     border: 2px solid var(--gold);
     border-radius: 2px;
     box-shadow: 0 0 0 2px var(--paper), 0 0 0 3px var(--gold), 0 3px 8px var(--shadow);
     object-position: center 15%;
-    font-size: 2rem;
-  }
-  /* Up to three people get the big frames. */
-  .web-play .single-play:not(:has(.fight-panel)) .cast-list:not(:has(> .name-plate:nth-of-type(4))) > .name-plate :is(.face, .plate-portrait) {
-    inline-size: 6.5rem;
-    block-size: 8.25rem;
     font-size: 2.75rem;
   }
+  /* The fewer the people, the bigger the frames: the portraits fill the page. */
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list:not(:has(> .name-plate:nth-child(4 of .name-plate))) > .name-plate { inline-size: 9rem; }
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list:not(:has(> .name-plate:nth-child(4 of .name-plate))) > .name-plate :is(.face, .plate-portrait) { inline-size: 8rem; block-size: 10.25rem; font-size: 3.5rem; }
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list:not(:has(> .name-plate:nth-child(3 of .name-plate))) > .name-plate { inline-size: 12rem; }
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list:not(:has(> .name-plate:nth-child(3 of .name-plate))) > .name-plate :is(.face, .plate-portrait) { inline-size: 10.5rem; block-size: 13.5rem; font-size: 4.5rem; }
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list:not(:has(> .name-plate:nth-child(2 of .name-plate))) > .name-plate { inline-size: 16rem; }
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list:not(:has(> .name-plate:nth-child(2 of .name-plate))) > .name-plate :is(.face, .plate-portrait) { inline-size: 13.5rem; block-size: 17.25rem; font-size: 6rem; }
   .web-play .single-play:not(:has(.fight-panel)) .cast-list > .name-plate .acts-pick[aria-pressed="true"] :is(.face, .plate-portrait) {
     border-color: var(--red);
     box-shadow: 0 0 0 2px var(--paper), 0 0 0 4px var(--red);
   }
 .web-play .single-play:not(:has(.fight-panel)) .cast-list > .name-plate.foe :is(.face, .plate-portrait) { border-color: var(--bad); box-shadow: 0 0 0 2px var(--paper), 0 0 0 3px var(--bad); }
   .web-play .single-play:not(:has(.fight-panel)) .cast-list > .name-plate:has(.cast-health.down) :is(.face, .plate-portrait) { filter: grayscale(1); opacity: .6; }
-  .web-play .single-play:not(:has(.fight-panel)) .cast-list > .name-plate strong { margin-block-start: var(--space-2); font: 700 1.3rem/1.1 var(--display); }
-  .web-play .single-play:not(:has(.fight-panel)) .cast-list > .name-plate .plate-role { font: italic .95rem var(--display); letter-spacing: 0; text-transform: none; }
-  .web-play .single-play:not(:has(.fight-panel)) .cast-list > .name-plate > .cast-health { inline-size: 100%; }
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list > .name-plate strong { margin-block-start: var(--space-3); font: 700 1.6rem/1.1 var(--display); }
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list > .name-plate .plate-role { font-size: .875rem; letter-spacing: 0; text-transform: none; }
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list > .name-plate > .cast-health { inline-size: 100%; color: var(--ink); font-size: .9375rem; }
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list > .name-plate > .cast-health meter { block-size: .6rem; }
+  /* HP and the ruleset's first other bar; the rest are on the Sheet, as on a phone. */
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list > .name-plate > .extra-bar ~ .extra-bar { display: none; }
   /* Five people or more: smaller frames, one-line names, HP only, so eight fit two rows. */
-  .web-play .single-play:not(:has(.fight-panel)) .cast-list:has(> .name-plate:nth-of-type(5)) { gap: var(--space-3); }
-  .web-play .single-play:not(:has(.fight-panel)) .cast-list:has(> .name-plate:nth-of-type(5)) > .name-plate { inline-size: 6rem; min-inline-size: 0; }
-  .web-play .single-play:not(:has(.fight-panel)) .cast-list:has(> .name-plate:nth-of-type(5)) > .name-plate :is(.face, .plate-portrait) { inline-size: 3.5rem; block-size: 4.5rem; font-size: 1.5rem; }
-  .web-play .single-play:not(:has(.fight-panel)) .cast-list:has(> .name-plate:nth-of-type(5)) > .name-plate strong { max-inline-size: 100%; overflow: hidden; font-size: 1.05rem; text-overflow: ellipsis; white-space: nowrap; }
-  .web-play .single-play:not(:has(.fight-panel)) .cast-list:has(> .name-plate:nth-of-type(5)) > .name-plate :is(.extra-bar, .plate-role) { display: none; }
-  .web-play .single-play:not(:has(.fight-panel)) .cast-list:has(> .name-plate:nth-of-type(5)) > .name-plate > .cast-health meter { min-inline-size: 1.5rem; }
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list:has(> .name-plate:nth-child(5 of .name-plate)) { gap: var(--space-3); }
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list:has(> .name-plate:nth-child(5 of .name-plate)) > .name-plate { inline-size: 6rem; min-inline-size: 0; }
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list:has(> .name-plate:nth-child(5 of .name-plate)) > .name-plate :is(.face, .plate-portrait) { inline-size: 3.5rem; block-size: 4.5rem; font-size: 1.5rem; }
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list:has(> .name-plate:nth-child(5 of .name-plate)) > .name-plate strong { max-inline-size: 100%; overflow: hidden; font-size: 1.1rem; text-overflow: ellipsis; white-space: nowrap; }
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list:has(> .name-plate:nth-child(5 of .name-plate)) > .name-plate :is(.extra-bar, .plate-role) { display: none; }
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list:has(> .name-plate:nth-child(5 of .name-plate)) > .name-plate > .cast-health meter { min-inline-size: 1.5rem; }
   /* If they still overflow, a fade in the page's foot is the visible edge of the scroll. */
-  .web-play .single-play:not(:has(.fight-panel)) .scene-rail:has(.cast-list > .name-plate:nth-of-type(5))::after {
+  .web-play .single-play:not(:has(.fight-panel)) .scene-rail:has(.cast-list > .name-plate:nth-child(3 of .name-plate))::after {
     content: "";
     position: sticky;
     inset-block-end: calc(-1 * var(--space-5));
@@ -2616,9 +2591,7 @@ html:has(> body.web-play) { background: var(--leather-2); }
   .web-play .single-play:has(.dice-dock) .fight-panel { max-block-size: 100%; }
   .web-play :is(.fight-controls, .fight-status) { border: 3px double var(--gold); background-color: var(--paper); background-image: var(--paper-grain); }
   .web-play .fight-panel::after { background: linear-gradient(transparent, var(--leather-2)); }
-  /* Undo, and the tool row when no composer is shown, sit on the leather below the pages. */
-  .web-play .single-play > .undo-turn :is(summary, .muted),
-  .web-play .single-play > .composer-tools .button { color: var(--on-leather); }
-  .web-play .single-play > .composer-tools .button:hover:not(:disabled) { background: none; text-decoration: underline; }
-  .web-play .single-play > :is(.undo-turn, .composer-tools) :focus-visible { outline-color: var(--on-leather); }
+  /* Undo sits on the leather below the pages. */
+  .web-play .single-play > .undo-turn :is(summary, .muted) { color: var(--on-leather); }
+  .web-play .single-play > .undo-turn :focus-visible { outline-color: var(--on-leather); }
 }

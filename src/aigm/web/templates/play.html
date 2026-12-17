@@ -185,6 +185,11 @@
     </div>
   </section>
 {% endmacro %}
+{% macro take_one(thing, words) %}<form class="fight-button find-pick" method="post" action="{{ url_for('turn', name=name).path }}" data-turn>
+                <input type="hidden" name="csrf" value="{{ session.csrf }}">
+                <input type="hidden" name="action" value="{{ words }}">
+                <button class="button secondary" type="submit">Take {{ thing }}</button>
+              </form>{% endmacro %}
 {% macro undo_fold() %}
       <details class="undo-turn">
         <summary>Undo last turn</summary>
@@ -342,14 +347,15 @@
                 <input type="hidden" name="action" value="{{ loot.take_all }}">
                 <button class="button" type="submit">Take all</button>
               </form>
+              {# One button per thing; past five they go behind a fold (ui-guide §4, D-190). #}
               {% if loot.picks|length > 1 %}
-              <form class="fight-button find-pick" method="post" action="{{ url_for('turn', name=name).path }}" data-turn>
-                <input type="hidden" name="csrf" value="{{ session.csrf }}">
-                <select name="action" aria-label="Take one thing">
-                  {% for thing, words in loot.picks %}<option value="{{ words }}">{{ thing }}</option>{% endfor %}
-                </select>
-                <button class="button secondary" type="submit">Take</button>
-              </form>
+              {% for thing, words in loot.picks[:5] %}{{ take_one(thing, words) }}{% endfor %}
+              {% if loot.picks|length > 5 %}
+              <details class="find-more">
+                <summary>More things ({{ loot.picks|length - 5 }})</summary>
+                <div class="fight-actions">{% for thing, words in loot.picks[5:] %}{{ take_one(thing, words) }}{% endfor %}</div>
+              </details>
+              {% endif %}
               {% endif %}
             </div>
             {% endif %}
@@ -637,7 +643,7 @@
           {% if orders_each %}<button class="button secondary" id="open-orders" type="button" aria-controls="orders" aria-haspopup="dialog">Orders</button>{% endif %}
           {% if summary and summary.abilities %}<button class="button secondary" id="open-abilities" type="button" aria-controls="abilities" aria-haspopup="dialog">Abilities</button>{% endif %}
           {% if summary and (summary.jobs or summary.rumors) %}<button class="button secondary" id="open-jobs" type="button" aria-controls="jobs" aria-haspopup="dialog">Jobs<span class="badge" id="jobs-news" aria-hidden="true" hidden></span></button>{% endif %}
-          {# On a phone the Dice button sits in this row instead of the edge tab (ui-guide §6). #}
+          {# Dice sits in the tool row on every screen (D-190). #}
           {% if summary %}<button class="button secondary dice-open" type="button" data-dice-turn aria-controls="dice-panel" aria-haspopup="dialog">Dice</button>{% endif %}
           {% if rest_panel %}<button class="button secondary" id="open-rest" type="button" aria-controls="rest" aria-haspopup="dialog">{{ panel.heading }}</button>{% endif %}
           {% if testing %}<button class="button secondary" id="open-data" type="button" aria-controls="diagnostics" aria-haspopup="dialog">Data</button>{% endif %}
@@ -655,9 +661,10 @@
       </form>
       {% if latest %}{{ undo_fold() }}{% endif %}
       {% endif %}
-      {% if (waiting or ended) and (testing or (summary and summary.abilities)) %}
-      {# No composer here, so Abilities and Data get their own row (D-175). #}
+      {% if (waiting or ended) and summary %}
+      {# No composer here, so Abilities, Dice and Data get their own row (D-175, D-190). #}
       <div class="composer-tools">
+        <button class="button secondary dice-open" type="button" data-dice-turn aria-controls="dice-panel" aria-haspopup="dialog">Dice</button>
         {% if summary and summary.abilities %}<button class="button secondary" id="open-abilities" type="button" aria-controls="abilities" aria-haspopup="dialog">Abilities</button>{% endif %}
         {% if testing %}<button class="button secondary" id="open-data" type="button" aria-controls="diagnostics" aria-haspopup="dialog">Data</button>{% endif %}
       </div>
@@ -849,7 +856,6 @@
         {% endif %}
       </dialog>
       {% endif %}
-      <button class="dice-tab" type="button" data-dice-turn aria-controls="dice-panel" aria-haspopup="dialog">Dice</button>
       {% set carded = ((history + [waiting.turn]) if waiting else history)|selectattr("cards")|list %}
       {% if carded %}
       {% set last = carded[-1] %}

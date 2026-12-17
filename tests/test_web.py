@@ -2993,7 +2993,8 @@ def test_things_to_take_show_under_the_story_and_in_the_inventory(
     assert "Found: Rope × 2" in page and "On Thug: Club" in page
     assert 'value="I take everything here: 2 Rope, the Club from Thug."' in page
     assert 'value="I pick up 2 Rope."' in page
-    assert ">Take one thing<" not in page and 'aria-label="Take one thing"' in page
+    assert "<select" not in page.split('aria-label="Things to take"')[1].split("</section>")[0]
+    assert ">Take 2 Rope<" in page or ">Take Rope" in page
     assert "<strong>Unusual sword</strong>" in page and "Weapon · Sword" in page
     assert "+1 damage" in page and "Sword · damage" in page and "Leave it" in page
     # The carried find: its name, the Special mark, its kind, and a spell not yet known.

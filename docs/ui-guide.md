@@ -110,7 +110,8 @@ characters.
   `min-width: 80rem` the play page is an open book, with the place, opening and people
   on the left page and the story on the right; in a fight the people stay a narrow list
   so the fight panel fits beside the story (D-190).
-- On a phone, buttons that open drawers sit in one row. No floating edge tabs.
+- Buttons that open drawers sit in one row. No floating edge tabs: Dice is in the tool row
+  on every screen (D-190).
 - Maps and boards open full-screen on a tap on a phone.
 - A campaign's pages show the tabs Play, Sheet and Map (when there is a map) and a
   cogwheel in the top bar, not the campaign's name. The cogwheel opens the settings

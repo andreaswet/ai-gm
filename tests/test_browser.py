@@ -313,12 +313,8 @@ def test_the_main_play_path(server: str, browser: object, size: str) -> None:
     _shot(page, size, "3-undone")
 
     # 5. The drawers and tabs.
-    # A phone has no edge tab over the story; the Dice button sits by the text box.
-    dice = "button.dice-tab" if size == "desktop" else "button.dice-open"
-    expect(
-        page.locator("button.dice-open" if size == "desktop" else "button.dice-tab")
-    ).to_be_hidden()
-    page.locator(dice).click()
+    # Dice sits in the tool row by the text box on every screen (D-190).
+    page.locator("#composer button.dice-open").click()
     expect(page.locator("#dice-panel")).to_be_visible()
     page.keyboard.press("Escape")
     page.locator(".campaign-tabs a[data-open-sheet]").click()  # Sheet is a tab (D-175)

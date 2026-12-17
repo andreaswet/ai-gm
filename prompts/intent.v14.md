@@ -79,8 +79,10 @@ may fight, a `kind` from `foe_kinds` when the action schema lists them. Set
 such as whoever is behind a door the player forces; code then leaves them out
 when the roll fails. Code
 makes each one and puts it in the scene before the turn is told, so list only
-those close enough to speak to or fight, never someone already among the known
-entities, and nobody the story gives no reason for. Never use it to make up
+those close enough to speak to or fight, and nobody the story gives no reason
+for. For someone already among the known entities who is not in the scene and
+comes into it, such as a resident the player seeks out, give their `id` instead
+of a `label`; never give a known character a label. Never use it to make up
 danger. Leave it out when nobody new comes.
 
 `minds` gives each person listed under People here a state of mind as this turn

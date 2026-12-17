@@ -193,3 +193,19 @@ def test_a_cast_group_stays_whole_when_the_party_moves(tmp_path: Path) -> None:
     assert isinstance(result, TurnResult)
     assert result.state.scene.location == "woods"
     assert sorted(result.state.scene.present) == ["pc", "wolf", "wolf_2", "wolf_3"]
+
+
+def test_a_known_character_comes_back_in_by_id() -> None:
+    state = _state()
+    state.add(Entity("mara", "character", {"name": "Mara", "home": "gate"}))
+    state.add(Entity("old_tam", "character", {"name": "Old Tam", "dead": True}))
+    rows = [{"id": "mara"}, {"id": "mara"}, {"id": "old_tam"}, {"id": "nobody"}, {"id": "pc"}]
+    deltas, bad, lines = arrival_deltas({"arrivals": rows}, state, ["pc"])
+    assert [(d.op, d.path, d.value) for d in deltas] == [("add", "present", "mara")]
+    assert lines == ["Mara"]
+    assert [reason for _, reason in bad] == [
+        "already in the scene",
+        "the dead don't arrive",
+        "an arriving ID must be a known character",
+        "an arriving ID must be a known character",
+    ]

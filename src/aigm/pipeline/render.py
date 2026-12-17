@@ -110,6 +110,15 @@ def _render_intent_entities(state: GameState, memory: RetrievedMemory) -> str:
     ids = [*scene.present, *([scene.location] if scene.location else [])]
     chain, nearby = _scene_places(state)
     ids += [place.id for place in (*chain, *nearby)]
+    # Who lives here but is not in the scene: the intent step may bring them in (D-191).
+    ids += [
+        eid
+        for eid, e in sorted(state.entities.items())
+        if scene.location
+        and e.kind == "character"
+        and e.attrs.get("home") == scene.location
+        and e.attrs.get("dead") is not True
+    ]
     ids += [r.entity.id for r in memory.scene_entities]
     ids += [h.entity.id for h in memory.hits if isinstance(h, EntityRecord)]
     listed: list[JSON] = []

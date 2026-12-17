@@ -1,7 +1,8 @@
 """Who comes into the scene this turn, put there by code before the narrator tells it (D-191).
 
 The intent step, as game master, may list ``arrivals``: the beings who come into the scene
-because the player's action or the place makes it likely. Each row has a short ``label``, a
+because the player's action or the place makes it likely. Each row has a short ``label``
+(or the ``id`` of a known character who comes back in), a
 ``count`` and, for a being that may fight, a ``kind`` among the ruleset's foe kinds. Code
 checks each row, makes the characters and puts them in the scene, so whoever the narrator
 describes can be spoken to or attacked on the player's next turn.
@@ -30,9 +31,13 @@ ARRIVALS_SCHEMA: JSON = {
     "the player this turn. Leave it out when nobody new comes.",
     "items": {
         "type": "object",
-        "required": ["label"],
         "properties": {
             "label": {"type": "string", "description": "A few plain words: 'a toll guard'."},
+            "id": {
+                "type": "string",
+                "description": "Instead of a label, for a known character who is not in "
+                "the scene and comes into it: their entity ID.",
+            },
             "count": {"type": "integer", "minimum": 1, "maximum": GROUP_MAX},
             "on_success": {
                 "type": "boolean",
@@ -71,6 +76,7 @@ def arrival_deltas(
     here = [e for e in state.scene.present if e not in pcs]
     taken = set(state.entities)
     made = 0
+    back: list[str] = []
     for row in rows:
         info = row if isinstance(row, dict) else {}
         label = info.get("label")
@@ -79,7 +85,28 @@ def arrival_deltas(
         count = info.get("count", 1)
         count = min(count, GROUP_MAX, TURN_MAX - made) if type(count) is int else 1
         kind = info.get("kind")
-        if not stem:
+        known = info.get("id")
+        if isinstance(known, str) and known.strip():
+            # Someone the game already has comes back in: never made twice.
+            who = state.entities.get(known)
+            if failed and info.get("on_success") is True:
+                bad.append((row, "the action that would have met them failed"))
+            elif state.fight:
+                bad.append((row, "nobody is cast into a fight under way"))
+            elif who is None or who.kind != "character" or known in pcs:
+                bad.append((row, "an arriving ID must be a known character"))
+            elif who.attrs.get("dead") is True:
+                bad.append((row, "the dead don't arrive"))
+            elif known in state.scene.present or known in back:
+                bad.append((row, "already in the scene"))
+            elif made >= TURN_MAX:
+                bad.append((row, f"at most {TURN_MAX} beings arrive in a turn"))
+            else:
+                back.append(known)
+                made += 1
+                deltas.append(StateDelta("add", SCENE_TARGET, "present", known))
+                lines.append(str(who.attrs.get("name") or who.attrs.get("label") or known))
+        elif not stem:
             bad.append((row, "an arrival needs a label"))
         elif count < 1:
             bad.append((row, f"at most {TURN_MAX} beings arrive in a turn"))

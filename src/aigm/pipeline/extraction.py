@@ -548,8 +548,8 @@ def usually_here_brief(state: GameState, pcs: Collection[str]) -> str:
         return ""
     return (
         f"\nPeople who usually are here, at their own business, but are not in the scene yet: "
-        f"{', '.join(people)}. Bring them in when the player looks for them or the story "
-        "needs them."
+        f"{', '.join(people)}. They may be seen or heard nearby. They are within reach only "
+        "when the brief lists them as new in the scene this turn."
     )
 
 

@@ -59,6 +59,13 @@ from aigm.pipeline.appointments import (
     clock_text,
     missed_deltas,
 )
+from aigm.pipeline.arrivals import (
+    ARRIVALS,
+    ARRIVALS_SCHEMA,
+    arrival_deltas,
+    arrivals_brief,
+    together_deltas,
+)
 from aigm.pipeline.beliefs import belief_deltas
 from aigm.pipeline.bonds import (
     BOND_ACTS_SCHEMA,
@@ -402,7 +409,7 @@ class TurnPrompts:
     """How to offer a rumor, added to the narrator's brief with one rumor (D-127)."""
     leads: str = field(default_factory=lambda: load_fragment("leads", 1))
     """How to name the places the party's leads go to, added to the narrator's brief (D-177)."""
-    encounter: str = field(default_factory=lambda: load_fragment("encounter", 1))
+    encounter: str = field(default_factory=lambda: load_fragment("encounter", 2))
     """An encounter from the setting's table, added to the narrator's brief (D-128)."""
     omen: str = field(default_factory=lambda: load_fragment("omen", 1))
     """An omen the GM asked for, added to the narrator's brief (D-128)."""
@@ -455,8 +462,8 @@ class TurnPrompts:
     def load(
         cls,
         *,
-        intent: int = 13,
-        narrator: int = 13,
+        intent: int = 14,
+        narrator: int = 14,
         extractor: int = 24,
         foe: int = 3,
         foe_choice: int = 3,
@@ -727,6 +734,8 @@ class TurnPipeline:
                             else {}
                         ),
                         **(asked_schema(asked_here(state, self.asks)) or {}),
+                        # Who comes into the scene, cast before it is told (D-191).
+                        **({} if state.fight else {ARRIVALS: ARRIVALS_SCHEMA}),
                     },
                 ),
             )
@@ -1658,8 +1667,18 @@ class TurnPipeline:
         laid: list[StateDelta] = []
         drawn = draw_deltas(new_state, self.ruleset, dice)
         new_state = _apply_scene(self.ruleset, new_state, drawn, turn, laid, dropped)
-        # The foes the setting keeps here, before the narrator tells the scene (D-180).
-        waiting = place_foe_deltas(new_state, self.place_foes)
+        # Who the intent step cast into the scene, before the narrator tells it (D-191).
+        foe_kinds = (self.ruleset.action_schema().get("foe_kinds") or {}).get("enum") or ()
+        failed = action is not None and resolution is not None and not resolution.success
+        cast, bad_cast, arrival_lines = arrival_deltas(
+            intent_data, new_state, new_state.pcs(self.player_id), foe_kinds, failed
+        )
+        dropped += [DroppedDelta(row, reason) for row, reason in bad_cast]
+        new_state = _apply_scene(self.ruleset, new_state, cast, turn, laid, dropped)
+        # The foes the setting keeps here, before the narrator tells the scene (D-180). One
+        # the intent step just cast is taken as that foe, never made twice.
+        fresh_cast = [d.target for d in cast if d.op == "create"]
+        waiting = place_foe_deltas(new_state, self.place_foes, fresh_cast)
         new_state = _apply_scene(self.ruleset, new_state, waiting, turn, laid, dropped)
         # A trap among them springs on the first player character here (issue #593).
         sprung, caught, trap_rows = trap_deltas(
@@ -1740,7 +1759,7 @@ class TurnPipeline:
         setback = max(setbacks, default=None)
         grown, threat_text = threat_deltas(state, new_state, self.threats, units, setback)
         new_state = _apply_scene(self.ruleset, new_state, grown, turn, laid, dropped)
-        brief += threat_text
+        brief += threat_text + arrivals_brief(arrival_lines)
         omen = None
         if isinstance(intent_out, dict) and isinstance(intent_out.get("omen"), dict):
             if omen_open(state, self.omens, self.goal, units):
@@ -1893,6 +1912,7 @@ class TurnPipeline:
             narrator_messages, narrator_slots, memory, recent, new_state, story
         )
         narration = self._call("narrator", narrator_messages, calls).text
+        told = set(new_state.entities)  # everyone code had made when the turn was told
 
         # 6. Extract new facts; each must validate and apply or it is dropped. The extractor
         # sees full records only for the scene and what memory search finds (D-032).
@@ -2068,10 +2088,13 @@ class TurnPipeline:
             )
             new_state = _apply_scene(self.ruleset, new_state, presence, turn, extracted, dropped)
             # Everyone the narration shows is in the scene, made by code if need be (#725).
-            made = [e for e in new_state.entities if e not in state.entities]
+            # Only beings the extractor made: a group code cast is whole already (D-191).
+            made = [e for e in new_state.entities if e not in told]
             shown, bad_shown = shown_deltas(report.raw, new_state, state.pcs(self.player_id), made)
             dropped += bad_shown
             new_state = _apply_scene(self.ruleset, new_state, shown, turn, extracted, dropped)
+            whole = together_deltas(cast, new_state, report.left)
+            new_state = _apply_scene(self.ruleset, new_state, whole, turn, extracted, dropped)
         # The foes the setting keeps where the party now is, in the scene the first time
         # too (D-180), before code records where everyone present is (6c).
         fresh = [e for e in new_state.entities if e not in state.entities]

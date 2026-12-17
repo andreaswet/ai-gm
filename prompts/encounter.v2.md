@@ -1,0 +1,1 @@
+This encounter comes from the setting's encounter table (D-128); use it in place of one of your own, fitted to the moment and the place. Its people and creatures are not in the scene yet (D-191): show them far off or coming closer, never within reach this turn. The encounter: $text

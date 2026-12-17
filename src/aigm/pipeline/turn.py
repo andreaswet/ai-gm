@@ -40,7 +40,7 @@ from aigm.core import (
 )
 from aigm.core.board import Board, board_for_place, describe, generic_board
 from aigm.core.names import entity_title
-from aigm.dice import Dice
+from aigm.dice import BACKGROUND, Dice
 from aigm.llm import (
     Completion,
     FakeProvider,
@@ -1772,7 +1772,8 @@ class TurnPipeline:
         # Only an intent that answered "not quiet" lets it roll; a pressed button waits.
         quiet = not isinstance(intent_out, dict) or intent_out.get("quiet") is not False
         # A turn that is not quiet, with no roll and no fight, counts toward a stall (D-193).
-        own_roll = action is not None and action.kind != FREEFORM and resolution is not None
+        # Dice the player saw rolled, not the mere presence of a rules action.
+        own_roll = any(not r.label.startswith(BACKGROUND) for r in dice.log)
         calm = not quiet and not own_roll and not (foes or state.fight or new_state.fight)
         stall_count, move_due = stall_counted(state, calm)
         came_back, return_text = return_deltas(
@@ -1929,7 +1930,9 @@ class TurnPipeline:
             new_state.pcs(self.player_id),
             (self.prompts.piece, self.prompts.shut),
         )
-        if move_due:  # one move, only from what the game already holds (D-193)
+        # One move, only from what the game already holds (D-193); never on a turn the
+        # rules took the party to another place: the arrival is the event.
+        if move_due and new_state.scene.location == state.scene.location:
             moves = want_lines(new_state, pcs_now)
             if due_text:
                 moves.append("- Something set for later comes closer, and it shows here.")

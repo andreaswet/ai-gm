@@ -96,3 +96,9 @@ def test_a_quiet_turn_or_a_move_starts_the_count_again(tmp_path: Path) -> None:
     go = {**STAY, "location": "yard", "came_along": ["olla"]}
     state, *briefs = _play(tmp_path, _state(), [CALM, CALM, CALM], [STAY, go, STAY])
     assert not any("The scene has stalled" in b for b in briefs)
+
+
+def test_an_action_that_rolls_no_dice_does_not_start_the_count_again(tmp_path: Path) -> None:
+    rest = {**CALM, "kind": "rest", "actor": "pc", "params": {}}
+    _, *briefs = _play(tmp_path, _state(), [CALM, rest, rest], [STAY] * 3)
+    assert "The scene has stalled" in briefs[2]

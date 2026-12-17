@@ -9,7 +9,7 @@ from aigm.core import Entity, GameState, apply_delta
 from aigm.llm import Completion, FakeProvider, Usage
 from aigm.memory import MemoryStore
 from aigm.pipeline.arrivals import GROUP_MAX, TURN_MAX, arrival_deltas, arrivals_brief
-from aigm.pipeline.intent import START_FOE, WAITING_FOE, start_foes_in
+from aigm.pipeline.intent import START_FOE, WAITING_FOE, place_foe_deltas, start_foes_in
 from aigm.pipeline.turn import Providers, TurnPipeline, TurnPrompts, TurnResult
 from aigm.rulesets.simple_d6 import SimpleD6
 
@@ -136,3 +136,12 @@ def test_a_cast_being_is_taken_as_the_places_waiting_foe(tmp_path: Path) -> None
     others = [e for e in result.state.scene.present if e != "pc"]
     assert others == ["cultist"]
     assert result.state.entities["cultist"].attrs[START_FOE] == "cutpurse"
+
+
+def test_a_cast_being_with_a_foe_kind_is_still_taken_as_the_waiting_foe() -> None:
+    state = _cast(_state(), [{"label": "wolf", "kind": "wolf"}], ("wolf",))
+    waiting = {"gate": [Entity("gate_foe_1", "character", {"name": "Wolf", START_FOE: "dire"})]}
+    for delta in place_foe_deltas(state, waiting, ["wolf"]):
+        state = apply_delta(state, delta)
+    assert [e for e in state.scene.present if e != "pc"] == ["wolf"]
+    assert state.entities["wolf"].attrs[START_FOE] == "dire"  # the pack's kind wins

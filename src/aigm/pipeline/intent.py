@@ -369,8 +369,10 @@ def place_foe_deltas(
 
 
 def _is_foe(entity: Entity, foe: Entity, kind: str) -> bool:
-    """Whether a character the extractor just made is the waiting ``foe`` (D-180)."""
-    if entity.kind != "character" or START_FOE in entity.attrs:
+    """Whether a character made this turn is the waiting ``foe`` (D-180): one the extractor
+    made, or one the intent step cast, which may already carry a foe kind (D-191)."""
+    cast = START_FOE in entity.attrs and WAITING_FOE in entity.attrs
+    if entity.kind != "character" or (START_FOE in entity.attrs and not cast):
         return False
     told = [
         _words(str(text)).split()

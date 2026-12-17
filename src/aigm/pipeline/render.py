@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Sequence
+from dataclasses import replace
 
 from aigm.core import (
     LABEL_KEY,
@@ -21,6 +22,7 @@ from aigm.core import (
 from aigm.core.state import KIND_KEY
 from aigm.llm import Message
 from aigm.memory import EntityRecord, EventRecord, RetrievedMemory
+from aigm.pipeline.story import capped
 from aigm.ruleset import JSON
 
 
@@ -154,6 +156,33 @@ def _without_turns(memory: RetrievedMemory, turns: set[int]) -> RetrievedMemory:
         h for h in memory.hits if not (isinstance(h, EventRecord) and h.event.turn in turns)
     )
     return RetrievedMemory(memory.scene_entities, hits)
+
+
+NARRATOR_OLD_TURNS = 2
+"""How many older turns found by search the narrator sees, besides the latest turns."""
+OLD_TURN_WORDS = 60
+"""An older turn found by search is cut to this many words, at a sentence end."""
+
+
+def _narrator_memory(memory: RetrievedMemory, story_turn: int = 0) -> RetrievedMemory:
+    """Keep a few older turns the story so far doesn't cover, each cut short.
+
+    People and places stay as found. The story so far (D-085) holds what still matters
+    up to ``story_turn``, and the latest turns (D-026) are shown in full, so an older
+    turn is only worth its tokens when it is newer than the story. Narration opens with
+    the result of what the player did, so its first sentences are the part kept (D-181).
+    """
+    hits: list[EventRecord | EntityRecord] = []
+    kept = 0
+    for hit in memory.hits:
+        if isinstance(hit, EventRecord):
+            if kept == NARRATOR_OLD_TURNS or hit.event.turn <= story_turn:
+                continue
+            kept += 1
+            narration = capped(hit.event.narration, OLD_TURN_WORDS)
+            hit = replace(hit, event=replace(hit.event, narration=narration))
+        hits.append(hit)
+    return RetrievedMemory(memory.scene_entities, tuple(hits))
 
 
 def _render_memory(memory: RetrievedMemory, recent: Sequence[Event], story: str = "") -> str:

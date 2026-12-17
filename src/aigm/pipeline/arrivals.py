@@ -3,7 +3,7 @@
 The intent step, as game master, may list ``arrivals``: the beings who come into the scene
 because the player's action or the place makes it likely. Each row has a short ``label``
 (or the ``id`` of a known character who comes back in), a
-``count`` and, for a being that may fight, a ``kind`` among the ruleset's foe kinds. Code
+``count`` and, for a hostile or dangerous being, a ``kind`` among the ruleset's foe kinds. Code
 checks each row, makes the characters and puts them in the scene, so whoever the narrator
 describes can be spoken to or attacked on the player's next turn.
 """
@@ -46,7 +46,7 @@ ARRIVALS_SCHEMA: JSON = {
             },
             "kind": {
                 "type": "string",
-                "description": "For a being that may fight, one of the action schema's "
+                "description": "Only for a hostile or dangerous being, one of the action schema's "
                 "`foe_kinds`, when it lists any.",
             },
         },
@@ -120,7 +120,8 @@ def arrival_deltas(
             attrs: JSON = {"kind": "character", "label": label}
             if isinstance(kind, str) and kind in kinds:
                 # Its numbers come from the rules pack when it fights, and it starts no
-                # fight by being here (D-180).
+                # fight by being here (D-180). Like a place's waiting foe it is a threat:
+                # a ruleset may refuse rest beside it, so the kind is for the hostile only.
                 attrs |= {START_FOE: kind, WAITING_FOE: state.scene.location or ""}
             free = (f"{stem}_{n}" for n in itertools.count(2))
             for n in range(count):

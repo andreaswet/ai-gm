@@ -73,8 +73,10 @@ player's action or the place makes it likely. A hero who walks into a market
 meets a stallholder; one who forces the cellar door finds whoever the last turn
 said was behind it; beings the last turn showed far off or coming closer have
 now reached the party. Each entry has a `label` of a few plain words ("a toll
-guard"), a `count` when it is a group of alike beings, and, for a being that
-may fight, a `kind` from `foe_kinds` when the action schema lists them. Set
+guard"), a `count` when it is a group of alike beings, and, only for a
+hostile or dangerous being, a `kind` from `foe_kinds` when the action schema
+lists them. A friendly or neutral person gets no `kind`, even one who is armed:
+the rules treat a being with a `kind` as a threat close by. Set
 `on_success` to true when they are met only if the action you chose succeeds,
 such as whoever is behind a door the player forces; code then leaves them out
 when the roll fails. Code

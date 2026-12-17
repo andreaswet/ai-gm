@@ -1793,6 +1793,10 @@ def test_waiting_roll_shows_push_and_continue(client: TestClient, tmp_path: Path
     # No Use button while the roll waits: the drawer says why instead (#584).
     assert 'value="ability:Reed-sense"' not in page
     assert "Not now: settle the waiting roll first." in page
+    set_testing_mode(client, token, True, "push")  # Data still opens while a roll waits
+    waiting_page = client.get("/campaigns/push").text
+    assert 'id="open-data"' in waiting_page and 'id="diagnostics"' in waiting_page
+    set_testing_mode(client, token, False, "push")
     assert "<dt>Roll</dt><dd>17 against 16</dd>" in page
     # Each choice says in one visible line what it does and costs; each condition what it
     # harms; Continue is the default button and says what it does too (#451).

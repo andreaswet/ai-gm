@@ -69,6 +69,8 @@ from aigm.pipeline.arrivals import (
 from aigm.pipeline.barriers import (
     BARRIER_SCHEMA,
     BARRIERS,
+    OBSTACLE,
+    OBSTACLE_ROLLED,
     barrier_deltas,
     barrier_lines,
     barrier_refusal,
@@ -896,8 +898,13 @@ class TurnPipeline:
                         resolution = replace(resolution, details=details)
                 if resolution is not None:
                     # An obstacle this action gets past bars no move it makes (D-192).
+                    # Only dice the action really rolled count as its roll.
+                    diced = len(dice.log) > kept and not resolution.details.get("refused")
+                    if diced and isinstance(data, dict) and OBSTACLE in data:
+                        details = {**resolution.details, OBSTACLE_ROLLED: True}
+                        resolution = replace(resolution, details=details)
                     opened = acting_state.copy()
-                    rolled = None if resolution.details.get("refused") else resolution.success
+                    rolled = resolution.success if diced else None
                     for delta in met_deltas(data, acting_state, rolled)[0]:
                         opened = apply_delta(opened, delta)
                     resolution = self._gated(resolution, opened, acting_state)
@@ -1681,10 +1688,9 @@ class TurnPipeline:
 
         # What was in the way and this action got past, opened by code (D-192); someone
         # who held a way and died this turn holds it no more.
-        own_roll = action is not None and action.kind != FREEFORM and resolution is not None
-        rolled = resolution.success if own_roll and resolution is not None else None
-        if resolution is not None and resolution.details.get("refused"):
-            rolled = None
+        rolled = None
+        if resolution is not None and resolution.details.get(OBSTACLE_ROLLED) is True:
+            rolled = None if resolution.details.get("refused") else resolution.success
         opened, way_text = met_deltas(intent_data, state, rolled)
         laid: list[StateDelta] = []
         new_state = _apply_scene(self.ruleset, new_state, opened, turn, laid, dropped)

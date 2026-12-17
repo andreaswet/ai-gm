@@ -245,3 +245,14 @@ def test_a_character_who_cannot_act_meets_no_condition(tmp_path: Path) -> None:
         result = pipeline.start("I pay the toll", state, 1)
     assert isinstance(result, TurnResult)
     assert [row["id"] for _, row in open_barriers(result.state)] == ["the_toll_guard_at_the_gate"]
+
+
+def test_an_action_that_rolled_no_dice_is_no_passed_roll(tmp_path: Path) -> None:
+    state = _kept(_state(), {**GUARD, "bars": "town"})
+    intent = {"kind": "rest", "actor": "pc", "params": {}, "foes": [], "surprise": []}
+    intent["obstacle"] = {"id": "the_toll_guard_at_the_gate", "how": "roll"}
+    move = {"deltas": [], "scene": {"came_along": [], "shown": [], "location": "town"}}
+    result, _ = _turn(tmp_path, state, intent, move)
+    assert result.event.rolls == []
+    assert result.state.scene.location == "road"
+    assert [row["id"] for _, row in open_barriers(result.state)] == ["the_toll_guard_at_the_gate"]

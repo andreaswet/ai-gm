@@ -22,6 +22,8 @@ from aigm.ruleset import JSON, StateDelta
 
 BARRIERS = "in_the_way"
 OBSTACLE = "obstacle"
+OBSTACLE_ROLLED = "obstacle_roll"
+"""Set on a resolution's details when the action that worked at an obstacle rolled dice."""
 OPEN_MAX = 3
 """The most open obstacles a place keeps."""
 KEPT = 8

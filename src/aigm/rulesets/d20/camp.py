@@ -68,8 +68,10 @@ def sleep(
     dice: Dice,
     slip: list[list[str]],
     ability: Ability | None = None,
+    rolled: list[int] | None = None,
 ) -> str | None:
-    """Why ``actor`` gets no sleep this shift, or ``None``. ``interval`` is the shared shift
+    """Why ``actor`` gets no sleep this shift, or ``None``. The camp roll's die goes in
+    ``rolled``, for the threat's setback (D-187). ``interval`` is the shared shift
     rest the party takes together; the tent and the dormitory die are kept on it. A ``camp``
     ``ability`` makes camp without the roll; one the sleeper used is listed in ``interval``'s
     ``camp_ability`` for them to pay."""
@@ -101,6 +103,8 @@ def sleep(
         roll = roll_under(chance, boons, banes, dice, f"{name} {rule.skill} to make camp")
         slip += [["Boon", b] for b in boons] + [["Bane", b] for b in banes]
         slip.append([name, f"{rule.skill} {roll.kept} against {chance} to make camp"])
+        if rolled is not None:
+            rolled.append(roll.kept)
         if pitched:
             room = rule.tents[pitched] - 1 if roll.success else 0
             interval["tent"] = {"by": name, "item": pitched, "room": room}

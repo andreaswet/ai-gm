@@ -9134,6 +9134,7 @@ class D20:
             shared["encounter"] = met is not None
             details["encounter"] = met is not None
             summary_note = f". {met}" if met else ""
+        camp_rolls: list[int] = []
         if unit == "shift" and (
             why := camp.sleep(
                 self,
@@ -9144,11 +9145,14 @@ class D20:
                 dice,
                 details["slip"],
                 camper,
+                camp_rolls,
             )
         ):  # no sleep: no shift rest, but the camp and the room are shared (issue #374)
             if actor in participants:
                 raise IntentError("a character can only rest once in the interval")
             details["rest_interval"] = {**shared, "participants": [*participants, actor]}
+            if camp_rolls:  # a failed camp roll is a setback (D-187)
+                details["rolled"] = camp_rolls
             return Resolution(False, f"{name} gets no shift rest: {why}{summary_note}", [], details)
         if camper is not None and shared.pop("camp_ability", {}).get(actor) and camper.wp:
             changes.set(actor, "wp", char["wp"] - camper.wp)

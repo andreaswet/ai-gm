@@ -1812,6 +1812,11 @@ class D20:
             now = _applied(state, result.deltas)["entities"].get(action.actor) or {}
             if gone := kit.tidy(now, action.actor):
                 result = replace(result, deltas=[*result.deltas, *gone])
+        natural = result.details.get("natural")
+        if "roll" in result.details and not result.success and not state.get("fight"):
+            # A failed roll costs the mission time; a demon costs it more (D-185).
+            setback = 2 if natural == NATURAL_FAILURE else 1
+            result = replace(result, details={**result.details, "setback": setback})
         return experience.on_roll(self, action, state, result)
 
     def _injury_hurts(

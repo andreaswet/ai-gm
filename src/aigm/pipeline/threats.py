@@ -3,7 +3,9 @@
 A setting place may carry a threat: a danger that grows while the party lingers there, such
 as guards closing in on a mission site. While the party is at or inside that place, code
 keeps a counter from 1 to 6. It rises by one on each turn that takes a stretch of game
-time or more (a search, a rest, a roll that costs time), the ruleset's second clock unit.
+time or more (a search, a rest, a roll that costs time), the ruleset's second clock unit,
+or whose roll failed; by two when the roll came out at its worst (D-185): the ruleset's
+``setback``. A turn's rise is the larger of the two, never both.
 At 6 the threat strikes: the narrator is told so this turn, and the counter goes back to 1.
 The narrator sees the level every turn and only tells it; the player sees a short line.
 """
@@ -45,15 +47,17 @@ def threat_deltas(
     after: GameState,
     threats: Mapping[str, Threat],
     units: Sequence[ClockUnit],
+    setback: object = None,
 ) -> tuple[list[StateDelta], str]:
-    """This turn's change to the counter, and the narrator's line."""
+    """This turn's change to the counter, and the narrator's line. ``setback`` is the
+    resolution's (D-185): 1 for a failed roll, 2 for its worst result."""
     place = threat_place(after, threats)
     if place is None:
         return [], ""
     now = level(after, place)
     step = units[1].size if len(units) > 1 else None
-    if step is not None and after.clock - before.clock >= step:
-        now += 1
+    rise = 1 if step is not None and after.clock - before.clock >= step else 0
+    now += max(rise, setback if setback in (1, 2) else 0)
     threat, name = threats[place], entity_title(after.entities[place].attrs) or place
     if now >= TOP:
         line = f"Threat at {name}: {threat.text} It strikes now: {threat.strikes}"

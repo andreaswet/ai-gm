@@ -125,3 +125,39 @@ def test_a_tasks_time_raises_the_threat() -> None:
     assert after.clock >= test_tasks.STRETCH
     assert level(after, "mill") == 2
     assert "Level 2 of 6" in providers.narrator.calls[0].messages[-1]["content"]
+
+
+def test_a_failed_roll_or_its_worst_raises_the_threat() -> None:
+    state, _ = _turn(_state(), 0)
+    after = state.copy()
+    deltas, _ = threat_deltas(state, after, THREATS_HERE, UNITS, 1)  # a failed roll
+    for delta in deltas:
+        after = apply_delta(after, delta)
+    assert level(after, "keep") == 2
+    worst = after.copy()
+    worst.clock += 90  # a demon on a roll that took a stretch: two, not three
+    deltas, _ = threat_deltas(after, worst, THREATS_HERE, UNITS, 2)
+    for delta in deltas:
+        worst = apply_delta(worst, delta)
+    assert level(worst, "keep") == 4
+
+
+def test_the_d20_ruleset_marks_a_failed_roll_as_a_setback() -> None:
+    from aigm.dice import Dice
+    from aigm.ruleset import Action
+
+    rules = registry.load("d20", Path(__file__).resolve().parents[1] / "playtests/rules/sample")
+    state = GameState()
+    state.add(Entity("pc", "character", rules.new_character({"name": "Wren"})))
+    seen = set()
+    for seed in range(60):
+        result = rules.resolve(
+            Action("test", "pc", params={"skill": "Noticing"}), state.to_json(), Dice(seed)
+        )
+        if "roll" in result.details:
+            setback = result.details.get("setback")
+            assert setback == (
+                None if result.success else 2 if result.details.get("natural") == 20 else 1
+            )
+            seen.add(setback)
+    assert {None, 1} <= seen

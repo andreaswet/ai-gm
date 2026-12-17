@@ -8,4 +8,4 @@
 
 **Why:** The approved redesign shows the latest rolls beside the story on desktop (issue #284). Players see what just happened without opening a drawer, and wide screens have room for it.
 
-**Status:** accepted
+**Status:** superseded by D-190 (the docked card; the 80rem breakpoint stays)

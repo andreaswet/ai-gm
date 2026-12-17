@@ -143,6 +143,7 @@ def test_only_the_loaded_prompt_versions_are_kept() -> None:
         "plan.v1.md",
         "task.v1.md",
         "way.v1.md",
+        "path.v1.md",
         "order.v1.md",
         "plan_report.v1.md",
         "focus.v1.md",

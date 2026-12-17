@@ -15,4 +15,4 @@
 
 **Why:** Andreas chose the narrator style ideas from Voyage as the next non-NPC improvement (2026-12-09), because they are small and improve every turn. "End on a hook" made quiet scenes end on made-up trouble; these rules let calm moments stay calm while keeping action turns moving.
 
-**Status:** accepted
+**Status:** accepted; amended by D-193

@@ -365,7 +365,7 @@ def test_a_failed_try_springs_the_tasks_trap() -> None:
     else:
         pytest.fail("no seed failed the try")
     sent = narrator.calls[0].messages[-1]["content"]
-    assert "The failure sprang a trap" in sent
+    assert "A failed try at a task here set off its trap" in sent
     again, _, _ = _turn(_state(trap=trap), seed)
     assert again.entities["pc"].attrs["hp"] == after.entities["pc"].attrs["hp"]  # replays
 
@@ -376,7 +376,7 @@ def test_a_success_springs_no_trap() -> None:
         after, _, narrator = _turn(_state(trap=trap), seed)
         if after.entities["mill"].attrs[TASKS][0].get("progress"):
             break
-    assert "sprang a trap" not in narrator.calls[0].messages[-1]["content"]
+    assert "set off its trap" not in narrator.calls[0].messages[-1]["content"]
 
 
 @pytest.mark.parametrize(

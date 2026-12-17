@@ -22,6 +22,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from string import Template
 
 from aigm.core import GameState, apply_delta, entity_title
 from aigm.dice import Dice
@@ -235,11 +236,12 @@ def task_deltas(
 
 
 def task_trap(
-    tried: Try, state: GameState, ruleset: Ruleset, dice: Dice
+    tried: Try, state: GameState, ruleset: Ruleset, dice: Dice, guide: str
 ) -> tuple[list[StateDelta], str, JSON | None]:
     """A failed try's harm (D-183): the task's ``trap`` springs on whoever tried, who rolls
     to avoid it as with a treasure's trap (issue #593). The deltas, the brief's line and the
-    row for the turn's outcome; nothing when the task has no trap or the rules can't roll it."""
+    row for the turn's outcome; nothing when the task has no trap or the rules can't roll it.
+    ``guide`` is the task_trap prompt."""
     trap = tried.task.get("trap")
     if not isinstance(trap, dict) or not isinstance(ruleset, (Traps)):
         return [], "", None
@@ -248,7 +250,7 @@ def task_trap(
     if tried.actor not in state.entities:
         return [], "", None
     result = ruleset.spring_trap(trap, tried.actor, state.to_json(), dice)
-    line = f"\nThe failure sprang a trap (code rolled it; tell only this): {result.summary}."
+    line = "\n" + Template(guide).safe_substitute(what=result.summary)
     return result.deltas, line, {**result.details, "line": result.summary}
 
 

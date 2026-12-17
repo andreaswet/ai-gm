@@ -426,6 +426,8 @@ class TurnPrompts:
     """How to list orders to companions in ``also``, added to the intent message (D-146)."""
     task: str = field(default_factory=lambda: load_fragment("task", 1))
     """How to name work at a task here, added to the intent message (D-145)."""
+    task_trap: str = field(default_factory=lambda: load_fragment("task_trap", 1))
+    """A failed task try's trap, rolled by code, for the narrator's brief (D-183)."""
     way: str = field(default_factory=lambda: load_fragment("way", 1))
     """While a task here blocks the way on, added to the narrator's brief (D-179)."""
     plan: str = field(default_factory=lambda: load_fragment("plan", 1))
@@ -1682,7 +1684,9 @@ class TurnPipeline:
             )
             new_state = _apply_scene(self.ruleset, new_state, counted, turn, laid, dropped)
             if not success:  # a failed try may spring the task's trap (D-183)
-                hurt, trap_text, row = task_trap(tried[0], new_state, self.ruleset, dice)
+                hurt, trap_text, row = task_trap(
+                    tried[0], new_state, self.ruleset, dice, self.prompts.task_trap
+                )
                 new_state = _apply_scene(self.ruleset, new_state, hurt, turn, laid, dropped)
                 task_text += trap_text
                 if row is not None:  # the turn's outcome tells it, as other traps (#622)

@@ -2386,20 +2386,21 @@ html:has(> body.web-play) { background: var(--leather-2); }
 .web-play .composer-tools:has(.button, .acts-note) {
   margin: 0;
   padding: var(--space-2);
-  border: var(--stroke) solid var(--rule);
+  border: var(--stroke) solid var(--muted);
   border-block-end-color: var(--paper-edge);
   border-radius: var(--radius-lg) var(--radius-lg) 0 0;
   background: var(--card);
 }
 .web-play .composer-tools .button { min-block-size: 2.75rem; padding-block: 0; }
 /* Without a text box (a waiting roll, the end) the tool row is a small panel of its own. */
-.web-play .single-play > .composer-tools { inline-size: fit-content; border-block-end-color: var(--rule); border-radius: var(--radius-lg); }
+.web-play .single-play > .composer-tools { inline-size: fit-content; border-block-end-color: var(--muted); border-radius: var(--radius-lg); }
 .web-play .say-box {
   padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
-  border-color: var(--rule);
+  border-color: var(--muted);
   border-radius: var(--radius-lg);
 }
 .web-play .composer-tools:has(.button, .acts-note) ~ .say-box { border-block-start: 0; border-radius: 0 0 var(--radius-lg) var(--radius-lg); }
+.web-play .composer-tools .acts-note { flex-basis: 100%; }
 .web-play .say-box textarea { padding-inline: 0; }
 .web-play .say-box textarea::placeholder { font-style: normal; }
 
@@ -2410,7 +2411,8 @@ html:has(> body.web-play) { background: var(--leather-2); }
 .web-play .finds:has(.find-line) { margin-block-start: var(--space-4); padding-block-start: var(--space-3); border-block-start: var(--stroke) solid var(--paper-edge); }
 .web-play .find-line { font: 600 1.3rem/1.3 var(--display); }
 .web-play .finds .fight-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-block-start: var(--space-2); }
-.web-play .finds .fight-actions .button { flex: none; inline-size: auto; padding-inline: var(--space-4); }
+.web-play .finds .fight-actions > .find-pick { flex: 0 1 auto; min-inline-size: 0; max-inline-size: 100%; }
+.web-play .finds .fight-actions .button { inline-size: auto; max-inline-size: 100%; padding-inline: var(--space-4); white-space: normal; text-align: start; }
 .web-play .find-more { flex-basis: 100%; }
 .web-play .find-more > summary { min-block-size: 2.75rem; align-content: center; }
 
@@ -2549,13 +2551,13 @@ html:has(> body.web-play) { background: var(--leather-2); }
     object-position: center 15%;
     font-size: 2.75rem;
   }
-  /* The fewer the people, the bigger the frames: the portraits fill the page. */
-  .web-play .single-play:not(:has(.fight-panel)) .cast-list:not(:has(> .name-plate:nth-child(4 of .name-plate))) > .name-plate { inline-size: 9rem; }
-  .web-play .single-play:not(:has(.fight-panel)) .cast-list:not(:has(> .name-plate:nth-child(4 of .name-plate))) > .name-plate :is(.face, .plate-portrait) { inline-size: 8rem; block-size: 10.25rem; font-size: 3.5rem; }
-  .web-play .single-play:not(:has(.fight-panel)) .cast-list:not(:has(> .name-plate:nth-child(3 of .name-plate))) > .name-plate { inline-size: 12rem; }
-  .web-play .single-play:not(:has(.fight-panel)) .cast-list:not(:has(> .name-plate:nth-child(3 of .name-plate))) > .name-plate :is(.face, .plate-portrait) { inline-size: 10.5rem; block-size: 13.5rem; font-size: 4.5rem; }
-  .web-play .single-play:not(:has(.fight-panel)) .cast-list:not(:has(> .name-plate:nth-child(2 of .name-plate))) > .name-plate { inline-size: 16rem; }
-  .web-play .single-play:not(:has(.fight-panel)) .cast-list:not(:has(> .name-plate:nth-child(2 of .name-plate))) > .name-plate :is(.face, .plate-portrait) { inline-size: 13.5rem; block-size: 17.25rem; font-size: 6rem; }
+  /* The fewer the people, the bigger the frames; each also shrinks to the room the page has. */
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list { --frame: min(6.5rem, 15vh); }
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list:not(:has(> .name-plate:nth-child(4 of .name-plate))) { --frame: min(8rem, 8vw, 19vh); }
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list:not(:has(> .name-plate:nth-child(3 of .name-plate))) { --frame: min(10.5rem, 11vw, 24vh); }
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list:not(:has(> .name-plate:nth-child(2 of .name-plate))) { --frame: min(13.5rem, 32vh); }
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list:not(:has(> .name-plate:nth-child(5 of .name-plate))) > .name-plate { inline-size: calc(var(--frame) + 1.5rem); }
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list:not(:has(> .name-plate:nth-child(5 of .name-plate))) > .name-plate :is(.face, .plate-portrait) { inline-size: var(--frame); block-size: calc(var(--frame) * 1.28); font-size: calc(var(--frame) * .43); }
   .web-play .single-play:not(:has(.fight-panel)) .cast-list > .name-plate .acts-pick[aria-pressed="true"] :is(.face, .plate-portrait) {
     border-color: var(--red);
     box-shadow: 0 0 0 2px var(--paper), 0 0 0 4px var(--red);
@@ -2576,7 +2578,7 @@ html:has(> body.web-play) { background: var(--leather-2); }
   .web-play .single-play:not(:has(.fight-panel)) .cast-list:has(> .name-plate:nth-child(5 of .name-plate)) > .name-plate :is(.extra-bar, .plate-role) { display: none; }
   .web-play .single-play:not(:has(.fight-panel)) .cast-list:has(> .name-plate:nth-child(5 of .name-plate)) > .name-plate > .cast-health meter { min-inline-size: 1.5rem; }
   /* If they still overflow, a fade in the page's foot is the visible edge of the scroll. */
-  .web-play .single-play:not(:has(.fight-panel)) .scene-rail:has(.cast-list > .name-plate:nth-child(3 of .name-plate))::after {
+  .web-play .single-play:not(:has(.fight-panel)) .scene-rail::after {
     content: "";
     position: sticky;
     inset-block-end: calc(-1 * var(--space-5));
@@ -2586,7 +2588,11 @@ html:has(> body.web-play) { background: var(--leather-2); }
     background: linear-gradient(transparent, var(--paper));
     pointer-events: none;
   }
-  /* The rolls are in the story's gloss lines; the docked card goes (D-190). */
+  /* Where the browser can tell, the fade shows only while there is more below. */
+  @supports (animation-timeline: scroll()) {
+    .web-play .single-play:not(:has(.fight-panel)) .scene-rail::after { opacity: 0; animation: page-fade linear both; animation-timeline: scroll(nearest block); }
+  }
+  /* The rolls are slips in the story; the docked card goes (D-190). */
   .web-play .dice-dock { display: none; }
   .web-play .single-play:has(.dice-dock) .fight-panel { max-block-size: 100%; }
   .web-play :is(.fight-controls, .fight-status) { border: 3px double var(--gold); background-color: var(--paper); background-image: var(--paper-grain); }
@@ -2595,3 +2601,5 @@ html:has(> body.web-play) { background: var(--leather-2); }
   .web-play .single-play > .undo-turn :is(summary, .muted) { color: var(--on-leather); }
   .web-play .single-play > .undo-turn :focus-visible { outline-color: var(--on-leather); }
 }
+
+@keyframes page-fade { 0%, 97% { opacity: 1; } 100% { opacity: 0; } }

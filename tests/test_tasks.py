@@ -13,7 +13,7 @@ from aigm.dice import Dice
 from aigm.llm import Completion, FakeProvider, Usage
 from aigm.memory import MemoryStore
 from aigm.pipeline import Providers, TurnPipeline, TurnPrompts
-from aigm.pipeline.tasks import TASKS, Try, open_tasks, task_deltas, task_try
+from aigm.pipeline.tasks import TASKS, Try, open_tasks, task_deltas, task_try, way_refusal
 from aigm.ruleset import Tasks
 from aigm.session.settings import SettingPackError, load_setting_pack
 
@@ -216,3 +216,83 @@ def test_a_task_item_matches_without_case() -> None:
     assert isinstance(tried, tuple)
     deltas, _ = task_deltas(tried[0], True, state, RS, UNITS, Dice(seed=1))
     assert {"rope": 2} in [d.value for d in deltas if d.path == "items"]
+
+
+DOOR = {
+    "id": "door",
+    "name": "Find the hidden door",
+    "roll": "Awareness",
+    "successes": 1,
+    "time": {"amount": 1, "unit": "stretch"},
+    "done": "A sarcophagus lid hides a stair down.",
+    "blocks": True,
+}
+
+
+def _waypoints(**task: object) -> GameState:
+    """A hub, a mission path inside it, and two waypoints on the path; the party at the
+    tomb, whose task blocks the way on."""
+    state = GameState(scene=Scene("tomb", ["pc"]))
+    state.add(Entity("depths", "place", {"name": "Depths", "scale": "region"}))
+    for pid, name, inside, scale in (
+        ("vault", "Vault", "depths", "location"),
+        ("path", "Path", "depths", "location"),
+        ("tomb", "Tomb", "path", "area"),
+        ("altar", "Altar", "path", "area"),
+        ("coffin", "Coffin", "tomb", "area"),
+    ):
+        state.add(Entity(pid, "place", {"name": name, "scale": scale, "inside": inside}))
+    state.entities["tomb"].attrs[TASKS] = [{**DOOR, **task}]
+    state.add(Entity("pc", "character", RS.new_character({"name": "Wren"})))
+    state.party = ["pc"]
+    return state
+
+
+def test_an_open_blocking_task_shuts_the_way_on_only() -> None:
+    state = _waypoints()
+    assert "Find the hidden door" in (way_refusal(state, state, "altar") or "")
+    for back in ("path", "vault", "coffin", "tomb"):
+        assert way_refusal(state, state, back) is None
+    made = state.copy()
+    made.add(Entity("ledge", "place", {"name": "Ledge", "scale": "area", "inside": "depths"}))
+    assert way_refusal(state, made, "ledge") is not None  # a place made this turn is onward
+    done = _waypoints(status="done")
+    assert way_refusal(state, done, "altar") is None  # done this turn: open at once
+    assert way_refusal(_waypoints(blocks=False), _waypoints(blocks=False), "altar") is None
+    at_path = _waypoints()
+    at_path.scene = Scene("path", ["pc"])
+    assert way_refusal(at_path, at_path, "altar") is None  # only from the tomb itself
+
+
+def test_a_turn_refuses_a_move_past_a_blocking_task() -> None:
+    usage = Usage(0, 0, 0.0)
+    extracted = {"deltas": [], "scene": {"location": "altar", "came_along": []}}
+    narrator = FakeProvider([Completion("You walk on.", usage)])
+    providers = Providers(
+        FakeProvider([Completion('{"kind":"freeform","foes":[],"surprise":[]}', usage)]),
+        narrator,
+        FakeProvider([Completion(json.dumps(extracted), usage)]),
+    )
+    with MemoryStore(":memory:") as memory:
+        pipeline = TurnPipeline(RS, providers, memory, TurnPrompts.load(), "pc")
+        result = pipeline.run("I walk on to the altar.", _waypoints(), 3)
+    assert result.state.scene.location == "tomb"
+    sent = narrator.calls[0].messages[-1]["content"]
+    assert "blocks the way on" in sent and "code keeps that way shut" in sent
+
+
+def test_a_pack_task_may_block_the_way(tmp_path: Path) -> None:
+    folder = tmp_path / "vale"
+    folder.mkdir()
+    head = 'name = "Vale"\n[[places]]\nid = "tomb"\nname = "Tomb"\nscale = "location"\n'
+    head += 'description = "A tomb."\n'
+    task = (
+        '[[places.tasks]]\nid = "door"\nname = "Find the door"\nroll = "Awareness"\n'
+        'successes = 1\ndone = "Found."\nblocks = true\n'
+    )
+    (folder / "setting.toml").write_text(head + task)
+    (place,) = load_setting_pack(folder).places
+    assert place.attrs[TASKS][0]["blocks"] is True
+    (folder / "setting.toml").write_text(head + task.replace("true", '"yes"'))
+    with pytest.raises(SettingPackError):
+        load_setting_pack(folder)

@@ -1178,6 +1178,8 @@ def _tasks(value: object, label: str, errors: list[str]) -> list[JSON]:
             errors.append(f"{where}: item must be an item's name")
         elif failed is not None and not (isinstance(failed, str) and failed.strip()):
             errors.append(f"{where}: failed must be text")
+        elif "blocks" in row and not isinstance(row["blocks"], bool):
+            errors.append(f"{where}: blocks must be true or false")
         elif any(t["id"] == texts["id"] for t in rows):
             errors.append(f"{where}: task IDs must be unique at a place")
         else:
@@ -1188,6 +1190,8 @@ def _tasks(value: object, label: str, errors: list[str]) -> list[JSON]:
                     task[key] = extra
             if failed is not None:
                 task["failed"] = " ".join(failed.split())
+            if row.get("blocks") is True:
+                task["blocks"] = True
             rows.append(task)
     return rows
 
@@ -1203,6 +1207,7 @@ TASK_KEYS = (
     "item",
     "done",
     "failed",
+    "blocks",
 )
 LAW_LIMIT = 12
 """Words in who keeps a place's law, such as "the town watch" (D-143)."""

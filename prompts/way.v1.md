@@ -1,0 +1,1 @@
+A task here blocks the way on, and code keeps that way shut until the task is done: the party can't find, open or take the way past it, or reach the next place, before then. Show the obstacle and let the party work at it; a failed try costs time and may bring on the dangers in this place's notes. The party may still go back the way it came.

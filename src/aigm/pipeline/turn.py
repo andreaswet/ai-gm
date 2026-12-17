@@ -256,6 +256,7 @@ from aigm.pipeline.tasks import (
     task_lines,
     task_schema,
     task_try,
+    way_refusal,
 )
 from aigm.pipeline.threats import Threat, threat_deltas
 from aigm.pipeline.treasure import (
@@ -419,6 +420,8 @@ class TurnPrompts:
     """How to list orders to companions in ``also``, added to the intent message (D-146)."""
     task: str = field(default_factory=lambda: load_fragment("task", 1))
     """How to name work at a task here, added to the intent message (D-145)."""
+    way: str = field(default_factory=lambda: load_fragment("way", 1))
+    """While a task here blocks the way on, added to the narrator's brief (D-179)."""
     plan: str = field(default_factory=lambda: load_fragment("plan", 1))
     """How to use the released parts of a hidden plan, in the narrator's brief (D-144)."""
     plan_report: str = field(default_factory=lambda: "\n\n" + load_fragment("plan_report", 1))
@@ -1444,9 +1447,12 @@ class TurnPipeline:
             for d in resolution.deltas
             if d.target == SCENE_TARGET and d.path == "location" and d.op == "set"
         ]
-        if not self.gates or not moves or not isinstance(moves[-1], str):
+        if not moves or not isinstance(moves[-1], str):
             return resolution
-        shut = gate_refusal(state, self.gates, state.pcs(self.player_id), moves[-1])
+        # An open task here can block the way on too (D-179).
+        shut = way_refusal(state, state, moves[-1])
+        if shut is None and self.gates:
+            shut = gate_refusal(state, self.gates, state.pcs(self.player_id), moves[-1])
         if shut is None:
             return resolution
         kept = _without_move(resolution.deltas)
@@ -1720,6 +1726,8 @@ class TurnPipeline:
         if open_tasks(new_state):
             brief += "\nTasks here (code counts each try; a try is rolled):\n"
             brief += task_lines(new_state)
+            if any(t.get("blocks") for _, t in open_tasks(new_state)):
+                brief += "\n" + self.prompts.way
         brief += goal_brief(
             new_state,
             self.goal,
@@ -1887,9 +1895,12 @@ class TurnPipeline:
             # The move goes first: who is left behind depends on whether it applied.
             moves = []
             if report.location and report.location != new_state.scene.location:
+                # An open task where the turn began can block the way on (D-179).
+                if way := way_refusal(state, new_state, report.location):
+                    dropped.append(DroppedDelta(report.raw, way))
                 # A gated place stays shut until the party holds its items (D-127).
                 # Hidden pieces taken this turn count, as they come before the move.
-                if self.gates and (
+                elif self.gates and (
                     shut := gate_refusal(
                         self._with_items(output, new_state, state.scene.location),
                         self.gates,

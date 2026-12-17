@@ -255,7 +255,11 @@ always = true
   each try (`time = { amount = 1, unit = "stretch" }` in the rules' clock
   units, `points = { wp = 1 }`, an `item` used up), and the `done` and
   optional `failed` texts. The rules roll each try; code counts it, charges
-  the cost and ends the task once.
+  the cost and ends the task once. With `blocks = true` the task bars the way
+  on (D-179): while it is open, a party at the place can't move on to a new
+  place or to another place beside it, only deeper in, back out, or elsewhere.
+  Use it for a waypoint's obstacle, such as a hidden door to find; leave out
+  `failures` so a failure costs time rather than ending the task.
 
 ```toml
 [[places.tasks]]

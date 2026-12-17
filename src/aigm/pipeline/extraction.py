@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import json
 import logging
 import re
@@ -794,11 +795,13 @@ def shown_deltas(
         # Only a being first met this turn is expanded into a group. Once made, each
         # member is its own character, listed by its own ID.
         new = entity is None or eid in fresh
-        ids = [eid, *(f"{eid}_{n}" for n in range(2, min(count, SHOWN_MAX) + 1) if new)]
-        for other in ids[1:]:
-            if other not in state.entities and other not in made and like["label"]:
-                made[other] = like
-                deltas.append(StateDelta("create", other, "", like))
+        ids = [eid]
+        free = (f"{eid}_{n}" for n in itertools.count(2))  # never someone else's ID
+        while new and like["label"] and len(ids) < min(count, SHOWN_MAX):
+            other = next(o for o in free if o not in state.entities and o not in made)
+            made[other] = like
+            deltas.append(StateDelta("create", other, "", like))
+            ids.append(other)
         for other in ids:
             known = state.entities.get(other)
             if other in present or other in left:

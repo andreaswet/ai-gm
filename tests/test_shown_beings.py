@@ -121,3 +121,11 @@ def test_a_group_member_who_left_stays_out() -> None:
         ["figure"],
     )
     assert not any(d.value == "figure_3" for d in deltas)
+
+
+def test_a_new_group_never_takes_in_someone_elses_id() -> None:
+    state = _state()
+    state.add(Entity("guard_2", "character", {"name": "Old Bert"}))
+    state, _ = _apply(state, [{"id": "guard", "label": "a gate guard", "count": 2}])
+    assert state.scene.present == ["pc", "guard", "guard_3"]
+    assert state.entities["guard_3"].attrs["label"] == "a gate guard"

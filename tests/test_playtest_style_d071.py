@@ -56,8 +56,8 @@ def test_props_are_spent_for_the_scene_but_not_elsewhere() -> None:
     assert _checks("Tova taps the cracked anvil too.", mill, spent)["spent in scene"].passed
 
 
-def test_narrator_v13_has_the_d071_rules_and_a_credit_line() -> None:
-    system = " ".join(load_prompt("narrator", 13).system.split())
+def test_narrator_v14_has_the_d071_rules_and_a_credit_line() -> None:
+    system = " ".join(load_prompt("narrator", 14).system.split())
     for rule in (
         "A quiet turn ends inside the moment.",
         "Never invent danger.",
@@ -72,7 +72,7 @@ def test_narrator_v13_has_the_d071_rules_and_a_credit_line() -> None:
         assert word.casefold() not in system.casefold()
 
 
-@pytest.mark.parametrize("version", [13])
+@pytest.mark.parametrize("version", [14])
 def test_the_runner_reports_the_new_checks_per_narrator_version(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, version: int
 ) -> None:

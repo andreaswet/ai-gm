@@ -12,7 +12,13 @@ from aigm.core import Entity, GameState, apply_delta
 from aigm.llm import Completion, FakeProvider, Usage
 from aigm.memory import MemoryStore
 from aigm.pipeline.extraction import LAST_PLACE
-from aigm.pipeline.intent import PLACED_FOES, START_FOE, place_foe_deltas
+from aigm.pipeline.intent import (
+    PLACED_FOES,
+    START_FOE,
+    WAITING_FOE,
+    place_foe_deltas,
+    start_foes_in,
+)
 from aigm.pipeline.turn import Providers, TurnPipeline, TurnPrompts, TurnResult
 from aigm.rulesets.simple_d6 import SimpleD6
 from aigm.session import CampaignSession
@@ -170,3 +176,23 @@ def test_foes_waiting_where_play_begins_are_there_before_the_first_action(
         tmp_path / "c.sqlite3", providers_factory=fake_providers, data_dir=tmp_path / "data"
     )
     assert reopened._state.scene.present == present
+
+
+def test_only_whole_words_make_a_new_character_a_waiting_foe() -> None:
+    waiting = {"altar": [Entity("altar_foe_1", "character", {"name": "Orc", START_FOE: "orc"})]}
+    state = _state("altar")
+    state.add(Entity("torchbearer", "character", {"label": "a human torchbearer"}))
+    state.add(Entity("grunts", "character", {"label": "two orcs"}))
+    state.scene.present += ["torchbearer", "grunts"]
+    for delta in place_foe_deltas(state, waiting, ["torchbearer", "grunts"]):
+        state = apply_delta(state, delta)
+    assert START_FOE not in state.entities["torchbearer"].attrs
+    assert state.entities["grunts"].attrs[START_FOE] == "orc"
+    assert "altar_foe_1" not in state.entities
+
+
+def test_waiting_foes_start_no_fight_on_the_first_turn() -> None:
+    state = _state("altar")
+    state.add(Entity("a", "character", {"name": "Cultist", START_FOE: "x", WAITING_FOE: "altar"}))
+    state.scene.present.append("a")
+    assert start_foes_in(state, ()) == ()

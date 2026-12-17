@@ -312,11 +312,16 @@ def start_foes_in(state: GameState, foes: tuple[Foe, ...]) -> tuple[Foe, ...]:
             distance=_start_distance(state, eid),
         )
         for eid in state.scene.present
-        if eid not in named and START_FOE in state.entities[eid].attrs
+        if eid not in named
+        and START_FOE in state.entities[eid].attrs
+        and WAITING_FOE not in state.entities[eid].attrs
     )
     return (*foes, *more)
 
 
+WAITING_FOE = "waiting_foe"
+"""A setting place's foe, by the place it waited at: no fight until the story starts one,
+not even on the first turn (D-180)."""
 PLACED_FOES = "placed_foes"
 """The campaign record's list of places whose waiting foes are in play (D-180)."""
 
@@ -347,6 +352,7 @@ def place_foe_deltas(
         if same := next((e for e in free if _is_foe(state.entities[e], foe, kind)), None):
             free.remove(same)
             deltas.append(StateDelta("set", same, START_FOE, kind))
+            deltas.append(StateDelta("set", same, WAITING_FOE, here))
             continue
         eid = foe.id  # an ID already in use, by anyone, gets a free one
         eid = (
@@ -355,7 +361,8 @@ def place_foe_deltas(
             else eid
         )
         taken.add(eid)
-        deltas.append(StateDelta("create", eid, "", {"kind": foe.kind, **foe.attrs}))
+        attrs = {**foe.attrs, WAITING_FOE: here}
+        deltas.append(StateDelta("create", eid, "", {"kind": foe.kind, **attrs}))
         deltas.append(StateDelta("add", SCENE_TARGET, "present", eid))
     record[PLACED_FOES] = [*placed, here]
     return [*deltas, StateDelta("set", CAMPAIGN_TARGET, "", record)]
@@ -365,9 +372,22 @@ def _is_foe(entity: Entity, foe: Entity, kind: str) -> bool:
     """Whether a character the extractor just made is the waiting ``foe`` (D-180)."""
     if entity.kind != "character" or START_FOE in entity.attrs:
         return False
-    told = _words(" ".join([entity.id, *(str(entity.attrs.get(k, "")) for k in ("name", "label"))]))
+    told = [
+        _words(str(text)).split()
+        for text in (entity.id, entity.attrs.get("name", ""), entity.attrs.get("label", ""))
+    ]
     names = {_words(str(foe.attrs.get("name", "")).rstrip("0123456789")), _words(kind)}
-    return any(n and n in told for n in names)
+    return any(_says(words, n.split()) for words in told for n in names if n)
+
+
+def _says(words: list[str], phrase: list[str]) -> bool:
+    """Whether ``words`` hold ``phrase`` as whole words, its last one maybe plural."""
+    size = len(phrase)
+    return any(
+        words[i : i + size - 1] == phrase[:-1]
+        and words[i + size - 1] in (phrase[-1], phrase[-1] + "s", phrase[-1] + "es")
+        for i in range(len(words) - size + 1)
+    )
 
 
 def _start_distance(state: GameState, eid: str) -> int:

@@ -274,6 +274,16 @@ always = true
   A task may also have a `trap = { skill = "Evade", damage = "2d6" }` (D-183):
   on each failed try it springs on whoever tried, who rolls that skill to avoid
   it and otherwise takes the damage, armor not helping, as a treasure's trap.
+  The damage may be a severity table instead (D-185): code rolls a die as big as
+  the last row's `up_to` and uses the first row at or above it.
+
+```toml
+trap = { skill = "Evade", damage = [
+  { up_to = 2, name = "Slight", dice = "1d6" },
+  { up_to = 5, name = "Moderate", dice = "2d6" },
+  { up_to = 6, name = "Severe", dice = "2d10" },
+] }
+```
 
 ```toml
 [[places.tasks]]

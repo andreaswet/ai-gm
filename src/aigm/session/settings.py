@@ -3,6 +3,7 @@
 import os
 import re
 import tomllib
+from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from threading import Lock
@@ -170,6 +171,8 @@ class SettingPack:
     """Named tables that rows and tables lead on to, by table ID (D-167)."""
     lore: tuple[LoreEntry, ...] = ()
     """The pack's lore entries from its ``lore`` folder, read-only (D-014, D-173)."""
+    place_foes: dict[str, tuple[StartFoe, ...]] = field(default_factory=dict)
+    """Foes waiting at a place, met the first time the party is there (D-180)."""
 
     @property
     def has_map_tab(self) -> bool:
@@ -390,6 +393,7 @@ def load_setting_pack(folder: Path) -> SettingPack:
     place_maps: dict[str, Path] = {}
     gates: dict[str, dict[str, int]] = {}
     threats: dict[str, Threat] = {}
+    place_foes: dict[str, tuple[StartFoe, ...]] = {}
     rows = data.get("places")
     if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
         errors.append("places must be a list of place tables")
@@ -418,6 +422,12 @@ def load_setting_pack(folder: Path) -> SettingPack:
             if place is not None and "threat" in row:
                 if (threat := _threat(row["threat"], place.id, errors)) is not None:
                     threats[place.id] = threat
+            if place is not None and "foes" in row:  # waiting there for the party (D-180)
+                foes = _start_foes(row["foes"], place.id, errors)
+                if any(foe.distance for foe in foes):
+                    errors.append(f"{place.id}: a place's foes take no distance")
+                elif foes:
+                    place_foes[place.id] = foes
             if place is not None and "notes" in row:
                 note = _limited(row, "notes", f"{place.id} notes", PLACE_NOTES_LIMIT, errors)
                 if note is not None:
@@ -511,6 +521,7 @@ def load_setting_pack(folder: Path) -> SettingPack:
         new_places,
         tables,
         lore,
+        place_foes=place_foes,
     )
 
 
@@ -897,19 +908,24 @@ def _starts(rows: object, state: GameState, errors: list[str]) -> tuple[Start, .
 
 
 def start_foes(start: Start, party_size: int) -> list[Entity]:
-    """The characters a start's foes are, present when play begins (D-129).
+    """The characters a start's foes are, present when play begins (D-129)."""
+    return foe_entities(f"{start.id}_foe", start.foes, party_size)
+
+
+def foe_entities(prefix: str, foes: Sequence[StartFoe], party_size: int) -> list[Entity]:
+    """The characters ``foes`` are, with IDs ``<prefix>_1`` and on (D-129, D-180).
 
     Each keeps its foe kind under :data:`START_FOE`, so the first fight gives it the rules
     pack's sheet. Several of one kind are numbered.
     """
     made: list[Entity] = []
-    for foe in start.foes:
+    for foe in foes:
         count = party_size if foe.count == PARTY else int(foe.count)
         for n in range(1, count + 1):
             name = f"{foe.name} {n}" if count > 1 else foe.name
             made.append(
                 Entity(
-                    f"{start.id}_foe_{len(made) + 1}",
+                    f"{prefix}_{len(made) + 1}",
                     "character",
                     {
                         "name": name,

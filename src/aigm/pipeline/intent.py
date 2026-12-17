@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import itertools
 import json
 import logging
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from typing import Any
 
-from aigm.core import GameState
+from aigm.core import CAMPAIGN_TARGET, SCENE_TARGET, Entity, GameState
 from aigm.pipeline.companions import COMPANION
 from aigm.pipeline.minds import MINDS_SCHEMA
 from aigm.ruleset import (
@@ -20,6 +21,7 @@ from aigm.ruleset import (
     START_FOE,
     Action,
     Foe,
+    StateDelta,
 )
 
 log = logging.getLogger("aigm.pipeline.turn")  # one logger for the whole turn, as before
@@ -310,9 +312,82 @@ def start_foes_in(state: GameState, foes: tuple[Foe, ...]) -> tuple[Foe, ...]:
             distance=_start_distance(state, eid),
         )
         for eid in state.scene.present
-        if eid not in named and START_FOE in state.entities[eid].attrs
+        if eid not in named
+        and START_FOE in state.entities[eid].attrs
+        and WAITING_FOE not in state.entities[eid].attrs
     )
     return (*foes, *more)
+
+
+WAITING_FOE = "waiting_foe"
+"""A setting place's foe, by the place it waited at: no fight until the story starts one,
+not even on the first turn (D-180)."""
+PLACED_FOES = "placed_foes"
+"""The campaign record's list of places whose waiting foes are in play (D-180)."""
+
+
+def place_foe_deltas(
+    state: GameState, waiting: Mapping[str, Sequence[Entity]], fresh: Sequence[str] = ()
+) -> list[StateDelta]:
+    """The foes a setting keeps at the party's place, put in the scene the first time the
+    party is there (D-180): code places them, so the hero can always target them.
+
+    ``waiting`` holds each place's foes as made for this party. Once placed, a place's
+    foes are never made again, even if they die or leave. ``fresh`` are the characters the
+    extractor created this turn: one present whose ID, name or label holds a waiting foe's
+    name or kind is taken as that foe, so the scene never holds the same foe twice.
+    """
+    here = state.scene.location
+    foes = waiting.get(here or "")
+    record = dict(state.campaign or {})
+    placed = record.get(PLACED_FOES)
+    placed = list(placed) if isinstance(placed, list) else []
+    if not foes or here in placed:
+        return []
+    free = [e for e in fresh if e in state.scene.present and e in state.entities]
+    deltas: list[StateDelta] = []
+    taken = set(state.entities)
+    for foe in foes:
+        kind = str(foe.attrs.get(START_FOE, ""))
+        if same := next((e for e in free if _is_foe(state.entities[e], foe, kind)), None):
+            free.remove(same)
+            deltas.append(StateDelta("set", same, START_FOE, kind))
+            deltas.append(StateDelta("set", same, WAITING_FOE, here))
+            continue
+        eid = foe.id  # an ID already in use, by anyone, gets a free one
+        eid = (
+            next(f"{eid}_{n}" for n in itertools.count(2) if f"{eid}_{n}" not in taken)
+            if eid in taken
+            else eid
+        )
+        taken.add(eid)
+        attrs = {**foe.attrs, WAITING_FOE: here}
+        deltas.append(StateDelta("create", eid, "", {"kind": foe.kind, **attrs}))
+        deltas.append(StateDelta("add", SCENE_TARGET, "present", eid))
+    record[PLACED_FOES] = [*placed, here]
+    return [*deltas, StateDelta("set", CAMPAIGN_TARGET, "", record)]
+
+
+def _is_foe(entity: Entity, foe: Entity, kind: str) -> bool:
+    """Whether a character the extractor just made is the waiting ``foe`` (D-180)."""
+    if entity.kind != "character" or START_FOE in entity.attrs:
+        return False
+    told = [
+        _words(str(text)).split()
+        for text in (entity.id, entity.attrs.get("name", ""), entity.attrs.get("label", ""))
+    ]
+    names = {_words(str(foe.attrs.get("name", "")).rstrip("0123456789")), _words(kind)}
+    return any(_says(words, n.split()) for words in told for n in names if n)
+
+
+def _says(words: list[str], phrase: list[str]) -> bool:
+    """Whether ``words`` hold ``phrase`` as whole words, its last one maybe plural."""
+    size = len(phrase)
+    return any(
+        words[i : i + size - 1] == phrase[:-1]
+        and words[i + size - 1] in (phrase[-1], phrase[-1] + "s", phrase[-1] + "es")
+        for i in range(len(words) - size + 1)
+    )
 
 
 def _start_distance(state: GameState, eid: str) -> int:

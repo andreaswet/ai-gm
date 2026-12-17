@@ -18,7 +18,7 @@ from aigm.pipeline.paths import Waypoint
 from aigm.pipeline.people import PERSONALITIES, Personality
 from aigm.pipeline.plan import Clue, Move, Plan
 from aigm.pipeline.prepared import RUMOR_LIMIT, Goal, Rumor
-from aigm.pipeline.tables import ROW_LIMIT, Row, Table
+from aigm.pipeline.tables import ROW_LIMIT, Asked, Row, Table
 from aigm.pipeline.threats import Threat
 from aigm.ruleset import FOE_DISTANCE_MAX, JSON, START_DISTANCE, RulesPackError
 
@@ -176,6 +176,8 @@ class SettingPack:
     """Foes waiting at a place, met the first time the party is there (D-180)."""
     waypoints: dict[str, Waypoint] = field(default_factory=dict)
     """Mission waypoints the party must reach in order, by place ID (D-184)."""
+    asks: dict[str, tuple[Asked, ...]] = field(default_factory=dict)
+    """Named tables the GM may ask for, by region place ID (D-186)."""
 
     @property
     def has_map_tab(self) -> bool:
@@ -490,6 +492,7 @@ def load_setting_pack(folder: Path) -> SettingPack:
     tables = _tables(data.get("tables", []), errors)
     encounters = _by_region(data.get("encounters", []), "encounters", tables, state, errors)
     new_places = _by_region(data.get("new_places", []), "new_places", tables, state, errors)
+    asks = _asks(data.get("asks", []), tables, state, errors)
     omens = _rows(data.get("omens", []), "omens", errors)
     plan = _plan(data["plan"], state, errors) if "plan" in data else None
     in_order = data.get("rumors_in_order", False)
@@ -533,29 +536,34 @@ def load_setting_pack(folder: Path) -> SettingPack:
         lore,
         place_foes=place_foes,
         waypoints=waypoints,
+        asks=asks,
     )
 
 
 def _rows(rows: object, label: str, errors: list[str]) -> tuple[Row, ...]:
-    """Table rows: each a ``text``, an optional whole-number ``weight`` and optional
-    ``then``, the IDs of tables rolled after it (D-128, D-167)."""
+    """Table rows: each a ``text``, an optional whole-number ``weight``, optional
+    ``then``, the IDs of tables rolled after it (D-128, D-167), and optional ``treasure``,
+    the cards code draws when it comes up (D-186)."""
     if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
         errors.append(f"{label} must be a list of row tables")
         return ()
     out: list[Row] = []
     for index, row in enumerate(rows, 1):
         where = f"{label} row {index}"
-        if unknown := row.keys() - {"text", "weight", "then"}:
+        if unknown := row.keys() - {"text", "weight", "then", "treasure"}:
             errors.append(f"{where}: unknown fields {', '.join(sorted(unknown))}")
         if "text" not in row:
             errors.append(f"{where} text must be non-empty text")
         text = _limited(row, "text", f"{where} text", ROW_LIMIT, errors)
         weight = row.get("weight", 1)
         then = _ids(row.get("then", []), f"{where} then", errors)
+        treasure = row.get("treasure", 0)
         if type(weight) is not int or weight < 1:
             errors.append(f"{where}: weight must be a whole number of at least 1")
+        elif not (type(treasure) is int and 0 <= treasure <= 6):
+            errors.append(f"{where}: treasure must be 0 to 6 cards")
         elif text is not None:
-            out.append(Row(" ".join(text.split()), weight, then))
+            out.append(Row(" ".join(text.split()), weight, then, treasure))
     return tuple(out)
 
 
@@ -630,6 +638,43 @@ def _no_loops(tables: dict[str, Table], errors: list[str]) -> None:
             if tid not in seen:
                 seen.add(tid)
                 todo += leads(tid)
+
+
+ASK_LIMIT = 30
+"""Words in a table's ``ask``."""
+
+
+def _asks(
+    raw: object, tables: dict[str, Table], state: GameState, errors: list[str]
+) -> dict[str, tuple[Asked, ...]]:
+    """Optional ``[[asks]]``: a ``region``, a named ``table`` the GM may ask for there,
+    ``ask`` (when to ask) and ``on_success`` (rolled only after a success) (D-186)."""
+    if not isinstance(raw, list) or not all(isinstance(t, dict) for t in raw):
+        errors.append("asks must be a list of tables")
+        return {}
+    out: dict[str, list[Asked]] = {}
+    for index, entry in enumerate(raw, 1):
+        region, table = entry.get("region"), entry.get("table")
+        where = f"asks {table or index}"
+        if unknown := entry.keys() - {"region", "table", "ask", "on_success"}:
+            errors.append(f"{where}: unknown fields {', '.join(sorted(unknown))}")
+        place = state.entities.get(str(region))
+        if place is None or place.kind != "place" or place.scale != "region":
+            errors.append(f"{where}: region must name a region in the pack")
+            continue
+        if not isinstance(table, str) or table not in tables:
+            errors.append(f"{where}: table must name one of the pack's tables")
+            continue
+        ask = _limited(entry, "ask", f"{where} ask", ASK_LIMIT, errors)
+        on_success = entry.get("on_success", False)
+        if ask is None or not isinstance(on_success, bool):
+            errors.append(f"{where}: needs ask text, and on_success true or false")
+            continue
+        if any(a.table == table for a in out.get(region, [])):
+            errors.append(f"{where}: asked twice in one region")
+            continue
+        out.setdefault(region, []).append(Asked(table, " ".join(ask.split()), on_success))
+    return {k: tuple(v) for k, v in out.items()}
 
 
 def _by_region(

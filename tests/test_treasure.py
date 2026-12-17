@@ -423,3 +423,23 @@ def test_a_setting_place_may_hold_treasure_cards(tmp_path: Path) -> None:
 
 def test_the_deck_module_lists_every_category() -> None:
     assert set(deck.EFFECTS) == {"weapon", "armor", "worn", "carried", "potion", "clue"}
+
+
+def test_an_asked_table_row_lays_treasure_cards_here(rs: D20) -> None:
+    from aigm.pipeline.tables import Asked, Row, Table
+
+    usage = Usage(0, 0, 0.0)
+    state = _state(0)
+    state.add(Entity("deep", "place", {"name": "Deep", "scale": "region"}))
+    state.entities["vault"].attrs["inside"] = "deep"
+    providers = Providers(
+        FakeProvider([Completion('{"kind": "freeform", "table": "cache"}', usage)]),
+        FakeProvider([Completion("You find a cache.", usage)]),
+        FakeProvider([Completion('{"deltas": []}', usage)]),
+    )
+    with MemoryStore(":memory:") as memory:
+        pipeline = TurnPipeline(rs, providers, memory, TurnPrompts.load(), "pc")
+        pipeline.tables = {"cache": Table((Row("A hidden cache", treasure=2),))}
+        pipeline.asks = {"deep": (Asked("cache", "when the party searches"),)}
+        result = pipeline.run("I search the vault.", state, 4)
+    assert sum(result.state.entities["vault"].attrs[ITEMS].values()) >= 2

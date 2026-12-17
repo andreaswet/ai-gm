@@ -20,11 +20,15 @@ from aigm.pipeline.prepared import Goal
 from aigm.pipeline.tables import (
     MADE_UP,
     TABLE,
+    Asked,
     Row,
     Table,
+    asked_here,
+    asked_schema,
     encounter,
     omen_mark,
     omen_open,
+    roll_asked,
     roll_row,
     roll_table,
 )
@@ -314,3 +318,70 @@ def test_a_failed_action_brings_no_new_place() -> None:
         seen.add(success)
         assert ("comes into a new place" in sent) == success
     assert seen == {True, False}
+
+
+SEARCH = {
+    "search": Table((Row("A hidden cache", treasure=2), Row("A loose stone, nothing more"))),
+}
+ASKS = {"mereward": (Asked("search", "when the party searches with success", True),)}
+
+
+def test_an_asked_table_is_offered_only_in_its_region() -> None:
+    assert asked_here(_state(), ASKS) == list(ASKS["mereward"])
+    assert asked_here(_state("lone"), ASKS) == []
+    schema = asked_schema(asked_here(_state(), ASKS)) or {}
+    assert schema["table"]["enum"] == ["search"] and "searches" in schema["table"]["description"]
+    assert asked_schema([]) is None
+
+
+def test_an_asked_table_rolls_its_treasure_and_waits_for_success() -> None:
+    offered = ASKS["mereward"]
+    rolls = {roll_asked("search", offered, SEARCH, True, Dice(seed)) for seed in range(20)}
+    assert rolls == {("A hidden cache", 2), ("A loose stone, nothing more", 0)}
+    assert roll_asked("search", offered, SEARCH, False, Dice(1)) is None
+    assert roll_asked("search", offered, SEARCH, None, Dice(1)) is None
+    assert roll_asked("vault", offered, SEARCH, True, Dice(1)) is None
+    anytime = (Asked("search", "any time"),)
+    assert roll_asked("search", anytime, SEARCH, False, Dice(1)) is not None
+
+
+def test_a_turn_rolls_the_asked_table_for_the_narrator() -> None:
+    ask = {"kind": "test", "actor": "pc", "params": {"attribute": "body"}, "table": "search"}
+    seen = set()
+    for seed in range(12):
+        sent, result = _turn(seed, ask, _state(), asks=ASKS, tables=SEARCH)
+        success = result.event.resolution.success
+        seen.add(success)
+        assert ("rolled on the setting's search table" in sent) == success
+    assert seen == {True, False}
+
+
+ASKED = (
+    NAMED
+    + """
+[[tables]]
+id = "cache"
+rows = [{ text = "A hidden cache", treasure = 2 }]
+
+[[asks]]
+region = "mereward"
+table = "cache"
+ask = "when the party searches a room and the roll succeeds"
+on_success = true
+"""
+)
+
+
+def test_the_pack_reads_asked_tables(tmp_path: Path) -> None:
+    pack = load_setting_pack(_pack(tmp_path, ASKED))
+    assert pack.tables["cache"].rows == (Row("A hidden cache", treasure=2),)
+    (asked,) = pack.asks["mereward"]
+    assert asked == Asked("cache", "when the party searches a room and the roll succeeds", True)
+    for old, new in (
+        ('table = "cache"', 'table = "gone"'),
+        ('region = "mereward"\ntable = "cache"', 'region = "alderbank"\ntable = "cache"'),
+        ("treasure = 2", "treasure = 9"),
+        ("on_success = true", "on_success = 1"),
+    ):
+        with pytest.raises(SettingPackError):
+            load_setting_pack(_pack(tmp_path / new[:4].strip('"= '), ASKED.replace(old, new)))

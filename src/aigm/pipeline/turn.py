@@ -242,13 +242,17 @@ from aigm.pipeline.story import (
 from aigm.pipeline.tables import (
     NEW_PLACE_SCHEMA,
     OMEN_SCHEMA,
+    Asked,
     Row,
     Table,
+    asked_here,
+    asked_schema,
     encounter,
     encounter_brief,
     omen_mark,
     omen_open,
     region_table,
+    roll_asked,
     roll_row,
     roll_table,
 )
@@ -268,6 +272,7 @@ from aigm.pipeline.tasks import (
 from aigm.pipeline.threats import Threat, threat_deltas
 from aigm.pipeline.treasure import (
     NAMED_SCHEMA,
+    TREASURE,
     clues_brief,
     draw_deltas,
     finds_brief,
@@ -402,6 +407,8 @@ class TurnPrompts:
     omen: str = field(default_factory=lambda: load_fragment("omen", 1))
     """An omen the GM asked for, added to the narrator's brief (D-128)."""
     new_place: str = field(default_factory=lambda: load_fragment("new_place", 1))
+    asked: str = field(default_factory=lambda: load_fragment("asked", 1))
+    """A table the GM asked for, rolled by code, for the narrator's brief (D-186)."""
     """A new place the GM asked for, rolled on the region's table (D-167)."""
     piece: str = field(default_factory=lambda: load_fragment("piece", 1))
     """How to handle a hidden piece at its site, added to the narrator's brief (D-127)."""
@@ -611,6 +618,8 @@ class TurnPipeline:
     """The setting's tables for a new place, by region place ID (D-167)."""
     tables: Mapping[str, Table] = field(default_factory=dict)
     """The setting's named tables, which rows and tables may lead on to (D-167)."""
+    asks: Mapping[str, Sequence[Asked]] = field(default_factory=dict)
+    """Named tables the GM may ask for, by region place ID (D-186)."""
     omens: Sequence[Row] = ()
     """The setting's omen table, until the campaign goal is reached (D-128)."""
     threats: Mapping[str, Threat] = field(default_factory=dict)
@@ -717,6 +726,7 @@ class TurnPipeline:
                             if region_table(state, self.new_places)
                             else {}
                         ),
+                        **(asked_schema(asked_here(state, self.asks)) or {}),
                     },
                 ),
             )
@@ -1749,6 +1759,27 @@ class TurnPipeline:
                 brief += "\n" + Template(self.prompts.new_place).safe_substitute(text=rolled)
             else:
                 log.warning("turn %d: refused a new place: no table here", turn)
+        # 3e'. A table the GM asked for, rolled by code; treasure it gives lies here (D-186).
+        if isinstance(intent_out, dict) and "table" in intent_out:
+            success = resolution.success if resolution is not None else None
+            offered = asked_here(state, self.asks)
+            rolled_ask = roll_asked(intent_out["table"], offered, self.tables, success, dice)
+            if rolled_ask is None:
+                log.info("turn %d: no table roll for %r", turn, intent_out["table"])
+            else:
+                text, cards = rolled_ask
+                here = new_state.scene.location
+                if cards and here in new_state.entities:
+                    laid_here = [StateDelta("set", here, TREASURE, cards)]
+                    new_state = _apply_scene(
+                        self.ruleset, new_state, laid_here, turn, laid, dropped
+                    )
+                    drawn_here = draw_deltas(new_state, self.ruleset, dice)
+                    new_state = _apply_scene(
+                        self.ruleset, new_state, drawn_here, turn, laid, dropped
+                    )
+                name = str(intent_out["table"]).replace("_", " ")
+                brief += "\n" + Template(self.prompts.asked).safe_substitute(name=name, text=text)
         took_part = {acting, *(a.actor for a, _ in also)}
         pcs_then = state.pcs(self.player_id)
         for done in (resolution, *parts):  # others the ruleset says took part (issue #201)

@@ -22,11 +22,12 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from string import Template
 
 from aigm.core import GameState, apply_delta, entity_title
 from aigm.dice import Dice
 from aigm.pipeline.items import ITEMS, _key, carried
-from aigm.ruleset import JSON, Action, ClockUnit, Ruleset, StateDelta, Tasks
+from aigm.ruleset import JSON, Action, ClockUnit, Ruleset, StateDelta, Tasks, Traps
 
 TASKS = "tasks"
 TASK_ROLLED = "task_roll"
@@ -45,6 +46,7 @@ KEYS = (
     "done",
     "failed",
     "blocks",
+    "trap",
 )
 """What a pack may write for a task; code adds progress, fails and status."""
 
@@ -231,6 +233,25 @@ def task_deltas(
         f"\nA try at a task (code counted it; describe only this): {line}. The try cost "
         f"{_spent(tried.task)}." + "".join(f" {n}." for n in notes)
     )
+
+
+def task_trap(
+    tried: Try, state: GameState, ruleset: Ruleset, dice: Dice, guide: str
+) -> tuple[list[StateDelta], str, JSON | None]:
+    """A failed try's harm (D-183): the task's ``trap`` springs on whoever tried, who rolls
+    to avoid it as with a treasure's trap (issue #593). The deltas, the brief's line and the
+    row for the turn's outcome; nothing when the task has no trap or the rules can't roll it.
+    ``guide`` is the task_trap prompt."""
+    trap = tried.task.get("trap")
+    if not isinstance(trap, dict) or not isinstance(ruleset, (Traps)):
+        return [], "", None
+    if not isinstance(ruleset, Tasks) or ruleset.task_action(tried.actor, trap["skill"]) is None:
+        return [], "", None
+    if tried.actor not in state.entities:
+        return [], "", None
+    result = ruleset.spring_trap(trap, tried.actor, state.to_json(), dice)
+    line = "\n" + Template(guide).safe_substitute(what=result.summary)
+    return result.deltas, line, {**result.details, "line": result.summary}
 
 
 def _spent(t: JSON) -> str:

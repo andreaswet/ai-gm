@@ -260,6 +260,7 @@ from aigm.pipeline.tasks import (
     task_deltas,
     task_lines,
     task_schema,
+    task_trap,
     task_try,
     way_refusal,
 )
@@ -425,6 +426,8 @@ class TurnPrompts:
     """How to list orders to companions in ``also``, added to the intent message (D-146)."""
     task: str = field(default_factory=lambda: load_fragment("task", 1))
     """How to name work at a task here, added to the intent message (D-145)."""
+    task_trap: str = field(default_factory=lambda: load_fragment("task_trap", 1))
+    """A failed task try's trap, rolled by code, for the narrator's brief (D-183)."""
     way: str = field(default_factory=lambda: load_fragment("way", 1))
     """While a task here blocks the way on, added to the narrator's brief (D-179)."""
     plan: str = field(default_factory=lambda: load_fragment("plan", 1))
@@ -1644,7 +1647,8 @@ class TurnPipeline:
         new_state = _apply_scene(self.ruleset, new_state, came_home, turn, laid, dropped)
 
         # 4. Retrieve memory for this scene
-        brief = self.ruleset.narration_brief(resolution) if resolution else NO_MECHANICS
+        mechanics = self.ruleset.narration_brief(resolution) if resolution else NO_MECHANICS
+        brief = mechanics
         brief += "".join(
             "\n" + Template(self.prompts.trap).safe_substitute(what=line) for line in caught
         )
@@ -1680,6 +1684,18 @@ class TurnPipeline:
                 tried[0], success, new_state, self.ruleset, units, dice
             )
             new_state = _apply_scene(self.ruleset, new_state, counted, turn, laid, dropped)
+            if not success:  # a failed try may spring the task's trap (D-183)
+                hurt, trap_text, row = task_trap(
+                    tried[0], new_state, self.ruleset, dice, self.prompts.task_trap
+                )
+                new_state = _apply_scene(self.ruleset, new_state, hurt, turn, laid, dropped)
+                task_text += trap_text
+                if row is not None:  # the turn's outcome tells it, as other traps (#622)
+                    rows = [*(resolution.details.get("traps") or []), row]
+                    resolution = replace(resolution, details={**resolution.details, "traps": rows})
+                    # The rules' lines again, so who the trap dropped is told as they are now.
+                    redone = self.ruleset.narration_brief(resolution)
+                    brief, mechanics = brief.replace(mechanics, redone, 1), redone
         # A place's threat grows with time spent there, a task's time too (D-160).
         grown, threat_text = threat_deltas(state, new_state, self.threats, units)
         new_state = _apply_scene(self.ruleset, new_state, grown, turn, laid, dropped)

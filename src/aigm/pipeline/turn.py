@@ -2007,7 +2007,7 @@ class TurnPipeline:
         new_state = _apply_scene(self.ruleset, new_state, waiting, turn, extracted, dropped)
         # Where the party now stands, on the trail of its waypoints (D-184).
         if self.waypoints:
-            walked = trail_deltas(new_state)
+            walked = trail_deltas(new_state, state.scene.location)
             new_state = _apply_scene(self.ruleset, new_state, walked, turn, extracted, dropped)
         # 6b'. Deaths outside a fight (#305): checked by code, before the upkeep below.
         died, bad_deaths = death_deltas(output, new_state, new_state.pcs(self.player_id))

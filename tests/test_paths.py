@@ -72,6 +72,9 @@ def test_the_trail_keeps_each_first_arrival() -> None:
     state.scene.location = "vault"  # back again: already on the trail
     assert trail_deltas(state) == [] and trail(state) == ["vault", "path"]
     assert trail(_state()) == ["vault"]  # where the party stands counts before it is saved
+    moved = _state("ledge")  # the first turn left the start for a new place
+    (delta,) = trail_deltas(moved, "tomb")
+    assert delta.value[TRAIL] == ["tomb", "ledge"]
 
 
 def test_a_campaign_starting_at_a_waypoint_may_go_on() -> None:

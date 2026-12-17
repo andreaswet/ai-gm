@@ -36,13 +36,18 @@ def trail(state: GameState) -> list[str]:
     return [*kept, here] if here and here not in kept else kept
 
 
-def trail_deltas(state: GameState) -> list[StateDelta]:
-    """The party's place added to the trail the first time it stands there."""
+def trail_deltas(state: GameState, came_from: str | None = None) -> list[StateDelta]:
+    """The places the party stood at this turn added to the trail, each the first time:
+    ``came_from``, where the turn began, then where it stands now."""
     saved = (state.campaign or {}).get(TRAIL)
-    if isinstance(saved, list) and state.scene.location in saved:
+    kept = [p for p in saved if isinstance(p, str)] if isinstance(saved, list) else []
+    walked = list(kept)
+    for place in (came_from, state.scene.location):
+        if place and place not in walked:
+            walked.append(place)
+    if walked == kept:
         return []
-    record = {**(state.campaign or {}), TRAIL: trail(state)}
-    return [StateDelta("set", CAMPAIGN_TARGET, "", record)] if record[TRAIL] else []
+    return [StateDelta("set", CAMPAIGN_TARGET, "", {**(state.campaign or {}), TRAIL: walked})]
 
 
 def _found(state: GameState, point: Waypoint, known: Collection[str]) -> int | None:

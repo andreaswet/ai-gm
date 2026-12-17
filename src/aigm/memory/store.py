@@ -13,6 +13,15 @@ from aigm.core import SCENE_TARGET, Entity, Event, GameState, NarratorInput, Sce
 from aigm.memory.records import EntityRecord, EventRecord, RetrievedMemory, UsageTotals
 from aigm.memory.schema import check_version, create_schema
 
+# Words too common to say what a turn is about. Every turn's narration has them, so a
+# query that keeps them finds every old turn, and a quiet turn fills its search slots
+# with noise the narrator pays to read.
+_COMMON_WORDS = frozenset(
+    """a an and are as at be but by do for from go goes going has have he her him his i
+    in into is it its me my of on or our she so that the their them then there they this
+    to up was we were what when where who will with you your""".split()
+)
+
 
 class MemoryStore:
     """Open a campaign database. Use as a context manager to close it automatically."""
@@ -378,12 +387,13 @@ class MemoryStore:
     def retrieve(self, scene: Scene, query: str, k: int) -> RetrievedMemory:
         """Return present entities and up to k ranked matches.
 
-        Query terms match word forms ("goblins" finds "goblin"). A present entity is
-        not repeated as a search hit.
+        Query terms match word forms ("goblins" finds "goblin"); common words such as
+        "the" or "you" are left out. A present entity is not repeated as a search hit.
         """
         if k < 0:
             raise ValueError("k must be non-negative")
-        terms = dict.fromkeys(re.findall(r"[^\W_]+", query))
+        words = re.findall(r"[^\W_]+", query)
+        terms = dict.fromkeys(w for w in words if w.lower() not in _COMMON_WORDS)
         match = " OR ".join(f'"{term}"' for term in terms)
 
         entity_ids = set(scene.present)

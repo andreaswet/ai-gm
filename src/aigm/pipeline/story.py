@@ -35,13 +35,18 @@ def story_of(event: Event) -> str | None:
 
 def latest_story(memory: _Events, last_turn: int) -> str:
     """The newest story so far written up to ``last_turn``, the latest saved turn."""
+    return story_and_turn(memory, last_turn)[0]
+
+
+def story_and_turn(memory: _Events, last_turn: int) -> tuple[str, int]:
+    """The newest story so far up to ``last_turn`` and the turn it covers to; 0 if none."""
     due = last_turn - last_turn % STORY_EVERY
     while due > 0:
         found = memory.recent_events(1, last_turn - due)
         if found and found[0].turn == due and (story := story_of(found[0])):
-            return story
+            return story, due
         due -= STORY_EVERY  # that rewrite failed: the one before still stands
-    return ""
+    return "", 0
 
 
 def story_turns(earlier: Sequence[Event], turn: int, narration: str) -> str:

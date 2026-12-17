@@ -217,6 +217,7 @@ from aigm.pipeline.render import (
     _acting_pcs,
     _here_and_now,
     _narrator_input,
+    _narrator_memory,
     _overlay,
     _passive_pcs,
     _render_actor,
@@ -231,7 +232,7 @@ from aigm.pipeline.story import ROLE as SUMMARY
 from aigm.pipeline.story import (
     STORY_EVERY,
     capped,
-    latest_story,
+    story_and_turn,
     story_due,
     story_turns,
 )
@@ -1739,8 +1740,10 @@ class TurnPipeline:
             self.memory.retrieve(new_state.scene, query, self.retrieve_k), state, new_state
         )
         memory = _without_turns(memory, {e.turn for e in recent})
-        memory = _here_and_now(memory, new_state, query)
-        story = latest_story(self.memory, state.turn) if self.providers.summary else ""
+        story, story_turn = (
+            story_and_turn(self.memory, state.turn) if self.providers.summary else ("", 0)
+        )
+        memory = _narrator_memory(_here_and_now(memory, new_state, query), story_turn)
 
         # 5. Narrate (prose only; cannot change state)
         # This turn's mind lines, from the intent call (D-070); a pressed button has none.

@@ -67,6 +67,16 @@ def test_the_foes_are_placed_once_when_the_party_is_there() -> None:
     assert place_foe_deltas(state, waiting) == []  # never made again
 
 
+def test_a_waiting_foe_whose_id_is_taken_gets_a_free_one() -> None:
+    waiting = {"altar": [Entity("altar_foe_1", "character", {"name": "Cultist", START_FOE: "x"})]}
+    state = _state("altar")
+    state.add(Entity("altar_foe_1", "character", {"name": "Someone else"}))
+    for delta in place_foe_deltas(state, waiting):
+        state = apply_delta(state, delta)
+    assert state.entities["altar_foe_1_2"].attrs["name"] == "Cultist"
+    assert "altar_foe_1_2" in state.scene.present
+
+
 def test_four_cultists_are_in_the_scene_after_a_turn_there(tmp_path: Path) -> None:
     _pack(tmp_path, start="east_landing")
     game = CampaignSession.create(

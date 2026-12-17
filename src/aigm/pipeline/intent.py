@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import json
 import logging
 from collections.abc import Mapping, Sequence
@@ -340,16 +341,22 @@ def place_foe_deltas(
         return []
     free = [e for e in fresh if e in state.scene.present and e in state.entities]
     deltas: list[StateDelta] = []
+    taken = set(state.entities)
     for foe in foes:
-        if foe.id in state.entities:
-            continue
         kind = str(foe.attrs.get(START_FOE, ""))
         if same := next((e for e in free if _is_foe(state.entities[e], foe, kind)), None):
             free.remove(same)
             deltas.append(StateDelta("set", same, START_FOE, kind))
             continue
-        deltas.append(StateDelta("create", foe.id, "", {"kind": foe.kind, **foe.attrs}))
-        deltas.append(StateDelta("add", SCENE_TARGET, "present", foe.id))
+        eid = foe.id  # an ID already in use, by anyone, gets a free one
+        eid = (
+            next(f"{eid}_{n}" for n in itertools.count(2) if f"{eid}_{n}" not in taken)
+            if eid in taken
+            else eid
+        )
+        taken.add(eid)
+        deltas.append(StateDelta("create", eid, "", {"kind": foe.kind, **foe.attrs}))
+        deltas.append(StateDelta("add", SCENE_TARGET, "present", eid))
     record[PLACED_FOES] = [*placed, here]
     return [*deltas, StateDelta("set", CAMPAIGN_TARGET, "", record)]
 

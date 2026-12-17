@@ -1333,7 +1333,7 @@ class CampaignSession:
             pipeline.place_notes = self.setting.place_notes
             party = len(self._state.pcs(self._player_id))
             pipeline.place_foes = {
-                place: foe_entities(f"{place}_foe", foes, party)
+                place: foe_entities(f"{place}_waiting_foe", foes, party)
                 for place, foes in self.setting.place_foes.items()
             }
             pipeline.background = self.setting.background

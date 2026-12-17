@@ -1945,6 +1945,11 @@ class TurnPipeline:
             log.warning("turn %d: dropped extracted delta %r: %s", turn, proposal, reason)
             dropped.append(DroppedDelta(proposal, reason or "invalid"))
 
+        # Where the party stood so far this turn goes on the trail before the extractor's
+        # move is checked against it (D-184).
+        if self.waypoints:
+            walked = trail_deltas(new_state, state.scene.location, *ruled_arrivals)
+            new_state = _apply_scene(self.ruleset, new_state, walked, turn, extracted, dropped)
         # Who was here before anyone left: a job can be offered by someone who then goes.
         was_here = list(new_state.scene.present)
         # 6b. Scene changes, after new entities exist; each is validated like any delta. A
@@ -2016,9 +2021,9 @@ class TurnPipeline:
         fresh = [e for e in new_state.entities if e not in state.entities]
         waiting = place_foe_deltas(new_state, self.place_foes, fresh)
         new_state = _apply_scene(self.ruleset, new_state, waiting, turn, extracted, dropped)
-        # Where the party now stands, on the trail of its waypoints (D-184).
+        # Where the party now stands, on the trail too (D-184).
         if self.waypoints:
-            walked = trail_deltas(new_state, state.scene.location, *ruled_arrivals)
+            walked = trail_deltas(new_state)
             new_state = _apply_scene(self.ruleset, new_state, walked, turn, extracted, dropped)
         # 6b'. Deaths outside a fight (#305): checked by code, before the upkeep below.
         died, bad_deaths = death_deltas(output, new_state, new_state.pcs(self.player_id))

@@ -3,16 +3,18 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
 from aigm import registry
-from aigm.core import CAMPAIGN_TARGET, Entity, GameState, Scene
+from aigm.core import CAMPAIGN_TARGET, SCENE_TARGET, Entity, GameState, Scene
 from aigm.llm import Completion, FakeProvider, Usage
 from aigm.memory import MemoryStore
 from aigm.pipeline import Providers, TurnPipeline, TurnPrompts
 from aigm.pipeline.paths import TRAIL, Waypoint, path_brief, path_refusal, trail, trail_deltas
+from aigm.ruleset import StateDelta
 from aigm.session.settings import SettingPackError, load_setting_pack
 
 SAMPLE = Path(__file__).resolve().parents[1] / "playtests" / "rules" / "sample"
@@ -132,3 +134,33 @@ def test_a_pack_place_may_name_its_path(tmp_path: Path) -> None:
 def _write(folder: Path, text: str) -> Path:
     (folder / "setting.toml").write_text(text)
     return folder
+
+
+class _Moves:
+    """The sample d20 rules, but every action also moves the party to the ledge."""
+
+    def __getattr__(self, name: str) -> object:
+        return getattr(RS, name)
+
+    def resolve(self, action, state, dice):  # type: ignore[no-untyped-def]
+        result = RS.resolve(action, state, dice)
+        move = StateDelta("set", SCENE_TARGET, "location", "ledge")
+        return replace(result, deltas=[*result.deltas, move])
+
+
+def test_a_place_the_rules_reached_this_turn_counts_for_the_next_move() -> None:
+    usage = Usage(0, 0, 0.0)
+    climb = {"kind": "test", "actor": "pc", "params": {"skill": "Climbing"}}
+    extracted = {"deltas": [], "scene": {"location": "altar", "came_along": []}}
+    providers = Providers(
+        FakeProvider([Completion(json.dumps(climb), usage)]),
+        FakeProvider([Completion("You climb on.", usage)]),
+        FakeProvider([Completion(json.dumps(extracted), usage)]),
+    )
+    with MemoryStore(":memory:") as memory:
+        pipeline = TurnPipeline(_Moves(), providers, memory, TurnPrompts.load(), "pc")
+        pipeline.waypoints = {"altar": Waypoint("tomb", 1)}
+        pipeline.pack_places = KNOWN
+        result = pipeline.run("I climb over the ledge to the altar.", _state("tomb"), 3)
+    assert result.state.scene.location == "altar"
+    assert trail(result.state)[-3:] == ["tomb", "ledge", "altar"]

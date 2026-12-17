@@ -1761,7 +1761,10 @@ class TurnPipeline:
                 log.warning("turn %d: refused a new place: no table here", turn)
         # 3e'. A table the GM asked for, rolled by code; treasure it gives lies here (D-186).
         if isinstance(intent_out, dict) and "table" in intent_out:
-            success = resolution.success if resolution is not None else None
+            # Only the action's own roll counts: a freeform turn, or upkeep the pipeline
+            # adds, succeeds at nothing.
+            rolled_action = action is not None and action.kind != FREEFORM
+            success = resolution.success if resolution is not None and rolled_action else None
             offered = asked_here(state, self.asks)
             rolled_ask = roll_asked(intent_out["table"], offered, self.tables, success, dice)
             if rolled_ask is None:

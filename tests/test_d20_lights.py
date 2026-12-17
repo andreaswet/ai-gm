@@ -143,3 +143,10 @@ def test_putting_out_a_wielded_torch_spends_that_one_not_a_spare() -> None:
     out = _light(state, item="Torch", out=True)
     assert _set(out, "weapon") is None
     assert "items" not in [d.path for d in out.deltas if d.target == "p"]
+
+
+def test_using_a_torch_in_hand_puts_it_out() -> None:
+    state = _state()
+    state["entities"]["p"].update(weapon="Torch", lit={"item": "Torch", "at": 0})
+    out = RS.resolve(Action("use_item", "p", {"item": "Torch"}), state, Dice(1))
+    assert _set(out, "weapon") is None and _set(out, "lit") is None

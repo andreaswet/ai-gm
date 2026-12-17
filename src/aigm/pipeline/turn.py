@@ -1972,7 +1972,7 @@ class TurnPipeline:
         bonds, bad_bonds = companion_deltas(output, new_state, pcs)
         # Items change hands only through code (D-055, issue #271).
         units = self.ruleset.coin_units() if isinstance(self.ruleset, Coins) else None
-        spent = spent_by_rules(state, new_state)  # not taken twice (issue #491)
+        spent = spent_by_rules(state, new_state, self._gear(state), self._gear(new_state))
         earned = earned_by_rules(state, new_state, units)  # nor paid twice
         beaten, gear = self._beaten(new_state), self._gear(new_state)
         # Here at the start of the turn: died since, or left behind as the party moved on.

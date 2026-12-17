@@ -8053,8 +8053,9 @@ class D20:
         own = next((k for k in mine if k.lower() == wanted.lower() and mine[k]), None)
         if rule is not None and (rule.oil or rule.fitting) and own:  # D-140, issue #600
             return kit.use(self, action, state, dice, own, rule)
-        if rule is not None and rule.light is not None and own:  # a light: lit or put out
-            item = next(k for k in self.pack.items if k.lower() == wanted.lower())
+        item = next((k for k in self.pack.items if k.lower() == wanted.lower()), "")
+        wielded = item and chars[action.actor].get("weapon") == item
+        if rule is not None and rule.light is not None and (own or wielded):  # lit or put out
             out = lights.held(chars[action.actor]) == item
             light = Action("light", action.actor, {"item": item, "out": out})
             return lights.resolve(self, light, state, dice)

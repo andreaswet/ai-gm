@@ -2400,6 +2400,7 @@ html:has(> body.web-play) { background: var(--leather-2); }
   border-radius: var(--radius-lg);
 }
 .web-play .composer-tools:has(.button, .acts-note) ~ .say-box { border-block-start: 0; border-radius: 0 0 var(--radius-lg) var(--radius-lg); }
+.web-play .composer-tools { flex-wrap: wrap; }
 .web-play .composer-tools .acts-note { flex-basis: 100%; }
 .web-play .say-box textarea { padding-inline: 0; }
 .web-play .say-box textarea::placeholder { font-style: normal; }
@@ -2552,10 +2553,11 @@ html:has(> body.web-play) { background: var(--leather-2); }
     font-size: 2.75rem;
   }
   /* The fewer the people, the bigger the frames; each also shrinks to the room the page has. */
-  .web-play .single-play:not(:has(.fight-panel)) .cast-list { --frame: min(6.5rem, 15vh); }
-  .web-play .single-play:not(:has(.fight-panel)) .cast-list:not(:has(> .name-plate:nth-child(4 of .name-plate))) { --frame: min(8rem, 8vw, 19vh); }
+  .web-play .single-play:not(:has(.fight-panel)) .scene-rail { container-type: inline-size; }
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list { --frame: min(6.5rem, calc((100cqi - 3rem) / 4 - 1.5rem), 15vh); }
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list:not(:has(> .name-plate:nth-child(4 of .name-plate))) { --frame: min(8rem, calc((100cqi - 2rem) / 3 - 1.5rem), 19vh); }
   .web-play .single-play:not(:has(.fight-panel)) .cast-list:not(:has(> .name-plate:nth-child(3 of .name-plate))) { --frame: min(10.5rem, 11vw, 24vh); }
-  .web-play .single-play:not(:has(.fight-panel)) .cast-list:not(:has(> .name-plate:nth-child(2 of .name-plate))) { --frame: min(13.5rem, 32vh); }
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list:not(:has(> .name-plate:nth-child(2 of .name-plate))) { --frame: min(13.5rem, 24vh); }
   .web-play .single-play:not(:has(.fight-panel)) .cast-list:not(:has(> .name-plate:nth-child(5 of .name-plate))) > .name-plate { inline-size: calc(var(--frame) + 1.5rem); }
   .web-play .single-play:not(:has(.fight-panel)) .cast-list:not(:has(> .name-plate:nth-child(5 of .name-plate))) > .name-plate :is(.face, .plate-portrait) { inline-size: var(--frame); block-size: calc(var(--frame) * 1.28); font-size: calc(var(--frame) * .43); }
   .web-play .single-play:not(:has(.fight-panel)) .cast-list > .name-plate .acts-pick[aria-pressed="true"] :is(.face, .plate-portrait) {
@@ -2572,7 +2574,7 @@ html:has(> body.web-play) { background: var(--leather-2); }
   .web-play .single-play:not(:has(.fight-panel)) .cast-list > .name-plate > .extra-bar ~ .extra-bar { display: none; }
   /* Five people or more: smaller frames, one-line names, HP only, so eight fit two rows. */
   .web-play .single-play:not(:has(.fight-panel)) .cast-list:has(> .name-plate:nth-child(5 of .name-plate)) { gap: var(--space-3); }
-  .web-play .single-play:not(:has(.fight-panel)) .cast-list:has(> .name-plate:nth-child(5 of .name-plate)) > .name-plate { inline-size: 6rem; min-inline-size: 0; }
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list:has(> .name-plate:nth-child(5 of .name-plate)) > .name-plate { inline-size: min(6rem, calc((100cqi - 2.25rem) / 4)); min-inline-size: 0; }
   .web-play .single-play:not(:has(.fight-panel)) .cast-list:has(> .name-plate:nth-child(5 of .name-plate)) > .name-plate :is(.face, .plate-portrait) { inline-size: 3.5rem; block-size: 4.5rem; font-size: 1.5rem; }
   .web-play .single-play:not(:has(.fight-panel)) .cast-list:has(> .name-plate:nth-child(5 of .name-plate)) > .name-plate strong { max-inline-size: 100%; overflow: hidden; font-size: 1.1rem; text-overflow: ellipsis; white-space: nowrap; }
   .web-play .single-play:not(:has(.fight-panel)) .cast-list:has(> .name-plate:nth-child(5 of .name-plate)) > .name-plate :is(.extra-bar, .plate-role) { display: none; }

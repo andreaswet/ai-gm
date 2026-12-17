@@ -1,4 +1,4 @@
-# D-185 · A failed roll raises a place's threat
+# D-187 · A failed roll raises a place's threat
 
 **Date:** 2026-12-17
 

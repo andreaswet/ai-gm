@@ -124,7 +124,7 @@ class Resolution:
 
     ``details["setback"]`` is ``1`` when the action's roll failed outside a fight and ``2``
     when it came out at its worst (such as a demon): a mission's threat grows by that much
-    (D-185). Rolls that didn't happen, and attacks in a fight, leave it out.
+    (D-187). Rolls that didn't happen, and attacks in a fight, leave it out.
 
     ``details["picks"]`` is written by the pipeline, not the ruleset: the
     player's picks at a waiting roll, in order, so the turn can be replayed (D-038).

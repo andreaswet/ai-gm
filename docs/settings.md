@@ -167,7 +167,7 @@ text = "A purse with the widow's mark lies in the goblins' loft."
   each at most 30 words. While the party is at or inside the place, code keeps a
   danger level from 1 to 6. It rises by one on each turn that takes a stretch of
   game time or more, or whose roll failed outside a fight, and by two on a roll's
-  worst result, such as a demon (D-185); at 6 the narrator is told the threat strikes now and the
+  worst result, such as a demon (D-187); at 6 the narrator is told the threat strikes now and the
   level goes back to 1. The play screen shows "Danger here: N of 6" (D-160).
 - **Path** is optional on a place: `path = { after = "<place>", unknown = N }`.
   The party reaches the place only after it has stood at `after` and then at `N`

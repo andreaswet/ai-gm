@@ -1721,7 +1721,7 @@ class TurnPipeline:
                     redone = self.ruleset.narration_brief(resolution)
                     brief, mechanics = brief.replace(mechanics, redone, 1), redone
         # A place's threat grows with time spent there, a task's time too (D-160), and
-        # with a failed roll (D-185).
+        # with a failed roll (D-187).
         setbacks = [
             r.details.get("setback")
             for r in (resolution, *parts)

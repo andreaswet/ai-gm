@@ -462,7 +462,7 @@ def _rolled(target: int, kept: int) -> D20Roll:
 
 
 def _setback(result: Resolution, state: JSON) -> Resolution:
-    """``result`` with its ``setback`` for the roll that stands (D-185): 1 for a failed roll
+    """``result`` with its ``setback`` for the roll that stands (D-187): 1 for a failed roll
     outside a fight, 2 for a demon, none otherwise, so a push sets it anew."""
     details = {k: v for k, v in result.details.items() if k != "setback"}
     if "roll" in details and not result.success and not state.get("fight"):

@@ -4,7 +4,7 @@ A setting place may carry a threat: a danger that grows while the party lingers 
 as guards closing in on a mission site. While the party is at or inside that place, code
 keeps a counter from 1 to 6. It rises by one on each turn that takes a stretch of game
 time or more (a search, a rest, a roll that costs time), the ruleset's second clock unit,
-or whose roll failed; by two when the roll came out at its worst (D-185): the ruleset's
+or whose roll failed; by two when the roll came out at its worst (D-187): the ruleset's
 ``setback``. A turn's rise is the larger of the two, never both.
 At 6 the threat strikes: the narrator is told so this turn, and the counter goes back to 1.
 The narrator sees the level every turn and only tells it; the player sees a short line.
@@ -50,7 +50,7 @@ def threat_deltas(
     setback: object = None,
 ) -> tuple[list[StateDelta], str]:
     """This turn's change to the counter, and the narrator's line. ``setback`` is the
-    resolution's (D-185): 1 for a failed roll, 2 for its worst result."""
+    resolution's (D-187): 1 for a failed roll, 2 for its worst result."""
     place = threat_place(after, threats)
     if place is None:
         return [], ""

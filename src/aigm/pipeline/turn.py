@@ -253,11 +253,14 @@ from aigm.pipeline.tables import (
 from aigm.pipeline.talk import talk_brief, talk_deltas
 from aigm.pipeline.tasks import (
     TASK_ROLLED,
+    TASK_TRIED,
+    counted_try,
     open_tasks,
     task_deltas,
     task_lines,
     task_schema,
     task_try,
+    way_refusal,
 )
 from aigm.pipeline.threats import Threat, threat_deltas
 from aigm.pipeline.treasure import (
@@ -421,6 +424,8 @@ class TurnPrompts:
     """How to list orders to companions in ``also``, added to the intent message (D-146)."""
     task: str = field(default_factory=lambda: load_fragment("task", 1))
     """How to name work at a task here, added to the intent message (D-145)."""
+    way: str = field(default_factory=lambda: load_fragment("way", 1))
+    """While a task here blocks the way on, added to the narrator's brief (D-179)."""
     plan: str = field(default_factory=lambda: load_fragment("plan", 1))
     """How to use the released parts of a hidden plan, in the narrator's brief (D-144)."""
     plan_report: str = field(default_factory=lambda: "\n\n" + load_fragment("plan_report", 1))
@@ -828,7 +833,11 @@ class TurnPipeline:
                         and not resolution.details.get("refused")
                     ):
                         # The task's own roll resolved; a refusal rolled nothing (D-145).
-                        details = {**resolution.details, TASK_ROLLED: True}
+                        details = {
+                            **resolution.details,
+                            TASK_ROLLED: True,
+                            TASK_TRIED: data["task"],
+                        }
                         resolution = replace(resolution, details=details)
                 if resolution is not None:
                     resolution = self._gated(resolution, acting_state)
@@ -1075,9 +1084,13 @@ class TurnPipeline:
             return done
         scratch = state.copy()
         earlier = []
+        lead = before[0] if before else None
         for resolution in before:  # the lead's result, then the others' already settled
             earlier.append((scratch.to_json(), resolution))
             scratch, _ = self._apply_resolution(scratch, resolution.deltas, turn)
+            if resolution is lead and lead.details.get(TASK_ROLLED) is True:
+                # The lead's task try counts before anyone moves on (D-179).
+                scratch = counted_try(scratch, lead.details.get(TASK_TRIED), lead.success, state)
         ruleset = self.ruleset
         for action in actions:
             rolled = len(dice.log)
@@ -1095,7 +1108,7 @@ class TurnPipeline:
                     result = ruleset.resolve_followup(action, before, dice, earlier)
                 else:
                     result = ruleset.resolve(action, before, dice)
-                result = self._gated(result, scratch)
+                result = self._gated(result, scratch, state)
                 if test:
                     result = replace(result, details={**result.details, PERSUADED: True})
                 scratch, _ = self._apply_resolution(scratch, result.deltas, turn)
@@ -1438,19 +1451,25 @@ class TurnPipeline:
         }
         return describe(Board.from_json(data), positions, names, int(data.get("size", 2)))
 
-    def _gated(self, resolution: Resolution, state: GameState) -> Resolution:
+    def _gated(
+        self, resolution: Resolution, state: GameState, start: GameState | None = None
+    ) -> Resolution:
         """The rules' result without its move when it moves the party to a place
         that is still shut (D-127): a journey can't walk past a gate either (#560). Done once,
         as the ruleset returns it, so every later step sees the result as it will be saved;
-        ``shut`` in the details keeps the reason for the dropped list."""
+        ``shut`` in the details keeps the reason for the dropped list. ``start`` is the state
+        as the turn began, when ``state`` is a later step's (D-179)."""
         moves = [
             d.value
             for d in resolution.deltas
             if d.target == SCENE_TARGET and d.path == "location" and d.op == "set"
         ]
-        if not self.gates or not moves or not isinstance(moves[-1], str):
+        if not moves or not isinstance(moves[-1], str):
             return resolution
-        shut = gate_refusal(state, self.gates, state.pcs(self.player_id), moves[-1])
+        # An open task here can block the way on too (D-179).
+        shut = way_refusal(start or state, state, moves[-1])
+        if shut is None and self.gates:
+            shut = gate_refusal(state, self.gates, state.pcs(self.player_id), moves[-1])
         if shut is None:
             return resolution
         kept = _without_move(resolution.deltas)
@@ -1727,6 +1746,8 @@ class TurnPipeline:
         if open_tasks(new_state):
             brief += "\nTasks here (code counts each try; a try is rolled):\n"
             brief += task_lines(new_state)
+            if any(t.get("blocks") for _, t in open_tasks(new_state)):
+                brief += "\n" + self.prompts.way
         brief += goal_brief(
             new_state,
             self.goal,
@@ -1896,9 +1917,12 @@ class TurnPipeline:
             # The move goes first: who is left behind depends on whether it applied.
             moves = []
             if report.location and report.location != new_state.scene.location:
+                # An open task where the turn began can block the way on (D-179).
+                if way := way_refusal(state, new_state, report.location):
+                    dropped.append(DroppedDelta(report.raw, way))
                 # A gated place stays shut until the party holds its items (D-127).
                 # Hidden pieces taken this turn count, as they come before the move.
-                if self.gates and (
+                elif self.gates and (
                     shut := gate_refusal(
                         self._with_items(output, new_state, state.scene.location),
                         self.gates,

@@ -1,4 +1,4 @@
-"""Foes a setting keeps at a place, placed by code when the party is there (D-177)."""
+"""Foes a setting keeps at a place, placed by code when the party is there (D-180)."""
 
 from __future__ import annotations
 

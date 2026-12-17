@@ -1,4 +1,4 @@
-# D-177 · A setting place can keep foes that code puts in the scene
+# D-180 · A setting place can keep foes that code puts in the scene
 
 **Date:** 2026-12-17
 

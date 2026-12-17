@@ -77,7 +77,7 @@ position = { x = 30, y = 45 }
   blocks with a `kind`, a `count` and a `name`, like a start's foes below (no
   `distance`). The first time the party is at the place, code puts them in the
   scene, so the hero can talk to them, sneak past or attack them by name. They
-  are made once per campaign: if they die or flee, they don't come back (D-177).
+  are made once per campaign: if they die or flee, they don't come back (D-180).
   Say in the notes how they behave.
 - **Background** is optional: hidden text of at most 300 words about the whole
   campaign, which the narrator gets every turn and the player never sees. Put it

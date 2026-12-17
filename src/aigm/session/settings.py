@@ -172,7 +172,7 @@ class SettingPack:
     lore: tuple[LoreEntry, ...] = ()
     """The pack's lore entries from its ``lore`` folder, read-only (D-014, D-173)."""
     place_foes: dict[str, tuple[StartFoe, ...]] = field(default_factory=dict)
-    """Foes waiting at a place, met the first time the party is there (D-177)."""
+    """Foes waiting at a place, met the first time the party is there (D-180)."""
 
     @property
     def has_map_tab(self) -> bool:
@@ -422,7 +422,7 @@ def load_setting_pack(folder: Path) -> SettingPack:
             if place is not None and "threat" in row:
                 if (threat := _threat(row["threat"], place.id, errors)) is not None:
                     threats[place.id] = threat
-            if place is not None and "foes" in row:  # waiting there for the party (D-177)
+            if place is not None and "foes" in row:  # waiting there for the party (D-180)
                 foes = _start_foes(row["foes"], place.id, errors)
                 if any(foe.distance for foe in foes):
                     errors.append(f"{place.id}: a place's foes take no distance")
@@ -913,7 +913,7 @@ def start_foes(start: Start, party_size: int) -> list[Entity]:
 
 
 def foe_entities(prefix: str, foes: Sequence[StartFoe], party_size: int) -> list[Entity]:
-    """The characters ``foes`` are, with IDs ``<prefix>_1`` and on (D-129, D-177).
+    """The characters ``foes`` are, with IDs ``<prefix>_1`` and on (D-129, D-180).
 
     Each keeps its foe kind under :data:`START_FOE`, so the first fight gives it the rules
     pack's sheet. Several of one kind are numbered.

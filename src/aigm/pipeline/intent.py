@@ -318,14 +318,14 @@ def start_foes_in(state: GameState, foes: tuple[Foe, ...]) -> tuple[Foe, ...]:
 
 
 PLACED_FOES = "placed_foes"
-"""The campaign record's list of places whose waiting foes are in play (D-177)."""
+"""The campaign record's list of places whose waiting foes are in play (D-180)."""
 
 
 def place_foe_deltas(
     state: GameState, waiting: Mapping[str, Sequence[Entity]], fresh: Sequence[str] = ()
 ) -> list[StateDelta]:
     """The foes a setting keeps at the party's place, put in the scene the first time the
-    party is there (D-177): code places them, so the hero can always target them.
+    party is there (D-180): code places them, so the hero can always target them.
 
     ``waiting`` holds each place's foes as made for this party. Once placed, a place's
     foes are never made again, even if they die or leave. ``fresh`` are the characters the
@@ -362,7 +362,7 @@ def place_foe_deltas(
 
 
 def _is_foe(entity: Entity, foe: Entity, kind: str) -> bool:
-    """Whether a character the extractor just made is the waiting ``foe`` (D-177)."""
+    """Whether a character the extractor just made is the waiting ``foe`` (D-180)."""
     if entity.kind != "character" or START_FOE in entity.attrs:
         return False
     told = _words(" ".join([entity.id, *(str(entity.attrs.get(k, "")) for k in ("name", "label"))]))

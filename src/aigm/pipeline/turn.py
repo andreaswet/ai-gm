@@ -579,7 +579,7 @@ class TurnPipeline:
     place_notes: Mapping[str, str] = field(default_factory=dict)
     """The setting's hidden GM notes by place ID (D-127)."""
     place_foes: Mapping[str, Sequence[Entity]] = field(default_factory=dict)
-    """The setting's foes waiting at each place, made for this party (D-177)."""
+    """The setting's foes waiting at each place, made for this party (D-180)."""
     background: str | None = None
     """The setting's hidden campaign background (D-127)."""
     lore: Sequence[LoreEntry] = ()
@@ -1600,7 +1600,7 @@ class TurnPipeline:
         laid: list[StateDelta] = []
         drawn = draw_deltas(new_state, self.ruleset, dice)
         new_state = _apply_scene(self.ruleset, new_state, drawn, turn, laid, dropped)
-        # The foes the setting keeps here, before the narrator tells the scene (D-177).
+        # The foes the setting keeps here, before the narrator tells the scene (D-180).
         waiting = place_foe_deltas(new_state, self.place_foes)
         new_state = _apply_scene(self.ruleset, new_state, waiting, turn, laid, dropped)
         # A trap among them springs on the first player character here (issue #593).
@@ -1931,7 +1931,7 @@ class TurnPipeline:
             )
             new_state = _apply_scene(self.ruleset, new_state, presence, turn, extracted, dropped)
         # The foes the setting keeps where the party now is, in the scene the first time
-        # too (D-177), before code records where everyone present is (6c).
+        # too (D-180), before code records where everyone present is (6c).
         fresh = [e for e in new_state.entities if e not in state.entities]
         waiting = place_foe_deltas(new_state, self.place_foes, fresh)
         new_state = _apply_scene(self.ruleset, new_state, waiting, turn, extracted, dropped)

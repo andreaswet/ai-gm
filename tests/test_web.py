@@ -1793,6 +1793,7 @@ def test_waiting_roll_shows_push_and_continue(client: TestClient, tmp_path: Path
     # No Use button while the roll waits: the drawer says why instead (#584).
     assert 'value="ability:Reed-sense"' not in page
     assert "Not now: settle the waiting roll first." in page
+    assert 'id="open-abilities"' in page  # the drawer still opens to read them (D-175)
     set_testing_mode(client, token, True, "push")  # Data still opens while a roll waits
     waiting_page = client.get("/campaigns/push").text
     assert 'id="open-data"' in waiting_page and 'id="diagnostics"' in waiting_page

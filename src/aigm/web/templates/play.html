@@ -646,9 +646,12 @@
       </form>
       {% if latest %}{{ undo_fold() }}{% endif %}
       {% endif %}
-      {% if testing and (waiting or ended) %}
-      {# No composer here, so the Data button gets its own row (D-175). #}
-      <div class="composer-tools"><button class="button secondary" id="open-data" type="button" aria-controls="diagnostics" aria-haspopup="dialog">Data</button></div>
+      {% if (waiting or ended) and (testing or (summary and summary.abilities)) %}
+      {# No composer here, so Abilities and Data get their own row (D-175). #}
+      <div class="composer-tools">
+        {% if summary and summary.abilities %}<button class="button secondary" id="open-abilities" type="button" aria-controls="abilities" aria-haspopup="dialog">Abilities</button>{% endif %}
+        {% if testing %}<button class="button secondary" id="open-data" type="button" aria-controls="diagnostics" aria-haspopup="dialog">Data</button>{% endif %}
+      </div>
       {% endif %}
       {% if summary %}
       <dialog class="drawer character-sheet" id="character-sheet" aria-labelledby="sheet-label">

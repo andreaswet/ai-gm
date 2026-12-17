@@ -463,12 +463,13 @@ def _rolled(target: int, kept: int) -> D20Roll:
 
 def _setback(result: Resolution, state: JSON) -> Resolution:
     """``result`` with its ``setback`` for the rolls that stand (D-187): 1 for a failed roll
-    outside a fight, 2 when any of its rolls (the actor's, a group member's, each roll of a
-    cooking) is a demon, none otherwise, so a push sets it anew."""
+    outside a fight, 2 when any of its rolls (the actor's, a group member's, each fear test,
+    each roll of a cooking or a camp) is a demon, none otherwise, so a push sets it anew."""
     details = {k: v for k, v in result.details.items() if k != "setback"}
+    rows = [r for key in ("group", "fear") for r in details.get(key) or [] if isinstance(r, dict)]
     kept = [details.get("roll"), *(details.get("rolled") or [])]
-    kept += [r.get("roll") for r in details.get("group") or [] if isinstance(r, dict)]
-    rolled = "roll" in details or bool(details.get("rolled"))
+    kept += [r["roll"] for r in rows if "roll" in r]
+    rolled = "roll" in details or bool(details.get("rolled")) or any("roll" in r for r in rows)
     if rolled and not result.success and not state.get("fight"):
         demon = details.get("natural") == NATURAL_FAILURE or NATURAL_FAILURE in kept
         details["setback"] = 2 if demon else 1

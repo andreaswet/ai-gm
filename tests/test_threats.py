@@ -197,6 +197,8 @@ def test_any_demon_among_the_rolls_makes_the_setback_two() -> None:
     assert setback(roll=20) == 2  # a roll that keeps only its die, such as carrying a load
     assert setback(roll=3, group=[{"roll": 3}, {"roll": 20}]) == 2  # a member's demon
     assert setback(rolled=[4, 20]) == 2 and setback(rolled=[4, 15]) == 1  # cooking
+    assert setback(fear=[{"roll": 20, "success": False}]) == 2  # a settled fear test
+    assert setback(fear=[{"success": True, "fearless": "Brave"}]) is None  # no roll
     assert setback(roll=15) == 1 and setback(slip=[]) is None  # nothing rolled
     assert _setback(Resolution(False, "", [], {"roll": 15}), {"fight": {"round": 1}}).details == {
         "roll": 15

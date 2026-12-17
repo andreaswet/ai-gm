@@ -1663,8 +1663,9 @@ class TurnPipeline:
         new_state = _apply_scene(self.ruleset, new_state, drawn, turn, laid, dropped)
         # Who the intent step cast into the scene, before the narrator tells it (D-191).
         foe_kinds = (self.ruleset.action_schema().get("foe_kinds") or {}).get("enum") or ()
+        failed = action is not None and resolution is not None and not resolution.success
         cast, bad_cast, arrival_lines = arrival_deltas(
-            intent_data, new_state, new_state.pcs(self.player_id), foe_kinds
+            intent_data, new_state, new_state.pcs(self.player_id), foe_kinds, failed
         )
         dropped += [DroppedDelta(row, reason) for row, reason in bad_cast]
         new_state = _apply_scene(self.ruleset, new_state, cast, turn, laid, dropped)
@@ -1905,6 +1906,7 @@ class TurnPipeline:
             narrator_messages, narrator_slots, memory, recent, new_state, story
         )
         narration = self._call("narrator", narrator_messages, calls).text
+        told = set(new_state.entities)  # everyone code had made when the turn was told
 
         # 6. Extract new facts; each must validate and apply or it is dropped. The extractor
         # sees full records only for the scene and what memory search finds (D-032).
@@ -2080,7 +2082,8 @@ class TurnPipeline:
             )
             new_state = _apply_scene(self.ruleset, new_state, presence, turn, extracted, dropped)
             # Everyone the narration shows is in the scene, made by code if need be (#725).
-            made = [e for e in new_state.entities if e not in state.entities]
+            # Only beings the extractor made: a group code cast is whole already (D-191).
+            made = [e for e in new_state.entities if e not in told]
             shown, bad_shown = shown_deltas(report.raw, new_state, state.pcs(self.player_id), made)
             dropped += bad_shown
             new_state = _apply_scene(self.ruleset, new_state, shown, turn, extracted, dropped)

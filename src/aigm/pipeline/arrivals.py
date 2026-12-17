@@ -34,6 +34,11 @@ ARRIVALS_SCHEMA: JSON = {
         "properties": {
             "label": {"type": "string", "description": "A few plain words: 'a toll guard'."},
             "count": {"type": "integer", "minimum": 1, "maximum": GROUP_MAX},
+            "on_success": {
+                "type": "boolean",
+                "description": "True when they are met only if the player's action "
+                "succeeds, such as whoever is behind a door being forced.",
+            },
             "kind": {
                 "type": "string",
                 "description": "For a being that may fight, one of the action schema's "
@@ -45,10 +50,16 @@ ARRIVALS_SCHEMA: JSON = {
 
 
 def arrival_deltas(
-    data: object, state: GameState, pcs: Collection[str], kinds: Collection[str] = ()
+    data: object,
+    state: GameState,
+    pcs: Collection[str],
+    kinds: Collection[str] = (),
+    failed: bool = False,
 ) -> tuple[list[StateDelta], list[tuple[object, str]], list[str]]:
     """Code's changes from the intent's ``arrivals``, the rows it refused with why, and one
-    line per group made, for the narrator's brief. ``kinds`` are the ruleset's foe kinds."""
+    line per group made, for the narrator's brief. ``kinds`` are the ruleset's foe kinds.
+    ``failed`` says the player's action was rolled and failed: a row marked ``on_success``
+    then brings nobody."""
     rows = data.get(ARRIVALS) if isinstance(data, dict) else None
     if rows is None:
         return [], [], []
@@ -72,6 +83,8 @@ def arrival_deltas(
             bad.append((row, "an arrival needs a label"))
         elif count < 1:
             bad.append((row, f"at most {TURN_MAX} beings arrive in a turn"))
+        elif failed and info.get("on_success") is True:
+            bad.append((row, "the action that would have met them failed"))
         elif state.fight:
             bad.append((row, "nobody is cast into a fight under way"))
         elif loose_id(label, state, here) is not None:

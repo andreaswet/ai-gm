@@ -145,3 +145,29 @@ def test_a_cast_being_with_a_foe_kind_is_still_taken_as_the_waiting_foe() -> Non
         state = apply_delta(state, delta)
     assert [e for e in state.scene.present if e != "pc"] == ["wolf"]
     assert state.entities["wolf"].attrs[START_FOE] == "dire"  # the pack's kind wins
+
+
+def test_someone_met_only_on_success_stays_out_when_the_roll_failed() -> None:
+    rows = [{"label": "a prisoner", "on_success": True}, {"label": "a passer-by"}]
+    deltas, bad, lines = arrival_deltas({"arrivals": rows}, _state(), ["pc"], failed=True)
+    assert lines == ["a passer-by"]
+    assert bad == [(rows[0], "the action that would have met them failed")]
+    assert arrival_deltas({"arrivals": rows}, _state(), ["pc"])[2] == ["a prisoner", "a passer-by"]
+
+
+def test_a_cast_group_the_extractor_shows_is_not_made_again(tmp_path: Path) -> None:
+    usage = Usage(0, 0, 0.0)
+    wolves = [{"label": "wolf", "count": 3}]
+    intent = {"kind": "freeform", "foes": [], "surprise": [], "arrivals": wolves}
+    shown = [{"id": "wolf", "label": "wolf", "count": 3}]
+    report = {"deltas": [], "scene": {"came_along": [], "shown": shown}}
+    providers = Providers(
+        FakeProvider([Completion(json.dumps(intent), usage)]),
+        FakeProvider([Completion("Three wolves pad out of the trees.", usage)]),
+        FakeProvider([Completion(json.dumps(report), usage)]),
+    )
+    with MemoryStore(tmp_path / "t.sqlite") as store:
+        pipeline = TurnPipeline(SimpleD6(), providers, store, TurnPrompts.load(), "pc")
+        result = pipeline.start("I walk on", _state(), 1)
+    assert isinstance(result, TurnResult)
+    assert sorted(result.state.scene.present) == ["pc", "wolf", "wolf_2", "wolf_3"]

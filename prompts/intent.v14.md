@@ -74,7 +74,10 @@ meets a stallholder; one who forces the cellar door finds whoever the last turn
 said was behind it; beings the last turn showed far off or coming closer have
 now reached the party. Each entry has a `label` of a few plain words ("a toll
 guard"), a `count` when it is a group of alike beings, and, for a being that
-may fight, a `kind` from `foe_kinds` when the action schema lists them. Code
+may fight, a `kind` from `foe_kinds` when the action schema lists them. Set
+`on_success` to true when they are met only if the action you chose succeeds,
+such as whoever is behind a door the player forces; code then leaves them out
+when the roll fails. Code
 makes each one and puts it in the scene before the turn is told, so list only
 those close enough to speak to or fight, never someone already among the known
 entities, and nobody the story gives no reason for. Never use it to make up

@@ -141,3 +141,11 @@ def test_a_torch_put_out_is_spent_and_a_dropped_light_goes_out() -> None:
     wielded = _state()
     wielded["entities"]["p"].update(weapon="Torch", lit={"item": "Torch", "at": 0})
     assert lights.held(wielded["entities"]["p"]) == "Torch"
+
+
+def test_putting_out_a_wielded_torch_spends_that_one_not_a_spare() -> None:
+    state = _state(Torch=1)
+    state["entities"]["p"].update(weapon="Torch", lit={"item": "Torch", "at": 0})
+    out = _light(state, item="Torch", out=True)
+    assert _set(out, "weapon") is None
+    assert "items" not in [d.path for d in out.deltas if d.target == "p"]

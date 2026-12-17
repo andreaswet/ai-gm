@@ -153,7 +153,11 @@ def _out(rules: D20, changes: _Changes, eid: str, why: str) -> str:
     changes.set(eid, LIT, None)
     rule = rules.pack.items[item]
     assert rule.light is not None
-    if not rule.light.get("fuel"):
+    if rule.light.get("fuel"):
+        pass
+    elif changes[eid].get("weapon") == item:  # the one in hand, not a spare in the pack
+        changes.set(eid, "weapon", None)
+    else:
         _use(changes, eid, item)
     return f"{changes.name(eid)}'s {item.lower()} goes out {why}"
 

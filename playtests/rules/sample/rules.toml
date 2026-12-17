@@ -212,11 +212,13 @@ no_parry = true
 no_damage_bonus = false
 metal = true
 
-# A shield: a one-handed parrying item named as a character's shield.
+# A shield: a one-handed parrying item named as a character's shield. With shield = true,
+# Take in hand puts it in the shield hand, beside a one-handed weapon.
 [weapons.Buckler]
 skill = "Blades"
 damage = 4
 type = "blunt"
+shield = true
 
 # A small blade for sneak attacks.
 # A lance: only from a combat-trained mount (issue #413).

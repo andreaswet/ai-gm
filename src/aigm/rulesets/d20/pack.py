@@ -107,6 +107,8 @@ class Weapon:
     # Weapon features from the expanded weapon rules (D-140, issue #596).
     small: bool = False
     """Two of the same small weapon share one place at hand."""
+    shield: bool = False
+    """A shield: taken in hand, it goes in the shield hand beside a one-handed weapon."""
     penetrating: tuple[str, ...] | None = None
     """Halves the target's armor, with a bane on damage: on every hit (``()``) or only with
     the damage types listed; ``None`` for a weapon that doesn't."""
@@ -1117,6 +1119,8 @@ def _weapon(name: str, row: dict[str, Any], skills: dict[str, str], strength: st
     grip, reach, durability = row.get("grip", 1), row.get("reach"), row.get("durability")
     if type(grip) is not int or grip not in (1, 2):
         raise ValueError(f"{where}: grip must be 1 or 2 hands")
+    if row.get("shield") is True and (grip != 1 or row.get("no_parry") is True):
+        raise ValueError(f"{where}: a shield must be one-handed and able to parry")
     if reach is not None and (type(reach) is not int or reach < 0):
         raise ValueError(f"{where}: reach must be a nonnegative whole number of meters")
     if durability is not None and (type(durability) is not int or durability < 1):
@@ -1181,6 +1185,7 @@ def _weapon(name: str, row: dict[str, Any], skills: dict[str, str], strength: st
                 "harmless",
                 "unarmed",
                 "no_shot_parry",
+                "shield",
             )
         },
         penetrating=None if pen is None else (() if pen is True else tuple(pen)),

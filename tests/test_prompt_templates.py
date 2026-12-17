@@ -51,7 +51,7 @@ SNAPSHOT_CASES = [
             "people": "People here. Each acts only on what is listed under them:\n- Rowan (rowan)",
         },
     ),
-    ("narrator", 8, {**RENDER_CASES["narrator"], "people": "(none)"}),
+    ("narrator", 13, {**RENDER_CASES["narrator"], "people": "(none)", "sheets": "(none)"}),
     ("extractor", 24, RENDER_CASES["extractor"]),
     (
         "foe",
@@ -110,8 +110,7 @@ def test_only_the_loaded_prompt_versions_are_kept() -> None:
     loaded = TurnPrompts.load()
     assert kept == {
         "intent.v13.md",
-        "narrator.v8.md",
-        "narrator.v12.md",  # a candidate until it beats v8 in play-tests (D-071)
+        "narrator.v13.md",
         "extractor.v24.md",
         "foe.v3.md",
         "foe_choice.v3.md",
@@ -158,21 +157,22 @@ def test_only_the_loaded_prompt_versions_are_kept() -> None:
 
 @pytest.mark.parametrize(("name", "version", "slots"), SNAPSHOT_CASES)
 def test_rendered_prompt_snapshot(name: str, version: int, slots: dict[str, str]) -> None:
-    system, user = load_prompt(name, version).render(**slots)
-    assert (system["role"], user["role"]) == ("system", "user")
-    rendered = f"{system['content']}\n\n---\n\n{user['content']}\n"
+    system, *users = load_prompt(name, version).render(**slots)
+    assert [m["role"] for m in (system, *users)] == ["system"] + ["user"] * len(users)
+    user = "\n\n=== cache ===\n\n".join(m["content"] for m in users)
+    rendered = f"{system['content']}\n\n---\n\n{user}\n"
     assert rendered == (SNAPSHOTS / f"{name}.v{version}.md").read_text(encoding="utf-8")
 
 
 def test_default_narrator_prompt_forbids_a_closing_question() -> None:
-    assert "never with a question to the player." in TurnPrompts.load().narrator.system
+    assert "or with a question to the player." in TurnPrompts.load().narrator.system
 
 
-def test_default_narrator_prompt_has_people_decide_and_no_generic_address() -> None:
+def test_default_narrator_prompt_has_people_decide() -> None:
     system = " ".join(TurnPrompts.load().narrator.system.split())  # issue #230
     assert "they settle it this turn" in system
     assert "A task someone agreed to is started this turn." in system
-    assert '"traveller", "stranger", "adventurer" or "friend"' in system
+    assert "traveller" not in system and "tapestry" not in system  # D-189
 
 
 def test_default_extractor_prompt_offers_three_entity_kinds() -> None:
@@ -205,7 +205,9 @@ def test_load_prompt_requires_known_revision() -> None:
 
 def test_render_prompt_requires_all_slots() -> None:
     with pytest.raises(KeyError, match="brief"):
-        load_prompt("narrator", 8).render(player_input=PLAYER_INPUT, scene=SCENE, memory=MEMORY)
+        load_prompt("narrator", 13).render(
+            player_input=PLAYER_INPUT, scene=SCENE, memory=MEMORY, sheets="(none)"
+        )
     with pytest.raises(KeyError, match="recent"):
         load_prompt("intent", 13).render(**RENDER_CASES["intent"], entities=INTENT_ENTITIES)
 

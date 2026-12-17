@@ -375,7 +375,7 @@ class TurnPrompts:
     """Templates for the model roles. Slots are listed in prompts/README.md.
 
     intent:    $player_input $actor $scene $action_schema $entities $recent $people
-    narrator:  $player_input $scene $brief $people $memory, and $sheets from v12
+    narrator:  $player_input $scene $brief $people $memory, $sheets
     extractor: $player_input $narration $scene $entities
     foe:       $scene $foe $targets $log (the intent model, D-045)
     foe_choice: $scene $question $foe $options $log (the intent model)
@@ -456,7 +456,7 @@ class TurnPrompts:
         cls,
         *,
         intent: int = 13,
-        narrator: int = 8,
+        narrator: int = 13,
         extractor: int = 24,
         foe: int = 3,
         foe_choice: int = 3,

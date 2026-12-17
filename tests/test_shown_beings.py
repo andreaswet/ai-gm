@@ -142,3 +142,13 @@ def test_a_long_group_id_still_makes_every_member() -> None:
     state, _ = _apply(_state(), [{"id": long, "label": "a figure", "count": 3}])
     assert len(state.scene.present) == 4
     assert all(len(e) <= 64 for e in state.scene.present)
+
+
+def test_a_group_never_takes_an_id_the_report_names() -> None:
+    rows = [
+        {"id": "guard", "label": "a gate guard", "count": 2},
+        {"id": "guard_2", "label": "a prison guard", "count": 1},
+    ]
+    state, _ = _apply(_state(), rows)
+    labels = sorted(state.entities[e].attrs["label"] for e in state.scene.present[1:])
+    assert labels == ["a gate guard", "a gate guard", "a prison guard"]

@@ -766,6 +766,8 @@ def shown_deltas(
     left = raw.get("left") if isinstance(raw.get("left"), list) else []
     made: dict[str, JSON] = {}
     expanded: set[str] = set()
+    # IDs the report names itself are never handed to a group's extra members.
+    named = {r.get("id") for r in rows if isinstance(r, dict) and isinstance(r.get("id"), str)}
     for row in rows:
         eid = row.get("id") if isinstance(row, dict) else None
         count = row.get("count", 1) if isinstance(row, dict) else 1
@@ -801,7 +803,9 @@ def shown_deltas(
         # Never someone else's ID, and always within the 64-character limit.
         free = (f"{eid[: 63 - len(str(n))]}_{n}" for n in itertools.count(2))
         while new and like["label"] and len(ids) < min(count, SHOWN_MAX):
-            other = next(o for o in free if o not in state.entities and o not in made)
+            other = next(
+                o for o in free if o not in state.entities and o not in made and o not in named
+            )
             made[other] = like
             deltas.append(StateDelta("create", other, "", like))
             ids.append(other)

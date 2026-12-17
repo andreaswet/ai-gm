@@ -113,6 +113,12 @@ def _hands_free(rules: D20, char: JSON, name: str) -> bool:
     )
 
 
+def _lies_here(state: JSON, thing: str) -> bool:
+    """Whether ``thing`` lies at the current place, outside anyone's hands."""
+    place = state["entities"].get(state["scene"].get("location") or "") or {}
+    return any(k.lower() == thing.lower() and n for k, n in (place.get("items") or {}).items())
+
+
 def resolve(rules: D20, action: Action, state: JSON) -> Resolution:
     chars, fight = state["entities"], state.get("fight")
     char = chars[action.actor]
@@ -211,6 +217,9 @@ def resolve(rules: D20, action: Action, state: JSON) -> Resolution:
         found = next(
             (k for k, w in rules.pack.weapons.items() if w.improvised and k == thing), None
         )
+        if key is None and not fight and _lies_here(state, thing):
+            # Outside a fight, the story's item report moves what lies here: not refused.
+            return Resolution(True, f"{who} picks up the {thing}", [])
         if key is None and found is not None:  # the GM says the scene has one (issue #372)
             if not _hands_free(rules, char, found):
                 raise IntentError(f"{who} has no free hand for the {found}")

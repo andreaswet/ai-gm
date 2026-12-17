@@ -97,3 +97,29 @@ def test_putting_a_light_out() -> None:
     state["entities"]["p"]["lit"] = {"item": "Torch", "at": 0}
     out = _light(state, item="Torch", out=True)
     assert _set(out, "lit") is None
+
+
+def test_using_a_torch_lights_it_or_puts_it_out() -> None:
+    """The AI may ask to "use" a torch instead of lighting it: code lights it, or puts it
+    out when it is already lit, instead of refusing it as an item with no effect."""
+    lit = RS.resolve(
+        Action("use_item", "p", {"item": "torch"}), _state(Torch=1, Tinderbox=1), Dice(1)
+    )
+    assert lit.success and _set(lit, "lit")["item"] == "Torch"
+    state = _state(Torch=1)
+    state["entities"]["p"]["lit"] = {"item": "Torch", "at": 0}
+    out = RS.resolve(Action("use_item", "p", {"item": "Torch"}), state, Dice(1))
+    assert _set(out, "lit") is None
+
+
+def test_picking_up_a_torch_that_lies_here_is_not_refused_outside_a_fight() -> None:
+    """ "Take all" may come back as a pick_up action too: what lies at the place is moved
+    by the story's item report, so the rules don't refuse it as no weapon to pick up."""
+    state = _state()
+    state["scene"]["location"] = "chapel"
+    state["entities"]["chapel"] = {"kind": "place", "items": {"Torch": 1}}
+    took = RS.resolve(Action("pick_up", "p", {"item": "torch"}), state, Dice(1))
+    assert took.success and "items" not in [d.path for d in took.deltas]
+    del state["entities"]["chapel"]
+    with pytest.raises(IntentError, match="no torch to pick up"):
+        RS.resolve(Action("pick_up", "p", {"item": "torch"}), state, Dice(1))

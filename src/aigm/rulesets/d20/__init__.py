@@ -1209,7 +1209,8 @@ class D20:
                             "description": "Use up one item the character carries on "
                             "themselves or on someone present, such as drinking or giving "
                             "a potion, oiling worn armor or the weapon in hand, or fixing a "
-                            "fitting to the weapon or shield in hand.",
+                            "fitting to the weapon or shield in hand. A torch, lamp or "
+                            "candle is lit or put out with the light action.",
                             "properties": {
                                 "kind": {"const": "use_item"},
                                 "params": {
@@ -8049,6 +8050,11 @@ class D20:
         own = next((k for k in mine if k.lower() == wanted.lower() and mine[k]), None)
         if rule is not None and (rule.oil or rule.fitting) and own:  # D-140, issue #600
             return kit.use(self, action, state, dice, own, rule)
+        if rule is not None and rule.light is not None and own:  # a light: lit or put out
+            item = next(k for k in self.pack.items if k.lower() == wanted.lower())
+            out = lights.held(chars[action.actor]) == item
+            light = Action("light", action.actor, {"item": item, "out": out})
+            return lights.resolve(self, light, state, dice)
         if rule is None or rule.heal is None:
             raise IntentError(f"the rules give {wanted} no effect to use")
         targets = action.params.get("targets") or [action.actor]

@@ -13,7 +13,15 @@ attributes in a new entity or a new attribute. Code keeps where each character
 was last seen. Do not overwrite existing facts, except a character's two texts
 as described below.
 
-Return a JSON object with a `deltas` array and a `scene` object.
+Return a JSON object with a `deltas` array, a `scene` object and a `happened`
+line.
+
+`happened`: always include it. One plain line of at most 30 words saying what
+happened in this narration: what the player's character did, what came of it,
+and how things stand as it ends. Facts only, in the past tense, with the
+proper names used; no description, no mood and none of the narration's own
+phrases. For example: "You paid Olla two silver for the cellar key; she warned
+you the lower door sticks. You stand at the cellar stairs."
 
 Each delta has `op` set to `create` or `set`, `target` (the entity ID), `path`
 (a dotted path for a new attribute or an empty string for a new entity), and
@@ -385,7 +393,8 @@ report only changes:
 
 Never list the player character in `came_along`, `arrived` or `left`. If
 nothing changed and nobody is shown, return
-`{"deltas": [], "scene": {"came_along": [], "shown": []}}`. The
+`{"deltas": [], "scene": {"came_along": [], "shown": []},
+"happened": "..."}`. The
 engine validates proposals before applying them. Return JSON only.
 
 ---

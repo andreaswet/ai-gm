@@ -223,3 +223,25 @@ def test_a_turn_keeps_the_obstacle_then_refuses_the_move_past_it(tmp_path: Path)
     assert open_barriers(third.state) == []
     fourth, _ = _turn(tmp_path, third.state, free, move)
     assert fourth.state.scene.location == "town"
+
+
+def test_a_character_who_cannot_act_meets_no_condition(tmp_path: Path) -> None:
+    class Stunned(SimpleD6):
+        def cannot_act(self, action: object, state: object) -> str | None:
+            return "Richard is out cold"
+
+    state = _kept(_state(), {**GUARD, "bars": "town"})
+    usage = Usage(0, 0, 0.0)
+    intent = {"kind": "freeform", "foes": [], "surprise": []}
+    intent["obstacle"] = {"id": "the_toll_guard_at_the_gate", "how": "met"}
+    report = {"deltas": [], "scene": {"came_along": [], "shown": []}}
+    providers = Providers(
+        FakeProvider([Completion(json.dumps(intent), usage)]),
+        FakeProvider([Completion("Richard lies still.", usage)]),
+        FakeProvider([Completion(json.dumps(report), usage)]),
+    )
+    with MemoryStore(tmp_path / "t.sqlite") as store:
+        pipeline = TurnPipeline(Stunned(), providers, store, TurnPrompts.load(), "pc")
+        result = pipeline.start("I pay the toll", state, 1)
+    assert isinstance(result, TurnResult)
+    assert [row["id"] for _, row in open_barriers(result.state)] == ["the_toll_guard_at_the_gate"]

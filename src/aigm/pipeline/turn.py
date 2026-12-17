@@ -2290,7 +2290,8 @@ class TurnPipeline:
         dropped += [DroppedDelta(row, reason) for row, reason in bad_focus]
         new_state = _apply_scene(self.ruleset, new_state, focused, turn, extracted, dropped)
         # What the narration put in the party's way, kept where the turn ended (D-192).
-        met_now = claimed_deltas(intent_data, new_state, bool(bad_items))
+        # Never for a character who can't act, nor when a handover was refused.
+        met_now = claimed_deltas(intent_data, new_state, bool(bad_items) or blocked is not None)
         new_state = _apply_scene(self.ruleset, new_state, met_now, turn, extracted, dropped)
         barred_now, bad_barred = barrier_deltas(output, new_state, pcs)
         dropped += [DroppedDelta(row, reason) for row, reason in bad_barred]

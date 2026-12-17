@@ -2339,7 +2339,7 @@ html:has(> body.web-play) { background: var(--leather-2); }
 .web-play .margin-note {
   position: relative;
   inline-size: auto;
-  margin: var(--space-5) 0 var(--space-3);
+  margin: var(--space-3) 0 var(--space-2);
   padding: 0 0 0 var(--space-6);
   border: 0;
 }
@@ -2374,7 +2374,11 @@ html:has(> body.web-play) { background: var(--leather-2); }
 .web-play .margin-note .roll-slip dd { margin-inline: .4em var(--space-4); }
 .web-play .margin-note .roll-slip strong { color: var(--red); }
 .web-play .margin-note .roll-slip .attack-row + .attack-row { margin: 0; padding: 0; border: 0; }
-.web-play .margin-note .dice-link { margin-inline-start: 0; }
+.web-play .margin-note .dice-link { display: inline-block; margin-inline-start: var(--space-3); vertical-align: middle; }
+/* The slip and "Show the dice" share a line, so a roll takes one row, not two. */
+.web-play .margin-note .roll-slip { display: inline-block; vertical-align: middle; }
+.web-play .turn + .ornament { margin-block: var(--space-2); }
+.web-play .turn > .prose + .prose { margin-block-start: var(--space-2); }
 .web-play .place-description { color: var(--ink); }
 
 /* One button shape on the page: the same corner and a red edge; the main one is filled. */
@@ -2386,17 +2390,17 @@ html:has(> body.web-play) { background: var(--leather-2); }
 .web-play .composer-tools:has(.button, .acts-note) {
   margin: 0;
   padding: var(--space-2);
-  border: var(--stroke) solid var(--muted);
-  border-block-end-color: var(--paper-edge);
+  border: 3px double var(--gold);
+  border-block-end: var(--stroke) solid var(--paper-edge);
   border-radius: var(--radius-lg) var(--radius-lg) 0 0;
   background: var(--card);
 }
 .web-play .composer-tools .button { min-block-size: 2.75rem; padding-block: 0; }
 /* Without a text box (a waiting roll, the end) the tool row is a small panel of its own. */
-.web-play .single-play > .composer-tools { inline-size: fit-content; border-block-end-color: var(--muted); border-radius: var(--radius-lg); }
+.web-play .single-play > .composer-tools { inline-size: fit-content; border-block-end: 3px double var(--gold); border-radius: var(--radius-lg); }
 .web-play .say-box {
   padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
-  border-color: var(--muted);
+  border: 3px double var(--gold);
   border-radius: var(--radius-lg);
 }
 .web-play .composer-tools:has(.button, .acts-note) ~ .say-box { border-block-start: 0; border-radius: 0 0 var(--radius-lg) var(--radius-lg); }
@@ -2605,3 +2609,41 @@ html:has(> body.web-play) { background: var(--leather-2); }
 }
 
 @keyframes page-fade { 0%, 97% { opacity: 1; } 100% { opacity: 0; } }
+
+/* Fight buttons in three kinds (D-195): attacks are red and tinted, defence is lapis,
+   other moves are quiet tinted chips, so the eye finds the attack first. */
+.web-play .fight-group + .fight-group { margin-block-start: var(--space-3); }
+.web-play .fight-group-name { margin: 0 0 var(--space-1); color: var(--ink); font: 600 1.1rem/1.2 var(--display); }
+.web-play .fight-group-attack .button { border-width: 2px; border-color: var(--red); background: color-mix(in srgb, var(--red) 9%, var(--card)); }
+.web-play .fight-group-attack .button:hover:not(:disabled) { background: color-mix(in srgb, var(--red) 16%, var(--card)); }
+.web-play .fight-group-defend .button { border-color: var(--pool); color: var(--pool); }
+.web-play .fight-group-defend .button:hover:not(:disabled) { background: color-mix(in srgb, var(--pool) 10%, var(--card)); }
+.web-play .fight-group-other .button { border-color: transparent; background: var(--facing-paper); color: var(--ink); font-weight: 500; }
+.web-play .fight-group-other .button:hover:not(:disabled) { border-color: var(--muted); background: var(--facing-paper); }
+.web-play .fight-group-other .fight-pick > summary::after { color: var(--muted); }
+
+/* HP and other bars: a sunk track with a gilt hairline and a fill with a soft top light. */
+.web-play .cast-health { font-variant-numeric: tabular-nums; }
+.web-play .cast-health meter::-webkit-meter-bar {
+  border: 0;
+  background: color-mix(in srgb, var(--ink) 10%, var(--paper));
+  box-shadow: inset 0 1px 2px var(--shadow);
+}
+.web-play .cast-health meter::-webkit-meter-optimum-value { box-shadow: inset 0 1px 0 color-mix(in srgb, var(--paper) 40%, transparent); }
+.web-play .cast-health meter::-moz-meter-bar { box-shadow: inset 0 1px 0 color-mix(in srgb, var(--paper) 40%, transparent); }
+.web-play .cast-health meter { border-radius: 1rem; background: color-mix(in srgb, var(--ink) 10%, var(--paper)); box-shadow: 0 0 0 1px color-mix(in srgb, var(--gold) 60%, transparent); }
+.web-play .cast-list > .name-plate > .cast-health meter { block-size: .5rem; }
+
+/* Entering and leaving a fight: the left page and the fight panel move instead of jumping. */
+@view-transition { navigation: auto; }
+.web-play .scene-rail { view-transition-name: scene-rail; }
+.web-play .fight-panel { view-transition-name: fight-panel; }
+.web-play .composer { view-transition-name: composer; }
+::view-transition-group(*) { animation-duration: .35s; animation-timing-function: cubic-bezier(.2, .7, .2, 1); }
+::view-transition-new(fight-panel):only-child { animation: fight-in .35s cubic-bezier(.2, .7, .2, 1) both; }
+::view-transition-old(fight-panel):only-child { animation: fight-out .25s ease-in both; }
+@keyframes fight-in { from { opacity: 0; transform: translateX(1.5rem); } }
+@keyframes fight-out { to { opacity: 0; transform: translateX(1.5rem); } }
+@media (prefers-reduced-motion: reduce) {
+  @view-transition { navigation: none; }
+}

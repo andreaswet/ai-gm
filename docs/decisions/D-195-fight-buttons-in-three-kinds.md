@@ -1,0 +1,13 @@
+# D-195: Fight buttons in three kinds, and a smooth change into and out of a fight
+
+**Context:** Andreas found the fight panel cluttered: a dozen identical buttons, with attacks, defence and everything else looking the same. He also found the jump between the open book and the fight layout jarring.
+
+**Decision:**
+- `Button` gets an optional `group`: `"attack"`, `"defend"` or `""` (anything else). The ruleset decides which is which; the engine only sorts by it and styles it. A ruleset that sets no group shows its buttons as before, in one list with no headings.
+- The fight panel lists the groups in order under small headings: Attacks (red edge, red tint), Defence (lapis edge and text), Other moves (quiet tinted chips with no edge). Every button keeps the same shape (D-190).
+- d20 groups attack, shoot, topple, weak spot, disarm and grapple as attacks, and move away, dash away, crouch and break free as defence. d20_dr groups its attacks and break free the same way.
+- Page changes into the play page use a cross-document view transition: the left page and the fight panel move and fade instead of jumping. Other pages don't animate; reduced motion turns it off.
+
+**Why:** Grouping is a rules question (what counts as an attack), so it belongs to the ruleset, not to the web code (golden rule 2). One optional field is the smallest change that lets the screen tell the kinds apart.
+
+**Status:** accepted

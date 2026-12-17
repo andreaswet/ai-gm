@@ -393,6 +393,13 @@ GM_CALLS = (
     "lay_to_rest",
 )
 """Hazards the GM calls (issues #363, #364): like fear, they don't use anyone's action."""
+# How the fight panel groups its buttons (D-195); every other button is listed last.
+PANEL_GROUPS = {
+    **dict.fromkeys(
+        ("attack", "shoot", "topple", "weak_spot", "disarm", "grapple", "attack_close"), "attack"
+    ),
+    **dict.fromkeys(("move_away", "dash_away", "crouch", "escape"), "defend"),
+}
 FREE_ACTIONS = {"crouch": "drops prone", "stand": "gets back on their feet"}
 """Free actions a player character may take once each on their own turn (D-056)."""
 SHOVES = {"farther": 2, "same": 0, "closer": -2}
@@ -8666,6 +8673,7 @@ class D20:
             ),
             *self._death_buttons(actor, state),
         )
+        buttons = tuple(replace(b, group=PANEL_GROUPS.get(b.id, "")) for b in buttons)
         return Panel(f"Round {fight['round']}", rows, buttons, tuple(fight.get("log", [])))
 
     def turn_of(self, state: JSON) -> str | None:

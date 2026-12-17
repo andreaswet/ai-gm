@@ -558,9 +558,17 @@
           {% endfor %}
         </ol>
         {% endif %}
-        {# One short button per action; one with several targets opens a row of targets below it. #}
+        {# One short button per action; one with several targets opens a row of targets below it.
+           The ruleset sorts them into attacks, defence and the rest (D-195). #}
+        {% set live = panel.buttons|selectattr("enabled")|list %}
+        {% set grouped = live|rejectattr("group", "equalto", "")|list %}
+        {% for gid, gname in (("attack", "Attacks"), ("defend", "Defence"), ("", "Other moves")) %}
+        {% set group_buttons = live|selectattr("group", "equalto", gid)|list %}
+        {% if group_buttons %}
+        <div class="fight-group fight-group-{{ gid or 'other' }}">
+        {% if grouped %}<h3 class="fight-group-name">{{ gname }}</h3>{% endif %}
         <div class="fight-actions">
-        {% for button in panel.buttons if button.enabled %}
+        {% for button in group_buttons %}
         {% if button.options|length > 1 %}
         <details class="fight-pick" name="fight-pick">
           <summary class="button secondary"><span>{{ button.label }}{% if button.roll %}<span class="fight-roll">{{ button.roll }}</span>{% endif %}</span></summary>
@@ -577,6 +585,9 @@
         {% endif %}
         {% endfor %}
         </div>
+        </div>
+        {% endif %}
+        {% endfor %}
         {# Why each roll has its boons and banes: one row per distinct reason list (D-165). #}
         {% set whys = namespace(rows={}) %}
         {% for button in panel.buttons if button.enabled %}

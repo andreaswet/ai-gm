@@ -2,13 +2,18 @@
 
 from __future__ import annotations
 
+import json
 import shutil
 from pathlib import Path
 
 import pytest
 
 from aigm.core import Entity, GameState, apply_delta
+from aigm.llm import Completion, FakeProvider, Usage
+from aigm.memory import MemoryStore
 from aigm.pipeline.intent import PLACED_FOES, START_FOE, place_foe_deltas
+from aigm.pipeline.turn import Providers, TurnPipeline, TurnPrompts, TurnResult
+from aigm.rulesets.simple_d6 import SimpleD6
 from aigm.session import CampaignSession
 from aigm.session.providers import fake_providers
 from aigm.session.settings import SettingPackError, StartFoe, foe_entities, load_setting_pack
@@ -91,3 +96,37 @@ def test_a_party_count_makes_one_each() -> None:
         ("x_foe_2", "Thief 2"),
         ("x_foe_3", "Thief 3"),
     ]
+
+
+def test_a_cultist_the_extractor_saved_on_arrival_is_one_of_the_waiting_foes(
+    tmp_path: Path,
+) -> None:
+    state = _state("hall")
+    state.party = ["pc"]
+    made = foe_entities("altar_foe", [StartFoe("cutpurse", 2, "Cultist")], 1)
+    usage = Usage(0, 0, 0.0)
+    report = {
+        "deltas": [
+            {
+                "op": "create",
+                "target": "hooded_cultist",
+                "path": "",
+                "value": {"kind": "character", "label": "a hooded cultist"},
+            }
+        ],
+        "scene": {"location": "altar", "came_along": [], "arrived": ["hooded_cultist"]},
+    }
+    providers = Providers(
+        FakeProvider([Completion('{"kind":"freeform"}', usage)]),
+        FakeProvider([Completion("Robed figures chant at the altar.", usage)] * 3),
+        FakeProvider([Completion(json.dumps(report), usage)] * 3),
+    )
+    with MemoryStore(tmp_path / "t.sqlite") as store:
+        pipeline = TurnPipeline(SimpleD6(), providers, store, TurnPrompts.load(), "pc")
+        pipeline.place_foes = {"altar": made}
+        result = pipeline.start("I go to the altar", state, 1)
+    assert isinstance(result, TurnResult)
+    after = result.state
+    assert after.scene.location == "altar"
+    foes = [e for e in after.scene.present if START_FOE in after.entities[e].attrs]
+    assert sorted(foes) == ["altar_foe_2", "hooded_cultist"]

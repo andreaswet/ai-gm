@@ -1938,7 +1938,8 @@ class TurnPipeline:
         drawn = draw_deltas(new_state, self.ruleset, dice)
         new_state = _apply_scene(self.ruleset, new_state, drawn, turn, extracted, dropped)
         # The foes the setting keeps there are in the scene the first time too (D-177).
-        waiting = place_foe_deltas(new_state, self.place_foes)
+        fresh = [e for e in new_state.entities if e not in state.entities]
+        waiting = place_foe_deltas(new_state, self.place_foes, fresh)
         new_state = _apply_scene(self.ruleset, new_state, waiting, turn, extracted, dropped)
         # 6c'. Who now knows the player, and who was told a secret (D-070).
         # How they feel about the player, priced by code (D-067).

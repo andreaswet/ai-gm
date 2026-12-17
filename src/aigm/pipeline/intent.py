@@ -320,12 +320,16 @@ PLACED_FOES = "placed_foes"
 """The campaign record's list of places whose waiting foes are in play (D-177)."""
 
 
-def place_foe_deltas(state: GameState, waiting: Mapping[str, Sequence[Entity]]) -> list[StateDelta]:
+def place_foe_deltas(
+    state: GameState, waiting: Mapping[str, Sequence[Entity]], fresh: Sequence[str] = ()
+) -> list[StateDelta]:
     """The foes a setting keeps at the party's place, put in the scene the first time the
     party is there (D-177): code places them, so the hero can always target them.
 
     ``waiting`` holds each place's foes as made for this party. Once placed, a place's
-    foes are never made again, even if they die or leave.
+    foes are never made again, even if they die or leave. ``fresh`` are the characters the
+    extractor created this turn: one present whose ID, name or label holds a waiting foe's
+    name or kind is taken as that foe, so the scene never holds the same foe twice.
     """
     here = state.scene.location
     foes = waiting.get(here or "")
@@ -334,14 +338,29 @@ def place_foe_deltas(state: GameState, waiting: Mapping[str, Sequence[Entity]]) 
     placed = list(placed) if isinstance(placed, list) else []
     if not foes or here in placed:
         return []
+    free = [e for e in fresh if e in state.scene.present and e in state.entities]
     deltas: list[StateDelta] = []
     for foe in foes:
         if foe.id in state.entities:
+            continue
+        kind = str(foe.attrs.get(START_FOE, ""))
+        if same := next((e for e in free if _is_foe(state.entities[e], foe, kind)), None):
+            free.remove(same)
+            deltas.append(StateDelta("set", same, START_FOE, kind))
             continue
         deltas.append(StateDelta("create", foe.id, "", {"kind": foe.kind, **foe.attrs}))
         deltas.append(StateDelta("add", SCENE_TARGET, "present", foe.id))
     record[PLACED_FOES] = [*placed, here]
     return [*deltas, StateDelta("set", CAMPAIGN_TARGET, "", record)]
+
+
+def _is_foe(entity: Entity, foe: Entity, kind: str) -> bool:
+    """Whether a character the extractor just made is the waiting ``foe`` (D-177)."""
+    if entity.kind != "character" or START_FOE in entity.attrs:
+        return False
+    told = _words(" ".join([entity.id, *(str(entity.attrs.get(k, "")) for k in ("name", "label"))]))
+    names = {_words(str(foe.attrs.get("name", "")).rstrip("0123456789")), _words(kind)}
+    return any(n and n in told for n in names)
 
 
 def _start_distance(state: GameState, eid: str) -> int:

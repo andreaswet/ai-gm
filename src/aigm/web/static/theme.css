@@ -2591,19 +2591,19 @@ html:has(> body.web-play) { background: var(--leather-2); }
   .web-play .single-play:not(:has(.fight-panel)) .cast-list > .name-plate > .cast-health { inline-size: 100%; }
   /* Five people or more: smaller frames, one-line names, HP only, so eight fit two rows. */
   .web-play .single-play:not(:has(.fight-panel)) .cast-list:has(> .name-plate:nth-of-type(5)) { gap: var(--space-3); }
-  .web-play .single-play:not(:has(.fight-panel)) .cast-list:has(> .name-plate:nth-of-type(5)) > .name-plate { inline-size: 6rem; }
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list:has(> .name-plate:nth-of-type(5)) > .name-plate { inline-size: 6rem; min-inline-size: 0; }
   .web-play .single-play:not(:has(.fight-panel)) .cast-list:has(> .name-plate:nth-of-type(5)) > .name-plate :is(.face, .plate-portrait) { inline-size: 3.5rem; block-size: 4.5rem; font-size: 1.5rem; }
   .web-play .single-play:not(:has(.fight-panel)) .cast-list:has(> .name-plate:nth-of-type(5)) > .name-plate strong { max-inline-size: 100%; overflow: hidden; font-size: 1.05rem; text-overflow: ellipsis; white-space: nowrap; }
   .web-play .single-play:not(:has(.fight-panel)) .cast-list:has(> .name-plate:nth-of-type(5)) > .name-plate :is(.extra-bar, .plate-role) { display: none; }
   .web-play .single-play:not(:has(.fight-panel)) .cast-list:has(> .name-plate:nth-of-type(5)) > .name-plate > .cast-health meter { min-inline-size: 1.5rem; }
-  /* More than that scrolls, with a fade at the page's foot as its visible edge. */
-  .web-play .single-play:not(:has(.fight-panel)) .scene-rail:has(.cast-list > .name-plate:nth-of-type(9))::after {
+  /* If they still overflow, a fade in the page's foot is the visible edge of the scroll. */
+  .web-play .single-play:not(:has(.fight-panel)) .scene-rail:has(.cast-list > .name-plate:nth-of-type(5))::after {
     content: "";
     position: sticky;
     inset-block-end: calc(-1 * var(--space-5));
     flex: none;
-    block-size: var(--space-6);
-    margin-block-start: calc(-1 * var(--space-6));
+    block-size: var(--space-5);
+    margin-block: 0 calc(-1 * var(--space-5));
     background: linear-gradient(transparent, var(--paper));
     pointer-events: none;
   }

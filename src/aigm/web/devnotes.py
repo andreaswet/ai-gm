@@ -95,9 +95,11 @@ RECENT = RecentErrors()
 
 def watch_errors() -> None:
     """Start keeping recent server errors (once per process)."""
-    root = logging.getLogger()
-    if RECENT not in root.handlers:
-        root.addHandler(RECENT)
+    # uvicorn's loggers don't pass records to the root, and its own log has the tracebacks
+    # of requests that failed.
+    for logger in (logging.getLogger(), logging.getLogger("uvicorn")):
+        if RECENT not in logger.handlers:
+            logger.addHandler(RECENT)
 
 
 def browser_errors(raw: str) -> list[str]:

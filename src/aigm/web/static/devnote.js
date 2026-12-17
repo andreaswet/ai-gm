@@ -103,7 +103,9 @@
     status.textContent = "Saving…";
     try {
       const response = await fetch(form.action, { method: "POST", body: data });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      // A signed-out page gets the login page back, not the server's answer.
+      const answer = response.ok ? await response.json() : null;
+      if (!answer || answer.saved !== true) throw new Error(`HTTP ${response.status}`);
       status.textContent = "Note saved";
       setTimeout(() => {
         text.value = "";

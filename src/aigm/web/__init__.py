@@ -122,6 +122,8 @@ Field = Annotated[str, Form()]
 SETTING_FORM_LIMIT = SETTING_UPLOAD_LIMIT + 64 * 1024  # Multipart framing and CSRF field.
 PORTRAIT_FORM_LIMIT = PORTRAIT_LIMIT + 64 * 1024
 DEVNOTE_FORM_LIMIT = PICTURE_LIMIT + 64 * 1024
+NOTE_WAIT = 2.0
+"""Seconds a developer note waits for a busy campaign before it goes without its state."""
 CAMPAIGN_PAGE = re.compile(r"/campaigns/([^/]+)")
 BAD_PICK_MESSAGE = "Pick one of the options, or write the short answer asked for, then try again."
 
@@ -158,8 +160,6 @@ def create_app(
     factory = providers_factory
     if note_store is None:
         note_store = store_from_env()
-    if note_store is not None:
-        watch_errors()
     if factory is None:
         providers = live_providers(config)
         factory = lambda _text: providers  # noqa: E731
@@ -174,6 +174,10 @@ def create_app(
         b"".join(asset.read_bytes() for asset in assets)
     ).hexdigest()[:8]
     templates.env.globals["devnotes"] = note_store is not None
+    if note_store is not None:
+        watch_errors()
+        # Again once uvicorn has set up its loggers, which drops their earlier handlers.
+        app.router.on_startup.append(watch_errors)
     app.mount("/static", StaticFiles(directory=ASSETS / "static"), name="static")
 
     @app.middleware("http")
@@ -528,8 +532,8 @@ def create_app(
         return RedirectResponse(request.url_for("campaigns").path, status_code=303)
 
     @contextmanager
-    def open_campaign(path: Path) -> Iterator[CampaignSession]:
-        with campaign_access(path):
+    def open_campaign(path: Path, *, timeout: float = -1) -> Iterator[CampaignSession]:
+        with campaign_access(path, timeout=timeout):
             try:
                 session = CampaignSession.open(path, providers_factory=factory, data_dir=data_dir)
             except (SettingPackError, RulesPackError) as exc:
@@ -975,10 +979,13 @@ def create_app(
             return {}
         name = match[1]
         try:
-            with open_campaign(existing_campaign_path(name)) as session:
+            # A turn holds the campaign while the models answer; don't wait for it.
+            with open_campaign(existing_campaign_path(name), timeout=NOTE_WAIT) as session:
                 summary = session.summary()
                 scene = session.scene_snapshot()
                 latest = session.history(limit=1)
+        except CampaignBusyError:
+            return {"campaign": name, "busy": True}
         except Exception:  # A note about a broken campaign must still be saved.
             LOG.exception("Could not read campaign %s for a developer note", name)
             return {"campaign": name}

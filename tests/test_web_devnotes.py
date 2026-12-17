@@ -4,6 +4,7 @@ import base64
 import json
 import logging
 import re
+import threading
 import urllib.error
 import urllib.request
 from collections.abc import Iterator
@@ -12,15 +13,18 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from aigm.session import fake_providers
+from aigm import web
+from aigm.session import campaign_access, fake_providers
 from aigm.web import create_app
 from aigm.web import storage as web_storage
 from aigm.web.devnotes import (
+    RECENT,
     NoteError,
     browser_errors,
     github_store,
     new_note_id,
     store_from_env,
+    watch_errors,
 )
 
 PASSWORD = "test-password"
@@ -197,3 +201,38 @@ def test_github_store_puts_picture_then_note(monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.setattr(urllib.request, "urlopen", refuse)
     with pytest.raises(NoteError):
         github_store("me/notes", "secret")("n2", {}, None)
+
+
+def test_note_does_not_wait_for_a_running_turn(
+    client: TestClient, notes: Notes, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    token = login(client)
+    client.post(
+        "/campaigns",
+        data={"csrf": token, "name": "first", "ruleset": "simple_d6", "character": "Rowan"},
+    )
+    monkeypatch.setattr(web, "NOTE_WAIT", 0.05)
+    held, done = threading.Event(), threading.Event()
+
+    def turn() -> None:  # Another thread holds the campaign, as a running turn does.
+        with campaign_access(tmp_path / "campaigns" / "first.sqlite3"):
+            held.set()
+            done.wait(5)
+
+    worker = threading.Thread(target=turn)
+    worker.start()
+    held.wait(5)
+    try:
+        assert send(client, token, page="/campaigns/first").status_code == 200
+    finally:
+        done.set()
+        worker.join()
+    record = notes.saved[0][1]
+    assert record["campaign"] == "first" and record["busy"] is True and "turn" not in record
+
+
+def test_server_errors_include_uvicorns_log() -> None:
+    watch_errors()
+    assert RECENT in logging.getLogger("uvicorn").handlers
+    logging.getLogger("uvicorn.error").error("Exception in ASGI application")
+    assert RECENT.lines[-1].endswith("uvicorn.error: Exception in ASGI application")

@@ -29,11 +29,24 @@ class Waypoint:
 
 
 def trail(state: GameState) -> list[str]:
-    """The places reached so far, the party's place too even before code saved it."""
+    """The places reached so far, the party's place (and those around it) too even before
+    code saved it."""
     kept = (state.campaign or {}).get(TRAIL)
     kept = [p for p in kept if isinstance(p, str)] if isinstance(kept, list) else []
-    here = state.scene.location
-    return [*kept, here] if here and here not in kept else kept
+    return _walk(state, kept, state.scene.location)
+
+
+def _walk(state: GameState, kept: list[str], *places: str | None) -> list[str]:
+    """``kept`` with each of ``places`` added the first time, each after the places around
+    it: standing in an area is standing in the place it is inside, too."""
+    walked = list(kept)
+    for place in places:
+        for outer in reversed(state.place_chain(place)):
+            if outer.id not in walked:
+                walked.append(outer.id)
+        if place and place not in walked:
+            walked.append(place)
+    return walked
 
 
 def trail_deltas(state: GameState, came_from: str | None = None) -> list[StateDelta]:
@@ -41,10 +54,7 @@ def trail_deltas(state: GameState, came_from: str | None = None) -> list[StateDe
     ``came_from``, where the turn began, then where it stands now."""
     saved = (state.campaign or {}).get(TRAIL)
     kept = [p for p in saved if isinstance(p, str)] if isinstance(saved, list) else []
-    walked = list(kept)
-    for place in (came_from, state.scene.location):
-        if place and place not in walked:
-            walked.append(place)
+    walked = _walk(state, kept, came_from, state.scene.location)
     if walked == kept:
         return []
     return [StateDelta("set", CAMPAIGN_TARGET, "", {**(state.campaign or {}), TRAIL: walked})]

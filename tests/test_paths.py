@@ -66,15 +66,20 @@ def test_unknown_waypoints_come_before_the_next_known_one() -> None:
 def test_the_trail_keeps_each_first_arrival() -> None:
     state = _state("path", ["vault"])
     (delta,) = trail_deltas(state)
-    assert delta.target == CAMPAIGN_TARGET and delta.value[TRAIL] == ["vault", "path"]
+    assert delta.target == CAMPAIGN_TARGET and delta.value[TRAIL] == ["vault", "depths", "path"]
     state.campaign = delta.value
     assert trail_deltas(state) == []
     state.scene.location = "vault"  # back again: already on the trail
-    assert trail_deltas(state) == [] and trail(state) == ["vault", "path"]
-    assert trail(_state()) == ["vault"]  # where the party stands counts before it is saved
-    moved = _state("ledge")  # the first turn left the start for a new place
+    assert trail_deltas(state) == [] and trail(state) == ["vault", "depths", "path"]
+    assert trail(_state()) == ["depths", "vault"]  # the party's place counts before saved
+    moved = _state("ledge", ["depths"])  # the first turn left the start for a new place
     (delta,) = trail_deltas(moved, "tomb")
-    assert delta.value[TRAIL] == ["tomb", "ledge"]
+    assert delta.value[TRAIL] == ["depths", "path", "tomb", "ledge"]
+
+
+def test_standing_in_an_area_reaches_the_place_around_it() -> None:
+    inside = _state("ledge", ["vault", "ledge"])  # straight into an area of the path
+    assert path_refusal(inside, POINTS, KNOWN, "tomb") is None
 
 
 def test_a_campaign_starting_at_a_waypoint_may_go_on() -> None:
@@ -104,8 +109,8 @@ def test_a_turn_refuses_a_skipped_waypoint_and_walks_the_trail() -> None:
         result = pipeline.run("I go on to the altar.", _state("tomb", ["path", "tomb"]), 3)
     assert result.state.scene.location == "tomb"
     assert "2 unknown waypoints before Altar" in narrator.calls[0].messages[-1]["content"]
-    assert trail(result.state) == ["path", "tomb"]
-    assert result.state.campaign[TRAIL] == ["path", "tomb"]
+    assert trail(result.state) == ["path", "tomb", "depths"]
+    assert result.state.campaign[TRAIL] == ["path", "tomb", "depths"]
 
 
 def test_a_pack_place_may_name_its_path(tmp_path: Path) -> None:

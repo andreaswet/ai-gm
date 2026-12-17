@@ -12,6 +12,10 @@ Code then asks the ruleset (:class:`~aigm.ruleset.Tasks`) for its own action for
 so the roll is an ordinary resolution with the turn's dice. After it, code counts the try,
 charges its cost and closes the task once; the narrator is told the count and only
 describes it.
+
+A task may ``block`` the way on (D-179): while it is open, a party that began the turn at its
+place (or inside it) can't move on to a new place or to another place beside it; it can go
+deeper into the place, back out, or somewhere else entirely, such as back to a mission's hub.
 """
 
 from __future__ import annotations
@@ -19,7 +23,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from aigm.core import GameState, apply_delta
+from aigm.core import GameState, apply_delta, entity_title
 from aigm.dice import Dice
 from aigm.pipeline.items import ITEMS, _key, carried
 from aigm.ruleset import JSON, Action, ClockUnit, Ruleset, StateDelta, Tasks
@@ -27,7 +31,21 @@ from aigm.ruleset import JSON, Action, ClockUnit, Ruleset, StateDelta, Tasks
 TASKS = "tasks"
 TASK_ROLLED = "task_roll"
 """The resolution detail the pipeline sets when a task's own roll resolved: its success."""
-KEYS = ("id", "name", "roll", "successes", "failures", "time", "points", "item", "done", "failed")
+TASK_TRIED = "task_tried"
+"""The resolution detail beside it: the ID of the task that was tried."""
+KEYS = (
+    "id",
+    "name",
+    "roll",
+    "successes",
+    "failures",
+    "time",
+    "points",
+    "item",
+    "done",
+    "failed",
+    "blocks",
+)
 """What a pack may write for a task; code adds progress, fails and status."""
 
 
@@ -71,8 +89,52 @@ def task_lines(state: GameState) -> str:
         line += f"{t['successes']} successes"
         if t.get("failures"):
             line += f", {t.get('fails', 0)} of {t['failures']} failures allowed"
+        if t.get("blocks"):
+            line += "; it blocks the way on until it is done"
         lines.append(line)
     return "\n".join(lines)
+
+
+def way_refusal(before: GameState, now: GameState, to: str) -> str | None:
+    """Why the party can't move to ``to`` this turn: an open task that blocks the way at the
+    place it began the turn at, or a place that one is inside (D-179). ``before`` is the
+    state as the turn began; ``now`` holds this turn's new places and task counts, so a task
+    done this turn opens the way at once. ``None`` when the way is open."""
+    if to not in now.entities:
+        return None  # not a place yet: other checks refuse it
+    goes = {p.id for p in now.place_chain(to)}
+    for place in before.place_chain(before.scene.location):
+        held = now.entities.get(place.id)
+        rows = held.attrs.get(TASKS) if held is not None else None
+        shut = [
+            t
+            for t in rows or []
+            if isinstance(t, dict) and t.get("blocks") and t.get("status", "open") == "open"
+        ]
+        if not shut or place.id in goes:
+            continue  # nothing blocks here, or the move stays inside the place
+        around = place.attrs.get("inside")
+        if to not in before.entities or (around in goes and to != around):
+            name = entity_title(place.attrs) or place.id
+            return f"the way on from {name} is shut until this is done: {shut[0]['name']}"
+    return None
+
+
+def counted_try(state: GameState, tid: object, success: bool, start: GameState) -> GameState:
+    """``state`` with a try at the open task ``tid`` counted, only so later steps of the same
+    turn see whether it is done (D-179). The task is found where the turn began, ``start``,
+    whatever moved since. Costs and saving stay with ``task_deltas``."""
+    found = next(((p, t) for p, t in open_tasks(start) if t.get("id") == tid), None)
+    if found is None or not success or found[0] not in state.entities:
+        return state
+    rows = [dict(t) for t in state.entities[found[0]].attrs.get(TASKS) or []]
+    t = next(r for r in rows if r.get("id") == tid)
+    t["progress"] = t.get("progress", 0) + 1
+    if t["progress"] >= t["successes"]:
+        t["status"] = "done"
+    counted = state.copy()
+    counted.entities[found[0]].attrs[TASKS] = rows
+    return counted
 
 
 def _time(t: JSON, units: Sequence[ClockUnit]) -> int | str:

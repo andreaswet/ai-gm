@@ -38,7 +38,6 @@
   {% set coins = sheet.get("coins") if sheet.get("coins") is mapping else {} %}
   {% set gear = summary.gear.get(pc_id) %}
   <section class="inventory" aria-label="{{ who }}'s items">
-    {% if summary.party|length > 1 %}<h3>{{ who }}</h3>{% endif %}
     {% if gear %}
     {% if gear.load %}
     <div class="cast-health extra-bar gear-load">
@@ -144,7 +143,7 @@
     </dl>
     {% endif %}
     {% set bond_count = summary.bonds|selectattr(0, "equalto", card.id)|list|length %}
-    {% set tabs = view.sections|map(attribute="title")|list + (["Bonds"] if bond_count else []) + ["Portrait"] %}
+    {% set tabs = view.sections|map(attribute="title")|list + ["Items"] + (["Bonds"] if bond_count else []) + ["Portrait"] %}
     {# One panel per tab (D-168); without scripts every panel shows, one after another. #}
     <div class="sheet-tabs" role="tablist" aria-label="{{ card.name }}" hidden>
       {% for tab in tabs %}<button type="button" role="tab" id="tab-{{ card.id }}-{{ loop.index }}" aria-controls="panel-{{ card.id }}-{{ loop.index }}" data-tab="{{ tab }}" aria-selected="false" tabindex="-1">{{ tab }}</button>{% endfor %}
@@ -169,7 +168,12 @@
       </div>
       </div>
     {% endfor %}
-    {% set n = view.sections|length %}
+    {% set n = view.sections|length + 1 %}
+    {# Everything carried, with Take in hand and Put away (D-175). #}
+    <div class="sheet-panel" role="tabpanel" tabindex="0" id="panel-{{ card.id }}-{{ n }}" aria-labelledby="tab-{{ card.id }}-{{ n }}">
+      {% set raw = (summary.party|selectattr(0, "equalto", card.id)|map(attribute=2)|first) or summary.sheet %}
+      <h3 class="sheet-title">Items</h3>{{ inventory(raw, card.name, card.id) }}
+    </div>
     {% if bond_count %}
     <div class="sheet-panel" role="tabpanel" tabindex="0" id="panel-{{ card.id }}-{{ n + 1 }}" aria-labelledby="tab-{{ card.id }}-{{ n + 1 }}">
       <h3 class="sheet-title">Bonds</h3>{{ bonds(card.id) }}
@@ -209,8 +213,7 @@
   {% if latest and not waiting and not ended %}<li class="settings-undo">{{ undo_fold() }}</li>{% endif %}
 {% endblock %}
 {% block page %}
-  {% set kept = namespace(items=false) %}
-  {% if summary %}{% for sheet in [summary.sheet] + summary.party|map(attribute=2)|list %}{% if "items" in sheet or "coins" in sheet %}{% set kept.items = true %}{% endif %}{% endfor %}{% endif %}{% if summary and summary.gear %}{% set kept.items = true %}{% endif %}
+  {% set rest_panel = panel and not turn_of and not in_fight %}
   {% set orders_each = summary and summary.party|length > 1 and not in_fight and not turn_of and not waiting and not ended %}
   <div class="wrapper">
     <div class="folio single-play">
@@ -277,7 +280,7 @@
         {% if summary %}
         <section class="story" aria-label="Latest turns">
           {% if not history or history[0].turn == 1 %}
-            <p class="drop-cap prose">{{ summary.scene }}</p>
+            {% set opening = summary.scene %}<p class="drop-cap prose">{% if opening[1:2] == " " %}{{ opening[0] }}<span class="cap-space"> </span>{{ opening[2:] }}{% else %}{{ opening }}{% endif %}</p>
             {% if first_moves and not waiting %}
             <p class="section-note" id="first-moves">Say in your own words what {{ "your heroes do" if summary.party|length > 1 else "your hero does" }} first. For example: “I look around and take in the place.” “I ask the nearest person for news.” “I check my gear and set off.”</p>
             {% endif %}
@@ -345,8 +348,12 @@
           {% endif %}
         </section>
         {% if testing %}
-        <details class="diagnostics diagnostics-fold">
-          <summary>Turn diagnostics <span>· Testing mode on</span></summary>
+        {# Opened by the Data button in the tool row (D-175). #}
+        <dialog class="drawer diagnostics" id="diagnostics" aria-labelledby="data-heading">
+          <header class="sheet-heading">
+            <h2 id="data-heading">Data <span class="muted">· Testing mode on</span></h2>
+            <form method="dialog"><button class="button secondary">Close</button></form>
+          </header>
             {% if usage %}
               <p class="muted usage">
                 {% if latest %}<span>Turn {{ latest.turn }} cost {{ "$%.4f"|format(latest.cost_usd) }}</span>{% endif %}
@@ -403,7 +410,7 @@
               </dl>
             </details>
             {% endif %}
-        </details>
+        </dialog>
         {% endif %}
         {% endif %}
       </main>
@@ -491,8 +498,17 @@
       {% set me = panel_actor or turn_of %}
       {% set heading = ("Fight · " if turn_of else "") ~ panel.heading %}
       {% set my_hp = panel.rows|selectattr("id", "equalto", me)|selectattr("hp")|first %}
+      {% if rest_panel %}
+      {# Out of a fight the panel (such as Rest) is a drawer opened from the tool row (D-175). #}
+      <dialog class="drawer rest-drawer" id="rest" aria-labelledby="rest-heading">
+        <header class="sheet-heading">
+          <h2 id="rest-heading">{{ heading }}</h2>
+          <form method="dialog"><button class="button secondary">Close</button></form>
+        </header>
+      {% else %}
       <details class="fight-panel"{% if turn_of %} open{% endif %}>
         <summary>{{ heading }}{% if turn_of %} · your move{% endif %}{% if my_hp %}<span class="fight-summary-hp">{{ my_hp.name }} {{ my_hp.hp[0] }} / {{ my_hp.hp[1] }} HP</span>{% endif %}</summary>
+      {% endif %}
         <div class="fight-body">
         <section class="fight-controls" aria-labelledby="fight-heading">
         <h2 id="fight-heading">{{ heading }}</h2>
@@ -598,7 +614,7 @@
           {% endif %}
         </details>
         </div>
-      </details>
+      {% if rest_panel %}</dialog>{% else %}</details>{% endif %}
       {% endif %}
       <form id="composer" class="composer" method="post" action="{{ url_for('turn', name=name).path }}" data-turn>
         {% if error or intent_error %}<p class="notice" role="alert">{{ error or intent_error }}</p>{% endif %}
@@ -610,12 +626,12 @@
           {% if summary.party|length > 1 %}<p class="acts-note" id="acts-note" aria-live="polite">Tap a portrait to pick who acts</p>{% endif %}
           {% endif %}
           {% if orders_each %}<button class="button secondary" id="open-orders" type="button" aria-controls="orders" aria-haspopup="dialog">Orders</button>{% endif %}
-          {% if summary %}<button class="button secondary" id="open-sheet" type="button" aria-controls="character-sheet" aria-haspopup="dialog">Sheet</button>
-          {% if kept.items %}<button class="button secondary" id="open-items" type="button" aria-controls="items" aria-haspopup="dialog">Items</button>{% endif %}{% endif %}
           {% if summary and summary.abilities %}<button class="button secondary" id="open-abilities" type="button" aria-controls="abilities" aria-haspopup="dialog">Abilities</button>{% endif %}
           {% if summary and (summary.jobs or summary.rumors) %}<button class="button secondary" id="open-jobs" type="button" aria-controls="jobs" aria-haspopup="dialog">Jobs<span class="badge" id="jobs-news" aria-hidden="true" hidden></span></button>{% endif %}
           {# On a phone the Dice button sits in this row instead of the edge tab (ui-guide §6). #}
           {% if summary %}<button class="button secondary dice-open" type="button" data-dice-turn aria-controls="dice-panel" aria-haspopup="dialog">Dice</button>{% endif %}
+          {% if rest_panel %}<button class="button secondary" id="open-rest" type="button" aria-controls="rest" aria-haspopup="dialog">{{ panel.heading }}</button>{% endif %}
+          {% if testing %}<button class="button secondary" id="open-data" type="button" aria-controls="diagnostics" aria-haspopup="dialog">Data</button>{% endif %}
           <span class="visually-hidden" id="jobs-news-status" role="status"></span>
         </div>
         <label class="visually-hidden" for="action">What do you do?</label>
@@ -629,6 +645,13 @@
         </p>
       </form>
       {% if latest %}{{ undo_fold() }}{% endif %}
+      {% endif %}
+      {% if (waiting or ended) and (testing or (summary and summary.abilities)) %}
+      {# No composer here, so Abilities and Data get their own row (D-175). #}
+      <div class="composer-tools">
+        {% if summary and summary.abilities %}<button class="button secondary" id="open-abilities" type="button" aria-controls="abilities" aria-haspopup="dialog">Abilities</button>{% endif %}
+        {% if testing %}<button class="button secondary" id="open-data" type="button" aria-controls="diagnostics" aria-haspopup="dialog">Data</button>{% endif %}
+      </div>
       {% endif %}
       {% if summary %}
       <dialog class="drawer character-sheet" id="character-sheet" aria-labelledby="sheet-label">
@@ -662,16 +685,6 @@
           <button class="button" type="submit">Send orders</button>
           <span class="thinking" role="status"></span>
         </form>
-      </dialog>
-      {% endif %}
-      {% if kept.items %}
-      <dialog class="drawer" id="items" aria-labelledby="items-heading">
-        <header class="sheet-heading">
-          <h2 id="items-heading">Items</h2>
-          <form method="dialog"><button class="button secondary">Close</button></form>
-        </header>
-        {{ inventory(summary.sheet, summary.player_name, summary.player_id) }}
-        {% for pc_id, pc_name, pc_sheet in summary.party[1:] %}{{ inventory(pc_sheet, pc_name, pc_id) }}{% endfor %}
       </dialog>
       {% endif %}
       {% if summary.abilities %}
@@ -851,6 +864,6 @@
   </div>
 {% endblock %}
 {% block scripts %}
-  <script src="{{ url_for('static', path='/play.js').path }}" defer></script>
-  <script src="{{ url_for('static', path='/dice.js').path }}" defer></script>
+  <script src="{{ url_for('static', path='/play.js').path }}?v={{ asset_version }}" defer></script>
+  <script src="{{ url_for('static', path='/dice.js').path }}?v={{ asset_version }}" defer></script>
 {% endblock %}

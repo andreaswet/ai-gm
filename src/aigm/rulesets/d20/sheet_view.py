@@ -27,7 +27,8 @@ def view(pack: RulesPack, character: JSON, bonus: Callable[[str], int | None]) -
         for a in pack.attributes
         if type(character.get(a)) is int
     )
-    sections = [s for s in (_skills(pack, character), _abilities(character), _gear(character)) if s]
+    # Abilities have their own drawer and gear the sheet's Items tab (D-175).
+    sections = [s for s in (_skills(pack, character),) if s]
     if about := _about(character):
         sections.append(about)
     line = " · ".join(
@@ -68,29 +69,6 @@ def _skills(pack: RulesPack, character: JSON) -> SheetSection | None:
     legend = f"{RAISED} above base chance" + (f" · {MARKED} marked to improve" if marks else "")
     ordered = tuple((a, tuple(groups[a])) for a in pack.attributes if a in groups)
     return SheetSection("Skills", ordered, legend)
-
-
-def _abilities(character: JSON) -> SheetSection | None:
-    rows = [SheetRow(a) for a in _strings(character.get("abilities"))]
-    prepared = set(_strings(character.get("prepared")))
-    spells = [
-        SheetRow(s, "prepared" if s in prepared else "") for s in _strings(character.get("spells"))
-    ]
-    groups = [g for g in (("", tuple(rows)), ("Spells", tuple(spells))) if g[1]]
-    return SheetSection("Abilities", tuple(groups)) if groups else None
-
-
-GEAR = (("weapon", "In hand"), ("at_hand", "At hand"), ("shield", "Shield"), ("armor", "Armor"),
-        ("helmet", "Helmet"))  # fmt: skip
-
-
-def _gear(character: JSON) -> SheetSection | None:
-    rows = tuple(
-        SheetRow(label, ", ".join(names))
-        for key, label in GEAR
-        if (names := _strings(character.get(key)))
-    )
-    return SheetSection("Gear", (("", rows),)) if rows else None
 
 
 ABOUT = (("weakness", "Weakness"), ("memento", "Memento"), ("looks", "Looks"),

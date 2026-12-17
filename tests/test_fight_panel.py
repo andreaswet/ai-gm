@@ -247,7 +247,7 @@ def test_status_rows_show_outside_a_fight(tmp_path: Path, monkeypatch: pytest.Mo
         page = client.get("/campaigns/fight").text
     assert "Stretch rest" in page and "Who is here" in page
     assert 'class="fight-name">Wren<' in page
-    assert '<details class="fight-panel">' in page  # folded outside a fight (#533)
+    assert 'id="open-rest"' in page and 'id="rest"' in page  # a button outside a fight (D-175)
 
 
 def test_a_button_with_several_targets_opens_one_button_per_target(

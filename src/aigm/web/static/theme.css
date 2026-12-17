@@ -540,10 +540,11 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
   .single-play .scene-overview { padding-block-end: var(--space-3); margin-block-end: var(--space-4); }
   .single-play .scene-overview .place-description { margin-block-start: 0; }
   .scene-rail { padding: var(--space-2) var(--space-3); }
-  .cast-list:has(.in-party) > :not(.in-party) { display: none; }
+  /* Foes are in the fight panel; companions stay, drawn like the party cards (D-175). */
+  .cast-list:has(.in-party) > .foe, .cast-divider, .cast-list > .name-plate > .plate-role { display: none; }
   /* Room inside the scrolling strip for the pick's ring and the focus outline. */
   .cast-list:has(.acts-pick) { margin: calc(-1 * var(--space-2)); padding: var(--space-2); }
-  .name-plate.in-party {
+  .cast-list > .name-plate {
     display: flex;
     flex-direction: column;
     gap: var(--space-1);
@@ -555,8 +556,8 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
     background: none;
   }
   /* A companion's portrait sits in its profile button; the button fills the card's width. */
-  .name-plate.in-party > :is(.profile-open, .acts-pick) { order: 0; display: block; inline-size: 100%; }
-  .name-plate.in-party :is(.face, .plate-portrait) {
+  .cast-list > .name-plate > :is(.profile-open, .acts-pick) { order: 0; display: block; inline-size: 100%; }
+  .cast-list > .name-plate :is(.face, .plate-portrait) {
     order: 0;
     inline-size: 100%;
     block-size: 4.5rem;
@@ -564,18 +565,18 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
     object-position: center 20%;
     font-size: 2rem;
   }
-  .name-plate.in-party > .cast-health { order: 1; }
+  .cast-list > .name-plate > .cast-health { order: 1; }
   /* HP and the ruleset's first other bar (WP); the rest are on the sheet. The numbers are read
      out but not drawn (font size 0); a hero who is down shows the word "Down" by the striped
      bar and a greyed portrait. */
-  .name-plate.in-party > .extra-bar ~ .extra-bar { display: none; }
-  .name-plate.in-party > .cast-health { gap: 0; block-size: .8125rem; }
-  .name-plate.in-party > .extra-bar { block-size: .375rem; }
-  .name-plate.in-party > .cast-health > span { font-size: 0; }
-  .name-plate.in-party .down-word { margin-inline-start: var(--space-1); font-size: .8125rem; line-height: 1; }
-  .name-plate.in-party > .cast-health meter { block-size: .375rem; }
-  .name-plate.in-party:has(.cast-health.down) :is(.face, .plate-portrait) { filter: grayscale(1); opacity: .55; }
-  .name-plate.in-party strong {
+  .cast-list > .name-plate > .extra-bar ~ .extra-bar { display: none; }
+  .cast-list > .name-plate > .cast-health { gap: 0; block-size: .8125rem; }
+  .cast-list > .name-plate > .extra-bar { block-size: .375rem; }
+  .cast-list > .name-plate > .cast-health > span { font-size: 0; }
+  .cast-list > .name-plate .down-word { margin-inline-start: var(--space-1); font-size: .8125rem; line-height: 1; }
+  .cast-list > .name-plate > .cast-health meter { block-size: .375rem; }
+  .cast-list > .name-plate:has(.cast-health.down) :is(.face, .plate-portrait) { filter: grayscale(1); opacity: .55; }
+  .cast-list > .name-plate strong {
     order: 2;
     align-self: stretch;
     display: block;
@@ -910,8 +911,9 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
   margin-block-end: var(--space-2);
 }
 .acts-note { flex: 1; min-inline-size: 0; margin: 0; color: var(--muted); font-size: .8125rem; line-height: 1.3; }
-.composer-tools .button { margin-inline-start: auto; white-space: nowrap; }
-.composer-tools .button + .button { margin-inline-start: 0; }
+.composer-tools .button { white-space: nowrap; }
+/* The tool buttons sit on the left; the pick-who-acts note follows them (D-175). */
+.acts-note { order: 1; text-align: end; }
 .composer-tools .badge { margin-inline-start: var(--space-2); font-size: .8125rem; }
 
 /* The text box and its send button read as one field. */
@@ -1199,26 +1201,14 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 }
 .ledger dd { margin: 0; color: var(--muted); text-align: end; }
 
-.diagnostics {
-  margin-block-start: var(--space-5);
-  padding-block-start: var(--space-4);
-  border-block-start: var(--double-rule);
-}
+.diagnostics { color: var(--muted); font-size: .86rem; }
+.diagnostics .sheet-heading h2 span { font-size: .86rem; font-weight: 400; }
 .diagnostics details { padding-block: var(--space-2); border-block-end: var(--stroke) solid var(--paper-edge); }
 .diagnostics details > :not(summary) { margin-block: var(--space-2); }
+.diagnostics details > summary { min-block-size: 2.75rem; display: flex; align-items: center; }
 .diagnostics .ledger { font-size: .86rem; }
 .diagnostics .ledger div { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 
-.diagnostics-fold {
-  padding-block-start: var(--space-3);
-  border-block-start: var(--stroke) solid var(--rule);
-  color: var(--muted);
-  font-size: .86rem;
-}
-.diagnostics-fold summary { color: inherit; }
-.diagnostics-fold > summary { color: var(--ink); font-weight: 650; }
-.diagnostics-fold > summary span { color: var(--muted); font-weight: 400; }
-.diagnostics-fold > .ledger { margin-block-start: var(--space-2); }
 
 .journal-folio > * + * { margin-block-start: var(--space-5); }
 .journal-turns > .prose { display: flow-root; }
@@ -1277,7 +1267,7 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 }
 
 .web-play .masthead-inner {
-  padding-block-start: max(var(--space-3), env(safe-area-inset-top));
+  padding-block-start: env(safe-area-inset-top);  /* as high as on the other tabs (D-175) */
   padding-inline: max(var(--gutter), env(safe-area-inset-left))
                   max(var(--gutter), env(safe-area-inset-right));
 }
@@ -1336,8 +1326,9 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 .place-description {
   margin-block-start: var(--space-2);
   color: var(--muted);
-  font-size: 1rem;
+  font-size: .875rem;
   font-style: italic;
+  line-height: 1.45;
 }
 .threat-line { margin-block-start: var(--space-2); color: var(--bad); font-weight: 650; }
 
@@ -2143,7 +2134,9 @@ details[open] > summary.group-head::after { content: "–"; }
 }
 
 /* Inventory in the character sheet (#271, #229). */
-.drawer .inventory { margin-block-start: var(--space-5); }
+.drawer .inventory { margin-block-start: var(--space-3); }
+/* A one-letter first word: its space shrinks so both lines beside the initial line up. */
+.cap-space { font-size: 0; }
 .inventory h3 { margin: 0 0 var(--space-1); }
 .inventory ul { margin: var(--space-2) 0 0; padding: 0; list-style: none; }
 .inventory li { padding-block: var(--space-1); border-block-end: var(--stroke) solid var(--paper-edge); }
@@ -2151,6 +2144,11 @@ details[open] > summary.group-head::after { content: "–"; }
 .item-say { margin: var(--space-1) 0 0; color: var(--muted); font-style: italic; }
 /* Gear by slot (issue #582): the load first, then one line per item with its button. */
 .gear-load { margin-block-end: var(--space-2); font-size: .875rem; }
+/* The sheet's top band already shows the load. */
+#character-sheet .inventory .gear-load { display: none; }
+/* The Rest drawer has its own heading; the panel's inner title and scroll box are not needed. */
+.rest-drawer .fight-controls > h2 { display: none; }
+.rest-drawer .fight-body { max-block-size: none; overflow: visible; padding: 0; background: none; }
 .inventory .gear-slot { margin: var(--space-3) 0 0; font-size: 1rem; }
 .inventory .gear-rows li { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-2); min-block-size: 2.75rem; }
 .gear-rows li > details, .gear-rows li > span { flex: 1; min-inline-size: 0; overflow-wrap: anywhere; }

@@ -2520,5 +2520,6 @@ html:has(> body.web-play) { background: var(--leather-2); }
   /* Undo, and the tool row when no composer is shown, sit on the leather below the pages. */
   .web-play .single-play > .undo-turn :is(summary, .muted),
   .web-play .single-play > .composer-tools .button { color: var(--on-leather); }
+  .web-play .single-play > .composer-tools .button:hover:not(:disabled) { background: none; text-decoration: underline; }
   .web-play .single-play > :is(.undo-turn, .composer-tools) :focus-visible { outline-color: var(--on-leather); }
 }

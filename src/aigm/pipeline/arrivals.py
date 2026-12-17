@@ -110,6 +110,27 @@ def arrival_deltas(
     return deltas, bad, lines
 
 
+def together_deltas(cast: list[StateDelta], state: GameState, left: object) -> list[StateDelta]:
+    """A group cast this turn stays whole: when the scene report keeps one member (after a
+    move, say) the others are kept with it, unless the report says they left or they died."""
+    gone = left if isinstance(left, list) else []
+    groups: dict[str, list[str]] = {}
+    for delta in cast:
+        if delta.op == "create" and isinstance(delta.value, dict):
+            groups.setdefault(str(delta.value.get("label")), []).append(delta.target)
+    present = state.scene.present
+    return [
+        StateDelta("add", SCENE_TARGET, "present", eid)
+        for ids in groups.values()
+        if any(e in present for e in ids)
+        for eid in ids
+        if eid not in present
+        and eid not in gone
+        and eid in state.entities
+        and state.entities[eid].attrs.get("dead") is not True
+    ]
+
+
 def arrivals_brief(lines: list[str]) -> str:
     """The narrator's line on who code just put in the scene."""
     if not lines:

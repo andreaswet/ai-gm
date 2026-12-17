@@ -171,3 +171,25 @@ def test_a_cast_group_the_extractor_shows_is_not_made_again(tmp_path: Path) -> N
         result = pipeline.start("I walk on", _state(), 1)
     assert isinstance(result, TurnResult)
     assert sorted(result.state.scene.present) == ["pc", "wolf", "wolf_2", "wolf_3"]
+
+
+def test_a_cast_group_stays_whole_when_the_party_moves(tmp_path: Path) -> None:
+    usage = Usage(0, 0, 0.0)
+    wolves = [{"label": "wolf", "count": 3}]
+    intent = {"kind": "freeform", "foes": [], "surprise": [], "arrivals": wolves}
+    shown = [{"id": "wolf", "label": "wolf", "count": 3}]
+    scene = {"location": "woods", "came_along": [], "shown": shown}
+    report = {"deltas": [], "scene": scene}
+    providers = Providers(
+        FakeProvider([Completion(json.dumps(intent), usage)]),
+        FakeProvider([Completion("In the woods three wolves close in.", usage)]),
+        FakeProvider([Completion(json.dumps(report), usage)]),
+    )
+    state = _state()
+    state.add(Entity("woods", "place", {"label": "the woods"}))
+    with MemoryStore(tmp_path / "t.sqlite") as store:
+        pipeline = TurnPipeline(SimpleD6(), providers, store, TurnPrompts.load(), "pc")
+        result = pipeline.start("I walk into the woods", state, 1)
+    assert isinstance(result, TurnResult)
+    assert result.state.scene.location == "woods"
+    assert sorted(result.state.scene.present) == ["pc", "wolf", "wolf_2", "wolf_3"]

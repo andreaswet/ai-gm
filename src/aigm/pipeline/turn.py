@@ -59,7 +59,13 @@ from aigm.pipeline.appointments import (
     clock_text,
     missed_deltas,
 )
-from aigm.pipeline.arrivals import ARRIVALS, ARRIVALS_SCHEMA, arrival_deltas, arrivals_brief
+from aigm.pipeline.arrivals import (
+    ARRIVALS,
+    ARRIVALS_SCHEMA,
+    arrival_deltas,
+    arrivals_brief,
+    together_deltas,
+)
 from aigm.pipeline.beliefs import belief_deltas
 from aigm.pipeline.bonds import (
     BOND_ACTS_SCHEMA,
@@ -2087,6 +2093,8 @@ class TurnPipeline:
             shown, bad_shown = shown_deltas(report.raw, new_state, state.pcs(self.player_id), made)
             dropped += bad_shown
             new_state = _apply_scene(self.ruleset, new_state, shown, turn, extracted, dropped)
+            whole = together_deltas(cast, new_state, report.left)
+            new_state = _apply_scene(self.ruleset, new_state, whole, turn, extracted, dropped)
         # The foes the setting keeps where the party now is, in the scene the first time
         # too (D-180), before code records where everyone present is (6c).
         fresh = [e for e in new_state.entities if e not in state.entities]

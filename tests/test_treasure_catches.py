@@ -201,3 +201,31 @@ def test_the_outcome_tells_the_trap_and_the_status_counts_it(tmp_path: Path) -> 
     brief = rules.narration_brief(Resolution(True, "", [], details))
     assert "Wren springs a hidden trap: 1 damage." in brief and "Wren is wounded" in brief
     assert _tidy(["Ogre roars.", "All flee.."]) == "Ogre roars. All flee."
+
+
+def test_a_trap_drawn_by_an_asked_table_springs_that_turn(tmp_path: Path) -> None:
+    from aigm.llm import Completion, FakeProvider, Usage
+    from aigm.memory import MemoryStore
+    from aigm.pipeline import Providers, TurnPipeline, TurnPrompts
+    from aigm.pipeline.tables import Asked, Row, Table
+
+    rules = _rules(tmp_path, NAIL)
+    state = _state()
+    state.entities["vault"].attrs["treasure"] = None
+    state.add(Entity("deep", "place", {"name": "Deep", "scale": "region"}))
+    state.entities["vault"].attrs["inside"] = "deep"
+    usage = Usage(0, 0, 0.0)
+    narrator = FakeProvider([Completion("A nail bites.", usage)])
+    providers = Providers(
+        FakeProvider([Completion('{"kind": "freeform", "table": "cache"}', usage)]),
+        narrator,
+        FakeProvider([Completion('{"deltas": []}', usage)]),
+    )
+    with MemoryStore(":memory:") as memory:
+        pipeline = TurnPipeline(rules, providers, memory, TurnPrompts.load(), "pc")
+        pipeline.tables = {"cache": Table((Row("A hidden cache", treasure=1),))}
+        pipeline.asks = {"deep": (Asked("cache", "when the party searches"),)}
+        result = pipeline.run("I search the vault.", state, 4)
+    assert not result.state.entities["vault"].attrs.get(TRAPS)  # sprung, not left waiting
+    assert result.event.resolution.details["traps"]
+    assert "trap" in narrator.calls[0].messages[-1]["content"].lower()

@@ -385,3 +385,11 @@ def test_the_pack_reads_asked_tables(tmp_path: Path) -> None:
     ):
         with pytest.raises(SettingPackError):
             load_setting_pack(_pack(tmp_path / new[:4].strip('"= '), ASKED.replace(old, new)))
+
+
+def test_treasure_rows_only_where_the_gm_asks(tmp_path: Path) -> None:
+    stray = NAMED.replace(
+        'rows = [{ text = "Eel fishers" }]', 'rows = [{ text = "Eel fishers", treasure = 1 }]'
+    )
+    with pytest.raises(SettingPackError, match="treasure rows may only be"):
+        load_setting_pack(_pack(tmp_path, stray))

@@ -1778,6 +1778,21 @@ class TurnPipeline:
                     new_state = _apply_scene(
                         self.ruleset, new_state, drawn_here, turn, laid, dropped
                     )
+                    # A trap among the cards springs now, as on a first visit (#593).
+                    sprung, caught, rows = trap_deltas(
+                        new_state, self.ruleset, dice, new_state.pcs(self.player_id)
+                    )
+                    new_state = _apply_scene(self.ruleset, new_state, sprung, turn, laid, dropped)
+                    if resolution is not None and rows:  # the turn's outcome tells it (#622)
+                        traps = [*(resolution.details.get("traps") or []), *rows]
+                        details = {**resolution.details, "traps": traps}
+                        resolution = replace(resolution, details=details)
+                        redone = self.ruleset.narration_brief(resolution)
+                        brief, mechanics = brief.replace(mechanics, redone, 1), redone
+                    brief += "".join(
+                        "\n" + Template(self.prompts.trap).safe_substitute(what=line)
+                        for line in caught
+                    )
                 name = str(intent_out["table"]).replace("_", " ")
                 brief += "\n" + Template(self.prompts.asked).safe_substitute(name=name, text=text)
         took_part = {acting, *(a.actor for a, _ in also)}

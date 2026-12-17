@@ -493,6 +493,7 @@ def load_setting_pack(folder: Path) -> SettingPack:
     encounters = _by_region(data.get("encounters", []), "encounters", tables, state, errors)
     new_places = _by_region(data.get("new_places", []), "new_places", tables, state, errors)
     asks = _asks(data.get("asks", []), tables, state, errors)
+    _no_stray_treasure([*encounters.values(), *new_places.values()], tables, errors)
     omens = _rows(data.get("omens", []), "omens", errors)
     plan = _plan(data["plan"], state, errors) if "plan" in data else None
     in_order = data.get("rumors_in_order", False)
@@ -638,6 +639,23 @@ def _no_loops(tables: dict[str, Table], errors: list[str]) -> None:
             if tid not in seen:
                 seen.add(tid)
                 todo += leads(tid)
+
+
+def _no_stray_treasure(
+    starts: Sequence[Table], tables: dict[str, Table], errors: list[str]
+) -> None:
+    """Only an asked table draws treasure cards (D-186): a ``treasure`` row an encounter
+    or a new place could reach would give nothing, so the pack is refused."""
+    todo, seen = list(starts), set()
+    while todo:
+        table = todo.pop()
+        if any(row.treasure for row in table.rows):
+            errors.append("treasure rows may only be in tables the GM asks for (asks)")
+            return
+        for tid in {*table.then, *(t for row in table.rows for t in row.then)}:
+            if tid not in seen and tid in tables:
+                seen.add(tid)
+                todo.append(tables[tid])
 
 
 ASK_LIMIT = 30

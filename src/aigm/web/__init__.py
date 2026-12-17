@@ -18,7 +18,7 @@ from urllib.parse import quote
 
 import uvicorn
 from fastapi import FastAPI, Form, HTTPException, Request, Response
-from fastapi.responses import RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from python_multipart.exceptions import MultipartParseError
@@ -81,6 +81,17 @@ from aigm.session import (
 from aigm.web.board import board_svg, board_tags, hex_svg, plain_svg
 
 from .auth import COOKIE_NAME, SESSION_SECONDS, Auth
+from .devnotes import (
+    NOTE_LIMIT,
+    PICTURE_LIMIT,
+    RECENT,
+    NoteError,
+    NoteStore,
+    browser_errors,
+    new_note_id,
+    store_from_env,
+    watch_errors,
+)
 from .markup import narration_blocks
 from .storage import StorageLimits, StorageMonitor, storage_entries
 
@@ -110,6 +121,8 @@ PackInstaller = Callable[..., None]
 Field = Annotated[str, Form()]
 SETTING_FORM_LIMIT = SETTING_UPLOAD_LIMIT + 64 * 1024  # Multipart framing and CSRF field.
 PORTRAIT_FORM_LIMIT = PORTRAIT_LIMIT + 64 * 1024
+DEVNOTE_FORM_LIMIT = PICTURE_LIMIT + 64 * 1024
+CAMPAIGN_PAGE = re.compile(r"/campaigns/([^/]+)")
 BAD_PICK_MESSAGE = "Pick one of the options, or write the short answer asked for, then try again."
 
 
@@ -127,7 +140,11 @@ def _after_pick(view: CreationView, step: str, choice: str, detail: bool) -> str
     return f"&pick={quote(choice)}#{'detail' if detail else 'picked'}"
 
 
-def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
+def create_app(
+    *, providers_factory: ProvidersFactory | None = None, note_store: NoteStore | None = None
+) -> FastAPI:
+    """The web app. ``note_store`` saves developer notes (D-188); by default it comes from
+    the environment, and without one the note window is left out of every page."""
     password = os.environ.get("AIGM_PASSWORD")
     secret_key = os.environ.get("AIGM_SECRET_KEY")
     if not password or not secret_key:
@@ -139,6 +156,10 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
     storage_monitor = StorageMonitor(data_dir, StorageLimits.load(config))
     upload_lock = Lock()  # One upload checks free space and writes at a time.
     factory = providers_factory
+    if note_store is None:
+        note_store = store_from_env()
+    if note_store is not None:
+        watch_errors()
     if factory is None:
         providers = live_providers(config)
         factory = lambda _text: providers  # noqa: E731
@@ -152,6 +173,7 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
     templates.env.globals["asset_version"] = sha256(
         b"".join(asset.read_bytes() for asset in assets)
     ).hexdigest()[:8]
+    templates.env.globals["devnotes"] = note_store is not None
     app.mount("/static", StaticFiles(directory=ASSETS / "static"), name="static")
 
     @app.middleware("http")
@@ -945,6 +967,88 @@ def create_app(*, providers_factory: ProvidersFactory | None = None) -> FastAPI:
             location = request.url_for("campaign_people", name=name).path
             return RedirectResponse(f"{location}#person-{character}", status_code=303)
         return RedirectResponse(request.url_for("play", name=name).path, status_code=303)
+
+    def note_context(page: str) -> dict[str, object]:
+        """The game state behind the page a developer note was written on."""
+        match = CAMPAIGN_PAGE.match(page)
+        if match is None or CAMPAIGN_NAME.fullmatch(match[1]) is None:
+            return {}
+        name = match[1]
+        try:
+            with open_campaign(existing_campaign_path(name)) as session:
+                summary = session.summary()
+                scene = session.scene_snapshot()
+                latest = session.history(limit=1)
+        except Exception:  # A note about a broken campaign must still be saved.
+            LOG.exception("Could not read campaign %s for a developer note", name)
+            return {"campaign": name}
+        last = latest[-1] if latest else None
+        place = scene.location
+        return {
+            "campaign": name,
+            "ruleset": summary.ruleset_id,
+            "turn": summary.turn,
+            "place": (place.name or place.id) if place else None,
+            "place_id": place.id if place else None,
+            "scene": summary.scene,
+            "last_action": last.player_input if last else None,
+            "last_outcome": last.outcome if last else None,
+        }
+
+    def save_note(note: str, page: str, picture: bytes | None, errors: list[str]) -> Response:
+        assert note_store is not None
+        note_id = new_note_id()
+        record: dict[str, object] = {
+            "id": note_id,
+            "status": "new",
+            "written_at": datetime.now().astimezone().isoformat(timespec="seconds"),
+            "note": note,
+            "page": page,
+            "picture": f"notes/{note_id}.jpg" if picture else None,
+            **note_context(page),
+            "server_errors": list(RECENT.lines),
+            "browser_errors": errors,
+            "app_version": os.environ.get("FLY_IMAGE_REF") or None,
+        }
+        try:
+            note_store(note_id, record, picture)
+        except NoteError:
+            LOG.warning("Could not save developer note %s", note_id, exc_info=True)
+            return JSONResponse({"saved": False}, status_code=502)
+        return JSONResponse({"saved": True, "id": note_id})
+
+    @app.post("/devnotes")
+    async def devnote(request: Request) -> Response:
+        """Save a developer note with a picture of the page (D-188)."""
+        if note_store is None:
+            raise HTTPException(404, "Not found.")
+        form = await upload_form(request, DEVNOTE_FORM_LIMIT, max_fields=5)
+        if not isinstance(form, FormData):
+            return JSONResponse({"saved": False}, status_code=413 if form else 400)
+        try:
+            token = form.get("csrf")
+            verify_form(request, token if isinstance(token, str) else "")
+            note = form.get("note")
+            note = note.strip() if isinstance(note, str) else ""
+            if not note or len(note) > NOTE_LIMIT:
+                return JSONResponse({"saved": False}, status_code=400)
+            page = form.get("page")
+            picture = None
+            upload = form.get("picture")
+            if isinstance(upload, UploadFile):
+                picture = await upload.read()
+                if not picture.startswith(b"\xff\xd8"):  # JPEG only
+                    picture = None
+            errors = form.get("errors")
+            return await run_in_threadpool(
+                save_note,
+                note,
+                page[:300] if isinstance(page, str) else "",
+                picture,
+                browser_errors(errors if isinstance(errors, str) else ""),
+            )
+        finally:
+            await form.close()
 
     @app.get("/campaigns/{name}/story")
     def story(request: Request, name: str, page: int = 1) -> Response:

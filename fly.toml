@@ -12,6 +12,8 @@ primary_region = 'arn'
 [env]
   AIGM_CONFIG = '/app/deploy/aigm.toml'
   AIGM_DATA_DIR = '/data'
+  # Developer notes (D-188) stay off until the AIGM_DEVNOTES_TOKEN secret is set.
+  AIGM_DEVNOTES_REPO = 'andreaswet/ai-gm-devnotes'
   PORT = '8000'
 
 [[mounts]]

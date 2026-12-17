@@ -113,6 +113,9 @@ characters.
 - A campaign's pages show the tabs Play, Sheet and Map (when there is a map) and a
   cogwheel in the top bar, not the campaign's name. The cogwheel opens the settings
   menu: "All campaigns", then People and Story, then the settings (D-175).
+- When the server has a developer notes store, the settings menu also has "Write a
+  note" (F1 on any signed-in page). It takes a picture of the page, then opens a
+  modal drawer for the note (D-188). Players without a store never see it.
 - The tool row under the story starts at the left. Out of a fight the ruleset's
   panel (such as Rest) is a button there that opens a drawer; with testing mode
   on, a "Data" button opens the turn diagnostics.

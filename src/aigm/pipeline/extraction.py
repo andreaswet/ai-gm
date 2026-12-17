@@ -744,14 +744,15 @@ LABEL_WORDS = 8
 
 
 def shown_deltas(
-    raw: Any, state: GameState, pcs: Collection[str]
+    raw: Any, state: GameState, pcs: Collection[str], fresh: Collection[str] = ()
 ) -> tuple[list[StateDelta], list[DroppedDelta]]:
     """Everyone the narration shows with the player, put in the scene by code (issue #725,
     D-182), so the player can always act on them.
 
     Each entry of the scene report's ``shown`` names a character: an existing one, or a new
     one that code creates with its ``label`` when the extractor didn't. A ``count`` above 1
-    stands for a group of alike beings: code makes ``<id>_2`` and on, like the first.
+    stands for a group of alike beings first met this turn (not in the game before it, or
+    in ``fresh``): code makes ``<id>_2`` and on, like the first.
     """
     rows = raw.get("shown") if isinstance(raw, dict) else None
     if rows is None:
@@ -790,14 +791,19 @@ def shown_deltas(
         like: JSON = {"kind": "character", "label": label or str(attrs.get("label") or "")}
         if isinstance(attrs.get("description"), str):
             like["description"] = attrs["description"]
-        ids = [eid, *(f"{eid}_{n}" for n in range(2, min(count, SHOWN_MAX) + 1))]
+        # Only a being first met this turn is expanded into a group. Once made, each
+        # member is its own character, listed by its own ID.
+        new = entity is None or eid in fresh
+        ids = [eid, *(f"{eid}_{n}" for n in range(2, min(count, SHOWN_MAX) + 1) if new)]
         for other in ids[1:]:
             if other not in state.entities and other not in made and like["label"]:
                 made[other] = like
                 deltas.append(StateDelta("create", other, "", like))
         for other in ids:
             known = state.entities.get(other)
-            if other in present or (known is not None and known.attrs.get("dead") is True):
+            if other in present or other in left:
+                continue
+            if known is not None and known.attrs.get("dead") is True:
                 continue
             if known is not None or other in made:
                 present.add(other)

@@ -100,3 +100,24 @@ def test_someone_the_report_says_left_is_not_put_back() -> None:
         {"left": ["gorum"], "shown": [{"id": "gorum", "label": "", "count": 1}]}, state, ["pc"]
     )
     assert deltas == []
+
+
+def test_a_group_already_made_is_never_made_bigger() -> None:
+    state, _ = _apply(_state(), [{"id": "figure", "label": "a figure", "count": 4}])
+    state.entities["figure"].attrs["dead"] = True
+    state.scene.present = ["pc"]
+    state, _ = _apply(state, [{"id": "figure_2", "label": "a figure", "count": 3}])
+    assert state.scene.present == ["pc", "figure_2"]
+    assert "figure_2_2" not in state.entities
+
+
+def test_a_group_member_who_left_stays_out() -> None:
+    state, _ = _apply(_state(), [{"id": "figure", "label": "a figure", "count": 4}])
+    state.scene.present.remove("figure_3")  # the presence step took them out
+    deltas, _ = shown_deltas(
+        {"left": ["figure_3"], "shown": [{"id": "figure", "label": "", "count": 4}]},
+        state,
+        ["pc"],
+        ["figure"],
+    )
+    assert not any(d.value == "figure_3" for d in deltas)

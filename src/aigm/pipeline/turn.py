@@ -1959,7 +1959,8 @@ class TurnPipeline:
             )
             new_state = _apply_scene(self.ruleset, new_state, presence, turn, extracted, dropped)
             # Everyone the narration shows is in the scene, made by code if need be (#725).
-            shown, bad_shown = shown_deltas(report.raw, new_state, state.pcs(self.player_id))
+            made = [e for e in new_state.entities if e not in state.entities]
+            shown, bad_shown = shown_deltas(report.raw, new_state, state.pcs(self.player_id), made)
             dropped += bad_shown
             new_state = _apply_scene(self.ruleset, new_state, shown, turn, extracted, dropped)
         # The foes the setting keeps where the party now is, in the scene the first time

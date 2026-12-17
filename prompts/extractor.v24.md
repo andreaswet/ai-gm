@@ -360,7 +360,9 @@ report only changes:
   you create in `deltas`), a short `label` such as "a robed cultist", and a
   `count`: 1 for one being, or how many when the narration shows a group of
   alike unnamed beings, such as `4` for "four robed figures" (one entry and
-  one created character, never one per member). Leave out the player
+  one created character, never one per member). Code then makes each member
+  its own character; from then on list each one by its own ID with a `count`
+  of 1, leaving out those who died or left. Leave out the player
   characters, people only spoken of or seen far off, and the dead. Code puts
   everyone listed in the scene, so a being the narration shows is never
   missing from it.

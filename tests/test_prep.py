@@ -1,0 +1,223 @@
+"""The prep step writes the next adventure; two layers of threats (D-195, #762, #763)."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from aigm import registry
+from aigm.core import Entity, GameState, Scene
+from aigm.llm import Completion, FakeProvider, Usage
+from aigm.memory import MemoryStore
+from aigm.pipeline import Providers, TurnPipeline, TurnPrompts, replay
+from aigm.pipeline.plan import (
+    ADVENTURE,
+    BEATEN,
+    CAMPAIGN,
+    PLAN,
+    Move,
+    Plan,
+    ended,
+    live_plans,
+    plan_upkeep,
+    plans_of,
+    written_plans,
+)
+from aigm.pipeline.prep import (
+    FAILED,
+    RETRY_TURNS,
+    SECRETS,
+    needs_moves,
+    prep_deltas,
+    prep_due,
+)
+
+SAMPLE = Path(__file__).resolve().parents[1] / "playtests" / "rules" / "sample"
+RS = registry.load("d20", SAMPLE)
+UNITS = RS.clock_units()
+DAY = UNITS[-1].size
+USAGE = Usage(0, 0, 0.0)
+
+
+def _state(where: str = "mill") -> GameState:
+    state = GameState(scene=Scene(where, ["pc", "miller"]))
+    state.add(Entity("vale", "place", {"name": "Vale", "scale": "region"}))
+    for pid in ("mill", "ford", "inn"):
+        state.add(
+            Entity(pid, "place", {"name": pid.title(), "scale": "location", "inside": "vale"})
+        )
+    state.add(Entity("pc", "character", {"name": "Wren"}))
+    state.add(Entity("miller", "character", {"name": "Hob"}))
+    state.party = ["pc"]
+    return state
+
+
+def _move(days: int, place: str = "ford", what: str = "Hirelings block the ford.") -> dict:
+    return {"in_days": days, "place": place, "what": what, "trace": "A rope bars the ford."}
+
+
+def _threat(**extra: object) -> dict:
+    return {
+        "who": "A rival wants the mill.",
+        "moves": [_move(2)],
+        "head": _move(4, "mill", "The rival comes for the deed."),
+        "clues": [{"place": "inn", "text": "A purse with the rival's mark."}],
+        **extra,
+    }
+
+
+PROPOSAL = {
+    "adventure": _threat(new_foe="Orla Venn"),
+    "campaign": [
+        {**_threat(), "who": "A cult wakes the old dam.", "head": _move(90, "mill")},
+        {**_threat(), "who": "A lord taxes the vale.", "head": _move(120, "inn")},
+    ],
+    "secrets": ["The rival is the miller's sister.", "The deed is forged.", "The ford hides gold."],
+    "opening": "A boy runs in: the ford is blocked!",
+    "grows_from": [],
+}
+
+
+def _apply(state: GameState, deltas: list) -> GameState:
+    for delta in deltas:
+        if delta.op == "create":
+            attrs = dict(delta.value)
+            state.add(Entity(delta.target, attrs.pop("kind"), attrs))
+        else:
+            state.campaign = delta.value
+    return state
+
+
+def _prep(state: GameState, data: object, turn: int = 1) -> tuple[GameState, list]:
+    deltas, bad = prep_deltas(data, state, None, ["pc"], 1, turn)
+    return _apply(state, deltas), bad
+
+
+def _pipeline(memory: MemoryStore, prep: list[dict | str]) -> tuple[TurnPipeline, FakeProvider]:
+    texts = [p if isinstance(p, str) else json.dumps(p) for p in prep]
+    writer = FakeProvider([Completion(t, USAGE) for t in texts])
+    providers = Providers(
+        FakeProvider([Completion('{"kind":"freeform"}', USAGE)]),
+        FakeProvider([Completion("The mill creaks.", USAGE)]),
+        FakeProvider([Completion('{"deltas":[]}', USAGE)]),
+        prep=writer,
+    )
+    return TurnPipeline(RS, providers, memory, TurnPrompts.load(), "pc"), writer
+
+
+def test_a_new_campaign_without_a_pack_plan_gets_a_live_adventure_threat() -> None:
+    with MemoryStore(":memory:") as memory:
+        pipeline, writer = _pipeline(memory, [PROPOSAL])
+        result = pipeline.run("I look around.", _state(), 1)
+    after = result.state
+    live = live_plans(after, None)
+    assert [p.layer for p in live] == [ADVENTURE, CAMPAIGN, CAMPAIGN]
+    adventure = live[0]
+    assert adventure.foe == "orla_venn" and after.entities["orla_venn"].attrs["name"] == "Orla Venn"
+    assert [m.day for m in adventure.moves] == [1, 3, 5]  # the opening today, then the moves
+    assert after.campaign[PLAN]["live"] == ["p1-open"]  # the opening happens here, now
+    assert len(after.campaign[SECRETS]) == 3
+    assert "Places:\n- mill: Mill" in writer.calls[0].messages[-1]["content"]
+    assert "Happening now (p1-open)" in pipeline.providers.narrator.calls[0].messages[-1]["content"]
+    assert [c.role for c in result.event.llm_calls].count("prep") == 1
+
+
+def test_bad_proposals_are_refused_by_code_and_not_retried_every_turn() -> None:
+    bad_move = {**_threat(), "moves": [_move(0)], "head": _move(4, "nowhere")}
+    state, bad = _prep(_state(), {**PROPOSAL, "adventure": bad_move, "grows_from": ["ghost"]})
+    reasons = " ".join(r for _, r in bad)
+    assert "in_days must be" in reasons and "listed place" in reasons and "grows_from" in reasons
+    assert not any(p.layer == ADVENTURE for p in live_plans(state, None))
+    assert state.campaign[FAILED] == 1
+    assert not prep_due(state, None, RETRY_TURNS)
+    assert prep_due(state, None, RETRY_TURNS + 1)
+    _, bad = _prep(_state(), {**PROPOSAL, "adventure": _threat(foe="nobody")})
+    assert any("foe must be" in r for _, r in bad)
+    _, bad = _prep(_state(), {**PROPOSAL, "adventure": {**_threat(), "head": _move(1)}})
+    assert any("head comes after" in r for _, r in bad)
+
+
+def test_a_beaten_threat_ends_and_the_next_one_cites_it() -> None:
+    state, _ = _prep(_state(), PROPOSAL)
+    state.entities["orla_venn"].attrs["dead"] = True
+    state = _apply(state, plan_upkeep(state, plans_of(state, None), UNITS))
+    assert ended(state) == {"p1": BEATEN}
+    assert prep_due(state, None, 2)
+    with MemoryStore(":memory:") as memory:
+        pipeline, writer = _pipeline(memory, [{**PROPOSAL, "campaign": []}])
+        state.turn = 1
+        after = pipeline.run("I rest.", state, 2).state
+    new = [p for p in live_plans(after, None) if p.layer == ADVENTURE]
+    assert [p.id for p in new] == ["p4"] and new[0].grew_from == ("p1",)
+    assert "- p1 (adventure, ended: beaten)" in writer.calls[0].messages[-1]["content"]
+
+
+def test_an_unfinished_adventure_moves_up_and_can_get_new_moves() -> None:
+    state, _ = _prep(_state("inn"), {**PROPOSAL, "campaign": []})
+    state.clock = 6 * DAY  # day 7: the head on day 5 passed without the party
+    for _ in range(2):
+        state = _apply(state, plan_upkeep(state, plans_of(state, None), UNITS))
+    plan = written_plans(state)[0]
+    assert plan.layer == CAMPAIGN and not any(m.final for m in plan.moves)
+    assert ended(state) == {} and needs_moves(state, None) == [plan]
+    more = {"threat": "p1", "moves": [_move(3)], "head": _move(40, "mill")}
+    state, bad = prep_deltas_at(state, {**PROPOSAL, "campaign": [], "more_moves": [more]}, 7)
+    plan = next(p for p in written_plans(state) if p.id == "p1")
+    assert bad == [] and plan.moves[-1].final and plan.moves[-1].day == 47
+    assert needs_moves(state, None) == []
+
+
+def prep_deltas_at(state: GameState, data: dict, today: int) -> tuple[GameState, list]:
+    deltas, bad = prep_deltas(data, state, None, ["pc"], today, 9)
+    return _apply(state, deltas), bad
+
+
+def test_two_plans_run_side_by_side_on_the_calendar() -> None:
+    state, _ = _prep(_state("ford"), PROPOSAL)
+    state.clock = 2 * DAY  # day 3: the adventure's move and each campaign threat's first move
+    state = _apply(state, plan_upkeep(state, plans_of(state, None), UNITS))
+    done = state.campaign[PLAN]["done"]
+    assert {"p1-1", "p2-1", "p3-1"} <= set(done)
+    assert set(state.campaign[PLAN]["live"]) == {"p1-open", "p1-1", "p2-1", "p3-1"}
+
+
+def test_a_running_pack_plan_keeps_the_prep_step_away() -> None:
+    pack = Plan("The pack's rival.", (Move("end", 3, "mill", "It ends.", "Ash.", True),))
+    state = _state()
+    assert not prep_due(state, pack, 1)
+    assert prep_due(state, None, 1)
+    state.fight = {"round": 1}
+    assert not prep_due(state, None, 1)
+
+
+def test_replay_gives_the_same_adventure() -> None:
+    with MemoryStore(":memory:") as memory:
+        pipeline, _ = _pipeline(memory, [PROPOSAL])
+        result = pipeline.run("I look around.", _state(), 1)
+    with MemoryStore(":memory:") as scratch:
+        again = replay(
+            result.event,
+            _state(),
+            ruleset=RS,
+            memory=scratch,
+            prompts=TurnPrompts.load(),
+            player_id="pc",
+        )
+    assert again.state.campaign == result.state.campaign
+
+
+def test_a_failed_call_is_logged_and_replays_the_same() -> None:
+    with MemoryStore(":memory:") as memory:
+        pipeline, _ = _pipeline(memory, ["not json"])
+        result = pipeline.run("I look around.", _state(), 1)
+    assert result.state.campaign[FAILED] == 1
+    with MemoryStore(":memory:") as scratch:
+        again = replay(
+            result.event,
+            _state(),
+            ruleset=RS,
+            memory=scratch,
+            prompts=TurnPrompts.load(),
+            player_id="pc",
+        )
+    assert again.state.campaign == result.state.campaign

@@ -55,7 +55,7 @@ def _state(where: str = "mill") -> GameState:
 
 
 def _upkeep(state: GameState) -> GameState:
-    for delta in plan_upkeep(state, PLAN_, UNITS):
+    for delta in plan_upkeep(state, (PLAN_,), UNITS):
         state.campaign = delta.value
     return state
 
@@ -68,7 +68,7 @@ def test_twenty_turns_on_one_day_move_nothing_and_a_new_day_moves_only_the_due()
     state = _state()
     for turn in range(20):
         state.clock = turn  # rounds pass, still day 1
-        assert plan_upkeep(state, PLAN_, UNITS) == []
+        assert plan_upkeep(state, (PLAN_,), UNITS) == []
     state.clock = DAY  # day 2
     state = _upkeep(state)
     assert _record(state)["done"] == ["fire"] and _record(state)["live"] == ["fire"]
@@ -80,14 +80,14 @@ def test_twenty_turns_on_one_day_move_nothing_and_a_new_day_moves_only_the_due()
 
 def test_the_narrator_sees_only_released_parts() -> None:
     state = _state("inn")
-    text, offer = plan_brief(state, PLAN_, ["miller"], GUIDE)
+    text, offer = plan_brief(state, (PLAN_,), ["miller"], GUIDE)
     assert text == "" and offer == Offer()  # nothing done, no clue here
     state = _state()
-    text, _ = plan_brief(state, PLAN_, ["miller"], GUIDE)
+    text, _ = plan_brief(state, (PLAN_,), ["miller"], GUIDE)
     assert "A purse with the rival's mark" in text and "A rival wants" not in text
     state.clock = DAY
     state = _upkeep(state)
-    text, offer = plan_brief(state, PLAN_, ["miller"], GUIDE)
+    text, offer = plan_brief(state, (PLAN_,), ["miller"], GUIDE)
     assert text.startswith("\nPLAN GUIDE") and "Happening now (fire): Smoke rises" in text
     assert "Behind it: A rival wants the mill." in text and offer.live == ("fire",)
     assert "Hirelings" not in text and "deed" not in text
@@ -98,15 +98,15 @@ def test_a_move_elsewhere_leaves_a_trace_and_news() -> None:
     state.clock = 2 * DAY
     state = _upkeep(state)
     assert _record(state)["live"] == []
-    text, offer = plan_brief(state, PLAN_, ["miller"], GUIDE)
+    text, offer = plan_brief(state, (PLAN_,), ["miller"], GUIDE)
     assert "News someone present may tell" in text and offer.news == "fire"
-    assert plan_brief(state, PLAN_, [], GUIDE)[1].news is None  # nobody to tell it
+    assert plan_brief(state, (PLAN_,), [], GUIDE)[1].news is None  # nobody to tell it
     deltas, bad = plan_deltas({"plan_heard": ["fire"]}, state, offer)
     assert bad == []
     state.campaign = deltas[0].value
-    assert plan_brief(state, PLAN_, ["miller"], GUIDE)[1].news == "ford"
+    assert plan_brief(state, (PLAN_,), ["miller"], GUIDE)[1].news == "ford"
     state.scene = Scene("mill", ["pc"])
-    text, _ = plan_brief(state, PLAN_, [], GUIDE)
+    text, _ = plan_brief(state, (PLAN_,), [], GUIDE)
     assert "At Mill (mill), left behind: The mill is burned." in text
 
 
@@ -114,16 +114,16 @@ def test_a_live_move_stays_offered_until_shown_and_the_final_one_finds_the_party
     state = _state()
     state.clock = DAY
     state = _upkeep(state)
-    _, offer = plan_brief(state, PLAN_, [], GUIDE)
-    assert plan_brief(state, PLAN_, [], GUIDE)[1].live == ("fire",)  # a quiet turn: still there
+    _, offer = plan_brief(state, (PLAN_,), [], GUIDE)
+    assert plan_brief(state, (PLAN_,), [], GUIDE)[1].live == ("fire",)  # a quiet turn: still there
     deltas, bad = plan_deltas({"plan_shown": ["fire", "end"]}, state, offer)
     assert len(bad) == 1  # only what was offered
     state.campaign = deltas[0].value
-    assert plan_brief(state, PLAN_, [], GUIDE)[1].live == ()
+    assert plan_brief(state, (PLAN_,), [], GUIDE)[1].live == ()
     state.scene = Scene("inn", ["pc"])
     state.clock = 4 * DAY
     state = _upkeep(state)
-    text, offer = plan_brief(state, PLAN_, [], GUIDE)
+    text, offer = plan_brief(state, (PLAN_,), [], GUIDE)
     assert offer.live == ("end",) and "comes to a head" in text and "hard choice" in text
 
 
@@ -174,6 +174,6 @@ def test_a_turn_offers_the_move_and_marks_it_shown() -> None:
 
 
 def test_the_extractor_fields_name_each_offered_id_with_its_text() -> None:
-    fields = plan_schemas(Offer(("fire",), "ford"), PLAN_)
+    fields = plan_schemas(Offer(("fire",), "ford"), (PLAN_,))
     assert "fire: Smoke rises from the mill." in fields["plan_shown"]["description"]
     assert "ford: A rope bars the ford." in fields["plan_heard"]["description"]

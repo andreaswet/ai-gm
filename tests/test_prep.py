@@ -432,7 +432,9 @@ def test_the_prep_step_may_add_a_site_that_fits_its_land_and_use_it() -> None:
         result = pipeline.run("I look around.", state, 1)
     after = result.state
     site = after.entities["hollow_oak"]
-    assert (site.kind, site.attrs["inside"], site.scale) == ("place", "vale", "location")
+    assert (site.kind, site.attrs["inside"], site.attrs["scale"]) == ("place", "vale", "location")
+    made = next(d for d in result.event.extracted if d.target == "hollow_oak" and d.op == "create")
+    assert made.value["scale"] == "location"  # kept in the record, for a reopened campaign
     assert "hollow_oak" in [m.place for m in live_plans(after, None)[0].moves]
     assert "hollow_oak_2" not in after.entities
     for row, why in [

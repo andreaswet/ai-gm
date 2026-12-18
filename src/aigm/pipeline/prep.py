@@ -420,7 +420,17 @@ def _site_deltas(
             taken.add(sid)
             known.add(name.lower())
             places.add(sid)
-            value = {"kind": "place", "name": name, "inside": inside, "description": about}
+            # Scale and beyond written out, as a replayed record fills in nothing (D-141).
+            scale = "location" if parent.scale == "region" else "area"
+            value = {
+                "kind": "place",
+                "name": name,
+                "inside": inside,
+                "scale": scale,
+                "description": about,
+            }
+            if parent.attrs.get("beyond") is True:
+                value["beyond"] = True
             deltas.append(StateDelta("create", sid, "", value))
     return deltas
 

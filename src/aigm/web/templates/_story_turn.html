@@ -10,13 +10,13 @@
         <dt>Test</dt><dd>{{ turn.combat_test|capitalize }}</dd>
         {% if turn.roll_odds %}<dt>Odds</dt><dd>{{ turn.roll_odds|capitalize }}</dd>{% endif %}
         {% for label, text in turn.slip %}<dt>{{ label }}</dt><dd>{{ text }}</dd>{% endfor %}
-        <dt>Result</dt><dd><strong>{{ "Success" if turn.roll_success else "Failure" }}</strong></dd>
+        <dt>Result</dt><dd><strong class="{{ 'hit' if turn.roll_success else 'miss' }}">{{ "Success" if turn.roll_success else "Failure" }}</strong></dd>
       </div>
       {% endif %}
       {% for attack in turn.attacks %}
       <div class="attack-row">
         <dt>{{ attack.attacker }} → {{ attack.target }}</dt>
-        <dd><strong>{{ "Hit" if attack.hit else "Miss" }}</strong> · {{ attack.damage }} damage</dd>
+        <dd><strong class="{{ 'hit' if attack.hit else 'miss' }}">{{ "Hit" if attack.hit else "Miss" }}</strong> · <span class="{{ 'dmg' if attack.damage else 'no-dmg' }}">{{ attack.damage }} damage</span></dd>
       </div>
       {% endfor %}
     </dl>

@@ -1363,7 +1363,9 @@ def test_testing_mode_shows_diagnostics_and_is_remembered(client: TestClient) ->
     assert "10/10 HP" in sheet_of(normal)
     assert "<dt>Odds</dt><dd>Normal</dd>" in normal
     assert "<dt>Test</dt><dd>Body test</dd>" in normal
-    assert re.search(r"<dt>Result</dt><dd><strong>(Success|Failure)</strong>", normal)
+    assert re.search(
+        r'<dt>Result</dt><dd><strong class="(?:hit|miss)">(Success|Failure)</strong>', normal
+    )
     # The dice panel is for every player, not only in testing mode (D-065).
     assert 'aria-controls="dice-panel"' in normal and "body test · 2d6: " in normal
     assert 'href="/campaigns/first/story"' in normal and "You make your move." in normal
@@ -1714,7 +1716,11 @@ def test_combat_roll_slip_and_scene_health(web_config: Path) -> None:
         ("Mill guard → Rowan", "Hit", "1 damage"),
         ("Scout → Rowan", "Miss", "0 damage"),
     ]
-    row = r'<div class="attack-row">\s*<dt>(.*?)</dt>\s*<dd><strong>(.*?)</strong> · (.*?)</dd>'
+    row = (
+        r'<div class="attack-row">\s*<dt>(.*?)</dt>\s*<dd>'
+        r'<strong class="(?:hit|miss)">(.*?)</strong> · '
+        r'<span class="(?:dmg|no-dmg)">(.*?)</span></dd>'
+    )
     for page in (play, story):
         assert re.findall(row, page) == attacks
         assert "<dt>Test</dt><dd>Body test</dd>" in page
@@ -1855,7 +1861,7 @@ def test_waiting_roll_shows_push_and_continue(client: TestClient, tmp_path: Path
     client.post("/campaigns/fall/turn", data={"action": climb, "csrf": token})
     fell = client.post("/campaigns/fall/choose", data={"csrf": token})
     assert fell.status_code == 200 and "Your roll is waiting" not in fell.text
-    assert "<dt>Result</dt><dd><strong>Failure</strong></dd>" in fell.text
+    assert '<dt>Result</dt><dd><strong class="miss">Failure</strong></dd>' in fell.text
     assert "bane on" not in sheet_of(fell.text)
 
 

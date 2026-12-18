@@ -149,7 +149,8 @@ def test_the_play_page_shows_the_panel_and_a_press_plays_a_turn(
         assert strip.count("<li ") == 2 and 'class="strip-hp"' in strip
         assert '<span class="strip-initial" aria-hidden="true">Orc</span>' in strip  # 3 letters
         assert page.text.index("fight-strip") < page.text.index('class="fight-actions"')
-        assert 'class="fight-hp' not in page.text.split('class="fight-order"')[1].split("</ol>")[0]
+        # The turn order carries HP too: on a wide screen it is the one order shown (D-199).
+        assert 'class="fight-hp' in page.text.split('class="fight-order"')[1].split("</ol>")[0]
         # One target: no dropdown, the button carries it. Every attack aims at the orc, so the
         # heading names it once instead of each button (D-199).
         assert "<select" not in page.text.split('class="fight-actions"')[1].split("</div>")[0]

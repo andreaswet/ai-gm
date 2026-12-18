@@ -628,28 +628,30 @@
         </details>
         {% endif %}
         </section>
-        {# On a wide screen with the order strip on top, the full order (moves left, distances) and
-           the round so far are a fold under the buttons, so nothing is cut off (D-199). #}
-        <details class="fight-status"{% if not turn_of %} data-wide-open{% endif %}>
-          <summary>{{ "Order and this round" if turn_of else "Who is here" }}</summary>
-          <h3 class="kicker">{{ "Order this round" if turn_of else "Who is here" }}</h3>
+        {# One turn order section: who acts in which order, HP, and each one's position; whoever
+           acts now is red with a pointer. On a wide screen it sits above the buttons (D-199). #}
+        <details class="fight-status" data-wide-open>
+          <summary>{{ "Turn order" if turn_of else "Who is here" }}</summary>
+          <h3 class="kicker">{{ "Turn order" if turn_of else "Who is here" }}</h3>
           <ol class="fight-order">
             {% for row in panel.rows %}
-            <li{% if row.id == me %} class="is-actor"{% endif %}>
-              <span class="fight-name">{{ row.name }}</span>
+            <li{% if turn_of and row.id == turn_of %} class="is-actor" aria-current="true"{% endif %}>
+              <span class="fight-name">{% if turn_of and row.id == turn_of %}<span class="visually-hidden">Acting now: </span>{% endif %}{{ row.name }}</span>
               {% if row.detail == "dead" %}<span class="fight-hp down">Dead</span>
               {% else %}
               {% if row.detail %}<span class="fight-detail">{{ row.detail }}</span>{% endif %}
-              {% if row.hp and not turn_of %}<span class="fight-hp{% if row.hp[0] == 0 %} down{% endif %}">{{ row.hp[0] }} / {{ row.hp[1] }} HP</span>{% endif %}
+              {% if row.hp %}<span class="fight-hp{% if row.hp[0] == 0 %} down{% endif %}">{{ row.hp[0] }} / {{ row.hp[1] }} HP</span>{% endif %}
               {% endif %}
             </li>
             {% endfor %}
           </ol>
           {% if panel.log %}
-          <h3 class="kicker">This round so far</h3>
-          <ol class="fight-log">
-            {% for line in panel.log %}<li>{{ line }}</li>{% endfor %}
-          </ol>
+          <details class="fight-log-fold">
+            <summary>This round so far ({{ panel.log|length }})</summary>
+            <ol class="fight-log">
+              {% for line in panel.log %}<li>{{ line }}</li>{% endfor %}
+            </ol>
+          </details>
           {% endif %}
         </details>
         </div>

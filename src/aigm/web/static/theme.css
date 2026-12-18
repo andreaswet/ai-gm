@@ -1744,7 +1744,7 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
     display: block;
     position: sticky;
     inset-block-end: 0;
-    block-size: var(--space-5);
+    block-size: var(--space-4);
     margin-block-start: calc(-1 * var(--space-2));
     background: linear-gradient(transparent, var(--canvas));
     pointer-events: none;
@@ -2602,7 +2602,7 @@ html:has(> body.web-play) { background: var(--leather-2); }
   .web-play .dice-dock { display: none; }
   .web-play .single-play:has(.dice-dock) .fight-panel { max-block-size: 100%; }
   .web-play :is(.fight-controls, .fight-status) { border: 3px double var(--gold); background-color: var(--paper); background-image: var(--paper-grain); }
-  .web-play .fight-panel::after { background: linear-gradient(transparent, var(--leather-2)); }
+  .web-play .fight-panel::after { block-size: var(--space-3); background: linear-gradient(transparent, color-mix(in srgb, var(--leather-2) 55%, transparent)); }
   /* Undo sits on the leather below the pages. */
   .web-play .single-play > .undo-turn :is(summary, .muted) { color: var(--on-leather); }
   .web-play .single-play > .undo-turn :focus-visible { outline-color: var(--on-leather); }
@@ -2612,9 +2612,9 @@ html:has(> body.web-play) { background: var(--leather-2); }
 
 /* Fight buttons in three kinds (D-199): attacks are red and tinted, defence is lapis,
    other moves are quiet tinted chips, so the eye finds the attack first. */
-.web-play .fight-group + .fight-group { margin-block-start: var(--space-3); }
+.web-play .fight-group + .fight-group { margin-block-start: var(--space-5); }
 .web-play .fight-group-name { margin: 0 0 var(--space-1); color: var(--ink); font: 600 1.1rem/1.2 var(--display); }
-.web-play .fight-group-attack .button { border-width: 2px; border-color: var(--red); background: color-mix(in srgb, var(--red) 9%, var(--card)); }
+.web-play .fight-group-attack .button { border-color: var(--red); background: color-mix(in srgb, var(--red) 9%, var(--card)); }
 .web-play .fight-group-attack .button:hover:not(:disabled) { background: color-mix(in srgb, var(--red) 16%, var(--card)); }
 .web-play .fight-group-defend .button { border-color: var(--pool); color: var(--pool); }
 .web-play .fight-group-defend .button:hover:not(:disabled) { background: color-mix(in srgb, var(--pool) 10%, var(--card)); }
@@ -2678,14 +2678,10 @@ html:has(> body.web-play) { background: var(--leather-2); }
 @media (min-width: 80rem) {
   .web-play .name-plate.in-party :is(.face, .plate-portrait) { inline-size: 5.5rem; block-size: 7rem; }
 }
-/* Wide screens in a fight: the one-line order strip sits on top; the full order and the
-   round so far fold under the buttons (D-199). */
+/* Wide screens in a fight: one Turn order section above the buttons, no strip (D-199). */
 @media (min-width: 80rem) {
-  .web-play .fight-strip { display: flex; }
-  .web-play .fight-body:has(.fight-strip) > .fight-status > summary { display: block; }
-  .web-play .fight-body:has(.fight-strip) { display: flex; flex-direction: column; }
-  .web-play .fight-body:has(.fight-strip) > .fight-status { order: -1; margin: 0 0 var(--space-3); }
-  .web-play .fight-body:has(.fight-strip) > .fight-status:not([open]) { padding-block: 0; }
+  .web-play .fight-body { display: flex; flex-direction: column; }
+  .web-play .fight-body > .fight-status { order: -1; margin: 0 0 var(--space-4); padding-block: var(--space-3); }
 }
 @supports (animation-timeline: scroll()) {
   @media (min-width: 80rem) {
@@ -2717,3 +2713,31 @@ html:has(> body.web-play) { background: var(--leather-2); }
 /* Fight sidebar: even two-column grid, labels on one line, a lone last button spans both. */
 .web-play .fight-group:not(.fight-group-attack) .button { padding-inline: var(--space-1); font-size: .875rem; white-space: nowrap; }
 .web-play .fight-group:not(.fight-group-attack) .fight-actions > :last-child:nth-child(odd) { grid-column: span 2; }
+
+/* Round six (D-199). */
+/* The turn order: "▶ Wren · 15/15 HP", whoever acts now in red; position on a quiet line. */
+.web-play .fight-order li { display: grid; grid-template-columns: 1rem minmax(0, 1fr) auto; column-gap: var(--space-1); align-items: baseline; padding-block: var(--space-1); }
+.web-play .fight-order li::before { content: ""; grid-area: 1 / 1; }
+.web-play .fight-order li.is-actor::before { content: "▶" / ""; color: var(--red); font-size: .7rem; }
+.web-play .fight-order .fight-name { grid-area: 1 / 2; }
+.web-play .fight-order .fight-hp { grid-area: 1 / 3; margin: 0; }
+.web-play .fight-order .fight-detail { grid-area: 2 / 2 / 3 / 4; font-size: .8125rem; line-height: 1.3; }
+.web-play .fight-order li.is-actor :is(.fight-name, .fight-hp) { color: var(--red); font-weight: 700; }
+.web-play .fight-log-fold > summary { min-block-size: 2.75rem; align-content: center; color: var(--muted); font-size: .875rem; cursor: pointer; }
+/* Below the open book the strip stays the quick order, so the fold doesn't repeat HP. */
+@media (max-width: 79.99rem) {
+  .web-play .fight-body:has(.fight-strip) .fight-order .fight-hp { display: none; }
+}
+/* Results: a hit is red, a miss quiet, damage dealt in ink. */
+.web-play .roll-slip strong.hit { color: var(--red); }
+.web-play .roll-slip strong.miss { color: var(--muted); }
+.web-play .roll-slip .dmg { color: var(--ink); font-weight: 600; }
+.web-play .roll-slip .no-dmg { color: var(--muted); }
+/* The place description: centred, italic and small, in both modes. */
+.web-play .scene-overview .place-description, .web-play .page-scene .page-look { text-align: center; font-style: italic; font-size: .95rem; }
+/* A lower writing desk. */
+.web-play .say-box textarea { min-block-size: 2.75rem; block-size: 2.75rem; }
+.web-play .composer-tools:has(.button, .acts-note) { padding: var(--space-1) var(--space-2); }
+.web-play .composer-tools .button { min-block-size: 2.75rem; }
+.web-play .composer-foot:has(.thinking:empty) { display: none; }
+.web-play .single-play:not(:has(.fight-panel)) .page-scene .page-look { text-align: center; font-style: italic; font-size: .95rem; }

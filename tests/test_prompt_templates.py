@@ -138,6 +138,8 @@ def test_only_the_loaded_prompt_versions_are_kept() -> None:
         "prep.v4.md",
         "changed.v1.md",
         "ending.v1.md",
+        "secrets.v1.md",
+        "secrets_report.v1.md",
         "anthropic-respond.v1.md",
         "jobs.v1.md",
         "open_only.v1.md",

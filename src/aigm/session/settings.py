@@ -1,5 +1,6 @@
 """Read-only setting packs, shared by campaign creation and play-tests."""
 
+import logging
 import os
 import re
 import tomllib
@@ -11,6 +12,7 @@ from threading import Lock
 from aigm.core.board import Board, BoardError, parse_board
 from aigm.core.delta import DeltaError, validate_place
 from aigm.core.state import PLACE_SCALES, Entity, GameState
+from aigm.pipeline.free_secrets import Secret
 from aigm.pipeline.intent import START_FOE
 from aigm.pipeline.items import NAME_LIMIT
 from aigm.pipeline.lore import LoreEntry, load_lore
@@ -30,6 +32,13 @@ from aigm.ruleset import (
     START_DISTANCE,
     RulesPackError,
 )
+
+log = logging.getLogger(__name__)
+WAYS_IN = 3
+"""Rumors, plan moves and path steps a site should have pointing to it (D-195)."""
+MIN_PLAN_MOVES = 3
+OPENING_LIMIT = 60
+SECRET_LIMIT = 40
 
 _PACK_ID = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_-]*")
 _PLACE_ID = re.compile(r"[a-z0-9][a-z0-9_]*")
@@ -125,6 +134,8 @@ class Start:
     """Its own rumors by ID, handed out in this order (D-161)."""
     goal: bool = True
     """False: no goal of pieces and no omens in a campaign begun here (D-161)."""
+    opening: str | None = None
+    """What happens as play begins, pulling the party in (D-195)."""
 
     @property
     def own_story(self) -> bool:
@@ -134,7 +145,8 @@ class Start:
     @property
     def summary(self) -> str:
         """The opening scene summary the narrator reads."""
-        return f"{self.situation} {PACES[self.pace]}"
+        opening = f" As play begins: {self.opening}" if self.opening else ""
+        return f"{self.situation}{opening} {PACES[self.pace]}"
 
 
 @dataclass(frozen=True)
@@ -194,6 +206,10 @@ class SettingPack:
     """Named tables the GM may ask for, by region place ID (D-186)."""
     adventure_kinds: dict[str, tuple[str, ...]] = field(default_factory=dict)
     """The setting's own words for an adventure's kind, by list (D-195)."""
+    secrets: tuple[Secret, ...] = ()
+    """Free secrets, not tied to a place; code keeps which are found (D-195)."""
+    warnings: tuple[str, ...] = ()
+    """Load-time warnings: too few ways into a site, a start with no opening (D-195)."""
 
     @property
     def has_map_tab(self) -> bool:
@@ -513,6 +529,7 @@ def load_setting_pack(folder: Path) -> SettingPack:
     omens = _rows(data.get("omens", []), "omens", errors)
     plan = _plan(data["plan"], state, errors) if "plan" in data else None
     adventure_kinds = _adventure_kinds(data.get("adventure_kinds", {}), errors)
+    secrets = _secrets(data.get("secrets", []), errors)
     in_order = data.get("rumors_in_order", False)
     if not isinstance(in_order, bool):
         errors.append("rumors_in_order must be true or false")
@@ -556,7 +573,66 @@ def load_setting_pack(folder: Path) -> SettingPack:
         waypoints=waypoints,
         asks=asks,
         adventure_kinds=adventure_kinds,
+        secrets=secrets,
+        warnings=_warnings(starts, rumors, plan, waypoints),
     )
+
+
+def _secrets(rows: object, errors: list[str]) -> tuple[Secret, ...]:
+    """Optional ``[[secrets]]``: an ``id`` and a short ``text`` each (D-195). IDs like
+    ``s1`` are kept for the secrets the prep step writes."""
+    if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
+        errors.append("secrets must be a list of tables with id and text")
+        return ()
+    out: list[Secret] = []
+    for index, row in enumerate(rows, 1):
+        sid = row.get("id")
+        text = _limited(row, "text", f"secret {index} text", SECRET_LIMIT, errors)
+        if not isinstance(sid, str) or not re.fullmatch(r"[a-z][a-z0-9_-]*", sid):
+            errors.append(f"secret {index}: id must be a lowercase ID")
+        elif re.fullmatch(r"s\d+", sid):
+            errors.append(f"secret {sid}: IDs like s1 are kept for secrets written in play")
+        elif any(s.id == sid for s in out):
+            errors.append(f"secret {sid} is listed twice")
+        elif text is None:
+            errors.append(f"secret {sid} needs text")
+        else:
+            out.append(Secret(sid, text))
+    return tuple(out)
+
+
+def _warnings(
+    starts: Sequence[Start],
+    rumors: Sequence[Rumor],
+    plan: Plan | None,
+    waypoints: dict[str, Waypoint],
+) -> tuple[str, ...]:
+    """Prep checks (D-195): each site a rumor points to has at least ``WAYS_IN`` rumors,
+    plan moves or path steps leading there; each start has an opening event; a plan has
+    at least ``MIN_PLAN_MOVES`` moves. Warnings, logged, never refusals."""
+    ways: dict[str, int] = {}
+    for rumor in rumors:
+        ways[rumor.site] = ways.get(rumor.site, 0) + 1
+    for move in plan.moves if plan else ():
+        if move.place in ways:
+            ways[move.place] += 1
+    for place, point in waypoints.items():
+        if place in ways:
+            ways[place] += 1
+        if point.after in ways:
+            ways[point.after] += 1
+    found = [
+        f"site {site} has only {n} way{'s' if n > 1 else ''} in; give it {WAYS_IN} "
+        "(rumors, plan moves or path steps)"
+        for site, n in sorted(ways.items())
+        if n < WAYS_IN
+    ]
+    found += [f"start {s.id} has no opening event" for s in starts if not s.opening]
+    if plan is not None and len(plan.moves) < MIN_PLAN_MOVES:
+        found.append(f"the plan has only {len(plan.moves)} moves; give it {MIN_PLAN_MOVES}")
+    for line in found:
+        log.warning("setting pack: %s", line)
+    return tuple(found)
 
 
 def _adventure_kinds(table: object, errors: list[str]) -> dict[str, tuple[str, ...]]:
@@ -965,7 +1041,7 @@ def _starts(rows: object, state: GameState, errors: list[str]) -> tuple[Start, .
     for index, row in enumerate(rows, 1):
         label = str(row.get("id") or f"start {index}")
         keys = {"id", "title", "situation", "place", "people", "pace", "foes", "solo"}
-        keys |= {"background", "rumors", "goal"}
+        keys |= {"background", "rumors", "goal", "opening"}
         unknown = row.keys() - keys
         if unknown:
             errors.append(f"{label}: unknown fields {', '.join(sorted(unknown))}")
@@ -998,6 +1074,7 @@ def _starts(rows: object, state: GameState, errors: list[str]) -> tuple[Start, .
         goal = row.get("goal", True)
         if not isinstance(goal, bool):
             errors.append(f"{label}: goal must be true or false")
+        opening = _limited(row, "opening", f"{label} opening", OPENING_LIMIT, errors)
         if None not in texts.values() and place is not None and row.get("pace") in PACES:
             starts.append(
                 Start(
@@ -1012,6 +1089,7 @@ def _starts(rows: object, state: GameState, errors: list[str]) -> tuple[Start, .
                     background,
                     tuple(rumors),
                     goal is not False,
+                    opening,
                 )
             )
     return tuple(starts)

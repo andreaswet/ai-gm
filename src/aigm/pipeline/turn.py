@@ -133,6 +133,16 @@ from aigm.pipeline.focus import (
     focus_open,
     ignored_schema,
 )
+from aigm.pipeline.free_secrets import (
+    FIELD as SECRETS_FIELD,
+)
+from aigm.pipeline.free_secrets import (
+    Secret,
+    offered_secrets,
+    secret_deltas,
+    secrets_brief,
+    secrets_schema,
+)
 from aigm.pipeline.groups import deed_deltas, goal_upkeep, stale_days
 from aigm.pipeline.intent import (
     FREEFORM,
@@ -439,6 +449,10 @@ class TurnPrompts:
     summary: PromptTemplate = field(default_factory=lambda: load_prompt("summary", 1))
     prep: PromptTemplate = field(default_factory=lambda: load_prompt("prep", 4))
     """Writes the next adventure (D-195)."""
+    secrets: str = field(default_factory=lambda: load_fragment("secrets", 1))
+    """Unfound secrets that fit the scene, in the narrator's brief (#768)."""
+    secrets_report: str = field(default_factory=lambda: "\n\n" + load_fragment("secrets_report", 1))
+    """How to report a secret the narration revealed, for the extractor (#768)."""
     ending: str = field(default_factory=lambda: load_fragment("ending", 1))
     """An adventure that ended this turn and what changed, in the narrator's brief (#767)."""
     changed: str = field(default_factory=lambda: load_fragment("changed", 1))
@@ -702,6 +716,8 @@ class TurnPipeline:
     """The setting's own place IDs: any other place is one made in play (D-184)."""
     hidden_plan: Plan | None = None
     """The setting's hidden plan, moving on the game clock (D-144)."""
+    secrets: Sequence[Secret] = ()
+    """The setting's free secrets, not tied to a place (D-195)."""
     adventure_kinds: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     """The setting's own words for an adventure's kind, added to the general lists (D-195)."""
 
@@ -2000,6 +2016,9 @@ class TurnPipeline:
             now = change_deltas(state, new_state, plans, plan_day(new_state, clock_units))
             preview = _apply_scene(self.ruleset, new_state, now, turn, [], [])
             brief += ending_brief(preview, plans, self.prompts.ending)
+        stalled = move_due and new_state.scene.location == state.scene.location
+        secret_offer = offered_secrets(new_state, self.secrets, player_input, stalled)
+        brief += secrets_brief(secret_offer, self.prompts.secrets)  # free secrets (#768)
         brief += errands_brief(new_state, self.ruleset.clock_units())
         if open_tasks(new_state):
             brief += "\nTasks here (code counts each try; a try is rolled):\n"
@@ -2036,6 +2055,8 @@ class TurnPipeline:
                 moves.append("- A job: someone here asks for help, or an open job presses.")
             if plan_text:
                 moves.append("- The hidden plan's move, trace or news given above.")
+            if secret_offer:
+                moves.append("- A secret given above comes out, in a way that fits.")
             if rumor is not None:
                 moves.append("- Someone here tells the rumour given above.")
             if threat_text:
@@ -2118,6 +2139,11 @@ class TurnPipeline:
             offered.update(plan_fields)
             last = extractor_messages[-1]
             extractor_messages[-1] = {**last, "content": last["content"] + self.prompts.plan_report}
+        if secret_fields := secrets_schema(secret_offer):  # free secrets (#768)
+            offered.update(secret_fields)
+            last = extractor_messages[-1]
+            content = last["content"] + self.prompts.secrets_report
+            extractor_messages[-1] = {**last, "content": content}
         if focus_open(new_state, pcs_now):  # habits that pull the scene off the player (D-148)
             offered[FOCUS] = FOCUS_SCHEMA
             last = extractor_messages[-1]
@@ -2404,6 +2430,9 @@ class TurnPipeline:
         seen_plan, bad_plan = plan_deltas(output, new_state, plan_offer)
         dropped += [DroppedDelta(row, reason) for row, reason in bad_plan]
         new_state = _apply_scene(self.ruleset, new_state, seen_plan, turn, extracted, dropped)
+        told, bad_told = secret_deltas(output, new_state, [x.id for x in secret_offer])
+        dropped += [DroppedDelta(row, reason) for row, reason in bad_told]
+        new_state = _apply_scene(self.ruleset, new_state, told, turn, extracted, dropped)
         # Lore changed for good, on its own after the rest so the campaign record is current.
         lore_set, bad_lore = lore_change_deltas(output, picked, new_state, turn)
         dropped += [DroppedDelta(row, reason) for row, reason in bad_lore]
@@ -2734,6 +2763,7 @@ OPTIONAL_FIELDS: JSON = {
     "law": LAW_SCHEMA,
     "plan_shown": _ID_LIST,
     "plan_heard": _ID_LIST,
+    SECRETS_FIELD: _ID_LIST,
     FOCUS: FOCUS_SCHEMA,
     "errands": ERRAND_SCHEMA,
     "freed": FREED_SCHEMA,

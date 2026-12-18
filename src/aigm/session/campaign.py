@@ -1358,6 +1358,7 @@ class CampaignSession:
             pipeline.omens = self.setting.omens
             pipeline.hidden_plan = self.setting.plan
             pipeline.adventure_kinds = self.setting.adventure_kinds
+            pipeline.secrets = self.setting.secrets
             pipeline.threats = self.setting.threats
             pipeline.waypoints = self.setting.waypoints
             pipeline.pack_places = frozenset(p.id for p in self.setting.places)

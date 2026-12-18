@@ -119,9 +119,10 @@ def change_deltas(
     for gid, group in groups(after).items():  # a group's goal reached on its day (#766)
         old = before.entities.get(gid)
         past, was = group.get(PAST_GOALS), old.attrs.get(PAST_GOALS) if old else None
-        if isinstance(past, list) and past and len(past) > len(was or []):
-            if isinstance(past[-1], dict) and past[-1].get("reached"):
-                rows.append((gid, f"reached its goal: {past[-1].get('goal')}"))
+        added = past[len(was) if isinstance(was, list) else 0 :] if isinstance(past, list) else []
+        for row in added:  # every goal filed this turn, not only the last
+            if isinstance(row, dict) and row.get("reached"):
+                rows.append((gid, f"reached its goal: {row.get('goal')}"))
     was_ended = ended(before)
     for pid, how in ended(after).items():
         if pid not in was_ended:

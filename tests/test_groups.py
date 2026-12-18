@@ -97,7 +97,9 @@ def test_a_goal_day_that_comes_counts_the_goal_reached_and_is_recorded() -> None
     guild = state.entities["guild"].attrs
     assert guild["goal"] == "" and GOAL_DAY not in guild
     assert guild["past_goals"][-1]["reached"] is True
-    state = _apply(state, change_deltas(before, state, (), 5))
+    later = copy.deepcopy(state)  # the story archives another goal the same turn
+    later.entities["guild"].attrs["past_goals"].append({"goal": "", "turn": 3})
+    state = _apply(later, change_deltas(before, later, (), 5))
     assert changes(state)["guild"] == ["Day 5: reached its goal: Own every mill in the vale."]
     assert "needs a new goal" in groups_text(state)
 

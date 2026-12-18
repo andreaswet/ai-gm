@@ -1992,13 +1992,15 @@ class TurnPipeline:
         brief += way_text
         path_text = path_brief(new_state, self.waypoints, self.pack_places, self.prompts.path)
         brief += path_text + aim_brief(new_state, path_text)
-        brief += foe_purposes_brief(
+        purposes, settled = foe_purposes_brief(
             state,
             new_state,
             self.prompts.foe_purpose,
             self.prompts.foe_purpose_end,
             bool(foes) and resolution is not None,  # a fight the rules began this turn
         )
+        brief += purposes
+        new_state = _apply_scene(self.ruleset, new_state, settled, turn, laid, dropped)
         brief += goal_brief(
             new_state,
             self.goal,

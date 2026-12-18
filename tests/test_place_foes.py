@@ -228,20 +228,23 @@ def test_the_narrator_is_told_what_foes_are_here_for_and_when_their_fight_ends()
     from aigm.ruleset import FOE_PURPOSE, StateDelta
 
     state = _state("altar")
-    assert foe_purposes_brief(state, state, "are here for", "The fight is over.") == ""
+    assert foe_purposes_brief(state, state, "are here for", "The fight is over.") == ("", [])
     state.add(Entity("cultist", "character", {"name": "Cultist", FOE_PURPOSE: "guard the altar"}))
     state.scene.present.append("cultist")
-    assert "are here for" in foe_purposes_brief(state, state, "are here for", "The fight is over.")
-    assert "- Cultist: guard the altar" in foe_purposes_brief(
-        state, state, "are here for", "The fight is over."
-    )
+    text, settled = foe_purposes_brief(state, state, "are here for", "The fight is over.")
+    assert "are here for" in text and "- Cultist: guard the altar" in text and not settled
     fought = state.copy()
     fought.fight = {"round": 2}
     over = state.copy()
-    over.scene.present.remove("cultist")  # it fled
-    assert "The fight is over." in foe_purposes_brief(
-        fought, over, "are here for", "The fight is over."
-    )
+    text, settled = foe_purposes_brief(fought, over, "are here for", "The fight is over.")
+    assert "The fight is over." in text and "guard the altar" in text
+    # The fight's end settles it: a beaten foe still here is not told to press on.
+    for delta in settled:
+        over = apply_delta(over, delta)
+    assert foe_purposes_brief(over, over, "are here for", "The fight is over.") == ("", [])
+    state.entities["cultist"].attrs["dead"] = True
+    assert foe_purposes_brief(state, state, "are here for", "The fight is over.") == ("", [])
+    state.entities["cultist"].attrs["dead"] = False
     # Only code writes the field.
     change = StateDelta("set", "cultist", FOE_PURPOSE, "dance")
     assert check_extracted(change, state, ["pc"], "", [], "") is not None
@@ -261,4 +264,4 @@ def test_a_character_taken_as_a_waiting_foe_gets_its_purpose_and_breaking_point(
     grunt = state.entities["grunt"].attrs
     assert (grunt[FOE_PURPOSE], grunt[FOE_BREAKS]) == ("hold the altar", "half")
     # A fight that began and ended in one turn is closed like any other.
-    assert foe_purposes_brief(state, state, "here for", "over", began=True).startswith("\nover")
+    assert foe_purposes_brief(state, state, "here for", "over", began=True)[0].startswith("\nover")

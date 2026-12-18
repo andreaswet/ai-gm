@@ -5,7 +5,7 @@
 **Amends:** D-129 (start foes), D-180 (foes waiting at a place), D-035 (foes who give up). Issue #759.
 
 **Decision:** A foe row in a setting pack (a start's or a place's) may say two more things.
-- `purpose`: one line of at most 20 words on what the foes are there for. Code keeps it on each foe. While they are in the scene the narrator is told it, so they act toward it. On the turn a fight with them ends, the narrator is told to say plainly how that purpose stands and to end the fight there.
+- `purpose`: one line of at most 20 words on what the foes are there for. Code keeps it on each foe. While they are in the scene the narrator is told it, so they act toward it. On the turn a fight with them ends, the narrator is told to say plainly how that purpose stands and to end the fight there. The end of the fight settles it: code then takes the purpose off those foes, so a beaten or yielded foe still in the scene is not told to press on. The dead are never listed.
 - `breaks`: when they give up the fight, one of `first_blood`, `half` or `never`. The ruleset applies it. In the d20 rules a foe flees at its turn once it has lost any HP (`first_blood`) or half (`half`), by the same code as a cowardly monster; `never` fights to the end. A foe with a breaking point is not put to the AI's morale pick.
 - Foes without these fields behave as before. Only code writes the two fields.
 

@@ -96,12 +96,12 @@ def test_a_sprung_trap_hurts_through_armor_and_lays_nothing(tmp_path: Path) -> N
         {"skill": "Evading", "damage": [1, 6], "item": None}
     ]
     # No strike without a sign: nothing springs before the tell, nor while it is left alone.
-    assert trap_deltas(state, rules, Dice(1), ["pc"], True) == ([], [], [])
+    assert trap_deltas(state, rules, Dice(1), ["pc"], ["something here"]) == ([], [], [])
     state = _warned(state)
     assert state.entities["vault"].attrs[TRAPS][0][WARNED] is True
     assert tell_deltas(state, ["pc"]) == ([], [])  # the tell is shown once
     assert trap_deltas(state, rules, Dice(1), ["pc"]) == ([], [], [])
-    deltas, lines, rows = trap_deltas(state, rules, Scripted(20, 5), ["pc"], True)
+    deltas, lines, rows = trap_deltas(state, rules, Scripted(20, 5), ["pc"], ["something here"])
     state = _apply(state, deltas)
     assert (rows[0]["id"], rows[0]["state"], rows[0]["line"]) == ("pc", "wounded", lines[0])
     assert state.entities["pc"].attrs["hp"] == 5  # all 5: armor doesn't help
@@ -110,13 +110,13 @@ def test_a_sprung_trap_hurts_through_armor_and_lays_nothing(tmp_path: Path) -> N
         and TRAPS not in state.entities["vault"].attrs
         or (state.entities["vault"].attrs[TRAPS] is None)
     )
-    assert trap_deltas(state, rules, Dice(1), ["pc"], True) == ([], [], [])
+    assert trap_deltas(state, rules, Dice(1), ["pc"], ["something here"]) == ([], [], [])
 
 
 def test_a_dodged_trap_does_nothing(tmp_path: Path) -> None:
     rules = _rules(tmp_path, NAIL)
     state = _warned(_apply(_state(), draw_deltas(_state(), rules, Dice(1))))
-    deltas, lines, _ = trap_deltas(state, rules, Scripted(1), ["pc"], True)
+    deltas, lines, _ = trap_deltas(state, rules, Scripted(1), ["pc"], ["something here"])
     assert "avoids" in lines[0]
     assert all(d.target == "vault" for d in deltas)
 
@@ -250,7 +250,7 @@ def test_a_trap_drawn_by_an_asked_table_shows_its_tell_then_springs_when_touched
         assert "traps" not in result.event.resolution.details
         assert "Show its tell" in narrator.calls[0].messages[-1]["content"]
         again = FakeProvider([Completion("A nail bites.", usage)])
-        touch = '{"kind": "freeform", "touches_find": true}'
+        touch = '{"kind": "freeform", "touches_find": ["something here"]}'
         pipeline.providers = Providers(
             FakeProvider([Completion(touch, usage)]),
             again,
@@ -261,3 +261,15 @@ def test_a_trap_drawn_by_an_asked_table_shows_its_tell_then_springs_when_touched
     assert "touches_find" in pipeline.providers.intent.calls[0].json_schema["properties"]
     assert "touches_find" in pipeline.providers.intent.calls[0].json_schema["required"]
     assert "code already rolled it" in again.calls[0].messages[-1]["content"]
+
+
+def test_touching_one_warned_find_leaves_the_trap_on_another_waiting(tmp_path: Path) -> None:
+    rules = _rules(tmp_path, NAIL)
+    state = _state()
+    trap = {"skill": "Evading", "damage": [1, 6], WARNED: True}
+    state.entities["vault"].attrs[TRAPS] = [{**trap, "item": "Sword"}, {**trap, "item": "Dagger"}]
+    state.entities["vault"].attrs["items"] = {"Sword": 1, "Dagger": 1}
+    deltas, lines, _ = trap_deltas(state, rules, Scripted(1), ["pc"], ["Sword"])
+    state = _apply(state, deltas)
+    assert len(lines) == 1
+    assert [t["item"] for t in state.entities["vault"].attrs[TRAPS]] == ["Dagger"]

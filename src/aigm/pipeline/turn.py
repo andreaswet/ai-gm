@@ -298,7 +298,6 @@ from aigm.pipeline.threats import Threat, threat_deltas
 from aigm.pipeline.treasure import (
     NAMED_SCHEMA,
     TOUCHES,
-    TOUCHES_SCHEMA,
     TREASURE,
     clues_brief,
     draw_deltas,
@@ -307,9 +306,9 @@ from aigm.pipeline.treasure import (
     named_deltas,
     named_prompt,
     tell_deltas,
+    touches_schema,
     trap_deltas,
     used_up,
-    warned_traps,
 )
 from aigm.pipeline.wants import want_deltas
 from aigm.ruleset import (
@@ -776,7 +775,7 @@ class TurnPipeline:
                         # Who comes into the scene, cast before it is told (D-191).
                         **({} if state.fight else {ARRIVALS: ARRIVALS_SCHEMA}),
                         # A trap whose tell was shown springs when the find is touched (D-196).
-                        **(TOUCHES_SCHEMA if warned_traps(state) else {}),
+                        **touches_schema(state),
                     },
                 ),
             )
@@ -1745,7 +1744,7 @@ class TurnPipeline:
         new_state = _apply_scene(self.ruleset, new_state, waiting, turn, laid, dropped)
         # A trap among them springs on the first player character here (issue #593).
         # Only after its tell was shown, and when the find is touched or taken (D-196).
-        touched = isinstance(intent_data, dict) and intent_data.get(TOUCHES) is True
+        touched = intent_data.get(TOUCHES) if isinstance(intent_data, dict) else None
         sprung, caught, trap_rows = trap_deltas(
             new_state, self.ruleset, dice, new_state.pcs(self.player_id), touched
         )

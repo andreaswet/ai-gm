@@ -229,6 +229,7 @@ from aigm.pipeline.people import (
 )
 from aigm.pipeline.plan import (
     Plan,
+    hasten_deltas,
     plan_brief,
     plan_deltas,
     plan_schemas,
@@ -1916,6 +1917,8 @@ class TurnPipeline:
             state, new_state, self.threats, units, setback, self.prompts.threat_sign
         )
         new_state = _apply_scene(self.ruleset, new_state, grown, turn, laid, dropped)
+        hastened = hasten_deltas(new_state, setback, units)  # the other side gains (#769)
+        new_state = _apply_scene(self.ruleset, new_state, hastened, turn, laid, dropped)
         brief += threat_text + arrivals_brief(arrival_lines)
         omen = None
         if isinstance(intent_out, dict) and isinstance(intent_out.get("omen"), dict):

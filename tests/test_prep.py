@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 from pathlib import Path
 
@@ -335,3 +336,43 @@ def test_a_pack_s_adventure_kinds_load(tmp_path: Path) -> None:
         pass
     else:
         raise AssertionError("an unknown list is refused")
+
+
+def test_an_ended_adventure_is_told_and_the_next_prep_comes_a_turn_later() -> None:
+    from aigm.pipeline.changes import change_deltas, ending_brief
+    from aigm.pipeline.plan import finished
+
+    state, _ = _prep(_state(), {**PROPOSAL, "campaign": []})
+    state.turn = 4
+    before = copy.deepcopy(state)
+    state.entities["orla_venn"].attrs["dead"] = True
+    state = _apply(state, plan_upkeep(state, plans_of(state, None), UNITS))
+    state = _apply(state, change_deltas(before, state, plans_of(state, None), 1))
+    assert finished(state) == {"p1": 4}
+    text = ending_brief(state, plans_of(state, None), "GUIDE")
+    assert text.startswith("\nGUIDE\n- The adventure ended (beaten): A rival wants the mill.")
+    assert not prep_due(state, None, 4)  # the end is told first
+    assert prep_due(state, None, 5)
+    state.turn = 5
+    assert ending_brief(state, plans_of(state, None), "GUIDE") == ""
+
+
+def test_a_finished_adventure_offers_end_session_in_d20() -> None:
+    from aigm.rulesets.d20.experience import goals_since
+
+    data = {"campaign": {"plan": {"finished": {"p1": 7}}}, "entities": {}}
+    assert goals_since(data, 6) == (True, False)
+    assert goals_since(data, 7) == (False, False)
+
+
+def test_the_closing_brief_holds_this_turn_s_changes() -> None:
+    state, _ = _prep(_state(), {**PROPOSAL, "campaign": []})
+    state.turn = 4
+    state.entities["orla_venn"].attrs["dead"] = True
+    with MemoryStore(":memory:") as memory:
+        pipeline, _ = _pipeline(memory, [])
+        pipeline.run("I look around.", state, 1)
+    told = pipeline.providers.narrator.calls[0].messages[-1]["content"]
+    ending = told.split("An adventure ended.", 1)[1]
+    assert "- The adventure ended (beaten): A rival wants the mill." in ending
+    assert "ended" in ending.split("A rival wants the mill.", 1)[1]  # this turn's record line

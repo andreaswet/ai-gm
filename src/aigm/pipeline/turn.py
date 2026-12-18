@@ -89,7 +89,7 @@ from aigm.pipeline.bonds import (
     bond_scene,
     bonds_brief,
 )
-from aigm.pipeline.changes import change_deltas, return_brief
+from aigm.pipeline.changes import change_deltas, ending_brief, return_brief
 from aigm.pipeline.companions import bond, companion_deltas, travelling_companions
 from aigm.pipeline.crimes import crime_deltas, crimes_brief
 from aigm.pipeline.deaths import dead, death_deltas
@@ -438,6 +438,8 @@ class TurnPrompts:
     summary: PromptTemplate = field(default_factory=lambda: load_prompt("summary", 1))
     prep: PromptTemplate = field(default_factory=lambda: load_prompt("prep", 3))
     """Writes the next adventure (D-195)."""
+    ending: str = field(default_factory=lambda: load_fragment("ending", 1))
+    """An adventure that ended this turn and what changed, in the narrator's brief (#767)."""
     changed: str = field(default_factory=lambda: load_fragment("changed", 1))
     """What changed at a place since the party last heard, in the narrator's brief (#764)."""
     jobs: str = field(default_factory=lambda: load_fragment("jobs", 1))
@@ -1990,6 +1992,10 @@ class TurnPipeline:
         changed_text, told = return_brief(new_state, self.prompts.changed)  # D-195
         new_state = _apply_scene(self.ruleset, new_state, told, turn, laid, dropped)
         brief += changed_text
+        if clock_units:  # the closing brief sees this turn's changes too (#767)
+            now = change_deltas(state, new_state, plans, plan_day(new_state, clock_units))
+            preview = _apply_scene(self.ruleset, new_state, now, turn, [], [])
+            brief += ending_brief(preview, plans, self.prompts.ending)
         brief += errands_brief(new_state, self.ruleset.clock_units())
         if open_tasks(new_state):
             brief += "\nTasks here (code counts each try; a try is rolled):\n"

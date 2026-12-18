@@ -29,6 +29,7 @@ from aigm.pipeline.plan import (
     Plan,
     done_moves,
     ended,
+    finished,
     live_plans,
     plans_of,
     written_plans,
@@ -196,12 +197,15 @@ SCHEMA: JSON = {
 
 def prep_due(state: GameState, pack: Plan | None, turn: int) -> bool:
     """Whether the prep step runs this turn: no fight, no pack plan still running, no live
-    adventure threat, and no failed run in the last ``RETRY_TURNS`` turns."""
+    adventure threat, no adventure ending this turn, and no failed run in the last
+    ``RETRY_TURNS`` turns."""
     if state.fight:
         return False
     live = live_plans(state, pack)
     if pack is not None and pack in live:
         return False
+    if any(t >= turn for t in finished(state).values()):
+        return False  # the adventure's end is told first; the next one comes after (#767)
     failed = (state.campaign or {}).get(FAILED)
     if type(failed) is int and turn - failed < RETRY_TURNS:
         return False

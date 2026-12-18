@@ -19,7 +19,7 @@ from collections.abc import Sequence
 from aigm.core import CAMPAIGN_TARGET, GameState, entity_title
 from aigm.pipeline.barriers import BARRIERS
 from aigm.pipeline.extraction import LAST_PLACE
-from aigm.pipeline.plan import Plan, done_moves, ended
+from aigm.pipeline.plan import Plan, done_moves, ended, finished
 from aigm.pipeline.tasks import TASKS
 from aigm.ruleset import StateDelta
 
@@ -175,3 +175,19 @@ def changes_text(state: GameState) -> str:
         for key, lines in sorted(record.items())
         if lines
     )
+
+
+def ending_brief(state: GameState, plans: Sequence[Plan], guide: str) -> str:
+    """Narrator context on the turn an adventure ended: who was behind it, how it ended, and
+    what changed, from the record, after ``guide`` (#767)."""
+    blocks = []
+    gone = ended(state)
+    for plan in plans:
+        if finished(state).get(plan.id) != state.turn:
+            continue
+        keys = [plan.id, *dict.fromkeys(m.place for m in plan.moves)]
+        record = changes(state)
+        lines = [f"- {line}" for key in keys for line in record.get(key, [])[-SHOWN:]]
+        blocks.append(f"- The adventure ended ({gone[plan.id]}): {plan.who}")
+        blocks += [line for line in lines if not FOLDED.search(line)]
+    return f"\n{guide}\n" + "\n".join(blocks) if blocks else ""

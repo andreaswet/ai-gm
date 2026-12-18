@@ -215,7 +215,19 @@ from aigm.pipeline.people import (
     sheet_slots,
     stats_deltas,
 )
-from aigm.pipeline.plan import Plan, plan_brief, plan_deltas, plan_schemas, plan_upkeep
+from aigm.pipeline.plan import (
+    Plan,
+    plan_brief,
+    plan_deltas,
+    plan_schemas,
+    plan_upkeep,
+    plans_of,
+    today,
+)
+from aigm.pipeline.prep import ROLE as PREP
+from aigm.pipeline.prep import SCHEMA as PREP_SCHEMA
+from aigm.pipeline.prep import parse as parse_prep
+from aigm.pipeline.prep import prep_deltas, prep_due, prep_slots
 from aigm.pipeline.prepared import (
     Goal,
     Rumor,
@@ -420,6 +432,8 @@ class TurnPrompts:
     sheet: PromptTemplate = field(default_factory=lambda: load_prompt("sheet", 4))
     sheet_more: PromptTemplate = field(default_factory=lambda: load_prompt("sheet_more", 3))
     summary: PromptTemplate = field(default_factory=lambda: load_prompt("summary", 1))
+    prep: PromptTemplate = field(default_factory=lambda: load_prompt("prep", 1))
+    """Writes the next adventure (D-195)."""
     jobs: str = field(default_factory=lambda: load_fragment("jobs", 1))
     """How to make up a good job, added to the narrator's brief (D-064)."""
     gm_notes: str = field(default_factory=lambda: load_fragment("gm_notes", 1))
@@ -528,6 +542,9 @@ class Providers:
     summary: Provider | None = None
     """Rewrites the story so far (D-085); live play uses the intent model. ``None`` keeps
     none."""
+    prep: Provider | None = None
+    """Writes the next adventure (D-195); live play uses the narrator's model. ``None``
+    writes none."""
 
 
 @dataclass
@@ -1756,9 +1773,20 @@ class TurnPipeline:
         # 3c'. Owed fines past their date, and crimes nobody saw coming to light (D-143).
         found_out = law_upkeep(new_state, dice, self.ruleset.clock_units())
         new_state = _apply_scene(self.ruleset, new_state, found_out, turn, laid, dropped)
-        # 3c''. The hidden plan's moves whose day has come (D-144).
-        moved_on = plan_upkeep(new_state, self.hidden_plan, self.ruleset.clock_units())
+        # 3c''. The hidden plans' moves whose day has come (D-144), and the next adventure
+        # written when none is live (D-195).
+        clock_units = self.ruleset.clock_units()
+        moved_on = plan_upkeep(new_state, plans_of(new_state, self.hidden_plan), clock_units)
         new_state = _apply_scene(self.ruleset, new_state, moved_on, turn, laid, dropped)
+        if (
+            self.providers.prep is not None
+            and clock_units
+            and prep_due(new_state, self.hidden_plan, turn)
+        ):
+            new_state = self._prep(new_state, turn, calls, laid, dropped)
+            moved_on = plan_upkeep(new_state, plans_of(new_state, self.hidden_plan), clock_units)
+            new_state = _apply_scene(self.ruleset, new_state, moved_on, turn, laid, dropped)
+        plans = plans_of(new_state, self.hidden_plan)
         # Errands whose time has come, rolled by the ruleset (D-149).
         came_home, errand_text = errand_upkeep(
             new_state, self.ruleset, dice, self.ruleset.clock_units()
@@ -1923,7 +1951,7 @@ class TurnPipeline:
         brief += rumors_brief(new_state, rumor, self.prompts.rumors)
         brief += leads_brief(new_state, lead_sites(new_state, self.rumors), self.prompts.leads)
         tellers = [e for e in new_state.scene.present if e not in pcs_now]
-        plan_text, plan_offer = plan_brief(new_state, self.hidden_plan, tellers, self.prompts.plan)
+        plan_text, plan_offer = plan_brief(new_state, plans, tellers, self.prompts.plan)
         brief += plan_text + task_text + return_text + errand_text
         brief += errands_brief(new_state, self.ruleset.clock_units())
         if open_tasks(new_state):
@@ -2031,9 +2059,7 @@ class TurnPipeline:
             offered["law"] = LAW_SCHEMA
             last = extractor_messages[-1]
             extractor_messages[-1] = {**last, "content": last["content"] + self.prompts.law}
-        if plan_fields := plan_schemas(
-            plan_offer, self.hidden_plan
-        ):  # what the plan released (D-144)
+        if plan_fields := plan_schemas(plan_offer, plans):  # what the plan released (D-144)
             offered.update(plan_fields)
             last = extractor_messages[-1]
             extractor_messages[-1] = {**last, "content": last["content"] + self.prompts.plan_report}
@@ -2495,6 +2521,32 @@ class TurnPipeline:
             state = _apply_scene(self.ruleset, state, deltas, state.turn, extracted, dropped)
         return state
 
+    def _prep(
+        self,
+        state: GameState,
+        turn: int,
+        calls: list[LLMCall],
+        laid: list[StateDelta],
+        dropped: list[DroppedDelta],
+    ) -> GameState:
+        """Write the next adventure and keep what code accepts of it (D-195). A failed call
+        is logged with no text, so a replay fails the same way."""
+        assert self.providers.prep is not None
+        pcs = state.pcs(self.player_id)
+        now = today(state, self.ruleset.clock_units())
+        story = story_and_turn(self.memory, turn - 1)[0]  # the last saved turn
+        messages = self.prompts.prep.render(**prep_slots(state, self.hidden_plan, pcs, now, story))
+        try:
+            completion = self.providers.prep.complete(messages, json_schema=PREP_SCHEMA)
+            text, u = completion.text, completion.usage
+        except Exception as exc:
+            log.warning("turn %d: the next adventure was not written: %s", turn, exc)
+            text, u = "", Usage(0, 0, 0.0)
+        calls.append(LLMCall(PREP, text, u.input_tokens, u.output_tokens, u.cost_usd))
+        deltas, bad = prep_deltas(parse_prep(text), state, self.hidden_plan, pcs, now, turn)
+        dropped += [DroppedDelta(row, reason) for row, reason in bad]
+        return _apply_scene(self.ruleset, state, deltas, turn, laid, dropped)
+
     def _story(self, story: str, turn: int, narration: str, calls: list[LLMCall]) -> None:
         """Log a new story so far, capped by code, as a ``summary`` call (D-085). A failed
         call keeps the old one: the turn is worth more than its summary."""
@@ -2668,7 +2720,7 @@ def replay(
     order (D-038). Pass the setting's ``names``
     to swap overused names as the turn did (#232).
     """
-    scripted: dict[str, list[Completion]] = {role: [] for role in (*ROLES, "sheet", SUMMARY)}
+    scripted: dict[str, list[Completion]] = {role: [] for role in (*ROLES, "sheet", SUMMARY, PREP)}
     for call in event.llm_calls:
         usage = Usage(call.input_tokens, call.output_tokens, call.cost_usd)
         if call.role == "judge":  # turns before D-170 asked the GM to judge a push's reason
@@ -2680,6 +2732,8 @@ def replay(
         providers = replace(providers, sheet=FakeProvider(scripted["sheet"]))
     if scripted[SUMMARY]:
         providers = replace(providers, summary=FakeProvider(scripted[SUMMARY]))
+    if scripted[PREP]:
+        providers = replace(providers, prep=FakeProvider(scripted[PREP]))
     pipeline = TurnPipeline(ruleset, providers, memory, prompts, player_id, retrieve_k)
     pipeline.names = names or {}
     actor = event.action.actor if event.action else None

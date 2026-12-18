@@ -1,0 +1,358 @@
+"""The prep step: a model writes the next adventure, code checks it and keeps it (D-195).
+
+It runs when no adventure threat is live and no pack plan is running: at a campaign's start
+and after each adventure ends. The model proposes one adventure threat (who wants what, one
+to three dated moves, where it comes to a head), the campaign threats still missing, new
+moves for campaign threats that ran out of them, three to five secrets, an opening event
+where the party is, and what it all grows out of. Code checks every part against the game
+(days in the future, real place and character IDs) and keeps what passes in the D-144 plan
+format on the campaign record, so the calendar, traces, news and D-193 moves run it as they
+run a pack's plan (golden rule 7). Refused parts are dropped; a run that keeps no adventure
+waits ``RETRY_TURNS`` turns before the next try.
+"""
+
+from __future__ import annotations
+
+import itertools
+import json
+import re
+from collections.abc import Collection
+
+from aigm.core import CAMPAIGN_TARGET, GameState, entity_title
+from aigm.pipeline.plan import (
+    ADVENTURE,
+    CAMPAIGN,
+    PLANS,
+    Clue,
+    Move,
+    Plan,
+    done_moves,
+    ended,
+    live_plans,
+    plans_of,
+    written_plans,
+)
+from aigm.pipeline.relations import relationship, step
+from aigm.ruleset import JSON, StateDelta
+
+ROLE = "prep"
+FAILED = "prep_failed"
+"""The campaign record's key for the turn of the last prep run that kept no adventure."""
+SECRETS = "secrets"
+"""The campaign record's key for free secrets: ID, text and whether found (D-195)."""
+RETRY_TURNS = 10
+CAMPAIGN_THREATS = 2
+"""Campaign threats kept live above the adventure."""
+ADVENTURE_MOVES, CAMPAIGN_MOVES = 3, 5
+ADVENTURE_DAYS, CAMPAIGN_DAYS = 30, 180
+"""The furthest day ahead an adventure's and a campaign threat's moves may fall."""
+MAX_SECRETS = 5
+WORDS = 40
+LISTED = 60
+"""Places and people listed for the model at most."""
+
+_MOVE: JSON = {
+    "type": "object",
+    "required": ["in_days", "place", "what", "trace"],
+    "properties": {
+        "in_days": {"type": "integer", "description": "Days from today, 1 or more."},
+        "place": {"type": "string", "description": "A place ID from the list."},
+        "what": {"type": "string", "description": "What happens there, as the party would see it."},
+        "trace": {"type": "string", "description": "What the place shows of it afterwards."},
+    },
+}
+_THREAT: JSON = {
+    "type": "object",
+    "required": ["who", "moves", "head"],
+    "properties": {
+        "who": {"type": "string", "description": "Who wants what, and why."},
+        "foe": {"type": "string", "description": "ID of a listed person behind it, if any."},
+        "new_foe": {"type": "string", "description": "Or the name of a new person behind it."},
+        "moves": {"type": "array", "items": _MOVE},
+        "head": {**_MOVE, "description": "Where and when it comes to a head."},
+        "clues": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "required": ["place", "text"],
+                "properties": {"place": {"type": "string"}, "text": {"type": "string"}},
+            },
+        },
+    },
+}
+SCHEMA: JSON = {
+    "type": "object",
+    "required": ["adventure", "secrets", "opening", "grows_from"],
+    "properties": {
+        "adventure": _THREAT,
+        "campaign": {"type": "array", "items": _THREAT},
+        "more_moves": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "required": ["threat", "moves", "head"],
+                "properties": {
+                    "threat": {"type": "string", "description": "A campaign threat's ID."},
+                    "moves": {"type": "array", "items": _MOVE},
+                    "head": _MOVE,
+                },
+            },
+        },
+        "secrets": {"type": "array", "items": {"type": "string"}},
+        "opening": {"type": "string", "description": "What happens where the party is now."},
+        "grows_from": {"type": "array", "items": {"type": "string"}},
+    },
+}
+
+
+def prep_due(state: GameState, pack: Plan | None, turn: int) -> bool:
+    """Whether the prep step runs this turn: no fight, no pack plan still running, no live
+    adventure threat, and no failed run in the last ``RETRY_TURNS`` turns."""
+    if state.fight:
+        return False
+    live = live_plans(state, pack)
+    if pack is not None and pack in live:
+        return False
+    failed = (state.campaign or {}).get(FAILED)
+    if type(failed) is int and turn - failed < RETRY_TURNS:
+        return False
+    return not any(p.layer == ADVENTURE for p in live)
+
+
+def _cut(text: object) -> str:
+    return " ".join(text.split()[:WORDS]) if isinstance(text, str) else ""
+
+
+def _places(state: GameState) -> list[str]:
+    here = [p.id for p in state.place_chain(state.scene.location)]
+    rest = sorted(e.id for e in state.entities.values() if e.kind == "place")
+    return list(dict.fromkeys([*here, *rest]))[:LISTED]
+
+
+def _people(state: GameState, pcs: Collection[str]) -> list[str]:
+    return [
+        e.id
+        for e in sorted(state.entities.values(), key=lambda e: e.id)
+        if e.kind == "character"
+        and e.id not in pcs
+        and e.attrs.get("dead") is not True
+        and e.attrs.get("name")
+    ][:LISTED]
+
+
+def needs_moves(state: GameState, pack: Plan | None) -> list[Plan]:
+    """Live campaign threats with no move still to come."""
+    done = done_moves(state)
+    return [
+        p
+        for p in live_plans(state, pack)
+        if p.layer == CAMPAIGN and all(m.id in done for m in p.moves)
+    ]
+
+
+def prep_slots(
+    state: GameState, pack: Plan | None, pcs: Collection[str], today: int, story: str
+) -> JSON:
+    """What the prep prompt is filled with: the game as code holds it."""
+
+    def name(eid: str) -> str:
+        entity = state.entities.get(eid)
+        return (entity_title(entity.attrs) if entity else None) or eid
+
+    places = "\n".join(f"- {pid}: {name(pid)}" for pid in _places(state)) or "(none)"
+    people = []
+    for eid in _people(state, pcs):
+        rel = relationship(state, eid)
+        felt = f", {step(rel['score'])} toward the party" if rel else ""
+        people.append(f"- {eid}: {name(eid)}{felt}")
+    gone = ended(state)
+    threats = []
+    for plan in plans_of(state, pack):
+        how = f"ended: {gone[plan.id]}" if plan.id in gone else "live"
+        threats.append(f"- {plan.id} ({plan.layer}, {how}): {plan.who}")
+    live_campaign = [p for p in live_plans(state, pack) if p.layer == CAMPAIGN]
+    wanted = max(0, CAMPAIGN_THREATS - len(live_campaign))
+    more = ", ".join(p.id for p in needs_moves(state, pack)) or "none"
+    return {
+        "today": str(today),
+        "party": ", ".join(name(pc) for pc in pcs),
+        "here": name(state.scene.location) if state.scene.location else "(nowhere yet)",
+        "places": places,
+        "people": "\n".join(people) or "(none)",
+        "threats": "\n".join(threats) or "(none yet)",
+        "story": story or "(none yet)",
+        "campaign_wanted": str(wanted),
+        "more_moves": more,
+    }
+
+
+def _move(
+    row: object, mid: str, today: int, days: int, places: Collection[str], final: bool = False
+) -> Move | str:
+    info = row if isinstance(row, dict) else {}
+    ahead = info.get("in_days")
+    if type(ahead) is not int or not 1 <= ahead <= days:
+        return f"in_days must be a whole number from 1 to {days}"
+    if not isinstance(info.get("place"), str) or info["place"] not in places:
+        return "a move's place must be a listed place ID"
+    what, trace = _cut(info.get("what")), _cut(info.get("trace"))
+    if not what or not trace:
+        return "a move needs what and trace"
+    return Move(mid, today + ahead, info["place"], what, trace, final)
+
+
+def _moves(
+    rows: object,
+    head: object,
+    stem: str,
+    today: int,
+    days: int,
+    most: int,
+    places: Collection[str],
+    bad: list[tuple[object, str]],
+) -> list[Move] | None:
+    """Checked moves and the final one, or ``None`` when no move or no head passes."""
+    moves: list[Move] = []
+    for row in rows[:most] if isinstance(rows, list) else []:
+        move = _move(row, f"{stem}-{len(moves) + 1}", today, days, places)
+        if isinstance(move, str):
+            bad.append((row, move))
+        else:
+            moves.append(move)
+    final = _move(head, f"{stem}-head", today, days, places, final=True)
+    if isinstance(final, str):
+        bad.append((head, f"head: {final}"))
+        return None
+    if not moves:
+        bad.append((rows, "a threat needs at least one move before its head"))
+        return None
+    if final.day < max(m.day for m in moves):
+        bad.append((head, "the head comes after the other moves"))
+        return None
+    return sorted(moves, key=lambda m: m.day) + [final]
+
+
+def prep_deltas(
+    data: object,
+    state: GameState,
+    pack: Plan | None,
+    pcs: Collection[str],
+    today: int,
+    turn: int,
+) -> tuple[list[StateDelta], list[tuple[object, str]]]:
+    """Code's changes from a prep proposal, and the parts it refused with why."""
+    info = data if isinstance(data, dict) else {}
+    bad: list[tuple[object, str]] = []
+    places = {e.id for e in state.entities.values() if e.kind == "place"}
+    people = set(_people(state, pcs))
+    plan_ids = {p.id for p in plans_of(state, pack)}
+    deltas: list[StateDelta] = []
+    taken = set(state.entities)
+    stored = [p.to_json() for p in written_plans(state)]
+    grew: list[str] = []
+    for gid in info.get("grows_from", []) if isinstance(info.get("grows_from"), list) else []:
+        if isinstance(gid, str) and (gid in state.entities or gid in plan_ids):
+            grew.append(gid)
+        else:
+            bad.append((gid, "grows_from names only IDs the game holds"))
+    gone = list(ended(state))
+    if not grew and gone:  # a new adventure always cites what came before it
+        grew.append(gone[-1])
+
+    def threat(row: object, layer: str) -> JSON | None:
+        info = row if isinstance(row, dict) else {}
+        pid = f"p{len(stored) + 1}"
+        who = _cut(info.get("who"))
+        if not who:
+            bad.append((row, "a threat needs who"))
+            return None
+        adventure = layer == ADVENTURE
+        moves = _moves(
+            info.get("moves"),
+            info.get("head"),
+            pid,
+            today,
+            ADVENTURE_DAYS if adventure else CAMPAIGN_DAYS,
+            ADVENTURE_MOVES if adventure else CAMPAIGN_MOVES,
+            places,
+            bad,
+        )
+        if moves is None:
+            return None
+        foe = info.get("foe")
+        if foe is not None and (not isinstance(foe, str) or foe not in people):
+            bad.append((foe, "foe must be a listed person's ID"))
+            foe = None
+        new = _cut(info.get("new_foe"))
+        if foe is None and new:
+            stem = re.sub(r"[^a-z0-9]+", "_", new.lower()).strip("_")[:40] or "foe"
+            names = itertools.chain([stem], (f"{stem}_{n}" for n in itertools.count(2)))
+            foe = next(n for n in names if n not in taken)
+            taken.add(foe)
+            deltas.append(StateDelta("create", foe, "", {"kind": "character", "name": new}))
+        clues = []
+        for clue in info.get("clues", []) if isinstance(info.get("clues"), list) else []:
+            text = _cut(clue.get("text")) if isinstance(clue, dict) else ""
+            place = clue.get("place") if isinstance(clue, dict) else None
+            if isinstance(place, str) and place in places and text:
+                clues.append(Clue(place, text))
+            else:
+                bad.append((clue, "a clue needs a listed place and text"))
+        plan = Plan(who, tuple(moves), tuple(clues), pid, layer, foe, tuple(grew))
+        stored.append(plan.to_json())
+        return stored[-1]
+
+    adventure = threat(info.get("adventure"), ADVENTURE)
+    opening = _cut(info.get("opening"))
+    if adventure is not None and opening and state.scene.location:
+        first = Move(f"{adventure['id']}-open", today, state.scene.location, opening, opening)
+        adventure["moves"].insert(0, first.to_json())
+    live_campaign = [p for p in live_plans(state, pack) if p.layer == CAMPAIGN]
+    rows = info.get("campaign") if isinstance(info.get("campaign"), list) else []
+    for row in rows[: max(0, CAMPAIGN_THREATS - len(live_campaign))]:
+        threat(row, CAMPAIGN)
+    spent = {p.id for p in needs_moves(state, pack)}
+    for row in info.get("more_moves", []) if isinstance(info.get("more_moves"), list) else []:
+        target = row.get("threat") if isinstance(row, dict) else None
+        if not isinstance(target, str) or target not in spent:
+            bad.append((row, "more_moves only for a listed campaign threat that needs them"))
+            continue
+        plan_row = next(r for r in stored if r["id"] == target)
+        stem = f"{target}-{len(plan_row['moves']) + 1}"
+        moves = _moves(
+            row.get("moves"),
+            row.get("head"),
+            stem,
+            today,
+            CAMPAIGN_DAYS,
+            CAMPAIGN_MOVES,
+            places,
+            bad,
+        )
+        if moves is not None:
+            plan_row["moves"] += [m.to_json() for m in moves]
+            spent.discard(target)
+    campaign = dict(state.campaign or {})
+    secrets = list(campaign.get(SECRETS) or [])
+    texts = info.get("secrets") if isinstance(info.get("secrets"), list) else []
+    for text in texts[:MAX_SECRETS]:
+        if _cut(text):
+            secrets.append({"id": f"s{len(secrets) + 1}", "text": _cut(text), "found": False})
+        else:
+            bad.append((text, "a secret is a short text"))
+    campaign[PLANS] = stored
+    if secrets:
+        campaign[SECRETS] = secrets
+    campaign.pop(FAILED, None)
+    if adventure is None:
+        campaign[FAILED] = turn
+    if campaign != (state.campaign or {}):
+        deltas.append(StateDelta("set", CAMPAIGN_TARGET, "", campaign))
+    return deltas, bad
+
+
+def parse(text: str) -> object:
+    try:
+        return json.loads(text)
+    except ValueError:
+        return None

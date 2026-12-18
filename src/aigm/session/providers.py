@@ -44,7 +44,12 @@ def live_providers(path: Path | None = None) -> Providers:
         if not (os.environ.get(api_key_var) or "").strip():
             raise ValueError(f"Set {api_key_var} for [models].{role} in {path}")
         providers[role] = model.create_provider(pricing)
-    return Providers(**providers, sheet=providers["extractor"], summary=providers["intent"])
+    return Providers(
+        **providers,
+        sheet=providers["extractor"],
+        summary=providers["intent"],
+        prep=providers["narrator"],
+    )
 
 
 def fake_providers(line: str) -> Providers:

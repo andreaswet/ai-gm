@@ -102,6 +102,21 @@ SNAPSHOT_CASES = [
             "turns": "Turn 5: Olla hands you the cellar key.",
         },
     ),
+    (
+        "prep",
+        1,
+        {
+            "today": "3",
+            "party": "Wren",
+            "here": "Mill",
+            "places": "- mill: Mill",
+            "people": "- miller: Hob",
+            "threats": "(none yet)",
+            "story": "(none yet)",
+            "campaign_wanted": "2",
+            "more_moves": "none",
+        },
+    ),
 ]
 
 
@@ -117,6 +132,7 @@ def test_only_the_loaded_prompt_versions_are_kept() -> None:
         "sheet.v4.md",
         "sheet_more.v3.md",
         "summary.v1.md",
+        "prep.v1.md",
         "anthropic-respond.v1.md",
         "jobs.v1.md",
         "open_only.v1.md",

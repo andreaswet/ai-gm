@@ -14,11 +14,18 @@ the party saw and which news it heard, on the campaign record under ``plan``.
   scene unless the player raises it, and it stays offered.
 - The narrator sees only what code released: clues where the party is, done moves, and
   who is behind them once a move is out. Never the whole plan.
+
+A campaign may run several plans at once (D-195): the pack's, and the plans the prep step
+wrote, kept on the campaign record under ``plans``. Each is an ``adventure`` or a slower
+``campaign`` threat. Code marks a plan ended when its foe is dead (beaten) or its final move
+was shown (it came to a head). A written adventure plan whose final day passed without the
+party moves up to the campaign layer instead of vanishing; a campaign plan whose final day
+passed without the party ended with the other side winning.
 """
 
 from __future__ import annotations
 
-from collections.abc import Collection
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from string import Template
 
@@ -26,6 +33,15 @@ from aigm.core import CAMPAIGN_TARGET, GameState, display_name, entity_title
 from aigm.ruleset import JSON, ClockUnit, StateDelta
 
 PLAN = "plan"
+PLANS = "plans"
+"""The campaign record's key for plans the prep step wrote (D-195)."""
+ADVENTURE = "adventure"
+CAMPAIGN = "campaign"
+LAYERS = (ADVENTURE, CAMPAIGN)
+PACK = "pack"
+"""The ID of a setting pack's own plan."""
+BEATEN, HEAD, WON = "beaten", "came to a head", "won"
+"""How a plan ended: its foe died, its final move was shown, or its final day passed."""
 
 
 @dataclass(frozen=True)
@@ -36,6 +52,11 @@ class Move:
     what: str
     trace: str
     final: bool = False
+
+    def to_json(self) -> JSON:
+        row: JSON = {"id": self.id, "day": self.day, "place": self.place}
+        row |= {"what": self.what, "trace": self.trace}
+        return row | ({"final": True} if self.final else {})
 
 
 @dataclass(frozen=True)
@@ -50,6 +71,69 @@ class Plan:
     """Who wants what, and why."""
     moves: tuple[Move, ...]
     clues: tuple[Clue, ...] = ()
+    id: str = PACK
+    layer: str = ADVENTURE
+    foe: str | None = None
+    """The character behind it, when the game holds one: the plan is beaten when they die."""
+    grew_from: tuple[str, ...] = ()
+    """IDs of what it grew out of: an earlier plan, an enemy made, a group hurt (D-195)."""
+
+    def to_json(self) -> JSON:
+        return {
+            "id": self.id,
+            "layer": self.layer,
+            "who": self.who,
+            "foe": self.foe,
+            "grew_from": list(self.grew_from),
+            "moves": [m.to_json() for m in self.moves],
+            "clues": [{"place": c.place, "text": c.text} for c in self.clues],
+        }
+
+    @classmethod
+    def from_json(cls, data: JSON) -> Plan:
+        return cls(
+            str(data["who"]),
+            tuple(
+                Move(
+                    m["id"], int(m["day"]), m["place"], m["what"], m["trace"], bool(m.get("final"))
+                )
+                for m in data.get("moves", [])
+            ),
+            tuple(Clue(c["place"], c["text"]) for c in data.get("clues", [])),
+            str(data["id"]),
+            data.get("layer", ADVENTURE),
+            data.get("foe"),
+            tuple(data.get("grew_from", [])),
+        )
+
+
+def written_plans(state: GameState) -> list[Plan]:
+    """The plans the prep step wrote, as kept on the campaign record (D-195)."""
+    rows = (state.campaign or {}).get(PLANS)
+    return (
+        [Plan.from_json(r) for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []
+    )
+
+
+def plans_of(state: GameState, pack: Plan | None) -> tuple[Plan, ...]:
+    """Every plan the campaign runs: the pack's first, then the written ones."""
+    return ((pack,) if pack else ()) + tuple(written_plans(state))
+
+
+def ended(state: GameState) -> dict[str, str]:
+    """How each ended plan ended, by plan ID."""
+    return dict(_record(state)["ended"])
+
+
+def done_moves(state: GameState) -> set[str]:
+    """The IDs of every move whose day has come."""
+    return set(_record(state)["done"])
+
+
+def live_plans(state: GameState, pack: Plan | None) -> list[Plan]:
+    """The plans not yet ended."""
+    gone = ended(state)
+    return [p for p in plans_of(state, pack) if p.id not in gone]
 
 
 @dataclass(frozen=True)
@@ -63,11 +147,22 @@ class Offer:
 def _record(state: GameState) -> JSON:
     record = (state.campaign or {}).get(PLAN)
     record = record if isinstance(record, dict) else {}
-    return {k: list(record.get(k, [])) for k in ("done", "live", "shown", "heard")}
+    kept: JSON = {k: list(record.get(k, [])) for k in ("done", "live", "shown", "heard")}
+    gone = record.get("ended")
+    kept["ended"] = dict(gone) if isinstance(gone, dict) else {}
+    return kept
 
 
-def _set(state: GameState, record: JSON) -> StateDelta:
-    return StateDelta("set", CAMPAIGN_TARGET, "", {**(state.campaign or {}), PLAN: record})
+def _stored(record: JSON) -> JSON:
+    """The record as saved: no ``ended`` key until a plan has ended, as before D-195."""
+    return {k: v for k, v in record.items() if k != "ended" or v}
+
+
+def _set(state: GameState, record: JSON, plans: list[JSON] | None = None) -> StateDelta:
+    value = {**(state.campaign or {}), PLAN: _stored(record)}
+    if plans is not None:
+        value[PLANS] = plans
+    return StateDelta("set", CAMPAIGN_TARGET, "", value)
 
 
 def _chain(state: GameState) -> set[str]:
@@ -80,25 +175,58 @@ def today(state: GameState, units: tuple[ClockUnit, ...]) -> int:
 
 
 def plan_upkeep(
-    state: GameState, plan: Plan | None, units: tuple[ClockUnit, ...]
+    state: GameState, plans: Sequence[Plan], units: tuple[ClockUnit, ...]
 ) -> list[StateDelta]:
     """Mark the moves whose day has come as done: live when the party is there, or for the
-    final move wherever the party is. A live move the party left is live no more."""
-    if plan is None or not units:
+    final move wherever the party is. A live move the party left is live no more. Then end
+    the plans that are beaten or came to a head, and move up a written adventure plan whose
+    final day passed without the party (D-195)."""
+    if not plans or not units:
         return []
     record, here, now = _record(state), _chain(state), today(state, units)
-    by_id = {m.id: m for m in plan.moves}
-    for move in plan.moves:
-        if move.id not in record["done"] and move.day <= now:
-            record["done"].append(move.id)
-            if move.final or move.place in here:
-                record["live"].append(move.id)
+    by_id = {m.id: m for plan in plans for m in plan.moves}
+    for plan in plans:  # a dead foe ends the plan before any more of it happens
+        foe = state.entities.get(plan.foe) if plan.foe else None
+        if foe is not None and foe.attrs.get("dead") is True:
+            record["ended"].setdefault(plan.id, BEATEN)
+    for plan in plans:
+        if plan.id in record["ended"]:
+            continue
+        for move in plan.moves:
+            if move.id not in record["done"] and move.day <= now:
+                record["done"].append(move.id)
+                if move.final or move.place in here:
+                    record["live"].append(move.id)
     record["live"] = [
         mid
         for mid in record["live"]
         if mid in by_id and (by_id[mid].final or by_id[mid].place in here)
     ]
-    return [_set(state, record)] if record != _record(state) else []
+    written = [p.to_json() for p in written_plans(state)]
+    for plan in plans:
+        if plan.id in record["ended"]:
+            continue
+        final = next((m for m in plan.moves if m.final), None)
+        if final is None or final.id not in record["done"]:
+            continue
+        elif final.id in record["shown"]:
+            record["ended"][plan.id] = HEAD
+        elif final.day < now and plan.layer == ADVENTURE and plan.id != PACK:
+            # Left unfinished: it moves up to the campaign layer and waits for new moves.
+            for row in written:
+                if row["id"] == plan.id:
+                    row["layer"] = CAMPAIGN
+                    for move in row["moves"]:
+                        move.pop("final", None)
+            record["live"] = [mid for mid in record["live"] if mid != final.id]
+        elif final.day < now:
+            record["ended"][plan.id] = WON if plan.id != PACK else HEAD
+    over = {m.id for plan in plans if plan.id in record["ended"] for m in plan.moves}
+    record["live"] = [mid for mid in record["live"] if mid not in over]  # traces stay
+    moved = written != [p.to_json() for p in written_plans(state)]
+    if record == _record(state) and not moved:
+        return []
+    return [_set(state, record, written if moved else None)]
 
 
 def _name(state: GameState, pid: str) -> str:
@@ -107,12 +235,28 @@ def _name(state: GameState, pid: str) -> str:
 
 
 def plan_brief(
-    state: GameState, plan: Plan | None, tellers: Collection[str], guide: str
+    state: GameState, plans: Sequence[Plan], tellers: Collection[str], guide: str
 ) -> tuple[str, Offer]:
     """Narrator context: the moves happening here, traces of done moves where the party is,
-    one piece of news someone present may tell, and clues here; after ``guide``."""
-    if plan is None:
+    one piece of news someone present may tell, and clues here; after ``guide``. One block
+    per plan, with at most one piece of news in all."""
+    blocks: list[str] = []
+    live_ids: list[str] = []
+    news_id: str | None = None
+    for plan in plans:
+        lines, live, news = _plan_lines(state, plan, tellers, news_id is None)
+        blocks += lines
+        live_ids += live
+        news_id = news_id or news
+    if not blocks:
         return "", Offer()
+    offer = Offer(tuple(live_ids), news_id)
+    return f"\n{Template(guide).safe_substitute()}\n" + "\n".join(blocks), offer
+
+
+def _plan_lines(
+    state: GameState, plan: Plan, tellers: Collection[str], may_tell: bool
+) -> tuple[list[str], list[str], str | None]:
     record, here = _record(state), _chain(state)
     done = [m for m in plan.moves if m.id in record["done"]]
     live = [m for m in done if m.id in record["live"] and m.id not in record["shown"]]
@@ -134,7 +278,7 @@ def plan_brief(
         (m for m in done if m.place not in here and m.id not in record["heard"] and m not in live),
         None,
     )
-    if news is not None and (state.fight or not tellers):
+    if news is not None and (state.fight or not tellers or not may_tell):
         news = None
     if news is not None:
         lines.append(
@@ -144,17 +288,14 @@ def plan_brief(
     if lines:
         lines.insert(0, f"- Behind it: {plan.who}")
     lines += [f"- A clue here: {c.text}" for c in plan.clues if c.place in here]
-    if not lines:
-        return "", Offer()
-    offer = Offer(tuple(m.id for m in live), news.id if news else None)
-    return f"\n{Template(guide).safe_substitute()}\n" + "\n".join(lines), offer
+    return lines, [m.id for m in live], news.id if news else None
 
 
-def plan_schemas(offer: Offer, plan: Plan | None) -> JSON:
+def plan_schemas(offer: Offer, plans: Sequence[Plan]) -> JSON:
     """The extractor's fields for what the brief released this turn, each ID with its text
     so the extractor can tell which one the narration showed."""
     fields: JSON = {}
-    moves = {m.id: m for m in plan.moves} if plan else {}
+    moves = {m.id: m for plan in plans for m in plan.moves}
     if offer.live:
         shown = "; ".join(f"{mid}: {moves[mid].what}" for mid in offer.live if mid in moves)
         fields["plan_shown"] = {

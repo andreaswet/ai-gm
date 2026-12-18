@@ -37,6 +37,15 @@ window.addEventListener("pageswap", (event) => quiet(event.viewTransition));
 window.addEventListener("pagereveal", (event) => {
   quiet(event.viewTransition);
   if (event.viewTransition && !document.body?.classList.contains("web-play")) {
-    event.viewTransition.skipTransition();
+    try {
+      event.viewTransition.skipTransition();
+    } catch {
+      // Already finished.
+    }
+  }
+});
+window.addEventListener("unhandledrejection", (event) => {
+  if (event.reason?.name === "InvalidStateError" && /[Tt]ransition/.test(event.reason.message)) {
+    event.preventDefault();
   }
 });

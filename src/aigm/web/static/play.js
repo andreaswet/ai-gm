@@ -223,6 +223,13 @@ function openOnWide() {
 wide.addEventListener("change", openOnWide);
 openOnWide();
 
+// The fight order is one line that scrolls sideways: keep whoever acts now in view.
+const actingNow = document.querySelector(".fight-strip .is-actor");
+if (actingNow) {
+  const strip = actingNow.parentElement;
+  strip.scrollLeft = Math.max(0, actingNow.offsetLeft - strip.offsetLeft - 8);
+}
+
 // After each result a phone shows the story first: the fight panel starts folded to its one
 // summary line, and the player opens it for the buttons (#451).
 if (window.matchMedia("(max-width: 43rem)").matches) {

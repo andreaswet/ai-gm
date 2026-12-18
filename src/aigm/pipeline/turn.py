@@ -133,7 +133,7 @@ from aigm.pipeline.focus import (
     focus_open,
     ignored_schema,
 )
-from aigm.pipeline.groups import deed_deltas, goal_upkeep
+from aigm.pipeline.groups import deed_deltas, goal_upkeep, stale_days
 from aigm.pipeline.intent import (
     FREEFORM,
     _intent_data,
@@ -1820,6 +1820,9 @@ class TurnPipeline:
         clock_units = self.ruleset.clock_units()
         moved_on = plan_upkeep(new_state, plans_of(new_state, self.hidden_plan), clock_units)
         new_state = _apply_scene(self.ruleset, new_state, moved_on, turn, laid, dropped)
+        if clock_units:  # groups whose goal day has come, before prep gives new ones (#766)
+            reached = goal_upkeep(new_state, plan_day(new_state, clock_units))
+            new_state = _apply_scene(self.ruleset, new_state, reached, turn, laid, dropped)
         if (
             self.providers.prep is not None
             and clock_units
@@ -1829,9 +1832,6 @@ class TurnPipeline:
             moved_on = plan_upkeep(new_state, plans_of(new_state, self.hidden_plan), clock_units)
             new_state = _apply_scene(self.ruleset, new_state, moved_on, turn, laid, dropped)
         plans = plans_of(new_state, self.hidden_plan)
-        if clock_units:  # groups whose goal day has come (#766)
-            reached = goal_upkeep(new_state, plan_day(new_state, clock_units))
-            new_state = _apply_scene(self.ruleset, new_state, reached, turn, laid, dropped)
         # Errands whose time has come, rolled by the ruleset (D-149).
         came_home, errand_text = errand_upkeep(
             new_state, self.ruleset, dice, self.ruleset.clock_units()
@@ -2470,7 +2470,7 @@ class TurnPipeline:
 
         # 6g. Groups' standing from deeds code keeps (#766), then the record of what
         # changed, from what code applied this turn (D-195).
-        deeds = deed_deltas(state, new_state)
+        deeds = stale_days(state, new_state) + deed_deltas(state, new_state)
         new_state = _apply_scene(self.ruleset, new_state, deeds, turn, extracted, dropped)
         if clock_units:
             day = plan_day(new_state, clock_units)

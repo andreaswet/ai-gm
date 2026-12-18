@@ -384,3 +384,16 @@ def test_a_group_the_prep_step_adds_is_kept_by_a_turn() -> None:
         pipeline, _ = _pipeline(memory, [{**PROPOSAL, "groups": [group]}])
         after = pipeline.run("I look around.", _state(), 1).state
     assert after.entities["red_hand"].attrs["goal_day"] == 10
+
+
+def test_a_goal_reached_today_can_get_its_next_goal_from_the_same_prep() -> None:
+    state = _state()
+    guild = {"name": "Guild", "goal": "Own the mill.", "goal_day": 1, "standing": {"score": 0}}
+    state.add(Entity("guild", "faction", guild))
+    nxt = {"group": "guild", "goal": "Own the ford.", "in_days": 5}
+    with MemoryStore(":memory:") as memory:
+        pipeline, _ = _pipeline(memory, [{**PROPOSAL, "group_goals": [nxt]}])
+        after = pipeline.run("I look around.", state, 1).state
+    attrs = after.entities["guild"].attrs
+    assert (attrs["goal"], attrs["goal_day"]) == ("Own the ford.", 6)
+    assert attrs["past_goals"][-1]["goal"] == "Own the mill."

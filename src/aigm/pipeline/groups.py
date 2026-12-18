@@ -65,9 +65,26 @@ def goal_upkeep(state: GameState, day: int) -> list[StateDelta]:
     return deltas
 
 
+def stale_days(before: GameState, after: GameState) -> list[StateDelta]:
+    """A goal the story changed this turn drops the old goal's day, so the calendar never
+    counts a goal it wasn't set for as reached."""
+    deltas = []
+    for gid, group in groups(after).items():
+        old = before.entities.get(gid)
+        if old is None or GOAL_DAY not in group:
+            continue
+        if (
+            old.attrs.get("goal") != group.get("goal")
+            and old.attrs.get(GOAL_DAY) == group[GOAL_DAY]
+        ):
+            deltas.append(StateDelta("remove", gid, GOAL_DAY, None))
+    return deltas
+
+
 def deed_deltas(before: GameState, after: GameState) -> list[StateDelta]:
     """Standing moved by what code already keeps: members killed in a fight with the party,
-    jobs finished for members. A group whose standing changed this turn is left alone."""
+    jobs finished for members. A group whose standing changed this turn is left alone, and
+    a group moves once a turn, by its first deed (D-080)."""
     deltas = []
     fought = bool(before.fight or after.fight)
     for gid, group in groups(after).items():
@@ -92,10 +109,11 @@ def deed_deltas(before: GameState, after: GameState) -> list[StateDelta]:
                 and (prior is None or prior.attrs.get("status") != "done")
             ):
                 acts.append(HELPED)
+        if not acts:
+            continue
         rel: JSON = {"score": score(group), **(group.get(STANDING) or {})}
-        for kind, witness in acts:
-            _, rel = price(rel, kind, witness)
-        if acts and rel != group.get(STANDING):
+        _, rel = price(rel, *acts[0])  # once a turn, by its first act, as in D-080
+        if rel != group.get(STANDING):
             deltas.append(StateDelta("set", gid, STANDING, rel))
     return deltas
 

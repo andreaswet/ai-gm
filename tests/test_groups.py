@@ -6,7 +6,14 @@ import copy
 
 from aigm.core import Entity, GameState, Scene
 from aigm.pipeline.changes import change_deltas, changes
-from aigm.pipeline.groups import GOAL_DAY, deed_deltas, goal_upkeep, groups_text, level
+from aigm.pipeline.groups import (
+    GOAL_DAY,
+    deed_deltas,
+    goal_upkeep,
+    groups_text,
+    level,
+    stale_days,
+)
 from aigm.pipeline.prep import prep_deltas, prep_slots
 
 GUILD = {
@@ -116,3 +123,30 @@ def test_the_prep_step_sees_groups_and_may_add_one_or_give_a_goal() -> None:
     assert any("already kept" in r for _, r in bad)
     _, bad = prep_deltas(proposal, state, None, ["pc"], 1, 3)
     assert any("without a goal day" in r for _, r in bad)
+
+
+def test_a_group_moves_once_a_turn_however_many_members_die() -> None:
+    before = _state()
+    before.fight = {"round": 1}
+    before.scene.present.append("ada")
+    one = copy.deepcopy(before)
+    one.entities["hob"].attrs["dead"] = True
+    both = copy.deepcopy(one)
+    both.entities["ada"].attrs["dead"] = True
+    moved = [_apply(s, deed_deltas(before, s)) for s in (one, both)]
+    assert (
+        moved[0].entities["guild"].attrs["standing"] == moved[1].entities["guild"].attrs["standing"]
+    )
+
+
+def test_a_goal_the_story_changed_drops_the_old_day() -> None:
+    before = _state()
+    before.entities["guild"].attrs[GOAL_DAY] = 9
+    after = copy.deepcopy(before)
+    after.entities["guild"].attrs["goal"] = "Avenge the miller."
+    after = _apply(after, stale_days(before, after))
+    assert GOAL_DAY not in after.entities["guild"].attrs
+    assert goal_upkeep(after, 9) == []  # the new goal is not counted reached on the old day
+    kept = copy.deepcopy(before)
+    kept.entities["guild"].attrs.update(goal="Buy the ferry.", **{GOAL_DAY: 12})
+    assert stale_days(before, kept) == []  # a new goal with its own day keeps it

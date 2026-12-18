@@ -13,7 +13,15 @@ attributes in a new entity or a new attribute. Code keeps where each character
 was last seen. Do not overwrite existing facts, except a character's two texts
 as described below.
 
-Return a JSON object with a `deltas` array and a `scene` object.
+Return a JSON object with a `deltas` array, a `scene` object and a `happened`
+line.
+
+`happened`: always include it. One plain line of at most 30 words saying what
+happened in this narration: what the player's character did, what came of it,
+and how things stand as it ends. Facts only, in the past tense, with the
+proper names used; no description, no mood and none of the narration's own
+phrases. For example: "You paid Olla two silver for the cellar key; she warned
+you the lower door sticks. You stand at the cellar stairs."
 
 Each delta has `op` set to `create` or `set`, `target` (the entity ID), `path`
 (a dotted path for a new attribute or an empty string for a new entity), and
@@ -315,6 +323,22 @@ there say about the player now, in at most 25 words, and why: a `deed` in at
 most 15 words, or the `crime` number from that place's `crimes`. Code keeps the
 place's `talk`; never write it yourself.
 
+## Things in the way
+
+`in_the_way` is an optional field, open only when the message lists it. Fill it
+when the narration puts something between the party and a way on that they
+can't simply walk past: someone who refuses to let them through, a door or
+gate that is locked or barred, a gap, a flood or a wall that takes doing
+something to cross. One entry each: `what` it is, in at most 10 plain words
+("the toll guard at the north gate"); `past`, what would get the party past
+it, in at most 15 words ("pay the toll, show a pass, or talk him round");
+`bars`, the ID of the saved place it keeps them out of, or leave it out when
+it bars the way on to somewhere not yet saved; and `who`, the ID of the person
+present who holds the way, when someone does. Leave out anything the message
+already lists as in the way here, a danger that harms but does not stop them,
+and anything the party got past in this narration. Leave `in_the_way` out
+when there is none.
+
 ## Things set for later
 
 Code keeps things set for a later time on the game clock; never create or
@@ -369,7 +393,8 @@ report only changes:
 
 Never list the player character in `came_along`, `arrived` or `left`. If
 nothing changed and nobody is shown, return
-`{"deltas": [], "scene": {"came_along": [], "shown": []}}`. The
+`{"deltas": [], "scene": {"came_along": [], "shown": []},
+"happened": "..."}`. The
 engine validates proposals before applying them. Return JSON only.
 
 ---

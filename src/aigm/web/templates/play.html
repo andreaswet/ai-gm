@@ -559,7 +559,7 @@
         </ol>
         {% endif %}
         {# One short button per action; one with several targets opens a row of targets below it.
-           The ruleset sorts them into attacks, defence and the rest (D-195). #}
+           The ruleset sorts them into attacks, defence and the rest (D-197). #}
         {% set live = panel.buttons|selectattr("enabled")|list %}
         {% set grouped = live|rejectattr("group", "equalto", "")|list %}
         {% for gid, gname in (("attack", "Attacks"), ("defend", "Defence"), ("", "Other moves")) %}

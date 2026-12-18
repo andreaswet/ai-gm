@@ -212,7 +212,7 @@ class Button:
     """What each option adds to ``why``, in the order of ``options`` (D-165)."""
     group: str = ""
     """Where the fight panel lists it: ``"attack"``, ``"defend"`` or ``""`` for anything else
-    (D-195). The ruleset decides; the engine only sorts and styles by it."""
+    (D-197). The ruleset decides; the engine only sorts and styles by it."""
 
 
 @dataclass(frozen=True)

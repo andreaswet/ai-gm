@@ -129,6 +129,11 @@ def ended(state: GameState) -> dict[str, str]:
     return dict(_record(state)["ended"])
 
 
+def finished(state: GameState) -> dict[str, int]:
+    """The turn each adventure ended on, by plan ID: a finished goal (D-159, D-195)."""
+    return dict(_record(state)["finished"])
+
+
 def done_moves(state: GameState) -> set[str]:
     """The IDs of every move whose day has come."""
     return set(_record(state)["done"])
@@ -152,14 +157,16 @@ def _record(state: GameState) -> JSON:
     record = (state.campaign or {}).get(PLAN)
     record = record if isinstance(record, dict) else {}
     kept: JSON = {k: list(record.get(k, [])) for k in ("done", "live", "shown", "heard")}
-    gone = record.get("ended")
-    kept["ended"] = dict(gone) if isinstance(gone, dict) else {}
+    for key in ("ended", "finished"):
+        value = record.get(key)
+        kept[key] = dict(value) if isinstance(value, dict) else {}
     return kept
 
 
 def _stored(record: JSON) -> JSON:
-    """The record as saved: no ``ended`` key until a plan has ended, as before D-195."""
-    return {k: v for k, v in record.items() if k != "ended" or v}
+    """The record as saved: no ``ended`` or ``finished`` until a plan has ended, as before
+    D-195."""
+    return {k: v for k, v in record.items() if k not in ("ended", "finished") or v}
 
 
 def _set(state: GameState, record: JSON, plans: list[JSON] | None = None) -> StateDelta:
@@ -225,6 +232,10 @@ def plan_upkeep(
             record["live"] = [mid for mid in record["live"] if mid != final.id]
         elif final.day < now:
             record["ended"][plan.id] = WON if plan.id != PACK else HEAD
+    was = _record(state)["ended"]
+    for plan in plans:  # an adventure that ended this turn is a finished goal (D-159)
+        if plan.layer == ADVENTURE and plan.id in record["ended"] and plan.id not in was:
+            record["finished"][plan.id] = state.turn
     over = {m.id for plan in plans if plan.id in record["ended"] for m in plan.moves}
     record["live"] = [mid for mid in record["live"] if mid not in over]  # traces stay
     moved = written != [p.to_json() for p in written_plans(state)]

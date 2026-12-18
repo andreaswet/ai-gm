@@ -64,6 +64,7 @@ from aigm.pipeline import (
 from aigm.pipeline.bonds import LINE_WORDS, bonds_of, set_bond
 from aigm.pipeline.companions import BOND, COMPANION
 from aigm.pipeline.deaths import dead
+from aigm.pipeline.details import FACTS, open_about
 from aigm.pipeline.extraction import LAST_PLACE, matters, shortened
 from aigm.pipeline.intent import START_FOE, place_foe_deltas
 from aigm.pipeline.items import ITEMS, carried
@@ -122,6 +123,7 @@ CREATION = "creation"
 """A player character's unfinished creation: the ruleset's draft and the dice used (#223)."""
 HIDDEN = (
     "notes",
+    FACTS,  # shown in the sheet's Details tab only (D-201)
     "sheet",
     "sheet_tries",
     "more_tries",
@@ -548,6 +550,11 @@ class SessionSummary:
     """The special finds the party carries, by item name (D-134)."""
     gear: dict[str, GearView] = field(default_factory=dict)
     """Each player character's gear by slot, where the ruleset gives it (issue #582)."""
+    details: tuple[tuple[str, str, tuple[str, ...]], ...] = ()
+    """``(ID, name, facts)`` for each character and place with details the player added,
+    player characters first, then the place here, then other places by name (D-201)."""
+    open_question: bool = False
+    """Whether the latest turn ended with a question that invites a detail (D-201)."""
 
 
 @dataclass(frozen=True)
@@ -1781,6 +1788,8 @@ class CampaignSession:
             loot=loot_view(state, self.ruleset, state.pcs(self._player_id), lead),
             special_items=carried_finds(state, self.ruleset, state.pcs(self._player_id)),
             gear=self._gear(state),
+            details=_details(state, state.pcs(self._player_id)),
+            open_question=open_about(state, state.turn + 1) is not None,
         )
 
     def _gear_label(self, button: str, actor: str | None) -> str:
@@ -2114,6 +2123,23 @@ def _bond_side(attrs: JSON) -> str:
     keys = ("kin", "profession", "age", "gender", "looks", "weakness", "memento", "description")
     parts = [f"{k}: {attrs[k]}" for k in keys if isinstance(attrs.get(k), str)]
     return "; ".join([entity_title(attrs) or "unnamed", *parts])
+
+
+def _details(state: GameState, pcs: Sequence[str]) -> tuple[tuple[str, str, tuple[str, ...]], ...]:
+    """The details the player added (D-201), for the sheet."""
+    rows = []
+    for entity in state.entities.values():
+        facts = entity.attrs.get(FACTS)
+        if isinstance(facts, list) and (entity.id in pcs or entity.kind == "place"):
+            kept = tuple(f for f in facts if isinstance(f, str))
+            if kept:
+                rows.append((entity.id, entity_title(entity.attrs) or entity.id, kept))
+
+    def order(row: tuple[str, str, tuple[str, ...]]) -> tuple[int, str]:
+        rank = 0 if row[0] in pcs else 1 if row[0] == state.scene.location else 2
+        return rank, row[1].lower()
+
+    return tuple(sorted(rows, key=order))
 
 
 def _for_player(attrs: JSON) -> JSON:

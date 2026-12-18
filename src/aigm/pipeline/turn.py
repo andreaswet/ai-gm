@@ -93,6 +93,16 @@ from aigm.pipeline.changes import change_deltas, ending_brief, return_brief
 from aigm.pipeline.companions import bond, companion_deltas, travelling_companions
 from aigm.pipeline.crimes import crime_deltas, crimes_brief
 from aigm.pipeline.deaths import dead, death_deltas
+from aigm.pipeline.details import (
+    DETAIL_SCHEMA,
+    answer_brief,
+    answer_deltas,
+    ask_brief,
+    asked_deltas,
+    open_about,
+    question_due,
+    subject,
+)
 from aigm.pipeline.errands import (
     ERRAND_SCHEMA,
     FREED_SCHEMA,
@@ -454,7 +464,7 @@ class TurnPrompts:
     sheet: PromptTemplate = field(default_factory=lambda: load_prompt("sheet", 4))
     sheet_more: PromptTemplate = field(default_factory=lambda: load_prompt("sheet_more", 3))
     summary: PromptTemplate = field(default_factory=lambda: load_prompt("summary", 1))
-    prep: PromptTemplate = field(default_factory=lambda: load_prompt("prep", 5))
+    prep: PromptTemplate = field(default_factory=lambda: load_prompt("prep", 6))
     """Writes the next adventure (D-195)."""
     secrets: str = field(default_factory=lambda: load_fragment("secrets", 1))
     """Unfound secrets that fit the scene, in the narrator's brief (#768)."""
@@ -527,6 +537,8 @@ class TurnPrompts:
     barred: str = field(default_factory=lambda: load_fragment("barred", 1))
     """While something is in the way here, added to the narrator's brief (D-192)."""
     move: str = field(default_factory=lambda: load_fragment("move", 1))
+    detail: str = field(default_factory=lambda: load_fragment("detail", 1))
+    """The ask for one question that invites the player to add a detail (D-201)."""
     """The ask for one move in a stalled scene, before the list code builds (D-193)."""
     path: str = field(default_factory=lambda: load_fragment("path", 1))
     """Unknown waypoints still to come on a mission path, for intent and narrator (D-184)."""
@@ -822,6 +834,8 @@ class TurnPipeline:
                         **(barred or {}),
                         **QUIET_SCHEMA,  # every turn: a stall is not a quiet turn (D-193)
                         **TALKING_SCHEMA,  # nor a turn of talk with someone here
+                        # The player may answer last turn's question with a detail (D-201).
+                        **(DETAIL_SCHEMA if open_about(state, turn) else {}),
                         **(YIELD_SCHEMA if state.fight and law_here(state, self.ruleset) else {}),
                         **(ignored_schema(state) or {}),
                         **(
@@ -2084,6 +2098,23 @@ class TurnPipeline:
             if threat_text:
                 moves.append("- A sign of the danger code keeps here, never its strike.")
             brief += moves_brief(self.prompts.move, moves)
+        # Now and then a question that invites the player to add a detail (D-201): only
+        # in a calm moment with no fight, roll, stall move or arrival.
+        # Last turn's question closes; an answer is kept as a fact before it is told.
+        if (about := open_about(state, turn)) is not None and about in new_state.entities:
+            answered, refused = answer_deltas(intent_out, new_state, about)
+            if refused:
+                log.warning("turn %d: refused a detail: %s", turn, refused)
+            new_state = _apply_scene(self.ruleset, new_state, answered, turn, laid, dropped)
+            brief += answer_brief(new_state, answered)
+        ask_about = None
+        quiet_now = not (own_roll or move_due or foes or state.fight or new_state.fight)
+        if new_state.scene.location == state.scene.location and question_due(
+            new_state, turn, quiet_now
+        ):
+            ask_about = subject(new_state, acting)
+            if ask_about is not None:
+                brief += ask_brief(new_state, ask_about, self.prompts.detail)
         # Bonds between PCs, only while two share the scene (D-102, D-104).
         brief += bonds_brief(new_state, new_state.pcs(self.player_id))
         session = None
@@ -2478,6 +2509,9 @@ class TurnPipeline:
         # The stall count, back to nothing when the party moved (D-193).
         stalled = stall_deltas(state, new_state, stall_count)
         new_state = _apply_scene(self.ruleset, new_state, stalled, turn, extracted, dropped)
+        if ask_about is not None:
+            asked_now = asked_deltas(new_state, turn, ask_about, narration)
+            new_state = _apply_scene(self.ruleset, new_state, asked_now, turn, extracted, dropped)
         # People sent off on errands, and held people freed (D-149); away means not here.
         sent, bad_sent = errand_deltas(
             output,

@@ -279,6 +279,9 @@ summary { color: var(--red); }
 }
 
 .section-note { color: var(--muted); font-style: italic; }
+/* The turn's last paragraph invites the player to add a detail (D-201). */
+.turn .invite-note { color: var(--muted); font-family: var(--serif); font-style: italic; font-size: .8125rem; margin-block-start: var(--space-1); }
+.turn .dialogue + .invite-note { padding-inline-start: calc(var(--space-4) + var(--stroke)); }
 .flow > * + * { margin-block-start: var(--space-4); }
 .notice { color: var(--bad); }
 .storage-warning, form > .notice { margin-block-end: var(--space-4); }

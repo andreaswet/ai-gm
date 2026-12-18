@@ -1,4 +1,4 @@
-{% macro story_turn(turn, player_name, dice=false, arrival_title=true) %}
+{% macro story_turn(turn, player_name, dice=false, arrival_title=true, open_question=false) %}
   <figure class="margin-note">
     <figcaption class="kicker">{{ turn.actor_name or player_name }} · Turn {{ turn.turn }}</figcaption>
     <blockquote class="prose">{{ turn.player_input }}</blockquote>
@@ -39,4 +39,6 @@
   </div>
   {% endif %}
   {{ turn.narration|narration_blocks }}
+  {# The turn ended with a question that invites a detail; answering is optional (D-201). #}
+  {% if open_question %}<p class="invite-note"><span aria-hidden="true">❦ </span>Yours to add, or play on.</p>{% endif %}
 {% endmacro %}

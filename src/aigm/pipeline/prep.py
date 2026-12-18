@@ -20,6 +20,7 @@ from collections.abc import Collection, Mapping, Sequence
 
 from aigm.core import CAMPAIGN_TARGET, GameState, entity_title
 from aigm.pipeline.changes import changes_text
+from aigm.pipeline.details import facts_text
 from aigm.pipeline.extraction import goal_history
 from aigm.pipeline.groups import GOAL_DAY, groups, groups_text, new_group
 from aigm.pipeline.plan import (
@@ -332,6 +333,7 @@ def prep_slots(
         "story": story or "(none yet)",
         "changes": changes_text(state) or "(none yet)",
         "groups": groups_text(state) or "(none yet)",
+        "player_facts": facts_text(state) or "(none yet)",  # D-201
         "recent_kinds": "\n".join(
             "- " + ", ".join(f"{k}: {w}" for k, w in zip(KINDS, kind, strict=False))
             for kind in recent_kinds(state)

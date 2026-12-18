@@ -452,8 +452,13 @@ class TurnPrompts:
     grimoire: str = field(default_factory=lambda: load_fragment("grimoire", 1))
     """A found grimoire the party carries and its spells, for the narrator (issue #593)."""
     trap: str = field(default_factory=lambda: load_fragment("trap", 1))
-    tell: str = field(default_factory=lambda: load_fragment("tell", 1))
     """A treasure's trap that code sprang this turn, added to the narrator's brief (#593)."""
+    tell: str = field(default_factory=lambda: load_fragment("tell", 1))
+    """A trap's tell, shown the turn before it can spring (D-196)."""
+    threat_sign: str = field(default_factory=lambda: load_fragment("threat_sign", 1))
+    """The sign a threat shows one step before it strikes (D-196)."""
+    foes_near: str = field(default_factory=lambda: load_fragment("foes_near", 1))
+    """Waiting foes in a place next to the party's, to be seen or heard first (D-196)."""
     bonds: str = field(default_factory=lambda: "\n\n" + load_fragment("bonds", 1))
     """How to report acts between player characters, added to the extractor's message on
     turns where one may have acted toward another (D-102)."""
@@ -1824,7 +1829,9 @@ class TurnPipeline:
             if r is not None and r.details.get("setback") in (1, 2)
         ]  # the worst of everyone's rolls this turn, not their sum
         setback = max(setbacks, default=None)
-        grown, threat_text = threat_deltas(state, new_state, self.threats, units, setback)
+        grown, threat_text = threat_deltas(
+            state, new_state, self.threats, units, setback, self.prompts.threat_sign
+        )
         new_state = _apply_scene(self.ruleset, new_state, grown, turn, laid, dropped)
         brief += threat_text + arrivals_brief(arrival_lines)
         omen = None
@@ -1876,7 +1883,7 @@ class TurnPipeline:
         brief += "".join(
             "\n" + Template(self.prompts.tell).safe_substitute(what=what) for what in tells
         )
-        brief += foe_signs(new_state, self.place_foes)
+        brief += foe_signs(new_state, self.place_foes, self.prompts.foes_near)
         took_part = {acting, *(a.actor for a, _ in also)}
         pcs_then = state.pcs(self.player_id)
         for done in (resolution, *parts):  # others the ruleset says took part (issue #201)

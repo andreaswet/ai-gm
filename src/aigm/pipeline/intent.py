@@ -7,6 +7,7 @@ import json
 import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
+from string import Template
 from typing import Any
 
 from aigm.core import CAMPAIGN_TARGET, SCENE_TARGET, Entity, GameState, entity_title
@@ -116,8 +117,14 @@ def _intent_schema(
     }
     return {
         "type": "object",
-        # A quiet-or-not answer is needed whenever it is asked (D-147).
-        "required": ["kind", "foes", "surprise", *(["quiet"] if "quiet" in (extra or {}) else [])],
+        # A quiet-or-not answer is needed whenever it is asked (D-147), and whether the
+        # action touches a find whose trap was warned of (D-196).
+        "required": [
+            "kind",
+            "foes",
+            "surprise",
+            *(k for k in ("quiet", "touches_find") if k in (extra or {})),
+        ],
         "properties": {
             "kind": {
                 "type": "string",
@@ -368,7 +375,7 @@ def place_foe_deltas(
     return [*deltas, StateDelta("set", CAMPAIGN_TARGET, "", record)]
 
 
-def foe_signs(state: GameState, waiting: Mapping[str, Sequence[Entity]]) -> str:
+def foe_signs(state: GameState, waiting: Mapping[str, Sequence[Entity]], template: str) -> str:
     """For the narrator: the places next to the party's, or inside it, where a setting's
     foes still wait unmet, so they can be seen or heard before the party walks in (D-196)."""
     here = state.entities.get(state.scene.location or "")
@@ -385,11 +392,8 @@ def foe_signs(state: GameState, waiting: Mapping[str, Sequence[Entity]]) -> str:
     ]
     if not names:
         return ""
-    return (
-        f"\nFoes wait, not yet met, at: {', '.join(dict.fromkeys(names))}. They are not in "
-        "the scene. When the place allows it, let the party see or hear a sign of them from "
-        "here, so the player can choose how to go in."
-    )
+    places = ", ".join(dict.fromkeys(names))
+    return "\n" + Template(template).safe_substitute(places=places)
 
 
 def _is_foe(entity: Entity, foe: Entity, kind: str) -> bool:

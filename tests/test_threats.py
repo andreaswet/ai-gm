@@ -231,7 +231,9 @@ def test_a_threat_never_strikes_without_a_turn_at_five_first() -> None:
     state = _state()
     state.campaign = {**(state.campaign or {}), THREATS: {"keep": 4}}
     threats = THREATS_HERE
-    deltas, line = threat_deltas(state, state, threats, (), setback=2)
+    deltas, line = threat_deltas(
+        state, state, threats, (), setback=2, sign="show a sign of it this turn"
+    )
     for delta in deltas:
         state = apply_delta(state, delta)
     assert level(state, "keep") == 5

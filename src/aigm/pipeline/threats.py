@@ -49,6 +49,7 @@ def threat_deltas(
     threats: Mapping[str, Threat],
     units: Sequence[ClockUnit],
     setback: object = None,
+    sign: str = "",
 ) -> tuple[list[StateDelta], str]:
     """This turn's change to the counter, and the narrator's line. ``setback`` is the
     resolution's (D-187): 1 for a failed roll, 2 for its worst result."""
@@ -69,10 +70,7 @@ def threat_deltas(
     else:
         line = f"Threat at {name}: {threat.text} Level {now} of {TOP}; it strikes at {TOP}."
         if now == TOP - 1:
-            line += (
-                " It is one step away: show a sign of it this turn, plain enough that the "
-                "player can act on it. It does not strike yet."
-            )
+            line += " " + sign  # the narrator's part on showing it first (D-196)
     deltas = []
     if now != level(after, place) or place not in ((after.campaign or {}).get(THREATS) or {}):
         counters = {**((after.campaign or {}).get(THREATS) or {}), place: now}

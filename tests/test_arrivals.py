@@ -13,6 +13,8 @@ from aigm.pipeline.intent import START_FOE, WAITING_FOE, place_foe_deltas, start
 from aigm.pipeline.turn import Providers, TurnPipeline, TurnPrompts, TurnResult
 from aigm.rulesets.simple_d6 import SimpleD6
 
+SIGN = "Foes wait, not yet met, at: $places."
+
 
 def _state() -> GameState:
     state = GameState()
@@ -219,7 +221,7 @@ def test_foes_waiting_next_door_are_named_for_a_sign() -> None:
     state.entities["gate"].attrs["inside"] = "vale"
     state.add(Entity("altar", "place", {"name": "The Altar", "scale": "area", "inside": "vale"}))
     waiting = {"altar": [Entity("cultist", "character", {"name": "Cultist"})]}
-    assert "Foes wait, not yet met, at: The Altar." in foe_signs(state, waiting)
+    assert "Foes wait, not yet met, at: The Altar." in foe_signs(state, waiting, SIGN)
     state.campaign = {PLACED_FOES: ["altar"]}
-    assert foe_signs(state, waiting) == ""
-    assert foe_signs(state, {}) == ""
+    assert foe_signs(state, waiting, SIGN) == ""
+    assert foe_signs(state, {}, SIGN) == ""

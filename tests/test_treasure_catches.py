@@ -259,4 +259,5 @@ def test_a_trap_drawn_by_an_asked_table_shows_its_tell_then_springs_when_touched
         result = pipeline.run("I dig through it.", result.state, 5)
     assert not result.state.entities["vault"].attrs.get(TRAPS)  # sprung, not left waiting
     assert "touches_find" in pipeline.providers.intent.calls[0].json_schema["properties"]
+    assert "touches_find" in pipeline.providers.intent.calls[0].json_schema["required"]
     assert "code already rolled it" in again.calls[0].messages[-1]["content"]

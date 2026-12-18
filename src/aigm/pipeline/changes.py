@@ -1,0 +1,156 @@
+"""The campaign's record of what changed, kept by code (D-195, issue #764).
+
+A long campaign can't hand the prep step or the narrator thousands of old turns. Code keeps
+short dated lines instead, per place and per threat, on the campaign record under
+``changes``: who died, what was cleared, which plan move happened, which plan ended. Each
+line comes from a change code already applied this turn, found by comparing the state
+before and after the turn; no model call writes them. A place or threat keeps at most
+``KEPT`` lines: older ones fold into a count at the front.
+
+The prep step reads every list; the narrator gets a place's latest lines when the party
+comes back to it, as plain facts (D-194).
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Sequence
+
+from aigm.core import CAMPAIGN_TARGET, GameState, entity_title
+from aigm.pipeline.barriers import BARRIERS
+from aigm.pipeline.plan import Plan, done_moves, ended
+from aigm.pipeline.tasks import TASKS
+from aigm.ruleset import StateDelta
+
+CHANGES = "changes"
+TOLD = "changes_told"
+"""The latest line the narrator was told of, by place."""
+KEPT = 8
+"""Lines a place or threat keeps; the oldest fold into a count first."""
+SHOWN = 4
+"""A place's latest lines the narrator sees on a return."""
+FOLDED = re.compile(r"\((\d+) earlier changes?\)")
+
+
+def changes(state: GameState) -> dict[str, list[str]]:
+    record = (state.campaign or {}).get(CHANGES)
+    if not isinstance(record, dict):
+        return {}
+    return {k: list(v) for k, v in record.items() if isinstance(v, list)}
+
+
+def _title(state: GameState, eid: str) -> str:
+    entity = state.entities.get(eid)
+    return (entity_title(entity.attrs) if entity else None) or eid
+
+
+def _fold(lines: list[str]) -> list[str]:
+    """``lines`` cut to ``KEPT``: the oldest are counted in a first line."""
+    if len(lines) <= KEPT:
+        return lines
+    earlier = 0
+    if (match := FOLDED.fullmatch(lines[0])) is not None:
+        earlier, lines = int(match.group(1)), lines[1:]
+    cut = len(lines) - (KEPT - 1)
+    total = earlier + cut
+    return [f"({total} earlier change{'s' if total > 1 else ''})", *lines[cut:]]
+
+
+def _cleared(before: GameState, after: GameState) -> list[tuple[str, str]]:
+    """Tasks and things in the way at a place that were open and are done now."""
+    rows = []
+    for pid, place in sorted(after.entities.items()):
+        old = before.entities.get(pid)
+        if place.kind != "place" or old is None:
+            continue
+        for key, label in ((TASKS, "name"), (BARRIERS, "what")):
+            was = {
+                r.get("id"): r.get("status", "open")
+                for r in old.attrs.get(key) or []
+                if isinstance(r, dict)
+            }
+            for row in place.attrs.get(key) or []:
+                if (
+                    isinstance(row, dict)
+                    and row.get("status", "open") != "open"
+                    and was.get(row.get("id")) == "open"
+                ):
+                    rows.append((pid, f"cleared: {row.get(label) or row.get('id')}"))
+    return rows
+
+
+def _deaths(before: GameState, after: GameState) -> list[tuple[str, str]]:
+    rows = []
+    for eid, entity in sorted(after.entities.items()):
+        old = before.entities.get(eid)
+        if entity.attrs.get("dead") is not True or old is None or old.attrs.get("dead") is True:
+            continue
+        where = before.scene.location if eid in before.scene.present else None
+        home = entity.attrs.get("home")
+        where = where or (home if isinstance(home, str) else None)
+        if where in after.entities:
+            rows.append((where, f"{_title(after, eid)} died"))
+    return rows
+
+
+def change_deltas(
+    before: GameState, after: GameState, plans: Sequence[Plan], day: int
+) -> list[StateDelta]:
+    """The turn's new lines, each dated ``day``: deaths and clearings at their place, plan
+    moves under their place and plan, and plans that ended under the plan."""
+    rows = _deaths(before, after) + _cleared(before, after)
+    new_moves = done_moves(after) - done_moves(before)
+    for plan in plans:
+        for move in plan.moves:
+            if move.id in new_moves:
+                rows.append((move.place, move.trace))
+                rows.append((plan.id, f"at {_title(after, move.place)}: {move.what}"))
+    was_ended = ended(before)
+    for pid, how in ended(after).items():
+        if pid not in was_ended:
+            rows.append((pid, f"ended: {how}"))
+    if not rows:
+        return []
+    record, told = changes(after), _told(after)
+    for key, text in rows:
+        record[key] = _fold([*record.get(key, []), f"Day {day}: {text}"])
+    here = after.scene.location
+    if any(key == here for key, _ in rows):
+        told[here] = record[here][-1]  # the party was there: nothing to tell on a return
+    value = {**(after.campaign or {}), CHANGES: record}
+    if told:
+        value[TOLD] = told
+    return [StateDelta("set", CAMPAIGN_TARGET, "", value)]
+
+
+def return_brief(state: GameState, guide: str) -> tuple[str, list[StateDelta]]:
+    """Narrator context: the lines added at the party's place since it was last told of
+    them, after ``guide``, and the record of what it was told. Lines written while the party
+    was there count as told."""
+    here = state.scene.location
+    lines = changes(state).get(here or "", [])
+    told = _told(state)
+    if not here or not lines or told.get(here) == lines[-1]:
+        return "", []
+    new = lines[lines.index(told[here]) + 1 :] if told.get(here) in lines else lines
+    new = [line for line in new if not FOLDED.fullmatch(line)][-SHOWN:]
+    told[here] = lines[-1]
+    delta = StateDelta("set", CAMPAIGN_TARGET, "", {**(state.campaign or {}), TOLD: told})
+    if not new:
+        return "", [delta]
+    return f"\n{guide}\n" + "\n".join(f"- {line}" for line in new), [delta]
+
+
+def _told(state: GameState) -> dict[str, str]:
+    told = (state.campaign or {}).get(TOLD)
+    return dict(told) if isinstance(told, dict) else {}
+
+
+def changes_text(state: GameState) -> str:
+    """Every list, by place or threat, for the prep step."""
+    record = changes(state)
+    return "\n".join(
+        f"{_title(state, key)} ({key}):\n" + "\n".join(f"- {line}" for line in lines)
+        for key, lines in sorted(record.items())
+        if lines
+    )

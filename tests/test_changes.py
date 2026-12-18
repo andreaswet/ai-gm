@@ -1,0 +1,132 @@
+"""The campaign's record of what changed, kept by code (D-195, issue #764)."""
+
+from __future__ import annotations
+
+import copy
+import json
+from pathlib import Path
+
+from aigm import registry
+from aigm.core import Entity, GameState, Scene
+from aigm.llm import Completion, FakeProvider, Usage
+from aigm.memory import MemoryStore
+from aigm.pipeline import Providers, TurnPipeline, TurnPrompts, replay
+from aigm.pipeline.changes import KEPT, change_deltas, changes, changes_text, return_brief
+from aigm.pipeline.plan import PLAN, Move, Plan
+
+SAMPLE = Path(__file__).resolve().parents[1] / "playtests" / "rules" / "sample"
+RS = registry.load("d20", SAMPLE)
+DAY = RS.clock_units()[-1].size
+USAGE = Usage(0, 0, 0.0)
+PLAN_ = Plan(
+    "A rival wants the mill.",
+    (
+        Move("fire", 2, "mill", "Smoke rises.", "The mill is burned."),
+        Move("end", 4, "mill", "The rival comes.", "The deed is gone.", True),
+    ),
+)
+
+
+def _state(where: str = "mill") -> GameState:
+    state = GameState(scene=Scene(where, ["pc", "miller"]))
+    for pid in ("mill", "inn"):
+        state.add(Entity(pid, "place", {"name": pid.title(), "scale": "location"}))
+    state.add(Entity("pc", "character", {"name": "Wren"}))
+    state.add(Entity("miller", "character", {"name": "Hob"}))
+    state.party = ["pc"]
+    return state
+
+
+def _set(state: GameState, deltas: list) -> GameState:
+    for delta in deltas:
+        state.campaign = delta.value
+    return state
+
+
+def test_a_death_and_a_plan_move_get_lines_at_their_place_and_threat() -> None:
+    before = _state()
+    after = copy.deepcopy(before)
+    after.entities["miller"].attrs["dead"] = True
+    after.scene = Scene("inn", ["pc"])
+    after.campaign = {PLAN: {"done": ["fire"]}}
+    after = _set(after, change_deltas(before, after, (PLAN_,), 2))
+    record = changes(after)
+    assert record["mill"] == ["Day 2: Hob died", "Day 2: The mill is burned."]
+    assert record["pack"] == ["Day 2: at Mill: Smoke rises."]
+    assert "Mill (mill):\n- Day 2: Hob died" in changes_text(after)
+
+
+def test_a_cleared_task_gets_a_line() -> None:
+    before = _state()
+    before.entities["mill"].attrs["tasks"] = [{"id": "gate", "name": "the gate", "status": "open"}]
+    after = copy.deepcopy(before)
+    after.entities["mill"].attrs["tasks"][0]["status"] = "done"
+    after = _set(after, change_deltas(before, after, (), 3))
+    assert changes(after)["mill"] == ["Day 3: cleared: the gate"]
+
+
+def test_returning_tells_the_place_s_new_lines_once() -> None:
+    before = _state("inn")
+    after = copy.deepcopy(before)
+    after.campaign = {PLAN: {"done": ["fire"]}}
+    after = _set(after, change_deltas(before, after, (PLAN_,), 2))
+    assert return_brief(after, "GUIDE") == ("", [])  # the party is at the inn
+    after.scene = Scene("mill", ["pc"])
+    text, told = return_brief(after, "GUIDE")
+    assert text == "\nGUIDE\n- Day 2: The mill is burned."
+    after = _set(after, told)
+    assert return_brief(after, "GUIDE") == ("", [])  # told once
+
+
+def test_lines_written_while_the_party_is_there_count_as_told() -> None:
+    before = _state()
+    after = copy.deepcopy(before)
+    after.entities["miller"].attrs["dead"] = True
+    after = _set(after, change_deltas(before, after, (), 2))
+    assert return_brief(after, "GUIDE") == ("", [])
+
+
+def test_a_place_keeps_a_capped_list_with_the_oldest_folded() -> None:
+    state = _state("inn")
+    for n in range(KEPT + 5):
+        before = copy.deepcopy(state)
+        state.entities[f"p{n}"] = Entity(f"p{n}", "character", {"name": f"P{n}", "home": "mill"})
+        before.entities[f"p{n}"] = copy.deepcopy(state.entities[f"p{n}"])
+        state.entities[f"p{n}"].attrs["dead"] = True
+        state = _set(state, change_deltas(before, state, (), n + 1))
+    lines = changes(state)["mill"]
+    assert len(lines) == KEPT and lines[0] == "(6 earlier changes)"
+    assert lines[-1] == f"Day {KEPT + 5}: P{KEPT + 4} died"
+
+
+def test_a_turn_keeps_the_record_and_replay_gives_the_same() -> None:
+    providers = Providers(
+        FakeProvider([Completion('{"kind":"freeform"}', USAGE)]),
+        FakeProvider([Completion("Hob falls.", USAGE)]),
+        FakeProvider(
+            [
+                Completion(
+                    json.dumps({"deltas": [], "deaths": [{"id": "miller", "cause": "a fall"}]}),
+                    USAGE,
+                )
+            ]
+        ),
+    )
+    state = _state("inn")
+    state.scene = Scene("inn", ["pc", "miller"])
+    state.clock = DAY
+    with MemoryStore(":memory:") as memory:
+        pipeline = TurnPipeline(RS, providers, memory, TurnPrompts.load(), "pc")
+        result = pipeline.run("I wait.", state, 1)
+    record = changes(result.state)
+    assert record == {"inn": ["Day 2: Hob died"]}
+    with MemoryStore(":memory:") as scratch:
+        again = replay(
+            result.event,
+            state,
+            ruleset=RS,
+            memory=scratch,
+            prompts=TurnPrompts.load(),
+            player_id="pc",
+        )
+    assert changes(again.state) == record

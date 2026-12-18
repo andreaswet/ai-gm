@@ -89,6 +89,7 @@ from aigm.pipeline.bonds import (
     bond_scene,
     bonds_brief,
 )
+from aigm.pipeline.changes import change_deltas, return_brief
 from aigm.pipeline.companions import bond, companion_deltas, travelling_companions
 from aigm.pipeline.crimes import crime_deltas, crimes_brief
 from aigm.pipeline.deaths import dead, death_deltas
@@ -222,7 +223,9 @@ from aigm.pipeline.plan import (
     plan_schemas,
     plan_upkeep,
     plans_of,
-    today,
+)
+from aigm.pipeline.plan import (
+    today as plan_day,
 )
 from aigm.pipeline.prep import ROLE as PREP
 from aigm.pipeline.prep import SCHEMA as PREP_SCHEMA
@@ -432,8 +435,10 @@ class TurnPrompts:
     sheet: PromptTemplate = field(default_factory=lambda: load_prompt("sheet", 4))
     sheet_more: PromptTemplate = field(default_factory=lambda: load_prompt("sheet_more", 3))
     summary: PromptTemplate = field(default_factory=lambda: load_prompt("summary", 1))
-    prep: PromptTemplate = field(default_factory=lambda: load_prompt("prep", 1))
+    prep: PromptTemplate = field(default_factory=lambda: load_prompt("prep", 2))
     """Writes the next adventure (D-195)."""
+    changed: str = field(default_factory=lambda: load_fragment("changed", 1))
+    """What changed at a place since the party last heard, in the narrator's brief (#764)."""
     jobs: str = field(default_factory=lambda: load_fragment("jobs", 1))
     """How to make up a good job, added to the narrator's brief (D-064)."""
     gm_notes: str = field(default_factory=lambda: load_fragment("gm_notes", 1))
@@ -1953,6 +1958,9 @@ class TurnPipeline:
         tellers = [e for e in new_state.scene.present if e not in pcs_now]
         plan_text, plan_offer = plan_brief(new_state, plans, tellers, self.prompts.plan)
         brief += plan_text + task_text + return_text + errand_text
+        changed_text, told = return_brief(new_state, self.prompts.changed)  # D-195
+        new_state = _apply_scene(self.ruleset, new_state, told, turn, laid, dropped)
+        brief += changed_text
         brief += errands_brief(new_state, self.ruleset.clock_units())
         if open_tasks(new_state):
             brief += "\nTasks here (code counts each try; a try is rolled):\n"
@@ -2413,6 +2421,12 @@ class TurnPipeline:
         if self.providers.summary is not None and story_due(turn):
             self._story(story, turn, narration, calls)
 
+        # 6g. The record of what changed, from what code applied this turn (D-195).
+        if clock_units:
+            day = plan_day(new_state, clock_units)
+            logged = change_deltas(state, new_state, plans_of(new_state, self.hidden_plan), day)
+            new_state = _apply_scene(self.ruleset, new_state, logged, turn, extracted, dropped)
+
         # 7. Persist: entities from the validated state only, then the event
         event = Event(
             turn=turn,
@@ -2533,7 +2547,7 @@ class TurnPipeline:
         is logged with no text, so a replay fails the same way."""
         assert self.providers.prep is not None
         pcs = state.pcs(self.player_id)
-        now = today(state, self.ruleset.clock_units())
+        now = plan_day(state, self.ruleset.clock_units())
         story = story_and_turn(self.memory, turn - 1)[0]  # the last saved turn
         messages = self.prompts.prep.render(**prep_slots(state, self.hidden_plan, pcs, now, story))
         try:

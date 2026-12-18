@@ -104,7 +104,7 @@ SNAPSHOT_CASES = [
     ),
     (
         "prep",
-        1,
+        2,
         {
             "today": "3",
             "party": "Wren",
@@ -113,6 +113,7 @@ SNAPSHOT_CASES = [
             "people": "- miller: Hob",
             "threats": "(none yet)",
             "story": "(none yet)",
+            "changes": "Mill (mill):\n- Day 2: Hob died",
             "campaign_wanted": "2",
             "more_moves": "none",
         },
@@ -132,7 +133,8 @@ def test_only_the_loaded_prompt_versions_are_kept() -> None:
         "sheet.v4.md",
         "sheet_more.v3.md",
         "summary.v1.md",
-        "prep.v1.md",
+        "prep.v2.md",
+        "changed.v1.md",
         "anthropic-respond.v1.md",
         "jobs.v1.md",
         "open_only.v1.md",

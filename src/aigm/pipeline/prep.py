@@ -19,6 +19,7 @@ import re
 from collections.abc import Collection
 
 from aigm.core import CAMPAIGN_TARGET, GameState, entity_title
+from aigm.pipeline.changes import changes_text
 from aigm.pipeline.plan import (
     ADVENTURE,
     CAMPAIGN,
@@ -181,6 +182,7 @@ def prep_slots(
         "people": "\n".join(people) or "(none)",
         "threats": "\n".join(threats) or "(none yet)",
         "story": story or "(none yet)",
+        "changes": changes_text(state) or "(none yet)",
         "campaign_wanted": str(wanted),
         "more_moves": more,
     }

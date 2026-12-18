@@ -294,7 +294,7 @@ from aigm.pipeline.tasks import (
     task_try,
     way_refusal,
 )
-from aigm.pipeline.threats import Threat, threat_deltas
+from aigm.pipeline.threats import Threat, threat_deltas, threat_place
 from aigm.pipeline.treasure import (
     NAMED_SCHEMA,
     TOUCHES,
@@ -318,6 +318,7 @@ from aigm.ruleset import (
     Coins,
     CompelledTurns,
     DeclinedChoices,
+    FailureCosts,
     FightBoards,
     Foe,
     FoeTurn,
@@ -451,6 +452,8 @@ class TurnPrompts:
     grimoire: str = field(default_factory=lambda: load_fragment("grimoire", 1))
     """A found grimoire the party carries and its spells, for the narrator (issue #593)."""
     trap: str = field(default_factory=lambda: load_fragment("trap", 1))
+    cost: str = field(default_factory=lambda: load_fragment("cost", 1))
+    """What a failed roll cost, by the rules, for the narrator (D-197)."""
     """A treasure's trap that code sprang this turn, added to the narrator's brief (#593)."""
     tell: str = field(default_factory=lambda: load_fragment("tell", 1))
     """A trap's tell, shown the turn before it can spring (D-196)."""
@@ -1828,6 +1831,21 @@ class TurnPipeline:
             if r is not None and r.details.get("setback") in (1, 2)
         ]  # the worst of everyone's rolls this turn, not their sum
         setback = max(setbacks, default=None)
+        # A failed roll costs something real (D-197): where no threat takes it up and no
+        # time passed, the ruleset names the cost and its deltas apply it.
+        if (
+            setback is not None
+            and isinstance(self.ruleset, FailureCosts)
+            and threat_place(new_state, self.threats) is None
+            and new_state.clock == state.clock
+            and not new_state.fight
+        ):
+            cost = self.ruleset.failure_cost(acting, new_state.to_json(), dice)
+            if cost is not None:
+                new_state = _apply_scene(
+                    self.ruleset, new_state, list(cost.deltas), turn, laid, dropped
+                )
+                brief += "\n" + Template(self.prompts.cost).safe_substitute(what=cost.summary)
         grown, threat_text = threat_deltas(
             state, new_state, self.threats, units, setback, self.prompts.threat_sign
         )

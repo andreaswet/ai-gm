@@ -64,7 +64,8 @@ def test_a_failed_camp_gives_no_shift_rest_and_replays() -> None:
     failed = _replayed(_state(hp=2), 1, action=_rest("shift", where="wild", **SAFE))
     assert "finds no good place to sleep" in failed.event.resolution.summary
     assert failed.event.resolution.details["setback"] in (1, 2)  # a mission's threat (D-187)
-    assert failed.state.entities["pc"].attrs["hp"] == 2 and failed.state.clock == 0
+    # No rest, and the failed roll cost a stretch (D-197).
+    assert failed.state.entities["pc"].attrs["hp"] == 2 and failed.state.clock == 90
     slept = _replayed(_state(hp=2), 2, action=_rest("shift", where="wild", **SAFE))
     sheet = slept.state.entities["pc"].attrs
     assert sheet["hp"] == sheet["max_hp"]

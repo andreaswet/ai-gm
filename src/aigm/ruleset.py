@@ -760,6 +760,18 @@ class Traps(Protocol):
 
 
 @runtime_checkable
+class FailureCosts(Protocol):
+    """Optional: what a failed roll outside a fight costs, when it cost nothing yet (D-197)."""
+
+    def failure_cost(self, actor: str, state: JSON, dice: Dice) -> Resolution | None:
+        """The cost of ``actor``'s failed roll this turn: a resolution whose deltas apply
+        it and whose summary names it for the narrator, or ``None`` for no cost. The
+        pipeline asks once a turn, only when the roll was a ``setback``, no time passed
+        and no place threat took the failure up."""
+        ...
+
+
+@runtime_checkable
 class Sessions(Protocol):
     """Optional: the play session a player character is in, counted from 1, or ``None``
     when the rules keep no sessions (D-099). Bond scenes come at most once a session."""

@@ -1721,13 +1721,13 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
     border-radius: var(--radius-lg) var(--radius-lg) 0 0;
     background: var(--paper);
   }
-  .web-play .single-play > :is(.composer, .notice) {
+  .web-play .single-play > :is(.composer, .notice, .play-on) {
     grid-area: 2 / 2;
     border: var(--stroke) solid var(--paper-edge);
     border-radius: 0 0 var(--radius-lg) var(--radius-lg);
     background: var(--facing-paper);
   }
-  .web-play .single-play > .notice { padding: var(--space-3) var(--page-pad); }
+  .web-play .single-play > :is(.notice, .play-on) { padding: var(--space-3) var(--page-pad); }
   .web-play :is(.scene-rail, .fight-panel) {
     align-self: start;
     inline-size: min(100%, 21rem);
@@ -2469,7 +2469,7 @@ html:has(> body.web-play) { background: var(--leather-2); }
   /* An open book: the people on the left page, the story on the right, the spine between. */
   .web-play .single-play { column-gap: 0; background: none; }
   .web-play .single-play::after { content: none; }
-  .web-play :is(.scene-rail, .play-scroll, .single-play > .composer, .single-play > .notice) {
+  .web-play :is(.scene-rail, .play-scroll, .single-play > .composer, .single-play > .notice, .single-play > .play-on) {
     background-color: var(--paper);
     background-image: var(--paper-grain);
     border-color: var(--gold);
@@ -2488,7 +2488,7 @@ html:has(> body.web-play) { background: var(--leather-2); }
     border-radius: 0 var(--radius-lg) 0 0;
     box-shadow: inset 2.5rem 0 2.5rem -2rem var(--spine);
   }
-  .web-play .single-play > :is(.composer, .notice) {
+  .web-play .single-play > :is(.composer, .notice, .play-on) {
     border: 3px double var(--gold);
     border-block-start: var(--stroke) solid var(--paper-edge);
     border-radius: 0 0 var(--radius-lg) 0;

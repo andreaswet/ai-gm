@@ -411,3 +411,37 @@ def test_a_failed_roll_brings_the_adventure_s_moves_closer() -> None:
     adventure, *campaign = written_plans(state)
     assert [m.day for m in adventure.moves] == [1, 1, 3]  # the opening is done; never before today
     assert [m.day for m in campaign[0].moves] == [3, 91]  # a campaign threat keeps its dates
+
+
+def test_the_prep_step_may_add_a_site_that_fits_its_land_and_use_it() -> None:
+    from aigm.pipeline.tables import Row, Table
+
+    state = _state()
+    state.entities["vale"].attrs["description"] = "A misty river valley ringed by pines."
+    hollow = {"name": "Hollow Oak", "inside": "vale", "description": "A burnt-out oak shrine."}
+    move = _move(2, "hollow_oak", "Hirelings camp in the oak.")
+    sites = [
+        hollow,
+        {**hollow, "name": "hollow oak"},  # the same name again is one site
+    ]
+    proposal = {**PROPOSAL, "new_sites": sites, "adventure": _threat(moves=[move], kind=KIND)}
+    table = Table((Row("Natural cave"),))
+    with MemoryStore(":memory:") as memory:
+        pipeline, writer = _pipeline(memory, [proposal])
+        pipeline.new_places, pipeline.tables = {"vale": table}, {}
+        result = pipeline.run("I look around.", state, 1)
+    after = result.state
+    site = after.entities["hollow_oak"]
+    assert (site.kind, site.attrs["inside"], site.scale) == ("place", "vale", "location")
+    assert "hollow_oak" in [m.place for m in live_plans(after, None)[0].moves]
+    assert "hollow_oak_2" not in after.entities
+    for row, why in [
+        ({**hollow, "name": "Mill"}, "already kept"),
+        ({**hollow, "inside": "nowhere"}, "listed region or location"),
+        ({**hollow, "description": ""}, "name and a description"),
+    ]:
+        _, bad = _prep(_state(), {**PROPOSAL, "new_sites": [row]})
+        assert any(why in r for _, r in bad)
+    asked = writer.calls[0].messages[-1]["content"]
+    assert "- vale: Vale (region: A misty river valley ringed by pines.)" in asked
+    assert "Site roll for a new place in this region:\nNatural cave" in asked

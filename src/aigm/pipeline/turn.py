@@ -448,7 +448,7 @@ class TurnPrompts:
     sheet: PromptTemplate = field(default_factory=lambda: load_prompt("sheet", 4))
     sheet_more: PromptTemplate = field(default_factory=lambda: load_prompt("sheet_more", 3))
     summary: PromptTemplate = field(default_factory=lambda: load_prompt("summary", 1))
-    prep: PromptTemplate = field(default_factory=lambda: load_prompt("prep", 4))
+    prep: PromptTemplate = field(default_factory=lambda: load_prompt("prep", 5))
     """Writes the next adventure (D-195)."""
     secrets: str = field(default_factory=lambda: load_fragment("secrets", 1))
     """Unfound secrets that fit the scene, in the narrator's brief (#768)."""
@@ -1845,7 +1845,7 @@ class TurnPipeline:
             and clock_units
             and prep_due(new_state, self.hidden_plan, turn)
         ):
-            new_state = self._prep(new_state, turn, calls, laid, dropped)
+            new_state = self._prep(new_state, turn, dice, calls, laid, dropped)
             moved_on = plan_upkeep(new_state, plans_of(new_state, self.hidden_plan), clock_units)
             new_state = _apply_scene(self.ruleset, new_state, moved_on, turn, laid, dropped)
         plans = plans_of(new_state, self.hidden_plan)
@@ -2630,17 +2630,22 @@ class TurnPipeline:
         self,
         state: GameState,
         turn: int,
+        dice: Dice,
         calls: list[LLMCall],
         laid: list[StateDelta],
         dropped: list[DroppedDelta],
     ) -> GameState:
         """Write the next adventure and keep what code accepts of it (D-195). A failed call
-        is logged with no text, so a replay fails the same way."""
+        is logged with no text, so a replay fails the same way. Where the party's region
+        has a new-place table (D-167), a new site is written from its roll (#784)."""
         assert self.providers.prep is not None
         pcs = state.pcs(self.player_id)
         now = plan_day(state, self.ruleset.clock_units())
         story = story_and_turn(self.memory, turn - 1)[0]  # the last saved turn
-        messages = self.prompts.prep.render(**prep_slots(state, self.hidden_plan, pcs, now, story))
+        table = region_table(state, self.new_places)
+        roll = roll_table(table, self.tables, dice, "new site") if table is not None else ""
+        slots = prep_slots(state, self.hidden_plan, pcs, now, story, roll)
+        messages = self.prompts.prep.render(**slots)
         kinds = kinds_with(self.adventure_kinds)
         try:
             schema = prep_schema(kinds)

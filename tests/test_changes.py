@@ -164,3 +164,24 @@ def test_someone_who_arrives_and_dies_in_one_turn_is_recorded_where_they_died() 
         result = pipeline.run("I wait.", state, 1)
     assert result.state.entities["miller"].attrs["dead"] is True
     assert changes(result.state) == {"inn": ["Day 2: Hob died"]}
+
+
+def test_a_new_event_on_arrival_keeps_the_older_unread_lines() -> None:
+    before = _state("inn")
+    before.campaign = {"changes": {"mill": ["Day 1: The bridge fell."]}}
+    after = copy.deepcopy(before)
+    after.scene = Scene("mill", ["pc"])
+    after.entities["miller"].attrs["dead"] = True
+    after.entities["miller"].attrs["last_place"] = "mill"
+    after = _set(after, change_deltas(before, after, (), 2))
+    text, _ = return_brief(after, "GUIDE")
+    assert "The bridge fell." in text and "Hob died" in text
+
+
+def test_someone_made_and_killed_in_one_turn_is_recorded() -> None:
+    before = _state("inn")
+    after = copy.deepcopy(before)
+    after.add(Entity("traveler", "character", {"label": "a traveler", "dead": True}))
+    after.entities["traveler"].attrs["last_place"] = "inn"
+    after = _set(after, change_deltas(before, after, (), 2))
+    assert changes(after) == {"inn": ["Day 2: a traveler died"]}

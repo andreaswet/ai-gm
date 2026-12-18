@@ -86,13 +86,14 @@ def _deaths(before: GameState, after: GameState) -> list[tuple[str, str]]:
     rows = []
     for eid, entity in sorted(after.entities.items()):
         old = before.entities.get(eid)
-        if entity.attrs.get("dead") is not True or old is None or old.attrs.get("dead") is True:
+        was = old.attrs if old is not None else {}  # someone made and killed this turn too
+        if entity.attrs.get("dead") is not True or was.get("dead") is True:
             continue
         # Where they were last seen if that changed this turn (an arrival who died, or
         # someone killed where the party moved to), else the scene they started in, else
         # their home.
         last, home = entity.attrs.get(LAST_PLACE), entity.attrs.get("home")
-        where = last if isinstance(last, str) and last != old.attrs.get(LAST_PLACE) else None
+        where = last if isinstance(last, str) and last != was.get(LAST_PLACE) else None
         if where is None and eid in before.scene.present:
             where = before.scene.location
         where = where or (home if isinstance(home, str) else None)
@@ -120,11 +121,15 @@ def change_deltas(
     if not rows:
         return []
     record, told = changes(after), _told(after)
+    here = after.scene.location
+    earlier = record.get(here or "", [])
+    caught_up = not earlier or told.get(here or "") == earlier[-1]
     for key, text in rows:
         record[key] = _fold([*record.get(key, []), f"Day {day}: {text}"])
-    here = after.scene.location
-    if any(key == here for key, _ in rows):
-        told[here] = record[here][-1]  # the party was there: nothing to tell on a return
+    if here and caught_up and any(key == here for key, _ in rows):
+        # The party was there and had heard all before: nothing new to tell on a return.
+        # Lines it never heard stay unread.
+        told[here] = record[here][-1]
     value = {**(after.campaign or {}), CHANGES: record}
     if told:
         value[TOLD] = told

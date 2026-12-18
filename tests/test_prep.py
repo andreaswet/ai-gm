@@ -376,3 +376,11 @@ def test_the_closing_brief_holds_this_turn_s_changes() -> None:
     ending = told.split("An adventure ended.", 1)[1]
     assert "- The adventure ended (beaten): A rival wants the mill." in ending
     assert "ended" in ending.split("A rival wants the mill.", 1)[1]  # this turn's record line
+
+
+def test_a_group_the_prep_step_adds_is_kept_by_a_turn() -> None:
+    group = {"name": "Red Hand", "goal": "Burn the mill.", "in_days": 9, "members": ["miller"]}
+    with MemoryStore(":memory:") as memory:
+        pipeline, _ = _pipeline(memory, [{**PROPOSAL, "groups": [group]}])
+        after = pipeline.run("I look around.", _state(), 1).state
+    assert after.entities["red_hand"].attrs["goal_day"] == 10

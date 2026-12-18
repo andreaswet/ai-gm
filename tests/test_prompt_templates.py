@@ -104,7 +104,7 @@ SNAPSHOT_CASES = [
     ),
     (
         "prep",
-        3,
+        4,
         {
             "today": "3",
             "party": "Wren",
@@ -114,6 +114,7 @@ SNAPSHOT_CASES = [
             "threats": "(none yet)",
             "story": "(none yet)",
             "changes": "Mill (mill):\n- Day 2: Hob died",
+            "groups": "- guild: The Guild, standing -2 (Unfriendly); wants: the mill by day 9",
             "recent_kinds": "- threat: cult, ruin: faith, site: holy place, role: fanatic",
             "campaign_wanted": "2",
             "more_moves": "none",
@@ -134,7 +135,7 @@ def test_only_the_loaded_prompt_versions_are_kept() -> None:
         "sheet.v4.md",
         "sheet_more.v3.md",
         "summary.v1.md",
-        "prep.v3.md",
+        "prep.v4.md",
         "changed.v1.md",
         "ending.v1.md",
         "anthropic-respond.v1.md",

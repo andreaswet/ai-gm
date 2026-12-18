@@ -133,6 +133,7 @@ from aigm.pipeline.focus import (
     focus_open,
     ignored_schema,
 )
+from aigm.pipeline.groups import deed_deltas, goal_upkeep
 from aigm.pipeline.intent import (
     FREEFORM,
     _intent_data,
@@ -436,7 +437,7 @@ class TurnPrompts:
     sheet: PromptTemplate = field(default_factory=lambda: load_prompt("sheet", 4))
     sheet_more: PromptTemplate = field(default_factory=lambda: load_prompt("sheet_more", 3))
     summary: PromptTemplate = field(default_factory=lambda: load_prompt("summary", 1))
-    prep: PromptTemplate = field(default_factory=lambda: load_prompt("prep", 3))
+    prep: PromptTemplate = field(default_factory=lambda: load_prompt("prep", 4))
     """Writes the next adventure (D-195)."""
     ending: str = field(default_factory=lambda: load_fragment("ending", 1))
     """An adventure that ended this turn and what changed, in the narrator's brief (#767)."""
@@ -1828,6 +1829,9 @@ class TurnPipeline:
             moved_on = plan_upkeep(new_state, plans_of(new_state, self.hidden_plan), clock_units)
             new_state = _apply_scene(self.ruleset, new_state, moved_on, turn, laid, dropped)
         plans = plans_of(new_state, self.hidden_plan)
+        if clock_units:  # groups whose goal day has come (#766)
+            reached = goal_upkeep(new_state, plan_day(new_state, clock_units))
+            new_state = _apply_scene(self.ruleset, new_state, reached, turn, laid, dropped)
         # Errands whose time has come, rolled by the ruleset (D-149).
         came_home, errand_text = errand_upkeep(
             new_state, self.ruleset, dice, self.ruleset.clock_units()
@@ -2464,7 +2468,10 @@ class TurnPipeline:
         if self.providers.summary is not None and story_due(turn):
             self._story(story, turn, narration, calls)
 
-        # 6g. The record of what changed, from what code applied this turn (D-195).
+        # 6g. Groups' standing from deeds code keeps (#766), then the record of what
+        # changed, from what code applied this turn (D-195).
+        deeds = deed_deltas(state, new_state)
+        new_state = _apply_scene(self.ruleset, new_state, deeds, turn, extracted, dropped)
         if clock_units:
             day = plan_day(new_state, clock_units)
             logged = change_deltas(state, new_state, plans_of(new_state, self.hidden_plan), day)

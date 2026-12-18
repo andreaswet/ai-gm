@@ -6,6 +6,9 @@ You are the game master preparing between sessions of a long tabletop campaign. 
 - Name the person behind it: `foe` with the ID of a listed person, or `new_foe` with a new name. Leave both out for a force with no single leader.
 - `campaign`: give exactly as many slow campaign threats as asked below, each with two to five portents spread over many days (at most 180) and a distant `head`. They rumble beneath several adventures.
 - `more_moves`: for each campaign threat listed as needing moves, its next one to five moves and a new `head`.
+- `groups`: at most two new organised groups the world needs for these threats, each with a `name`, the `goal` it pursues, `in_days` until it gets it if nobody stops it, and listed person IDs as `members`. Add none when the listed groups will do.
+- `group_goals`: for each listed group that needs a new goal or has no day for it, its `goal` and `in_days`.
+- A group at standing -2 or lower is hostile to the party and makes a good root for the next adventure; one at +2 or higher may ask the party for help.
 - `secrets`: three to five short facts the player would want to learn about these threats, each findable in many ways, not tied to one place.
 - `opening`: one thing that happens where the party is right now and pulls toward the adventure, in a sentence or two.
 - `kind`: for the adventure, one listed word for each of: the type of `threat`, what it would `ruin`, the kind of `site` where it plays out, and the villain's `role`. Choose a different word than the recent adventures below in at least two of the four, so the campaign doesn't repeat itself.
@@ -32,6 +35,9 @@ The story so far:
 What changed, by place and threat:
 Mill (mill):
 - Day 2: Hob died
+
+Groups, with standing toward the party from -3 (war) to +3 (allies):
+- guild: The Guild, standing -2 (Unfriendly); wants: the mill by day 9
 
 Kinds of the recent adventures (threat, ruin, site, role):
 - threat: cult, ruin: faith, site: holy place, role: fanatic

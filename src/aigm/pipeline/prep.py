@@ -20,6 +20,8 @@ from collections.abc import Collection, Mapping, Sequence
 
 from aigm.core import CAMPAIGN_TARGET, GameState, entity_title
 from aigm.pipeline.changes import changes_text
+from aigm.pipeline.extraction import goal_history
+from aigm.pipeline.groups import GOAL_DAY, groups, groups_text, new_group
 from aigm.pipeline.plan import (
     ADVENTURE,
     CAMPAIGN,
@@ -49,6 +51,10 @@ ADVENTURE_MOVES, CAMPAIGN_MOVES = 3, 5
 ADVENTURE_DAYS, CAMPAIGN_DAYS = 30, 180
 """The furthest day ahead an adventure's and a campaign threat's moves may fall."""
 MAX_SECRETS = 5
+MAX_GROUPS = 2
+"""New groups one prep run may add."""
+GROUP_DAYS = 120
+"""The furthest day ahead a group's goal may come."""
 WORDS = 40
 LISTED = 60
 """Places and people listed for the model at most."""
@@ -188,6 +194,31 @@ SCHEMA: JSON = {
                 },
             },
         },
+        "groups": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "required": ["name", "goal", "in_days"],
+                "properties": {
+                    "name": {"type": "string"},
+                    "goal": {"type": "string", "description": "What it wants now."},
+                    "in_days": {"type": "integer", "description": "Days until it gets it."},
+                    "members": {"type": "array", "items": {"type": "string"}},
+                },
+            },
+        },
+        "group_goals": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "required": ["group", "goal", "in_days"],
+                "properties": {
+                    "group": {"type": "string", "description": "A listed group's ID."},
+                    "goal": {"type": "string"},
+                    "in_days": {"type": "integer"},
+                },
+            },
+        },
         "secrets": {"type": "array", "items": {"type": "string"}},
         "opening": {"type": "string", "description": "What happens where the party is now."},
         "grows_from": {"type": "array", "items": {"type": "string"}},
@@ -276,6 +307,7 @@ def prep_slots(
         "threats": "\n".join(threats) or "(none yet)",
         "story": story or "(none yet)",
         "changes": changes_text(state) or "(none yet)",
+        "groups": groups_text(state) or "(none yet)",
         "recent_kinds": "\n".join(
             "- " + ", ".join(f"{k}: {w}" for k, w in zip(KINDS, kind, strict=False))
             for kind in recent_kinds(state)
@@ -445,6 +477,7 @@ def prep_deltas(
         if moves is not None:
             plan_row["moves"] += [m.to_json() for m in moves]
             spent.discard(target)
+    deltas += _group_deltas(info, state, today, turn, people, taken, bad)
     campaign = dict(state.campaign or {})
     secrets = list(campaign.get(SECRETS) or [])
     texts = info.get("secrets") if isinstance(info.get("secrets"), list) else []
@@ -462,6 +495,55 @@ def prep_deltas(
     if campaign != (state.campaign or {}):
         deltas.append(StateDelta("set", CAMPAIGN_TARGET, "", campaign))
     return deltas, bad
+
+
+def _group_deltas(
+    info: JSON,
+    state: GameState,
+    today: int,
+    turn: int,
+    people: Collection[str],
+    taken: set[str],
+    bad: list[tuple[object, str]],
+) -> list[StateDelta]:
+    """New groups, and new goals with their day for listed groups without a goal clock."""
+    deltas: list[StateDelta] = []
+    rows = info.get("groups") if isinstance(info.get("groups"), list) else []
+    for row in rows[:MAX_GROUPS]:
+        data = row if isinstance(row, dict) else {}
+        name, goal, ahead = _cut(data.get("name")), _cut(data.get("goal")), data.get("in_days")
+        known = {str(g.get("name", "")).lower() for g in groups(state).values()}
+        if not name or not goal or type(ahead) is not int or not 1 <= ahead <= GROUP_DAYS:
+            bad.append((row, f"a group needs a name, a goal and in_days from 1 to {GROUP_DAYS}"))
+            continue
+        if name.lower() in known:
+            bad.append((row, "a group by that name is already kept"))
+            continue
+        members = data.get("members") if isinstance(data.get("members"), list) else []
+        stem = re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")[:40] or "group"
+        names = itertools.chain([stem], (f"{stem}_{n}" for n in itertools.count(2)))
+        gid = next(n for n in names if n not in taken)
+        taken.add(gid)
+        kept = [m for m in members if isinstance(m, str) and m in people]
+        deltas.append(
+            StateDelta("create", gid, "", new_group(gid, name, goal, today + ahead, kept))
+        )
+    kept_groups = groups(state)
+    rows = info.get("group_goals") if isinstance(info.get("group_goals"), list) else []
+    for row in rows:
+        data = row if isinstance(row, dict) else {}
+        gid, goal, ahead = data.get("group"), _cut(data.get("goal")), data.get("in_days")
+        if not isinstance(gid, str) or gid not in kept_groups or GOAL_DAY in kept_groups[gid]:
+            bad.append((row, "group_goals only for a listed group without a goal day"))
+        elif not goal or type(ahead) is not int or not 1 <= ahead <= GROUP_DAYS:
+            bad.append((row, f"a group goal needs a goal and in_days from 1 to {GROUP_DAYS}"))
+        else:
+            set_goal = StateDelta("set", gid, "goal", goal)
+            old = goal_history(set_goal, state, turn) if kept_groups[gid].get("goal") else None
+            if old is not None:
+                deltas.append(old)
+            deltas += [set_goal, StateDelta("set", gid, GOAL_DAY, today + ahead)]
+    return deltas
 
 
 def parse(text: str) -> object:

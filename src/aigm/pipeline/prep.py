@@ -16,7 +16,7 @@ from __future__ import annotations
 import itertools
 import json
 import re
-from collections.abc import Collection
+from collections.abc import Collection, Mapping, Sequence
 
 from aigm.core import CAMPAIGN_TARGET, GameState, entity_title
 from aigm.pipeline.changes import changes_text
@@ -51,6 +51,94 @@ MAX_SECRETS = 5
 WORDS = 40
 LISTED = 60
 """Places and people listed for the model at most."""
+
+KINDS: dict[str, tuple[str, ...]] = {
+    "threat": (
+        "raiders",
+        "cult",
+        "monster",
+        "rival",
+        "tyrant",
+        "curse",
+        "plague",
+        "conspiracy",
+        "undead",
+        "invaders",
+        "gang",
+        "disaster",
+        "mad scholar",
+        "spirit",
+    ),
+    "ruin": (
+        "lives",
+        "livelihood",
+        "home",
+        "faith",
+        "freedom",
+        "alliance",
+        "knowledge",
+        "law",
+        "wealth",
+        "land",
+        "family",
+        "memory",
+    ),
+    "site": (
+        "wilderness",
+        "ruin",
+        "settlement",
+        "road",
+        "stronghold",
+        "underground",
+        "water",
+        "holy place",
+        "court",
+        "market",
+    ),
+    "role": (
+        "tyrant",
+        "schemer",
+        "fanatic",
+        "brute",
+        "trickster",
+        "avenger",
+        "hungry beast",
+        "pawn",
+        "thief",
+        "protector gone wrong",
+    ),
+}
+"""An adventure's kind: the type of threat, what it would ruin, the kind of site and the
+villain's role. General words; a setting pack may add its own (D-195)."""
+RECENT_KINDS = 3
+"""Earlier adventures whose kinds the prep step is told."""
+
+
+def kinds_with(extra: Mapping[str, Sequence[str]]) -> dict[str, tuple[str, ...]]:
+    """``KINDS`` with a pack's own words added."""
+    return {k: tuple(dict.fromkeys([*words, *extra.get(k, ())])) for k, words in KINDS.items()}
+
+
+def recent_kinds(state: GameState) -> list[tuple[str, ...]]:
+    """The kinds of the latest written adventures, oldest first."""
+    kinds = [p.kind for p in written_plans(state) if p.kind]
+    return kinds[-RECENT_KINDS:]
+
+
+def prep_schema(kinds: Mapping[str, Sequence[str]]) -> JSON:
+    """The proposal's schema, with the kind words to choose from."""
+    kind: JSON = {
+        "type": "object",
+        "required": list(kinds),
+        "properties": {k: {"enum": list(words)} for k, words in kinds.items()},
+    }
+    adventure = {
+        **_THREAT,
+        "required": [*_THREAT["required"], "kind"],
+        "properties": {**_THREAT["properties"], "kind": kind},
+    }
+    return {**SCHEMA, "properties": {**SCHEMA["properties"], "adventure": adventure}}
+
 
 _MOVE: JSON = {
     "type": "object",
@@ -170,7 +258,8 @@ def prep_slots(
     threats = []
     for plan in plans_of(state, pack):
         how = f"ended: {gone[plan.id]}" if plan.id in gone else "live"
-        threats.append(f"- {plan.id} ({plan.layer}, {how}): {plan.who}")
+        kind = f"; kind: {', '.join(plan.kind)}" if plan.kind else ""
+        threats.append(f"- {plan.id} ({plan.layer}, {how}): {plan.who}{kind}")
     live_campaign = [p for p in live_plans(state, pack) if p.layer == CAMPAIGN]
     wanted = max(0, CAMPAIGN_THREATS - len(live_campaign))
     more = ", ".join(p.id for p in needs_moves(state, pack)) or "none"
@@ -183,6 +272,11 @@ def prep_slots(
         "threats": "\n".join(threats) or "(none yet)",
         "story": story or "(none yet)",
         "changes": changes_text(state) or "(none yet)",
+        "recent_kinds": "\n".join(
+            "- " + ", ".join(f"{k}: {w}" for k, w in zip(KINDS, kind, strict=False))
+            for kind in recent_kinds(state)
+        )
+        or "(none yet)",
         "campaign_wanted": str(wanted),
         "more_moves": more,
     }
@@ -241,6 +335,7 @@ def prep_deltas(
     pcs: Collection[str],
     today: int,
     turn: int,
+    kinds: Mapping[str, Sequence[str]] = KINDS,
 ) -> tuple[list[StateDelta], list[tuple[object, str]]]:
     """Code's changes from a prep proposal, and the parts it refused with why."""
     info = data if isinstance(data, dict) else {}
@@ -269,6 +364,17 @@ def prep_deltas(
             bad.append((row, "a threat needs who"))
             return None
         adventure = layer == ADVENTURE
+        kind: tuple[str, ...] = ()
+        if adventure:
+            chosen = info.get("kind") if isinstance(info.get("kind"), dict) else {}
+            if any(chosen.get(k) not in words for k, words in kinds.items()):
+                bad.append((row, "an adventure's kind takes one listed word per list"))
+                return None
+            kind = tuple(str(chosen[k]) for k in kinds)
+            last = recent_kinds(state)
+            if last and kind == last[-1]:
+                bad.append((row, "an adventure must differ in kind from the last one"))
+                return None
         moves = _moves(
             info.get("moves"),
             info.get("head"),
@@ -300,7 +406,7 @@ def prep_deltas(
                 clues.append(Clue(place, text))
             else:
                 bad.append((clue, "a clue needs a listed place and text"))
-        plan = Plan(who, tuple(moves), tuple(clues), pid, layer, foe, tuple(grew))
+        plan = Plan(who, tuple(moves), tuple(clues), pid, layer, foe, tuple(grew), kind)
         stored.append(plan.to_json())
         return stored[-1]
 

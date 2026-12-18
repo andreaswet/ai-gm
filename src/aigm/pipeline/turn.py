@@ -228,9 +228,8 @@ from aigm.pipeline.plan import (
     today as plan_day,
 )
 from aigm.pipeline.prep import ROLE as PREP
-from aigm.pipeline.prep import SCHEMA as PREP_SCHEMA
+from aigm.pipeline.prep import kinds_with, prep_deltas, prep_due, prep_schema, prep_slots
 from aigm.pipeline.prep import parse as parse_prep
-from aigm.pipeline.prep import prep_deltas, prep_due, prep_slots
 from aigm.pipeline.prepared import (
     Goal,
     Rumor,
@@ -437,7 +436,7 @@ class TurnPrompts:
     sheet: PromptTemplate = field(default_factory=lambda: load_prompt("sheet", 4))
     sheet_more: PromptTemplate = field(default_factory=lambda: load_prompt("sheet_more", 3))
     summary: PromptTemplate = field(default_factory=lambda: load_prompt("summary", 1))
-    prep: PromptTemplate = field(default_factory=lambda: load_prompt("prep", 2))
+    prep: PromptTemplate = field(default_factory=lambda: load_prompt("prep", 3))
     """Writes the next adventure (D-195)."""
     changed: str = field(default_factory=lambda: load_fragment("changed", 1))
     """What changed at a place since the party last heard, in the narrator's brief (#764)."""
@@ -700,6 +699,8 @@ class TurnPipeline:
     """The setting's own place IDs: any other place is one made in play (D-184)."""
     hidden_plan: Plan | None = None
     """The setting's hidden plan, moving on the game clock (D-144)."""
+    adventure_kinds: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+    """The setting's own words for an adventure's kind, added to the general lists (D-195)."""
 
     def run(
         self,
@@ -2586,14 +2587,16 @@ class TurnPipeline:
         now = plan_day(state, self.ruleset.clock_units())
         story = story_and_turn(self.memory, turn - 1)[0]  # the last saved turn
         messages = self.prompts.prep.render(**prep_slots(state, self.hidden_plan, pcs, now, story))
+        kinds = kinds_with(self.adventure_kinds)
         try:
-            completion = self.providers.prep.complete(messages, json_schema=PREP_SCHEMA)
+            schema = prep_schema(kinds)
+            completion = self.providers.prep.complete(messages, json_schema=schema)
             text, u = completion.text, completion.usage
         except Exception as exc:
             log.warning("turn %d: the next adventure was not written: %s", turn, exc)
             text, u = "", Usage(0, 0, 0.0)
         calls.append(LLMCall(PREP, text, u.input_tokens, u.output_tokens, u.cost_usd))
-        deltas, bad = prep_deltas(parse_prep(text), state, self.hidden_plan, pcs, now, turn)
+        deltas, bad = prep_deltas(parse_prep(text), state, self.hidden_plan, pcs, now, turn, kinds)
         dropped += [DroppedDelta(row, reason) for row, reason in bad]
         return _apply_scene(self.ruleset, state, deltas, turn, laid, dropped)
 

@@ -17,6 +17,7 @@ from aigm.pipeline.lore import LoreEntry, load_lore
 from aigm.pipeline.paths import Waypoint
 from aigm.pipeline.people import PERSONALITIES, Personality
 from aigm.pipeline.plan import Clue, Move, Plan
+from aigm.pipeline.prep import KINDS
 from aigm.pipeline.prepared import RUMOR_LIMIT, Goal, Rumor
 from aigm.pipeline.tables import ROW_LIMIT, Asked, Row, Table
 from aigm.pipeline.threats import Threat
@@ -191,6 +192,8 @@ class SettingPack:
     """Mission waypoints the party must reach in order, by place ID (D-184)."""
     asks: dict[str, tuple[Asked, ...]] = field(default_factory=dict)
     """Named tables the GM may ask for, by region place ID (D-186)."""
+    adventure_kinds: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    """The setting's own words for an adventure's kind, by list (D-195)."""
 
     @property
     def has_map_tab(self) -> bool:
@@ -509,6 +512,7 @@ def load_setting_pack(folder: Path) -> SettingPack:
     _no_stray_treasure([*encounters.values(), *new_places.values()], tables, errors)
     omens = _rows(data.get("omens", []), "omens", errors)
     plan = _plan(data["plan"], state, errors) if "plan" in data else None
+    adventure_kinds = _adventure_kinds(data.get("adventure_kinds", {}), errors)
     in_order = data.get("rumors_in_order", False)
     if not isinstance(in_order, bool):
         errors.append("rumors_in_order must be true or false")
@@ -551,7 +555,26 @@ def load_setting_pack(folder: Path) -> SettingPack:
         place_foes=place_foes,
         waypoints=waypoints,
         asks=asks,
+        adventure_kinds=adventure_kinds,
     )
+
+
+def _adventure_kinds(table: object, errors: list[str]) -> dict[str, tuple[str, ...]]:
+    """Optional ``[adventure_kinds]``: more words for each of the general lists (D-195)."""
+    if not isinstance(table, dict):
+        errors.append("adventure_kinds must be a table of word lists")
+        return {}
+    kinds: dict[str, tuple[str, ...]] = {}
+    for key, words in table.items():
+        if key not in KINDS:
+            errors.append(f"adventure_kinds: no list {key!r}; use {', '.join(KINDS)}")
+        elif not isinstance(words, list) or not all(
+            isinstance(w, str) and 0 < len(w.split()) <= 3 for w in words
+        ):
+            errors.append(f"adventure_kinds.{key} must be a list of words")
+        else:
+            kinds[key] = tuple(" ".join(w.split()).lower() for w in words)
+    return kinds
 
 
 def _rows(rows: object, label: str, errors: list[str]) -> tuple[Row, ...]:

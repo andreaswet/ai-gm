@@ -77,6 +77,8 @@ class Plan:
     """The character behind it, when the game holds one: the plan is beaten when they die."""
     grew_from: tuple[str, ...] = ()
     """IDs of what it grew out of: an earlier plan, an enemy made, a group hurt (D-195)."""
+    kind: tuple[str, ...] = ()
+    """An adventure's kind, one word per list in ``prep.KINDS``, for variety (D-195)."""
 
     def to_json(self) -> JSON:
         return {
@@ -85,6 +87,7 @@ class Plan:
             "who": self.who,
             "foe": self.foe,
             "grew_from": list(self.grew_from),
+            "kind": list(self.kind),
             "moves": [m.to_json() for m in self.moves],
             "clues": [{"place": c.place, "text": c.text} for c in self.clues],
         }
@@ -104,6 +107,7 @@ class Plan:
             data.get("layer", ADVENTURE),
             data.get("foe"),
             tuple(data.get("grew_from", [])),
+            tuple(data.get("kind", [])),
         )
 
 

@@ -363,3 +363,16 @@ def test_a_finished_adventure_offers_end_session_in_d20() -> None:
     data = {"campaign": {"plan": {"finished": {"p1": 7}}}, "entities": {}}
     assert goals_since(data, 6) == (True, False)
     assert goals_since(data, 7) == (False, False)
+
+
+def test_the_closing_brief_holds_this_turn_s_changes() -> None:
+    state, _ = _prep(_state(), {**PROPOSAL, "campaign": []})
+    state.turn = 4
+    state.entities["orla_venn"].attrs["dead"] = True
+    with MemoryStore(":memory:") as memory:
+        pipeline, _ = _pipeline(memory, [])
+        pipeline.run("I look around.", state, 1)
+    told = pipeline.providers.narrator.calls[0].messages[-1]["content"]
+    ending = told.split("An adventure ended.", 1)[1]
+    assert "- The adventure ended (beaten): A rival wants the mill." in ending
+    assert "ended" in ending.split("A rival wants the mill.", 1)[1]  # this turn's record line

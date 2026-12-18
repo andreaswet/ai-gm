@@ -1991,7 +1991,11 @@ class TurnPipeline:
         brief += plan_text + task_text + return_text + errand_text
         changed_text, told = return_brief(new_state, self.prompts.changed)  # D-195
         new_state = _apply_scene(self.ruleset, new_state, told, turn, laid, dropped)
-        brief += changed_text + ending_brief(new_state, plans, self.prompts.ending)
+        brief += changed_text
+        if clock_units:  # the closing brief sees this turn's changes too (#767)
+            now = change_deltas(state, new_state, plans, plan_day(new_state, clock_units))
+            preview = _apply_scene(self.ruleset, new_state, now, turn, [], [])
+            brief += ending_brief(preview, plans, self.prompts.ending)
         brief += errands_brief(new_state, self.ruleset.clock_units())
         if open_tasks(new_state):
             brief += "\nTasks here (code counts each try; a try is rolled):\n"

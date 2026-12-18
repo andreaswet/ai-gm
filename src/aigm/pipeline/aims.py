@@ -33,10 +33,13 @@ def aim_brief(state: GameState, path_text: str = "") -> str:
     return f"\n{HEAD}: {'; '.join(aims)}. Keep it in sight: what stands in its way matters most."
 
 
-def foe_purposes_brief(before: GameState, after: GameState, guide: str, end: str) -> str:
+def foe_purposes_brief(
+    before: GameState, after: GameState, guide: str, end: str, began: bool = False
+) -> str:
     """For the narrator: what the setting's foes in the scene are there for (D-198), so
     they act toward it (``guide``), and, on the turn a fight with them ends, a line to
-    close it on (``end``)."""
+    close it on (``end``). ``began`` says a fight started this turn, which may also have
+    ended in it."""
     lines = []
     for eid in dict.fromkeys([*before.scene.present, *after.scene.present]):
         entity = after.entities.get(eid)
@@ -46,5 +49,5 @@ def foe_purposes_brief(before: GameState, after: GameState, guide: str, end: str
     if not lines:
         return ""
     lines = list(dict.fromkeys(lines))
-    head = end if before.fight and not after.fight else guide
+    head = end if (before.fight or began) and not after.fight else guide
     return "\n" + head + "\n" + "\n".join(lines)

@@ -245,3 +245,20 @@ def test_the_narrator_is_told_what_foes_are_here_for_and_when_their_fight_ends()
     # Only code writes the field.
     change = StateDelta("set", "cultist", FOE_PURPOSE, "dance")
     assert check_extracted(change, state, ["pc"], "", [], "") is not None
+
+
+def test_a_character_taken_as_a_waiting_foe_gets_its_purpose_and_breaking_point() -> None:
+    from aigm.pipeline.aims import foe_purposes_brief
+    from aigm.ruleset import FOE_BREAKS, FOE_PURPOSE
+
+    attrs = {"name": "Orc", START_FOE: "orc", FOE_PURPOSE: "hold the altar", FOE_BREAKS: "half"}
+    waiting = {"altar": [Entity("altar_foe_1", "character", attrs)]}
+    state = _state("altar")
+    state.add(Entity("grunt", "character", {"label": "an orc"}))
+    state.scene.present.append("grunt")
+    for delta in place_foe_deltas(state, waiting, ["grunt"]):
+        state = apply_delta(state, delta)
+    grunt = state.entities["grunt"].attrs
+    assert (grunt[FOE_PURPOSE], grunt[FOE_BREAKS]) == ("hold the altar", "half")
+    # A fight that began and ended in one turn is closed like any other.
+    assert foe_purposes_brief(state, state, "here for", "over", began=True).startswith("\nover")

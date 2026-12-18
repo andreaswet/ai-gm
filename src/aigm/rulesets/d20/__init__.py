@@ -666,6 +666,11 @@ def _swap(fight: JSON, who: str, other: str, card: int | None = None) -> JSON:
     return {**fight, "cards": swapped, "waited": waited, **({"more": more} if more else {})}
 
 
+def _standing(word: str) -> str:
+    """The panel row's state word, left out when the HP beside it already says it (D-199)."""
+    return "" if word in ("unhurt", "wounded") else f", {word}"
+
+
 def _cards_word(cards: list[int]) -> str:
     """``card 3``, or ``cards 3, 8`` for a monster with several still to use (D-062)."""
     return f"card{'s' if len(cards) > 1 else ''} {', '.join(map(str, cards))}"
@@ -8368,7 +8373,7 @@ class D20:
                 eid,
                 entity_title(chars[eid]) or eid,
                 _cards_word(fights.all_cards(fight, eid))
-                + f", {fights.state_word(fight, eid, chars[eid])}"
+                + _standing(fights.state_word(fight, eid, chars[eid]))
                 + (doing if eid == actor else "")
                 + (", has acted" if eid in fight.get("acted", []) else "")
                 + (", prone" if fights.is_prone(fight, eid) else "")

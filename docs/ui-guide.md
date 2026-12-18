@@ -113,8 +113,10 @@ characters.
 - Buttons that open drawers sit in one row. No floating edge tabs: Dice is in the tool row
   on every screen (D-190).
 - In the story, a turn's rolls open from a die button inside its result box; its name for
-  screen readers is "Show the dice". From 80rem a fight shows one "Turn order" section (name,
-  HP, position, whoever acts now in red) above the buttons; with five or more in the fight it
+  screen readers is "Show the dice". Result boxes share one width so the die buttons line up.
+  From 80rem a fight shows one "Turn order" section (one line per fighter: name and position,
+  whoever acts now in red; HP stays in the rail beside it) above the buttons, and the fight
+  sidebar is compact enough that every action fits on a 1280 x 900 screen; with five or more in the fight it
   moves under the buttons so the actions stay in view. Below 80rem the order is a one-line
   strip at the top of the panel (D-199).
 - Maps and boards open full-screen on a tap on a phone.

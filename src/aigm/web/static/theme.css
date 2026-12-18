@@ -2748,3 +2748,24 @@ html:has(> body.web-play) { background: var(--leather-2); }
 .web-play .single-play:not(:has(.fight-panel)) .page-scene .page-look { text-align: center; font-style: italic; font-size: .95rem; }
 .web-play .fight-order .fight-name { overflow-wrap: break-word; hyphens: auto; }
 .web-play .roll-slip :is(.dmg, .no-dmg) { white-space: nowrap; }
+
+/* Round seven (D-199). */
+/* Results: every box is the same width, so the dice buttons line up down the story. */
+.web-play .slip-box { inline-size: min(100%, 30rem); }
+.web-play .slip-box > .roll-slip { flex: 1; min-inline-size: 0; }
+/* Wide fight sidebar: compact, so every action fits without scrolling. The rail beside it
+   already shows each fighter's HP, so the turn order is one quiet line per fighter. */
+@media (min-width: 80rem) {
+  .web-play .fight-controls { padding-block: var(--space-3); }
+  .web-play .fight-controls > * + * { margin-block-start: var(--space-2); }
+  .web-play .fight-group + .fight-group { margin-block-start: var(--space-4); }
+  .web-play .fight-group-name { margin-block-end: var(--space-1); font-size: 1rem; }
+  .web-play .fight-panel .fight-actions { gap: var(--space-1); }
+  .web-play .fight-panel .fight-actions .button { min-block-size: 2.75rem; padding-block: var(--space-1); }
+  .web-play .fight-body > .fight-status { margin-block-end: var(--space-3); padding-block: var(--space-2); }
+  .web-play .fight-status > * + * { margin-block-start: var(--space-1); }
+  .web-play .fight-order li { padding-block: .125rem; }
+  .web-play .fight-order .fight-hp:not(.down) { display: none; }
+  .web-play .fight-order li { grid-template-columns: 1rem auto minmax(0, 1fr); }
+  .web-play .fight-order .fight-detail { grid-area: 1 / 3; color: var(--muted); text-align: end; }
+}

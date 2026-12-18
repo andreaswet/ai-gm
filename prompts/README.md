@@ -40,6 +40,7 @@ Only the version each role loads is kept; git has the history of earlier ones
 | `tell` v1 | `what` (what the trap lies on). A fragment: code adds it to the narrator's brief on the turn a trap's tell is first shown; the trap springs only on a later turn (D-196). |
 | `threat_sign` v1 | none. A fragment: code adds it to a threat's line in the narrator's brief on the turn the threat stands one step from striking (D-196). |
 | `foes_near` v1 | `places` (the places where foes wait). A fragment: code adds it to the narrator's brief while a setting's foes wait unmet in a place next to the party's or inside it (D-196). |
+| `cost` v1 | `what` (the rules' line for what a failed roll cost). A fragment: code adds it to the narrator's brief when the ruleset charged a cost for a failed roll outside a fight (D-197). |
 | `task_trap` v1 | `what` (the rules' line for the trap: avoided, or the harm). A fragment: code adds it to the narrator's brief when a failed try at a task sprang the task's trap (D-183). |
 | `way` v1 | none. A fragment: code adds it to the narrator's brief, after the open tasks here, while one of them blocks the way on; code refuses a move onward until it is done (D-179). |
 | `obstacle` v1 | none. A fragment: code adds it to the intent message, with the open obstacles at the party's place and an `obstacle` field (`id`, and `how`: `roll`, `met` or `no`), while something the story put in the way is open; code opens the way only after a passed roll or a met condition (D-192). |

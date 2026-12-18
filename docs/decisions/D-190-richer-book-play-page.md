@@ -9,7 +9,7 @@
 - Loot is a line of the story ("On Cutpurse: Club, Leather") with Take all and one "Take …" button per thing; from the sixth on they sit behind "More things (N)". No picker, no box.
 - The place name is red and centred, with the time as a quiet italic line and a flourish under it. The opening letter is an illuminated initial.
 - Three kinds of text look different in the story: the player's words are a red italic rubric with a pilcrow (the only italic besides the place description); what the dice decided is an upright slip with a gilt edge on a tinted ground; narration is plain body text.
-- The tool row, the text box and Send are one framed control. Every button on the page has the same corner and a red edge; the main one is filled. Dice is a button in the tool row on every screen, and in the tool row shown when no text box is (a waiting roll, the end); the right-edge Dice tab of D-065 and D-074 is gone.
+- The tool row, the text box and Send are one framed control. Every button on the page has the same corner (slightly rounded, D-199) and a red edge; the main one is filled. Dice is a button in the tool row on every screen, and in the tool row shown when no text box is (a waiting roll, the end); the right-edge Dice tab of D-065 and D-074 is gone.
 - Party portraits are upright rectangles in a gilt double frame. On a phone a party card lies on its side: framed portrait, then name and bars.
 - The palette is richer in both themes (deeper rubric red, gilt, lapis blue, verdigris green). In the dark theme the accent is a warm rubric red instead of gold, to match the chosen mockup.
 

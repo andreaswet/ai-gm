@@ -251,6 +251,9 @@
       <main class="play-scroll" tabindex="0">
         {{ self.storage_notice() }}
         <header class="scene-overview">
+          {# The wider place and the time on one line above the name, as on the left page (D-199). #}
+          {% set chain_all = scene.place_chain if scene and scene.place_chain else [] %}
+          {% if scene and (scene.clock or chain_all[1:]) %}<p class="overview-runner" aria-hidden="true">{{ (chain_all[1:2]|map(attribute="title")|list + ([scene.clock] if scene.clock else []))|join(", ") }}</p>{% endif %}
           <h1>{% if scene and scene.place_chain|length > 1 %}<span class="place-here">{{ scene.place_chain[0].title }}</span><span class="place-up"><span class="sep"> · </span>{{ scene.place_chain[1:]|map(attribute="title")|join(" · ") }}</span>{% else %}{{ scene.place_chain[0].title if scene and scene.place_chain else name }}{% endif %}</h1>
           {% if scene and scene.clock %}<p class="kicker game-clock">{{ scene.clock }}</p>{% endif %}
           {% if scene and (scene.clock or scene.place_chain) %}
@@ -339,7 +342,9 @@
             {% endfor %}
             {% if loot.lines %}
             {% for where, things in loot.lines %}
-            <p class="find-line">{{ where }}: {{ things|join(", ") }}</p>
+            {% set who = where.removeprefix("On ") if where.startswith("On ") else "" %}
+            {# One owner and a button per thing: the line just names the owner (D-199). #}
+            <p class="find-line">{% if who %}Loot from {{ who }}{% else %}{{ where }}{% endif %}{% if not (who and loot.lines|length == 1 and loot.picks|length > 1) %}: {{ things|join(", ") }}{% endif %}</p>
             {% endfor %}
             <div class="fight-actions">
               <form class="fight-button" method="post" action="{{ url_for('turn', name=name).path }}" data-turn>
@@ -553,8 +558,8 @@
         <ol class="fight-strip" aria-label="Order this round">
           {% for row in panel.rows %}
           <li class="{{ 'is-actor' if row.id == me }}{{ ' acted' if row.acted }}{{ ' down' if row.hp and row.hp[0] == 0 }}" title="{{ row.name }}">
-            {% set tail = row.name.rsplit(" ", 1) %}<span class="strip-initial" aria-hidden="true">{{ row.name[:3] }}{% if tail|length == 2 and tail[1].isdigit() %} {{ tail[1] }}{% endif %}</span><span class="visually-hidden">{{ row.name }}</span>
-            {% if row.hp %}<span class="strip-hp">{{ row.hp[0] }}<span class="visually-hidden"> of {{ row.hp[1] }} HP</span></span>{% endif %}
+            {% set tail = row.name.rsplit(" ", 1) %}<span class="strip-initial" aria-hidden="true">{{ row.name[:3] }}{% if tail|length == 2 and tail[1].isdigit() %} {{ tail[1] }}{% endif %}</span><span class="strip-name" aria-hidden="true">{{ row.name }}</span><span class="visually-hidden">{{ row.name }}{% if row.id == me %}, acting now{% endif %}</span>
+            {% if row.hp %}<span class="strip-hp">{{ row.hp[0] }}<span class="strip-hp-unit" aria-hidden="true"> HP</span><span class="visually-hidden"> of {{ row.hp[1] }} HP</span></span>{% endif %}
             {% if row.acted %}<span class="strip-acted" aria-hidden="true">✓</span><span class="visually-hidden">, has acted</span>{% endif %}
           </li>
           {% endfor %}

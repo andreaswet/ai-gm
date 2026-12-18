@@ -2999,7 +2999,7 @@ def test_things_to_take_show_under_the_story_and_in_the_inventory(
     login(client)
     page = client.get("/campaigns/loot").text
     assert 'aria-label="Things to take"' in page
-    assert "Found: Rope × 2" in page and "On Thug: Club" in page
+    assert "Found: Rope × 2" in page and "Loot from Thug: Club" in page
     assert 'value="I take everything here: 2 Rope, the Club from Thug."' in page
     assert 'value="I pick up 2 Rope."' in page
     assert "<select" not in page.split('aria-label="Things to take"')[1].split("</section>")[0]

@@ -2382,7 +2382,7 @@ html:has(> body.web-play) { background: var(--leather-2); }
 .web-play .place-description { color: var(--ink); }
 
 /* One button shape on the page: the same corner and a red edge; the main one is filled. */
-.web-play :is(.button, .fight-pick > summary) { border-radius: 1.375rem; }
+.web-play :is(.button, .fight-pick > summary) { border-radius: var(--radius); }
 .web-play .button:is(.secondary, .quiet) { border-color: currentColor; }
 .web-play .button:not(.secondary, .quiet) { box-shadow: 0 2px 0 var(--red-dark); }
 
@@ -2668,6 +2668,12 @@ html:has(> body.web-play) { background: var(--leather-2); }
 .die-icon { inline-size: 1.25rem; block-size: 1.25rem; fill: currentColor; }
 .die-icon rect { fill: none; stroke: currentColor; stroke-width: 1.6; }
 .web-play .dice-link:has(.die-icon) { display: inline-grid; place-items: center; min-inline-size: 2.75rem; padding: 0; color: var(--muted); text-decoration: none; }
+/* The roll result and its dice are one box: the die sits at the box's right end. */
+.web-play .slip-box { display: flex; inline-size: fit-content; max-inline-size: 100%; margin-block-start: var(--space-2); border-inline-start: 3px solid var(--gold); border-radius: 0 var(--radius) var(--radius) 0; background: var(--facing-paper); }
+.web-play .slip-box > .roll-slip { margin: 0; border: 0; background: none; border-radius: 0; }
+.web-play .slip-box > .dice-link:has(.die-icon) { align-self: stretch; min-block-size: 2.75rem; min-inline-size: 3rem; margin: 0; border-inline-start: var(--stroke) solid var(--paper-edge); border-radius: 0 var(--radius) var(--radius) 0; color: var(--ink); }
+.web-play .slip-box > .dice-link:has(.die-icon):hover { background: color-mix(in srgb, var(--ink) 6%, transparent); color: var(--red); }
+.web-play .slip-box .die-icon { inline-size: 1.6rem; block-size: 1.6rem; }
 .web-play .dice-link:has(.die-icon):hover { color: var(--red); }
 @media (min-width: 80rem) {
   .web-play .name-plate.in-party :is(.face, .plate-portrait) { inline-size: 5.5rem; block-size: 7rem; }
@@ -2686,3 +2692,27 @@ html:has(> body.web-play) { background: var(--leather-2); }
     .web-play .fight-panel::after { opacity: 0; animation: page-fade linear both; animation-timeline: scroll(nearest block); }
   }
 }
+
+/* Round five (D-199). */
+/* The fight order: full names; the one acting now is filled red with a pointer. */
+.web-play .fight-strip .strip-initial { display: none; }
+.web-play .fight-strip { font-size: .875rem; }
+.web-play .fight-strip li { padding: .2rem .5rem; }
+.web-play .fight-strip .strip-name { font-weight: 600; }
+.web-play .fight-strip .is-actor { border-color: var(--red); background: var(--red); color: var(--on-red); box-shadow: none; }
+.web-play .fight-strip .is-actor::before { content: "▸"; }
+.web-play .fight-strip .is-actor :is(.strip-name, .strip-hp) { color: var(--on-red); }
+.fight-strip .strip-name, .fight-strip .strip-hp-unit { display: none; }
+.web-play .fight-strip :is(.strip-name, .strip-hp-unit) { display: inline; }
+/* The place heading: wider place and time on one line, then the name; little space under. */
+.overview-runner { display: none; }
+@media (min-width: 43.0625rem) {
+  .web-play .scene-overview .overview-runner { display: block; margin: 0 0 var(--space-1); color: var(--muted); font: 1.1rem/1.3 var(--display); }
+  .web-play .scene-overview :is(.place-up, .game-clock) { display: none; }
+}
+.web-play .single-play .scene-overview { padding-block-end: 0; margin-block-end: var(--space-3); }
+.web-play .scene-overview::after { margin-block: var(--space-2) 0; }
+.web-play .scene-overview .place-description { margin-block-start: var(--space-2); }
+/* Fight sidebar: even two-column grid, labels on one line, a lone last button spans both. */
+.web-play .fight-group:not(.fight-group-attack) .button { padding-inline: var(--space-2); font-size: .875rem; white-space: nowrap; }
+.web-play .fight-group:not(.fight-group-attack) .fight-actions > :last-child:nth-child(odd) { grid-column: 1 / -1; }

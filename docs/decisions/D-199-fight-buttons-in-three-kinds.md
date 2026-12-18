@@ -13,3 +13,5 @@
 **Status:** accepted
 
 **Later (round four):** when every button in a group aims at the same single target, the group heading names it once ("Attacks on Cutpurse") and the buttons drop it; an attack button is one line with its roll at the right. Other moves have a plain edge so they read as pressable. The play heading shows the place large with the wider places small above it, as on the left page. Loot buttons drop the owner when there is only one. "Show the dice" is a small die icon. On wide screens the fight order is the one-line strip at the top of the panel.
+
+**Later (round five):** buttons are slightly rounded rectangles (`--radius`) instead of pills, on the whole play page. The fight order strip shows full names and HP, and the one acting now is filled red with a pointer. The play heading puts the wider place and the time on one line above the place name, with little space below it. A turn's dice button sits inside its result box. Defence and other moves keep their labels on one line in an even two-column grid; a lone last button spans both columns. The loot line says "Loot from Cutpurse" when one owner has a button per thing.

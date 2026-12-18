@@ -232,3 +232,43 @@ def test_a_beaten_plan_moves_no_further_and_offers_nothing_live() -> None:
     state = _apply(state, plan_upkeep(state, plans_of(state, None), UNITS))
     assert ended(state) == {"p1": BEATEN}
     assert state.campaign[PLAN]["done"] == ["p1-open"] and state.campaign[PLAN]["live"] == []
+
+
+def test_ids_of_the_wrong_type_are_refused_not_raised() -> None:
+    weird = {
+        **_threat(foe=["x"], clues=[{"place": {"a": 1}, "text": "t"}]),
+        "moves": [{**_move(2), "place": ["ford"]}, _move(3)],
+    }
+    proposal = {
+        **PROPOSAL,
+        "adventure": weird,
+        "grows_from": [{"id": 1}],
+        "more_moves": [{"threat": {"p": 1}, "moves": [], "head": _move(5)}],
+    }
+    state, bad = _prep(_state(), proposal)
+    assert len(bad) == 5 and written_plans(state)[0].foe is None
+
+
+def test_the_prep_step_reads_the_saved_story() -> None:
+    from aigm.core import Event, LLMCall
+
+    with MemoryStore(":memory:") as memory:
+        for turn in range(1, 9):
+            calls = [LLMCall("summary", "You came to the mill.", 0, 0, 0.0)] if turn == 5 else []
+            memory.save_turn(
+                Event(
+                    turn=turn,
+                    seed=turn,
+                    player_input="",
+                    action=None,
+                    resolution=None,
+                    narration="",
+                    llm_calls=calls,
+                ),
+                [],
+            )
+        pipeline, writer = _pipeline(memory, [PROPOSAL])
+        state = _state()
+        state.turn = 8
+        pipeline.run("I look around.", state, 1)
+    assert "You came to the mill." in writer.calls[0].messages[-1]["content"]

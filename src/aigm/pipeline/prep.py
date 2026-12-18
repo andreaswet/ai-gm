@@ -193,7 +193,7 @@ def _move(
     ahead = info.get("in_days")
     if type(ahead) is not int or not 1 <= ahead <= days:
         return f"in_days must be a whole number from 1 to {days}"
-    if info.get("place") not in places:
+    if not isinstance(info.get("place"), str) or info["place"] not in places:
         return "a move's place must be a listed place ID"
     what, trace = _cut(info.get("what")), _cut(info.get("trace"))
     if not what or not trace:
@@ -251,7 +251,7 @@ def prep_deltas(
     stored = [p.to_json() for p in written_plans(state)]
     grew: list[str] = []
     for gid in info.get("grows_from", []) if isinstance(info.get("grows_from"), list) else []:
-        if gid in state.entities or gid in plan_ids:
+        if isinstance(gid, str) and (gid in state.entities or gid in plan_ids):
             grew.append(gid)
         else:
             bad.append((gid, "grows_from names only IDs the game holds"))
@@ -280,7 +280,7 @@ def prep_deltas(
         if moves is None:
             return None
         foe = info.get("foe")
-        if foe is not None and foe not in people:
+        if foe is not None and (not isinstance(foe, str) or foe not in people):
             bad.append((foe, "foe must be a listed person's ID"))
             foe = None
         new = _cut(info.get("new_foe"))
@@ -293,8 +293,9 @@ def prep_deltas(
         clues = []
         for clue in info.get("clues", []) if isinstance(info.get("clues"), list) else []:
             text = _cut(clue.get("text")) if isinstance(clue, dict) else ""
-            if isinstance(clue, dict) and clue.get("place") in places and text:
-                clues.append(Clue(clue["place"], text))
+            place = clue.get("place") if isinstance(clue, dict) else None
+            if isinstance(place, str) and place in places and text:
+                clues.append(Clue(place, text))
             else:
                 bad.append((clue, "a clue needs a listed place and text"))
         plan = Plan(who, tuple(moves), tuple(clues), pid, layer, foe, tuple(grew))
@@ -313,7 +314,7 @@ def prep_deltas(
     spent = {p.id for p in needs_moves(state, pack)}
     for row in info.get("more_moves", []) if isinstance(info.get("more_moves"), list) else []:
         target = row.get("threat") if isinstance(row, dict) else None
-        if target not in spent:
+        if not isinstance(target, str) or target not in spent:
             bad.append((row, "more_moves only for a listed campaign threat that needs them"))
             continue
         plan_row = next(r for r in stored if r["id"] == target)

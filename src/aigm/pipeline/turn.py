@@ -2521,7 +2521,7 @@ class TurnPipeline:
         assert self.providers.prep is not None
         pcs = state.pcs(self.player_id)
         now = today(state, self.ruleset.clock_units())
-        story = story_and_turn(self.memory, state.turn)[0]
+        story = story_and_turn(self.memory, turn - 1)[0]  # the last saved turn
         messages = self.prompts.prep.render(**prep_slots(state, self.hidden_plan, pcs, now, story))
         try:
             completion = self.providers.prep.complete(messages, json_schema=PREP_SCHEMA)

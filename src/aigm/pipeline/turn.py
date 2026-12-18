@@ -280,8 +280,14 @@ from aigm.pipeline.render import (
     _without_turns,
 )
 from aigm.pipeline.returns import QUIET_SCHEMA, parted_deltas, return_deltas
+from aigm.pipeline.stalls import (
+    TALKING_SCHEMA,
+    moves_brief,
+    stall_deltas,
+    talking,
+    want_lines,
+)
 from aigm.pipeline.stalls import counted as stall_counted
-from aigm.pipeline.stalls import moves_brief, stall_deltas, want_lines
 from aigm.pipeline.story import ROLE as SUMMARY
 from aigm.pipeline.story import (
     STORY_EVERY,
@@ -815,6 +821,7 @@ class TurnPipeline:
                         **(tasks or {}),
                         **(barred or {}),
                         **QUIET_SCHEMA,  # every turn: a stall is not a quiet turn (D-193)
+                        **TALKING_SCHEMA,  # nor a turn of talk with someone here
                         **(YIELD_SCHEMA if state.fight and law_here(state, self.ruleset) else {}),
                         **(ignored_schema(state) or {}),
                         **(
@@ -1881,7 +1888,14 @@ class TurnPipeline:
         # A turn that is not quiet, with no roll and no fight, counts toward a stall (D-193).
         # Dice the player saw rolled, not the mere presence of a rules action.
         own_roll = any(not r.label.startswith(BACKGROUND) for r in dice.log)
-        calm = not quiet and not own_roll and not (foes or state.fight or new_state.fight)
+        # Talk with someone present is a scene going on, never a stalled one.
+        talked = talking(intent_out, player_input, state, state.pcs(self.player_id))
+        calm = (
+            not quiet
+            and not talked
+            and not own_roll
+            and not (foes or state.fight or new_state.fight)
+        )
         stall_count, move_due = stall_counted(state, calm)
         came_back, return_text = return_deltas(
             new_state, new_state.pcs(self.player_id), units, dice, quiet

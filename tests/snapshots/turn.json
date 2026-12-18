@@ -1540,13 +1540,18 @@
         "type": "string"
        },
        "type": "array"
+      },
+      "talking": {
+       "description": "True when the player's character speaks with someone present this turn: asks, answers, bargains or talks; false otherwise.",
+       "type": "boolean"
       }
      },
      "required": [
       "kind",
       "foes",
       "surprise",
-      "quiet"
+      "quiet",
+      "talking"
      ],
      "type": "object"
     },

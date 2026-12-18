@@ -8,7 +8,15 @@ from pathlib import Path
 from aigm.core import Entity, GameState
 from aigm.llm import Completion, FakeProvider, Usage
 from aigm.memory import MemoryStore
-from aigm.pipeline.stalls import STALL, STALL_AT, counted, stall_deltas, stalls, want_lines
+from aigm.pipeline.stalls import (
+    STALL,
+    STALL_AT,
+    counted,
+    stall_deltas,
+    stalls,
+    talking,
+    want_lines,
+)
 from aigm.pipeline.turn import Providers, TurnPipeline, TurnPrompts, TurnResult
 from aigm.rulesets.simple_d6 import SimpleD6
 
@@ -71,11 +79,13 @@ def _play(tmp_path: Path, state: GameState, intents: list[dict], scenes: list[di
         assert isinstance(result, TurnResult)
         state = result.state
         briefs.append(narrator.calls[0].messages[-1]["content"])
-        assert "quiet" in providers.intent.calls[0].json_schema["required"]
+        required = providers.intent.calls[0].json_schema["required"]
+        assert "quiet" in required and "talking" in required
     return [state, *briefs]
 
 
-CALM = {"kind": "freeform", "foes": [], "surprise": [], "quiet": False}
+CALM = {"kind": "freeform", "foes": [], "surprise": [], "quiet": False, "talking": False}
+TALK = {**CALM, "talking": True}
 QUIET = {**CALM, "quiet": True}
 STAY = {"came_along": [], "shown": []}
 
@@ -102,3 +112,18 @@ def test_an_action_that_rolls_no_dice_does_not_start_the_count_again(tmp_path: P
     rest = {**CALM, "kind": "rest", "actor": "pc", "params": {}}
     _, *briefs = _play(tmp_path, _state(), [CALM, rest, rest], [STAY] * 3)
     assert "The scene has stalled" in briefs[2]
+
+
+def test_a_conversation_is_never_a_stalled_scene(tmp_path: Path) -> None:
+    state, *briefs = _play(tmp_path, _state(), [TALK] * 4, [STAY] * 4)
+    assert not any("The scene has stalled" in b for b in briefs)
+    assert stalls(state) == 0
+
+
+def test_talk_counts_only_with_someone_to_hear_it_and_quotes_count_too() -> None:
+    state = _state()
+    assert talking({"talking": True}, "", state, ["pc"])
+    assert talking({}, 'I say "good day" to Olla.', state, ["pc"])
+    assert not talking({}, "I wait by the door.", state, ["pc"])
+    state.entities["olla"].attrs["dead"] = True
+    assert not talking({"talking": True}, '"Hello?"', state, ["pc"])  # nobody to hear it

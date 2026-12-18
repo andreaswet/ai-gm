@@ -12,6 +12,7 @@ from aigm.llm import Completion, FakeProvider, Usage
 from aigm.memory import MemoryStore
 from aigm.pipeline import Providers, TurnPipeline, TurnPrompts
 from aigm.pipeline.plan import Move, Plan
+from aigm.pipeline.tasks import TASKS
 from aigm.pipeline.threats import Threat
 from aigm.ruleset import FailureCosts
 from aigm.rulesets.simple_d6 import SimpleD6
@@ -34,9 +35,12 @@ def _turn(
     seed: int,
     threats: dict | None = None,
     plan: Plan | None = None,
+    task: str | None = None,
 ) -> tuple:
     usage = Usage(0, 0, 0.0)
-    intent = {"kind": "test", "actor": "pc", "params": {"skill": "Noticing"}}
+    intent: dict = {"kind": "test", "actor": "pc", "params": {"skill": "Noticing"}}
+    if task:
+        intent = {"kind": "freeform", "task": task}
     narrator = FakeProvider([Completion("You look about.", usage)])
     providers = Providers(
         FakeProvider([Completion(json.dumps(intent), usage)]),
@@ -98,3 +102,20 @@ def test_a_day_the_cost_crosses_is_acted_on_the_same_turn() -> None:
             assert "m1" in json.dumps(result.state.campaign)
             return
     raise AssertionError("no failed roll in 40 seeds")
+
+
+def test_a_task_with_no_price_of_its_own_takes_the_cost_and_a_priced_one_does_not() -> None:
+    rules = registry.load("d20", RULES)
+    free = {"id": "tracks", "name": "Read the tracks", "roll": "Noticing", "successes": 3}
+    timed = {**free, "time": {"amount": 1, "unit": "stretch"}}
+    for task, clock in ((free, 90), (timed, 90)):
+        for seed in range(40):
+            state = _state(rules)
+            state.entities["keep"].attrs[TASKS] = [dict(task)]
+            result, brief = _turn(rules, state, seed, task="tracks")
+            if result.event.resolution.details.get("setback") in (1, 2):
+                assert result.state.clock == clock  # one stretch, never two
+                assert ("cost a stretch" in brief) is (task is free)
+                break
+        else:
+            raise AssertionError("no failed roll in 40 seeds")

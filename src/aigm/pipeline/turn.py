@@ -287,6 +287,7 @@ from aigm.pipeline.tasks import (
     TASK_TRIED,
     counted_try,
     open_tasks,
+    pays_its_own,
     task_deltas,
     task_lines,
     task_schema,
@@ -1758,8 +1759,8 @@ class TurnPipeline:
             resolution = replace(resolution, details={**resolution.details, "traps": trap_rows})
         # A failed roll costs something real (D-197): where no threat takes it up and no
         # time passed, the ruleset names the cost and its deltas apply it. Before the
-        # clock's upkeep below, so a day the cost crosses is acted on this turn. A try at
-        # a task pays its own time (D-145).
+        # clock's upkeep below, so a day the cost crosses is acted on this turn. A task
+        # that sets its own price for a failed try keeps to that (D-145).
         setbacks = [
             r.details.get("setback")
             for r in (resolution, *parts)
@@ -1773,7 +1774,7 @@ class TurnPipeline:
             and threat_place(new_state, self.threats) is None
             and new_state.clock == state.clock
             and not new_state.fight
-            and not (resolution is not None and resolution.details.get(TASK_ROLLED) is True)
+            and not pays_its_own(intent_data, state)
         ):
             cost = self.ruleset.failure_cost(acting, new_state.to_json(), dice)
             if cost is not None:

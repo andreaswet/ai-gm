@@ -196,6 +196,17 @@ def task_try(
     return Try(found[0], found[1], actor), action
 
 
+def pays_its_own(data: object, state: GameState) -> bool:
+    """Whether the task the intent named sets a price of its own on a failed try: time,
+    points, an item, a trap or a limit on failures. One that sets none takes the
+    ruleset's cost for a failed roll (D-197)."""
+    tid = data.get("task") if isinstance(data, dict) else None
+    task = next((t for _, t in open_tasks(state) if t.get("id") == tid), None)
+    return task is not None and any(
+        task.get(k) for k in ("time", "points", "item", "trap", "failures")
+    )
+
+
 def task_deltas(
     tried: Try,
     success: bool,

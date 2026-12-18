@@ -2774,3 +2774,13 @@ html:has(> body.web-play) { background: var(--leather-2); }
   /* Three or more in the fight: the order goes under the buttons, so every action stays in view. */
   .web-play .fight-body > .fight-status:has(.fight-order > li:nth-child(3)) { order: 0; margin: var(--space-3) 0 0; }
 }
+/* The fight panel runs the full height of the book, so their bottom edges line up; its last
+   box takes the spare room. */
+@media (min-width: 80rem) {
+  .web-play .fight-panel[open] { align-self: stretch; }
+  .web-play .fight-panel[open]::details-content { block-size: 100%; }
+  .web-play .fight-panel[open] .fight-body { min-block-size: 100%; gap: var(--space-3); }
+  .web-play .fight-panel[open] .fight-body > .fight-status { margin: 0; }
+  .web-play .fight-panel[open] .fight-body > :last-child { flex-grow: 1; }
+  .web-play .fight-panel::after { margin-block-start: calc(-1 * var(--space-3)); }
+}

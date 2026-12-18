@@ -143,7 +143,9 @@
     </dl>
     {% endif %}
     {% set bond_count = summary.bonds|selectattr(0, "equalto", card.id)|list|length %}
-    {% set tabs = view.sections|map(attribute="title")|list + ["Items"] + (["Bonds"] if bond_count else []) + ["Portrait"] %}
+    {# Details the player added (D-201): this hero's own, then the places'. #}
+    {% set told = summary.details|selectattr(0, "equalto", card.id)|list + summary.details|rejectattr(0, "in", summary.sheets|map(attribute="id")|list)|list %}
+    {% set tabs = view.sections|map(attribute="title")|list + ["Items"] + (["Bonds"] if bond_count else []) + (["Details"] if told else []) + ["Portrait"] %}
     {# One panel per tab (D-168); without scripts every panel shows, one after another. #}
     <div class="sheet-tabs" role="tablist" aria-label="{{ card.name }}" hidden>
       {% for tab in tabs %}<button type="button" role="tab" id="tab-{{ card.id }}-{{ loop.index }}" aria-controls="panel-{{ card.id }}-{{ loop.index }}" data-tab="{{ tab }}" aria-selected="false" tabindex="-1">{{ tab }}</button>{% endfor %}
@@ -179,7 +181,22 @@
       <h3 class="sheet-title">Bonds</h3>{{ bonds(card.id) }}
     </div>
     {% endif %}
-    {% set last = n + (2 if bond_count else 1) %}
+    {% set n = n + (1 if bond_count else 0) %}
+    {% if told %}
+    <div class="sheet-panel" role="tabpanel" tabindex="0" id="panel-{{ card.id }}-{{ n + 1 }}" aria-labelledby="tab-{{ card.id }}-{{ n + 1 }}">
+      <h3 class="sheet-title">Details you added</h3>
+      <p class="sheet-legend">What you told the game master. The story keeps to it.</p>
+      <div class="sheet-rows">
+        {% for eid, title, facts in told %}
+        <div class="sheet-group">
+          <h4>About {{ title }}</h4>
+          <ul>{% for fact in facts %}<li><div class="sheet-line-row">{{ fact }}</div></li>{% endfor %}</ul>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+    {% endif %}
+    {% set last = n + (2 if told else 1) %}
     <div class="sheet-panel" role="tabpanel" tabindex="0" id="panel-{{ card.id }}-{{ last }}" aria-labelledby="tab-{{ card.id }}-{{ last }}">
       <h3 class="sheet-title">Portrait</h3>{{ portrait_controls(card.id, card.name) }}
     </div>
@@ -307,7 +324,7 @@
           {% for turn in history %}
             {% if not loop.first %}<div class="ornament" aria-hidden="true"><span class="imprint"></span></div>{% endif %}
             <article class="turn" aria-label="Turn {{ turn.turn }}"{% if loop.last and not waiting %} id="latest-turn" tabindex="-1"{% endif %}>
-              {{ story_turn(turn, summary.player_name, dice=true) }}
+              {{ story_turn(turn, summary.player_name, dice=true, open_question=loop.last and not waiting and summary.open_question) }}
             </article>
           {% endfor %}
           {% if waiting %}

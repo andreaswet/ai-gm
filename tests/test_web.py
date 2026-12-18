@@ -3086,3 +3086,47 @@ def test_orders_send_one_order_per_hero_as_one_turn(
     assert 'id="open-orders"' not in client.get(url).text
     fought = client.post(f"{url}/turn", data={"csrf": token, "who": ["pc2"], "order": ["I run."]})
     assert fought.status_code == 409 and "Orders are for turns outside a fight." in fought.text
+
+
+def test_details_the_player_added_show_on_the_sheet(client: TestClient, tmp_path: Path) -> None:
+    """D-201: the sheet's Details tab lists the hero's own details, then the places'."""
+    token = login(client)
+    form = {"csrf": token, "name": "told", "ruleset": "simple_d6", "character": "Wren"}
+    client.post("/campaigns", data=form)
+    page = client.get("/campaigns/told").text
+    assert "Details you added" not in page and 'data-tab="Details"' not in page
+    path = tmp_path / "campaigns" / "told.sqlite3"
+    with closing(sqlite3.connect(path)) as db, db:
+        (raw,) = db.execute("SELECT initial_state FROM campaign").fetchone()
+        state = json.loads(raw)
+        state["entities"]["player"]["player_facts"] = ["Wren's father drowned at sea."]
+        state["entities"]["mill"] = {
+            "kind": "place",
+            "name": "Mill",
+            "player_facts": ["The mill was built on a giant's grave."],
+        }
+        db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
+    sheet = client.get("/campaigns/told").text.split('id="character-sheet"', 1)[1]
+    sheet = sheet.split("</dialog>", 1)[0]
+    assert 'data-tab="Details"' in sheet
+    told = sheet.split('<h3 class="sheet-title">Details you added</h3>', 1)[1]
+    told = told.split('class="sheet-panel"')[0]
+    assert told.index("About Wren") < told.index("About Mill")
+    assert "Wren&#39;s father drowned at sea." in told
+    assert "a giant&#39;s grave" in told
+    assert "player_facts" not in sheet
+
+
+def test_an_open_question_gets_a_quiet_marker() -> None:
+    """D-201: only the turn that asked, while the question is open."""
+    from jinja2 import Environment, FileSystemLoader
+
+    from aigm.web.markup import narration_blocks
+
+    env = Environment(loader=FileSystemLoader(web.ASSETS / "templates"), autoescape=True)
+    env.filters["narration_blocks"] = narration_blocks
+    macro = env.get_template("_story_turn.html").module.story_turn
+    turn = {"turn": 6, "player_input": "I sit", "narration": 'Olla: "Where were you born?"'}
+    marked = str(macro(turn, "Wren", open_question=True))
+    assert '<p class="invite-note"><span aria-hidden="true">❦ </span>Yours to add' in marked
+    assert "invite-note" not in str(macro(turn, "Wren"))

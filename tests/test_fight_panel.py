@@ -155,7 +155,7 @@ def test_the_play_page_shows_the_panel_and_a_press_plays_a_turn(
         assert "<select" not in page.text.split('class="fight-actions"')[1].split("</div>")[0]
         assert '<input type="hidden" name="option" value="orc">' in page.text
         assert (
-            '<h3 class="fight-group-name">Attacks on Orc</h3>' in page.text
+            ">Attacks on Orc</h3>" in page.text
             or '<span class="fight-target">Orc</span>' in page.text
         )
         assert (

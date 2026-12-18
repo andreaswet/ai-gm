@@ -185,10 +185,10 @@
     </div>
   </section>
 {% endmacro %}
-{% macro take_one(thing, words, one_source=false) %}<form class="fight-button find-pick" method="post" action="{{ url_for('turn', name=name).path }}" data-turn>
+{% macro take_one(thing, words, owner="") %}<form class="fight-button find-pick" method="post" action="{{ url_for('turn', name=name).path }}" data-turn>
                 <input type="hidden" name="csrf" value="{{ session.csrf }}">
                 <input type="hidden" name="action" value="{{ words }}">
-                <button class="button secondary" type="submit">Take {{ thing.rsplit(" (", 1)[0] if one_source and thing.endswith(")") else thing }}</button>
+                <button class="button secondary" type="submit">Take {{ thing.removesuffix(" (" ~ owner ~ ")") if owner else thing }}</button>
               </form>{% endmacro %}
 {% macro undo_fold() %}
       <details class="undo-turn">
@@ -349,11 +349,13 @@
               </form>
               {# One button per thing; past five they go behind a fold (ui-guide §4, D-190). #}
               {% if loot.picks|length > 1 %}
-              {% for thing, words in loot.picks[:5] %}{{ take_one(thing, words, loot.lines|length == 1) }}{% endfor %}
+              {# One owner: the line above names them, so the buttons don't repeat it. #}
+              {% set owner = loot.lines[0][0].removeprefix("On ") if loot.lines|length == 1 and loot.lines[0][0].startswith("On ") else "" %}
+              {% for thing, words in loot.picks[:5] %}{{ take_one(thing, words, owner) }}{% endfor %}
               {% if loot.picks|length > 5 %}
               <details class="find-more">
                 <summary>More things ({{ loot.picks|length - 5 }})</summary>
-                <div class="fight-actions">{% for thing, words in loot.picks[5:] %}{{ take_one(thing, words, loot.lines|length == 1) }}{% endfor %}</div>
+                <div class="fight-actions">{% for thing, words in loot.picks[5:] %}{{ take_one(thing, words, owner) }}{% endfor %}</div>
               </details>
               {% endif %}
               {% endif %}
@@ -569,8 +571,8 @@
         {% set ns = namespace(target=none, same=group_buttons|length > 1) %}
         {% for b in group_buttons %}{% if b.options|length != 1 or (ns.target is not none and ns.target != b.options[0][1]) %}{% set ns.same = false %}{% elif ns.target is none %}{% set ns.target = b.options[0][1] %}{% endif %}{% endfor %}
         {% set shared = ns.target if ns.same else none %}
-        <div class="fight-group fight-group-{{ gid or 'other' }}">
-        {% if grouped or shared %}<h3 class="fight-group-name">{% if grouped %}{{ gname }}{% if shared %} on {{ shared }}{% endif %}{% else %}Target: {{ shared }}{% endif %}</h3>{% endif %}
+        <div class="fight-group fight-group-{{ gid or 'other' }}"{% if grouped or shared %} role="group" aria-labelledby="fight-group-{{ gid or 'other' }}"{% endif %}>
+        {% if grouped or shared %}<h3 class="fight-group-name" id="fight-group-{{ gid or 'other' }}">{% if grouped %}{{ gname }}{% if shared %} on {{ shared }}{% endif %}{% else %}Target: {{ shared }}{% endif %}</h3>{% endif %}
         <div class="fight-actions">
         {% for button in group_buttons %}
         {% if button.options|length > 1 %}

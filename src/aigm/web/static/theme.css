@@ -2713,7 +2713,7 @@ html:has(> body.web-play) { background: var(--leather-2); }
 .web-play .scene-overview::after { margin-block: var(--space-2) 0; }
 .web-play .scene-overview .place-description { margin-block-start: var(--space-2); }
 /* Fight sidebar: even two-column grid, labels on one line, a lone last button spans both. */
-.web-play .fight-group:not(.fight-group-attack) .button { padding-inline: var(--space-1); font-size: .875rem; white-space: nowrap; }
+.web-play .fight-group:not(.fight-group-attack) .button { padding-inline: var(--space-1); font-size: .875rem; overflow-wrap: anywhere; }
 .web-play .fight-group:not(.fight-group-attack) .fight-actions > :last-child:nth-child(odd) { grid-column: span 2; }
 
 /* Round six (D-199). */

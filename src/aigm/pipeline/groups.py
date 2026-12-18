@@ -81,12 +81,12 @@ def stale_days(before: GameState, after: GameState) -> list[StateDelta]:
     return deltas
 
 
-def deed_deltas(before: GameState, after: GameState) -> list[StateDelta]:
+def deed_deltas(before: GameState, after: GameState, attacked: bool = False) -> list[StateDelta]:
     """Standing moved by what code already keeps: members killed in a fight with the party,
     jobs finished for members. A group whose standing changed this turn is left alone, and
     a group moves once a turn, by its first deed (D-080)."""
     deltas = []
-    fought = bool(before.fight or after.fight)
+    fought = attacked or bool(before.fight or after.fight)  # a fight begun and won this turn
     for gid, group in groups(after).items():
         old = before.entities.get(gid)
         if old is None or old.attrs.get(STANDING) != group.get(STANDING):

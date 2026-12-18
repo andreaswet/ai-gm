@@ -2470,7 +2470,11 @@ class TurnPipeline:
 
         # 6g. Groups' standing from deeds code keeps (#766), then the record of what
         # changed, from what code applied this turn (D-195).
-        deeds = stale_days(state, new_state) + deed_deltas(state, new_state)
+        attacked = any(
+            done is not None and ("attack" in done.details or "attacks" in done.details)
+            for done in (resolution, *parts)
+        )
+        deeds = stale_days(state, new_state) + deed_deltas(state, new_state, attacked)
         new_state = _apply_scene(self.ruleset, new_state, deeds, turn, extracted, dropped)
         if clock_units:
             day = plan_day(new_state, clock_units)

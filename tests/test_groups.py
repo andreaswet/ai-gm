@@ -64,6 +64,7 @@ def test_a_death_away_from_a_fight_or_a_changed_standing_moves_nothing() -> None
     after = copy.deepcopy(before)
     after.entities["hob"].attrs["dead"] = True
     assert deed_deltas(before, after) == []  # no fight: code doesn't know who did it
+    assert deed_deltas(before, after, attacked=True)  # a fight begun and ended this turn
     before.fight = {"round": 1}
     after.entities["guild"].attrs["standing"] = {"score": -6}  # the extractor's acts did
     assert deed_deltas(before, after) == []

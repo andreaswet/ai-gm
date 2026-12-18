@@ -20,7 +20,15 @@ from aigm.pipeline.plan import Clue, Move, Plan
 from aigm.pipeline.prepared import RUMOR_LIMIT, Goal, Rumor
 from aigm.pipeline.tables import ROW_LIMIT, Asked, Row, Table
 from aigm.pipeline.threats import Threat
-from aigm.ruleset import FOE_DISTANCE_MAX, JSON, START_DISTANCE, RulesPackError
+from aigm.ruleset import (
+    BREAK_POINTS,
+    FOE_BREAKS,
+    FOE_DISTANCE_MAX,
+    FOE_PURPOSE,
+    JSON,
+    START_DISTANCE,
+    RulesPackError,
+)
 
 _PACK_ID = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_-]*")
 _PLACE_ID = re.compile(r"[a-z0-9][a-z0-9_]*")
@@ -80,6 +88,11 @@ class StartFoe:
     name: str
     distance: int = 0
     """Meters from the party as the fight begins; 0 is melee (issue #620)."""
+    purpose: str = ""
+    """What they are there for, in one line, for the narrator (D-198)."""
+    breaks: str = ""
+    """When they give up the fight: one of ``BREAK_POINTS``, or empty for the rules' own
+    morale (D-198)."""
 
 
 def without_pace(summary: str) -> str:
@@ -1005,15 +1018,21 @@ def foe_entities(prefix: str, foes: Sequence[StartFoe], party_size: int) -> list
                         "name": name,
                         START_FOE: foe.kind,
                         **({START_DISTANCE: foe.distance} if foe.distance else {}),
+                        **({FOE_PURPOSE: foe.purpose} if foe.purpose else {}),
+                        **({FOE_BREAKS: foe.breaks} if foe.breaks else {}),
                     },
                 )
             )
     return made
 
 
+PURPOSE_WORDS = 20
+
+
 def _start_foes(rows: object, label: str, errors: list[str]) -> tuple[StartFoe, ...]:
-    """A start's ``foes``: each a ``kind``, a ``count``, an optional ``name`` (D-129) and an
-    optional ``distance`` in meters (issue #620).
+    """A start's ``foes``: each a ``kind``, a ``count``, an optional ``name`` (D-129), an
+    optional ``distance`` in meters (issue #620), and an optional ``purpose`` and ``breaks``
+    (D-198).
 
     The kind is the rules pack's; the ruleset checks it when the fight begins.
     """
@@ -1022,7 +1041,7 @@ def _start_foes(rows: object, label: str, errors: list[str]) -> tuple[StartFoe, 
         return ()
     foes: list[StartFoe] = []
     for row in rows:
-        if row.keys() - {"kind", "count", "name", "distance"}:
+        if row.keys() - {"kind", "count", "name", "distance", "purpose", "breaks"}:
             errors.append(f"{label}: a foe has unknown fields")
             continue
         kind = _text(row.get("kind"), f"{label} foe kind", errors)
@@ -1036,8 +1055,15 @@ def _start_foes(rows: object, label: str, errors: list[str]) -> tuple[StartFoe, 
         if not (type(distance) is int and 0 <= distance <= FOE_DISTANCE_MAX):
             errors.append(f"{label}: foe distance must be 0 to {FOE_DISTANCE_MAX} meters")
             continue
+        purpose, breaks = row.get("purpose", ""), row.get("breaks", "")
+        if not isinstance(purpose, str) or len(purpose.split()) > PURPOSE_WORDS:
+            errors.append(f"{label}: a foe's purpose is one line of at most {PURPOSE_WORDS} words")
+            continue
+        if breaks not in ("", *BREAK_POINTS):
+            errors.append(f"{label}: a foe breaks at one of {', '.join(BREAK_POINTS)}")
+            continue
         if kind is not None and name is not None:
-            foes.append(StartFoe(kind, count, name, distance))
+            foes.append(StartFoe(kind, count, name, distance, " ".join(purpose.split()), breaks))
     return tuple(foes)
 
 

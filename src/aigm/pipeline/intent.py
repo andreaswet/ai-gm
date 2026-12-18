@@ -16,7 +16,9 @@ from aigm.pipeline.minds import MINDS_SCHEMA
 from aigm.ruleset import (
     CREATURE_WORDS,
     DANGER_WORDS,
+    FOE_BREAKS,
     FOE_DISTANCE_MAX,
+    FOE_PURPOSE,
     JSON,
     START_DISTANCE,
     START_FOE,
@@ -360,6 +362,9 @@ def place_foe_deltas(
             free.remove(same)
             deltas.append(StateDelta("set", same, START_FOE, kind))
             deltas.append(StateDelta("set", same, WAITING_FOE, here))
+            for key in (FOE_PURPOSE, FOE_BREAKS):  # what the setting gave it (D-198)
+                if key in foe.attrs:
+                    deltas.append(StateDelta("set", same, key, foe.attrs[key]))
             continue
         eid = foe.id  # an ID already in use, by anyone, gets a free one
         eid = (

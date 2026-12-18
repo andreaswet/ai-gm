@@ -15,7 +15,7 @@ from aigm.core.delta import ENTITY_ID, PlaceLinkError
 from aigm.core.events import delta_to_json
 from aigm.core.names import entity_title
 from aigm.pipeline.apply import _apply_checked, _is_place_create
-from aigm.ruleset import JSON, Ruleset, StateDelta
+from aigm.ruleset import FOE_BREAKS, FOE_PURPOSE, JSON, Ruleset, StateDelta
 
 log = logging.getLogger("aigm.pipeline.turn")  # one logger for the whole turn, as before
 
@@ -38,6 +38,8 @@ LAST_PLACE = "last_place"
 """A character's last known place, kept by code only (D-032, golden rule 7)."""
 CODE_ONLY = (
     LAST_PLACE,
+    FOE_PURPOSE,
+    FOE_BREAKS,
     "founder",
     "sheet",
     "sheet_tries",

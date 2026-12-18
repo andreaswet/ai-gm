@@ -20,6 +20,15 @@ START_FOE = "start_foe"
 START_DISTANCE = "start_distance"
 """The attribute holding how far, in meters, a start foe stands when the fight begins (#620)."""
 
+FOE_PURPOSE = "foe_purpose"
+"""The attribute holding what a setting's foe is there for, in one line (D-198)."""
+
+FOE_BREAKS = "foe_breaks"
+"""The attribute holding when a setting's foe gives up the fight: one of
+:data:`BREAK_POINTS` (D-198). A ruleset that knows the idea applies it; others ignore it."""
+
+BREAK_POINTS = ("first_blood", "half", "never")
+
 FOE_DISTANCE_MAX = 100
 """The farthest a foe may start a fight from the party, in meters (#620)."""
 

@@ -221,3 +221,14 @@ def test_a_failed_call_is_logged_and_replays_the_same() -> None:
             player_id="pc",
         )
     assert again.state.campaign == result.state.campaign
+
+
+def test_a_beaten_plan_moves_no_further_and_offers_nothing_live() -> None:
+    state, _ = _prep(_state(), {**PROPOSAL, "campaign": []})
+    state = _apply(state, plan_upkeep(state, plans_of(state, None), UNITS))
+    assert state.campaign[PLAN]["live"] == ["p1-open"]
+    state.entities["orla_venn"].attrs["dead"] = True
+    state.clock = 6 * DAY  # every later move's day has come
+    state = _apply(state, plan_upkeep(state, plans_of(state, None), UNITS))
+    assert ended(state) == {"p1": BEATEN}
+    assert state.campaign[PLAN]["done"] == ["p1-open"] and state.campaign[PLAN]["live"] == []

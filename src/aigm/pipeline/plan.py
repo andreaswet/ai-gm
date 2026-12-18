@@ -185,7 +185,13 @@ def plan_upkeep(
         return []
     record, here, now = _record(state), _chain(state), today(state, units)
     by_id = {m.id: m for plan in plans for m in plan.moves}
+    for plan in plans:  # a dead foe ends the plan before any more of it happens
+        foe = state.entities.get(plan.foe) if plan.foe else None
+        if foe is not None and foe.attrs.get("dead") is True:
+            record["ended"].setdefault(plan.id, BEATEN)
     for plan in plans:
+        if plan.id in record["ended"]:
+            continue
         for move in plan.moves:
             if move.id not in record["done"] and move.day <= now:
                 record["done"].append(move.id)
@@ -200,11 +206,8 @@ def plan_upkeep(
     for plan in plans:
         if plan.id in record["ended"]:
             continue
-        foe = state.entities.get(plan.foe) if plan.foe else None
         final = next((m for m in plan.moves if m.final), None)
-        if foe is not None and foe.attrs.get("dead") is True:
-            record["ended"][plan.id] = BEATEN
-        elif final is None or final.id not in record["done"]:
+        if final is None or final.id not in record["done"]:
             continue
         elif final.id in record["shown"]:
             record["ended"][plan.id] = HEAD
@@ -218,6 +221,8 @@ def plan_upkeep(
             record["live"] = [mid for mid in record["live"] if mid != final.id]
         elif final.day < now:
             record["ended"][plan.id] = WON if plan.id != PACK else HEAD
+    over = {m.id for plan in plans if plan.id in record["ended"] for m in plan.moves}
+    record["live"] = [mid for mid in record["live"] if mid not in over]  # traces stay
     moved = written != [p.to_json() for p in written_plans(state)]
     if record == _record(state) and not moved:
         return []

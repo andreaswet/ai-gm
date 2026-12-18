@@ -27,6 +27,7 @@ from aigm.pipeline.prep import (
     FAILED,
     RETRY_TURNS,
     SECRETS,
+    kinds_with,
     needs_moves,
     prep_deltas,
     prep_due,
@@ -62,12 +63,14 @@ def _threat(**extra: object) -> dict:
         "moves": [_move(2)],
         "head": _move(4, "mill", "The rival comes for the deed."),
         "clues": [{"place": "inn", "text": "A purse with the rival's mark."}],
+        "kind": KIND,
         **extra,
     }
 
 
+KIND = {"threat": "rival", "ruin": "livelihood", "site": "settlement", "role": "schemer"}
 PROPOSAL = {
-    "adventure": _threat(new_foe="Orla Venn"),
+    "adventure": _threat(new_foe="Orla Venn", kind=KIND),
     "campaign": [
         {**_threat(), "who": "A cult wakes the old dam.", "head": _move(90, "mill")},
         {**_threat(), "who": "A lord taxes the vale.", "head": _move(120, "inn")},
@@ -123,7 +126,7 @@ def test_a_new_campaign_without_a_pack_plan_gets_a_live_adventure_threat() -> No
 
 
 def test_bad_proposals_are_refused_by_code_and_not_retried_every_turn() -> None:
-    bad_move = {**_threat(), "moves": [_move(0)], "head": _move(4, "nowhere")}
+    bad_move = {**_threat(kind=KIND), "moves": [_move(0)], "head": _move(4, "nowhere")}
     state, bad = _prep(_state(), {**PROPOSAL, "adventure": bad_move, "grows_from": ["ghost"]})
     reasons = " ".join(r for _, r in bad)
     assert "in_days must be" in reasons and "listed place" in reasons and "grows_from" in reasons
@@ -144,7 +147,8 @@ def test_a_beaten_threat_ends_and_the_next_one_cites_it() -> None:
     assert ended(state) == {"p1": BEATEN}
     assert prep_due(state, None, 2)
     with MemoryStore(":memory:") as memory:
-        pipeline, writer = _pipeline(memory, [{**PROPOSAL, "campaign": []}])
+        other = _threat(kind={**KIND, "threat": "cult", "role": "fanatic"})
+        pipeline, writer = _pipeline(memory, [{**PROPOSAL, "adventure": other, "campaign": []}])
         state.turn = 1
         after = pipeline.run("I rest.", state, 2).state
     new = [p for p in live_plans(after, None) if p.layer == ADVENTURE]
@@ -161,9 +165,12 @@ def test_an_unfinished_adventure_moves_up_and_can_get_new_moves() -> None:
     assert plan.layer == CAMPAIGN and not any(m.final for m in plan.moves)
     assert ended(state) == {} and needs_moves(state, None) == [plan]
     more = {"threat": "p1", "moves": [_move(3)], "head": _move(40, "mill")}
-    state, bad = prep_deltas_at(state, {**PROPOSAL, "campaign": [], "more_moves": [more]}, 7)
+    proposal = {"campaign": [], "more_moves": [more]}
+    state, bad = prep_deltas_at(state, proposal, 7)
     plan = next(p for p in written_plans(state) if p.id == "p1")
-    assert bad == [] and plan.moves[-1].final and plan.moves[-1].day == 47
+    assert (
+        bad == [(None, "a threat needs who")] and plan.moves[-1].final and plan.moves[-1].day == 47
+    )
     assert needs_moves(state, None) == []
 
 
@@ -272,3 +279,59 @@ def test_the_prep_step_reads_the_saved_story() -> None:
         state.turn = 8
         pipeline.run("I look around.", state, 1)
     assert "You came to the mill." in writer.calls[0].messages[-1]["content"]
+
+
+def test_an_adventure_too_close_to_a_recent_kind_is_refused() -> None:
+    state, _ = _prep(_state(), {**PROPOSAL, "campaign": []})
+    assert written_plans(state)[0].kind == ("rival", "livelihood", "settlement", "schemer")
+    state.entities["orla_venn"].attrs["dead"] = True
+    state = _apply(state, plan_upkeep(state, plans_of(state, None), UNITS))
+    again, bad = _prep(state, {**PROPOSAL, "campaign": []}, turn=2)
+    assert any("differs from each recent" in r for _, r in bad)
+    assert not any(p.layer == ADVENTURE for p in live_plans(again, None))
+    one_off = {**PROPOSAL, "campaign": [], "adventure": _threat(kind={**KIND, "threat": "cult"})}
+    _, bad = _prep(state, one_off, turn=2)
+    assert any("differs from each recent" in r for _, r in bad)
+    other = {**KIND, "threat": "cult", "role": "fanatic"}
+    proposal = {**PROPOSAL, "campaign": [], "adventure": _threat(kind=other)}
+    state, bad = _prep(state, proposal, turn=2)
+    assert bad == [] and written_plans(state)[-1].kind[0] == "cult"
+    _, bad = _prep(_state(), {**PROPOSAL, "adventure": _threat(kind={**KIND, "site": "moon"})})
+    assert any("listed word" in r for _, r in bad)
+
+
+def test_the_prep_step_is_told_recent_kinds_and_a_pack_may_add_words() -> None:
+    state, _ = _prep(_state(), {**PROPOSAL, "campaign": []})
+    from aigm.pipeline.prep import prep_slots
+
+    slots = prep_slots(state, None, ["pc"], 1, "")
+    assert (
+        slots["recent_kinds"]
+        == "- threat: rival, ruin: livelihood, site: settlement, role: schemer"
+    )
+    assert "kind: rival, livelihood" in slots["threats"]
+    kinds = kinds_with({"site": ("sky ship",)})
+    assert kinds["site"][-1] == "sky ship" and "ruin" in kinds["site"]
+    proposal = {**PROPOSAL, "adventure": _threat(kind={**KIND, "site": "sky ship"})}
+    deltas, bad = prep_deltas(proposal, _state(), None, ["pc"], 1, 1, kinds)
+    assert bad == []
+
+
+def test_a_pack_s_adventure_kinds_load(tmp_path: Path) -> None:
+    from aigm.session.settings import SettingPackError, load_setting_pack
+
+    folder = tmp_path / "vale"
+    folder.mkdir()
+    head = (
+        'name = "Vale"\n[[places]]\nid = "mill"\nname = "Mill"\nscale = "location"\n'
+        'description = "A mill."\n'
+    )
+    (folder / "setting.toml").write_text(head + '[adventure_kinds]\nsite = ["Sky Ship"]\n')
+    assert load_setting_pack(folder).adventure_kinds == {"site": ("sky ship",)}
+    (folder / "setting.toml").write_text(head + '[adventure_kinds]\nmood = ["grim"]\n')
+    try:
+        load_setting_pack(folder)
+    except SettingPackError:
+        pass
+    else:
+        raise AssertionError("an unknown list is refused")

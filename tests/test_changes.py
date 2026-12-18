@@ -130,3 +130,12 @@ def test_a_turn_keeps_the_record_and_replay_gives_the_same() -> None:
             player_id="pc",
         )
     assert changes(again.state) == record
+
+
+def test_a_failed_task_is_recorded_as_failed_not_cleared() -> None:
+    before = _state()
+    before.entities["mill"].attrs["tasks"] = [{"id": "rite", "name": "the rite", "status": "open"}]
+    after = copy.deepcopy(before)
+    after.entities["mill"].attrs["tasks"][0]["status"] = "failed"
+    after = _set(after, change_deltas(before, after, (), 3))
+    assert changes(after)["mill"] == ["Day 3: failed: the rite"]

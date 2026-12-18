@@ -57,7 +57,8 @@ def _fold(lines: list[str]) -> list[str]:
 
 
 def _cleared(before: GameState, after: GameState) -> list[tuple[str, str]]:
-    """Tasks and things in the way at a place that were open and are done now."""
+    """Tasks and things in the way at a place that were open and are done (cleared) or
+    failed now."""
     rows = []
     for pid, place in sorted(after.entities.items()):
         old = before.entities.get(pid)
@@ -75,7 +76,8 @@ def _cleared(before: GameState, after: GameState) -> list[tuple[str, str]]:
                     and row.get("status", "open") != "open"
                     and was.get(row.get("id")) == "open"
                 ):
-                    rows.append((pid, f"cleared: {row.get(label) or row.get('id')}"))
+                    word = "failed" if row.get("status") == "failed" else "cleared"
+                    rows.append((pid, f"{word}: {row.get(label) or row.get('id')}"))
     return rows
 
 

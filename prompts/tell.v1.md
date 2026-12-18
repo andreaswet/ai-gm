@@ -1,0 +1,1 @@
+Something found here is trapped, and code keeps the trap: $what. Show its tell this turn, plain enough that the player can act on it, such as a wire, a smell or fresh scratches. It has not sprung and harms nobody this turn. Add no harm or roll of your own.

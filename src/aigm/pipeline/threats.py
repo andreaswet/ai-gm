@@ -7,6 +7,7 @@ time or more (a search, a rest, a roll that costs time), the ruleset's second cl
 or whose roll failed; by two when the roll came out at its worst (D-187): the ruleset's
 ``setback``. A turn's rise is the larger of the two, never both.
 At 6 the threat strikes: the narrator is told so this turn, and the counter goes back to 1.
+It never strikes without a turn at 5 first, where the narrator shows a sign of it (D-196).
 The narrator sees the level every turn and only tells it; the player sees a short line.
 """
 
@@ -48,6 +49,7 @@ def threat_deltas(
     threats: Mapping[str, Threat],
     units: Sequence[ClockUnit],
     setback: object = None,
+    sign: str = "",
 ) -> tuple[list[StateDelta], str]:
     """This turn's change to the counter, and the narrator's line. ``setback`` is the
     resolution's (D-187): 1 for a failed roll, 2 for its worst result."""
@@ -57,13 +59,18 @@ def threat_deltas(
     now = level(after, place)
     step = units[1].size if len(units) > 1 else None
     rise = 1 if step is not None and after.clock - before.clock >= step else 0
+    was = now
     now += max(rise, setback if setback in (1, 2) else 0)
+    if now >= TOP and was < TOP - 1:
+        now = TOP - 1  # a sign before a strike (D-196): never past the last step unseen
     threat, name = threats[place], entity_title(after.entities[place].attrs) or place
     if now >= TOP:
         line = f"Threat at {name}: {threat.text} It strikes now: {threat.strikes}"
         now = 1
     else:
         line = f"Threat at {name}: {threat.text} Level {now} of {TOP}; it strikes at {TOP}."
+        if now == TOP - 1:
+            line += " " + sign  # the narrator's part on showing it first (D-196)
     deltas = []
     if now != level(after, place) or place not in ((after.campaign or {}).get(THREATS) or {}):
         counters = {**((after.campaign or {}).get(THREATS) or {}), place: now}

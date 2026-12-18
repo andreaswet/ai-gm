@@ -125,7 +125,7 @@ def _intent_schema(
             "kind",
             "foes",
             "surprise",
-            *(k for k in ("quiet", "touches_find") if k in (extra or {})),
+            *(k for k in ("quiet", "talking", "touches_find") if k in (extra or {})),
         ],
         "properties": {
             "kind": {

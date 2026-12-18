@@ -185,3 +185,19 @@ def test_someone_made_and_killed_in_one_turn_is_recorded() -> None:
     after.entities["traveler"].attrs["last_place"] = "inn"
     after = _set(after, change_deltas(before, after, (), 2))
     assert changes(after) == {"inn": ["Day 2: a traveler died"]}
+
+
+def test_two_alike_lines_are_two_events_to_tell() -> None:
+    state = _state("mill")
+    for n in (1, 2):
+        before = copy.deepcopy(state)
+        state.add(Entity(f"guard{n}", "character", {"label": "a guard", "home": "mill"}))
+        before.add(copy.deepcopy(state.entities[f"guard{n}"]))
+        state.entities[f"guard{n}"].attrs["dead"] = True
+        state.scene = Scene("inn" if n == 2 else "mill", ["pc"])
+        state = _set(state, change_deltas(before, state, (), 2))
+        if n == 1:
+            state.scene = Scene("inn", ["pc"])
+    state.scene = Scene("mill", ["pc"])
+    text, _ = return_brief(state, "GUIDE")
+    assert text == "\nGUIDE\n- Day 2: a guard died"  # only the second, unheard one

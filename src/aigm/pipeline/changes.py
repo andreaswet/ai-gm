@@ -25,7 +25,8 @@ from aigm.ruleset import StateDelta
 
 CHANGES = "changes"
 TOLD = "changes_told"
-"""The latest line the narrator was told of, by place."""
+"""How many of a place's lines the narrator was told of, by place: a count, so two alike
+lines stay two events."""
 KEPT = 8
 """Lines a place or threat keeps; the oldest fold into a count first."""
 SHOWN = 4
@@ -122,14 +123,13 @@ def change_deltas(
         return []
     record, told = changes(after), _told(after)
     here = after.scene.location
-    earlier = record.get(here or "", [])
-    caught_up = not earlier or told.get(here or "") == earlier[-1]
+    caught_up = told.get(here or "", 0) >= _total(record.get(here or "", []))
     for key, text in rows:
         record[key] = _fold([*record.get(key, []), f"Day {day}: {text}"])
     if here and caught_up and any(key == here for key, _ in rows):
         # The party was there and had heard all before: nothing new to tell on a return.
         # Lines it never heard stay unread.
-        told[here] = record[here][-1]
+        told[here] = _total(record[here])
     value = {**(after.campaign or {}), CHANGES: record}
     if told:
         value[TOLD] = told
@@ -143,20 +143,28 @@ def return_brief(state: GameState, guide: str) -> tuple[str, list[StateDelta]]:
     here = state.scene.location
     lines = changes(state).get(here or "", [])
     told = _told(state)
-    if not here or not lines or told.get(here) == lines[-1]:
+    unread = _total(lines) - told.get(here or "", 0)
+    if not here or unread <= 0:
         return "", []
-    new = lines[lines.index(told[here]) + 1 :] if told.get(here) in lines else lines
-    new = [line for line in new if not FOLDED.fullmatch(line)][-SHOWN:]
-    told[here] = lines[-1]
+    real = [line for line in lines if not FOLDED.fullmatch(line)]
+    new = real[-min(unread, SHOWN) :]
+    told[here] = _total(lines)
     delta = StateDelta("set", CAMPAIGN_TARGET, "", {**(state.campaign or {}), TOLD: told})
-    if not new:
-        return "", [delta]
     return f"\n{guide}\n" + "\n".join(f"- {line}" for line in new), [delta]
 
 
-def _told(state: GameState) -> dict[str, str]:
+def _total(lines: Sequence[str]) -> int:
+    """How many lines were ever written to a list: those folded away and those kept."""
+    folded = FOLDED.fullmatch(lines[0]) if lines else None
+    return (int(folded.group(1)) if folded else 0) + len(lines) - (1 if folded else 0)
+
+
+def _told(state: GameState) -> dict[str, int]:
+    """How many of each place's lines the narrator was told of, by place."""
     told = (state.campaign or {}).get(TOLD)
-    return dict(told) if isinstance(told, dict) else {}
+    if not isinstance(told, dict):
+        return {}
+    return {k: v for k, v in told.items() if type(v) is int}
 
 
 def changes_text(state: GameState) -> str:

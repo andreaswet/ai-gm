@@ -95,7 +95,7 @@ characters.
   is the one place that may show folder names, file sizes and storage figures.
 - Rules words come from the ruleset or the pack, never from core or a template
   (golden rule 2). A template shows what the ruleset gives it.
-- Verb first, then the target: "Attack [Marsh orc]".
+- Verb first, then the target: "Attack [Marsh orc]". When every button in a fight group aims at the same one target, the group heading names it once ("Attacks on Marsh orc") and the group is labelled by that heading for screen readers (D-200).
 - Each choice says in one plain line what it does and what it costs. The safe
   or usual choice looks like the default button; the risky one does not.
 - Each condition or effect says what it harms: "Worn: Might rolls".
@@ -106,9 +106,19 @@ characters.
 ## 6. Phone and desktop
 
 - Check every changed screen at **390 × 844** (phone) and **1440 × 900**
-  (desktop). The phone layout starts at `max-width: 43rem`; the docked rolls
-  start at `min-width: 80rem` (D-076).
-- On a phone, buttons that open drawers sit in one row. No floating edge tabs.
+  (desktop). The phone layout starts at `max-width: 43rem`. From
+  `min-width: 80rem` the play page is an open book, with the place, opening and people
+  on the left page and the story on the right; in a fight the people stay a narrow list
+  so the fight panel fits beside the story (D-190).
+- Buttons that open drawers sit in one row. No floating edge tabs: Dice is in the tool row
+  on every screen (D-190).
+- In the story, a turn's rolls open from a die button inside its result box; its name for
+  screen readers is "Show the dice". Result boxes share one width so the die buttons line up.
+  From 80rem a fight shows one "Turn order" section (one line per fighter: name and position,
+  whoever acts now in red; HP stays in the rail beside it) above the buttons, and the fight
+  sidebar is compact enough that every action fits on a 1280 x 900 screen; with three or more in the fight it
+  moves under the buttons so the actions stay in view. Below 80rem the order is a one-line
+  strip at the top of the panel (D-200).
 - Maps and boards open full-screen on a tap on a phone.
 - A campaign's pages show the tabs Play, Sheet and Map (when there is a map) and a
   cogwheel in the top bar, not the campaign's name. The cogwheel opens the settings
@@ -137,6 +147,9 @@ characters.
 
 - Every colour, corner and shadow comes from the tokens at the top of
   `theme.css` (D-074). No new rule names a colour.
+- The play page is an open book on leather (D-190): grain and a gilt double
+  rule on the pages, the player's words as a red rubric, rolls as a tinted slip,
+  framed upright portraits. Words that sit on the leather use `--on-leather`.
 - Check every changed screen in both themes.
 
 ## 8. Readable and reachable

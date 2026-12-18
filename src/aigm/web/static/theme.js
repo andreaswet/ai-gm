@@ -25,3 +25,27 @@ document.addEventListener("click", (event) => {
   const opener = event.target.closest("[data-opens]");
   if (opener) document.getElementById(opener.dataset.opens)?.showModal();
 });
+
+// Page changes animate only into the play page, where a fight opens or closes (D-200).
+// A change cut short by a fast click is not an error.
+function quiet(change) {
+  for (const step of [change?.ready, change?.finished, change?.updateCallbackDone]) {
+    step?.catch(() => {});
+  }
+}
+window.addEventListener("pageswap", (event) => quiet(event.viewTransition));
+window.addEventListener("pagereveal", (event) => {
+  quiet(event.viewTransition);
+  if (event.viewTransition && !document.body?.classList.contains("web-play")) {
+    try {
+      event.viewTransition.skipTransition();
+    } catch {
+      // Already finished.
+    }
+  }
+});
+window.addEventListener("unhandledrejection", (event) => {
+  if (event.reason?.name === "InvalidStateError" && /[Tt]ransition/.test(event.reason.message)) {
+    event.preventDefault();
+  }
+});

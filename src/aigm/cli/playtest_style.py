@@ -28,7 +28,7 @@ STYLE_KINDS = (
     "spent in scene",
 )
 BANNED = re.compile(r"[\u2014\u2013]")
-"""Dashes a turn must not contain (D-071; the word list was dropped in D-189)."""
+"""Dashes a turn must not contain (D-071; the word list was dropped in D-190)."""
 OMINOUS = re.compile(
     r"\b(?:something|someone|somewhere|watching|watched|waiting|unseen|shadows?|darkness"
     r"|lurk\w*|ominous|foreboding|not alone|yet to come|little do|unaware|stirs?)\b",

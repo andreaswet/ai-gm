@@ -100,9 +100,13 @@ def buttons(rules: D20DR, actor: str, state: JSON) -> tuple[Button, ...]:
     if up:
         label = f"Attack with the {weapon.name}" if weapon else "Attack"
         reason = f"The {weapon.name} is not loaded" if unloaded and weapon else ""
-        out.append(Button("attack", label, not reason, reason, up))
+        out.append(Button("attack", label, not reason, reason, up, group="attack"))
         if weapon is not None and weapon.close is not None and not unloaded:
-            out.append(Button("attack_close", f"Fire the {weapon.name} up close", options=up))
+            out.append(
+                Button(
+                    "attack_close", f"Fire the {weapon.name} up close", options=up, group="attack"
+                )
+            )
     if unloaded and weapon is not None:
         shot = sheet.carries(char, rules.pack.gear.shot)
         out.append(
@@ -115,7 +119,7 @@ def buttons(rules: D20DR, actor: str, state: JSON) -> tuple[Button, ...]:
         )
     conditions = rules.pack.gear.conditions
     if any(c in conditions and conditions[c].escape for c in effects.active(char, clock)):
-        out.append(Button("escape", "Break free"))
+        out.append(Button("escape", "Break free", group="defend"))
     treat = _treat_button(rules, actor, state)
     if treat is not None:
         out.append(treat)

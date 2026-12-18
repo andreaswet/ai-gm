@@ -30,26 +30,38 @@
 
 :root {
   color-scheme: light;
-  --canvas: #e9e0cf;
-  --paper: #fbf6ea;
-  --facing-paper: #f3ead6;
-  --card: #fffaf0;
-  --paper-edge: #dccfb4;
-  --rule: #a8987b;
-  --ink: #26211c;
-  --muted: #625446;
-  --binding: #2a211c;
-  --on-binding: #f4ead6;
-  --shadow: #3a281a1a;
-  --red: #7b2c2d;
-  --red-dark: #5c1f23;
-  --on-red: #fbf6ea;
-  --gold: #a8792a;
-  --pool: #34567a;
+  --canvas: #e6d9bd;
+  --paper: #f4e9cf;
+  --facing-paper: #ead9b4;
+  --card: #f9f0dc;
+  --paper-edge: #c9b184;
+  --rule: #a08a62;
+  --ink: #2b1f15;
+  --muted: #54422f;
+  --binding: #3b2116;
+  --on-binding: #f4e6c4;
+  --shadow: #3a221040;
+  --red: #8a2119;
+  --red-dark: #6b1812;
+  --on-red: #fbf2dc;
+  --gold: #a87e2e;
+  --gold-hi: #e2c06e;
+  --pool: #2b4f86;
+  /* The play page lies on a leather cover; its pages have grain (D-190). */
+  --leather: #4a2a1c;
+  --leather-2: #2e1810;
+  --leather-grain: #ffffff06;
+  --leather-shade: #00000055;
+  --on-leather: #e9cf8a;
+  --spine: #3a22104d;
+  --paper-grain:
+    radial-gradient(circle at 12% 8%, #a0742e1f 0 3rem, transparent 7rem),
+    radial-gradient(circle at 90% 96%, #a0742e1a 0 4rem, transparent 10rem),
+    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3'/><feColorMatrix values='0 0 0 0 .35 0 0 0 0 .25 0 0 0 0 .12 0 0 0 .14 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
   --marker-party: #34567a; /* fight-board markers keep these colours in both themes */
   --marker-foe: #7b2c2d;
   --bad: var(--red);
-  --good: #2e5a36;
+  --good: #33644d;
   --radius: .5rem;
   --radius-lg: .75rem;
   --lift: 0 1px 2px var(--shadow), 0 .5rem 1.5rem var(--shadow);
@@ -73,24 +85,34 @@
 /* The dark look: theme.js sets data-theme from the saved choice or the device setting. */
 [data-theme="dark"] {
   color-scheme: dark;
-  --canvas: #12100e;
-  --paper: #1c1815;
-  --facing-paper: #231e1a;
-  --card: #29231e;
-  --paper-edge: #3b322a;
-  --rule: #5a4d40;
-  --ink: #ece3d0;
-  --muted: #a99b85;
-  --binding: #0d0b0a;
-  --on-binding: #ece3d0;
-  --shadow: #00000059;
-  --red: #dba74a;
-  --red-dark: #e8b866;
-  --on-red: #1a1410;
-  --gold: #dba74a;
-  --pool: #7fa6d1;
-  --bad: #de6f66;
-  --good: #86c995;
+  --canvas: #15100c;
+  --paper: #2a2119;
+  --facing-paper: #221a13;
+  --card: #31271d;
+  --paper-edge: #4c3b28;
+  --rule: #6b5840;
+  --ink: #eadcc0;
+  --muted: #c4b294;
+  --binding: #1d120c;
+  --on-binding: #eadcc0;
+  --shadow: #000000a0;
+  --red: #e5876c;
+  --red-dark: #efa088;
+  --on-red: #1b120c;
+  --gold: #c9a04c;
+  --gold-hi: #f0d28a;
+  --pool: #8fb0e6;
+  --bad: #ef8577;
+  --good: #8cc7a6;
+  --leather: #1d120c;
+  --leather-2: #0b0705;
+  --leather-grain: #ffffff05;
+  --leather-shade: #00000080;
+  --on-leather: #e9cf8a;
+  --spine: #00000066;
+  --paper-grain:
+    radial-gradient(circle at 12% 8%, #c9a04c0d 0 3rem, transparent 7rem),
+    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3'/><feColorMatrix values='0 0 0 0 1 0 0 0 0 .9 0 0 0 0 .7 0 0 0 .05 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -615,38 +637,6 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
   font-size: .8125rem;
   text-decoration: underline;
   cursor: pointer;
-}
-
-/* A slim tab on the right edge opens the dice panel on wider screens, also during a pause. */
-.dice-tab {
-  position: fixed;
-  /* Physical sides: the vertical text turns inline and block around. */
-  right: 0;
-  top: 40%;
-  z-index: 5;
-  width: 2.75rem;
-  min-height: 5rem;
-  padding: var(--space-3) 0;
-  border: var(--stroke) solid var(--rule);
-  border-right: 0;
-  border-radius: var(--radius) 0 0 var(--radius);
-  background: var(--card);
-  color: var(--red);
-  font-size: .8125rem;
-  font-weight: 700;
-  letter-spacing: .12em;
-  text-transform: uppercase;
-  writing-mode: vertical-rl;
-  cursor: pointer;
-  box-shadow: var(--lift);
-}
-.dice-tab:hover { background: var(--facing-paper); }
-/* On a phone the tab would cover the ends of story lines, so a Dice button in the row above
-   the text box opens the panel instead (ui-guide §6: no floating edge tabs on a phone). */
-.composer-tools .dice-open { display: none; }
-@media (max-width: 43rem) {
-  .dice-tab { display: none; }
-  .composer-tools .dice-open { display: inline-flex; }
 }
 
 .dice-turn + .dice-turn { margin-block-start: var(--space-5); }
@@ -1731,13 +1721,13 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
     border-radius: var(--radius-lg) var(--radius-lg) 0 0;
     background: var(--paper);
   }
-  .web-play .single-play > :is(.composer, .notice) {
+  .web-play .single-play > :is(.composer, .notice, .play-on) {
     grid-area: 2 / 2;
     border: var(--stroke) solid var(--paper-edge);
     border-radius: 0 0 var(--radius-lg) var(--radius-lg);
     background: var(--facing-paper);
   }
-  .web-play .single-play > .notice { padding: var(--space-3) var(--page-pad); }
+  .web-play .single-play > :is(.notice, .play-on) { padding: var(--space-3) var(--page-pad); }
   .web-play :is(.scene-rail, .fight-panel) {
     align-self: start;
     inline-size: min(100%, 21rem);
@@ -1754,7 +1744,7 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
     display: block;
     position: sticky;
     inset-block-end: 0;
-    block-size: var(--space-5);
+    block-size: var(--space-4);
     margin-block-start: calc(-1 * var(--space-2));
     background: linear-gradient(transparent, var(--canvas));
     pointer-events: none;
@@ -2273,4 +2263,524 @@ details[open] > summary.group-head::after { content: "–"; }
   justify-self: start;
   border: var(--stroke) solid var(--rule);
   border-radius: var(--radius);
+}
+
+/* The richer book (D-190): the play page is an open book on a leather cover. Pages carry
+   grain and a gilt double rule, the player's words are a red rubric, rolls are a gloss under
+   them, and portraits are framed like miniatures. Only tokens name colours. */
+/* The root gets a plain colour so the leather paints on the fixed body itself, not on a
+   zero-height root. */
+html:has(> body.web-play) { background: var(--leather-2); }
+.web-play {
+  background:
+    radial-gradient(ellipse at 50% 40%, transparent 40%, var(--leather-shade)),
+    repeating-linear-gradient(37deg, var(--leather-grain) 0 2px, transparent 2px 5px),
+    linear-gradient(var(--leather), var(--leather-2));
+}
+.web-play .masthead { border-block-end: 0; background: none; color: var(--on-leather); }
+.web-play .campaign-tabs a { font: 600 1.3rem/1 var(--display); }
+.web-play .campaign-tabs a[aria-current="page"] { border-block-end-color: transparent; font-weight: 700; }
+.web-play .campaign-tabs a[aria-current="page"]::before,
+.web-play .campaign-tabs a[aria-current="page"]::after {
+  content: "❦";
+  margin-inline: var(--space-2);
+  color: var(--gold);
+  font-size: .85rem;
+  font-style: normal;
+}
+.web-play .single-play {
+  position: relative;
+  background-color: var(--paper);
+  background-image: var(--paper-grain);
+}
+/* The gilt double rule round the page; it never takes a tap. */
+.web-play .single-play::after {
+  content: "";
+  position: absolute;
+  inset: var(--space-2);
+  border: 3px double var(--gold);
+  pointer-events: none;
+}
+.web-play .scene-rail, .web-play .composer { background: none; }
+.web-play .composer { border-block-start: var(--stroke) solid var(--paper-edge); }
+
+/* The place: its name in red, centred, with the time as a quiet line and a flourish. */
+.web-play .scene-overview { text-align: center; border-block-end: 0; }
+.web-play .scene-overview h1 { color: var(--red); font-weight: 600; }
+.web-play .scene-overview .game-clock {
+  margin-block-start: var(--space-2);
+  font: 1.1rem var(--display);
+  letter-spacing: 0;
+  text-transform: none;
+}
+.web-play .scene-overview::after {
+  content: "⁘ ❦ ⁘";
+  display: block;
+  margin-block-start: var(--space-3);
+  color: var(--gold);
+  letter-spacing: .5rem;
+}
+.web-play .scene-overview :is(.place-description, .threat-line, .place-line) { text-align: start; }
+
+/* The opening letter is an illuminated initial. */
+.web-play .drop-cap::first-letter {
+  margin: .3rem var(--space-3) 0 0;
+  padding: .45rem .5rem .35rem;
+  border: 3px double var(--gold-hi);
+  background: var(--red);
+  color: var(--on-red);
+  font: 700 3.6rem/.8 var(--display);
+}
+.web-play .ornament { color: var(--gold); }
+.web-play .ornament .imprint { inline-size: auto; block-size: auto; border: 0; background: none; transform: none; }
+.web-play .ornament .imprint::before { content: "❦"; }
+
+/* The player's words: a rubric with a pilcrow in the margin. */
+.web-play .margin-note {
+  position: relative;
+  inline-size: auto;
+  margin: var(--space-3) 0 var(--space-2);
+  padding: 0 0 0 var(--space-6);
+  border: 0;
+}
+.web-play .margin-note::before {
+  content: "¶";
+  position: absolute;
+  inset-inline-start: var(--space-1);
+  inset-block-start: -.1rem;
+  color: var(--red);
+  font: 700 1.6rem/1 var(--display);
+}
+.web-play .margin-note .kicker { font-size: .8125rem; letter-spacing: 0; text-transform: none; }
+/* The one italic on the page: what the player said. */
+.web-play .margin-note blockquote { font: italic 600 1.45rem/1.3 var(--display); }
+/* What the dice decided: an upright slip with a gilt edge, set apart from words and story. */
+.web-play .margin-note .roll-slip {
+  display: block;
+  inline-size: fit-content;
+  max-inline-size: 100%;
+  margin-block-start: var(--space-2);
+  padding: var(--space-2) var(--space-4) var(--space-2) var(--space-3);
+  border: 0;
+  border-inline-start: 3px solid var(--gold);
+  border-radius: 0 var(--radius) var(--radius) 0;
+  background: var(--facing-paper);
+  color: var(--ink);
+  font: .9rem/1.5 var(--serif);
+}
+.web-play .margin-note .roll-slip :is(dt, dd) { display: inline; }
+.web-play .margin-note .roll-slip .attack-row { display: block; }
+.web-play .margin-note .roll-slip dt { color: var(--ink); font-weight: 600; }
+.web-play .margin-note .roll-slip dd { margin-inline: .4em var(--space-4); }
+.web-play .margin-note .roll-slip strong { color: var(--red); }
+.web-play .margin-note .roll-slip .attack-row + .attack-row { margin: 0; padding: 0; border: 0; }
+.web-play .margin-note .dice-link { display: inline-block; margin-inline-start: var(--space-3); vertical-align: middle; }
+/* The slip and "Show the dice" share a line, so a roll takes one row, not two. */
+.web-play .margin-note .roll-slip { display: inline-block; vertical-align: middle; }
+.web-play .turn + .ornament { margin-block: var(--space-2); }
+.web-play .turn > .prose + .prose { margin-block-start: var(--space-2); }
+.web-play .place-description { color: var(--ink); }
+
+/* One button shape on the page: the same corner and a red edge; the main one is filled. */
+.web-play :is(.button, .fight-pick > summary) { border-radius: var(--radius); }
+.web-play .button:is(.secondary, .quiet) { border-color: currentColor; }
+.web-play .button:not(.secondary, .quiet) { box-shadow: 0 2px 0 var(--red-dark); }
+
+/* The writing desk: tools, the text and Send are one framed control. */
+.web-play .composer-tools:has(.button, .acts-note) {
+  margin: 0;
+  padding: var(--space-2);
+  border: 3px double var(--gold);
+  border-block-end: var(--stroke) solid var(--paper-edge);
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  background: var(--card);
+}
+.web-play .composer-tools .button { min-block-size: 2.75rem; padding-block: 0; }
+/* Without a text box (a waiting roll, the end) the tool row is a small panel of its own. */
+.web-play .single-play > .composer-tools { inline-size: fit-content; border-block-end: 3px double var(--gold); border-radius: var(--radius-lg); }
+.web-play .say-box {
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
+  border: 3px double var(--gold);
+  border-radius: var(--radius-lg);
+}
+.web-play .composer-tools:has(.button, .acts-note) ~ .say-box { border-block-start: 0; border-radius: 0 0 var(--radius-lg) var(--radius-lg); }
+.web-play .composer-tools { flex-wrap: wrap; }
+.web-play .composer-tools .acts-note { flex-basis: 100%; }
+.web-play .say-box textarea { padding-inline: 0; }
+.web-play .say-box textarea::placeholder { font-style: normal; }
+
+/* The left page's place and opening show only in the open book (wide screens). */
+.web-play .page-scene { display: none; }
+
+/* Loot: a line of the story with one button per thing; no box, no picker. */
+.web-play .finds:has(.find-line) { margin-block-start: var(--space-4); padding-block-start: var(--space-3); border-block-start: var(--stroke) solid var(--paper-edge); }
+.web-play .find-line { font: 600 1.3rem/1.3 var(--display); }
+.web-play .finds .fight-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-block-start: var(--space-2); }
+.web-play .finds .fight-actions > .find-pick { flex: 0 1 auto; min-inline-size: 0; max-inline-size: 100%; }
+.web-play .finds .fight-actions .button { inline-size: auto; max-inline-size: 100%; padding-inline: var(--space-4); white-space: normal; text-align: start; }
+.web-play .find-more { flex-basis: 100%; }
+.web-play .find-more > summary { min-block-size: 2.75rem; align-content: center; }
+
+/* Portraits are framed like miniatures: upright, with a gilt double frame. */
+.web-play .name-plate.in-party :is(.face, .plate-portrait) {
+  inline-size: 4.5rem;
+  block-size: 5.75rem;
+  aspect-ratio: auto;
+  border: 2px solid var(--gold);
+  border-radius: 2px;
+  box-shadow: 0 0 0 2px var(--paper), 0 0 0 3px var(--gold), 0 3px 8px var(--shadow);
+  object-position: center 15%;
+}
+.web-play .acts-pick { border-radius: 2px; }
+.web-play .acts-pick[aria-pressed="true"] :is(.face, .plate-portrait) { border-color: var(--red); box-shadow: 0 0 0 2px var(--paper), 0 0 0 4px var(--red); }
+.web-play .acts-pick[aria-pressed="true"] { box-shadow: none; }
+.web-play .name-plate strong { font: 700 1.2rem/1.1 var(--display); }
+
+@media (max-width: 43rem) {
+  .web-play .campaign-tabs a[aria-current="page"]::before,
+  .web-play .campaign-tabs a[aria-current="page"]::after { content: none; }
+  .web-play .single-play { margin-inline: var(--space-2); border-radius: var(--radius) var(--radius) 0 0; }
+  .web-play .single-play::after { inset: var(--space-1) var(--space-1) 0; border-block-end: 0; }
+  .web-play .scene-rail { margin-inline: var(--space-2); }
+  /* On a phone a party card lies on its side: framed portrait, then name and bars. */
+  .web-play .cast-list > .name-plate:not(.foe) {
+    display: grid;
+    grid-template-columns: 2.9rem minmax(0, 1fr);
+    grid-template-rows: auto auto auto;
+    align-content: center;
+    column-gap: var(--space-2);
+    flex: 0 0 9.5rem;
+  }
+  .web-play .cast-list > .name-plate > :is(.face, .plate-portrait, .profile-open, .acts-pick) { grid-row: 1 / span 3; grid-column: 1; }
+  .web-play .cast-list > .name-plate :is(.face, .plate-portrait) {
+    inline-size: 2.9rem;
+    block-size: 3.7rem;
+    font-size: 1.5rem;
+  }
+  .web-play .cast-list > .name-plate strong { order: 0; grid-column: 2; font-size: 1.15rem; text-align: start; }
+  .web-play .cast-list > .name-plate > .cast-health { grid-column: 2; }
+  /* With the portraits hidden (an open fight or a waiting roll) the card is one column. */
+  .web-play .single-play:has(.fight-panel[open], .waiting-panel) .cast-list > .name-plate:not(.foe) { grid-template-columns: minmax(0, 1fr); }
+  .web-play .single-play:has(.fight-panel[open], .waiting-panel) .cast-list > .name-plate > :is(strong, .cast-health) { grid-column: 1; }
+  .web-play .say-box textarea { font-size: 1.2rem; }
+}
+
+@media (min-width: 80rem) {
+  /* An open book: the people on the left page, the story on the right, the spine between. */
+  .web-play .single-play { column-gap: 0; background: none; }
+  .web-play .single-play::after { content: none; }
+  .web-play :is(.scene-rail, .play-scroll, .single-play > .composer, .single-play > .notice, .single-play > .play-on) {
+    background-color: var(--paper);
+    background-image: var(--paper-grain);
+    border-color: var(--gold);
+  }
+  .web-play .scene-rail {
+    align-self: stretch;
+    max-block-size: none;
+    border: 3px double var(--gold);
+    border-inline-end: 0;
+    border-radius: var(--radius-lg) 0 0 var(--radius-lg);
+    box-shadow: inset -2.5rem 0 2.5rem -2rem var(--spine);
+  }
+  .web-play .play-scroll {
+    border: 3px double var(--gold);
+    border-block-end: 0;
+    border-radius: 0 var(--radius-lg) 0 0;
+    box-shadow: inset 2.5rem 0 2.5rem -2rem var(--spine);
+  }
+  .web-play .single-play > :is(.composer, .notice, .play-on) {
+    border: 3px double var(--gold);
+    border-block-start: var(--stroke) solid var(--paper-edge);
+    border-radius: 0 0 var(--radius-lg) 0;
+    box-shadow: inset 2.5rem 0 2.5rem -2rem var(--spine);
+  }
+  /* Out of a fight the two pages share the width. In a fight the people stay a narrow
+     list beside the story so the fight panel fits on the right. */
+  .web-play .single-play:not(:has(.fight-panel)) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, calc(var(--measure) + 2 * var(--page-pad)));
+    inline-size: min(100%, 88rem);
+    margin-inline: auto;
+  }
+  .web-play .single-play:not(:has(.fight-panel)) .scene-rail {
+    display: flex;
+    flex-direction: column;
+    justify-self: stretch;
+    inline-size: auto;
+    padding: var(--space-7) var(--space-6) var(--space-5);
+  }
+  /* The left page: the place, the opening, then the people as a row of framed portraits. */
+  .web-play .single-play:not(:has(.fight-panel)) .page-scene { display: block; text-align: center; }
+  .web-play .single-play:not(:has(.fight-panel)) .page-runner { color: var(--muted); font: 1.1rem var(--display); }
+  .web-play .single-play:not(:has(.fight-panel)) .page-title { margin-block-start: var(--space-2); color: var(--red); font: 600 clamp(2.4rem, 3.4vw, 3.2rem)/1 var(--display); text-wrap: balance; }
+  .web-play .single-play:not(:has(.fight-panel)) .page-title::after { content: "⁘ ❦ ⁘"; display: block; margin-block: var(--space-3) var(--space-4); color: var(--gold); font-size: 1rem; letter-spacing: .5rem; }
+  .web-play .single-play:not(:has(.fight-panel)) .page-scene :is(.page-opening, .page-look) { text-align: start; }
+  .web-play .single-play:not(:has(.fight-panel)) .page-look { margin-block-start: var(--space-4); font-style: italic; line-height: 1.45; }
+  /* Their copies in the story hide; the story's heading stays for screen readers. */
+  .web-play .single-play:not(:has(.fight-panel)):has(.page-scene) .scene-overview :is(h1, .game-clock) {
+    position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+  }
+  .web-play .single-play:not(:has(.fight-panel)):has(.page-scene) .scene-overview::after,
+  .web-play .single-play:not(:has(.fight-panel)):has(.page-scene) .scene-overview > .place-description,
+  .web-play .single-play:not(:has(.fight-panel)):has(.page-opening) .story > .drop-cap { display: none; }
+  .web-play .single-play:not(:has(.fight-panel)):has(.page-scene) .scene-overview { margin: 0; padding: 0; }
+  .web-play .single-play:not(:has(.fight-panel)) .scene-rail > h2 {
+    position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+  }
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list {
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: var(--space-5) var(--space-4);
+    margin-block: auto;
+    padding-block-start: var(--space-5);
+  }
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list > .name-plate,
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list > .name-plate.in-party {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-1);
+    inline-size: 7.25rem;
+    min-inline-size: 0;
+    padding: 0;
+    text-align: center;
+  }
+  .web-play .single-play:not(:has(.fight-panel)) .name-plate + .name-plate { border: 0; }
+  .web-play .single-play:not(:has(.fight-panel)) .cast-divider { display: none; }
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list > .name-plate :is(.face, .plate-portrait) {
+    inline-size: 6.5rem;
+    block-size: 8.25rem;
+    border: 2px solid var(--gold);
+    border-radius: 2px;
+    box-shadow: 0 0 0 2px var(--paper), 0 0 0 3px var(--gold), 0 3px 8px var(--shadow);
+    object-position: center 15%;
+    font-size: 2.75rem;
+  }
+  /* The fewer the people, the bigger the frames; each also shrinks to the room the page has. */
+  .web-play .single-play:not(:has(.fight-panel)) .scene-rail { container-type: inline-size; }
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list { --frame: min(6.5rem, calc((100cqi - 3rem) / 4 - 1.5rem), 15vh); }
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list:not(:has(> .name-plate:nth-child(4 of .name-plate))) { --frame: min(8rem, calc((100cqi - 2rem) / 3 - 1.5rem), 19vh); }
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list:not(:has(> .name-plate:nth-child(3 of .name-plate))) { --frame: min(10.5rem, 11vw, 24vh); }
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list:not(:has(> .name-plate:nth-child(2 of .name-plate))) { --frame: min(13.5rem, 24vh); }
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list:not(:has(> .name-plate:nth-child(5 of .name-plate))) > .name-plate { inline-size: calc(var(--frame) + 1.5rem); }
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list:not(:has(> .name-plate:nth-child(5 of .name-plate))) > .name-plate :is(.face, .plate-portrait) { inline-size: var(--frame); block-size: calc(var(--frame) * 1.28); font-size: calc(var(--frame) * .43); }
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list > .name-plate .acts-pick[aria-pressed="true"] :is(.face, .plate-portrait) {
+    border-color: var(--red);
+    box-shadow: 0 0 0 2px var(--paper), 0 0 0 4px var(--red);
+  }
+.web-play .single-play:not(:has(.fight-panel)) .cast-list > .name-plate.foe :is(.face, .plate-portrait) { border-color: var(--bad); box-shadow: 0 0 0 2px var(--paper), 0 0 0 3px var(--bad); }
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list > .name-plate:has(.cast-health.down) :is(.face, .plate-portrait) { filter: grayscale(1); opacity: .6; }
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list > .name-plate strong { margin-block-start: var(--space-3); font: 700 1.6rem/1.1 var(--display); }
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list > .name-plate .plate-role { font-size: .875rem; letter-spacing: 0; text-transform: none; }
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list > .name-plate > .cast-health { inline-size: 100%; color: var(--ink); font-size: .9375rem; }
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list > .name-plate > .cast-health meter { block-size: .6rem; }
+  /* HP and the ruleset's first other bar; the rest are on the Sheet, as on a phone. */
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list > .name-plate > .extra-bar ~ .extra-bar { display: none; }
+  /* Five people or more: smaller frames, one-line names, HP only, so eight fit two rows. */
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list:has(> .name-plate:nth-child(5 of .name-plate)) { gap: var(--space-3); }
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list:has(> .name-plate:nth-child(5 of .name-plate)) > .name-plate { inline-size: min(6rem, calc((100cqi - 2.25rem) / 4)); min-inline-size: 0; }
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list:has(> .name-plate:nth-child(5 of .name-plate)) > .name-plate :is(.face, .plate-portrait) { inline-size: 3.5rem; block-size: 4.5rem; font-size: 1.5rem; }
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list:has(> .name-plate:nth-child(5 of .name-plate)) > .name-plate strong { max-inline-size: 100%; overflow: hidden; font-size: 1.1rem; text-overflow: ellipsis; white-space: nowrap; }
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list:has(> .name-plate:nth-child(5 of .name-plate)) > .name-plate :is(.extra-bar, .plate-role) { display: none; }
+  .web-play .single-play:not(:has(.fight-panel)) .cast-list:has(> .name-plate:nth-child(5 of .name-plate)) > .name-plate > .cast-health meter { min-inline-size: 1.5rem; }
+  /* If they still overflow, a fade in the page's foot is the visible edge of the scroll. */
+  .web-play .single-play:not(:has(.fight-panel)) .scene-rail::after {
+    content: "";
+    position: sticky;
+    inset-block-end: calc(-1 * var(--space-5));
+    flex: none;
+    block-size: var(--space-5);
+    margin-block: 0 calc(-1 * var(--space-5));
+    background: linear-gradient(transparent, var(--paper));
+    pointer-events: none;
+  }
+  /* Where the browser can tell, the fade shows only while there is more below. */
+  @supports (animation-timeline: scroll()) {
+    .web-play .single-play:not(:has(.fight-panel)) .scene-rail::after { opacity: 0; animation: page-fade linear both; animation-timeline: scroll(nearest block); }
+  }
+  /* The rolls are slips in the story; the docked card goes (D-190). */
+  .web-play .dice-dock { display: none; }
+  .web-play .single-play:has(.dice-dock) .fight-panel { max-block-size: 100%; }
+  .web-play :is(.fight-controls, .fight-status) { border: 3px double var(--gold); background-color: var(--paper); background-image: var(--paper-grain); }
+  .web-play .fight-panel::after { block-size: var(--space-3); background: linear-gradient(transparent, color-mix(in srgb, var(--leather-2) 55%, transparent)); }
+  /* Undo sits on the leather below the pages. */
+  .web-play .single-play > .undo-turn :is(summary, .muted) { color: var(--on-leather); }
+  .web-play .single-play > .undo-turn :focus-visible { outline-color: var(--on-leather); }
+}
+
+@keyframes page-fade { 0%, 97% { opacity: 1; } 100% { opacity: 0; } }
+
+/* Fight buttons in three kinds (D-200): attacks are red and tinted, defence is lapis,
+   other moves are quiet tinted chips, so the eye finds the attack first. */
+.web-play .fight-group + .fight-group { margin-block-start: var(--space-5); }
+.web-play .fight-group-name { margin: 0 0 var(--space-1); color: var(--ink); font: 600 1.1rem/1.2 var(--display); }
+.web-play .fight-group-attack .button { border-color: var(--red); background: color-mix(in srgb, var(--red) 9%, var(--card)); }
+.web-play .fight-group-attack .button:hover:not(:disabled) { background: color-mix(in srgb, var(--red) 16%, var(--card)); }
+.web-play .fight-group-defend .button { border-color: var(--pool); color: var(--pool); }
+.web-play .fight-group-defend .button:hover:not(:disabled) { background: color-mix(in srgb, var(--pool) 10%, var(--card)); }
+.web-play .fight-group-other .button { border-color: var(--muted); background: var(--card); color: var(--ink); font-weight: 600; box-shadow: 0 1px 0 var(--paper-edge); }
+.web-play .fight-group-other .button:hover:not(:disabled) { border-color: var(--ink); background: var(--facing-paper); }
+.web-play .fight-group-other .fight-pick > summary::after { color: var(--muted); }
+
+/* HP and other bars: a sunk track with a gilt hairline and a fill with a soft top light. */
+.web-play .cast-health { font-variant-numeric: tabular-nums; }
+.web-play .cast-health meter::-webkit-meter-bar {
+  border: 0;
+  background: color-mix(in srgb, var(--ink) 10%, var(--paper));
+  box-shadow: inset 0 1px 2px var(--shadow);
+}
+.web-play .cast-health meter::-webkit-meter-optimum-value { box-shadow: inset 0 1px 0 color-mix(in srgb, var(--paper) 40%, transparent); }
+.web-play .cast-health meter::-moz-meter-bar { box-shadow: inset 0 1px 0 color-mix(in srgb, var(--paper) 40%, transparent); }
+.web-play .cast-health meter { border-radius: 1rem; background: color-mix(in srgb, var(--ink) 10%, var(--paper)); box-shadow: 0 0 0 1px var(--gold); }
+.web-play .cast-list > .name-plate > .cast-health meter { block-size: .5rem; }
+.web-play .cast-health.down meter { background: repeating-linear-gradient(135deg, var(--facing-paper) 0 3px, var(--rule) 3px 4px); }
+.web-play .cast-health.down meter::-webkit-meter-bar { background: transparent; box-shadow: none; }
+
+/* Entering and leaving a fight: the left page and the fight panel move instead of jumping. */
+@view-transition { navigation: auto; }
+.web-play .scene-rail { view-transition-name: scene-rail; }
+.web-play .fight-panel { view-transition-name: fight-panel; }
+.web-play .composer { view-transition-name: composer; }
+::view-transition-group(*) { animation-duration: .35s; animation-timing-function: cubic-bezier(.2, .7, .2, 1); }
+::view-transition-new(fight-panel):only-child { animation: fight-in .35s cubic-bezier(.2, .7, .2, 1) both; }
+::view-transition-old(fight-panel):only-child { animation: fight-out .25s ease-in both; }
+@keyframes fight-in { from { opacity: 0; transform: translateX(1.5rem); } }
+@keyframes fight-out { to { opacity: 0; transform: translateX(1.5rem); } }
+@media (prefers-reduced-motion: reduce) {
+  @view-transition { navigation: none; }
+}
+
+/* Phone, fight open: the tool row hides, so the text box keeps its own top edge. */
+@media (max-width: 43rem) {
+  .web-play .single-play:has(.fight-panel[open]) .say-box { border-block-start: 3px double var(--gold); border-radius: var(--radius-lg); }
+}
+
+/* Round four (D-200). Attacks: one line each, the roll at the right end; the target is in
+   the heading when every attack aims at it. */
+.web-play .fight-group-attack .fight-button .button { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--space-3); padding-inline: var(--space-4); text-align: start; }
+.web-play .fight-group-attack .fight-button .button > :is(.fight-target, .fight-roll) { display: inline; }
+/* The place in a fight: the place's own name large, the wider places above it small,
+   as on the left page outside a fight. */
+.web-play .scene-overview h1 { display: flex; flex-direction: column-reverse; align-items: center; font-size: clamp(2rem, 2.6vw, 2.6rem); line-height: 1.05; }
+.web-play .scene-overview .place-up { margin-block-end: var(--space-1); color: var(--muted); font: 400 1.1rem/1.3 var(--display); }
+.web-play .scene-overview .place-up .sep { display: none; }
+/* "Show the dice" is a small die. */
+.die-icon { inline-size: 1.25rem; block-size: 1.25rem; fill: currentColor; }
+.die-icon rect { fill: none; stroke: currentColor; stroke-width: 1.6; }
+.web-play .dice-link:has(.die-icon) { display: inline-grid; place-items: center; min-inline-size: 2.75rem; padding: 0; color: var(--muted); text-decoration: none; }
+/* The roll result and its dice are one box: the die sits at the box's right end. */
+.web-play .slip-box { display: flex; inline-size: fit-content; max-inline-size: 100%; margin-block-start: var(--space-2); border-inline-start: 3px solid var(--gold); border-radius: 0 var(--radius) var(--radius) 0; background: var(--facing-paper); }
+.web-play .slip-box > .roll-slip { margin: 0; border: 0; background: none; border-radius: 0; }
+.web-play .slip-box > .dice-link:has(.die-icon) { align-self: stretch; min-block-size: 2.75rem; min-inline-size: 3rem; margin: 0; border-inline-start: var(--stroke) solid var(--paper-edge); border-radius: 0 var(--radius) var(--radius) 0; color: var(--ink); }
+.web-play .slip-box > .dice-link:has(.die-icon):hover { background: color-mix(in srgb, var(--ink) 6%, transparent); color: var(--red); }
+.web-play .slip-box .die-icon { inline-size: 1.6rem; block-size: 1.6rem; }
+.web-play .dice-link:has(.die-icon):hover { color: var(--red); }
+@media (min-width: 80rem) {
+  .web-play .name-plate.in-party :is(.face, .plate-portrait) { inline-size: 5.5rem; block-size: 7rem; }
+}
+/* Wide screens in a fight: one Turn order section above the buttons, no strip (D-200). */
+@media (min-width: 80rem) {
+  .web-play .fight-body { display: flex; flex-direction: column; }
+  .web-play .fight-body > .fight-status { order: -1; margin: 0 0 var(--space-4); padding-block: var(--space-3); }
+  /* Five or more in the fight: the order goes under the buttons, so the actions stay in view. */
+  .web-play .fight-body > .fight-status:has(.fight-order > li:nth-child(5)) { order: 0; margin: var(--space-4) 0 0; }
+}
+@supports (animation-timeline: scroll()) {
+  @media (min-width: 80rem) {
+    .web-play .fight-panel::after { opacity: 0; animation: page-fade linear both; animation-timeline: scroll(nearest block); }
+  }
+}
+
+/* Round five (D-200). */
+/* The fight order: full names; the one acting now is filled red with a pointer. */
+.web-play .fight-strip .strip-initial { display: none; }
+.web-play .fight-strip { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; font-size: .875rem; }
+.web-play .fight-strip li { flex: none; white-space: nowrap; }
+.web-play .fight-strip li { padding: .2rem .5rem; }
+.web-play .fight-strip .strip-name { font-weight: 600; }
+.web-play .fight-strip .is-actor { border-color: var(--red); background: var(--red); color: var(--on-red); box-shadow: none; }
+.web-play .fight-strip .is-actor::before { content: "▸" / ""; }
+.web-play .fight-strip .is-actor :is(.strip-name, .strip-hp) { color: var(--on-red); }
+.fight-strip .strip-name, .fight-strip .strip-hp-unit { display: none; }
+.web-play .fight-strip :is(.strip-name, .strip-hp-unit) { display: inline; }
+/* The place heading: wider place and time on one line, then the name; little space under. */
+.overview-runner { display: none; }
+@media (min-width: 43.0625rem) {
+  .web-play .scene-overview .overview-runner { display: block; margin: 0 0 var(--space-1); color: var(--muted); font: 1.1rem/1.3 var(--display); }
+  .web-play .scene-overview :is(.place-up, .game-clock) { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+.web-play .single-play .scene-overview { padding-block-end: 0; margin-block-end: var(--space-3); }
+.web-play .scene-overview::after { margin-block: var(--space-2) 0; }
+.web-play .scene-overview .place-description { margin-block-start: var(--space-2); }
+/* Fight sidebar: even two-column grid, labels on one line, a lone last button spans both. */
+.web-play .fight-group:not(.fight-group-attack) .button { padding-inline: var(--space-1); font-size: .875rem; overflow-wrap: anywhere; }
+.web-play .fight-group:not(.fight-group-attack) .fight-actions > :last-child:nth-child(odd) { grid-column: span 2; }
+
+/* Round six (D-200). */
+/* The turn order: "▶ Wren · 15/15 HP", whoever acts now in red; position on a quiet line. */
+.web-play .fight-order li { display: grid; grid-template-columns: 1rem minmax(0, 1fr) auto; column-gap: var(--space-1); align-items: baseline; padding-block: var(--space-1); }
+.web-play .fight-order li::before { content: ""; grid-area: 1 / 1; }
+.web-play .fight-order li.is-actor::before { content: "▶"; content: "▶" / ""; color: var(--red); font-size: .7rem; }
+.web-play .fight-order .fight-name { grid-area: 1 / 2; }
+.web-play .fight-order .fight-hp { grid-area: 1 / 3; margin: 0; }
+.web-play .fight-order .fight-detail { grid-area: 2 / 2 / 3 / 4; font-size: .8125rem; line-height: 1.3; }
+.web-play .fight-order li.is-actor :is(.fight-name, .fight-hp) { color: var(--red); font-weight: 700; }
+.web-play .fight-log-fold > summary { min-block-size: 2.75rem; align-content: center; color: var(--muted); font-size: .875rem; cursor: pointer; }
+/* Below the open book the strip stays the quick order, so the fold doesn't repeat HP. */
+@media (max-width: 79.99rem) {
+  .web-play .fight-body:has(.fight-strip) .fight-order .fight-hp { display: none; }
+}
+/* Results: a hit is red, a miss quiet, damage dealt in ink. */
+.web-play .roll-slip strong.hit { color: var(--red); }
+.web-play .roll-slip strong.miss { color: var(--muted); }
+.web-play .roll-slip .dmg { color: var(--ink); font-weight: 600; }
+.web-play .roll-slip .no-dmg { color: var(--muted); }
+/* The place description: centred, italic and small, in both modes. */
+.web-play .scene-overview .place-description, .web-play .page-scene .page-look { text-align: center; font-style: italic; font-size: .95rem; }
+/* A lower writing desk. */
+.web-play .say-box textarea { field-sizing: content; block-size: auto; min-block-size: 2.75rem; max-block-size: 7.5rem; }
+@supports not (field-sizing: content) {
+  .web-play .say-box textarea { block-size: 2.75rem; }
+}
+.web-play .composer-tools:has(.button, .acts-note) { padding: var(--space-1) var(--space-2); }
+.web-play .composer-tools .button { min-block-size: 2.75rem; }
+.web-play .composer-foot:has(.thinking:empty) { display: none; }
+.web-play .single-play:not(:has(.fight-panel)) .page-scene .page-look { text-align: center; font-style: italic; font-size: .95rem; }
+.web-play .fight-order .fight-name { overflow-wrap: break-word; hyphens: auto; }
+.web-play .roll-slip :is(.dmg, .no-dmg) { white-space: nowrap; }
+
+/* Round seven (D-200). */
+/* Results: every box is the same width, so the dice buttons line up down the story. */
+.web-play .slip-box { inline-size: min(100%, 30rem); }
+.web-play .slip-box > .roll-slip { flex: 1; min-inline-size: 0; }
+/* Wide fight sidebar: compact, so every action fits without scrolling. The rail beside it
+   already shows each fighter's HP, so the turn order is one quiet line per fighter. */
+@media (min-width: 80rem) {
+  .web-play .fight-controls { padding-block: var(--space-3); }
+  .web-play .fight-controls > * + * { margin-block-start: var(--space-2); }
+  .web-play .fight-group + .fight-group { margin-block-start: var(--space-4); }
+  .web-play .fight-group-name { margin-block-end: var(--space-1); font-size: 1rem; }
+  .web-play .fight-panel .fight-actions { gap: var(--space-1); }
+  .web-play .fight-panel .fight-actions .button { min-block-size: 2.75rem; padding-block: var(--space-1); }
+  .web-play .fight-body > .fight-status { margin-block-end: var(--space-3); padding-block: var(--space-2); }
+  .web-play .fight-status > * + * { margin-block-start: var(--space-1); }
+  .web-play .fight-order li { padding-block: .125rem; }
+  .web-play .fight-order .fight-hp:not(.down) { display: none; }
+  /* Name left, position right; a long position drops to its own right-aligned line. */
+  .web-play .fight-order li { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--space-2); }
+  .web-play .fight-order li::before { flex: none; inline-size: .75rem; margin-inline-end: calc(var(--space-1) - var(--space-2)); }
+  .web-play .fight-order .fight-name { flex: 0 1 auto; min-inline-size: 0; max-inline-size: calc(100% - 1.25rem); }
+  .web-play .fight-order .fight-detail { margin-inline-start: auto; color: var(--muted); text-align: end; }
+  /* Three or more in the fight: the order goes under the buttons, so every action stays in view. */
+  .web-play .fight-body > .fight-status:has(.fight-order > li:nth-child(3)) { order: 0; margin: var(--space-3) 0 0; }
+}
+/* The fight panel runs the full height of the book, so their bottom edges line up; its last
+   box takes the spare room. */
+@media (min-width: 80rem) {
+  .web-play .fight-panel[open] { align-self: stretch; }
+  .web-play .fight-panel[open]::details-content { block-size: 100%; }
+  .web-play .fight-panel[open] .fight-body { min-block-size: 100%; gap: var(--space-3); }
+  .web-play .fight-panel[open] .fight-body > .fight-status { margin: 0; }
+  .web-play .fight-panel[open] .fight-body > :last-child { flex-grow: 1; }
+  .web-play .fight-panel::after { margin-block-start: calc(-1 * var(--space-3)); }
 }

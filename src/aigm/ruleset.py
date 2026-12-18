@@ -219,6 +219,9 @@ class Button:
     """The reasons for the roll's boons and banes that every option shares (D-165)."""
     option_whys: tuple[str, ...] = ()
     """What each option adds to ``why``, in the order of ``options`` (D-165)."""
+    group: str = ""
+    """Where the fight panel lists it: ``"attack"``, ``"defend"`` or ``""`` for anything else
+    (D-200). The ruleset decides; the engine only sorts and styles by it."""
 
 
 @dataclass(frozen=True)

@@ -393,6 +393,13 @@ GM_CALLS = (
     "lay_to_rest",
 )
 """Hazards the GM calls (issues #363, #364): like fear, they don't use anyone's action."""
+# How the fight panel groups its buttons (D-200); every other button is listed last.
+PANEL_GROUPS = {
+    **dict.fromkeys(
+        ("attack", "shoot", "topple", "weak_spot", "disarm", "grapple", "attack_close"), "attack"
+    ),
+    **dict.fromkeys(("move_away", "dash_away", "crouch", "escape"), "defend"),
+}
 FREE_ACTIONS = {"crouch": "drops prone", "stand": "gets back on their feet"}
 """Free actions a player character may take once each on their own turn (D-056)."""
 SHOVES = {"farther": 2, "same": 0, "closer": -2}
@@ -657,6 +664,11 @@ def _swap(fight: JSON, who: str, other: str, card: int | None = None) -> JSON:
             more[e] = held[1:]
     waited = [*dict.fromkeys([*fight.get("waited", []), *mine])]
     return {**fight, "cards": swapped, "waited": waited, **({"more": more} if more else {})}
+
+
+def _standing(word: str) -> str:
+    """The panel row's state word, left out when the HP beside it already says it (D-200)."""
+    return "" if word in ("unhurt", "wounded") else f", {word}"
 
 
 def _cards_word(cards: list[int]) -> str:
@@ -8361,7 +8373,7 @@ class D20:
                 eid,
                 entity_title(chars[eid]) or eid,
                 _cards_word(fights.all_cards(fight, eid))
-                + f", {fights.state_word(fight, eid, chars[eid])}"
+                + _standing(fights.state_word(fight, eid, chars[eid]))
                 + (doing if eid == actor else "")
                 + (", has acted" if eid in fight.get("acted", []) else "")
                 + (", prone" if fights.is_prone(fight, eid) else "")
@@ -8671,6 +8683,7 @@ class D20:
             ),
             *self._death_buttons(actor, state),
         )
+        buttons = tuple(replace(b, group=PANEL_GROUPS.get(b.id, "")) for b in buttons)
         return Panel(f"Round {fight['round']}", rows, buttons, tuple(fight.get("log", [])))
 
     def turn_of(self, state: JSON) -> str | None:

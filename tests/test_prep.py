@@ -399,3 +399,15 @@ def test_a_goal_reached_today_can_get_its_next_goal_from_the_same_prep() -> None
     attrs = after.entities["guild"].attrs
     assert (attrs["goal"], attrs["goal_day"]) == ("Own the ford.", 6)
     assert attrs["past_goals"][-1]["goal"] == "Own the mill."
+
+
+def test_a_failed_roll_brings_the_adventure_s_moves_closer() -> None:
+    from aigm.pipeline.plan import hasten_deltas
+
+    state, _ = _prep(_state(), PROPOSAL)
+    state = _apply(state, plan_upkeep(state, plans_of(state, None), UNITS))
+    assert hasten_deltas(state, None, UNITS) == []
+    state = _apply(state, hasten_deltas(state, 2, UNITS))
+    adventure, *campaign = written_plans(state)
+    assert [m.day for m in adventure.moves] == [1, 1, 3]  # the opening is done; never before today
+    assert [m.day for m in campaign[0].moves] == [3, 91]  # a campaign threat keeps its dates

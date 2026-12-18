@@ -346,3 +346,25 @@ def plan_deltas(
             elif row not in record[into]:
                 record[into].append(row)
     return ([_set(state, record)] if record != _record(state) else []), bad
+
+
+def hasten_deltas(
+    state: GameState, setback: object, units: tuple[ClockUnit, ...]
+) -> list[StateDelta]:
+    """A failed roll (D-187's ``setback``: 1, or 2 at its worst) brings each live written
+    adventure plan's moves still to come that many days closer, never before today, so the
+    other side gains on a party that stumbles (#769). A pack's plan keeps its dates."""
+    if setback not in (1, 2) or not units:
+        return []
+    record, now = _record(state), today(state, units)
+    gone = record["ended"]
+    written = [p.to_json() for p in written_plans(state)]
+    for row in written:
+        if row["layer"] != ADVENTURE or row["id"] in gone:
+            continue
+        for move in row["moves"]:
+            if move["id"] not in record["done"]:
+                move["day"] = max(now, move["day"] - int(setback))
+    if written == [p.to_json() for p in written_plans(state)]:
+        return []
+    return [StateDelta("set", CAMPAIGN_TARGET, "", {**(state.campaign or {}), PLANS: written})]

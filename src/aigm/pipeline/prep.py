@@ -509,10 +509,10 @@ def _group_deltas(
     """New groups, and new goals with their day for listed groups without a goal clock."""
     deltas: list[StateDelta] = []
     rows = info.get("groups") if isinstance(info.get("groups"), list) else []
+    known = {str(g.get("name", "")).lower() for g in groups(state).values()}
     for row in rows[:MAX_GROUPS]:
         data = row if isinstance(row, dict) else {}
         name, goal, ahead = _cut(data.get("name")), _cut(data.get("goal")), data.get("in_days")
-        known = {str(g.get("name", "")).lower() for g in groups(state).values()}
         if not name or not goal or type(ahead) is not int or not 1 <= ahead <= GROUP_DAYS:
             bad.append((row, f"a group needs a name, a goal and in_days from 1 to {GROUP_DAYS}"))
             continue
@@ -524,6 +524,7 @@ def _group_deltas(
         names = itertools.chain([stem], (f"{stem}_{n}" for n in itertools.count(2)))
         gid = next(n for n in names if n not in taken)
         taken.add(gid)
+        known.add(name.lower())  # the same group twice in one proposal is one group
         kept = [m for m in members if isinstance(m, str) and m in people]
         deltas.append(
             StateDelta("create", gid, "", new_group(gid, name, goal, today + ahead, kept))

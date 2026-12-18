@@ -381,9 +381,11 @@ def test_the_closing_brief_holds_this_turn_s_changes() -> None:
 def test_a_group_the_prep_step_adds_is_kept_by_a_turn() -> None:
     group = {"name": "Red Hand", "goal": "Burn the mill.", "in_days": 9, "members": ["miller"]}
     with MemoryStore(":memory:") as memory:
-        pipeline, _ = _pipeline(memory, [{**PROPOSAL, "groups": [group]}])
+        twice = {**group, "name": "red hand"}  # the same group twice is kept once
+        pipeline, _ = _pipeline(memory, [{**PROPOSAL, "groups": [group, twice]}])
         after = pipeline.run("I look around.", _state(), 1).state
     assert after.entities["red_hand"].attrs["goal_day"] == 10
+    assert "red_hand_2" not in after.entities
 
 
 def test_a_goal_reached_today_can_get_its_next_goal_from_the_same_prep() -> None:

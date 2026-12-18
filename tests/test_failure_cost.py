@@ -119,3 +119,20 @@ def test_a_task_with_no_price_of_its_own_takes_the_cost_and_a_priced_one_does_no
                 break
         else:
             raise AssertionError("no failed roll in 40 seeds")
+
+
+def test_a_move_a_failed_roll_pulls_onto_today_happens_that_turn() -> None:
+    from aigm.pipeline.plan import PLANS
+
+    rules = registry.load("d20", RULES)
+    plan = Plan("A rival wants the keep.", (Move("p1-1", 2, "keep", "The gate falls.", "Ash."),))
+    plan = Plan(plan.who, plan.moves, id="p1")
+    for seed in range(40):
+        state = _state(rules)
+        state.campaign = {PLANS: [plan.to_json()]}
+        result, brief = _turn(rules, state, seed)
+        if result.event.resolution.details.get("setback") in (1, 2):
+            assert "p1-1" in result.state.campaign["plan"]["done"]
+            assert "The gate falls." in brief
+            return
+    raise AssertionError("no failed roll in 40 seeds")

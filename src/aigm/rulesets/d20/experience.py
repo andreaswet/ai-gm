@@ -174,10 +174,14 @@ def goals_since(state: JSON, since: int) -> tuple[bool, bool]:
     """Whether a mission and whether a job was finished after turn ``since`` (D-159).
 
     Code keeps both: a pack's in-order mission is finished when the party is back where it
-    was briefed after reaching the site (``campaign.rumors.finished``), a job when code marks
-    it done (``done_turn``)."""
+    was briefed after reaching the site (``campaign.rumors.finished``), or an adventure
+    ended (``campaign.plan.finished``, D-195), a job when code marks it done
+    (``done_turn``)."""
     rumors = (state.get("campaign") or {}).get("rumors") or {}
-    mission = any(t > since for t in (rumors.get("finished") or {}).values())
+    plan = (state.get("campaign") or {}).get("plan") or {}
+    mission = any(t > since for t in (rumors.get("finished") or {}).values()) or any(
+        t > since for t in (plan.get("finished") or {}).values()
+    )  # an adventure that ended counts as a mission done (D-195)
     job = any(
         e.get("kind") == "job" and e.get("status") == "done" and (e.get("done_turn") or 0) > since
         for e in state["entities"].values()

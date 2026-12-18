@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 from pathlib import Path
 
@@ -27,6 +28,7 @@ from aigm.pipeline.prep import (
     FAILED,
     RETRY_TURNS,
     SECRETS,
+    kinds_with,
     needs_moves,
     prep_deltas,
     prep_due,
@@ -62,12 +64,14 @@ def _threat(**extra: object) -> dict:
         "moves": [_move(2)],
         "head": _move(4, "mill", "The rival comes for the deed."),
         "clues": [{"place": "inn", "text": "A purse with the rival's mark."}],
+        "kind": KIND,
         **extra,
     }
 
 
+KIND = {"threat": "rival", "ruin": "livelihood", "site": "settlement", "role": "schemer"}
 PROPOSAL = {
-    "adventure": _threat(new_foe="Orla Venn"),
+    "adventure": _threat(new_foe="Orla Venn", kind=KIND),
     "campaign": [
         {**_threat(), "who": "A cult wakes the old dam.", "head": _move(90, "mill")},
         {**_threat(), "who": "A lord taxes the vale.", "head": _move(120, "inn")},
@@ -123,7 +127,7 @@ def test_a_new_campaign_without_a_pack_plan_gets_a_live_adventure_threat() -> No
 
 
 def test_bad_proposals_are_refused_by_code_and_not_retried_every_turn() -> None:
-    bad_move = {**_threat(), "moves": [_move(0)], "head": _move(4, "nowhere")}
+    bad_move = {**_threat(kind=KIND), "moves": [_move(0)], "head": _move(4, "nowhere")}
     state, bad = _prep(_state(), {**PROPOSAL, "adventure": bad_move, "grows_from": ["ghost"]})
     reasons = " ".join(r for _, r in bad)
     assert "in_days must be" in reasons and "listed place" in reasons and "grows_from" in reasons
@@ -144,7 +148,8 @@ def test_a_beaten_threat_ends_and_the_next_one_cites_it() -> None:
     assert ended(state) == {"p1": BEATEN}
     assert prep_due(state, None, 2)
     with MemoryStore(":memory:") as memory:
-        pipeline, writer = _pipeline(memory, [{**PROPOSAL, "campaign": []}])
+        other = _threat(kind={**KIND, "threat": "cult", "role": "fanatic"})
+        pipeline, writer = _pipeline(memory, [{**PROPOSAL, "adventure": other, "campaign": []}])
         state.turn = 1
         after = pipeline.run("I rest.", state, 2).state
     new = [p for p in live_plans(after, None) if p.layer == ADVENTURE]
@@ -161,9 +166,12 @@ def test_an_unfinished_adventure_moves_up_and_can_get_new_moves() -> None:
     assert plan.layer == CAMPAIGN and not any(m.final for m in plan.moves)
     assert ended(state) == {} and needs_moves(state, None) == [plan]
     more = {"threat": "p1", "moves": [_move(3)], "head": _move(40, "mill")}
-    state, bad = prep_deltas_at(state, {**PROPOSAL, "campaign": [], "more_moves": [more]}, 7)
+    proposal = {"campaign": [], "more_moves": [more]}
+    state, bad = prep_deltas_at(state, proposal, 7)
     plan = next(p for p in written_plans(state) if p.id == "p1")
-    assert bad == [] and plan.moves[-1].final and plan.moves[-1].day == 47
+    assert (
+        bad == [(None, "a threat needs who")] and plan.moves[-1].final and plan.moves[-1].day == 47
+    )
     assert needs_moves(state, None) == []
 
 
@@ -272,3 +280,171 @@ def test_the_prep_step_reads_the_saved_story() -> None:
         state.turn = 8
         pipeline.run("I look around.", state, 1)
     assert "You came to the mill." in writer.calls[0].messages[-1]["content"]
+
+
+def test_an_adventure_too_close_to_a_recent_kind_is_refused() -> None:
+    state, _ = _prep(_state(), {**PROPOSAL, "campaign": []})
+    assert written_plans(state)[0].kind == ("rival", "livelihood", "settlement", "schemer")
+    state.entities["orla_venn"].attrs["dead"] = True
+    state = _apply(state, plan_upkeep(state, plans_of(state, None), UNITS))
+    again, bad = _prep(state, {**PROPOSAL, "campaign": []}, turn=2)
+    assert any("differs from each recent" in r for _, r in bad)
+    assert not any(p.layer == ADVENTURE for p in live_plans(again, None))
+    one_off = {**PROPOSAL, "campaign": [], "adventure": _threat(kind={**KIND, "threat": "cult"})}
+    _, bad = _prep(state, one_off, turn=2)
+    assert any("differs from each recent" in r for _, r in bad)
+    other = {**KIND, "threat": "cult", "role": "fanatic"}
+    proposal = {**PROPOSAL, "campaign": [], "adventure": _threat(kind=other)}
+    state, bad = _prep(state, proposal, turn=2)
+    assert bad == [] and written_plans(state)[-1].kind[0] == "cult"
+    _, bad = _prep(_state(), {**PROPOSAL, "adventure": _threat(kind={**KIND, "site": "moon"})})
+    assert any("listed word" in r for _, r in bad)
+
+
+def test_the_prep_step_is_told_recent_kinds_and_a_pack_may_add_words() -> None:
+    state, _ = _prep(_state(), {**PROPOSAL, "campaign": []})
+    from aigm.pipeline.prep import prep_slots
+
+    slots = prep_slots(state, None, ["pc"], 1, "")
+    assert (
+        slots["recent_kinds"]
+        == "- threat: rival, ruin: livelihood, site: settlement, role: schemer"
+    )
+    assert "kind: rival, livelihood" in slots["threats"]
+    kinds = kinds_with({"site": ("sky ship",)})
+    assert kinds["site"][-1] == "sky ship" and "ruin" in kinds["site"]
+    proposal = {**PROPOSAL, "adventure": _threat(kind={**KIND, "site": "sky ship"})}
+    deltas, bad = prep_deltas(proposal, _state(), None, ["pc"], 1, 1, kinds)
+    assert bad == []
+
+
+def test_a_pack_s_adventure_kinds_load(tmp_path: Path) -> None:
+    from aigm.session.settings import SettingPackError, load_setting_pack
+
+    folder = tmp_path / "vale"
+    folder.mkdir()
+    head = (
+        'name = "Vale"\n[[places]]\nid = "mill"\nname = "Mill"\nscale = "location"\n'
+        'description = "A mill."\n'
+    )
+    (folder / "setting.toml").write_text(head + '[adventure_kinds]\nsite = ["Sky Ship"]\n')
+    assert load_setting_pack(folder).adventure_kinds == {"site": ("sky ship",)}
+    (folder / "setting.toml").write_text(head + '[adventure_kinds]\nmood = ["grim"]\n')
+    try:
+        load_setting_pack(folder)
+    except SettingPackError:
+        pass
+    else:
+        raise AssertionError("an unknown list is refused")
+
+
+def test_an_ended_adventure_is_told_and_the_next_prep_comes_a_turn_later() -> None:
+    from aigm.pipeline.changes import change_deltas, ending_brief
+    from aigm.pipeline.plan import finished
+
+    state, _ = _prep(_state(), {**PROPOSAL, "campaign": []})
+    state.turn = 4
+    before = copy.deepcopy(state)
+    state.entities["orla_venn"].attrs["dead"] = True
+    state = _apply(state, plan_upkeep(state, plans_of(state, None), UNITS))
+    state = _apply(state, change_deltas(before, state, plans_of(state, None), 1))
+    assert finished(state) == {"p1": 4}
+    text = ending_brief(state, plans_of(state, None), "GUIDE")
+    assert text.startswith("\nGUIDE\n- The adventure ended (beaten): A rival wants the mill.")
+    assert not prep_due(state, None, 4)  # the end is told first
+    assert prep_due(state, None, 5)
+    state.turn = 5
+    assert ending_brief(state, plans_of(state, None), "GUIDE") == ""
+
+
+def test_a_finished_adventure_offers_end_session_in_d20() -> None:
+    from aigm.rulesets.d20.experience import goals_since
+
+    data = {"campaign": {"plan": {"finished": {"p1": 7}}}, "entities": {}}
+    assert goals_since(data, 6) == (True, False)
+    assert goals_since(data, 7) == (False, False)
+
+
+def test_the_closing_brief_holds_this_turn_s_changes() -> None:
+    state, _ = _prep(_state(), {**PROPOSAL, "campaign": []})
+    state.turn = 4
+    state.entities["orla_venn"].attrs["dead"] = True
+    with MemoryStore(":memory:") as memory:
+        pipeline, _ = _pipeline(memory, [])
+        pipeline.run("I look around.", state, 1)
+    told = pipeline.providers.narrator.calls[0].messages[-1]["content"]
+    ending = told.split("An adventure ended.", 1)[1]
+    assert "- The adventure ended (beaten): A rival wants the mill." in ending
+    assert "ended" in ending.split("A rival wants the mill.", 1)[1]  # this turn's record line
+
+
+def test_a_group_the_prep_step_adds_is_kept_by_a_turn() -> None:
+    group = {"name": "Red Hand", "goal": "Burn the mill.", "in_days": 9, "members": ["miller"]}
+    with MemoryStore(":memory:") as memory:
+        twice = {**group, "name": "red hand"}  # the same group twice is kept once
+        pipeline, _ = _pipeline(memory, [{**PROPOSAL, "groups": [group, twice]}])
+        after = pipeline.run("I look around.", _state(), 1).state
+    assert after.entities["red_hand"].attrs["goal_day"] == 10
+    assert "red_hand_2" not in after.entities
+
+
+def test_a_goal_reached_today_can_get_its_next_goal_from_the_same_prep() -> None:
+    state = _state()
+    guild = {"name": "Guild", "goal": "Own the mill.", "goal_day": 1, "standing": {"score": 0}}
+    state.add(Entity("guild", "faction", guild))
+    nxt = {"group": "guild", "goal": "Own the ford.", "in_days": 5}
+    with MemoryStore(":memory:") as memory:
+        pipeline, _ = _pipeline(memory, [{**PROPOSAL, "group_goals": [nxt]}])
+        after = pipeline.run("I look around.", state, 1).state
+    attrs = after.entities["guild"].attrs
+    assert (attrs["goal"], attrs["goal_day"]) == ("Own the ford.", 6)
+    assert attrs["past_goals"][-1]["goal"] == "Own the mill."
+
+
+def test_a_failed_roll_brings_the_adventure_s_moves_closer() -> None:
+    from aigm.pipeline.plan import hasten_deltas
+
+    state, _ = _prep(_state(), PROPOSAL)
+    state = _apply(state, plan_upkeep(state, plans_of(state, None), UNITS))
+    assert hasten_deltas(state, None, UNITS) == []
+    state = _apply(state, hasten_deltas(state, 2, UNITS))
+    adventure, *campaign = written_plans(state)
+    assert [m.day for m in adventure.moves] == [1, 1, 3]  # the opening is done; never before today
+    assert [m.day for m in campaign[0].moves] == [3, 91]  # a campaign threat keeps its dates
+
+
+def test_the_prep_step_may_add_a_site_that_fits_its_land_and_use_it() -> None:
+    from aigm.pipeline.tables import Row, Table
+
+    state = _state()
+    state.entities["vale"].attrs["description"] = "A misty river valley ringed by pines."
+    hollow = {"name": "Hollow Oak", "inside": "vale", "description": "A burnt-out oak shrine."}
+    move = _move(2, "hollow_oak", "Hirelings camp in the oak.")
+    sites = [
+        hollow,
+        {**hollow, "name": "hollow oak"},  # the same name again is one site
+    ]
+    proposal = {**PROPOSAL, "new_sites": sites, "adventure": _threat(moves=[move], kind=KIND)}
+    table = Table((Row("Natural cave"),))
+    with MemoryStore(":memory:") as memory:
+        pipeline, writer = _pipeline(memory, [proposal])
+        pipeline.new_places, pipeline.tables = {"vale": table}, {}
+        result = pipeline.run("I look around.", state, 1)
+    after = result.state
+    site = after.entities["hollow_oak"]
+    assert (site.kind, site.attrs["inside"], site.attrs["scale"]) == ("place", "vale", "location")
+    made = next(d for d in result.event.extracted if d.target == "hollow_oak" and d.op == "create")
+    assert made.value["scale"] == "location"  # kept in the record, for a reopened campaign
+    assert "hollow_oak" in [m.place for m in live_plans(after, None)[0].moves]
+    assert "hollow_oak_2" not in after.entities
+    for row, why in [
+        ({**hollow, "name": "Mill"}, "already kept"),
+        ({**hollow, "inside": "nowhere"}, "listed region or location"),
+        ({**hollow, "description": ""}, "name and a description"),
+        ({**hollow, "name": "Miller"}, "an ID the game doesn't hold"),  # a person's ID
+    ]:
+        _, bad = _prep(_state(), {**PROPOSAL, "new_sites": [row]})
+        assert any(why in r for _, r in bad)
+    asked = writer.calls[0].messages[-1]["content"]
+    assert "- vale: Vale (region: A misty river valley ringed by pines.)" in asked
+    assert "Site roll for a new place in this region:\nNatural cave" in asked

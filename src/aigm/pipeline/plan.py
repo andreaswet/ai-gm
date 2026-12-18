@@ -77,6 +77,8 @@ class Plan:
     """The character behind it, when the game holds one: the plan is beaten when they die."""
     grew_from: tuple[str, ...] = ()
     """IDs of what it grew out of: an earlier plan, an enemy made, a group hurt (D-195)."""
+    kind: tuple[str, ...] = ()
+    """An adventure's kind, one word per list in ``prep.KINDS``, for variety (D-195)."""
 
     def to_json(self) -> JSON:
         return {
@@ -85,6 +87,7 @@ class Plan:
             "who": self.who,
             "foe": self.foe,
             "grew_from": list(self.grew_from),
+            "kind": list(self.kind),
             "moves": [m.to_json() for m in self.moves],
             "clues": [{"place": c.place, "text": c.text} for c in self.clues],
         }
@@ -104,6 +107,7 @@ class Plan:
             data.get("layer", ADVENTURE),
             data.get("foe"),
             tuple(data.get("grew_from", [])),
+            tuple(data.get("kind", [])),
         )
 
 
@@ -123,6 +127,11 @@ def plans_of(state: GameState, pack: Plan | None) -> tuple[Plan, ...]:
 def ended(state: GameState) -> dict[str, str]:
     """How each ended plan ended, by plan ID."""
     return dict(_record(state)["ended"])
+
+
+def finished(state: GameState) -> dict[str, int]:
+    """The turn each adventure ended on, by plan ID: a finished goal (D-159, D-195)."""
+    return dict(_record(state)["finished"])
 
 
 def done_moves(state: GameState) -> set[str]:
@@ -148,14 +157,16 @@ def _record(state: GameState) -> JSON:
     record = (state.campaign or {}).get(PLAN)
     record = record if isinstance(record, dict) else {}
     kept: JSON = {k: list(record.get(k, [])) for k in ("done", "live", "shown", "heard")}
-    gone = record.get("ended")
-    kept["ended"] = dict(gone) if isinstance(gone, dict) else {}
+    for key in ("ended", "finished"):
+        value = record.get(key)
+        kept[key] = dict(value) if isinstance(value, dict) else {}
     return kept
 
 
 def _stored(record: JSON) -> JSON:
-    """The record as saved: no ``ended`` key until a plan has ended, as before D-195."""
-    return {k: v for k, v in record.items() if k != "ended" or v}
+    """The record as saved: no ``ended`` or ``finished`` until a plan has ended, as before
+    D-195."""
+    return {k: v for k, v in record.items() if k not in ("ended", "finished") or v}
 
 
 def _set(state: GameState, record: JSON, plans: list[JSON] | None = None) -> StateDelta:
@@ -221,6 +232,10 @@ def plan_upkeep(
             record["live"] = [mid for mid in record["live"] if mid != final.id]
         elif final.day < now:
             record["ended"][plan.id] = WON if plan.id != PACK else HEAD
+    was = _record(state)["ended"]
+    for plan in plans:  # an adventure that ended this turn is a finished goal (D-159)
+        if plan.layer == ADVENTURE and plan.id in record["ended"] and plan.id not in was:
+            record["finished"][plan.id] = state.turn
     over = {m.id for plan in plans if plan.id in record["ended"] for m in plan.moves}
     record["live"] = [mid for mid in record["live"] if mid not in over]  # traces stay
     moved = written != [p.to_json() for p in written_plans(state)]
@@ -331,3 +346,25 @@ def plan_deltas(
             elif row not in record[into]:
                 record[into].append(row)
     return ([_set(state, record)] if record != _record(state) else []), bad
+
+
+def hasten_deltas(
+    state: GameState, setback: object, units: tuple[ClockUnit, ...]
+) -> list[StateDelta]:
+    """A failed roll (D-187's ``setback``: 1, or 2 at its worst) brings each live written
+    adventure plan's moves still to come that many days closer, never before today, so the
+    other side gains on a party that stumbles (#769). A pack's plan keeps its dates."""
+    if setback not in (1, 2) or not units:
+        return []
+    record, now = _record(state), today(state, units)
+    gone = record["ended"]
+    written = [p.to_json() for p in written_plans(state)]
+    for row in written:
+        if row["layer"] != ADVENTURE or row["id"] in gone:
+            continue
+        for move in row["moves"]:
+            if move["id"] not in record["done"]:
+                move["day"] = max(now, move["day"] - int(setback))
+    if written == [p.to_json() for p in written_plans(state)]:
+        return []
+    return [StateDelta("set", CAMPAIGN_TARGET, "", {**(state.campaign or {}), PLANS: written})]

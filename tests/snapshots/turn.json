@@ -1322,6 +1322,13 @@
        ],
        "type": "object"
       },
+      "secrets_found": {
+       "description": "Leave this out unless the message lists it under fields open this turn.",
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      },
       "told": {
        "items": {
         "properties": {
@@ -1533,13 +1540,18 @@
         "type": "string"
        },
        "type": "array"
+      },
+      "talking": {
+       "description": "True when the player's character speaks with someone present this turn: asks, answers, bargains or talks; false otherwise.",
+       "type": "boolean"
       }
      },
      "required": [
       "kind",
       "foes",
       "surprise",
-      "quiet"
+      "quiet",
+      "talking"
      ],
      "type": "object"
     },

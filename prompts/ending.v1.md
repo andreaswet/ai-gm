@@ -1,0 +1,1 @@
+An adventure ended. After what the player does this turn, close it in two or three sentences: what changed for the places and people below, as facts the story already holds. Invent no new threat and start no new adventure; something new comes later.

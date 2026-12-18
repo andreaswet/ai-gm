@@ -11,6 +11,7 @@ from aigm.dice import Dice
 from aigm.llm import Completion, FakeProvider, Usage
 from aigm.memory import MemoryStore
 from aigm.pipeline import Providers, TurnPipeline, TurnPrompts
+from aigm.pipeline.plan import Move, Plan
 from aigm.pipeline.threats import Threat
 from aigm.ruleset import FailureCosts
 from aigm.rulesets.simple_d6 import SimpleD6
@@ -27,7 +28,13 @@ def _state(rules: object) -> GameState:
     return state
 
 
-def _turn(rules: object, state: GameState, seed: int, threats: dict | None = None) -> tuple:
+def _turn(
+    rules: object,
+    state: GameState,
+    seed: int,
+    threats: dict | None = None,
+    plan: Plan | None = None,
+) -> tuple:
     usage = Usage(0, 0, 0.0)
     intent = {"kind": "test", "actor": "pc", "params": {"skill": "Noticing"}}
     narrator = FakeProvider([Completion("You look about.", usage)])
@@ -39,6 +46,7 @@ def _turn(rules: object, state: GameState, seed: int, threats: dict | None = Non
     with MemoryStore(":memory:") as memory:
         pipeline = TurnPipeline(rules, providers, memory, TurnPrompts.load(), "pc")  # type: ignore[arg-type]
         pipeline.threats = threats or {}
+        pipeline.hidden_plan = plan
         result = pipeline.run("I look for tracks.", state, seed)
     return result, narrator.calls[0].messages[-1]["content"]
 
@@ -76,3 +84,17 @@ def test_no_cost_in_a_fight() -> None:
     state = _state(rules).to_json()
     state["fight"] = {"round": 1}
     assert rules.failure_cost("pc", state, Dice(1)) is None
+
+
+def test_a_day_the_cost_crosses_is_acted_on_the_same_turn() -> None:
+    rules = registry.load("d20", RULES)
+    plan = Plan("A rival wants the keep.", (Move("m1", 2, "keep", "The gate falls.", "Ash."),))
+    for seed in range(40):
+        state = _state(rules)
+        state.clock = 8640 - 90  # one stretch before Day 2
+        result, _ = _turn(rules, state, seed, plan=plan)
+        if result.event.resolution.details.get("setback") in (1, 2):
+            assert result.state.clock == 8640
+            assert "m1" in json.dumps(result.state.campaign)
+            return
+    raise AssertionError("no failed roll in 40 seeds")

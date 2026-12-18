@@ -1756,6 +1756,31 @@ class TurnPipeline:
         new_state = _apply_scene(self.ruleset, new_state, told, turn, laid, dropped)
         if resolution is not None and trap_rows:  # the turn's outcome tells it (issue #622)
             resolution = replace(resolution, details={**resolution.details, "traps": trap_rows})
+        # A failed roll costs something real (D-197): where no threat takes it up and no
+        # time passed, the ruleset names the cost and its deltas apply it. Before the
+        # clock's upkeep below, so a day the cost crosses is acted on this turn. A try at
+        # a task pays its own time (D-145).
+        setbacks = [
+            r.details.get("setback")
+            for r in (resolution, *parts)
+            if r is not None and r.details.get("setback") in (1, 2)
+        ]  # the worst of everyone's rolls this turn, not their sum
+        setback = max(setbacks, default=None)
+        cost_text = ""
+        if (
+            setback is not None
+            and isinstance(self.ruleset, FailureCosts)
+            and threat_place(new_state, self.threats) is None
+            and new_state.clock == state.clock
+            and not new_state.fight
+            and not (resolution is not None and resolution.details.get(TASK_ROLLED) is True)
+        ):
+            cost = self.ruleset.failure_cost(acting, new_state.to_json(), dice)
+            if cost is not None:
+                new_state = _apply_scene(
+                    self.ruleset, new_state, list(cost.deltas), turn, laid, dropped
+                )
+                cost_text = "\n" + Template(self.prompts.cost).safe_substitute(what=cost.summary)
         # 3c'. Owed fines past their date, and crimes nobody saw coming to light (D-143).
         found_out = law_upkeep(new_state, dice, self.ruleset.clock_units())
         new_state = _apply_scene(self.ruleset, new_state, found_out, turn, laid, dropped)
@@ -1825,27 +1850,7 @@ class TurnPipeline:
                     brief, mechanics = brief.replace(mechanics, redone, 1), redone
         # A place's threat grows with time spent there, a task's time too (D-160), and
         # with a failed roll (D-187).
-        setbacks = [
-            r.details.get("setback")
-            for r in (resolution, *parts)
-            if r is not None and r.details.get("setback") in (1, 2)
-        ]  # the worst of everyone's rolls this turn, not their sum
-        setback = max(setbacks, default=None)
-        # A failed roll costs something real (D-197): where no threat takes it up and no
-        # time passed, the ruleset names the cost and its deltas apply it.
-        if (
-            setback is not None
-            and isinstance(self.ruleset, FailureCosts)
-            and threat_place(new_state, self.threats) is None
-            and new_state.clock == state.clock
-            and not new_state.fight
-        ):
-            cost = self.ruleset.failure_cost(acting, new_state.to_json(), dice)
-            if cost is not None:
-                new_state = _apply_scene(
-                    self.ruleset, new_state, list(cost.deltas), turn, laid, dropped
-                )
-                brief += "\n" + Template(self.prompts.cost).safe_substitute(what=cost.summary)
+        brief += cost_text
         grown, threat_text = threat_deltas(
             state, new_state, self.threats, units, setback, self.prompts.threat_sign
         )

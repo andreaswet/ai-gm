@@ -1,1 +1,1 @@
-The fight is over. What these foes fought for, from the setting; tell plainly how it stands now, and end the fight there:
+For these foes the fight is over. What they fought for, from the setting; tell plainly how it stands now, and let them fight no more:

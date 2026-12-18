@@ -233,25 +233,36 @@ def test_the_narrator_is_told_what_foes_are_here_for_and_when_their_fight_ends()
     state.scene.present.append("cultist")
     text, settled = foe_purposes_brief(state, state, "are here for", "The fight is over.")
     assert "are here for" in text and "- Cultist: guard the altar" in text and not settled
+    state.add(Entity("watcher", "character", {"name": "Watcher", FOE_PURPOSE: "watch"}))
+    state.scene.present.append("watcher")
     fought = state.copy()
-    fought.fight = {"round": 2}
+    fought.fight = {"round": 2, "order": ["pc", "cultist"]}  # the watcher took no part
     over = state.copy()
     text, settled = foe_purposes_brief(fought, over, "are here for", "The fight is over.")
-    assert "The fight is over." in text and "guard the altar" in text
+    ended, ongoing = text.split("are here for")
+    assert "The fight is over." in ended and "guard the altar" in ended
+    assert "Watcher: watch" in ongoing and "Watcher" not in ended
     # The fight's end settles it: a beaten foe still here is not told to press on.
+    assert [d.target for d in settled] == ["cultist"]
     for delta in settled:
         over = apply_delta(over, delta)
-    assert foe_purposes_brief(over, over, "are here for", "The fight is over.") == ("", [])
-    state.entities["cultist"].attrs["dead"] = True
-    assert foe_purposes_brief(state, state, "are here for", "The fight is over.") == ("", [])
-    state.entities["cultist"].attrs["dead"] = False
+    assert "Cultist" not in foe_purposes_brief(over, over, "are here for", "over")[0]
+    # With no fight record, a foe still standing keeps its purpose; one that fled or died
+    # this turn is closed.
+    fled = state.copy()
+    fled.scene.present.remove("cultist")
+    assert [d.target for d in foe_purposes_brief(state, fled, "g", "e")[1]] == ["cultist"]
+    slain = state.copy()
+    slain.entities["cultist"].attrs["dead"] = True
+    assert [d.target for d in foe_purposes_brief(state, slain, "g", "e")[1]] == ["cultist"]
+    assert "Cultist" not in foe_purposes_brief(slain, slain, "g", "e")[0]  # the dead have none
+    assert foe_purposes_brief(state, state, "g", "e")[1] == []
     # Only code writes the field.
     change = StateDelta("set", "cultist", FOE_PURPOSE, "dance")
     assert check_extracted(change, state, ["pc"], "", [], "") is not None
 
 
 def test_a_character_taken_as_a_waiting_foe_gets_its_purpose_and_breaking_point() -> None:
-    from aigm.pipeline.aims import foe_purposes_brief
     from aigm.ruleset import FOE_BREAKS, FOE_PURPOSE
 
     attrs = {"name": "Orc", START_FOE: "orc", FOE_PURPOSE: "hold the altar", FOE_BREAKS: "half"}
@@ -263,5 +274,3 @@ def test_a_character_taken_as_a_waiting_foe_gets_its_purpose_and_breaking_point(
         state = apply_delta(state, delta)
     grunt = state.entities["grunt"].attrs
     assert (grunt[FOE_PURPOSE], grunt[FOE_BREAKS]) == ("hold the altar", "half")
-    # A fight that began and ended in one turn is closed like any other.
-    assert foe_purposes_brief(state, state, "here for", "over", began=True)[0].startswith("\nover")

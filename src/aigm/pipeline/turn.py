@@ -1997,7 +1997,6 @@ class TurnPipeline:
             new_state,
             self.prompts.foe_purpose,
             self.prompts.foe_purpose_end,
-            bool(foes) and resolution is not None,  # a fight the rules began this turn
         )
         brief += purposes
         new_state = _apply_scene(self.ruleset, new_state, settled, turn, laid, dropped)

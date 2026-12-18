@@ -2618,8 +2618,8 @@ html:has(> body.web-play) { background: var(--leather-2); }
 .web-play .fight-group-attack .button:hover:not(:disabled) { background: color-mix(in srgb, var(--red) 16%, var(--card)); }
 .web-play .fight-group-defend .button { border-color: var(--pool); color: var(--pool); }
 .web-play .fight-group-defend .button:hover:not(:disabled) { background: color-mix(in srgb, var(--pool) 10%, var(--card)); }
-.web-play .fight-group-other .button { border-color: transparent; background: var(--facing-paper); color: var(--ink); font-weight: 500; }
-.web-play .fight-group-other .button:hover:not(:disabled) { border-color: var(--muted); background: var(--facing-paper); }
+.web-play .fight-group-other .button { border-color: transparent; background: color-mix(in srgb, var(--ink) 8%, transparent); color: var(--ink); font-weight: 500; }
+.web-play .fight-group-other .button:hover:not(:disabled) { border-color: var(--muted); background: color-mix(in srgb, var(--ink) 8%, transparent); }
 .web-play .fight-group-other .fight-pick > summary::after { color: var(--muted); }
 
 /* HP and other bars: a sunk track with a gilt hairline and a fill with a soft top light. */
@@ -2631,8 +2631,10 @@ html:has(> body.web-play) { background: var(--leather-2); }
 }
 .web-play .cast-health meter::-webkit-meter-optimum-value { box-shadow: inset 0 1px 0 color-mix(in srgb, var(--paper) 40%, transparent); }
 .web-play .cast-health meter::-moz-meter-bar { box-shadow: inset 0 1px 0 color-mix(in srgb, var(--paper) 40%, transparent); }
-.web-play .cast-health meter { border-radius: 1rem; background: color-mix(in srgb, var(--ink) 10%, var(--paper)); box-shadow: 0 0 0 1px color-mix(in srgb, var(--gold) 60%, transparent); }
+.web-play .cast-health meter { border-radius: 1rem; background: color-mix(in srgb, var(--ink) 10%, var(--paper)); box-shadow: 0 0 0 1px var(--gold); }
 .web-play .cast-list > .name-plate > .cast-health meter { block-size: .5rem; }
+.web-play .cast-health.down meter { background: repeating-linear-gradient(135deg, var(--facing-paper) 0 3px, var(--rule) 3px 4px); }
+.web-play .cast-health.down meter::-webkit-meter-bar { background: transparent; box-shadow: none; }
 
 /* Entering and leaving a fight: the left page and the fight panel move instead of jumping. */
 @view-transition { navigation: auto; }
@@ -2646,4 +2648,9 @@ html:has(> body.web-play) { background: var(--leather-2); }
 @keyframes fight-out { to { opacity: 0; transform: translateX(1.5rem); } }
 @media (prefers-reduced-motion: reduce) {
   @view-transition { navigation: none; }
+}
+
+/* Phone, fight open: the tool row hides, so the text box keeps its own top edge. */
+@media (max-width: 43rem) {
+  .web-play .single-play:has(.fight-panel[open]) .say-box { border-block-start: 3px double var(--gold); border-radius: var(--radius-lg); }
 }

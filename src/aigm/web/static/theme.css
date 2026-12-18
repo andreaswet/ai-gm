@@ -2423,8 +2423,8 @@ html:has(> body.web-play) { background: var(--leather-2); }
 
 /* Portraits are framed like miniatures: upright, with a gilt double frame. */
 .web-play .name-plate.in-party :is(.face, .plate-portrait) {
-  inline-size: 4.5rem;
-  block-size: 5.75rem;
+  inline-size: 5.5rem;
+  block-size: 7rem;
   aspect-ratio: auto;
   border: 2px solid var(--gold);
   border-radius: 2px;
@@ -2618,8 +2618,8 @@ html:has(> body.web-play) { background: var(--leather-2); }
 .web-play .fight-group-attack .button:hover:not(:disabled) { background: color-mix(in srgb, var(--red) 16%, var(--card)); }
 .web-play .fight-group-defend .button { border-color: var(--pool); color: var(--pool); }
 .web-play .fight-group-defend .button:hover:not(:disabled) { background: color-mix(in srgb, var(--pool) 10%, var(--card)); }
-.web-play .fight-group-other .button { border-color: transparent; background: color-mix(in srgb, var(--ink) 8%, transparent); color: var(--ink); font-weight: 500; }
-.web-play .fight-group-other .button:hover:not(:disabled) { border-color: var(--muted); background: color-mix(in srgb, var(--ink) 8%, transparent); }
+.web-play .fight-group-other .button { border-color: var(--muted); background: var(--card); color: var(--ink); font-weight: 600; box-shadow: 0 1px 0 var(--paper-edge); }
+.web-play .fight-group-other .button:hover:not(:disabled) { border-color: var(--ink); background: var(--facing-paper); }
 .web-play .fight-group-other .fight-pick > summary::after { color: var(--muted); }
 
 /* HP and other bars: a sunk track with a gilt hairline and a fill with a soft top light. */
@@ -2653,4 +2653,26 @@ html:has(> body.web-play) { background: var(--leather-2); }
 /* Phone, fight open: the tool row hides, so the text box keeps its own top edge. */
 @media (max-width: 43rem) {
   .web-play .single-play:has(.fight-panel[open]) .say-box { border-block-start: 3px double var(--gold); border-radius: var(--radius-lg); }
+}
+
+/* Round four (D-197). Attacks: one line each, the roll at the right end; the target is in
+   the heading when every attack aims at it. */
+.web-play .fight-group-attack .fight-button .button { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--space-3); padding-inline: var(--space-4); text-align: start; }
+.web-play .fight-group-attack .fight-button .button > :is(.fight-target, .fight-roll) { display: inline; }
+/* The place in a fight: the place's own name large, the wider places above it small,
+   as on the left page outside a fight. */
+.web-play .scene-overview h1 { display: flex; flex-direction: column-reverse; align-items: center; font-size: clamp(2rem, 2.6vw, 2.6rem); line-height: 1.05; }
+.web-play .scene-overview .place-up { margin-block-end: var(--space-1); color: var(--muted); font: 400 1.1rem/1.3 var(--display); }
+.web-play .scene-overview .place-up .sep { display: none; }
+/* "Show the dice" is a small die. */
+.die-icon { inline-size: 1.25rem; block-size: 1.25rem; fill: currentColor; }
+.die-icon rect { fill: none; stroke: currentColor; stroke-width: 1.6; }
+.web-play .dice-link { display: inline-grid; place-items: center; min-inline-size: 2.75rem; padding: 0; color: var(--gold); text-decoration: none; }
+.web-play .dice-link:hover { color: var(--red); }
+/* In a fight on a wide screen the order is the one-line strip at the top of the panel, so
+   nothing is cut off below the buttons. */
+@media (min-width: 80rem) {
+  .web-play .fight-strip { display: flex; }
+  .web-play .fight-body:has(.fight-strip) > .fight-status > :is(.fight-order, h3:first-of-type) { display: none; }
+  .web-play .fight-body:has(.fight-strip) > .fight-status:not(:has(.fight-log)) { display: none; }
 }

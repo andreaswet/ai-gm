@@ -20,7 +20,7 @@
       {% endfor %}
     </dl>
     {% endif %}
-    {% if dice and turn.rolls %}<button class="dice-link" type="button" data-dice-turn="{{ turn.turn }}" aria-controls="dice-panel" aria-haspopup="dialog">Show the dice</button>{% endif %}
+    {% if dice and turn.rolls %}<button class="dice-link" type="button" data-dice-turn="{{ turn.turn }}" aria-controls="dice-panel" aria-haspopup="dialog" title="Show the dice"><svg class="die-icon" aria-hidden="true" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="17" height="17" rx="4"/><circle cx="8.5" cy="8.5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="15.5" cy="15.5" r="1.5"/></svg><span class="visually-hidden">Show the dice</span></button>{% endif %}
     {% if turn.item_changes %}
     <ul class="item-notes" aria-label="Items this turn">
       {% for change in turn.item_changes %}

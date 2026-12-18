@@ -11,3 +11,5 @@
 **Why:** Grouping is a rules question (what counts as an attack), so it belongs to the ruleset, not to the web code (golden rule 2). One optional field is the smallest change that lets the screen tell the kinds apart.
 
 **Status:** accepted
+
+**Later (round four):** when every button in a group aims at the same single target, the group heading names it once ("Attacks on Cutpurse") and the buttons drop it; an attack button is one line with its roll at the right. Other moves have a plain edge so they read as pressable. The play heading shows the place large with the wider places small above it, as on the left page. Loot buttons drop the owner when there is only one. "Show the dice" is a small die icon. On wide screens the fight order is the one-line strip at the top of the panel.

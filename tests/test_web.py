@@ -45,6 +45,14 @@ STORAGE_WARNING = "Server storage is nearly full."
 SETTING_SAMPLE = Path(__file__).parents[1] / "playtests" / "settings" / "brackenreach"
 
 
+def _h1(here: str, up: str) -> str:
+    """The play page's heading: the place, then the wider places it lies in (D-197)."""
+    return (
+        f'<h1><span class="place-here">{here}</span>'
+        f'<span class="place-up"><span class="sep"> · </span>{up}</span></h1>'
+    )
+
+
 @pytest.fixture
 def web_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("AIGM_PASSWORD", PASSWORD)
@@ -379,7 +387,7 @@ def test_campaign_form_offers_valid_settings_and_resumes_at_the_start(
         "/campaigns", data={**form, "setting": "brackenreach"}, follow_redirects=False
     )
     assert created.status_code == 303
-    assert "<h1>Alderbank · Mereward</h1>" in client.get(created.headers["location"]).text
+    assert _h1("Alderbank", "Mereward") in client.get(created.headers["location"]).text
 
     pack.rename(pack.with_name("relocated"))
     response = client.get(created.headers["location"])
@@ -443,7 +451,7 @@ def test_play_shows_current_place_description_and_map_tab(
 ) -> None:
     page = client.get("/campaigns/mapped").text
     assert re.search(  # The heading, the phone's time and place line, the description.
-        r'<h1>Alderbank · Mereward</h1>.*?<p class="place-line" aria-hidden="true">'
+        re.escape(_h1("Alderbank", "Mereward")) + r'.*?<p class="place-line" aria-hidden="true">'
         r'.*?</p>\s*<p class="place-description">'
         r"A ferry village of weathered cottages on the west bank\.</p>",
         page,
@@ -477,7 +485,8 @@ def test_play_shows_current_place_description_and_map_tab(
     page = client.get("/campaigns/mapped").text
     # The turn that arrived shows the description before its narration, not the top (D-177).
     assert re.search(
-        r'<h1>Workshop · Alderbank · Mereward</h1>\s*<p class="place-line" aria-hidden="true">'
+        re.escape(_h1("Workshop", "Alderbank · Mereward"))
+        + r'\s*<p class="place-line" aria-hidden="true">'
         r"Workshop · Alderbank</p>\s*</header>",
         page,
     )
@@ -883,8 +892,8 @@ def test_upload_replaces_pack_for_new_campaigns_only(client: TestClient, tmp_pat
 
     after = client.post("/campaigns", data={**form, "name": "after"}, follow_redirects=False)
     assert after.status_code == 303
-    assert "<h1>Alderbank · Mereward</h1>" in client.get(before.headers["location"]).text
-    assert "<h1>New Alderbank · Mereward</h1>" in client.get(after.headers["location"]).text
+    assert _h1("Alderbank", "Mereward") in client.get(before.headers["location"]).text
+    assert _h1("New Alderbank", "Mereward") in client.get(after.headers["location"]).text
 
 
 RULES_SAMPLE = Path(__file__).parents[1] / "playtests" / "rules" / "sample" / "rules.toml"
@@ -1466,7 +1475,7 @@ def test_scene_now_shows_the_scene_after_a_move(web_config: Path) -> None:
         arrived = client.post(
             "/campaigns/first/turn", data={"action": "I go to the tavern", "csrf": token}
         ).text
-        assert "<h1>The Salty Dog · Greywick · Alderhush Valley</h1>" in arrived
+        assert _h1("The Salty Dog", "Greywick · Alderhush Valley") in arrived
         assert "&lt;Rowan&gt; · Turn 1</figcaption>" in arrived
         assert '<span class="speaker">Mara</span> – <em>quietly</em>' in arrived
         assert 'aria-label="Roll result"' not in arrived
@@ -1623,7 +1632,7 @@ def test_play_and_journal_show_places_across_moves(client: TestClient, tmp_path:
         ("Thornby", "1"),
     ]
     play = client.get("/campaigns/first").text
-    assert "<h1>Market Square · Thornby · Alderhush Valley</h1>" in play
+    assert _h1("Market Square", "Thornby · Alderhush Valley") in play
 
 
 def test_narration_shows_emphasis_and_escapes_html(client: TestClient) -> None:

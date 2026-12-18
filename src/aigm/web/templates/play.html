@@ -185,10 +185,10 @@
     </div>
   </section>
 {% endmacro %}
-{% macro take_one(thing, words) %}<form class="fight-button find-pick" method="post" action="{{ url_for('turn', name=name).path }}" data-turn>
+{% macro take_one(thing, words, one_source=false) %}<form class="fight-button find-pick" method="post" action="{{ url_for('turn', name=name).path }}" data-turn>
                 <input type="hidden" name="csrf" value="{{ session.csrf }}">
                 <input type="hidden" name="action" value="{{ words }}">
-                <button class="button secondary" type="submit">Take {{ thing }}</button>
+                <button class="button secondary" type="submit">Take {{ thing.rsplit(" (", 1)[0] if one_source and thing.endswith(")") else thing }}</button>
               </form>{% endmacro %}
 {% macro undo_fold() %}
       <details class="undo-turn">
@@ -251,7 +251,7 @@
       <main class="play-scroll" tabindex="0">
         {{ self.storage_notice() }}
         <header class="scene-overview">
-          <h1>{{ scene.place_chain|map(attribute="title")|join(" · ") if scene and scene.place_chain else name }}</h1>
+          <h1>{% if scene and scene.place_chain|length > 1 %}<span class="place-here">{{ scene.place_chain[0].title }}</span><span class="place-up"><span class="sep"> · </span>{{ scene.place_chain[1:]|map(attribute="title")|join(" · ") }}</span>{% else %}{{ scene.place_chain[0].title if scene and scene.place_chain else name }}{% endif %}</h1>
           {% if scene and scene.clock %}<p class="kicker game-clock">{{ scene.clock }}</p>{% endif %}
           {% if scene and (scene.clock or scene.place_chain) %}
           <p class="place-line" aria-hidden="true">{% if scene.clock %}<span>{{ scene.clock }}</span>{% endif %}{% if scene.clock and scene.place_chain %} · {% endif %}{{ scene.place_chain[:2]|map(attribute="title")|join(" · ") }}</p>
@@ -349,11 +349,11 @@
               </form>
               {# One button per thing; past five they go behind a fold (ui-guide §4, D-190). #}
               {% if loot.picks|length > 1 %}
-              {% for thing, words in loot.picks[:5] %}{{ take_one(thing, words) }}{% endfor %}
+              {% for thing, words in loot.picks[:5] %}{{ take_one(thing, words, loot.lines|length == 1) }}{% endfor %}
               {% if loot.picks|length > 5 %}
               <details class="find-more">
                 <summary>More things ({{ loot.picks|length - 5 }})</summary>
-                <div class="fight-actions">{% for thing, words in loot.picks[5:] %}{{ take_one(thing, words) }}{% endfor %}</div>
+                <div class="fight-actions">{% for thing, words in loot.picks[5:] %}{{ take_one(thing, words, loot.lines|length == 1) }}{% endfor %}</div>
               </details>
               {% endif %}
               {% endif %}
@@ -565,8 +565,12 @@
         {% for gid, gname in (("attack", "Attacks"), ("defend", "Defence"), ("", "Other moves")) %}
         {% set group_buttons = live|selectattr("group", "equalto", gid)|list %}
         {% if group_buttons %}
+        {# When every button in the group aims at the same one target, it is named once (D-197). #}
+        {% set ns = namespace(target=none, same=group_buttons|length > 1) %}
+        {% for b in group_buttons %}{% if b.options|length != 1 or (ns.target is not none and ns.target != b.options[0][1]) %}{% set ns.same = false %}{% elif ns.target is none %}{% set ns.target = b.options[0][1] %}{% endif %}{% endfor %}
+        {% set shared = ns.target if ns.same else none %}
         <div class="fight-group fight-group-{{ gid or 'other' }}">
-        {% if grouped %}<h3 class="fight-group-name">{{ gname }}</h3>{% endif %}
+        {% if grouped or shared %}<h3 class="fight-group-name">{% if grouped %}{{ gname }}{% if shared %} on {{ shared }}{% endif %}{% else %}Target: {{ shared }}{% endif %}</h3>{% endif %}
         <div class="fight-actions">
         {% for button in group_buttons %}
         {% if button.options|length > 1 %}
@@ -579,7 +583,7 @@
           </div>
         </details>
         {% elif button.options %}
-        {% call press_form(button, button.options[0][0]) %}{{ button.label }}<span class="fight-target">{{ button.options[0][1] }}</span>{% if button.roll %}<span class="fight-roll">{{ button.roll }}</span>{% endif %}{% endcall %}
+        {% call press_form(button, button.options[0][0]) %}{{ button.label }}{% if not shared %}<span class="fight-target">{{ button.options[0][1] }}</span>{% endif %}{% if button.roll %}<span class="fight-roll">{{ button.roll }}</span>{% endif %}{% endcall %}
         {% else %}
         {% call press_form(button) %}{{ button.label }}{% if button.roll %}<span class="fight-roll">{{ button.roll }}</span>{% endif %}{% endcall %}
         {% endif %}

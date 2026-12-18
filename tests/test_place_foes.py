@@ -196,3 +196,81 @@ def test_waiting_foes_start_no_fight_on_the_first_turn() -> None:
     state.add(Entity("a", "character", {"name": "Cultist", START_FOE: "x", WAITING_FOE: "altar"}))
     state.scene.present.append("a")
     assert start_foes_in(state, ()) == ()
+
+
+def test_a_foe_row_may_give_a_purpose_and_a_breaking_point(tmp_path: Path) -> None:
+    from aigm.ruleset import FOE_BREAKS, FOE_PURPOSE
+
+    more = 'purpose = "Keep strangers from the altar until the rite is done"\nbreaks = "half"\n'
+    (foe,) = load_setting_pack(_pack(tmp_path, FOES + more)).place_foes["east_landing"]
+    assert (foe.purpose, foe.breaks) == (
+        "Keep strangers from the altar until the rite is done",
+        "half",
+    )
+    made = foe_entities("altar_foe", [foe], 1)
+    assert made[0].attrs[FOE_PURPOSE] == foe.purpose and made[0].attrs[FOE_BREAKS] == "half"
+    plain = foe_entities("x", [StartFoe("cutpurse", 1, "Thief")], 1)
+    assert FOE_PURPOSE not in plain[0].attrs and FOE_BREAKS not in plain[0].attrs
+
+
+@pytest.mark.parametrize(
+    ("line", "error"),
+    [('breaks = "soon"\n', "breaks at one of"), (f'purpose = "{"w " * 21}"\n', "at most 20 words")],
+)
+def test_a_bad_purpose_or_breaking_point_is_refused(tmp_path: Path, line: str, error: str) -> None:
+    with pytest.raises(SettingPackError, match=error):
+        load_setting_pack(_pack(tmp_path, FOES + line))
+
+
+def test_the_narrator_is_told_what_foes_are_here_for_and_when_their_fight_ends() -> None:
+    from aigm.pipeline.aims import foe_purposes_brief
+    from aigm.pipeline.extraction import check_extracted
+    from aigm.ruleset import FOE_PURPOSE, StateDelta
+
+    state = _state("altar")
+    assert foe_purposes_brief(state, state, "are here for", "The fight is over.") == ("", [])
+    state.add(Entity("cultist", "character", {"name": "Cultist", FOE_PURPOSE: "guard the altar"}))
+    state.scene.present.append("cultist")
+    text, settled = foe_purposes_brief(state, state, "are here for", "The fight is over.")
+    assert "are here for" in text and "- Cultist: guard the altar" in text and not settled
+    state.add(Entity("watcher", "character", {"name": "Watcher", FOE_PURPOSE: "watch"}))
+    state.scene.present.append("watcher")
+    fought = state.copy()
+    fought.fight = {"round": 2, "order": ["pc", "cultist"]}  # the watcher took no part
+    over = state.copy()
+    text, settled = foe_purposes_brief(fought, over, "are here for", "The fight is over.")
+    ended, ongoing = text.split("are here for")
+    assert "The fight is over." in ended and "guard the altar" in ended
+    assert "Watcher: watch" in ongoing and "Watcher" not in ended
+    # The fight's end settles it: a beaten foe still here is not told to press on.
+    assert [d.target for d in settled] == ["cultist"]
+    for delta in settled:
+        over = apply_delta(over, delta)
+    assert "Cultist" not in foe_purposes_brief(over, over, "are here for", "over")[0]
+    # With no fight record, a foe still standing keeps its purpose; one that fled or died
+    # this turn is closed.
+    fled = state.copy()
+    fled.scene.present.remove("cultist")
+    assert [d.target for d in foe_purposes_brief(state, fled, "g", "e")[1]] == ["cultist"]
+    slain = state.copy()
+    slain.entities["cultist"].attrs["dead"] = True
+    assert [d.target for d in foe_purposes_brief(state, slain, "g", "e")[1]] == ["cultist"]
+    assert "Cultist" not in foe_purposes_brief(slain, slain, "g", "e")[0]  # the dead have none
+    assert foe_purposes_brief(state, state, "g", "e")[1] == []
+    # Only code writes the field.
+    change = StateDelta("set", "cultist", FOE_PURPOSE, "dance")
+    assert check_extracted(change, state, ["pc"], "", [], "") is not None
+
+
+def test_a_character_taken_as_a_waiting_foe_gets_its_purpose_and_breaking_point() -> None:
+    from aigm.ruleset import FOE_BREAKS, FOE_PURPOSE
+
+    attrs = {"name": "Orc", START_FOE: "orc", FOE_PURPOSE: "hold the altar", FOE_BREAKS: "half"}
+    waiting = {"altar": [Entity("altar_foe_1", "character", attrs)]}
+    state = _state("altar")
+    state.add(Entity("grunt", "character", {"label": "an orc"}))
+    state.scene.present.append("grunt")
+    for delta in place_foe_deltas(state, waiting, ["grunt"]):
+        state = apply_delta(state, delta)
+    grunt = state.entities["grunt"].attrs
+    assert (grunt[FOE_PURPOSE], grunt[FOE_BREAKS]) == ("hold the altar", "half")

@@ -162,27 +162,90 @@ def draw_deltas(state: GameState, deck: object, dice: Dice) -> list[StateDelta]:
     return deltas
 
 
+WARNED = "warned"
+"""Set on a trap once its tell was shown to the player (D-196)."""
+TOUCHES = "touches_find"
+
+
+def _lies_on(trap: JSON) -> str:
+    """What a trap lies on, as the narrator and the intent step are told it."""
+    return str(trap.get("item") or "something here")
+
+
+def touches_schema(state: GameState) -> JSON:
+    """The intent step's field naming which warned finds the player's action touches
+    (D-196), offered while a trap whose tell was shown lies where the party is."""
+    place = state.entities.get(state.scene.location or "")
+    traps = place.attrs.get(TRAPS) if place is not None else None
+    names = [_lies_on(t) for t in traps or [] if isinstance(t, dict) and t.get(WARNED)]
+    if not names:
+        return {}
+    return {
+        TOUCHES: {
+            "type": "array",
+            "items": {"enum": list(dict.fromkeys(names))},
+            "description": "Each of these the player's action takes, opens, moves or "
+            "searches; empty when it touches none. A trap code keeps on it then springs.",
+        }
+    }
+
+
 def trap_deltas(
-    state: GameState, deck: object, dice: Dice, pcs: Collection[str]
+    state: GameState, deck: object, dice: Dice, pcs: Collection[str], touched: object = ()
 ) -> tuple[list[StateDelta], list[str], list[JSON]]:
-    """The traps lying where the party is spring on the first player character there, who
-    rolls to avoid each (issue #593); the summaries are for the narrator, and each trap's
-    line with its details for the turn's outcome (issue #622)."""
+    """The traps lying where the party is that are due spring on the first player
+    character there, who rolls to avoid each (issue #593); the summaries are for the
+    narrator, and each trap's line with its details for the turn's outcome (issue #622).
+
+    A trap is due only after its tell was shown (D-196), and then when the player's action
+    touched the find, named in ``touched``, or the thing it lay on has been taken from
+    the place. A trap on a find left alone waits."""
     place = state.entities.get(state.scene.location or "")
     traps = place.attrs.get(TRAPS) if place is not None else None
     victim = next((p for p in pcs if p in state.scene.present), None)
-    if not traps or not isinstance(deck, Traps) or victim is None:
+    if not traps or not isinstance(deck, Traps) or victim is None or place is None:
         return [], [], []
-    deltas, lines, now = [StateDelta("set", place.id, TRAPS, None)], [], state
+    lying = carried(place.attrs)
+    touched = touched if isinstance(touched, list) else []
+    deltas: list[StateDelta] = []
+    lines: list[str] = []
     rows: list[JSON] = []
+    kept: list[JSON] = []
+    now = state
     for trap in traps if isinstance(traps, list) else []:
-        result = deck.spring_trap(trap, victim, now.to_json(), dice)
+        taken = trap.get("item") is not None and trap.get("item") not in lying
+        if not trap.get(WARNED) or not (_lies_on(trap) in touched or taken):
+            kept.append(trap)
+            continue
+        sprung = {k: v for k, v in trap.items() if k != WARNED}
+        result = deck.spring_trap(sprung, victim, now.to_json(), dice)
         for delta in result.deltas:
             now = apply_delta(now, delta)
         deltas += result.deltas
         lines.append(result.summary)
         rows.append({**result.details, "line": result.summary})
-    return deltas, lines, rows
+    if not lines:
+        return [], [], []
+    return [StateDelta("set", place.id, TRAPS, kept or None), *deltas], lines, rows
+
+
+def tell_deltas(state: GameState, pcs: Collection[str]) -> tuple[list[StateDelta], list[str]]:
+    """A trap lying where the party is shows its tell before it can spring (D-196): the
+    traps not yet warned of are marked, and what each lies on is named for the narrator."""
+    place = state.entities.get(state.scene.location or "")
+    traps = place.attrs.get(TRAPS) if place is not None else None
+    if (
+        not isinstance(traps, list)
+        or place is None
+        or not any(p in state.scene.present for p in pcs)
+    ):
+        return [], []
+    new = [t for t in traps if isinstance(t, dict) and not t.get(WARNED)]
+    if not new:
+        return [], []
+    marked = [{**t, WARNED: True} if isinstance(t, dict) else t for t in traps]
+    names = [_lies_on(t) for t in new]
+    return [StateDelta("set", place.id, TRAPS, marked)], names
 
 
 def grimoires_brief(state: GameState, pcs: Collection[str], guide: str) -> str:

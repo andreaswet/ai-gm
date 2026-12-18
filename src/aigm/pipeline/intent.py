@@ -7,15 +7,18 @@ import json
 import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
+from string import Template
 from typing import Any
 
-from aigm.core import CAMPAIGN_TARGET, SCENE_TARGET, Entity, GameState
+from aigm.core import CAMPAIGN_TARGET, SCENE_TARGET, Entity, GameState, entity_title
 from aigm.pipeline.companions import COMPANION
 from aigm.pipeline.minds import MINDS_SCHEMA
 from aigm.ruleset import (
     CREATURE_WORDS,
     DANGER_WORDS,
+    FOE_BREAKS,
     FOE_DISTANCE_MAX,
+    FOE_PURPOSE,
     JSON,
     START_DISTANCE,
     START_FOE,
@@ -116,8 +119,14 @@ def _intent_schema(
     }
     return {
         "type": "object",
-        # A quiet-or-not answer is needed whenever it is asked (D-147).
-        "required": ["kind", "foes", "surprise", *(["quiet"] if "quiet" in (extra or {}) else [])],
+        # A quiet-or-not answer is needed whenever it is asked (D-147), and whether the
+        # action touches a find whose trap was warned of (D-196).
+        "required": [
+            "kind",
+            "foes",
+            "surprise",
+            *(k for k in ("quiet", "touches_find") if k in (extra or {})),
+        ],
         "properties": {
             "kind": {
                 "type": "string",
@@ -353,6 +362,9 @@ def place_foe_deltas(
             free.remove(same)
             deltas.append(StateDelta("set", same, START_FOE, kind))
             deltas.append(StateDelta("set", same, WAITING_FOE, here))
+            for key in (FOE_PURPOSE, FOE_BREAKS):  # what the setting gave it (D-198)
+                if key in foe.attrs:
+                    deltas.append(StateDelta("set", same, key, foe.attrs[key]))
             continue
         eid = foe.id  # an ID already in use, by anyone, gets a free one
         eid = (
@@ -366,6 +378,27 @@ def place_foe_deltas(
         deltas.append(StateDelta("add", SCENE_TARGET, "present", eid))
     record[PLACED_FOES] = [*placed, here]
     return [*deltas, StateDelta("set", CAMPAIGN_TARGET, "", record)]
+
+
+def foe_signs(state: GameState, waiting: Mapping[str, Sequence[Entity]], template: str) -> str:
+    """For the narrator: the places next to the party's, or inside it, where a setting's
+    foes still wait unmet, so they can be seen or heard before the party walks in (D-196)."""
+    here = state.entities.get(state.scene.location or "")
+    if here is None or state.fight:
+        return ""
+    placed = (state.campaign or {}).get(PLACED_FOES)
+    placed = placed if isinstance(placed, list) else []
+    around = here.attrs.get("inside")
+    near = [*state.places_inside(here.id), *(state.places_inside(around) if around else ())]
+    names = [
+        entity_title(p.attrs) or p.id
+        for p in near
+        if p.id != here.id and waiting.get(p.id) and p.id not in placed
+    ]
+    if not names:
+        return ""
+    places = ", ".join(dict.fromkeys(names))
+    return "\n" + Template(template).safe_substitute(places=places)
 
 
 def _is_foe(entity: Entity, foe: Entity, kind: str) -> bool:

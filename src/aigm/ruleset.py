@@ -20,6 +20,15 @@ START_FOE = "start_foe"
 START_DISTANCE = "start_distance"
 """The attribute holding how far, in meters, a start foe stands when the fight begins (#620)."""
 
+FOE_PURPOSE = "foe_purpose"
+"""The attribute holding what a setting's foe is there for, in one line (D-198)."""
+
+FOE_BREAKS = "foe_breaks"
+"""The attribute holding when a setting's foe gives up the fight: one of
+:data:`BREAK_POINTS` (D-198). A ruleset that knows the idea applies it; others ignore it."""
+
+BREAK_POINTS = ("first_blood", "half", "never")
+
 FOE_DISTANCE_MAX = 100
 """The farthest a foe may start a fight from the party, in meters (#620)."""
 
@@ -759,6 +768,18 @@ class Traps(Protocol):
 
     def spring_trap(self, trap: JSON, victim: str, state: JSON, dice: Dice) -> Resolution:
         """The roll to avoid ``trap`` and its harm to ``victim`` on a failure."""
+        ...
+
+
+@runtime_checkable
+class FailureCosts(Protocol):
+    """Optional: what a failed roll outside a fight costs, when it cost nothing yet (D-197)."""
+
+    def failure_cost(self, actor: str, state: JSON, dice: Dice) -> Resolution | None:
+        """The cost of ``actor``'s failed roll this turn: a resolution whose deltas apply
+        it and whose summary names it for the narrator, or ``None`` for no cost. The
+        pipeline asks once a turn, only when the roll was a ``setback``, no time passed
+        and no place threat took the failure up."""
         ...
 
 

@@ -3499,7 +3499,10 @@ class D20:
                     defence_slip.extend(dropping.get("slip", []))
                     continue
                 if fight is not None and monsters.cowardly(char):
-                    flee = {"target": "flee", "reason": "cowardly, it runs once half is lost"}
+                    why = "cowardly, it runs once half is lost"
+                    if char.get(monsters.BREAKS):  # the setting's breaking point (D-198)
+                        why = "it has had enough"
+                    flee = {"target": "flee", "reason": why}
                     fight = self._give_up(
                         changes, state, fight, foe.id, flee, dice, harm, defence_slip
                     )
@@ -4334,6 +4337,8 @@ class D20:
         char = changes[eid]
         if char.get("never_breaks") or eid in fight["pcs"] or char.get("companion") is True:
             return None
+        if char.get(monsters.BREAKS) in ("never", "first_blood", "half"):
+            return None  # the setting says when it breaks, and code applies it (D-198)
         reasons = []
         if "max_hp" in char and 0 < char["hp"] * 2 <= char["max_hp"]:
             reasons.append("it is badly hurt")
@@ -8975,6 +8980,17 @@ class D20:
             **({"injuries_healed": healed} if healed else {}),
             **({"hazard_lines": hazard_lines} if hazard_lines else {}),
         }
+
+    def failure_cost(self, actor: str, state: JSON, dice: Dice) -> Resolution | None:
+        """A failed roll that took no time costs a stretch (D-197): lights burn down and
+        everything else on the clock moves with it."""
+        if state.get("fight") or actor not in state["entities"]:
+            return None
+        changes = _Changes(state)
+        details = self._elapse(state, changes, STRETCH, dice, actor)
+        lines = ["The failed attempt cost a stretch of time.", *details.get("hazard_lines", [])]
+        lines += details.get("injuries_healed", [])
+        return Resolution(True, " ".join(lines), changes.deltas, details)
 
     def _hazard(self, action: Action, state: JSON, dice: Dice) -> Resolution:
         self._outside_fight(action, state)

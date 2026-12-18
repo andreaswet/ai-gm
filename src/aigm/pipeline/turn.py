@@ -52,7 +52,7 @@ from aigm.llm import (
     load_prompt,
 )
 from aigm.memory import EntityRecord, RetrievedMemory
-from aigm.pipeline.aims import aim_brief
+from aigm.pipeline.aims import aim_brief, foe_purposes_brief
 from aigm.pipeline.apply import _apply_checked, _committed_delta
 from aigm.pipeline.appointments import (
     appointment_deltas,
@@ -89,6 +89,7 @@ from aigm.pipeline.bonds import (
     bond_scene,
     bonds_brief,
 )
+from aigm.pipeline.changes import change_deltas, return_brief
 from aigm.pipeline.companions import bond, companion_deltas, travelling_companions
 from aigm.pipeline.crimes import crime_deltas, crimes_brief
 from aigm.pipeline.deaths import dead, death_deltas
@@ -140,6 +141,7 @@ from aigm.pipeline.intent import (
     _parse_also,
     _parse_foes,
     _parse_surprise,
+    foe_signs,
     loose_id,
     place_foe_deltas,
     start_foes_in,
@@ -214,7 +216,21 @@ from aigm.pipeline.people import (
     sheet_slots,
     stats_deltas,
 )
-from aigm.pipeline.plan import Plan, plan_brief, plan_deltas, plan_schemas, plan_upkeep
+from aigm.pipeline.plan import (
+    Plan,
+    plan_brief,
+    plan_deltas,
+    plan_schemas,
+    plan_upkeep,
+    plans_of,
+)
+from aigm.pipeline.plan import (
+    today as plan_day,
+)
+from aigm.pipeline.prep import ROLE as PREP
+from aigm.pipeline.prep import SCHEMA as PREP_SCHEMA
+from aigm.pipeline.prep import parse as parse_prep
+from aigm.pipeline.prep import prep_deltas, prep_due, prep_slots
 from aigm.pipeline.prepared import (
     Goal,
     Rumor,
@@ -286,6 +302,7 @@ from aigm.pipeline.tasks import (
     TASK_TRIED,
     counted_try,
     open_tasks,
+    pays_its_own,
     task_deltas,
     task_lines,
     task_schema,
@@ -293,9 +310,10 @@ from aigm.pipeline.tasks import (
     task_try,
     way_refusal,
 )
-from aigm.pipeline.threats import Threat, threat_deltas
+from aigm.pipeline.threats import Threat, threat_deltas, threat_place
 from aigm.pipeline.treasure import (
     NAMED_SCHEMA,
+    TOUCHES,
     TREASURE,
     clues_brief,
     draw_deltas,
@@ -303,6 +321,8 @@ from aigm.pipeline.treasure import (
     grimoires_brief,
     named_deltas,
     named_prompt,
+    tell_deltas,
+    touches_schema,
     trap_deltas,
     used_up,
 )
@@ -314,6 +334,7 @@ from aigm.ruleset import (
     Coins,
     CompelledTurns,
     DeclinedChoices,
+    FailureCosts,
     FightBoards,
     Foe,
     FoeTurn,
@@ -416,6 +437,10 @@ class TurnPrompts:
     sheet: PromptTemplate = field(default_factory=lambda: load_prompt("sheet", 4))
     sheet_more: PromptTemplate = field(default_factory=lambda: load_prompt("sheet_more", 3))
     summary: PromptTemplate = field(default_factory=lambda: load_prompt("summary", 1))
+    prep: PromptTemplate = field(default_factory=lambda: load_prompt("prep", 2))
+    """Writes the next adventure (D-195)."""
+    changed: str = field(default_factory=lambda: load_fragment("changed", 1))
+    """What changed at a place since the party last heard, in the narrator's brief (#764)."""
     jobs: str = field(default_factory=lambda: load_fragment("jobs", 1))
     """How to make up a good job, added to the narrator's brief (D-064)."""
     gm_notes: str = field(default_factory=lambda: load_fragment("gm_notes", 1))
@@ -447,7 +472,19 @@ class TurnPrompts:
     grimoire: str = field(default_factory=lambda: load_fragment("grimoire", 1))
     """A found grimoire the party carries and its spells, for the narrator (issue #593)."""
     trap: str = field(default_factory=lambda: load_fragment("trap", 1))
+    foe_purpose: str = field(default_factory=lambda: load_fragment("foe_purpose", 1))
+    """What the setting's foes in the scene are there for (D-198)."""
+    foe_purpose_end: str = field(default_factory=lambda: load_fragment("foe_purpose_end", 1))
+    """The same, on the turn a fight with them ends (D-198)."""
+    cost: str = field(default_factory=lambda: load_fragment("cost", 1))
+    """What a failed roll cost, by the rules, for the narrator (D-197)."""
     """A treasure's trap that code sprang this turn, added to the narrator's brief (#593)."""
+    tell: str = field(default_factory=lambda: load_fragment("tell", 1))
+    """A trap's tell, shown the turn before it can spring (D-196)."""
+    threat_sign: str = field(default_factory=lambda: load_fragment("threat_sign", 1))
+    """The sign a threat shows one step before it strikes (D-196)."""
+    foes_near: str = field(default_factory=lambda: load_fragment("foes_near", 1))
+    """Waiting foes in a place next to the party's, to be seen or heard first (D-196)."""
     bonds: str = field(default_factory=lambda: "\n\n" + load_fragment("bonds", 1))
     """How to report acts between player characters, added to the extractor's message on
     turns where one may have acted toward another (D-102)."""
@@ -518,6 +555,9 @@ class Providers:
     summary: Provider | None = None
     """Rewrites the story so far (D-085); live play uses the intent model. ``None`` keeps
     none."""
+    prep: Provider | None = None
+    """Writes the next adventure (D-195); live play uses the narrator's model. ``None``
+    writes none."""
 
 
 @dataclass
@@ -764,6 +804,8 @@ class TurnPipeline:
                         **(asked_schema(asked_here(state, self.asks)) or {}),
                         # Who comes into the scene, cast before it is told (D-191).
                         **({} if state.fight else {ARRIVALS: ARRIVALS_SCHEMA}),
+                        # A trap whose tell was shown springs when the find is touched (D-196).
+                        **touches_schema(state),
                     },
                 ),
             )
@@ -1731,18 +1773,58 @@ class TurnPipeline:
         waiting = place_foe_deltas(new_state, self.place_foes, fresh_cast)
         new_state = _apply_scene(self.ruleset, new_state, waiting, turn, laid, dropped)
         # A trap among them springs on the first player character here (issue #593).
+        # Only after its tell was shown, and when the find is touched or taken (D-196).
+        touched = intent_data.get(TOUCHES) if isinstance(intent_data, dict) else None
         sprung, caught, trap_rows = trap_deltas(
-            new_state, self.ruleset, dice, new_state.pcs(self.player_id)
+            new_state, self.ruleset, dice, new_state.pcs(self.player_id), touched
         )
         new_state = _apply_scene(self.ruleset, new_state, sprung, turn, laid, dropped)
+        told, tells = tell_deltas(new_state, new_state.pcs(self.player_id))
+        new_state = _apply_scene(self.ruleset, new_state, told, turn, laid, dropped)
         if resolution is not None and trap_rows:  # the turn's outcome tells it (issue #622)
             resolution = replace(resolution, details={**resolution.details, "traps": trap_rows})
+        # A failed roll costs something real (D-197): where no threat takes it up and no
+        # time passed, the ruleset names the cost and its deltas apply it. Before the
+        # clock's upkeep below, so a day the cost crosses is acted on this turn. A task
+        # that sets its own price for a failed try keeps to that (D-145).
+        setbacks = [
+            r.details.get("setback")
+            for r in (resolution, *parts)
+            if r is not None and r.details.get("setback") in (1, 2)
+        ]  # the worst of everyone's rolls this turn, not their sum
+        setback = max(setbacks, default=None)
+        cost_text = ""
+        if (
+            setback is not None
+            and isinstance(self.ruleset, FailureCosts)
+            and threat_place(new_state, self.threats) is None
+            and new_state.clock == state.clock
+            and not new_state.fight
+            and not pays_its_own(intent_data, state)
+        ):
+            cost = self.ruleset.failure_cost(acting, new_state.to_json(), dice)
+            if cost is not None:
+                new_state = _apply_scene(
+                    self.ruleset, new_state, list(cost.deltas), turn, laid, dropped
+                )
+                cost_text = "\n" + Template(self.prompts.cost).safe_substitute(what=cost.summary)
         # 3c'. Owed fines past their date, and crimes nobody saw coming to light (D-143).
         found_out = law_upkeep(new_state, dice, self.ruleset.clock_units())
         new_state = _apply_scene(self.ruleset, new_state, found_out, turn, laid, dropped)
-        # 3c''. The hidden plan's moves whose day has come (D-144).
-        moved_on = plan_upkeep(new_state, self.hidden_plan, self.ruleset.clock_units())
+        # 3c''. The hidden plans' moves whose day has come (D-144), and the next adventure
+        # written when none is live (D-195).
+        clock_units = self.ruleset.clock_units()
+        moved_on = plan_upkeep(new_state, plans_of(new_state, self.hidden_plan), clock_units)
         new_state = _apply_scene(self.ruleset, new_state, moved_on, turn, laid, dropped)
+        if (
+            self.providers.prep is not None
+            and clock_units
+            and prep_due(new_state, self.hidden_plan, turn)
+        ):
+            new_state = self._prep(new_state, turn, calls, laid, dropped)
+            moved_on = plan_upkeep(new_state, plans_of(new_state, self.hidden_plan), clock_units)
+            new_state = _apply_scene(self.ruleset, new_state, moved_on, turn, laid, dropped)
+        plans = plans_of(new_state, self.hidden_plan)
         # Errands whose time has come, rolled by the ruleset (D-149).
         came_home, errand_text = errand_upkeep(
             new_state, self.ruleset, dice, self.ruleset.clock_units()
@@ -1806,13 +1888,10 @@ class TurnPipeline:
                     brief, mechanics = brief.replace(mechanics, redone, 1), redone
         # A place's threat grows with time spent there, a task's time too (D-160), and
         # with a failed roll (D-187).
-        setbacks = [
-            r.details.get("setback")
-            for r in (resolution, *parts)
-            if r is not None and r.details.get("setback") in (1, 2)
-        ]  # the worst of everyone's rolls this turn, not their sum
-        setback = max(setbacks, default=None)
-        grown, threat_text = threat_deltas(state, new_state, self.threats, units, setback)
+        brief += cost_text
+        grown, threat_text = threat_deltas(
+            state, new_state, self.threats, units, setback, self.prompts.threat_sign
+        )
         new_state = _apply_scene(self.ruleset, new_state, grown, turn, laid, dropped)
         brief += threat_text + arrivals_brief(arrival_lines)
         omen = None
@@ -1855,23 +1934,16 @@ class TurnPipeline:
                     new_state = _apply_scene(
                         self.ruleset, new_state, drawn_here, turn, laid, dropped
                     )
-                    # A trap among the cards springs now, as on a first visit (#593).
-                    sprung, caught, rows = trap_deltas(
-                        new_state, self.ruleset, dice, new_state.pcs(self.player_id)
-                    )
-                    new_state = _apply_scene(self.ruleset, new_state, sprung, turn, laid, dropped)
-                    if resolution is not None and rows:  # the turn's outcome tells it (#622)
-                        traps = [*(resolution.details.get("traps") or []), *rows]
-                        details = {**resolution.details, "traps": traps}
-                        resolution = replace(resolution, details=details)
-                        redone = self.ruleset.narration_brief(resolution)
-                        brief, mechanics = brief.replace(mechanics, redone, 1), redone
-                    brief += "".join(
-                        "\n" + Template(self.prompts.trap).safe_substitute(what=line)
-                        for line in caught
-                    )
+                    # A trap among the cards shows its tell first, as on a first visit (D-196).
+                    told, more = tell_deltas(new_state, new_state.pcs(self.player_id))
+                    new_state = _apply_scene(self.ruleset, new_state, told, turn, laid, dropped)
+                    tells += more
                 name = str(intent_out["table"]).replace("_", " ")
                 brief += "\n" + Template(self.prompts.asked).safe_substitute(name=name, text=text)
+        brief += "".join(
+            "\n" + Template(self.prompts.tell).safe_substitute(what=what) for what in tells
+        )
+        brief += foe_signs(new_state, self.place_foes, self.prompts.foes_near)
         took_part = {acting, *(a.actor for a, _ in also)}
         pcs_then = state.pcs(self.player_id)
         for done in (resolution, *parts):  # others the ruleset says took part (issue #201)
@@ -1912,8 +1984,11 @@ class TurnPipeline:
         brief += rumors_brief(new_state, rumor, self.prompts.rumors)
         brief += leads_brief(new_state, lead_sites(new_state, self.rumors), self.prompts.leads)
         tellers = [e for e in new_state.scene.present if e not in pcs_now]
-        plan_text, plan_offer = plan_brief(new_state, self.hidden_plan, tellers, self.prompts.plan)
+        plan_text, plan_offer = plan_brief(new_state, plans, tellers, self.prompts.plan)
         brief += plan_text + task_text + return_text + errand_text
+        changed_text, told = return_brief(new_state, self.prompts.changed)  # D-195
+        new_state = _apply_scene(self.ruleset, new_state, told, turn, laid, dropped)
+        brief += changed_text
         brief += errands_brief(new_state, self.ruleset.clock_units())
         if open_tasks(new_state):
             brief += "\nTasks here (code counts each try; a try is rolled):\n"
@@ -1925,6 +2000,14 @@ class TurnPipeline:
         brief += way_text
         path_text = path_brief(new_state, self.waypoints, self.pack_places, self.prompts.path)
         brief += path_text + aim_brief(new_state, path_text)
+        purposes, settled = foe_purposes_brief(
+            state,
+            new_state,
+            self.prompts.foe_purpose,
+            self.prompts.foe_purpose_end,
+        )
+        brief += purposes
+        new_state = _apply_scene(self.ruleset, new_state, settled, turn, laid, dropped)
         brief += goal_brief(
             new_state,
             self.goal,
@@ -2020,9 +2103,7 @@ class TurnPipeline:
             offered["law"] = LAW_SCHEMA
             last = extractor_messages[-1]
             extractor_messages[-1] = {**last, "content": last["content"] + self.prompts.law}
-        if plan_fields := plan_schemas(
-            plan_offer, self.hidden_plan
-        ):  # what the plan released (D-144)
+        if plan_fields := plan_schemas(plan_offer, plans):  # what the plan released (D-144)
             offered.update(plan_fields)
             last = extractor_messages[-1]
             extractor_messages[-1] = {**last, "content": last["content"] + self.prompts.plan_report}
@@ -2376,6 +2457,12 @@ class TurnPipeline:
         if self.providers.summary is not None and story_due(turn):
             self._story(story, turn, narration, calls)
 
+        # 6g. The record of what changed, from what code applied this turn (D-195).
+        if clock_units:
+            day = plan_day(new_state, clock_units)
+            logged = change_deltas(state, new_state, plans_of(new_state, self.hidden_plan), day)
+            new_state = _apply_scene(self.ruleset, new_state, logged, turn, extracted, dropped)
+
         # 7. Persist: entities from the validated state only, then the event
         event = Event(
             turn=turn,
@@ -2483,6 +2570,32 @@ class TurnPipeline:
                 deltas += stats_deltas(eid, stats, state.entities[eid].attrs)
             state = _apply_scene(self.ruleset, state, deltas, state.turn, extracted, dropped)
         return state
+
+    def _prep(
+        self,
+        state: GameState,
+        turn: int,
+        calls: list[LLMCall],
+        laid: list[StateDelta],
+        dropped: list[DroppedDelta],
+    ) -> GameState:
+        """Write the next adventure and keep what code accepts of it (D-195). A failed call
+        is logged with no text, so a replay fails the same way."""
+        assert self.providers.prep is not None
+        pcs = state.pcs(self.player_id)
+        now = plan_day(state, self.ruleset.clock_units())
+        story = story_and_turn(self.memory, turn - 1)[0]  # the last saved turn
+        messages = self.prompts.prep.render(**prep_slots(state, self.hidden_plan, pcs, now, story))
+        try:
+            completion = self.providers.prep.complete(messages, json_schema=PREP_SCHEMA)
+            text, u = completion.text, completion.usage
+        except Exception as exc:
+            log.warning("turn %d: the next adventure was not written: %s", turn, exc)
+            text, u = "", Usage(0, 0, 0.0)
+        calls.append(LLMCall(PREP, text, u.input_tokens, u.output_tokens, u.cost_usd))
+        deltas, bad = prep_deltas(parse_prep(text), state, self.hidden_plan, pcs, now, turn)
+        dropped += [DroppedDelta(row, reason) for row, reason in bad]
+        return _apply_scene(self.ruleset, state, deltas, turn, laid, dropped)
 
     def _story(self, story: str, turn: int, narration: str, calls: list[LLMCall]) -> None:
         """Log a new story so far, capped by code, as a ``summary`` call (D-085). A failed
@@ -2657,7 +2770,7 @@ def replay(
     order (D-038). Pass the setting's ``names``
     to swap overused names as the turn did (#232).
     """
-    scripted: dict[str, list[Completion]] = {role: [] for role in (*ROLES, "sheet", SUMMARY)}
+    scripted: dict[str, list[Completion]] = {role: [] for role in (*ROLES, "sheet", SUMMARY, PREP)}
     for call in event.llm_calls:
         usage = Usage(call.input_tokens, call.output_tokens, call.cost_usd)
         if call.role == "judge":  # turns before D-170 asked the GM to judge a push's reason
@@ -2669,6 +2782,8 @@ def replay(
         providers = replace(providers, sheet=FakeProvider(scripted["sheet"]))
     if scripted[SUMMARY]:
         providers = replace(providers, summary=FakeProvider(scripted[SUMMARY]))
+    if scripted[PREP]:
+        providers = replace(providers, prep=FakeProvider(scripted[PREP]))
     pipeline = TurnPipeline(ruleset, providers, memory, prompts, player_id, retrieve_k)
     pipeline.names = names or {}
     actor = event.action.actor if event.action else None

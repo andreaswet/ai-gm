@@ -413,10 +413,10 @@ def _site_deltas(
             bad.append((row, "a new site lies inside a listed region or location"))
         elif name.lower() in known:
             bad.append((row, "a place by that name is already kept"))
+        elif (sid := re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")[:40]) in taken or not sid:
+            # Moves name the site by this ID, so it is never quietly renamed.
+            bad.append((row, "a new site's name must give an ID the game doesn't hold"))
         else:
-            stem = re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")[:40] or "site"
-            ids = itertools.chain([stem], (f"{stem}_{n}" for n in itertools.count(2)))
-            sid = next(n for n in ids if n not in taken)
             taken.add(sid)
             known.add(name.lower())
             places.add(sid)

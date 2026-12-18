@@ -441,6 +441,7 @@ def test_the_prep_step_may_add_a_site_that_fits_its_land_and_use_it() -> None:
         ({**hollow, "name": "Mill"}, "already kept"),
         ({**hollow, "inside": "nowhere"}, "listed region or location"),
         ({**hollow, "description": ""}, "name and a description"),
+        ({**hollow, "name": "Miller"}, "an ID the game doesn't hold"),  # a person's ID
     ]:
         _, bad = _prep(_state(), {**PROPOSAL, "new_sites": [row]})
         assert any(why in r for _, r in bad)

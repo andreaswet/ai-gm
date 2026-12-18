@@ -371,9 +371,10 @@ def prep_deltas(
                 bad.append((row, "an adventure's kind takes one listed word per list"))
                 return None
             kind = tuple(str(chosen[k]) for k in kinds)
-            last = recent_kinds(state)
-            if last and kind == last[-1]:
-                bad.append((row, "an adventure must differ in kind from the last one"))
+            if any(
+                sum(a != b for a, b in zip(kind, k, strict=False)) < 2 for k in recent_kinds(state)
+            ):
+                bad.append((row, "an adventure's kind differs from each recent one in two lists"))
                 return None
         moves = _moves(
             info.get("moves"),

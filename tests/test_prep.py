@@ -281,14 +281,17 @@ def test_the_prep_step_reads_the_saved_story() -> None:
     assert "You came to the mill." in writer.calls[0].messages[-1]["content"]
 
 
-def test_an_adventure_repeating_the_last_one_s_kind_is_refused() -> None:
+def test_an_adventure_too_close_to_a_recent_kind_is_refused() -> None:
     state, _ = _prep(_state(), {**PROPOSAL, "campaign": []})
     assert written_plans(state)[0].kind == ("rival", "livelihood", "settlement", "schemer")
     state.entities["orla_venn"].attrs["dead"] = True
     state = _apply(state, plan_upkeep(state, plans_of(state, None), UNITS))
     again, bad = _prep(state, {**PROPOSAL, "campaign": []}, turn=2)
-    assert any("differ in kind" in r for _, r in bad)
+    assert any("differs from each recent" in r for _, r in bad)
     assert not any(p.layer == ADVENTURE for p in live_plans(again, None))
+    one_off = {**PROPOSAL, "campaign": [], "adventure": _threat(kind={**KIND, "threat": "cult"})}
+    _, bad = _prep(state, one_off, turn=2)
+    assert any("differs from each recent" in r for _, r in bad)
     other = {**KIND, "threat": "cult", "role": "fanatic"}
     proposal = {**PROPOSAL, "campaign": [], "adventure": _threat(kind=other)}
     state, bad = _prep(state, proposal, turn=2)

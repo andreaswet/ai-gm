@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Sequence
 from dataclasses import replace
 
@@ -201,7 +202,7 @@ def _render_memory(memory: RetrievedMemory, recent: Sequence[Event], story: str 
     lines.append("Related memories:")
     lines += [_hit_line(hit) for hit in memory.hits] or ["- (none)"]
     lines.append("Recent turns:")
-    lines += [_turn_line(event) for event in recent] or ["- (none)"]
+    lines += [_fact_line(event, spoken=True) for event in recent] or ["- (none)"]
     return "\n".join(lines)
 
 
@@ -209,9 +210,60 @@ def _turn_line(event: Event) -> str:
     return f"- turn {event.turn}: {event.narration}"
 
 
+FACT_WORDS = 30
+"""The most words kept of a turn's ``happened`` line (D-194)."""
+_SPOKEN = re.compile(r'^[^\n:"“]{1,60}: (?:".*"|“.*”)$', re.MULTILINE)
+"""A spoken line in the narrator's own dialogue format: ``Speaker (manner): "Words."``"""
+
+
+def fact_of(event: Event) -> str | None:
+    """The plain line the extractor wrote about ``event``'s turn, cut to the limit; ``None``
+    for a turn without one (an older save, or output code could not read)."""
+    text = next((c.text for c in reversed(event.llm_calls) if c.role == "extractor"), None)
+    try:
+        data = json.loads(text) if text is not None else None
+    except (json.JSONDecodeError, RecursionError):
+        return None
+    line = data.get("happened") if isinstance(data, dict) else None
+    if not isinstance(line, str):
+        return None
+    for old, new in _renamed(data, event).items():
+        line = re.sub(rf"\b{re.escape(old)}\b", new, line)
+    return capped(line, FACT_WORDS) or None
+
+
+def _name(path: object, value: object) -> str | None:
+    name = value if path == "name" else value.get("name") if isinstance(value, dict) else None
+    return name if isinstance(name, str) else None
+
+
+def _renamed(data: JSON, event: Event) -> dict[str, str]:
+    """The names code swapped after the extractor wrote them (rarer names, #232): each word
+    of a name the extractor proposed that the saved record holds differently."""
+    saved = {d.target: n for d in event.extracted if (n := _name(d.path, d.value))}
+    swaps: dict[str, str] = {}
+    rows = data.get("deltas")
+    for row in rows if isinstance(rows, list) else []:
+        if not isinstance(row, dict) or not isinstance(row.get("target"), str):
+            continue
+        raw, kept = _name(row.get("path"), row.get("value")), saved.get(row["target"])
+        if raw and kept and len(raw.split()) == len(kept.split()):
+            swaps |= {a: b for a, b in zip(raw.split(), kept.split(), strict=True) if a != b}
+    return swaps
+
+
+def _fact_line(event: Event, *, spoken: bool = False) -> str:
+    """One earlier turn for the narrator: what happened as a plain fact, not its own prose
+    (D-194). With ``spoken``, the turn's spoken lines follow word for word, so a
+    conversation carries on. A turn with no fact line is a short cut of its narration."""
+    fact = fact_of(event) or capped(event.narration, OLD_TURN_WORDS)
+    said = _SPOKEN.findall(event.narration) if spoken else []
+    return "\n".join([f"- turn {event.turn}: {fact}", *(f"  {line}" for line in said)])
+
+
 def _hit_line(hit: EventRecord | EntityRecord) -> str:
     if isinstance(hit, EventRecord):
-        return _turn_line(hit.event)
+        return _fact_line(hit.event)
     return f"- {_entity_line(hit)}"
 
 
@@ -243,7 +295,8 @@ def _narrator_input(
     entity_text = [_entity_line(r) for r in memory.scene_entities]
     entity_text += [_hit_line(h) for h in memory.hits if isinstance(h, EntityRecord)]
     events = [h.event for h in memory.hits if isinstance(h, EventRecord)] + list(recent)
-    event_text = [_turn_line(e) for e in events]
+    hit_text = [_hit_line(h) for h in memory.hits if isinstance(h, EventRecord)]
+    event_text = [*hit_text, *(_fact_line(e, spoken=True) for e in recent)]
     sizes = {
         SECTION_PLAYER: estimate_tokens(slots["player_input"]),
         SECTION_SCENE: estimate_tokens(slots["scene"]),

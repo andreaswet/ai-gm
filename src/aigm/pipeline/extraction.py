@@ -81,8 +81,13 @@ and what a place says about the player (D-090), and the bonds between player
 characters (D-102)."""
 EXTRACTOR_SCHEMA: JSON = {
     "type": "object",
-    "required": ["deltas", "scene"],
+    "required": ["deltas", "scene", "happened"],
     "properties": {
+        "happened": {
+            "type": "string",
+            "description": "One plain line, at most 30 words: what happened in this "
+            "narration and how things stand as it ends (D-194).",
+        },
         "scene": {
             "type": "object",
             "required": ["came_along", "shown"],

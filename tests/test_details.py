@@ -73,6 +73,8 @@ def test_a_calm_turn_asks_and_the_answer_is_kept(tmp_path: Path) -> None:
     answer = {**CALM, "detail": "Richard grew up on a fishing boat off the cold coast."}
     state, brief, schema = _turn(tmp_path, state, answer, "You nod.")
     assert "detail" in schema and ASK not in brief  # one question, then a gap
+    # The narrator of the answering turn reads the kept fact (Codex review on #788).
+    assert "it is now true and is kept: Richard grew up on a fishing boat" in brief
     assert state.entities["pc"].attrs[FACTS] == [
         "Richard grew up on a fishing boat off the cold coast."
     ]
@@ -90,9 +92,11 @@ def test_a_skipped_question_changes_nothing_but_closing(tmp_path: Path) -> None:
     assert state.campaign[ASKED]["open"] is False
 
 
-def test_narration_without_a_question_is_not_open(tmp_path: Path) -> None:
+def test_narration_without_a_question_does_not_count_as_asked(tmp_path: Path) -> None:
     state, brief, _ = _turn(tmp_path, _state(), CALM, "You rest by the fire.")
-    assert ASK in brief and state.campaign[ASKED]["open"] is False
+    assert ASK in brief and ASKED not in (state.campaign or {})
+    _, brief, schema = _turn(tmp_path, state, CALM, "You rest on.")
+    assert ASK in brief and "detail" not in schema  # the next calm turn may ask again
 
 
 def test_never_in_a_fight_on_a_roll_or_early(tmp_path: Path) -> None:

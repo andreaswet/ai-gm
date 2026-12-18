@@ -97,13 +97,16 @@ def asks(narration: str) -> bool:
 def asked_deltas(
     state: GameState, turn: int, about: tuple[str, str], narration: str
 ) -> list[StateDelta]:
-    """The question kept as asked; open only when the narration ended with one."""
+    """The question kept as asked, only when the narration ended with one: otherwise the
+    last record stands, so the next calm turn may ask again."""
+    if not asks(narration):
+        return []
     count = last_asked(state).get("count")
     record = {
         "turn": turn,
         "about": about[0],
         "place": state.scene.location,
-        "open": asks(narration),
+        "open": True,
         "count": (count if type(count) is int else 0) + 1,
     }
     return [StateDelta("set", CAMPAIGN_TARGET, "", {**(state.campaign or {}), ASKED: record})]
@@ -134,6 +137,19 @@ def answer_deltas(
     kept = [f for f in facts if isinstance(f, str)] if isinstance(facts, list) else []
     kept = [*kept, text][-MAX_FACTS:]
     return [*deltas, StateDelta("set", about, FACTS, kept)], None
+
+
+def answer_brief(state: GameState, deltas: list[StateDelta]) -> str:
+    """The narrator's line for a detail the player just added, so a short answer is read
+    as the answer to last turn's question."""
+    kept = [d for d in deltas if d.path == FACTS and isinstance(d.value, list) and d.value]
+    if not kept:
+        return ""
+    name = entity_title(state.entities[kept[0].target].attrs) or kept[0].target
+    return (
+        f"\nThe player answered last turn's question with a detail about {name}; it is now "
+        f"true and is kept: {kept[0].value[-1]}"
+    )
 
 
 def facts_text(state: GameState) -> str:

@@ -95,6 +95,7 @@ from aigm.pipeline.crimes import crime_deltas, crimes_brief
 from aigm.pipeline.deaths import dead, death_deltas
 from aigm.pipeline.details import (
     DETAIL_SCHEMA,
+    answer_brief,
     answer_deltas,
     ask_brief,
     asked_deltas,
@@ -2099,6 +2100,13 @@ class TurnPipeline:
             brief += moves_brief(self.prompts.move, moves)
         # Now and then a question that invites the player to add a detail (D-201): only
         # in a calm moment with no fight, roll, stall move or arrival.
+        # Last turn's question closes; an answer is kept as a fact before it is told.
+        if (about := open_about(state, turn)) is not None and about in new_state.entities:
+            answered, refused = answer_deltas(intent_out, new_state, about)
+            if refused:
+                log.warning("turn %d: refused a detail: %s", turn, refused)
+            new_state = _apply_scene(self.ruleset, new_state, answered, turn, laid, dropped)
+            brief += answer_brief(new_state, answered)
         ask_about = None
         quiet_now = not (own_roll or move_due or foes or state.fight or new_state.fight)
         if new_state.scene.location == state.scene.location and question_due(
@@ -2501,12 +2509,6 @@ class TurnPipeline:
         # The stall count, back to nothing when the party moved (D-193).
         stalled = stall_deltas(state, new_state, stall_count)
         new_state = _apply_scene(self.ruleset, new_state, stalled, turn, extracted, dropped)
-        # Last turn's question closes; an answer is kept as a fact (D-201).
-        if (about := open_about(state, turn)) is not None and about in new_state.entities:
-            answered, refused = answer_deltas(intent_out, new_state, about)
-            if refused:
-                log.warning("turn %d: refused a detail: %s", turn, refused)
-            new_state = _apply_scene(self.ruleset, new_state, answered, turn, extracted, dropped)
         if ask_about is not None:
             asked_now = asked_deltas(new_state, turn, ask_about, narration)
             new_state = _apply_scene(self.ruleset, new_state, asked_now, turn, extracted, dropped)

@@ -112,9 +112,11 @@ characters.
   so the fight panel fits beside the story (D-190).
 - Buttons that open drawers sit in one row. No floating edge tabs: Dice is in the tool row
   on every screen (D-190).
-- In the story, a turn's rolls open from a small die button beside its slip; its name for
-  screen readers is "Show the dice". From 80rem the fight order is the one-line strip at the
-  top of the fight panel, so nothing sits cut off below the buttons (D-199).
+- In the story, a turn's rolls open from a die button inside its result box; its name for
+  screen readers is "Show the dice". From 80rem a fight shows one "Turn order" section (name,
+  HP, position, whoever acts now in red) above the buttons; with five or more in the fight it
+  moves under the buttons so the actions stay in view. Below 80rem the order is a one-line
+  strip at the top of the panel (D-199).
 - Maps and boards open full-screen on a tap on a phone.
 - A campaign's pages show the tabs Play, Sheet and Map (when there is a map) and a
   cogwheel in the top bar, not the campaign's name. The cogwheel opens the settings

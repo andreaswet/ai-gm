@@ -2682,6 +2682,8 @@ html:has(> body.web-play) { background: var(--leather-2); }
 @media (min-width: 80rem) {
   .web-play .fight-body { display: flex; flex-direction: column; }
   .web-play .fight-body > .fight-status { order: -1; margin: 0 0 var(--space-4); padding-block: var(--space-3); }
+  /* Five or more in the fight: the order goes under the buttons, so the actions stay in view. */
+  .web-play .fight-body > .fight-status:has(.fight-order > li:nth-child(5)) { order: 0; margin: var(--space-4) 0 0; }
 }
 @supports (animation-timeline: scroll()) {
   @media (min-width: 80rem) {
@@ -2718,7 +2720,7 @@ html:has(> body.web-play) { background: var(--leather-2); }
 /* The turn order: "▶ Wren · 15/15 HP", whoever acts now in red; position on a quiet line. */
 .web-play .fight-order li { display: grid; grid-template-columns: 1rem minmax(0, 1fr) auto; column-gap: var(--space-1); align-items: baseline; padding-block: var(--space-1); }
 .web-play .fight-order li::before { content: ""; grid-area: 1 / 1; }
-.web-play .fight-order li.is-actor::before { content: "▶" / ""; color: var(--red); font-size: .7rem; }
+.web-play .fight-order li.is-actor::before { content: "▶"; content: "▶" / ""; color: var(--red); font-size: .7rem; }
 .web-play .fight-order .fight-name { grid-area: 1 / 2; }
 .web-play .fight-order .fight-hp { grid-area: 1 / 3; margin: 0; }
 .web-play .fight-order .fight-detail { grid-area: 2 / 2 / 3 / 4; font-size: .8125rem; line-height: 1.3; }
@@ -2736,8 +2738,13 @@ html:has(> body.web-play) { background: var(--leather-2); }
 /* The place description: centred, italic and small, in both modes. */
 .web-play .scene-overview .place-description, .web-play .page-scene .page-look { text-align: center; font-style: italic; font-size: .95rem; }
 /* A lower writing desk. */
-.web-play .say-box textarea { min-block-size: 2.75rem; block-size: 2.75rem; }
+.web-play .say-box textarea { field-sizing: content; block-size: auto; min-block-size: 2.75rem; max-block-size: 7.5rem; }
+@supports not (field-sizing: content) {
+  .web-play .say-box textarea { block-size: 2.75rem; }
+}
 .web-play .composer-tools:has(.button, .acts-note) { padding: var(--space-1) var(--space-2); }
 .web-play .composer-tools .button { min-block-size: 2.75rem; }
 .web-play .composer-foot:has(.thinking:empty) { display: none; }
 .web-play .single-play:not(:has(.fight-panel)) .page-scene .page-look { text-align: center; font-style: italic; font-size: .95rem; }
+.web-play .fight-order .fight-name { overflow-wrap: break-word; hyphens: auto; }
+.web-play .roll-slip :is(.dmg, .no-dmg) { white-space: nowrap; }

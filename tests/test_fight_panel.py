@@ -151,7 +151,7 @@ def test_the_play_page_shows_the_panel_and_a_press_plays_a_turn(
         assert page.text.index("fight-strip") < page.text.index('class="fight-actions"')
         assert 'class="fight-hp' not in page.text.split('class="fight-order"')[1].split("</ol>")[0]
         # One target: no dropdown, the button carries it. Every attack aims at the orc, so the
-        # heading names it once instead of each button (D-197).
+        # heading names it once instead of each button (D-199).
         assert "<select" not in page.text.split('class="fight-actions"')[1].split("</div>")[0]
         assert '<input type="hidden" name="option" value="orc">' in page.text
         assert (

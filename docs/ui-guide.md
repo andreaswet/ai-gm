@@ -95,7 +95,7 @@ characters.
   is the one place that may show folder names, file sizes and storage figures.
 - Rules words come from the ruleset or the pack, never from core or a template
   (golden rule 2). A template shows what the ruleset gives it.
-- Verb first, then the target: "Attack [Marsh orc]". When every button in a fight group aims at the same one target, the group heading names it once ("Attacks on Marsh orc") and the group is labelled by that heading for screen readers (D-197).
+- Verb first, then the target: "Attack [Marsh orc]". When every button in a fight group aims at the same one target, the group heading names it once ("Attacks on Marsh orc") and the group is labelled by that heading for screen readers (D-199).
 - Each choice says in one plain line what it does and what it costs. The safe
   or usual choice looks like the default button; the risky one does not.
 - Each condition or effect says what it harms: "Worn: Might rolls".
@@ -114,7 +114,7 @@ characters.
   on every screen (D-190).
 - In the story, a turn's rolls open from a small die button beside its slip; its name for
   screen readers is "Show the dice". From 80rem the fight order is the one-line strip at the
-  top of the fight panel, so nothing sits cut off below the buttons (D-197).
+  top of the fight panel, so nothing sits cut off below the buttons (D-199).
 - Maps and boards open full-screen on a tap on a phone.
 - A campaign's pages show the tabs Play, Sheet and Map (when there is a map) and a
   cogwheel in the top bar, not the campaign's name. The cogwheel opens the settings

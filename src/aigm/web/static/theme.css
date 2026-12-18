@@ -2610,7 +2610,7 @@ html:has(> body.web-play) { background: var(--leather-2); }
 
 @keyframes page-fade { 0%, 97% { opacity: 1; } 100% { opacity: 0; } }
 
-/* Fight buttons in three kinds (D-197): attacks are red and tinted, defence is lapis,
+/* Fight buttons in three kinds (D-199): attacks are red and tinted, defence is lapis,
    other moves are quiet tinted chips, so the eye finds the attack first. */
 .web-play .fight-group + .fight-group { margin-block-start: var(--space-3); }
 .web-play .fight-group-name { margin: 0 0 var(--space-1); color: var(--ink); font: 600 1.1rem/1.2 var(--display); }
@@ -2655,7 +2655,7 @@ html:has(> body.web-play) { background: var(--leather-2); }
   .web-play .single-play:has(.fight-panel[open]) .say-box { border-block-start: 3px double var(--gold); border-radius: var(--radius-lg); }
 }
 
-/* Round four (D-197). Attacks: one line each, the roll at the right end; the target is in
+/* Round four (D-199). Attacks: one line each, the roll at the right end; the target is in
    the heading when every attack aims at it. */
 .web-play .fight-group-attack .fight-button .button { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--space-3); padding-inline: var(--space-4); text-align: start; }
 .web-play .fight-group-attack .fight-button .button > :is(.fight-target, .fight-roll) { display: inline; }
@@ -2669,13 +2669,20 @@ html:has(> body.web-play) { background: var(--leather-2); }
 .die-icon rect { fill: none; stroke: currentColor; stroke-width: 1.6; }
 .web-play .dice-link:has(.die-icon) { display: inline-grid; place-items: center; min-inline-size: 2.75rem; padding: 0; color: var(--muted); text-decoration: none; }
 .web-play .dice-link:has(.die-icon):hover { color: var(--red); }
-/* In a fight on a wide screen the order is the one-line strip at the top of the panel, so
-   nothing is cut off below the buttons. */
-@media (min-width: 80rem) {
-  .web-play .fight-strip { display: flex; }
-  .web-play .fight-body:has(.fight-strip) > .fight-status > :is(.fight-order, h3:first-of-type) { display: none; }
-  .web-play .fight-body:has(.fight-strip) > .fight-status:not(:has(.fight-log)) { display: none; }
-}
 @media (min-width: 80rem) {
   .web-play .name-plate.in-party :is(.face, .plate-portrait) { inline-size: 5.5rem; block-size: 7rem; }
+}
+/* Wide screens in a fight: the one-line order strip sits on top; the full order and the
+   round so far fold under the buttons (D-199). */
+@media (min-width: 80rem) {
+  .web-play .fight-strip { display: flex; }
+  .web-play .fight-body:has(.fight-strip) > .fight-status > summary { display: block; }
+  .web-play .fight-body:has(.fight-strip) { display: flex; flex-direction: column; }
+  .web-play .fight-body:has(.fight-strip) > .fight-status { order: -1; margin: 0 0 var(--space-3); }
+  .web-play .fight-body:has(.fight-strip) > .fight-status:not([open]) { padding-block: 0; }
+}
+@supports (animation-timeline: scroll()) {
+  @media (min-width: 80rem) {
+    .web-play .fight-panel::after { opacity: 0; animation: page-fade linear both; animation-timeline: scroll(nearest block); }
+  }
 }

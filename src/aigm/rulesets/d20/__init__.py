@@ -393,7 +393,7 @@ GM_CALLS = (
     "lay_to_rest",
 )
 """Hazards the GM calls (issues #363, #364): like fear, they don't use anyone's action."""
-# How the fight panel groups its buttons (D-197); every other button is listed last.
+# How the fight panel groups its buttons (D-199); every other button is listed last.
 PANEL_GROUPS = {
     **dict.fromkeys(
         ("attack", "shoot", "topple", "weak_spot", "disarm", "grapple", "attack_close"), "attack"

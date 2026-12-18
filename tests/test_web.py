@@ -46,7 +46,7 @@ SETTING_SAMPLE = Path(__file__).parents[1] / "playtests" / "settings" / "bracken
 
 
 def _h1(here: str, up: str) -> str:
-    """The play page's heading: the place, then the wider places it lies in (D-197)."""
+    """The play page's heading: the place, then the wider places it lies in (D-199)."""
     return (
         f'<h1><span class="place-here">{here}</span>'
         f'<span class="place-up"><span class="sep"> · </span>{up}</span></h1>'

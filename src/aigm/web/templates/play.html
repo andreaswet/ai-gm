@@ -561,13 +561,13 @@
         </ol>
         {% endif %}
         {# One short button per action; one with several targets opens a row of targets below it.
-           The ruleset sorts them into attacks, defence and the rest (D-197). #}
+           The ruleset sorts them into attacks, defence and the rest (D-199). #}
         {% set live = panel.buttons|selectattr("enabled")|list %}
         {% set grouped = live|rejectattr("group", "equalto", "")|list %}
         {% for gid, gname in (("attack", "Attacks"), ("defend", "Defence"), ("", "Other moves")) %}
         {% set group_buttons = live|selectattr("group", "equalto", gid)|list %}
         {% if group_buttons %}
-        {# When every button in the group aims at the same one target, it is named once (D-197). #}
+        {# When every button in the group aims at the same one target, it is named once (D-199). #}
         {% set ns = namespace(target=none, same=group_buttons|length > 1) %}
         {% for b in group_buttons %}{% if b.options|length != 1 or (ns.target is not none and ns.target != b.options[0][1]) %}{% set ns.same = false %}{% elif ns.target is none %}{% set ns.target = b.options[0][1] %}{% endif %}{% endfor %}
         {% set shared = ns.target if ns.same else none %}
@@ -623,7 +623,9 @@
         </details>
         {% endif %}
         </section>
-        <details class="fight-status" data-wide-open>
+        {# On a wide screen with the order strip on top, the full order (moves left, distances) and
+           the round so far are a fold under the buttons, so nothing is cut off (D-199). #}
+        <details class="fight-status"{% if not turn_of %} data-wide-open{% endif %}>
           <summary>{{ "Order and this round" if turn_of else "Who is here" }}</summary>
           <h3 class="kicker">{{ "Order this round" if turn_of else "Who is here" }}</h3>
           <ol class="fight-order">

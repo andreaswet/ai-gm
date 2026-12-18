@@ -18,6 +18,7 @@ from collections.abc import Sequence
 
 from aigm.core import CAMPAIGN_TARGET, GameState, entity_title
 from aigm.pipeline.barriers import BARRIERS
+from aigm.pipeline.extraction import LAST_PLACE
 from aigm.pipeline.plan import Plan, done_moves, ended
 from aigm.pipeline.tasks import TASKS
 from aigm.ruleset import StateDelta
@@ -87,8 +88,13 @@ def _deaths(before: GameState, after: GameState) -> list[tuple[str, str]]:
         old = before.entities.get(eid)
         if entity.attrs.get("dead") is not True or old is None or old.attrs.get("dead") is True:
             continue
-        where = before.scene.location if eid in before.scene.present else None
-        home = entity.attrs.get("home")
+        # Where they were last seen if that changed this turn (an arrival who died, or
+        # someone killed where the party moved to), else the scene they started in, else
+        # their home.
+        last, home = entity.attrs.get(LAST_PLACE), entity.attrs.get("home")
+        where = last if isinstance(last, str) and last != old.attrs.get(LAST_PLACE) else None
+        if where is None and eid in before.scene.present:
+            where = before.scene.location
         where = where or (home if isinstance(home, str) else None)
         if where in after.entities:
             rows.append((where, f"{_title(after, eid)} died"))

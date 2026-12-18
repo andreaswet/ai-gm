@@ -12,6 +12,7 @@ from __future__ import annotations
 from collections.abc import Collection
 
 from aigm.core import SCENE_TARGET, GameState
+from aigm.pipeline.extraction import LAST_PLACE
 from aigm.pipeline.jobs import OPEN, jobs
 from aigm.ruleset import JSON, StateDelta
 
@@ -65,6 +66,8 @@ def death_deltas(
             deltas.append(StateDelta("set", eid, "dead", True))
             if eid in state.scene.present:
                 deltas.append(StateDelta("remove", SCENE_TARGET, "present", eid))
+                if state.scene.location:  # where they died, for the change record (#764)
+                    deltas.append(StateDelta("set", eid, LAST_PLACE, state.scene.location))
             for jid, job in open_jobs.items():
                 if job.get("giver") == eid:
                     deltas.append(StateDelta("set", jid, "status", "failed"))

@@ -104,7 +104,7 @@ SNAPSHOT_CASES = [
     ),
     (
         "prep",
-        4,
+        5,
         {
             "today": "3",
             "party": "Wren",
@@ -118,6 +118,7 @@ SNAPSHOT_CASES = [
             "recent_kinds": "- threat: cult, ruin: faith, site: holy place, role: fanatic",
             "campaign_wanted": "2",
             "more_moves": "none",
+            "site_roll": "Natural cave (Damp walls)",
         },
     ),
 ]
@@ -135,7 +136,7 @@ def test_only_the_loaded_prompt_versions_are_kept() -> None:
         "sheet.v4.md",
         "sheet_more.v3.md",
         "summary.v1.md",
-        "prep.v4.md",
+        "prep.v5.md",
         "changed.v1.md",
         "ending.v1.md",
         "secrets.v1.md",

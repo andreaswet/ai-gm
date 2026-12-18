@@ -52,6 +52,8 @@ ADVENTURE_DAYS, CAMPAIGN_DAYS = 30, 180
 """The furthest day ahead an adventure's and a campaign threat's moves may fall."""
 MAX_SECRETS = 5
 MAX_GROUPS = 2
+MAX_SITES = 2
+"""New places one prep may add for its threats (#784)."""
 """New groups one prep run may add."""
 GROUP_DAYS = 120
 """The furthest day ahead a group's goal may come."""
@@ -219,6 +221,18 @@ SCHEMA: JSON = {
                 },
             },
         },
+        "new_sites": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "required": ["name", "inside", "description"],
+                "properties": {
+                    "name": {"type": "string"},
+                    "inside": {"type": "string", "description": "A listed place's ID."},
+                    "description": {"type": "string", "description": "One plain line."},
+                },
+            },
+        },
         "secrets": {"type": "array", "items": {"type": "string"}},
         "opening": {"type": "string", "description": "What happens where the party is now."},
         "grows_from": {"type": "array", "items": {"type": "string"}},
@@ -275,7 +289,12 @@ def needs_moves(state: GameState, pack: Plan | None) -> list[Plan]:
 
 
 def prep_slots(
-    state: GameState, pack: Plan | None, pcs: Collection[str], today: int, story: str
+    state: GameState,
+    pack: Plan | None,
+    pcs: Collection[str],
+    today: int,
+    story: str,
+    site_roll: str = "",
 ) -> JSON:
     """What the prep prompt is filled with: the game as code holds it."""
 
@@ -283,7 +302,12 @@ def prep_slots(
         entity = state.entities.get(eid)
         return (entity_title(entity.attrs) if entity else None) or eid
 
-    places = "\n".join(f"- {pid}: {name(pid)}" for pid in _places(state)) or "(none)"
+    def place(pid: str) -> str:  # a region shows its land, so a new site can fit it (#784)
+        entity = state.entities.get(pid)
+        land = _cut(entity.attrs.get("description")) if entity and entity.scale == "region" else ""
+        return f"- {pid}: {name(pid)}" + (f" (region: {land})" if land else "")
+
+    places = "\n".join(place(pid) for pid in _places(state)) or "(none)"
     people = []
     for eid in _people(state, pcs):
         rel = relationship(state, eid)
@@ -315,6 +339,7 @@ def prep_slots(
         or "(none yet)",
         "campaign_wanted": str(wanted),
         "more_moves": more,
+        "site_roll": site_roll or "(none: write any new site freely)",
     }
 
 
@@ -364,6 +389,52 @@ def _moves(
     return sorted(moves, key=lambda m: m.day) + [final]
 
 
+def _site_deltas(
+    info: JSON, state: GameState, places: set[str], taken: set[str], bad: list[tuple[object, str]]
+) -> list[StateDelta]:
+    """New places the threats need, inside a place the game holds. Their IDs join
+    ``places`` so moves, heads and clues may name them (#784)."""
+    deltas: list[StateDelta] = []
+    known = {
+        str(e.attrs.get("name", "")).lower() for e in state.entities.values() if e.kind == "place"
+    }
+    rows = info.get("new_sites") if isinstance(info.get("new_sites"), list) else []
+    for row in rows[:MAX_SITES]:
+        data = row if isinstance(row, dict) else {}
+        name, about, inside = (
+            _cut(data.get("name")),
+            _cut(data.get("description")),
+            data.get("inside"),
+        )
+        parent = state.entities.get(inside) if isinstance(inside, str) else None
+        if not name or not about:
+            bad.append((row, "a new site needs a name and a description"))
+        elif parent is None or parent.kind != "place" or parent.scale not in ("region", "location"):
+            bad.append((row, "a new site lies inside a listed region or location"))
+        elif name.lower() in known:
+            bad.append((row, "a place by that name is already kept"))
+        elif (sid := re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")[:40]) in taken or not sid:
+            # Moves name the site by this ID, so it is never quietly renamed.
+            bad.append((row, "a new site's name must give an ID the game doesn't hold"))
+        else:
+            taken.add(sid)
+            known.add(name.lower())
+            places.add(sid)
+            # Scale and beyond written out, as a replayed record fills in nothing (D-141).
+            scale = "location" if parent.scale == "region" else "area"
+            value = {
+                "kind": "place",
+                "name": name,
+                "inside": inside,
+                "scale": scale,
+                "description": about,
+            }
+            if parent.attrs.get("beyond") is True:
+                value["beyond"] = True
+            deltas.append(StateDelta("create", sid, "", value))
+    return deltas
+
+
 def prep_deltas(
     data: object,
     state: GameState,
@@ -388,6 +459,7 @@ def prep_deltas(
             grew.append(gid)
         else:
             bad.append((gid, "grows_from names only IDs the game holds"))
+    deltas += _site_deltas(info, state, places, taken, bad)
     gone = list(ended(state))
     if not grew and gone:  # a new adventure always cites what came before it
         grew.append(gone[-1])

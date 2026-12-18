@@ -8,9 +8,10 @@ these there is no line.
 
 from __future__ import annotations
 
-from aigm.core import GameState
+from aigm.core import GameState, entity_title
 from aigm.pipeline.jobs import jobs
 from aigm.pipeline.tasks import open_tasks
+from aigm.ruleset import FOE_PURPOSE
 
 HEAD = "What the party is after now"
 
@@ -30,3 +31,20 @@ def aim_brief(state: GameState, path_text: str = "") -> str:
     if not aims:
         return ""
     return f"\n{HEAD}: {'; '.join(aims)}. Keep it in sight: what stands in its way matters most."
+
+
+def foe_purposes_brief(before: GameState, after: GameState, guide: str, end: str) -> str:
+    """For the narrator: what the setting's foes in the scene are there for (D-198), so
+    they act toward it (``guide``), and, on the turn a fight with them ends, a line to
+    close it on (``end``)."""
+    lines = []
+    for eid in dict.fromkeys([*before.scene.present, *after.scene.present]):
+        entity = after.entities.get(eid)
+        purpose = entity.attrs.get(FOE_PURPOSE) if entity is not None else None
+        if isinstance(purpose, str) and purpose:
+            lines.append(f"- {entity_title(entity.attrs) or eid}: {purpose}")
+    if not lines:
+        return ""
+    lines = list(dict.fromkeys(lines))
+    head = end if before.fight and not after.fight else guide
+    return "\n" + head + "\n" + "\n".join(lines)

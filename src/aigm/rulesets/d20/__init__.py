@@ -3492,7 +3492,10 @@ class D20:
                     defence_slip.extend(dropping.get("slip", []))
                     continue
                 if fight is not None and monsters.cowardly(char):
-                    flee = {"target": "flee", "reason": "cowardly, it runs once half is lost"}
+                    why = "cowardly, it runs once half is lost"
+                    if char.get(monsters.BREAKS):  # the setting's breaking point (D-198)
+                        why = "it has had enough"
+                    flee = {"target": "flee", "reason": why}
                     fight = self._give_up(
                         changes, state, fight, foe.id, flee, dice, harm, defence_slip
                     )
@@ -4327,6 +4330,8 @@ class D20:
         char = changes[eid]
         if char.get("never_breaks") or eid in fight["pcs"] or char.get("companion") is True:
             return None
+        if char.get(monsters.BREAKS) in ("never", "first_blood", "half"):
+            return None  # the setting says when it breaks, and code applies it (D-198)
         reasons = []
         if "max_hp" in char and 0 < char["hp"] * 2 <= char["max_hp"]:
             reasons.append("it is badly hurt")

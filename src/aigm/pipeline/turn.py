@@ -52,7 +52,7 @@ from aigm.llm import (
     load_prompt,
 )
 from aigm.memory import EntityRecord, RetrievedMemory
-from aigm.pipeline.aims import aim_brief
+from aigm.pipeline.aims import aim_brief, foe_purposes_brief
 from aigm.pipeline.apply import _apply_checked, _committed_delta
 from aigm.pipeline.appointments import (
     appointment_deltas,
@@ -467,6 +467,10 @@ class TurnPrompts:
     grimoire: str = field(default_factory=lambda: load_fragment("grimoire", 1))
     """A found grimoire the party carries and its spells, for the narrator (issue #593)."""
     trap: str = field(default_factory=lambda: load_fragment("trap", 1))
+    foe_purpose: str = field(default_factory=lambda: load_fragment("foe_purpose", 1))
+    """What the setting's foes in the scene are there for (D-198)."""
+    foe_purpose_end: str = field(default_factory=lambda: load_fragment("foe_purpose_end", 1))
+    """The same, on the turn a fight with them ends (D-198)."""
     cost: str = field(default_factory=lambda: load_fragment("cost", 1))
     """What a failed roll cost, by the rules, for the narrator (D-197)."""
     """A treasure's trap that code sprang this turn, added to the narrator's brief (#593)."""
@@ -1988,6 +1992,9 @@ class TurnPipeline:
         brief += way_text
         path_text = path_brief(new_state, self.waypoints, self.pack_places, self.prompts.path)
         brief += path_text + aim_brief(new_state, path_text)
+        brief += foe_purposes_brief(
+            state, new_state, self.prompts.foe_purpose, self.prompts.foe_purpose_end
+        )
         brief += goal_brief(
             new_state,
             self.goal,

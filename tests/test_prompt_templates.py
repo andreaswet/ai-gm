@@ -154,6 +154,8 @@ def test_only_the_loaded_prompt_versions_are_kept() -> None:
         "threat_sign.v1.md",
         "foes_near.v1.md",
         "cost.v1.md",
+        "foe_purpose.v1.md",
+        "foe_purpose_end.v1.md",
         "grimoire.v1.md",
         "encounter.v2.md",
         "omen.v1.md",

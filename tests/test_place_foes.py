@@ -196,3 +196,52 @@ def test_waiting_foes_start_no_fight_on_the_first_turn() -> None:
     state.add(Entity("a", "character", {"name": "Cultist", START_FOE: "x", WAITING_FOE: "altar"}))
     state.scene.present.append("a")
     assert start_foes_in(state, ()) == ()
+
+
+def test_a_foe_row_may_give_a_purpose_and_a_breaking_point(tmp_path: Path) -> None:
+    from aigm.ruleset import FOE_BREAKS, FOE_PURPOSE
+
+    more = 'purpose = "Keep strangers from the altar until the rite is done"\nbreaks = "half"\n'
+    (foe,) = load_setting_pack(_pack(tmp_path, FOES + more)).place_foes["east_landing"]
+    assert (foe.purpose, foe.breaks) == (
+        "Keep strangers from the altar until the rite is done",
+        "half",
+    )
+    made = foe_entities("altar_foe", [foe], 1)
+    assert made[0].attrs[FOE_PURPOSE] == foe.purpose and made[0].attrs[FOE_BREAKS] == "half"
+    plain = foe_entities("x", [StartFoe("cutpurse", 1, "Thief")], 1)
+    assert FOE_PURPOSE not in plain[0].attrs and FOE_BREAKS not in plain[0].attrs
+
+
+@pytest.mark.parametrize(
+    ("line", "error"),
+    [('breaks = "soon"\n', "breaks at one of"), (f'purpose = "{"w " * 21}"\n', "at most 20 words")],
+)
+def test_a_bad_purpose_or_breaking_point_is_refused(tmp_path: Path, line: str, error: str) -> None:
+    with pytest.raises(SettingPackError, match=error):
+        load_setting_pack(_pack(tmp_path, FOES + line))
+
+
+def test_the_narrator_is_told_what_foes_are_here_for_and_when_their_fight_ends() -> None:
+    from aigm.pipeline.aims import foe_purposes_brief
+    from aigm.pipeline.extraction import check_extracted
+    from aigm.ruleset import FOE_PURPOSE, StateDelta
+
+    state = _state("altar")
+    assert foe_purposes_brief(state, state, "are here for", "The fight is over.") == ""
+    state.add(Entity("cultist", "character", {"name": "Cultist", FOE_PURPOSE: "guard the altar"}))
+    state.scene.present.append("cultist")
+    assert "are here for" in foe_purposes_brief(state, state, "are here for", "The fight is over.")
+    assert "- Cultist: guard the altar" in foe_purposes_brief(
+        state, state, "are here for", "The fight is over."
+    )
+    fought = state.copy()
+    fought.fight = {"round": 2}
+    over = state.copy()
+    over.scene.present.remove("cultist")  # it fled
+    assert "The fight is over." in foe_purposes_brief(
+        fought, over, "are here for", "The fight is over."
+    )
+    # Only code writes the field.
+    change = StateDelta("set", "cultist", FOE_PURPOSE, "dance")
+    assert check_extracted(change, state, ["pc"], "", [], "") is not None

@@ -18,7 +18,8 @@ from collections.abc import Sequence
 
 from aigm.core import CAMPAIGN_TARGET, GameState, entity_title
 from aigm.pipeline.barriers import BARRIERS
-from aigm.pipeline.extraction import LAST_PLACE
+from aigm.pipeline.extraction import LAST_PLACE, PAST_GOALS
+from aigm.pipeline.groups import groups
 from aigm.pipeline.plan import Plan, done_moves, ended, finished
 from aigm.pipeline.tasks import TASKS
 from aigm.ruleset import StateDelta
@@ -115,6 +116,13 @@ def change_deltas(
             if move.id in new_moves:
                 rows.append((move.place, move.trace))
                 rows.append((plan.id, f"at {_title(after, move.place)}: {move.what}"))
+    for gid, group in groups(after).items():  # a group's goal reached on its day (#766)
+        old = before.entities.get(gid)
+        past, was = group.get(PAST_GOALS), old.attrs.get(PAST_GOALS) if old else None
+        added = past[len(was) if isinstance(was, list) else 0 :] if isinstance(past, list) else []
+        for row in added:  # every goal filed this turn, not only the last
+            if isinstance(row, dict) and row.get("reached"):
+                rows.append((gid, f"reached its goal: {row.get('goal')}"))
     was_ended = ended(before)
     for pid, how in ended(after).items():
         if pid not in was_ended:

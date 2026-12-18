@@ -1,4 +1,4 @@
-# D-199: Fight buttons in three kinds, and a smooth change into and out of a fight
+# D-200: Fight buttons in three kinds, and a smooth change into and out of a fight
 
 **Context:** Andreas found the fight panel cluttered: a dozen identical buttons, with attacks, defence and everything else looking the same. He also found the jump between the open book and the fight layout jarring.
 

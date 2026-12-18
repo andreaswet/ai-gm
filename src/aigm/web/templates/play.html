@@ -251,7 +251,7 @@
       <main class="play-scroll" tabindex="0">
         {{ self.storage_notice() }}
         <header class="scene-overview">
-          {# The wider place and the time on one line above the name, as on the left page (D-199). #}
+          {# The wider place and the time on one line above the name, as on the left page (D-200). #}
           {% set chain_all = scene.place_chain if scene and scene.place_chain else [] %}
           {% if scene and (scene.clock or chain_all[1:]) %}<p class="overview-runner" aria-hidden="true">{{ (chain_all[1:2]|map(attribute="title")|list + ([scene.clock] if scene.clock else []))|join(", ") }}</p>{% endif %}
           <h1>{% if scene and scene.place_chain|length > 1 %}<span class="place-here">{{ scene.place_chain[0].title }}</span><span class="place-up"><span class="sep"> · </span>{{ scene.place_chain[1:]|map(attribute="title")|join(" · ") }}</span>{% else %}{{ scene.place_chain[0].title if scene and scene.place_chain else name }}{% endif %}</h1>
@@ -343,7 +343,7 @@
             {% if loot.lines %}
             {% for where, things in loot.lines %}
             {% set who = where.removeprefix("On ") if where.startswith("On ") else "" %}
-            {# One owner and a button per thing: the line just names the owner (D-199). #}
+            {# One owner and a button per thing: the line just names the owner (D-200). #}
             <p class="find-line">{% if who %}Loot from {{ who }}{% else %}{{ where }}{% endif %}{% if not (who and loot.lines|length == 1 and loot.picks|length > 1) %}: {{ things|join(", ") }}{% endif %}</p>
             {% endfor %}
             <div class="fight-actions">
@@ -566,13 +566,13 @@
         </ol>
         {% endif %}
         {# One short button per action; one with several targets opens a row of targets below it.
-           The ruleset sorts them into attacks, defence and the rest (D-199). #}
+           The ruleset sorts them into attacks, defence and the rest (D-200). #}
         {% set live = panel.buttons|selectattr("enabled")|list %}
         {% set grouped = live|rejectattr("group", "equalto", "")|list %}
         {% for gid, gname in (("attack", "Attacks"), ("defend", "Defence"), ("", "Other moves")) %}
         {% set group_buttons = live|selectattr("group", "equalto", gid)|list %}
         {% if group_buttons %}
-        {# When every button in the group aims at the same one target, it is named once (D-199). #}
+        {# When every button in the group aims at the same one target, it is named once (D-200). #}
         {% set ns = namespace(target=none, same=group_buttons|length > 1) %}
         {% for b in group_buttons %}{% if b.options|length != 1 or (ns.target is not none and ns.target != b.options[0][1]) %}{% set ns.same = false %}{% elif ns.target is none %}{% set ns.target = b.options[0][1] %}{% endif %}{% endfor %}
         {% set shared = ns.target if ns.same else none %}
@@ -629,7 +629,7 @@
         {% endif %}
         </section>
         {# One turn order section: who acts in which order, HP, and each one's position; whoever
-           acts now is red with a pointer. On a wide screen it sits above the buttons (D-199). #}
+           acts now is red with a pointer. On a wide screen it sits above the buttons (D-200). #}
         <details class="fight-status" data-wide-open>
           <summary>{{ "Turn order" if turn_of else "Who is here" }}</summary>
           <h3 class="kicker">{{ "Turn order" if turn_of else "Who is here" }}</h3>

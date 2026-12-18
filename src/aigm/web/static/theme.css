@@ -2610,7 +2610,7 @@ html:has(> body.web-play) { background: var(--leather-2); }
 
 @keyframes page-fade { 0%, 97% { opacity: 1; } 100% { opacity: 0; } }
 
-/* Fight buttons in three kinds (D-199): attacks are red and tinted, defence is lapis,
+/* Fight buttons in three kinds (D-200): attacks are red and tinted, defence is lapis,
    other moves are quiet tinted chips, so the eye finds the attack first. */
 .web-play .fight-group + .fight-group { margin-block-start: var(--space-5); }
 .web-play .fight-group-name { margin: 0 0 var(--space-1); color: var(--ink); font: 600 1.1rem/1.2 var(--display); }
@@ -2655,7 +2655,7 @@ html:has(> body.web-play) { background: var(--leather-2); }
   .web-play .single-play:has(.fight-panel[open]) .say-box { border-block-start: 3px double var(--gold); border-radius: var(--radius-lg); }
 }
 
-/* Round four (D-199). Attacks: one line each, the roll at the right end; the target is in
+/* Round four (D-200). Attacks: one line each, the roll at the right end; the target is in
    the heading when every attack aims at it. */
 .web-play .fight-group-attack .fight-button .button { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--space-3); padding-inline: var(--space-4); text-align: start; }
 .web-play .fight-group-attack .fight-button .button > :is(.fight-target, .fight-roll) { display: inline; }
@@ -2678,7 +2678,7 @@ html:has(> body.web-play) { background: var(--leather-2); }
 @media (min-width: 80rem) {
   .web-play .name-plate.in-party :is(.face, .plate-portrait) { inline-size: 5.5rem; block-size: 7rem; }
 }
-/* Wide screens in a fight: one Turn order section above the buttons, no strip (D-199). */
+/* Wide screens in a fight: one Turn order section above the buttons, no strip (D-200). */
 @media (min-width: 80rem) {
   .web-play .fight-body { display: flex; flex-direction: column; }
   .web-play .fight-body > .fight-status { order: -1; margin: 0 0 var(--space-4); padding-block: var(--space-3); }
@@ -2691,7 +2691,7 @@ html:has(> body.web-play) { background: var(--leather-2); }
   }
 }
 
-/* Round five (D-199). */
+/* Round five (D-200). */
 /* The fight order: full names; the one acting now is filled red with a pointer. */
 .web-play .fight-strip .strip-initial { display: none; }
 .web-play .fight-strip { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; font-size: .875rem; }
@@ -2716,7 +2716,7 @@ html:has(> body.web-play) { background: var(--leather-2); }
 .web-play .fight-group:not(.fight-group-attack) .button { padding-inline: var(--space-1); font-size: .875rem; overflow-wrap: anywhere; }
 .web-play .fight-group:not(.fight-group-attack) .fight-actions > :last-child:nth-child(odd) { grid-column: span 2; }
 
-/* Round six (D-199). */
+/* Round six (D-200). */
 /* The turn order: "▶ Wren · 15/15 HP", whoever acts now in red; position on a quiet line. */
 .web-play .fight-order li { display: grid; grid-template-columns: 1rem minmax(0, 1fr) auto; column-gap: var(--space-1); align-items: baseline; padding-block: var(--space-1); }
 .web-play .fight-order li::before { content: ""; grid-area: 1 / 1; }
@@ -2749,7 +2749,7 @@ html:has(> body.web-play) { background: var(--leather-2); }
 .web-play .fight-order .fight-name { overflow-wrap: break-word; hyphens: auto; }
 .web-play .roll-slip :is(.dmg, .no-dmg) { white-space: nowrap; }
 
-/* Round seven (D-199). */
+/* Round seven (D-200). */
 /* Results: every box is the same width, so the dice buttons line up down the story. */
 .web-play .slip-box { inline-size: min(100%, 30rem); }
 .web-play .slip-box > .roll-slip { flex: 1; min-inline-size: 0; }

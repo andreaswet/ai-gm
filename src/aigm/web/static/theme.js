@@ -26,7 +26,7 @@ document.addEventListener("click", (event) => {
   if (opener) document.getElementById(opener.dataset.opens)?.showModal();
 });
 
-// Page changes animate only into the play page, where a fight opens or closes (D-199).
+// Page changes animate only into the play page, where a fight opens or closes (D-200).
 // A change cut short by a fast click is not an error.
 function quiet(change) {
   for (const step of [change?.ready, change?.finished, change?.updateCallbackDone]) {

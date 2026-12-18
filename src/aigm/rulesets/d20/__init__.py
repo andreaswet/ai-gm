@@ -393,7 +393,7 @@ GM_CALLS = (
     "lay_to_rest",
 )
 """Hazards the GM calls (issues #363, #364): like fear, they don't use anyone's action."""
-# How the fight panel groups its buttons (D-199); every other button is listed last.
+# How the fight panel groups its buttons (D-200); every other button is listed last.
 PANEL_GROUPS = {
     **dict.fromkeys(
         ("attack", "shoot", "topple", "weak_spot", "disarm", "grapple", "attack_close"), "attack"
@@ -667,7 +667,7 @@ def _swap(fight: JSON, who: str, other: str, card: int | None = None) -> JSON:
 
 
 def _standing(word: str) -> str:
-    """The panel row's state word, left out when the HP beside it already says it (D-199)."""
+    """The panel row's state word, left out when the HP beside it already says it (D-200)."""
     return "" if word in ("unhurt", "wounded") else f", {word}"
 
 

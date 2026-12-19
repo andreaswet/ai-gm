@@ -390,7 +390,15 @@ def steps(pack: RulesPack, draft: JSON) -> list[CreationStep]:
             k,
             tags=(v.key,),
             description=v.description,
-            facts=(f"Key attribute: {v.key}", f"Skills: {', '.join(v.skills)}"),
+            facts=(
+                f"Key attribute: {v.key}",
+                f"Skills: {', '.join(v.skills)}",
+                *(
+                    f"Heroic ability{', pick one' if len(v.abilities) > 1 else ''}: "
+                    + _ability_line(pack, a)
+                    for a in v.abilities
+                ),
+            ),
             variant_of=v.group,
         )
         for k, v in creation.professions.items()
@@ -593,7 +601,7 @@ def steps(pack: RulesPack, draft: JSON) -> list[CreationStep]:
 
 
 def _ability_line(pack: RulesPack, name: str) -> str:
-    """A kin ability shown whole on the kin's card: "Name (3 WP): what it does". An inner
+    """An ability shown whole on a kin or profession card: "Name (3 WP): what it does". An inner
     ": " in the name becomes ", " so the card bolds the whole name."""
     ability = pack.abilities.get(name)
     if ability is None or not ability.text:

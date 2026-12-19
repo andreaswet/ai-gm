@@ -345,3 +345,12 @@ def test_a_kit_lists_repeated_items_once_with_a_count(tmp_path: Path) -> None:  
     gear = next(s for s in rs.creation_steps(draft) if s.id == "gear")
     facts = [f for o in gear.options for f in o.facts]
     assert "Rope × 3" in facts and "Rope" not in facts and "Lantern" in facts
+
+
+def test_a_profession_card_shows_its_heroic_abilities_whole() -> None:
+    profession = next(s for s in RS.creation_steps({}) if s.id == "profession")
+    ferry = next(o for o in profession.options if o.id == "ferryhand")
+    assert "Heroic ability, pick one: Steady oar (1 WP): A boon on Swimming." in ferry.facts
+    assert any(
+        f.startswith("Heroic ability, pick one: River-wise (2 WP): After") for f in ferry.facts
+    )

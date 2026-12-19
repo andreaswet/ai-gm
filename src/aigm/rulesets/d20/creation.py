@@ -5,8 +5,8 @@ gender (optional), nickname (optional), attributes, derived ratings, trained ski
 ability, weakness, gear, gear choices, memento, appearance. Every list comes from the rules
 pack's ``[creation]`` table, never from code (golden rule 5), except a plain default for
 gender. A draft is plain JSON: ``{"ready", "kin", "profession", "age", "name", "gender",
-"nickname", "rolled", "skills", "ability", "weakness", "kit", "picks", "food",
-"coins", "memento", "look"}``, each set once chosen.
+"nickname", "rolled", "swap_from", "swapped", "skills", "ability", "weakness", "kit",
+"picks", "food", "coins", "memento", "look"}``, each set once chosen.
 Any list step can be rolled on its own (the ``roll`` option), weighted where the pack
 gives weights (issue #325).
 """
@@ -376,7 +376,12 @@ def steps(pack: RulesPack, draft: JSON) -> list[CreationStep]:
         return tuple(CreationOption(n, n) for n in names)
 
     kins = tuple(
-        CreationOption(k, k, description=v.description, facts=(*v.facts, *v.abilities))
+        CreationOption(
+            k,
+            k,
+            description=v.description,
+            facts=(*v.facts, *(_ability_line(pack, a) for a in v.abilities)),
+        )
         for k, v in creation.kins.items()
     )
     professions = tuple(
@@ -385,7 +390,15 @@ def steps(pack: RulesPack, draft: JSON) -> list[CreationStep]:
             k,
             tags=(v.key,),
             description=v.description,
-            facts=(f"Key attribute: {v.key}", f"Skills: {', '.join(v.skills)}"),
+            facts=(
+                f"Key attribute: {v.key}",
+                f"Skills: {', '.join(v.skills)}",
+                *(
+                    f"Heroic ability{' (pick one)' if len(v.abilities) > 1 else ''}, "
+                    + _ability_line(pack, a)
+                    for a in v.abilities
+                ),
+            ),
             variant_of=v.group,
         )
         for k, v in creation.professions.items()
@@ -405,6 +418,18 @@ def steps(pack: RulesPack, draft: JSON) -> list[CreationStep]:
     rolled = draft.get("rolled")
     # The scores after age changes; the hero card below shows only what follows from them.
     attribute_facts = tuple(f"{a} {attributes[a]}" for a in pack.attributes) if attributes else ()
+    # One swap of two rolled scores (D-202): tap a score, then the one to trade it with.
+    swaps: tuple[CreationOption, ...] = ()
+    if attributes and not draft.get("swapped"):
+        marked = draft.get("swap_from")
+        # The marked score says so on its card; it is no pick for "Picked so far".
+        swaps = tuple(
+            CreationOption(
+                f"{SWAP}{a}", f"{a} {attributes[a]}", tags=(MARKED,) if a == marked else ()
+            )
+            for a in pack.attributes
+        )
+        attribute_facts = (SWAP_HINT,)
     derived: tuple[str, ...] = ()
     kin = creation.kins.get(draft.get("kin") or "")
     if attributes:
@@ -489,7 +514,7 @@ def steps(pack: RulesPack, draft: JSON) -> list[CreationStep]:
         CreationStep(
             "attributes",
             "Attributes",
-            () if rolled else (CreationOption("roll", "Roll the dice"),),
+            swaps if rolled else (CreationOption("roll", "Roll the dice"),),
             0 if rolled else 1,
             facts=attribute_facts,
         ),
@@ -585,6 +610,41 @@ def steps(pack: RulesPack, draft: JSON) -> list[CreationStep]:
             free_text=True,
         ),
     ]
+
+
+SWAP = "swap:"
+SWAP_HINT = "Tap two scores to swap them. One swap only."
+MARKED = "Swap with…"
+
+
+def _swap(pack: RulesPack, draft: JSON, new: JSON, choice: str) -> JSON:
+    """The first tap marks a score, a second tap on it unmarks it, a tap on another score
+    swaps the two rolled scores, once (D-202). Age changes still apply after the swap."""
+    name = choice.removeprefix(SWAP)
+    if not choice.startswith(SWAP) or name not in pack.attributes:
+        raise CreationError("roll the attributes, then tap two scores to swap them")
+    if not draft.get("rolled"):
+        raise CreationError("roll the attributes first")
+    if draft.get("swapped"):
+        raise CreationError("the scores are already swapped; there is one swap")
+    first = new.pop("swap_from", None)
+    if first is None:
+        return {**new, "swap_from": name}
+    if first == name:
+        return new
+    rolled = dict(draft["rolled"])
+    rolled[first], rolled[name] = rolled[name], rolled[first]
+    return {**new, "rolled": rolled, "swapped": True}
+
+
+def _ability_line(pack: RulesPack, name: str) -> str:
+    """An ability shown whole on a kin or profession card: "Name (3 WP): what it does". An inner
+    ": " in the name becomes ", " so the card bolds the whole name."""
+    ability = pack.abilities.get(name)
+    if ability is None or not ability.text:
+        return name
+    label = name.replace(": ", ", ") + (f" ({ability.wp} WP)" if ability.wp else "")
+    return f"{label}: {ability.text}"
 
 
 def _ability_options(
@@ -695,7 +755,7 @@ def apply(pack: RulesPack, draft: JSON, step: str, choice: str, dice: Dice) -> J
                 a: sum(sorted(dice.roll(4, 6, label=f"{a} roll"))[1:]) for a in pack.attributes
             }
             return new
-        raise CreationError("roll the attributes; there is no swap (D-174)")
+        return _swap(pack, draft, new, choice)
     if step == "skills":
         if choice not in ids:
             raise CreationError("pick a profession and an age first, then a skill from the list")

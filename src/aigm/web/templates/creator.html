@@ -150,7 +150,7 @@
       <section class="creator-right" id="detail" aria-label="Details">
         {% if shown %}
           {% set picked = shown.id in step.picked %}
-          {# The first sentence stands beside the picture; a longer text follows whole, below. #}
+          {# One sentence stands beside the picture; a longer text shows once, whole, below (#789). #}
           {% set sentences = shown.description.split(". ") %}
           {% set picture = pictures.get(shown.id) %}
           {% set variants = step.options|selectattr('variant_of', 'equalto', shown.variant_of)|list if shown.variant_of else [] %}
@@ -161,7 +161,7 @@
             <div>
               <h2>{{ shown.variant_of or shown.name }}</h2>
               {% if variants %}<p class="variant-name">{{ short(shown) }}</p>{% endif %}
-              {% if shown.description %}<p class="lede">{{ sentences[0] }}{% if sentences|length > 1 %}.{% endif %}</p>{% endif %}
+              {% if shown.description and sentences|length == 1 %}<p class="lede">{{ shown.description }}</p>{% endif %}
               <dl class="stats">
                 {% if shown.family and not step.folded %}<div><dt>{{ step.title }}</dt><dd>{{ shown.family }}</dd></div>{% endif %}
                 {% for fact in shown.facts if ": " in fact and fact|length < 40 %}
@@ -193,7 +193,6 @@
               <button class="button" name="choice" value="{{ shown.id }}">Choose {{ short(shown) if variants else shown.name }}</button>
             {% endif %}
           </form>
-          {% if sentences|length > 1 %}<p class="drop-cap">{{ shown.description }}</p>{% endif %}
           {% set lines = [] %}
           {% for fact in shown.facts if not (": " in fact and fact|length < 40) %}{% set _ = lines.append(fact) %}{% endfor %}
           {% if lines %}
@@ -208,6 +207,9 @@
               {% endfor %}
             </ul>
           {% endif %}
+          {# The longer text comes after the details, so a kin's or profession's abilities show
+             without scrolling (issue #789). #}
+          {% if sentences|length > 1 %}<p class="drop-cap">{{ shown.description }}</p>{% endif %}
         {% else %}
           <div class="detail-head">
             <span class="plate" aria-hidden="true">{{ view.name|initial }}</span>

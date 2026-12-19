@@ -58,7 +58,7 @@ def test_choices_by_hand_and_refusals() -> None:
     ):  # fmt: skip
         draft = RS.apply_creation_choice(draft, step, choice, dice)
     assert draft["name"] == "Orrin Reed"
-    with pytest.raises(CreationError, match="no swap"):  # D-174
+    with pytest.raises(CreationError, match="tap two scores"):  # D-202
         RS.apply_creation_choice(draft, "attributes", "swap:GRT:WIT", dice)
     with pytest.raises(CreationError, match="already rolled"):
         RS.apply_creation_choice(draft, "attributes", "roll", dice)
@@ -294,12 +294,13 @@ def test_a_mages_school_is_one_of_the_profession_skills() -> None:  # issue #457
 
 def test_the_creator_is_quicker_on_a_phone() -> None:
     """Issue #535: one panel for age and name, profession skills first, the hero's numbers
-    with damage bonuses, no empty gear choices. D-174: no swap, and each score shows once."""
+    with damage bonuses, no empty gear choices. D-174: each score shows once."""
     draft = RS.roll_rest({"party_size": 1}, Dice(5))
     steps = {s.id: s for s in RS.creation_steps(draft)}
     assert {steps[k].panel for k in ("age", "name", "gender", "nickname")} == {"Age and name"}
     assert steps["derived"].summary and "Derived" not in steps["derived"].title
-    assert steps["attributes"].options == () and len(steps["attributes"].facts) == 6
+    assert len(steps["attributes"].options) == 6  # tap two to swap them (D-202)
+    assert all(not o.description for o in steps["attributes"].options)
     assert not any(f.startswith("MIG ") for f in steps["derived"].facts)
     families = [o.family for o in steps["skills"].options]
     assert families == sorted(families, key=lambda f: f != "profession")
@@ -350,7 +351,30 @@ def test_a_kit_lists_repeated_items_once_with_a_count(tmp_path: Path) -> None:  
 def test_a_profession_card_shows_its_heroic_abilities_whole() -> None:
     profession = next(s for s in RS.creation_steps({}) if s.id == "profession")
     ferry = next(o for o in profession.options if o.id == "ferryhand")
-    assert "Heroic ability, pick one: Steady oar (1 WP): A boon on Swimming." in ferry.facts
+    assert "Heroic ability (pick one), Steady oar (1 WP): A boon on Swimming." in ferry.facts
     assert any(
-        f.startswith("Heroic ability, pick one: River-wise (2 WP): After") for f in ferry.facts
+        f.startswith("Heroic ability (pick one), River-wise (2 WP): After") for f in ferry.facts
     )
+
+
+def test_one_swap_of_two_rolled_scores() -> None:
+    """D-202 (amends D-174): tap a score, then another, to swap the rolled scores once."""
+    dice = Dice(3)
+    draft = RS.roll_rest({"party_size": 1}, dice)
+    rolled = dict(draft["rolled"])
+    first, second = list(rolled)[:2]
+    step = next(s for s in RS.creation_steps(draft) if s.id == "attributes")
+    assert [o.id for o in step.options][:2] == [f"swap:{first}", f"swap:{second}"]
+    marked = RS.apply_creation_choice(draft, "attributes", f"swap:{first}", dice)
+    step = next(s for s in RS.creation_steps(marked) if s.id == "attributes")
+    assert step.picked == (f"swap:{first}",)
+    again = RS.apply_creation_choice(marked, "attributes", f"swap:{first}", dice)
+    assert "swap_from" not in again and again["rolled"] == rolled  # a second tap unmarks
+    done = RS.apply_creation_choice(marked, "attributes", f"swap:{second}", dice)
+    assert done["rolled"][first] == rolled[second] and done["rolled"][second] == rolled[first]
+    assert done["swapped"] and "swap_from" not in done
+    step = next(s for s in RS.creation_steps(done) if s.id == "attributes")
+    assert step.options == () and len(step.facts) == 6
+    with pytest.raises(CreationError, match="one swap"):
+        RS.apply_creation_choice(done, "attributes", f"swap:{first}", dice)
+    RS.finish(done)

@@ -205,13 +205,14 @@ the cells (D-143)."""
 CLOCK_UNITS = (
     ClockUnit("round", 1),
     ClockUnit("stretch", 90),
-    ClockUnit("shift", 90 * 24),
+    ClockUnit("shift", 90 * 24, ("morning", "afternoon", "evening", "night")),
     ClockUnit("day", 90 * 24 * 4),
 )
-"""Rounds of 10 seconds; 90 make a stretch, 24 stretches a shift, 4 shifts a day."""
+"""Rounds of 10 seconds; 90 make a stretch, 24 stretches a shift, 4 shifts a day, named
+morning, afternoon, evening and night (D-204)."""
 ROUND, STRETCH, SHIFT, DAY = (unit.size for unit in CLOCK_UNITS)
 ACTIVITY_TIME = {"stretch": STRETCH, "shift": SHIFT}
-SHIFT_NAMES = ("morning", "day", "evening", "night")
+SHIFT_NAMES = CLOCK_UNITS[2].names
 TIME_FIELDS = {
     "unit": {"enum": list(ACTIVITY_TIME)},
     "reason": {"type": "string", "description": "Why this activity takes that long."},

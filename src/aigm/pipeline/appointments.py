@@ -203,6 +203,7 @@ def clock_text(clock: int, units: tuple[ClockUnit, ...]) -> str:
     sizes = [f"{units[0].name} (the smallest)"]
     sizes += [
         f"1 {big.name} = {big.size // small.size} {small.name}"
+        + (f" ({', '.join(small.names)})" if small.names else "")
         for small, big in zip(units, units[1:], strict=False)
     ]
     return f"Now: {clock_label(clock, units)}. Units: {'; '.join(sizes)}."

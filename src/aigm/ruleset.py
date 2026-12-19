@@ -305,11 +305,14 @@ class ClockUnit:
     """A unit of game time: its name and its length in the ruleset's smallest unit.
 
     A ruleset lists its units smallest first; the first has ``size`` 1 and each
-    one is a whole number of the one before (D-039).
+    one is a whole number of the one before (D-039). ``names``, when given, name each
+    count of the unit within the next larger one, such as the parts of a day, and the
+    clock then shows the name instead of a number (D-204).
     """
 
     name: str
     size: int
+    names: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

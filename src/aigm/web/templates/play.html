@@ -3,6 +3,7 @@
 {% from "_dice_panel.html" import dice_panel %}
 {% from "_roll_show.html" import roll_show %}
 {% from "_portrait.html" import portrait_controls, profile_opener, person_profile with context %}
+{% macro game_time(scene) %}<span class="game-time">{% if scene.clock_part and scene.clock_part[1] <= 6 %}<span class="time-marks" aria-hidden="true">{% for n in range(1, scene.clock_part[1] + 1) %}<i{% if n <= scene.clock_part[0] %} class="past"{% endif %}></i>{% endfor %}</span>{% endif %}{{ scene.clock }}</span>{% endmacro %}
 {% macro health_bar(entity) %}
   {% if entity.health is not none %}
     {% set current, maximum = entity.health %}
@@ -246,7 +247,7 @@
            move here, and the copies in the story hide. Hidden on narrower screens. #}
         {% set chain = scene.place_chain or [] %}
         <header class="page-scene">
-          {% if scene.clock or chain[1:] %}<p class="page-runner" aria-hidden="true">{{ (chain[1:2]|map(attribute="title")|list + ([scene.clock] if scene.clock else []))|join(", ") }}</p>{% endif %}
+          {% if scene.clock or chain[1:] %}<p class="page-runner" aria-hidden="true">{{ chain[1].title if chain[1:] }}{% if chain[1:] and scene.clock %} · {% endif %}{% if scene.clock %}{{ game_time(scene) }}{% endif %}</p>{% endif %}
           <p class="page-title" aria-hidden="true">{{ chain[0].title if chain else name }}</p>
           {% if summary and (not history or history[0].turn == 1) %}{% set opening = summary.scene %}<p class="drop-cap prose page-opening">{% if opening[1:2] == " " %}{{ opening[0] }}<span class="cap-space"> </span>{{ opening[2:] }}{% else %}{{ opening }}{% endif %}</p>{% endif %}
           {% if scene.location and scene.location.description and not arrived_here %}<p class="page-look">{{ scene.location.description }}</p>{% endif %}
@@ -270,11 +271,11 @@
         <header class="scene-overview">
           {# The wider place and the time on one line above the name, as on the left page (D-200). #}
           {% set chain_all = scene.place_chain if scene and scene.place_chain else [] %}
-          {% if scene and (scene.clock or chain_all[1:]) %}<p class="overview-runner" aria-hidden="true">{{ (chain_all[1:2]|map(attribute="title")|list + ([scene.clock] if scene.clock else []))|join(", ") }}</p>{% endif %}
+          {% if scene and (scene.clock or chain_all[1:]) %}<p class="overview-runner" aria-hidden="true">{{ chain_all[1].title if chain_all[1:] }}{% if chain_all[1:] and scene.clock %} · {% endif %}{% if scene.clock %}{{ game_time(scene) }}{% endif %}</p>{% endif %}
           <h1>{% if scene and scene.place_chain|length > 1 %}<span class="place-here">{{ scene.place_chain[0].title }}</span><span class="place-up"><span class="sep"> · </span>{{ scene.place_chain[1:]|map(attribute="title")|join(" · ") }}</span>{% else %}{{ scene.place_chain[0].title if scene and scene.place_chain else name }}{% endif %}</h1>
           {% if scene and scene.clock %}<p class="kicker game-clock">{{ scene.clock }}</p>{% endif %}
           {% if scene and (scene.clock or scene.place_chain) %}
-          <p class="place-line" aria-hidden="true">{% if scene.clock %}<span>{{ scene.clock }}</span>{% endif %}{% if scene.clock and scene.place_chain %} · {% endif %}{{ scene.place_chain[:2]|map(attribute="title")|join(" · ") }}</p>
+          <p class="place-line" aria-hidden="true">{% if scene.clock %}{{ game_time(scene) }}{% endif %}{% if scene.clock and scene.place_chain %} · {% endif %}{{ scene.place_chain[:2]|map(attribute="title")|join(" · ") }}</p>
           {% endif %}
           {% if scene and scene.location and scene.location.description and not arrived_here %}
             <p class="place-description">{{ scene.location.description }}</p>

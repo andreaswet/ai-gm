@@ -541,6 +541,13 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 }
 .cast-health.down meter::-webkit-meter-bar { background: transparent; }
 
+/* The time: one mark per part of the day, filled up to now, then the words (D-204). The
+   time is never the part a long place line cuts. */
+.game-time { white-space: nowrap; }
+.time-marks { display: inline-flex; gap: .2em; margin-inline-end: .4em; vertical-align: .08em; }
+.time-marks i { inline-size: .5em; block-size: .5em; border: 1px solid currentColor; border-radius: 50%; }
+.time-marks i.past { background: currentColor; }
+
 /* The phone's one-line place and time (shown only on a phone, below). */
 .place-line { display: none; }
 
@@ -2523,6 +2530,7 @@ html:has(> body.web-play) { background: var(--leather-2); }
   .web-play .single-play:not(:has(.fight-panel)):has(.page-scene) .scene-overview :is(h1, .game-clock) {
     position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
   }
+  .web-play .single-play:not(:has(.fight-panel)):has(.page-scene) .scene-overview > .overview-runner,
   .web-play .single-play:not(:has(.fight-panel)):has(.page-scene) .scene-overview::after,
   .web-play .single-play:not(:has(.fight-panel)):has(.page-scene) .scene-overview > .place-description,
   .web-play .single-play:not(:has(.fight-panel)):has(.page-opening) .story > .drop-cap { display: none; }

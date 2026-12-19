@@ -45,7 +45,7 @@ from aigm.core import (
 )
 from aigm.core.board import Board
 from aigm.core.board import reach as board_reach
-from aigm.core.clock import clock_label
+from aigm.core.clock import clock_label, clock_part
 from aigm.core.delta import apply_recorded_delta, apply_recorded_in_place
 from aigm.core.hexes import HexBoard
 from aigm.dice import BACKGROUND, Dice
@@ -314,7 +314,10 @@ class SceneSnapshot:
     place_ancestors: dict[str, tuple[str, ...]] = field(default_factory=dict)
     player: EntityView | None = None
     clock: str | None = None
-    """Game time in the ruleset's two largest units, such as "Day 1, shift 2" (D-039)."""
+    """Game time in the ruleset's two largest units, such as "Day 3, evening" (D-039, D-204)."""
+    clock_part: tuple[int, int] | None = None
+    """The part of the day from 1 and the parts in a day, such as (3, 4), when the ruleset
+    names them; the page draws one mark per part (D-204)."""
     threat: str | None = None
     """The danger level where the party is, such as "Danger here: 3 of 6" (D-160)."""
 
@@ -1540,6 +1543,7 @@ class CampaignSession:
             },
             player=view(state.pcs(self._player_id)[0]),
             clock=clock_label(state.clock, self.ruleset.clock_units()),
+            clock_part=clock_part(state.clock, self.ruleset.clock_units()),
             threat=threat_line(state, self.setting.threats) if self.setting else None,
         )
 

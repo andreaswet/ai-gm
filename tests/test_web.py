@@ -1779,7 +1779,9 @@ def test_d20_campaign_uses_a_rules_pack_from_the_data_directory(
     tabs = re.findall(r'role="tab"[^>]*data-tab="([^"]+)"', sheet_of(sheet))
     assert tabs[0] == "Skills" and tabs[-1] == "Portrait"  # one part at a time (D-168)
     assert sheet_of(sheet).count('role="tabpanel"') == len(tabs)
-    assert '<p class="kicker game-clock">Day 1, shift 1</p>' in sheet
+    assert '<p class="kicker game-clock">Day 1, morning</p>' in sheet
+    marks = '<span class="time-marks" aria-hidden="true"><i class="past"></i>' + "<i></i>" * 3
+    assert marks + "</span>Day 1, morning</span>" in sheet  # one mark per part of the day (D-204)
     set_testing_mode(client, token, True, "d20")
     action = '{"kind":"test","params":{"skill":"Climbing","banes":["wet <rock>"]}}'
     played = client.post(f"{play_url}/turn", data={"action": action, "csrf": token})

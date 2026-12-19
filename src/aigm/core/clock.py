@@ -20,6 +20,11 @@ def check_units(units: tuple[ClockUnit, ...]) -> None:
             raise ValueError(f"{big.name!r} must be a whole number of {small.name!r} above one")
     if any(not unit.name for unit in units):
         raise ValueError("clock units need names")
+    for small, big in zip(units, units[1:], strict=False):
+        if small.names and (len(small.names) != big.size // small.size or not all(small.names)):
+            raise ValueError(f"{small.name!r} needs one name for each {small.name} in a {big.name}")
+    if units[-1].names:
+        raise ValueError("the largest clock unit counts up for ever and has no names")
 
 
 def clock_reading(clock: int, units: tuple[ClockUnit, ...]) -> tuple[tuple[str, int], ...]:
@@ -35,7 +40,22 @@ def clock_reading(clock: int, units: tuple[ClockUnit, ...]) -> tuple[tuple[str, 
 
 
 def clock_label(clock: int, units: tuple[ClockUnit, ...]) -> str | None:
-    """The two largest units for display, such as "Day 1, shift 2", or ``None`` with no units."""
-    parts = [f"{name} {count}" for name, count in clock_reading(clock, units)[:2]]
+    """The two largest units for display, such as "Day 1, shift 2", or ``None`` with no units.
+
+    A unit with ``names`` shows its name instead of its count: "Day 3, evening" (D-204).
+    """
+    named = {unit.name: unit.names for unit in units}
+    parts = [
+        named[name][count - 1] if named[name] else f"{name} {count}"
+        for name, count in clock_reading(clock, units)[:2]
+    ]
     text = ", ".join(parts)
     return text[:1].upper() + text[1:] if text else None
+
+
+def clock_part(clock: int, units: tuple[ClockUnit, ...]) -> tuple[int, int] | None:
+    """The second-largest unit's count from 1 and how many make the largest, such as (3, 4)
+    for the evening of a four-part day, when that unit has ``names``; else ``None`` (D-204)."""
+    if len(units) < 2 or not units[-2].names:
+        return None
+    return clock_reading(clock, units)[1][1], len(units[-2].names)

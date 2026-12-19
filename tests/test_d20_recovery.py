@@ -98,7 +98,7 @@ def _replayed(
     ("clock", "unit", "label"),
     [
         (0, "stretch", "Day 1, morning"),
-        (SHIFT - STRETCH, "stretch", "Day 1, day"),
+        (SHIFT - STRETCH, "stretch", "Day 1, afternoon"),
         (SHIFT, "shift", "Day 1, evening"),
         (SHIFT * 2, "shift", "Day 1, night"),
         (DAY - STRETCH, "stretch", "Day 2, morning"),
@@ -432,7 +432,7 @@ def test_rest_button_routes_the_safety_decision_through_intent(tmp_path: Path) -
     assert session.summary().sheet["hp"] == PACK.character["attributes"][PACK.hp_attribute]
     reopened = CampaignSession.open(path, providers_factory=factory, data_dir=tmp_path)
     assert reopened.summary().sheet == session.summary().sheet
-    assert reopened.scene_snapshot().clock == "Day 1, shift 2"
+    assert reopened.scene_snapshot().clock == "Day 1, afternoon"
 
 
 @pytest.mark.parametrize(
@@ -489,4 +489,4 @@ def test_sleep_in_words_is_a_shift_rest_like_the_button(tmp_path: Path, words: s
         data_dir=tmp_path,
     )
     session.play_turn(words)
-    assert session.scene_snapshot().clock == "Day 1, shift 2"
+    assert session.scene_snapshot().clock == "Day 1, afternoon"

@@ -1773,7 +1773,7 @@ def test_d20_campaign_uses_a_rules_pack_from_the_data_directory(
     assert created.status_code == 303
     play_url = created.headers["location"]
     sheet = client.get(play_url).text
-    climbing = '<span class="sheet-label">Climbing</span><span class="sheet-leader"'
+    climbing = '<span class="sheet-label">Climbing</span><span class="sheet-value">'
     assert climbing in sheet_of(sheet) and '<span class="sheet-value">16</span>' in sheet_of(sheet)
     assert "bane on" not in sheet_of(sheet)  # no conditions (D-157)
     tabs = re.findall(r'role="tab"[^>]*data-tab="([^"]+)"', sheet_of(sheet))

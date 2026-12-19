@@ -235,7 +235,11 @@ def test_a_kin_can_give_several_abilities(tmp_path: Path) -> None:  # issue #455
     rs = registry.load("d20", pack)
     kin = next(s for s in rs.creation_steps({}) if s.id == "kin")
     hill = next(o for o in kin.options if o.id == "hill-folk")
-    assert {"Sure-footed", "Reed-sense"} <= set(hill.facts)
+    # Each kin ability shows whole on the card: name, WP cost, what it does.
+    assert {
+        "Sure-footed (1 WP): A boon when climbing.",
+        "Reed-sense (1 WP): Ask the marsh where the safe path lies.",
+    } <= set(hill.facts)
     draft = rs.roll_rest({"name": "Hedda", "kin": "hill-folk", "ability": "River-wise"}, Dice(5))
     abilities = rs.finish(draft)["abilities"]
     assert abilities[:2] == ["Sure-footed", "Reed-sense"]

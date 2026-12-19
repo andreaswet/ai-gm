@@ -376,7 +376,12 @@ def steps(pack: RulesPack, draft: JSON) -> list[CreationStep]:
         return tuple(CreationOption(n, n) for n in names)
 
     kins = tuple(
-        CreationOption(k, k, description=v.description, facts=(*v.facts, *v.abilities))
+        CreationOption(
+            k,
+            k,
+            description=v.description,
+            facts=(*v.facts, *(_ability_line(pack, a) for a in v.abilities)),
+        )
         for k, v in creation.kins.items()
     )
     professions = tuple(
@@ -585,6 +590,16 @@ def steps(pack: RulesPack, draft: JSON) -> list[CreationStep]:
             free_text=True,
         ),
     ]
+
+
+def _ability_line(pack: RulesPack, name: str) -> str:
+    """A kin ability shown whole on the kin's card: "Name (3 WP): what it does". An inner
+    ": " in the name becomes ", " so the card bolds the whole name."""
+    ability = pack.abilities.get(name)
+    if ability is None or not ability.text:
+        return name
+    label = name.replace(": ", ", ") + (f" ({ability.wp} WP)" if ability.wp else "")
+    return f"{label}: {ability.text}"
 
 
 def _ability_options(

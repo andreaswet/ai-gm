@@ -60,7 +60,7 @@ sections, Bonds and Portrait sit behind tabs, one at a time (D-168).
   drawer of its own: the picture, name, role, last place, HP, relationship and
   "What you know". It shows only what the People page shows. A companion who
   travels with the party has a profile too.
-- A hero's portrait picks who acts this turn: a ring marks the pick, and a
+- A hero's portrait picks who acts this turn: a thicker red frame marks the pick (D-203), and a
   note above the tool row names them ("Tamsin acts"). Tapping again goes back
   to whoever the words name. Modal drawers such as this one and the Sheet may cover the
   story while open.
@@ -71,7 +71,9 @@ sections, Bonds and Portrait sit behind tabs, one at a time (D-168).
 ## 4. Length limits
 
 These are limits, not targets. A screen that hits one must change its layout
-(group, fold or move content), not shrink the text.
+(group, fold or move content), not shrink the text. One exception (D-203):
+the Sheet's two skill columns on a phone use 0.875rem text, and a label
+breaks between words unless one word is wider than the column.
 
 | What | Limit |
 |---|---|
@@ -149,7 +151,7 @@ characters.
   `theme.css` (D-074). No new rule names a colour.
 - The play page is an open book on leather (D-190): grain and a gilt double
   rule on the pages, the player's words as a red rubric, rolls as a tinted slip,
-  framed upright portraits. Words that sit on the leather use `--on-leather`.
+  framed upright portraits in one gilt frame (D-203). Words that sit on the leather use `--on-leather`.
 - Check every changed screen in both themes.
 
 ## 8. Readable and reachable

@@ -106,7 +106,7 @@
   {% endif %}
 {% endmacro %}
 {# One hero's sheet (D-157): the top band, attribute boxes, then the ruleset's sections. #}
-{% macro sheet_row(row) %}<span class="sheet-mark" aria-hidden="{{ 'false' if row.mark else 'true' }}">{{ row.mark }}</span><span class="sheet-label">{{ row.label }}</span>{% if row.value %}<span class="sheet-leader" aria-hidden="true"></span><span class="sheet-value">{{ row.value }}</span>{% endif %}{% endmacro %}
+{% macro sheet_row(row) %}<span class="sheet-mark" aria-hidden="{{ 'false' if row.mark else 'true' }}">{{ row.mark }}</span><span class="sheet-label">{{ row.label }}</span>{% if row.value %}<span class="sheet-value">{{ row.value }}</span>{% endif %}{% endmacro %}
 {% macro sheet_card(card) %}
   {% set view = card.view %}
   <section class="sheet" id="sheet-{{ card.id }}" aria-labelledby="sheet-name-{{ card.id }}">

@@ -421,7 +421,14 @@ def steps(pack: RulesPack, draft: JSON) -> list[CreationStep]:
     # One swap of two rolled scores (D-202): tap a score, then the one to trade it with.
     swaps: tuple[CreationOption, ...] = ()
     if attributes and not draft.get("swapped"):
-        swaps = tuple(CreationOption(f"{SWAP}{a}", f"{a} {attributes[a]}") for a in pack.attributes)
+        marked = draft.get("swap_from")
+        # The marked score says so on its card; it is no pick for "Picked so far".
+        swaps = tuple(
+            CreationOption(
+                f"{SWAP}{a}", f"{a} {attributes[a]}", tags=(MARKED,) if a == marked else ()
+            )
+            for a in pack.attributes
+        )
         attribute_facts = (SWAP_HINT,)
     derived: tuple[str, ...] = ()
     kin = creation.kins.get(draft.get("kin") or "")
@@ -509,7 +516,6 @@ def steps(pack: RulesPack, draft: JSON) -> list[CreationStep]:
             "Attributes",
             swaps if rolled else (CreationOption("roll", "Roll the dice"),),
             0 if rolled else 1,
-            (f"{SWAP}{draft['swap_from']}",) if draft.get("swap_from") else (),
             facts=attribute_facts,
         ),
         CreationStep("derived", "Your hero", facts=derived, summary=True),
@@ -608,6 +614,7 @@ def steps(pack: RulesPack, draft: JSON) -> list[CreationStep]:
 
 SWAP = "swap:"
 SWAP_HINT = "Tap two scores to swap them. One swap only."
+MARKED = "Swap with…"
 
 
 def _swap(pack: RulesPack, draft: JSON, new: JSON, choice: str) -> JSON:

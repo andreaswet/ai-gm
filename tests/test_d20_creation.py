@@ -367,7 +367,7 @@ def test_one_swap_of_two_rolled_scores() -> None:
     assert [o.id for o in step.options][:2] == [f"swap:{first}", f"swap:{second}"]
     marked = RS.apply_creation_choice(draft, "attributes", f"swap:{first}", dice)
     step = next(s for s in RS.creation_steps(marked) if s.id == "attributes")
-    assert step.picked == (f"swap:{first}",)
+    assert step.picked == () and step.options[0].tags == ("Swap with…",)
     again = RS.apply_creation_choice(marked, "attributes", f"swap:{first}", dice)
     assert "swap_from" not in again and again["rolled"] == rolled  # a second tap unmarks
     done = RS.apply_creation_choice(marked, "attributes", f"swap:{second}", dice)

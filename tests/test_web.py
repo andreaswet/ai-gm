@@ -630,6 +630,36 @@ def test_map_with_no_plotted_ancestor_has_no_marker(
     assert 'class="map-marker"' not in page
 
 
+def test_map_tab_offers_the_3d_map_when_the_pack_has_terrain(
+    client: TestClient, mapped_campaign: Path
+) -> None:
+    """D-205: the page keeps the picture and adds the 3D stage, places and layout link."""
+    pack = mapped_campaign.parent / "settings" / SETTING_SAMPLE.name
+    page = client.get("/campaigns/mapped/map").text
+    assert 'class="map3d" hidden data-src="/campaigns/mapped/map/terrain"' in page
+    assert 'data-here="alderbank"' in page and "/static/map3d/page.js" in page
+    assert 'src="/campaigns/mapped/map/picture"' in page  # the picture stays as the fallback
+    assert "<summary>Places (4)</summary>" in page
+    assert '<a href="#map-place-reedcross" data-place="reedcross" data-x="72' in page
+    layout = client.get("/campaigns/mapped/map/terrain")
+    assert layout.headers["content-type"] == "application/json"
+    assert layout.json() == json.loads((pack / "terrain.json").read_text())
+    assert client.get("/static/map3d/view.js").status_code == 200
+
+    (pack / "terrain.json").unlink()
+    page = client.get("/campaigns/mapped/map").text
+    assert "map3d" not in page and 'class="map-dot"' in page
+    assert client.get("/campaigns/mapped/map/terrain").status_code == 404
+
+
+def test_upload_setting_accepts_a_terrain_file(client: TestClient, tmp_path: Path) -> None:
+    terrain = (SETTING_SAMPLE / "terrain.json").read_bytes()
+    payload = _setting_zip(extra=(("brackenreach/terrain.json", terrain),))
+    assert _upload_setting(client, login(client), payload).status_code == 303
+    pack = tmp_path / "campaigns" / "settings" / "brackenreach"
+    assert (pack / "terrain.json").read_bytes() == terrain
+
+
 def test_map_tab_shows_the_site_map_while_the_party_is_there(
     client: TestClient, mapped_campaign: Path
 ) -> None:
@@ -2583,7 +2613,7 @@ def test_a_pinned_job_stays_on_top_and_links_to_its_place_on_the_map(
     assert re.findall(r'class="map-dot map-dot-job" href="#map-place-(\w+)"', page) == [
         "east_landing"
     ]
-    assert "A ringed dot is a place a job leads to." in page
+    assert "A ring marks a place a job leads to." in page
     assert 'aria-label="East Landing, job"' in page
     assert re.findall(r'class="map-job-goal">Job: ([\w ]+)<', page) == [
         "Mend the net",

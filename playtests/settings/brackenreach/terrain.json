@@ -1,0 +1,87 @@
+{
+ "cols": 16,
+ "rows": 10,
+ "seed": 7,
+ "terrain": [
+  "hhhfffppwpppsfff",
+  "hhffpppwwppssfff",
+  "hffpppcpwwpsssff",
+  "ffppccppwppsssff",
+  "fpppccpwwppssspf",
+  "ppppcppwwpppcspp",
+  "pppppppwwppccppp",
+  "fppppppwwwpppppf",
+  "ffpppppswwppppff",
+  "fffpppsswwwppfff"
+ ],
+ "rivers": [],
+ "roads": [
+  {
+   "points": [
+    [
+     0,
+     52
+    ],
+    [
+     14,
+     48
+    ],
+    [
+     30,
+     45
+    ],
+    [
+     39,
+     50
+    ]
+   ]
+  },
+  {
+   "points": [
+    [
+     58,
+     52
+    ],
+    [
+     72,
+     58
+    ],
+    [
+     100,
+     62
+    ]
+   ]
+  }
+ ],
+ "features": [
+  {
+   "model": "village",
+   "place": "alderbank"
+  },
+  {
+   "model": "town",
+   "place": "reedcross"
+  },
+  {
+   "model": "farm",
+   "at": [
+    22,
+    34
+   ]
+  },
+  {
+   "model": "watchtower",
+   "at": [
+    8,
+    12
+   ]
+  },
+  {
+   "model": "hut",
+   "at": [
+    80,
+    30
+   ]
+  }
+ ]
+}

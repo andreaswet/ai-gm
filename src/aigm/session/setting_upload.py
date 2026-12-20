@@ -17,6 +17,7 @@ from aigm.session.settings import (
     _PICTURE_TYPES,
     _SETTINGS_LOCK,
     PICTURE_SIZES,
+    TERRAIN_FILE,
     SettingPackError,
     load_setting_pack,
     parse_picture_sizes,
@@ -158,7 +159,9 @@ def _archive_files(
                 if rules
                 else "Put setting.toml and pictures directly inside one pack folder."
             )
-        elif rest[0] != manifest and (rules or Path(rest[0]).suffix.lower() not in _PICTURE_TYPES):
+        elif rest[0] not in (manifest, "" if rules else TERRAIN_FILE) and (
+            rules or Path(rest[0]).suffix.lower() not in _PICTURE_TYPES
+        ):
             raise SettingPackError(f"Unsupported file type in ZIP: {rest[0]!r}.")
         name = "/".join(rest)
         key = name.casefold()

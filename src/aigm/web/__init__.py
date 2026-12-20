@@ -800,6 +800,17 @@ def create_app(
             request, "map.html", name=name, campaign_map=view, active_tab="map", has_map=True
         )
 
+    @app.get("/campaigns/{name}/map/terrain")
+    def map_terrain(name: str) -> Response:
+        """The hex layout the Map tab draws in 3D (D-205)."""
+        with open_campaign(existing_campaign_path(name)) as session:
+            layout = session.setting.read_terrain() if session.setting is not None else None
+        if layout is None:
+            raise HTTPException(404, "This campaign has no 3D map.")
+        return Response(
+            layout, media_type="application/json", headers={"X-Content-Type-Options": "nosniff"}
+        )
+
     @app.get("/campaigns/{name}/people")
     def campaign_people(request: Request, name: str) -> Response:
         with open_campaign(existing_campaign_path(name)) as session:

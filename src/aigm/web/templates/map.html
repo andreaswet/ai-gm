@@ -12,7 +12,7 @@
       <p class="map-location"><span class="map-pin" aria-hidden="true"></span>You are here · {{ campaign_map.found[0].name }}</p>
     {% endif %}
     {% if campaign_map.jobs and not campaign_map.found %}
-      <p class="map-location">A ringed dot is a place a job leads to.</p>
+      <p class="map-location">A ring marks a place a job leads to.</p>
     {% endif %}
     {% if campaign_map.other %}
       <p class="map-switch"><a href="{{ url_for('campaign_map', name=name).path }}{% if campaign_map.place or campaign_map.found %}?whole=true{% endif %}">Show the map of {{ campaign_map.other }}</a></p>
@@ -33,6 +33,31 @@
   </section>
   {% else %}
   <figure class="campaign-map">
+    {% if campaign_map.terrain %}
+    {# The 3D map (D-205): page.js fills the stage and hides the picture below when it can. #}
+    <div class="map3d" hidden data-src="{{ url_for('map_terrain', name=name).path }}" data-part="{{ campaign_map.part }}"
+         data-label="Map of {{ campaign_map.name }}"{% if campaign_map.marker %} data-here="{{ campaign_map.marker.id }}"{% endif %}>
+      <div class="map3d-stage"></div>
+      <div class="map3d-tools">
+        <button class="button secondary" type="button" data-map3d="reset">Reset view</button>
+        <button class="button secondary" type="button" data-map3d="names">Hide names</button>
+        <button class="button secondary" type="button" data-map3d="full" aria-haspopup="dialog">Full screen</button>
+      </div>
+      <p class="section-note map3d-hint"><span class="map3d-touch">Drag to move. Pinch to zoom and turn.</span><span class="map3d-mouse">Drag to move, scroll to zoom, right-drag to turn.</span></p>
+      {% if campaign_map.points %}
+      <details class="map3d-places">
+        <summary>Places ({{ campaign_map.points|length }})</summary>
+        <ul>
+          {% for point in campaign_map.points %}
+            {% set goals = campaign_map.jobs.get(point.id, ()) %}
+            <li><a href="#map-place-{{ point.id }}" data-place="{{ point.id }}" data-x="{{ point.x }}" data-y="{{ point.y }}"{% if goals %} data-job="{{ goals|join('; ') }}"{% endif %}>{{ point.name }}</a></li>
+          {% endfor %}
+        </ul>
+      </details>
+      {% endif %}
+    </div>
+    <p class="section-note map3d-loading" role="status" hidden>Drawing the map…</p>
+    {% endif %}
     <div class="map-picture"{% if not campaign_map.show_dots %} data-hidden-dots{% endif %}>
       {% set picture = url_for('map_picture', name=name).path ~ ("?place=" ~ campaign_map.place|urlencode if campaign_map.place else "") %}
       <img src="{{ picture }}" alt="Map of {{ campaign_map.name }}">
@@ -67,4 +92,7 @@
     {% endif %}
   </figure>
   {% endif %}
+{% endblock %}
+{% block scripts %}
+  {% if campaign_map.terrain %}<script type="module" src="{{ url_for('static', path='/map3d/page.js').path }}?v={{ asset_version }}"></script>{% endif %}
 {% endblock %}

@@ -440,6 +440,10 @@ class MapView:
     """Whether the party is beyond the map, so the setting's map links back to the list."""
     jobs: dict[str, tuple[str, ...]] = field(default_factory=dict)
     """The goals of the open jobs that lead to each place shown, by place ID (issue #585)."""
+    terrain: bool = False
+    """Whether the pack has a hex layout for this map, so the page may draw it in 3D (D-205)."""
+    part: str = ""
+    """The clock's named part of the day (D-204), which the 3D map may use as its light."""
 
 
 @dataclass(frozen=True)
@@ -1630,6 +1634,9 @@ class CampaignSession:
             ]
             open_jobs = jobs(self._state, OPEN)
             leads = {j: self._state.place_chain(job.get("place")) for j, job in open_jobs.items()}
+            units = self.ruleset.clock_units()
+            count = clock_part(self._state.clock, units)
+            part = units[-2].names[count[0] - 1] if count else ""
 
         def marks(shown: Collection[str]) -> dict[str, tuple[str, ...]]:
             """Each open job's goal under the most specific place of its chain shown here."""
@@ -1668,6 +1675,8 @@ class CampaignSession:
                 None if beyond else other,
                 beyond=beyond,
                 jobs=marks(points),
+                terrain=setting.terrain is not None,
+                part=part,
             )
         other = setting.name if setting.picture is not None else None
         name = entity_title(shown.attrs) or shown.id

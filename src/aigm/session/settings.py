@@ -1,5 +1,6 @@
 """Read-only setting packs, shared by campaign creation and play-tests."""
 
+import json
 import logging
 import os
 import re
@@ -210,6 +211,8 @@ class SettingPack:
     """Free secrets, not tied to a place; code keeps which are found (D-195)."""
     warnings: tuple[str, ...] = ()
     """Load-time warnings: too few ways into a site, a start with no opening (D-195)."""
+    terrain: Path | None = None
+    """The land of the setting's map as a hex layout, drawn in 3D on the Map tab (D-205)."""
 
     @property
     def has_map_tab(self) -> bool:
@@ -246,6 +249,17 @@ class SettingPack:
     def read_picture(self) -> tuple[bytes, str] | None:
         """Read a raster map while pack replacement is paused."""
         return _read_picture(self.picture)
+
+    def read_terrain(self) -> bytes | None:
+        """Read the 3D map's hex layout (D-205) while pack replacement is paused."""
+        with _SETTINGS_LOCK:
+            path = self.terrain
+            if path is None or path.parent.is_symlink() or path.is_symlink():
+                return None
+            try:
+                return path.read_bytes()
+            except OSError:
+                return None
 
     def read_place_map(self, place_id: str) -> tuple[bytes, str] | None:
         """Read a site map (D-130), if the pack gives this place one."""
@@ -425,6 +439,12 @@ def load_setting_pack(folder: Path) -> SettingPack:
     except (OSError, ValueError) as exc:
         errors.append(str(exc))
 
+    terrain = None
+    try:
+        terrain = _terrain(folder, picture)
+    except (OSError, ValueError) as exc:
+        errors.append(str(exc))
+
     state = GameState()
     place_notes: dict[str, str] = {}
     place_maps: dict[str, Path] = {}
@@ -575,6 +595,7 @@ def load_setting_pack(folder: Path) -> SettingPack:
         adventure_kinds=adventure_kinds,
         secrets=secrets,
         warnings=_warnings(starts, rumors, plan, waypoints),
+        terrain=terrain,
     )
 
 
@@ -1223,6 +1244,44 @@ def _personalities(rows: object, errors: list[str]) -> dict[str, tuple[Personali
         elif all(texts):
             tiers.setdefault(rarity, []).append(Personality(*texts))  # type: ignore[arg-type]
     return {tier: tuple(types) for tier, types in tiers.items()}
+
+
+TERRAIN_LETTERS = frozenset("wspcfFihmM")
+"""Water, marsh, plains, crops, woods, deep forest, fir forest, hills, mountains, peaks."""
+TERRAIN_SIDE = 60
+TERRAIN_FILE = "terrain.json"
+
+
+def _terrain(folder: Path, picture: Path | None) -> Path | None:
+    """Optional ``terrain.json`` beside the manifest and picture: the map's hex layout (D-205). Code
+    checks the grid here; the page checks the rest and keeps the picture if it cannot draw."""
+    name = TERRAIN_FILE
+    path = folder / name
+    if picture is None or (not path.is_symlink() and not path.exists()):
+        return None  # without a picture there is no setting map to draw over
+    if path.is_symlink() or not path.is_file():
+        raise ValueError(f"terrain file {name!r} is missing or is not a regular file")
+    try:
+        layout = json.loads(path.read_bytes())
+    except ValueError as exc:
+        raise ValueError(f"terrain file {name!r} is not valid JSON: {exc}") from exc
+    cols, rows = (layout.get(k) for k in ("cols", "rows")) if isinstance(layout, dict) else (0, 0)
+    sides = [n for n in (cols, rows) if type(n) is int and 1 <= n <= TERRAIN_SIDE]
+    if len(sides) != 2:
+        raise ValueError(f"terrain file {name!r}: cols and rows must be 1 to {TERRAIN_SIDE}")
+    grid = layout.get("terrain")
+    if (
+        not isinstance(grid, list)
+        or len(grid) != rows
+        or not all(
+            isinstance(r, str) and len(r) == cols and set(r) <= TERRAIN_LETTERS for r in grid
+        )
+    ):
+        letters = "".join(sorted(TERRAIN_LETTERS))
+        raise ValueError(
+            f"terrain file {name!r}: terrain must be {rows} rows of {cols} letters from {letters}"
+        )
+    return path
 
 
 def _picture(folder: Path, value: object) -> Path | None:

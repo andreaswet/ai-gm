@@ -63,6 +63,27 @@ position = { x = 30, y = 45 }
   100. The top-left corner is `{ x = 0, y = 0 }`. A place sits on the map of
   the nearest place above it that has a site map, otherwise on the pack's
   picture.
+- **3D map** is optional: a file named `terrain.json` beside the picture. With
+  it, the Map tab draws the land in 3D where the browser can, and shows the
+  picture where it cannot (D-205). The file is JSON with:
+  - `cols` and `rows`: the size of the hex grid, each 1 to 60. Hexes are
+    flat-topped and numbered like the hex rules: column then row, from 1, so
+    `"0312"` is column 3, row 12.
+  - `terrain`: one text per row, one letter per hex. `w` water, `s` marsh,
+    `p` plains, `c` farmland, `f` woods, `F` deep forest, `i` fir forest,
+    `h` hills, `m` mountains, `M` high peaks.
+  - `rivers` and `roads`: lists of lines. Each has `points`, a list of
+    `[x, y]` in percent of the map like a place's position; a river may give
+    a `width` (1 is a large river).
+  - `features`: things standing on the map. Each has a `model` and a spot:
+    `place` (a place ID, which also puts the place's name on the map), `hex`,
+    or `at` as `[x, y]` in percent. Models: `town`, `village`, `hamlet`,
+    `farm`, `inn`, `ruined_keep`, `spire_tower`, `tower`, `temple`, `chapel`,
+    `cave`, `mine`, `barrows`, `chasm`, `island_ruin`, `ruin`, `watchtower`,
+    `statue`, `hut`, `stone_circle`, `great_tree`, `camp`, `bridge`.
+  - `seed`: optional whole number; another seed gives other hills and trees.
+
+  The sample pack has a small one to copy from.
 - **Map** is optional on a place: the filename of a site map picture in the
   pack folder, such as a player map of a dungeon. While the party is at that
   place or inside it, the Map tab shows the site map, with a link to the

@@ -32,7 +32,7 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools.package-data]
 "aigm.llm._prompt_data" = ["*.v*.md"]
-"aigm.web" = ["templates/*.html", "static/*.js", "static/*.css", "static/fonts/*.woff2", "static/fonts/*-OFL.txt"]
+"aigm.web" = ["templates/*.html", "static/*.js", "static/map3d/*", "static/*.css", "static/fonts/*.woff2", "static/fonts/*-OFL.txt"]
 
 [tool.ruff]
 line-length = 100

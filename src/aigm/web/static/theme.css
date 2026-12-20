@@ -1438,6 +1438,80 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
   box-shadow: 0 0 0 1px var(--red);
 }
 
+/* The 3D map (D-205). It replaces the picture once it has drawn; names and marks are HTML
+   over the canvas, in theme colours, so they read the same in every light. */
+.campaign-map.map3d-on :is(.map-picture, .map-zoom-note) { display: none; }
+.map3d-stage {
+  position: relative;
+  aspect-ratio: 3 / 2;
+  max-block-size: min(62vh, 36rem);
+  outline: 1px solid var(--rule);
+  background: var(--shadow);
+  overflow: hidden;
+  touch-action: none;
+}
+.map3d-canvas { display: block; inline-size: 100%; block-size: 100%; }
+.map3d-labels { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.map3d-labels > * { position: absolute; inset: 0 auto auto 0; }
+.map3d-labels [hidden] { display: none; }
+.map3d-label {
+  min-block-size: 2.75rem;
+  min-inline-size: 2.75rem;
+  padding: .1rem .4rem;
+  border: .6rem solid transparent;
+  background: var(--card);
+  background-clip: padding-box;
+  color: var(--ink);
+  font: inherit;
+  max-inline-size: 12.2rem;
+  border-radius: 1rem;
+  font-size: .8125rem;
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: auto;
+}
+.map3d-label:is(:hover, :focus-visible) { z-index: 1; color: var(--red); }
+.map3d-here { inline-size: .9rem; block-size: .9rem; }
+.map3d-here::before {
+  content: "";
+  display: block;
+  block-size: 100%;
+  background: var(--red);
+  border: 2px solid var(--paper);
+  rotate: 45deg;
+  box-shadow: 0 0 0 1px var(--red);
+}
+.map3d-mark-job {
+  inline-size: .6rem;
+  block-size: .6rem;
+  margin-block-start: -.3rem;
+  background: var(--binding);
+  border: 1px solid var(--paper);
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px var(--binding), 0 0 0 3px var(--on-binding), 0 0 0 5px var(--binding);
+}
+.map3d-tools { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-block-start: var(--space-3); }
+.map3d-hint { margin-block-start: var(--space-2); }
+.map3d-touch { display: none; }
+@media (pointer: coarse) {
+  .map3d-touch { display: inline; }
+  .map3d-mouse { display: none; }
+}
+.map3d-places { margin-block-start: var(--space-3); }
+.map3d-places summary { padding-block: .6rem; }
+.map3d-places ul { margin: 0; padding: 0; list-style: none; columns: 14rem; }
+.map3d-places a { display: flex; align-items: center; min-block-size: 2.75rem; }
+.map-full[open]:has(.map3d-stage) { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; overflow: hidden; }
+.map-full:has(.map3d-stage) img { display: none; }
+.map-full .map3d-stage { aspect-ratio: auto; max-block-size: none; outline: 0; }
+.map-full .map-details { max-block-size: 40vh; margin: 0; padding: var(--space-4); overflow: auto; }
+@media (max-width: 43rem) {
+  .map3d-stage { aspect-ratio: 4 / 3; max-block-size: 56svh; }
+}
+
 .map-details {
   margin-block-start: var(--space-5);
   padding-block-start: var(--space-4);

@@ -141,6 +141,26 @@ def test_map_picture_must_match_its_raster_file_type(pack: Path) -> None:
         load_setting_pack(pack)
 
 
+def test_terrain_file_is_checked_when_the_pack_loads(pack: Path) -> None:
+    """D-205: terrain.json is optional and used only with a picture; code checks its grid."""
+    assert load_setting_pack(pack).terrain == pack / "terrain.json"
+    layout = json.loads((pack / "terrain.json").read_text())
+    for change, problem in (
+        ({"cols": 99}, "cols and rows must be 1 to 60"),
+        ({"terrain": layout["terrain"][1:]}, "terrain must be 10 rows of 16 letters"),
+        ({"terrain": ["x" * 16] * 10}, "terrain must be 10 rows of 16 letters"),
+    ):
+        (pack / "terrain.json").write_text(json.dumps(layout | change))
+        with pytest.raises(SettingPackError, match=problem):
+            load_setting_pack(pack)
+    (pack / "terrain.json").write_text("not json")
+    with pytest.raises(SettingPackError, match="not valid JSON"):
+        load_setting_pack(pack)
+    manifest = pack / "setting.toml"
+    manifest.write_text(manifest.read_text().replace('picture = "map.png"\n', ""))
+    assert load_setting_pack(pack).terrain is None  # no picture, so no map to draw over
+
+
 def test_picture_cannot_link_out_of_pack(pack: Path, tmp_path: Path) -> None:
     picture = pack / "map.png"
     outside = tmp_path / "outside.png"

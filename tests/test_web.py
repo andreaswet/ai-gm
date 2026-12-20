@@ -640,6 +640,7 @@ def test_map_tab_offers_the_3d_map_when_the_pack_has_terrain(
     assert 'data-here="alderbank"' in page and "/static/map3d/page.js" in page
     assert 'src="/campaigns/mapped/map/picture"' in page  # the picture stays as the fallback
     assert "<summary>Places (4)</summary>" in page
+    assert 'data-map3d="detail">More detail</button>' in page
     assert '<a href="#map-place-reedcross" data-place="reedcross" data-x="72' in page
     layout = client.get("/campaigns/mapped/map/terrain")
     assert layout.headers["content-type"] == "application/json"

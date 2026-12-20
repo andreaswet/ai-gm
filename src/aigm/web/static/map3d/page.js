@@ -7,6 +7,17 @@ const box = document.querySelector(".map3d");
 const figure = box?.closest(".campaign-map");
 const loading = figure?.querySelector(".map3d-loading");
 
+// The player's own choice of detail, kept on this device; without one the map picks by screen.
+const DETAIL = "map3d-detail";
+function savedDetail() {
+  try {
+    const saved = localStorage.getItem(DETAIL);
+    return saved === "high" || saved === "low" ? saved : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 async function start() {
   const reply = await fetch(box.dataset.src);
   if (!reply.ok) throw new Error(`No map layout (${reply.status})`);
@@ -23,6 +34,7 @@ async function start() {
   const map = createMap(stage, data, {
     lighting: LIGHTING[box.dataset.part] ? box.dataset.part : "afternoon",
     places,
+    quality: savedDetail(),
     label: box.dataset.label,
     still: matchMedia("(prefers-reduced-motion: reduce)").matches,
     onHex: (hex) => {
@@ -45,6 +57,15 @@ async function start() {
       map.setLayer("names", on);
       button.textContent = on ? "Hide names" : "Show names";
     },
+    // The other detail level needs the whole map redrawn, so the page loads again.
+    detail: () => {
+      try {
+        localStorage.setItem(DETAIL, map.quality === "high" ? "low" : "high");
+        location.reload();
+      } catch {
+        // Storage is off: the choice cannot be kept, so the map stays as it is.
+      }
+    },
     // Full screen moves the one map, and the place text, into the dialog and back.
     full: () => {
       dialog.append(stage, ...(details ? [details] : []));
@@ -59,6 +80,7 @@ async function start() {
     const button = event.target.closest("[data-map3d]");
     if (button) actions[button.dataset.map3d](button);
   });
+  box.querySelector("[data-map3d=detail]").textContent = map.quality === "high" ? "Less detail" : "More detail";
   figure.classList.add("map3d-on");
   const hint = figure.querySelector(".map-instructions");
   if (hint) hint.textContent = "Choose a name on the map to read about a place.";

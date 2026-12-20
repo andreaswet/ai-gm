@@ -32,8 +32,9 @@ class MapView {
     this.data = data;
     this.onHex = onHex;
     this.still = still; // true stops water, mist and smoke moving (reduced motion)
-    const coarse = window.matchMedia("(pointer: coarse)").matches;
-    this.quality = quality ?? (coarse || Math.min(window.innerWidth, window.innerHeight) < 600 ? "low" : "high");
+    // High detail unless the page asks for low: a phone measured 40 to 50 frames a second in
+    // high, and slow frames step the detail down by themselves (see _measure).
+    this.quality = quality === "low" ? "low" : "high";
     const low = this.quality === "low";
     this.grid = new HexGrid(data.cols, data.rows);
     this.places = new Map(places.map((p) => [p.id, p]));

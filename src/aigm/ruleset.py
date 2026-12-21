@@ -787,13 +787,14 @@ class FailureCosts(Protocol):
 
 
 @runtime_checkable
-class FightExits(Protocol):
-    """Optional: whether the party may leave the scene while a fight is on (#821)."""
+class Departures(Protocol):
+    """Optional: whether the party may go to a place on the narration alone (#821)."""
 
-    def kept_in_fight(self, state: JSON, pcs: list[str]) -> str | None:
-        """Why the party can't walk away from the scene now, or ``None`` when it can. The
-        pipeline refuses the extractor's move with this reason; leaving goes through the
-        ruleset's own actions, such as moving away from the foes in reach."""
+    def departure_refusal(self, state: JSON, pcs: list[str], to: str) -> str | None:
+        """Why the party can't move to ``to`` because the narration says so, or ``None``
+        when it can. The pipeline refuses the extractor's move with this reason; such a
+        move then goes through the ruleset's own actions, such as moving away from the
+        foes in reach."""
         ...
 
 

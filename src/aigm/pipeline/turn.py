@@ -363,9 +363,9 @@ from aigm.ruleset import (
     Coins,
     CompelledTurns,
     DeclinedChoices,
+    Departures,
     FailureCosts,
     FightBoards,
-    FightExits,
     Foe,
     FoeTurn,
     GMActionChoices,
@@ -2272,8 +2272,8 @@ class TurnPipeline:
             # The move goes first: who is left behind depends on whether it applied.
             moves = []
             if report.location and report.location != new_state.scene.location:
-                # Foes still in reach hold the party: leaving takes the rules' move (#821).
-                if held := self._kept_in_fight(new_state):
+                # The rules may hold the party, such as foes in reach (#821).
+                if held := self._departure_refusal(new_state, report.location):
                     dropped.append(DroppedDelta(report.raw, held))
                 # An open task where the turn began can block the way on (D-179).
                 elif way := way_refusal(state, new_state, report.location) or barrier_refusal(
@@ -2817,11 +2817,11 @@ class TurnPipeline:
         state, committed = self._apply_resolution(state, full.deltas[len(done) :], state.turn)
         return state, replace(full, deltas=[*done, *committed])
 
-    def _kept_in_fight(self, state: GameState) -> str | None:
-        """Why a fight keeps the party from walking off this turn, if the rules say so."""
-        if state.fight is None or not isinstance(self.ruleset, FightExits):
+    def _departure_refusal(self, state: GameState, to: str) -> str | None:
+        """Why the rules keep the party from going to ``to`` on the narration alone."""
+        if not isinstance(self.ruleset, Departures):
             return None
-        return self.ruleset.kept_in_fight(state.to_json(), state.pcs(self.player_id))
+        return self.ruleset.departure_refusal(state.to_json(), state.pcs(self.player_id), to)
 
     def _call(
         self,

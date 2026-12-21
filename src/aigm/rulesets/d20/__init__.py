@@ -4858,8 +4858,8 @@ class D20:
         chars = state["entities"]
         return bool(pcs) and all(chars[p].get("dead") is True for p in pcs if p in chars)
 
-    def kept_in_fight(self, state: JSON, pcs: list[str]) -> str | None:
-        """Why the party can't walk off while a fight is on (#821): a foe who can still
+    def departure_refusal(self, state: JSON, pcs: list[str], to: str) -> str | None:
+        """Why the party can't go to ``to`` on the narration alone (#821): a foe who can still
         fight stands within its reach of a player character. Moving away from it takes an
         evade roll (D-035); once no foe is in reach, the party may leave."""
         fight, chars = state.get("fight"), state["entities"]

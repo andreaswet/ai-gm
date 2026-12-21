@@ -1102,12 +1102,18 @@ def create_app(
             location += f"?intent_turn={result.turn}"
         return RedirectResponse(f"{location}#latest-turn", status_code=303)
 
+    def already_played(session: CampaignSession, after: str) -> bool:
+        """A turn form names the turn its page showed (issue #800). Sent again once a turn
+        has been played since, by a retry or a second press, it plays nothing more."""
+        return after.isdigit() and int(after) != session.summary().turn
+
     @app.post("/campaigns/{name}/turn")
     def turn(
         request: Request,
         name: str,
         action: Field = "",
         actor: Field = "",
+        after: Field = "",
         csrf: Field = "",
         who: Annotated[list[str], Form()] = [],  # noqa: B006 - FastAPI copies form defaults
         order: Annotated[list[str], Form()] = [],  # noqa: B006
@@ -1117,6 +1123,8 @@ def create_app(
         if (refusal := storage_refusal(request, name, action)) is not None:
             return refusal
         with open_campaign(path) as session:
+            if already_played(session, after):
+                return after_turn(request, name, None)  # show the turn already played
             if (pc := session.creating()) is not None:  # characters first (#223)
                 return RedirectResponse(
                     request.url_for("creator", name=name, pc=pc).path, status_code=303
@@ -1262,6 +1270,7 @@ def create_app(
         button: Field = "",
         option: Field = "",
         actor: Field = "",
+        after: Field = "",
         csrf: Field = "",
     ) -> Response:
         """Play a turn from a fight panel button; it goes straight to the ruleset (D-035)."""
@@ -1270,6 +1279,8 @@ def create_app(
         if (refusal := storage_refusal(request, name)) is not None:
             return refusal
         with open_campaign(path) as session:
+            if already_played(session, after):
+                return after_turn(request, name, None)
             party = {pc for pc, _, _ in session.summary().party}
             try:
                 result = session.press_turn(

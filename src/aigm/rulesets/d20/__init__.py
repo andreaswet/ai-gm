@@ -4858,6 +4858,26 @@ class D20:
         chars = state["entities"]
         return bool(pcs) and all(chars[p].get("dead") is True for p in pcs if p in chars)
 
+    def kept_in_fight(self, state: JSON, pcs: list[str]) -> str | None:
+        """Why the party can't walk off while a fight is on (#821): a foe who can still
+        fight stands within its reach of a player character. Moving away from it takes an
+        evade roll (D-035); once no foe is in reach, the party may leave."""
+        fight, chars = state.get("fight"), state["entities"]
+        if not fight or fights.outcome(fight, chars, fight.get("pcs", [])) is not None:
+            return None
+        for pc in pcs:
+            for foe in fights.foes_of(fight, pc) if pc in fight.get("pcs", []) else []:
+                char = chars.get(foe)
+                if char is None or not fights.can_fight(fight, foe, char):
+                    continue
+                if fights.distance(fight, foe, pc) <= self._foe_reach(char):
+                    name = entity_title(char) or foe
+                    return (
+                        f"{name} is still within reach in the fight: leaving takes moving "
+                        "away from the foes in reach, with its evade roll, first"
+                    )
+        return None
+
     def _weapon(self, char: JSON) -> Weapon | None:
         """The weapon in the character's hand, if any. The unarmed entry is never one."""
         name = char.get("weapon")

@@ -166,3 +166,13 @@ def test_a_character_who_cannot_fight_cannot_move_even_when_typed() -> None:
     for state in (down, bound):
         with pytest.raises(IntentError, match="can't move now|can only try to rally"):
             RS.resolve(typed, state, Dice(1))
+
+
+def test_a_foe_in_reach_keeps_the_party_from_walking_off() -> None:
+    """#821: only a foe who can fight and stands in reach holds the party in the scene."""
+    assert "Orc is still within reach" in (RS.kept_in_fight(_state(0), ["pc"]) or "")
+    assert RS.kept_in_fight(_state(25), ["pc"]) is None  # moved away out of its reach
+    beaten = _state(0)
+    beaten["entities"]["orc"]["hp"] = 0
+    assert RS.kept_in_fight(beaten, ["pc"]) is None
+    assert RS.kept_in_fight({**_state(0), "fight": None}, ["pc"]) is None

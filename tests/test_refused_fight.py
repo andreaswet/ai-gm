@@ -92,3 +92,42 @@ def test_an_upkeep_result_does_not_turn_a_refusal_into_an_action(tmp_path: Path)
 
     assert session.play_turn("bad").intent_error
     assert session._state.fight == before
+
+
+def test_the_extractor_cannot_walk_the_party_out_of_a_fight(tmp_path: Path) -> None:
+    """#821: a foe in reach holds the party; a move the narration reports is refused."""
+
+    def providers(text: str) -> Providers:
+        if text != "run":
+            return _providers(text)
+        usage = Usage(0, 0, 0)
+        mill = {"kind": "place", "name": "Old Mill"}
+        extracted = {
+            "deltas": [{"op": "create", "target": "mill", "path": "", "value": mill}],
+            "scene": {"location": "mill", "came_along": []},
+        }
+        return Providers(
+            FakeProvider([Completion('{"kind":"freeform"}', usage)]),
+            FakeProvider([Completion("You run for the mill.", usage)]),
+            FakeProvider([Completion(json.dumps(extracted), usage)]),
+        )
+
+    data = tmp_path / "data"
+    shutil.copytree(SAMPLE, data / "rules" / "sample")
+    session = CampaignSession.create(
+        tmp_path / "c.sqlite3",
+        "d20",
+        "Wren",
+        4,
+        providers_factory=providers,
+        rules_pack="sample",
+        data_dir=data,
+    )
+    session.play_turn("look")
+    session.play_turn("fight")
+    where = session._state.scene.location
+
+    session.play_turn("run")
+    assert session._state.scene.location == where
+    assert "brute" in session._state.scene.present
+    assert session._state.fight is not None

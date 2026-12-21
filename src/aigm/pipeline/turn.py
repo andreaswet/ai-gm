@@ -365,6 +365,7 @@ from aigm.ruleset import (
     DeclinedChoices,
     FailureCosts,
     FightBoards,
+    FightExits,
     Foe,
     FoeTurn,
     GMActionChoices,
@@ -2271,8 +2272,11 @@ class TurnPipeline:
             # The move goes first: who is left behind depends on whether it applied.
             moves = []
             if report.location and report.location != new_state.scene.location:
+                # Foes still in reach hold the party: leaving takes the rules' move (#821).
+                if held := self._kept_in_fight(new_state):
+                    dropped.append(DroppedDelta(report.raw, held))
                 # An open task where the turn began can block the way on (D-179).
-                if way := way_refusal(state, new_state, report.location) or barrier_refusal(
+                elif way := way_refusal(state, new_state, report.location) or barrier_refusal(
                     state, new_state, report.location
                 ):
                     dropped.append(DroppedDelta(report.raw, way))
@@ -2812,6 +2816,12 @@ class TurnPipeline:
             raise TurnError(f"ruleset {self.ruleset.id!r} changed the action's deltas")
         state, committed = self._apply_resolution(state, full.deltas[len(done) :], state.turn)
         return state, replace(full, deltas=[*done, *committed])
+
+    def _kept_in_fight(self, state: GameState) -> str | None:
+        """Why a fight keeps the party from walking off this turn, if the rules say so."""
+        if state.fight is None or not isinstance(self.ruleset, FightExits):
+            return None
+        return self.ruleset.kept_in_fight(state.to_json(), state.pcs(self.player_id))
 
     def _call(
         self,

@@ -787,6 +787,18 @@ class FailureCosts(Protocol):
 
 
 @runtime_checkable
+class Departures(Protocol):
+    """Optional: whether the party may go to a place on the narration alone (#821)."""
+
+    def departure_refusal(self, before: JSON, state: JSON, pcs: list[str], to: str) -> str | None:
+        """Why the party can't move to ``to`` because the narration says so, or ``None``
+        when it can. ``before`` is the state as the turn began, ``state`` after the rules.
+        The pipeline refuses the extractor's move with this reason; such a move then goes
+        through the ruleset's own actions, such as moving away from the foes in reach."""
+        ...
+
+
+@runtime_checkable
 class Sessions(Protocol):
     """Optional: the play session a player character is in, counted from 1, or ``None``
     when the rules keep no sessions (D-099). Bond scenes come at most once a session."""

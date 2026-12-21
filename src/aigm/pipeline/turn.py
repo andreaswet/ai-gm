@@ -363,6 +363,7 @@ from aigm.ruleset import (
     Coins,
     CompelledTurns,
     DeclinedChoices,
+    Departures,
     FailureCosts,
     FightBoards,
     Foe,
@@ -2271,8 +2272,11 @@ class TurnPipeline:
             # The move goes first: who is left behind depends on whether it applied.
             moves = []
             if report.location and report.location != new_state.scene.location:
+                # The rules may hold the party, such as foes in reach (#821).
+                if held := self._departure_refusal(state, new_state, report.location):
+                    dropped.append(DroppedDelta(report.raw, held))
                 # An open task where the turn began can block the way on (D-179).
-                if way := way_refusal(state, new_state, report.location) or barrier_refusal(
+                elif way := way_refusal(state, new_state, report.location) or barrier_refusal(
                     state, new_state, report.location
                 ):
                     dropped.append(DroppedDelta(report.raw, way))
@@ -2812,6 +2816,13 @@ class TurnPipeline:
             raise TurnError(f"ruleset {self.ruleset.id!r} changed the action's deltas")
         state, committed = self._apply_resolution(state, full.deltas[len(done) :], state.turn)
         return state, replace(full, deltas=[*done, *committed])
+
+    def _departure_refusal(self, before: GameState, state: GameState, to: str) -> str | None:
+        """Why the rules keep the party from going to ``to`` on the narration alone."""
+        if not isinstance(self.ruleset, Departures):
+            return None
+        pcs = state.pcs(self.player_id)
+        return self.ruleset.departure_refusal(before.to_json(), state.to_json(), pcs, to)
 
     def _call(
         self,

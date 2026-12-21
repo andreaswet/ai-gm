@@ -45,7 +45,7 @@ def test_paying_makes_change_and_too_much_is_refused() -> None:
     pay = {"id": "pc", "item": "marks", "change": "given", "count": 5, "to": "osk"}
     paid, bad = _coins({"crown": 1}, [pay])
     assert bad == [] and paid == {"pc": {"mark": 5}, "osk": {"mark": 5}}
-    find = {"id": "pc", "item": "Penny coins", "change": "gained", "count": 20}
+    find = {"id": "pc", "item": "Penny coins", "change": "gained", "count": 20, "from": "osk"}
     found, _ = _coins({"penny": 3}, [find])
     assert found == {"pc": {"penny": 23}}
     short, bad = _coins({"mark": 2}, [{"id": "pc", "item": "crown", "change": "used"}])
@@ -137,5 +137,6 @@ def test_closing_in_to_attack_laden_rolls_too() -> None:
 
 
 def test_a_hundred_coins_and_more_move_in_one_row() -> None:
-    found, bad = _coins({}, [{"id": "pc", "item": "penny", "change": "gained", "count": 250}])
+    row = {"id": "pc", "item": "penny", "change": "gained", "count": 250, "from": "osk"}
+    found, bad = _coins({}, [row])
     assert bad == [] and found == {"pc": {"penny": 250}}

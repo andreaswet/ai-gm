@@ -124,6 +124,13 @@ SHEETS_PER_TURN = 2
 """Most sheets (step 1 or 2) written in one turn, to bound the cost per turn."""
 
 STRING = {"type": "string"}
+
+
+def words(limit: int) -> JSON:
+    """A text field whose word limit the AI is told, so it is not dropped for length."""
+    return {"type": "string", "description": f"At most {limit} words."}
+
+
 LOCAL_KIN = "kin"
 """A place's own kin weights, from the setting pack (D-068)."""
 
@@ -132,7 +139,7 @@ SHEET_SCHEMA: JSON = {
     "type": "object",
     "required": [*FIRST, "roots"],
     "properties": {
-        **{k: STRING for k in (*FIRST, "secret")},
+        **{k: words(LIMITS[k]) for k in (*FIRST, "secret")},
         "roots": {"type": "array", "items": STRING},
     },
 }
@@ -169,7 +176,9 @@ MORE_SCHEMA: JSON = {
     "type": "object",
     "required": [*LATER, *MORE],
     "properties": {
-        **{k: STRING for k in (*LATER, *MORE, "offers", "teaches", "link")},
+        **{k: words(LIMITS[k]) for k in (*LATER, *MORE, "offers")},
+        "teaches": words(TEACHES_LIMIT),
+        "link": STRING,
         "romance": {"enum": list(ROMANCE)},
     },
 }

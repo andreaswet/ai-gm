@@ -1,5 +1,7 @@
 """The extractor sees only what it can use (D-151)."""
 
+import json
+
 from aigm.core import Entity, GameState, Scene
 from aigm.pipeline.extraction import extractor_entities
 
@@ -44,3 +46,43 @@ def test_every_place_gets_a_line_when_the_player_is_in_no_region() -> None:
     state = _state()
     state.scene.location = None
     assert extractor_entities(state, found=[])["fort"] == "place: The Fort"
+
+
+def _people(state: GameState) -> GameState:
+    def person(name: str, **where: str) -> Entity:
+        return Entity(name.lower(), "character", {"name": name, **where})
+
+    for entity in (
+        person("Tam", last_place="fort"),  # last seen in the hills
+        person("Una", last_place="mill"),  # last seen in the vale
+        person("Vik", home="fort"),  # never seen, lives in the hills
+        person("Wyn", last_place="mill", home="fort"),  # last seen wins over home
+    ):
+        state.add(entity)
+    return state
+
+
+def test_people_last_seen_outside_the_region_get_no_line_unless_found() -> None:
+    shown = extractor_entities(_people(_state()), found=[])
+    assert "tam" not in shown and "vik" not in shown  # D-207
+    assert shown["una"] == "character: Una" and shown["wyn"] == "character: Wyn"
+    assert shown["hermit"] == "character: a far-off hermit"  # no known place: kept
+    found = extractor_entities(_people(_state()), found=["tam"])
+    assert found["tam"] == {"kind": "character", "name": "Tam", "last_place": "fort"}
+
+
+def test_far_people_keep_their_line_near_a_lead_or_with_no_region() -> None:
+    assert extractor_entities(_people(_state()), found=[], leads=["fort"])["tam"]
+    state = _people(_state())
+    state.scene.location = None
+    assert extractor_entities(state, found=[])["tam"] == "character: Tam"
+
+
+def test_far_away_crowds_do_not_grow_the_extractor_input() -> None:
+    small = json.dumps(extractor_entities(_people(_state()), found=[]))
+    state = _people(_state())
+    for n in range(2000):
+        state.add(Entity(f"npc{n}", "character", {"name": f"Npc {n}", "last_place": "fort"}))
+    big = extractor_entities(state, found=[])
+    assert json.dumps(big) == small
+    assert extractor_entities(state, found=[]) == big  # the same every time

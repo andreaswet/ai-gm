@@ -566,13 +566,14 @@ def extractor_entities(
     state: GameState, found: Collection[str], leads: Collection[str] = ()
 ) -> JSON:
     """What the extractor sees of the world (D-032): full records for the characters
-    present, the current place chain and the records memory search ``found``; every other
-    entity is one short line, its name or label, so the input doesn't grow with every
-    character ever met. Only what the extractor can use is sent (D-151): no map positions,
-    only the sheet fields it reads, and no lines for places outside the player's region,
-    which memory search still finds by name. ``leads`` are the saved places the party's
-    leads go to (D-177): full records, with short lines for the rest of their region, so a
-    move there reuses the pack's place instead of making up a new one."""
+        present, the current place chain and the records memory search ``found``; every other
+        entity is one short line, its name or label, so the input doesn't grow with every
+        character ever met. Only what the extractor can use is sent (D-151): no map positions,
+        only the sheet fields it reads, and no lines for places outside the player's region,
+        which memory search still finds by name, nor for people last seen at such a place
+    (D-207). ``leads`` are the saved places the party's
+        leads go to (D-177): full records, with short lines for the rest of their region, so a
+        move there reuses the pack's place instead of making up a new one."""
     full = set(state.scene.present) | {p.id for p in state.place_chain(state.scene.location)}
     full |= (
         set(found)
@@ -587,6 +588,7 @@ def extractor_entities(
         | {eid for eid, e in state.entities.items() if e.kind == "place" and "crimes" in e.attrs}
     )
     far = _far_places(state, leads)
+    far |= _far_people(state, far)
     known = state.to_json()["entities"]
     return {
         eid: _for_extractor(record) if eid in full else _short_line(record)
@@ -594,6 +596,17 @@ def extractor_entities(
         if (record.get("kind") != JOB or record.get("status") in ("offered", "accepted"))
         and (record.get("kind") != APPOINTMENT or record.get("status") == "open")
         and (eid in full or eid not in far)
+    }
+
+
+def _far_people(state: GameState, far: set[str]) -> set[str]:
+    """Characters last seen at one of the ``far`` places, or, never seen anywhere, whose
+    home is one (D-207). Memory search still finds them by name; someone with no known
+    place keeps their line."""
+    return {
+        eid
+        for eid, e in state.entities.items()
+        if e.kind == "character" and e.attrs.get(LAST_PLACE, e.attrs.get(HOME)) in far
     }
 
 

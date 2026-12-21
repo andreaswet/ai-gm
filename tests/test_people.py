@@ -292,3 +292,49 @@ def test_the_prompt_keeps_lasting_changes_and_wants_but_not_passing_things() -> 
         "never create a second record for the same person",
     ):
         assert rule in system
+
+
+def region(eid: str, name: str) -> dict:
+    return create(eid, {"kind": "place", "name": name, "scale": "region"})
+
+
+def test_a_far_away_character_is_left_out_until_named_then_reused(tmp_path: Path) -> None:
+    """D-207: someone left in another region drops off the extractor's list, and naming
+    them brings their full record back, so the extractor reuses them."""
+    script = Script(
+        {
+            "I walk into the forge": (
+                "A one-eyed smith named Brannoc wipes his hands.",
+                {
+                    "deltas": [
+                        region("north", "The North"),
+                        create(
+                            "forge",
+                            {"kind": "place", "name": "The Forge", "inside": "north"},
+                        ),
+                        create("brannoc", {"kind": "character", "name": "Brannoc"}),
+                    ],
+                    "scene": {"location": "forge", "came_along": [], "arrived": ["brannoc"]},
+                },
+            ),
+            "I ride south": (
+                "The road runs south for days.",
+                {
+                    "deltas": [
+                        region("south", "The South"),
+                        create(
+                            "ferry",
+                            {"kind": "place", "name": "The Ferry", "inside": "south"},
+                        ),
+                    ],
+                    "scene": {"location": "ferry", "came_along": []},
+                },
+            ),
+        }
+    )
+    game = session(tmp_path, script)
+    for text in ("I walk into the forge", "I ride south", "I wait"):
+        game.play_turn(text)
+    assert "brannoc" not in script.last_entities()
+    game.play_turn("I ask the ferryman about Brannoc")
+    assert script.last_entities()["brannoc"]["last_place"] == "forge"

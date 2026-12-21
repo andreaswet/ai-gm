@@ -50,7 +50,7 @@ def in_hand(char: JSON) -> str:
 
 
 def schema(rules: D20) -> list[JSON]:
-    from aigm.rulesets.d20 import _action_spec
+    from aigm.rulesets.d20.schema import _action_spec
 
     names = [k for k, r in rules.pack.items.items() if r.light is not None]
     if not names:

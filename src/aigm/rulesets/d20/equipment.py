@@ -412,7 +412,7 @@ MARBLED = "marbled"
 
 
 def marbles_spec(rules: D20) -> list[JSON]:
-    from aigm.rulesets.d20 import _action_spec
+    from aigm.rulesets.d20.schema import _action_spec
 
     gear = rules.pack.gear
     if not gear.marbles:

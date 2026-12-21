@@ -76,7 +76,7 @@ def read(raw: dict[str, Any], skills: dict[str, str], items: dict[str, Any]) -> 
 
 
 def action_specs(rules: D20) -> list[JSON]:
-    from aigm.rulesets.d20 import _action_spec
+    from aigm.rulesets.d20.schema import _action_spec
 
     if rules.pack.cold is None:
         return []

@@ -220,7 +220,7 @@ def button(rules: D20, actor: str, state: JSON) -> Button | None:
 
 
 def action_spec(rules: D20) -> list[JSON]:
-    from aigm.rulesets.d20 import _action_spec
+    from aigm.rulesets.d20.schema import _action_spec
 
     if rules.pack.experience is None:
         return []
@@ -555,7 +555,7 @@ def _grant(
 
 
 def train_spec(rules: D20) -> list[JSON]:
-    from aigm.rulesets.d20 import _action_spec
+    from aigm.rulesets.d20.schema import _action_spec
 
     rule = rules.pack.experience
     if rule is None or not rule.teacher:

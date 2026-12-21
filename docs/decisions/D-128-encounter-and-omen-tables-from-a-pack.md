@@ -11,4 +11,4 @@
 
 **Why:** Andreas chose to keep the adventure book's encounter and omen tables (2026-12-15), and to let the AI still make up its own encounters as well. Splitting the encounter roll keeps the book's flavour while leaving room for meetings that fit the story.
 
-**Status:** accepted
+**Status:** superseded by D-206 (how often, and table or made up)

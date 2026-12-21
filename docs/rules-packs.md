@@ -417,8 +417,9 @@ failed pathfinding roll draws from. A mishap row has `text` and any of:
 item that spares its carrier), `swap` (`from` items that become `to`) and
 `drop` (a random carried item is lost). With `encounter` (die sides), code
 rolls that die each shift of travel and once each shift rest the party camps in
-the `wild`; on a 1 the brief asks the GM to bring in an encounter that fits the
-place. There is no encounter table (D-119). See the sample pack.
+the `wild`; at `encounter_on` (default 1) or lower the party meets something,
+from the setting's table for the region or made up by the GM (D-119, D-206).
+See the sample pack.
 
 An optional `[mounts.<item>]` table gives an animal or vehicle `riders`,
 `carry` (extra inventory rows for its owner) and `pullers` (animals a vehicle

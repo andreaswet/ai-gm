@@ -187,9 +187,11 @@ given = 1
   `region` (a region's place ID) and `rows`, each a `text` of at most 150 words
   and an optional `weight`, how many faces of the book's die the row covers
   (default 1). Leave out rows where nothing happens: the rules' encounter die
-  already decides whether something turns up (D-119). When it does, code rolls
-  about one chance in two to take a row from the table of the region the party
-  is in; otherwise, or in a region without a table, the GM makes one up (D-128).
+  already decides whether something turns up (D-119, D-206). When it does, code
+  rolls about one chance in two to take a row from the table of the region the
+  party is in, or always with `always = true` (D-206); otherwise, or in a region
+  without a table, the GM makes one up (D-128). Each row comes up once a
+  campaign; once a region's rows are all used, the GM makes one up (D-206).
 - **Omens** are optional: `[[omens]]` rows, each a `text` and an optional
   `weight`. The GM may ask for an omen at most once a game day, and code rolls
   which. They stop once the `[goal]` is reached. Any roll an omen asks for, such

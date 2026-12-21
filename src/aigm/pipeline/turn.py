@@ -316,6 +316,7 @@ from aigm.pipeline.tables import (
     asked_schema,
     encounter,
     encounter_brief,
+    encounter_mark,
     omen_mark,
     omen_open,
     region_table,
@@ -1887,8 +1888,9 @@ class TurnPipeline:
             brief = "\n\n".join([brief, *(self.ruleset.narration_brief(r) for r in parts)])
             brief += _acting_pcs(new_state, names)
         # 3c. An encounter the ruleset rolled: from the setting's table or made up (D-128).
+        met: list[str] = []
         if any(r is not None and r.details.get("encounter") is True for r in (resolution, *parts)):
-            source, row = encounter(new_state, self.encounters, dice, self.tables)
+            source, row, met = encounter(new_state, self.encounters, dice, self.tables)
             brief += encounter_brief(row, self.prompts.encounter)
             if resolution is not None:
                 details = {**resolution.details, "encounter_source": source}
@@ -2527,6 +2529,9 @@ class TurnPipeline:
         new_state = _apply_scene(self.ruleset, new_state, sent, turn, extracted, dropped)
         kept_away = away_deltas(new_state)
         new_state = _apply_scene(self.ruleset, new_state, kept_away, turn, extracted, dropped)
+        if met:  # no book encounter twice (D-206)
+            marked = [encounter_mark(new_state, met)]
+            new_state = _apply_scene(self.ruleset, new_state, marked, turn, extracted, dropped)
         if omen is not None:  # no second omen today (D-128)
             marked = [omen_mark(new_state, self.ruleset.clock_units())]
             new_state = _apply_scene(self.ruleset, new_state, marked, turn, extracted, dropped)

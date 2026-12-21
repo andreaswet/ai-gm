@@ -207,6 +207,21 @@ def test_the_encounter_die_comes_from_the_pack() -> None:
         journey.read({**_raw(), "encounter": 1}, SKILLS, CONDITIONS)
 
 
+def test_the_pack_can_widen_the_encounter_faces_to_the_books_odds() -> None:
+    raw = {**_raw(), "encounter": 12, "encounter_on": 6}
+    assert journey.read(raw, SKILLS, CONDITIONS).encounter_on == 6
+    assert journey.read(_raw(), SKILLS, CONDITIONS).encounter_on == 1
+    for bad in (0, 12, "6"):
+        with pytest.raises(ValueError, match="encounter_on"):
+            journey.read({**raw, "encounter_on": bad}, SKILLS, CONDITIONS)
+    rules = copy.copy(RS)
+    assert RS.pack.journey is not None
+    rule = replace(RS.pack.journey, encounter=12, encounter_on=6)
+    rules.pack = replace(RS.pack, journey=rule)
+    assert _go(_state(), Scripted(6), rules=rules, **_start()).details["encounter"] is True
+    assert "encounter" not in _go(_state(), Scripted(7), rules=rules, **_start()).details
+
+
 SKILLS = {"Tracking": "WIS"}
 CONDITIONS = {"worn": "STR"}
 

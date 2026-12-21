@@ -27,7 +27,11 @@ FOE_BREAKS = "foe_breaks"
 """The attribute holding when a setting's foe gives up the fight: one of
 :data:`BREAK_POINTS` (D-198). A ruleset that knows the idea applies it; others ignore it."""
 
-BREAK_POINTS = ("first_blood", "half", "never")
+BREAK_POINTS = ("first_blood", "half", "leader", "never")
+"""``leader``: it flees once a leader on its side is down (D-208)."""
+
+START_JOINS = "start_joins"
+"""The attribute holding the round in which a hidden start foe joins the fight (D-208)."""
 
 FOE_DISTANCE_MAX = 100
 """The farthest a foe may start a fight from the party, in meters (#620)."""

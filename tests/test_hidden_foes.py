@@ -1,0 +1,121 @@
+"""A hidden start foe who joins later, a battle shout, and foes who break with their leader
+(D-208)."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+from test_foe_morale import _state, _turn
+from test_start_foes import _pack
+
+from aigm.core import FIGHT_TARGET
+from aigm.dice import Dice
+from aigm.ruleset import START_JOINS, Resolution
+from aigm.rulesets.d20 import D20, _Changes, with_rules_pack
+from aigm.rulesets.d20 import fight as fights
+from aigm.rulesets.d20.pack import MonsterAttack
+from aigm.session.settings import SettingPackError, foe_entities, load_setting_pack
+
+RS = with_rules_pack(Path(__file__).resolve().parents[1] / "playtests" / "rules" / "sample")
+
+
+def test_a_hidden_foe_joins_in_its_round_with_the_lowest_card() -> None:
+    fight = fights.join(None, ["pc", "a", "boss"], ["pc"], Dice(3), late={"boss": 2})
+    assert fight["joining"] == ["boss"] and "boss" not in fight["cards"]
+    assert "boss" not in fight["fighters"]
+    nxt = fights.next_round(fight, Dice(4))
+    assert nxt["cards"]["boss"] == 1 and nxt["sprung"] == ["boss"]
+    assert nxt["joining"] == [] and "late" not in nxt
+    assert "sprung" not in fights.next_round(nxt, Dice(5))
+
+
+def test_a_foe_hidden_until_round_three_waits_two_rounds() -> None:
+    fight = fights.join(None, ["pc", "a", "boss"], ["pc"], Dice(3), late={"boss": 3})
+    second = fights.next_round(fight, Dice(4))
+    assert second["joining"] == ["boss"] and "boss" not in second["cards"]
+    third = fights.next_round(second, Dice(4))
+    assert third["cards"]["boss"] == 1 and "boss" in third["fighters"]
+
+
+def test_a_start_foe_may_join_later(tmp_path: Path) -> None:
+    foe = '\n[[starts.foes]]\nkind = "cutpurse"\njoins = 2\n'
+    (start,) = [s for s in load_setting_pack(_pack(tmp_path, foe)).starts if s.foes]
+    assert start.foes[0].joins == 2
+    (boss,) = foe_entities("start", start.foes, 1)
+    assert boss.attrs[START_JOINS] == 2
+    assert START_JOINS not in foe_entities("start", (replace(start.foes[0], joins=1),), 1)[0].attrs
+
+
+@pytest.mark.parametrize("joins", ["0", "6", '"later"'])
+def test_a_bad_join_round_is_refused(tmp_path: Path, joins: str) -> None:
+    pack = _pack(tmp_path, f'\n[[starts.foes]]\nkind = "cutpurse"\njoins = {joins}\n')
+    with pytest.raises(SettingPackError, match="joins"):
+        load_setting_pack(pack)
+
+
+def _with_boss(boss_hp: int, **rook: object) -> dict:
+    state = _state(hp=8, **rook)
+    boss = {**state["entities"]["rook"], "name": "Boss", "leader": True, "hp": boss_hp}
+    boss.pop("foe_breaks", None)
+    state["entities"]["boss"] = boss
+    state["scene"]["present"].append("boss")
+    state["fight"]["fighters"].append("boss")
+    state["fight"]["cards"]["boss"] = 3
+    state["fight"]["distance"]["boss"] = 0
+    return state
+
+
+def test_a_foe_breaks_when_its_leader_is_down() -> None:
+    out = _turn(_with_boss(0, foe_breaks="leader"), None, Dice(1))
+    assert {"name": "Rook", "how": "flee", "reason": "its leader is down"} in out.details["gave_up"]
+    steady = _turn(_with_boss(8, foe_breaks="leader"), None, Dice(1))
+    assert "Rook" not in [g["name"] for g in steady.details.get("gave_up", [])]
+    # The setting's breaking point is applied by code, not put to the AI's morale pick.
+    state = _with_boss(0, foe_breaks="leader")
+    turn = RS.foe_target(RS.press("p", "hold", None, state), Resolution(True, ""), state, Dice(1))
+    assert turn is None or turn.foe != "rook"
+
+
+def test_a_battle_shout_gives_its_side_a_boon_until_its_next_turn(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    state = _with_boss(8)
+    changes = _Changes(state)
+    shout = MonsterAttack("Battle shout", effect="rally")
+    fight, out = RS._monster_effect(
+        shout, state, state["fight"], changes, "boss", "p", Dice(1), "p"
+    )
+    assert fight["rally"] == "boss" and out["log"] == ["Boss spurs its side on"]
+    seen: dict[str, list[str]] = {}
+    real = D20._foe_roll
+
+    def spy(self, char, boons, *rest, **kw):  # type: ignore[no-untyped-def]
+        seen[char["name"]] = list(boons)
+        return real(self, char, boons, *rest, **kw)
+
+    monkeypatch.setattr(D20, "_foe_roll", spy)
+    state["fight"] = fight
+    out = _turn(state, None, Dice(1))
+    assert "Boss's battle shout" in seen["Rook"]  # Rook acts on card 2, before Boss
+    assert "Boss's battle shout" not in seen.get("Boss", [])
+    after = next(d.value for d in out.deltas if d.target == FIGHT_TARGET)
+    assert "rally" not in after  # it wore off at Boss's own turn
+
+
+def test_a_start_foe_hidden_until_round_two_springs_from_hiding() -> None:
+    from test_d20_fight import _attack, _fight_delta
+    from test_d20_fight import _state as _fresh
+
+    state = _fresh()
+    state["entities"]["imp"][START_JOINS] = 2
+    result = _attack(state, "orc", "imp")
+    assert {a["attacker"] for a in result.details["attacks"]} <= {"Orc", "orc"}
+    fight = _fight_delta(result).value
+    assert fight["round"] == 2 and fight["cards"]["imp"] == 1 and "imp" in fight["fighters"]
+    assert result.details["sprung"] == ["Imp"]
+    assert "Imp bursts from hiding" in RS.narration_brief(result)
+    assert any(
+        d.target == "imp" and d.path == START_JOINS and d.value is None for d in result.deltas
+    )

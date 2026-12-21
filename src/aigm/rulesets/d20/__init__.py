@@ -113,10 +113,12 @@ from aigm.core.names import entity_label, entity_name, entity_title
 from aigm.dice import BACKGROUND, Dice
 from aigm.finds import DROPPED, IN_USE, SLOTS, in_use, records
 from aigm.ruleset import (
+    BREAK_POINTS,
     CREATURE_WORDS,
     DANGER_WORDS,
     JSON,
     START_FOE,
+    START_JOINS,
     AbilityRow,
     Action,
     AttackRecord,
@@ -3341,7 +3343,10 @@ class D20:
                 and (changes[f.id].get("ferocity") or 1) > 1
             }
             ferocity |= self._lone_cards(pcs, changes, state)
-            fight = fights.join(existing, ids, pcs, dice, groups, taken, ferocity)
+            late = {  # a start's hidden foe joins in a later round, by surprise (D-208)
+                f.id: changes[f.id][START_JOINS] for f in foes if changes[f.id].get(START_JOINS)
+            }
+            fight = fights.join(existing, ids, pcs, dice, groups, taken, ferocity, late)
             if existing is None:  # heavy gear draws two cards and keeps the worse (D-140)
                 slow = [e for e in ids if e not in taken and self._slow(changes[e])]
                 fight = fights.slow_cards(fight, slow, dice)
@@ -3493,6 +3498,8 @@ class D20:
                         queue = [(f, None, None) for f in remaining]
                         continue
                 use_card(foe.id)
+                if fight is not None and fight.get("rally") == foe.id:  # its shout wears off
+                    fight = {k: v for k, v in fight.items() if k != "rally"}
                 if not up:
                     continue  # down, fled, surrendered or bound: no attack
                 if healed := monsters.regenerate(self, changes, foe.id, dice):
@@ -3504,10 +3511,14 @@ class D20:
                     log.extend(dropped)  # instead of an attack (D-111)
                     defence_slip.extend(dropping.get("slip", []))
                     continue
-                if fight is not None and monsters.cowardly(char):
+                if fight is not None and (
+                    monsters.cowardly(char) or self._leaderless(fight, changes, foe.id)
+                ):
                     why = "cowardly, it runs once half is lost"
                     if char.get(monsters.BREAKS):  # the setting's breaking point (D-198)
                         why = "it has had enough"
+                    if char.get(monsters.BREAKS) == "leader":  # D-208
+                        why = "its leader is down"
                     flee = {"target": "flee", "reason": why}
                     fight = self._give_up(
                         changes, state, fight, foe.id, flee, dice, harm, defence_slip
@@ -3679,6 +3690,11 @@ class D20:
                     helped.remove(foe.id)
                     fight = {**fight, "helped": helped}
                     boons.append("an ally's help")
+                rally = fight.get("rally") if fight is not None else None
+                if rally not in (None, foe.id) and self._party(
+                    fight, rally, changes[rally]
+                ) == self._party(fight, foe.id, char):
+                    boons.append(f"{changes.name(rally)}'s battle shout")  # D-208
                 if monster is None and abilities.held(self.pack.abilities, char):
                     moved = any(m["name"] == name for m in moves)
                     npc_extra, npc_used = self._npc_attack_abilities(
@@ -3813,7 +3829,7 @@ class D20:
                             critical = selected
                 # Someone down (at 0 HP and not rallied) can't parry or dodge: no pause.
                 down = _hp(changes[target], target_name) == 0 and not changes[target].get("rallied")
-                terror = monster is not None and monster.effect == "fear"
+                terror = monster is not None and monster.effect in ("fear", "rally")
                 parry_item = None
                 no_parry = char.get("creature") == "monster" and (
                     monster is None or not monster.parry
@@ -4254,6 +4270,10 @@ class D20:
                 after = (
                     None if result else (fights.next_round(fight, dice) if round_over else fight)
                 )
+                if after is not None and after.get("sprung"):  # a hidden foe (D-208)
+                    details["sprung"] = [changes.name(e) for e in after["sprung"]]
+                    for e in after["sprung"]:  # hidden only in its first fight
+                        changes.set(e, START_JOINS, None)
                 if after is not None and round_over:  # D-140
                     slow = [e for e in after["fighters"] if self._slow(changes[e])]
                     after = fights.slow_cards(after, slow, dice)
@@ -4343,7 +4363,7 @@ class D20:
         char = changes[eid]
         if char.get("never_breaks") or eid in fight["pcs"] or char.get("companion") is True:
             return None
-        if char.get(monsters.BREAKS) in ("never", "first_blood", "half"):
+        if char.get(monsters.BREAKS) in BREAK_POINTS:
             return None  # the setting says when it breaks, and code applies it (D-198)
         reasons = []
         if "max_hp" in char and 0 < char["hp"] * 2 <= char["max_hp"]:
@@ -4360,6 +4380,18 @@ class D20:
             reasons.append("its leader is down")  # issue #370
         asked = fight.get("morale", {}).get(eid, [])
         return next((r for r in reasons if r not in asked), None)
+
+    @staticmethod
+    def _leaderless(fight: JSON, changes: _Changes, eid: str) -> bool:
+        """A foe the setting breaks with its leader flees once a leader on its side is
+        down (D-208)."""
+        if changes[eid].get(monsters.BREAKS) != "leader":
+            return False
+        return any(
+            changes[f].get("leader") and not fights.can_fight(fight, f, changes[f])
+            for f in fight["fighters"]
+            if f != eid and f not in fight["pcs"] and changes[f].get("companion") is not True
+        )
 
     def _give_up(
         self,
@@ -6074,6 +6106,9 @@ class D20:
             fight = monsters.grip(
                 self, row, state, fight, changes, eid, target, dice, actor, out, harm
             )  # D-111
+        elif row.effect == "rally" and fight is not None:  # its side's attacks get a boon
+            fight = {**fight, "rally": eid}
+            out["log"].append(f"{changes.name(eid)} spurs its side on")
         elif row.effect == "fear":
             scratch = {
                 **state,
@@ -9769,6 +9804,9 @@ class D20:
         for sneak in details.get("sneaking", []):
             how = "sneaks up unnoticed" if sneak["success"] else "is noticed while sneaking up"
             lines.append(f"{sneak['name']} {how} ({sneak['roll']} against {sneak['chance']}).")
+        if details.get("sprung"):
+            who = ", ".join(details["sprung"])
+            lines.append(f"{who} bursts from hiding and will strike first next round.")
         if details.get("surprise"):
             who = ", ".join(details["surprise"])
             lines.append(

@@ -99,7 +99,8 @@ lower case, with spaces and other signs turned into hyphens. A kin called
   `[diseases.<name>]` has a `virulence`.
 - `[foes.<kind>]` (D-054) is a foe sheet. A monster's sheet has six `attacks` rows,
   rolled by code. A row has `text` and may have `damage` and `type`, `effect`
-  (`knock_down`, `push` with meters, `condition`, `fear`, `poison`, `disease`, `held`),
+  (`knock_down`, `push` with meters, `condition`, `fear`, `poison`, `disease`, `held`,
+  or `rally`: the others on its side get a boon on attacks until its next turn, D-208),
   `condition` (a pack condition or `any`, with any effect), `parry` (`true`, or
   `"shield"` for a shield only), `dodge = false`, `ignore_armor`, `area`, and (D-107)
   `target` (an attribute, or `metal`: code aims at the highest), `targets` (how many it

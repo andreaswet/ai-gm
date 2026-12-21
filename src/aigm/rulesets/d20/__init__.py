@@ -4274,6 +4274,7 @@ class D20:
                     details["sprung"] = [changes.name(e) for e in after["sprung"]]
                     for e in after["sprung"]:  # hidden only in its first fight
                         changes.set(e, START_JOINS, None)
+                    after = {k: v for k, v in after.items() if k != "sprung"}  # said once
                 if after is not None and round_over:  # D-140
                     slow = [e for e in after["fighters"] if self._slow(changes[e])]
                     after = fights.slow_cards(after, slow, dice)

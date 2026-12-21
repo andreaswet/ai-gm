@@ -114,8 +114,29 @@ def test_a_start_foe_hidden_until_round_two_springs_from_hiding() -> None:
     assert {a["attacker"] for a in result.details["attacks"]} <= {"Orc", "orc"}
     fight = _fight_delta(result).value
     assert fight["round"] == 2 and fight["cards"]["imp"] == 1 and "imp" in fight["fighters"]
-    assert result.details["sprung"] == ["Imp"]
+    assert result.details["sprung"] == ["Imp"] and "sprung" not in fight  # said once
     assert "Imp bursts from hiding" in RS.narration_brief(result)
     assert any(
         d.target == "imp" and d.path == START_JOINS and d.value is None for d in result.deltas
     )
+
+
+def test_a_hidden_start_foe_is_not_shown_in_the_scene(tmp_path: Path) -> None:
+    from aigm.session import CampaignSession
+    from aigm.session.providers import fake_providers
+
+    foes = '\n[[starts.foes]]\nkind = "cutpurse"\nname = "Lurker"\njoins = 2\n'
+    _pack(tmp_path, foes)
+    game = CampaignSession.create(
+        tmp_path / "c.sqlite3",
+        "simple_d6",
+        "Ash",
+        1,
+        providers_factory=fake_providers,
+        setting_id="brackenreach",
+        data_dir=tmp_path / "data",
+        start="ferry_brawl",
+    )
+    names = [v.name for v in game.scene_snapshot().present]
+    assert "Lurker" not in names
+    assert any(e.attrs.get("name") == "Lurker" for e in game._state.entities.values())

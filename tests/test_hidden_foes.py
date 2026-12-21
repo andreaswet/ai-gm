@@ -160,3 +160,25 @@ def test_a_slow_foe_springing_out_keeps_its_first_card(monkeypatch: pytest.Monke
     state["entities"]["imp"][START_JOINS] = 2
     fight = _fight_delta(_attack(state, "orc", "imp")).value
     assert fight["cards"]["imp"] == 1
+
+
+def test_a_foe_springing_out_acts_ahead_of_its_group() -> None:
+    groups = {"a": "scout", "boss": "scout"}
+    fight = fights.join(None, ["pc", "a", "boss"], ["pc"], Dice(3), groups, late={"boss": 2})
+    nxt = fights.next_round(fight, Dice(4))
+    assert nxt["cards"]["boss"] == 1 and nxt["cards"]["a"] != 1
+
+
+def test_a_battle_shout_also_helps_a_free_attack(monkeypatch: pytest.MonkeyPatch) -> None:
+    state = _with_boss(8)
+    state["fight"]["rally"] = "boss"
+    seen: list[list[str]] = []
+    real = D20._foe_roll
+
+    def spy(self, char, boons, *rest, **kw):  # type: ignore[no-untyped-def]
+        seen.append(list(boons))
+        return real(self, char, boons, *rest, **kw)
+
+    monkeypatch.setattr(D20, "_foe_roll", spy)
+    RS._free_blow(_Changes(state), state, state["fight"], "rook", "p", Dice(1), [], {})
+    assert seen == [["Boss's battle shout"]]

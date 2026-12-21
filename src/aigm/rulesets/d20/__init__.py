@@ -3690,11 +3690,7 @@ class D20:
                     helped.remove(foe.id)
                     fight = {**fight, "helped": helped}
                     boons.append("an ally's help")
-                rally = fight.get("rally") if fight is not None else None
-                if rally not in (None, foe.id) and self._party(
-                    fight, rally, changes[rally]
-                ) == self._party(fight, foe.id, char):
-                    boons.append(f"{changes.name(rally)}'s battle shout")  # D-208
+                boons += self._rally(fight, changes, foe.id)
                 if monster is None and abilities.held(self.pack.abilities, char):
                     moved = any(m["name"] == name for m in moves)
                     npc_extra, npc_used = self._npc_attack_abilities(
@@ -4384,6 +4380,16 @@ class D20:
             reasons.append("its leader is down")  # issue #370
         asked = fight.get("morale", {}).get(eid, [])
         return next((r for r in reasons if r not in asked), None)
+
+    def _rally(self, fight: JSON | None, changes: _Changes, eid: str) -> list[str]:
+        """A boon from another fighter's battle shout on ``eid``'s side, still ringing
+        until the shouter's next turn (D-208)."""
+        by = (fight or {}).get("rally")
+        if by in (None, eid) or fight is None:
+            return []
+        if self._party(fight, by, changes[by]) != self._party(fight, eid, changes[eid]):
+            return []
+        return [f"{changes.name(by)}'s battle shout"]
 
     @staticmethod
     def _leaderless(fight: JSON, changes: _Changes, eid: str) -> bool:
@@ -5202,7 +5208,10 @@ class D20:
                     else:
                         changes.set(d.target, d.path, d.value)
         else:
-            hit = self._foe_roll(char, [], dice, name, f"{name} free attack", found=changes.found)
+            rally = self._rally(fight, changes, attacker)
+            hit = self._foe_roll(
+                char, rally, dice, name, f"{name} free attack", found=changes.found
+            )
             damage = self._foe_damage(char, victim, hit, dice, name) if hit.success else 0
             used = (
                 None if "damage" in char and not char.get("dropped_weapon") else self._wielded(char)

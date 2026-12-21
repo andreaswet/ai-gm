@@ -528,8 +528,12 @@ def next_round(fight: JSON, dice: Dice) -> JSON:
         "sneak": [],
         "log": [],
         "turn": None,
-        "cards": draw_cards(
-            fighters, pcs, dice, fight.get("groups"), {e: n for n, e in enumerate(sprung, 1)}
+        "cards": draw_cards(  # a foe springing out acts alone, ahead of its group
+            fighters,
+            pcs,
+            dice,
+            {e: g for e, g in fight.get("groups", {}).items() if e not in sprung},
+            {e: n for n, e in enumerate(sprung, 1)},
         ),
     }
     late = {e: n for e, n in late.items() if e not in sprung}

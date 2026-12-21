@@ -139,4 +139,8 @@ def test_a_hidden_start_foe_is_not_shown_in_the_scene(tmp_path: Path) -> None:
     )
     names = [v.name for v in game.scene_snapshot().present]
     assert "Lurker" not in names
-    assert any(e.attrs.get("name") == "Lurker" for e in game._state.entities.values())
+    (lurker,) = [e for e, v in game._state.entities.items() if v.attrs.get("name") == "Lurker"]
+    game._state.turn = 1  # a ruleset without late joining shows it once play is under way
+    assert "Lurker" in [v.name for v in game.scene_snapshot().present]
+    game._state.fight = {"fighters": [], "joining": [lurker], "late": {lurker: 2}}
+    assert "Lurker" not in [v.name for v in game.scene_snapshot().present]

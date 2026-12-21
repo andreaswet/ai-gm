@@ -206,9 +206,19 @@ def test_a_foe_still_hiding_is_left_out_of_the_narration() -> None:
     assert "Imp" not in brief
 
 
-def test_a_foe_still_hiding_is_not_on_the_board() -> None:
-    fight = fights.join(None, ["pc", "a", "boss"], ["pc"], Dice(3), late={"boss": 3})
-    fight["board"] = {"at": {"pc": (0, 0), "a": (1, 0), "boss": (2, 0)}}
-    assert set(fights.standing(fight)) == {"pc", "a"}
-    third = fights.next_round(fights.next_round(fight, Dice(4)), Dice(4))
-    assert "boss" in fights.standing(third)
+def test_a_foe_still_hiding_holds_its_square_but_is_not_shown() -> None:
+    from test_d20_board import RS as BOARD_RS
+    from test_d20_board import _state as _board_state
+
+    state = _board_state(pc=(1, 1), orc=(8, 3))
+    state["fight"]["late"] = {"orc": 3}
+    assert "orc" in fights.standing(state["fight"])  # nobody else stops on its square
+    view = BOARD_RS.fight_board(state)
+    assert view is not None and "orc" not in view[1]
+
+
+def test_many_hidden_foes_leave_a_card_for_each_hero() -> None:
+    foes = [f"g{i}" for i in range(12)]
+    fight = fights.join(None, ["pc", *foes], ["pc"], Dice(3), late=dict.fromkeys(foes, 2))
+    nxt = fights.next_round(fight, Dice(4))
+    assert "pc" in nxt["cards"] and max(nxt["cards"].values()) <= fights.CARDS

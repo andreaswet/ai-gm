@@ -9669,7 +9669,8 @@ class D20:
         due = self.turn_of(state)
         if due is not None and self.pack.movement:  # what the page shades as reachable
             board["left"] = {due: self._left(fight, due, state["entities"][due])}
-        return board, fights.standing(fight)
+        hidden = fight.get("late", {})  # a foe still hiding is not shown (D-208)
+        return board, {e: sq for e, sq in fights.standing(fight).items() if e not in hidden}
 
     def narration_brief(self, resolution: Resolution) -> str:
         details = resolution.details

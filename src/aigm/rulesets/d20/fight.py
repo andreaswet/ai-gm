@@ -170,9 +170,8 @@ def _with_at(fight: JSON, eid: str, spot: Square) -> JSON:
 
 
 def standing(fight: JSON) -> dict[str, Square]:
-    """Where everyone still in the fight stands on the board; a foe still hiding is not
-    on it until it springs out (D-208)."""
-    here = {*fight.get("fighters", []), *fight.get("joining", [])} - set(fight.get("late", {}))
+    """Where everyone still in the fight stands on the board."""
+    here = {*fight.get("fighters", []), *fight.get("joining", [])}
     return {
         f: (x, y)
         for f, (x, y) in fight["board"].get("at", {}).items()
@@ -534,8 +533,8 @@ def next_round(fight: JSON, dice: Dice) -> JSON:
             pcs,
             dice,
             {e: g for e, g in fight.get("groups", {}).items() if e not in sprung},
-            {e: n for n, e in enumerate(sprung, 1)},
-        ),
+            {e: n for n, e in enumerate(sprung[: max(0, CARDS - len(pcs))], 1)},
+        ),  # the first cards free, leaving one for each player character
     }
     late = {e: n for e, n in late.items() if e not in sprung}
     if late:

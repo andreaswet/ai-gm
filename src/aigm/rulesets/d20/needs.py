@@ -204,6 +204,8 @@ def elapse(
                 lines += _awake(rules, changes, eid, shift * SHIFT, dice)
         if pack.hunger is not None:
             for day in range(start // DAY + 1, end // DAY + 1):
+                if changes[eid].get("dead"):
+                    break  # died earlier in this stretch of time: no more meals or deaths
                 lines += _meal(rules, changes, eid, day * DAY, name, dice)
         lines += _cold(rules, changes, eid, end, dice)
     return lines

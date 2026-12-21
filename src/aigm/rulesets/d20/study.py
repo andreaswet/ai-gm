@@ -12,7 +12,7 @@ from aigm.rulesets.d20 import magic, treasure
 
 if TYPE_CHECKING:
     from aigm.dice import Dice
-    from aigm.rulesets.d20 import D20
+    from aigm.rulesets.d20 import D20, _Changes
     from aigm.rulesets.d20.pack import RulesPack
 
 UNRECORDED = "unrecorded"
@@ -87,6 +87,9 @@ def learn_spell(rules: D20, action: Action, state: JSON, dice: Dice) -> Resoluti
     unit = "stretch" if spell.trick else "shift"
     details = rules._elapse(state, changes, ACTIVITY_TIME[unit], dice, actor)
     slip = [["Time", f"a {unit}"]]
+    if died := _died(changes, actor, details, slip, f"{name} is not learned"):
+        return died
+    char = changes[actor]  # as the time spent studying left them (issue #799)
     if spell.trick:
         success = True
     else:
@@ -126,11 +129,22 @@ def record_spell(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolut
     if not casting.has_grimoire(rules, char):
         raise IntentError(f"{who} has no grimoire to write in")
     changes = _Changes(state)
-    changes.set(action.actor, UNRECORDED, [s for s in unrecorded(char) if s != name])
     details = rules._elapse(state, changes, SHIFT, dice, action.actor)
+    if died := _died(changes, action.actor, details, [], f"{name} is not written down"):
+        return died
+    changes.set(action.actor, UNRECORDED, [s for s in unrecorded(char) if s != name])
     return Resolution(
         True, f"{who} spends a shift writing {name} into their grimoire", changes.deltas, details
     )
+
+
+def _died(changes: _Changes, actor: str, details: JSON, slip: list, lost: str) -> Resolution | None:
+    """A student who died while the study time passed learns nothing (issue #799)."""
+    if not changes[actor].get("dead"):
+        return None
+    who = changes.name(actor)
+    summary = f"{who} dies before their study is done: {lost}"
+    return Resolution(False, summary, changes.deltas, {**details, "slip": slip})
 
 
 def _is_school(pack: RulesPack, name: object) -> bool:
@@ -165,6 +179,10 @@ def learn_school(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolut
         raise IntentError(f"{entity_title(teacher) or 'The teacher'} doesn't know {school}")
     changes = _Changes(state)
     details = rules._elapse(state, changes, WEEK_DAYS * DAY, dice, actor)
+    if died := _died(changes, actor, details, [["Time", "a week"]], f"{school} is not learned"):
+        return died  # no roll, no skill and no school talent used (issue #799)
+    char = changes[actor]
+    skills = char.get("skills") or {}
     attribute = pack.magic.attribute
     _, chance = rules._target(char, attribute, who)
     banes = rules._condition_banes(char, attribute, attribute)

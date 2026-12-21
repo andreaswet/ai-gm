@@ -170,8 +170,9 @@ def _with_at(fight: JSON, eid: str, spot: Square) -> JSON:
 
 
 def standing(fight: JSON) -> dict[str, Square]:
-    """Where everyone still in the fight stands on the board."""
-    here = {*fight.get("fighters", []), *fight.get("joining", [])}
+    """Where everyone still in the fight stands on the board; a foe still hiding is not
+    on it until it springs out (D-208)."""
+    here = {*fight.get("fighters", []), *fight.get("joining", [])} - set(fight.get("late", {}))
     return {
         f: (x, y)
         for f, (x, y) in fight["board"].get("at", {}).items()

@@ -204,3 +204,11 @@ def test_a_foe_still_hiding_is_left_out_of_the_narration() -> None:
     result = _attack(state, "orc", "imp")
     brief = RS.narration_brief(result)
     assert "Imp" not in brief
+
+
+def test_a_foe_still_hiding_is_not_on_the_board() -> None:
+    fight = fights.join(None, ["pc", "a", "boss"], ["pc"], Dice(3), late={"boss": 3})
+    fight["board"] = {"at": {"pc": (0, 0), "a": (1, 0), "boss": (2, 0)}}
+    assert set(fights.standing(fight)) == {"pc", "a"}
+    third = fights.next_round(fights.next_round(fight, Dice(4)), Dice(4))
+    assert "boss" in fights.standing(third)

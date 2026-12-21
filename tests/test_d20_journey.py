@@ -393,3 +393,66 @@ def test_a_mishap_ending_in_a_full_stop_gives_no_double_period() -> None:
     state = _state(items={"Chart": 1})
     lost = _go(state, Scripted(20, 2, 20), rules=rules, terrain="open", **_start())
     assert "Going round in circles" in lost.summary and ".." not in lost.summary
+
+
+def _map() -> dict:
+    """Two sites on the map, one with a dock inside it, and a made-up place off the map."""
+    state = _state()
+    state["entities"].update(
+        {
+            "vale": {"kind": "place", "name": "Vale", "scale": "region"},
+            "ford": {"kind": "place", "name": "Ford", "scale": "location", "inside": "vale"},
+            "mill": {"kind": "place", "name": "Mill", "scale": "location", "inside": "vale"},
+            "dock": {"kind": "place", "name": "Dock", "scale": "area", "inside": "ford"},
+            "hut": {"kind": "place", "name": "Hut", "scale": "location", "inside": "vale"},
+        }
+    )
+    state["entities"]["ford"]["position"] = {"x": 10, "y": 10}
+    state["entities"]["mill"]["position"] = {"x": 60, "y": 40}
+    state["scene"]["location"] = "ford"
+    return state
+
+
+def test_another_site_on_the_map_is_a_journey_away() -> None:
+    """#822: the narration alone can't take the party to another site on the map."""
+    state = _map()
+    assert "Mill is another site" in (RS.departure_refusal(state, state, ["p"], "mill") or "")
+    assert RS.departure_refusal(state, state, ["p"], "dock") is None  # inside the same site
+    assert RS.departure_refusal(state, state, ["p"], "hut") is None  # not on the map
+    later = {**state, "clock": state["clock"] + SHIFT}  # a cut in the story passed time
+    assert RS.departure_refusal(state, later, ["p"], "mill") is None
+    at_dock = {**state, "scene": {**state["scene"], "location": "dock"}}
+    assert RS.departure_refusal(at_dock, at_dock, ["p"], "mill") is not None
+    rules = copy.copy(RS)
+    rules.pack = replace(RS.pack, journey=None)  # a pack without journeys moves as before
+    assert rules.departure_refusal(state, state, ["p"], "mill") is None
+
+
+def test_a_narrated_arrival_at_another_town_is_refused(tmp_path: Path) -> None:
+    """#822: a freeform turn whose narration crosses the map leaves the party where it was."""
+    playtests = Path(__file__).resolve().parents[1] / "playtests"
+    data = tmp_path / "data"
+    shutil.copytree(playtests / "rules" / "sample", data / "rules" / "sample")
+    shutil.copytree(playtests / "settings" / "brackenreach", data / "settings" / "brackenreach")
+
+    def providers(text: str) -> Providers:
+        usage = Usage(0, 0, 0)
+        extracted = {"deltas": [], "scene": {"location": "reedcross", "came_along": []}}
+        return Providers(
+            FakeProvider([Completion('{"kind":"freeform"}', usage)]),
+            FakeProvider([Completion("You arrive in Reedcross.", usage)]),
+            FakeProvider([Completion(json.dumps(extracted), usage)]),
+        )
+
+    session = CampaignSession.create(
+        tmp_path / "c.sqlite3",
+        "d20",
+        "Wren",
+        4,
+        providers_factory=providers,
+        rules_pack="sample",
+        setting_id="brackenreach",
+        data_dir=data,
+    )
+    session.play_turn("I go to Reedcross")
+    assert session._state.scene.location == "alderbank"

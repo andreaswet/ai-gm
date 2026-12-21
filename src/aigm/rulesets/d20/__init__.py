@@ -4859,9 +4859,12 @@ class D20:
         return bool(pcs) and all(chars[p].get("dead") is True for p in pcs if p in chars)
 
     def departure_refusal(self, before: JSON, state: JSON, pcs: list[str], to: str) -> str | None:
-        """Why the party can't go to ``to`` on the narration alone (#821): a foe who can still
-        fight stands within its reach of a player character. Moving away from it takes an
-        evade roll (D-035); once no foe is in reach, the party may leave."""
+        """Why the party can't go to ``to`` on the narration alone: another site on the map
+        needs the journey rules (#822), and a foe who can still fight within its reach of a
+        player character holds the party (#821). Moving away from it takes an evade roll
+        (D-035); once no foe is in reach, the party may leave."""
+        if far := journey.far_off(self, before, state, to):
+            return far
         fight, chars = state.get("fight"), state["entities"]
         if not fight or fights.outcome(fight, chars, fight.get("pcs", [])) is not None:
             return None

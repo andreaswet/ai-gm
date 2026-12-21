@@ -21,6 +21,7 @@ pack (golden rule 5) and every roll goes through seeded dice (golden rule 3).
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from string import Template
@@ -129,7 +130,13 @@ def _region(state: GameState, tables: Mapping[str, Table]) -> list[tuple[str, Ta
 
 
 MET = "met_encounters"
-"""The campaign record's list of book encounters already met, as ``region#row`` (D-206)."""
+"""The campaign record's list of book encounters already met, by :func:`row_key` (D-206)."""
+
+
+def row_key(row: Row) -> str:
+    """A short key for a row's text, so a row shared by regions or repeated in two of
+    them counts as one book encounter."""
+    return hashlib.sha256(row.text.encode()).hexdigest()[:12]
 
 
 def encounter(
@@ -141,9 +148,9 @@ def encounter(
     found = _region(state, encounters)
     if not found:
         return MADE_UP, None, []
-    region, table = found[0]
+    _, table = found[0]
     used = set((state.campaign or {}).get(MET, []))
-    left = tuple(r for i, r in enumerate(table.rows) if f"{region}#{i}" not in used)
+    left = tuple(r for r in table.rows if row_key(r) not in used)
     if not left:
         return MADE_UP, None, []
     if not table.always:
@@ -159,7 +166,7 @@ def encounter(
         one = replace(table, rows=left, times=1)
         texts.append(roll_table(one, tables, dice, "encounter table", picked))
         left = tuple(r for r in left if r is not picked[0])
-        met += [f"{region}#{i}" for i, r in enumerate(table.rows) if r is picked[0]]
+        met.append(row_key(picked[0]))
     return TABLE, "; ".join(texts), met
 
 

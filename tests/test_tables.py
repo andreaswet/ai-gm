@@ -33,6 +33,7 @@ from aigm.pipeline.tables import (
     roll_asked,
     roll_row,
     roll_table,
+    row_key,
 )
 from aigm.ruleset import ClockUnit
 from aigm.session.settings import SettingPackError, load_setting_pack
@@ -240,7 +241,7 @@ def test_a_book_encounter_comes_up_once_then_the_gm_makes_one_up() -> None:
         texts.append(text)
         state.campaign = encounter_mark(state, met).value
     assert sorted(texts) == sorted(r.text for r in ROWS)  # each row once
-    assert sorted(state.campaign[MET]) == [f"mereward#{i}" for i in range(len(ROWS))]
+    assert sorted(state.campaign[MET]) == sorted(row_key(r) for r in ROWS)
     dice = Dice(1)
     assert encounter(state, always, dice, {}) == (MADE_UP, None, [])
     assert dice.log == []
@@ -250,7 +251,19 @@ def test_a_table_rolled_more_than_once_never_repeats_a_row() -> None:
     twice = {"mereward": Table(ROWS[:1], times=2, always=True)}
     for seed in range(10):
         source, text, met = encounter(_state(), twice, Dice(seed), {})
-        assert (source, text, met) == (TABLE, ROWS[0].text, ["mereward#0"])
+        assert (source, text, met) == (TABLE, ROWS[0].text, [row_key(ROWS[0])])
+
+
+def test_a_row_met_in_one_region_is_not_met_again_in_another() -> None:
+    shared = Table(ROWS[:1], always=True)
+    state = _state()
+    _, _, met = encounter(state, {"mereward": shared}, Dice(1), {})
+    state.campaign = encounter_mark(state, met).value
+    elsewhere = {"lone": Table(ROWS[:1], always=True)}  # the same row, written again
+    assert encounter(_state("lone"), elsewhere, Dice(1), {})[0] == TABLE
+    lone = _state("lone")
+    lone.campaign = state.campaign
+    assert encounter(lone, elsewhere, Dice(1), {}) == (MADE_UP, None, [])
 
 
 def test_a_turn_records_the_book_encounter_it_used() -> None:

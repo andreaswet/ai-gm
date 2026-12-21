@@ -213,3 +213,13 @@ def test_a_transfer_reported_from_both_sides_moves_once() -> None:
     assert bad == [(rows[1], "the same transfer is already reported as gained")]
     changed = {d.target: d.value for d in deltas}
     assert changed == {"pc": {"silver": 4}, "osk": {"silver": 6}}
+
+
+def test_odd_ids_on_a_transfer_are_refused_not_a_crash() -> None:
+    """Codex on PR 829: a list where an ID belongs is a bad row, not an error."""
+    rows = [
+        {"id": "pc", "item": "silver", "change": "gained", "count": 1, "from": ["osk"]},
+        {"id": ["osk"], "item": "Rope", "change": "given", "to": {"x": 1}},
+    ]
+    deltas, bad = item_deltas({"items": rows}, _state(), ["pc"], {"silver": 1})
+    assert deltas == [] and len(bad) == 2

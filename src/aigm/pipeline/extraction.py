@@ -217,8 +217,9 @@ def check_extracted(
         if delta.path.split(".")[0] in CODE_ONLY:
             return f"{delta.path!r} is kept by code"
         entity = state.entities.get(delta.target)
-        if entity is not None and entity.kind == "place" and delta.path.split(".")[0] == "items":
-            return "items left at a place are kept by code; report them in the items list"
+        if entity is not None and delta.path.split(".")[0] == "items":
+            # Carried items too: the items list checks who has what (golden rule 7).
+            return f"items {entity.kind}s hold are kept by code; report them in the items list"
         is_character = entity is not None and entity.kind == "character"
         texts = {delta.path: value} if is_character and delta.path in TEXT_LIMITS else {}
         home = value if is_character and delta.path == HOME else None

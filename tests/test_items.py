@@ -8,7 +8,9 @@ from pathlib import Path
 from aigm.core import Entity, GameState, Scene
 from aigm.llm import Completion, FakeProvider, Usage
 from aigm.pipeline import Providers
+from aigm.pipeline.extraction import check_extracted
 from aigm.pipeline.items import ITEMS, earned_by_rules, item_deltas, spent_by_rules
+from aigm.ruleset import StateDelta
 from aigm.session import CampaignSession
 
 
@@ -24,6 +26,14 @@ def _state() -> GameState:
 def _apply(state: GameState, rows: list) -> tuple[dict, list]:
     deltas, bad = item_deltas({"items": rows}, state, ["pc"])
     return {d.target: d.value for d in deltas}, bad
+
+
+def test_the_extractor_cannot_hand_out_items_by_a_raw_delta() -> None:
+    # Only the checked items list changes what someone carries (golden rule 7).
+    state = _state()
+    for target, path in (("pc", "items.Gold crown"), ("pc", "items.Rope"), ("osk", "items")):
+        reason = check_extracted(StateDelta("create", target, path, 5), state, ["pc"])
+        assert reason is not None and "items list" in reason
 
 
 def test_using_giving_and_gaining_move_items() -> None:

@@ -92,7 +92,7 @@ def test_a_battle_shout_gives_its_side_a_boon_until_its_next_turn(
     fight, out = RS._monster_effect(
         shout, state, state["fight"], changes, "boss", "p", Dice(1), "p"
     )
-    assert fight["rally"] == "boss" and out["log"] == ["Boss spurs its side on"]
+    assert fight["rally"] == ["boss"] and out["log"] == ["Boss spurs its side on"]
     seen: dict[str, list[str]] = {}
     real = D20._foe_roll
 
@@ -106,7 +106,7 @@ def test_a_battle_shout_gives_its_side_a_boon_until_its_next_turn(
     assert "Boss's battle shout" in seen["Rook"]  # Rook acts on card 2, before Boss
     assert "Boss's battle shout" not in seen.get("Boss", [])
     after = next(d.value for d in out.deltas if d.target == FIGHT_TARGET)
-    assert "rally" not in after  # it wore off at Boss's own turn
+    assert not after.get("rally")  # it wore off at Boss's own turn
 
 
 def test_a_start_foe_hidden_until_round_two_springs_from_hiding() -> None:
@@ -171,7 +171,7 @@ def test_a_foe_springing_out_acts_ahead_of_its_group() -> None:
 
 def test_a_battle_shout_also_helps_a_free_attack(monkeypatch: pytest.MonkeyPatch) -> None:
     state = _with_boss(8)
-    state["fight"]["rally"] = "boss"
+    state["fight"]["rally"] = ["boss"]
     seen: list[list[str]] = []
     real = D20._foe_roll
 
@@ -182,3 +182,25 @@ def test_a_battle_shout_also_helps_a_free_attack(monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr(D20, "_foe_roll", spy)
     RS._free_blow(_Changes(state), state, state["fight"], "rook", "p", Dice(1), [], {})
     assert seen == [["Boss's battle shout"]]
+
+
+def test_two_battle_shouts_last_until_each_shouter_s_next_turn() -> None:
+    state = _with_boss(8)
+    changes = _Changes(state)
+    shout = MonsterAttack("Battle shout", effect="rally")
+    fight, _ = RS._monster_effect(shout, state, state["fight"], changes, "boss", "p", Dice(1), "p")
+    fight, _ = RS._monster_effect(shout, state, fight, changes, "rook", "p", Dice(1), "p")
+    assert fight["rally"] == ["boss", "rook"]
+    assert RS._rally(fight, changes, "rook") == ["Boss's battle shout"]
+    assert RS._rally(fight, changes, "boss") == ["Rook's battle shout"]
+
+
+def test_a_foe_still_hiding_is_left_out_of_the_narration() -> None:
+    from test_d20_fight import _attack
+    from test_d20_fight import _state as _fresh
+
+    state = _fresh()
+    state["entities"]["imp"][START_JOINS] = 3
+    result = _attack(state, "orc", "imp")
+    brief = RS.narration_brief(result)
+    assert "Imp" not in brief

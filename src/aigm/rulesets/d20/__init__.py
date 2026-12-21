@@ -3499,8 +3499,8 @@ class D20:
                         queue = [(f, None, None) for f in remaining]
                         continue
                 use_card(foe.id)
-                if fight is not None and fight.get("rally") == foe.id:  # its shout wears off
-                    fight = {k: v for k, v in fight.items() if k != "rally"}
+                if fight is not None and foe.id in fight.get("rally", []):  # its shout ends
+                    fight = {**fight, "rally": [e for e in fight["rally"] if e != foe.id]}
                 if not up:
                     continue  # down, fled, surrendered or bound: no attack
                 if healed := monsters.regenerate(self, changes, foe.id, dice):
@@ -4189,6 +4189,7 @@ class D20:
                 if off:
                     moves.append({"name": name, "meters": off})
                     log.append(f"{name} backs off, now {off} m away")
+        hidden = (fight or {}).get("late", {})  # foes still hiding stay unsaid (D-208)
         shown = [
             {
                 "id": eid,
@@ -4196,7 +4197,7 @@ class D20:
                 "state": fights.state_word(fight, eid, changes[eid]),
             }
             for eid in dict.fromkeys([actor, *hit, *(foe.id for foe in action.foes)])
-            if "hp" in changes[eid]
+            if "hp" in changes[eid] and eid not in hidden
         ]
         details: JSON = {}
         base = resolution or Resolution(success=True, summary="")
@@ -4218,7 +4219,7 @@ class D20:
             details["distances"] = [
                 {"name": changes.name(f.id), "meters": fights.distance(fight, f.id)}
                 for f in action.foes
-                if fights.distance(fight, f.id)
+                if fights.distance(fight, f.id) and f.id not in hidden
             ]
             here = (state.get("scene") or {}).get("present", [])
             fight = {
@@ -4385,12 +4386,14 @@ class D20:
     def _rally(self, fight: JSON | None, changes: _Changes, eid: str) -> list[str]:
         """A boon from another fighter's battle shout on ``eid``'s side, still ringing
         until the shouter's next turn (D-208)."""
-        by = (fight or {}).get("rally")
-        if by in (None, eid) or fight is None:
+        if fight is None:
             return []
-        if self._party(fight, by, changes[by]) != self._party(fight, eid, changes[eid]):
-            return []
-        return [f"{changes.name(by)}'s battle shout"]
+        side = self._party(fight, eid, changes[eid])
+        return [
+            f"{changes.name(by)}'s battle shout"
+            for by in fight.get("rally", [])
+            if by != eid and self._party(fight, by, changes[by]) == side
+        ]
 
     @staticmethod
     def _leaderless(fight: JSON, changes: _Changes, eid: str) -> bool:
@@ -6121,7 +6124,7 @@ class D20:
                 self, row, state, fight, changes, eid, target, dice, actor, out, harm
             )  # D-111
         elif row.effect == "rally" and fight is not None:  # its side's attacks get a boon
-            fight = {**fight, "rally": eid}
+            fight = {**fight, "rally": [*(e for e in fight.get("rally", []) if e != eid), eid]}
             out["log"].append(f"{changes.name(eid)} spurs its side on")
         elif row.effect == "fear":
             scratch = {

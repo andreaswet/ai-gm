@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from aigm.core.delta import SCENE_TARGET
+from aigm.core.names import entity_title
 from aigm.ruleset import JSON, Action, IntentError, Resolution, StateDelta, StoryOnly
 from aigm.rulesets.d20 import treasure
 
@@ -639,3 +640,32 @@ def _rolls(
             if roll(eid, freed):
                 break
     return []
+
+
+def _site(state: JSON, place: object) -> str | None:
+    """The location-scale place ``place`` is or lies inside, if it sits on the map."""
+    seen: set[str] = set()
+    ents = state["entities"]
+    while isinstance(place, str) and place not in seen and place in ents:
+        seen.add(place)
+        row = ents[place]
+        if row.get("kind") != "place":
+            return None
+        if row.get("scale") == "location":
+            return place if "position" in row else None
+        place = row.get("inside")
+    return None
+
+
+def far_off(rules: D20, before: JSON, state: JSON, to: str) -> str | None:
+    """Why the party can't simply arrive at ``to`` (#822): it is another site on the map,
+    and no game time passed this turn, so neither a journey nor a cut in the story with
+    passing time brought them. Only with the pack's journey rules."""
+    if rules.pack.journey is None or state.get("clock", 0) != before.get("clock", 0):
+        return None
+    here = _site(state, (state.get("scene") or {}).get("location"))
+    there = _site(state, to)
+    if here is None or there is None or here == there:
+        return None
+    name = entity_title(state["entities"][there]) or there
+    return f"{name} is another site on the map: getting there is a journey (travel)"

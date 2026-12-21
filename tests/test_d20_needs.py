@@ -89,6 +89,22 @@ def test_famished_heal_nothing_and_eat_food_as_soon_as_they_have_it() -> None:
     assert "Wren eats a Trail ration and is no longer famished." in RULES.narration_brief(result)
 
 
+def test_a_death_partway_through_a_skip_is_timed_when_it_happened() -> None:
+    # issue #802: died at day 2, not at the skip's start (day 1) or its end (day 4)
+    state = _state(clock=DAY, hp=0, famished={"since": DAY, "dies": 2 * DAY})
+    after, lines = _pass(state, 3 * DAY)
+    pc = after["entities"]["pc"]
+    assert pc["dead"] is True and pc["died_at"] == 2 * DAY
+    assert lines == ["Wren dies of hunger"]  # once, and nothing after death
+
+
+def test_dying_again_keeps_the_first_time_of_death() -> None:
+    changes = _Changes({**_state(dead=True, died_at=5), "clock": 9})
+    changes.set("pc", "dead", True)
+    changes.kill("pc", 7)
+    assert changes["pc"]["died_at"] == 5
+
+
 def test_a_bought_meal_feeds_for_the_day() -> None:
     state = _state(coins={"penny": 10})
     params = {"item": "Hot stew", "trader": "inn"}

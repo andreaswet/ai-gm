@@ -27,7 +27,7 @@ from collections.abc import Collection
 from aigm.core import GameState
 from aigm.dice import BACKGROUND, Dice
 from aigm.pipeline.extraction import _names
-from aigm.pipeline.people import SHEET
+from aigm.pipeline.people import SHEET, words
 from aigm.ruleset import JSON, StateDelta
 
 PROMISES = "promises"
@@ -59,8 +59,8 @@ PROMISE_SCHEMAS: JSON = {
             "properties": {
                 "person": _TEXT,
                 "by": {"enum": list(BY)},
-                "what": _TEXT,
-                "quote": _TEXT,
+                "what": words(LIMITS["what"]),
+                "quote": words(QUOTE_LIMIT),
             },
         },
     },
@@ -75,7 +75,7 @@ PROMISE_SCHEMAS: JSON = {
                     "person": _TEXT,
                     "promise": {"type": "integer", "minimum": 1},
                     "job": _TEXT,
-                    "reason": _TEXT,
+                    "reason": words(LIMITS["reason"]),
                 },
             },
         }

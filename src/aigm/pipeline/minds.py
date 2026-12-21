@@ -54,7 +54,7 @@ MINDS_SCHEMA: JSON = {
         "required": ["id", "mind", "stance"],
         "properties": {
             "id": {"type": "string"},
-            "mind": {"type": "string"},
+            "mind": {"type": "string", "description": f"At most {MIND_LIMIT} words."},
             "stance": {"enum": list(STANCES)},
         },
     },

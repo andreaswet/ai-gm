@@ -458,9 +458,20 @@ def items_brief(
     units: Mapping[str, int] | None = None,
     gear: Gear | None = None,
 ) -> str:
-    """Narrator context: items lying where the player is, what beaten foes here carry, and
-    loans between people here."""
+    """Narrator context: what each player character carries, items lying where the player
+    is, what beaten foes here carry, and loans between people here. The party's own list
+    keeps the narrator from paying with coins or handing over items code doesn't hold."""
     lines = []
+    for eid in pcs:
+        entity = state.entities.get(eid)
+        if entity is None:
+            continue
+        cash = purse(entity.attrs, units) if units else {}
+        own = list(gear(eid)) if gear else []
+        own += [f"{k} ({v})" if v > 1 else k for k, v in carried(entity.attrs).items()]
+        own += [f"{v} {k}" for k, v in cash.items() if v > 0]
+        held = ", ".join(own) if own else "nothing, and no coins"
+        lines.append(f"\n{_title(state, eid)} carries: {held}.")
     beaten = beaten or dead_only(state)
     for eid in state.scene.present:
         entity = state.entities.get(eid)

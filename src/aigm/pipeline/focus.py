@@ -22,9 +22,10 @@ from collections.abc import Collection
 
 from aigm.core import CAMPAIGN_TARGET, GameState
 from aigm.core.names import entity_title
-from aigm.pipeline.appointments import _quoted, _words
+from aigm.pipeline.appointments import QUOTE_LIMIT, _quoted, _words
 from aigm.pipeline.companions import bond
 from aigm.pipeline.extraction import HOME
+from aigm.pipeline.people import words
 from aigm.ruleset import JSON, StateDelta
 
 FOCUS = "focus"
@@ -34,7 +35,7 @@ RUN = 2
 
 _SAID = {
     "type": "object",
-    "properties": {"who": {"type": "string"}, "quote": {"type": "string"}},
+    "properties": {"who": {"type": "string"}, "quote": words(QUOTE_LIMIT)},
     "required": ["who", "quote"],
 }
 FOCUS_SCHEMA: JSON = {

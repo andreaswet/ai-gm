@@ -6,7 +6,8 @@ code knows only the effects. The GM names a destination and its distance once (w
 reason); code keeps the journey on each traveller (``journey``) and moves it a shift at a
 time. Each traveller's ``travelled`` counts their shifts of travel that day. With
 ``encounter`` (die sides), code rolls that die each shift of travel and each night camped
-in the wild; on a 1 the brief tells the GM to bring in an encounter of their own (D-119).
+in the wild; at ``encounter_on`` (default 1) or lower the brief says the party meets
+something (D-119, D-206).
 """
 
 from __future__ import annotations
@@ -83,7 +84,9 @@ class Journey:
     map: str | None = None
     spyglass: str | None = None
     encounter: int | None = None
-    """Die sides: an encounter on a 1, rolled each shift of travel and each wild camp."""
+    """Die sides, rolled each shift of travel and each wild camp."""
+    encounter_on: int = 1
+    """An encounter when the die shows this or lower (D-206)."""
 
 
 @dataclass(frozen=True)
@@ -135,6 +138,9 @@ def read(raw: object, skills: dict[str, str], conditions: dict[str, str]) -> Jou
     encounter = raw.get("encounter")
     if encounter is not None and (type(encounter) is not int or encounter < 2):
         raise ValueError("journey.encounter must be die sides of at least 2")
+    encounter_on = raw.get("encounter_on", 1)
+    if type(encounter_on) is not int or not 1 <= encounter_on < (encounter or 2):
+        raise ValueError("journey.encounter_on must be from 1 to one less than the die sides")
     rows = raw.get("mishaps")
     if not isinstance(rows, list) or not rows:
         raise ValueError("journey.mishaps needs a list of rows")
@@ -153,6 +159,7 @@ def read(raw: object, skills: dict[str, str], conditions: dict[str, str]) -> Jou
         map=raw.get("map"),
         spyglass=raw.get("spyglass"),
         encounter=encounter,
+        encounter_on=encounter_on,
     )
 
 
@@ -457,14 +464,14 @@ def travel(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
 
 
 def encounter(rules: D20, dice: Dice, slip: list[list[str]], when: str) -> str | None:
-    """Roll the pack's encounter die (D-119); on a 1, the brief line that asks the GM to make
-    one up. The book's tables stay out: the GM picks what fits the place."""
+    """Roll the pack's encounter die (D-119, D-206); at ``encounter_on`` or lower, the brief
+    line that says the party meets something. The setting's table, if any, says what."""
     rule = rules.pack.journey
     if rule is None or rule.encounter is None:
         return None
     (n,) = dice.roll(1, rule.encounter, label="random encounter")
     slip.append(["Encounter die", f"{n} on d{rule.encounter}"])
-    if n != 1:
+    if n > rule.encounter_on:
         return None
     return (
         f"A random encounter {when}: the GM brings in someone or something the party meets, "

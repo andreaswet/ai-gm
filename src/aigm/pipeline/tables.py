@@ -3,7 +3,8 @@
 When the ruleset rolls that an encounter happens (``details["encounter"]``, D-119), code
 rolls once more: about one chance in two the encounter comes from the table for the region
 the party is in, otherwise the GM makes one up as before. A table marked ``always`` is
-always used. A region without a table always gets a made-up one.
+always used. A region without a table always gets a made-up one. Each book row comes up
+once a campaign; a table with no rows left makes one up (D-206).
 
 A region may have a table for new places (D-167): when the GM brings the party into a place
 nobody has described yet, it asks in its intent answer and code rolls what the place is
@@ -21,7 +22,7 @@ pack (golden rule 5) and every roll goes through seeded dice (golden rule 3).
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from string import Template
 
 from aigm.core import CAMPAIGN_TARGET, GameState
@@ -119,22 +120,46 @@ def roll_table(
 
 def region_table(state: GameState, tables: Mapping[str, Table]) -> Table | None:
     """The table of the nearest region around the party that has one."""
+    return next((t for _, t in _region(state, tables)), None)
+
+
+def _region(state: GameState, tables: Mapping[str, Table]) -> list[tuple[str, Table]]:
     chain = state.place_chain(state.scene.location)
-    return next((tables[p.id] for p in chain if p.id in tables), None)
+    return [(p.id, tables[p.id]) for p in chain if p.id in tables][:1]
+
+
+MET = "met_encounters"
+"""The campaign record's list of book encounters already met, as ``region#row`` (D-206)."""
 
 
 def encounter(
     state: GameState, encounters: Mapping[str, Table], dice: Dice, tables: Mapping[str, Table]
-) -> tuple[str, str | None]:
-    """Where a rolled encounter comes from: ``("table", row)`` or ``("made up", None)``."""
-    table = region_table(state, encounters)
-    if table is None:
-        return MADE_UP, None
+) -> tuple[str, str | None, list[str]]:
+    """Where a rolled encounter comes from: ``("table", row, met)`` or ``("made up", None,
+    [])``. A book row comes up once a campaign; ``met`` names the rows used now, and a table
+    with none left makes one up (D-206)."""
+    found = _region(state, encounters)
+    if not found:
+        return MADE_UP, None, []
+    region, table = found[0]
+    used = set((state.campaign or {}).get(MET, []))
+    left = tuple(r for i, r in enumerate(table.rows) if f"{region}#{i}" not in used)
+    if not left:
+        return MADE_UP, None, []
     if not table.always:
         (n,) = dice.roll(1, 2, label=BACKGROUND + "encounter source")
         if n == 2:
-            return MADE_UP, None
-    return TABLE, roll_table(table, tables, dice, "encounter table")
+            return MADE_UP, None, []
+    picked: list[Row] = []
+    text = roll_table(replace(table, rows=left), tables, dice, "encounter table", picked)
+    met = [f"{region}#{i}" for i, r in enumerate(table.rows) if any(p is r for p in picked)]
+    return TABLE, text, met
+
+
+def encounter_mark(state: GameState, met: Sequence[str]) -> StateDelta:
+    """The record of book encounters met, set on the campaign record as it is now."""
+    campaign = state.campaign or {}
+    return StateDelta("set", CAMPAIGN_TARGET, "", {**campaign, MET: [*campaign.get(MET, []), *met]})
 
 
 def encounter_brief(row: str | None, guide: str) -> str:

@@ -19,6 +19,7 @@ from aigm.pipeline import Providers, TurnPipeline, TurnPrompts
 from aigm.pipeline.prepared import Goal
 from aigm.pipeline.tables import (
     MADE_UP,
+    MET,
     TABLE,
     Asked,
     Row,
@@ -26,6 +27,7 @@ from aigm.pipeline.tables import (
     asked_here,
     asked_schema,
     encounter,
+    encounter_mark,
     omen_mark,
     omen_open,
     roll_asked,
@@ -70,15 +72,15 @@ def test_a_row_is_picked_by_weight_with_seeded_dice() -> None:
 def test_an_encounter_is_from_the_regions_table_about_half_the_time() -> None:
     sources = [encounter(_state(), MEETS, Dice(seed), {}) for seed in range(60)]
     assert sources == [encounter(_state(), MEETS, Dice(seed), {}) for seed in range(60)]
-    from_table = [row for source, row in sources if source == TABLE]
+    from_table = [row for source, row, _ in sources if source == TABLE]
     assert 15 < len(from_table) < 45 and set(from_table) <= {r.text for r in ROWS}
-    assert all(row is None for source, row in sources if source == MADE_UP)
+    assert all(row is None and not met for source, row, met in sources if source == MADE_UP)
 
 
 def test_a_region_without_a_table_always_makes_one_up() -> None:
     dice = Dice(3)
-    assert encounter(_state("lone"), MEETS, dice, {}) == (MADE_UP, None)
-    assert encounter(_state(), {}, dice, {}) == (MADE_UP, None)
+    assert encounter(_state("lone"), MEETS, dice, {}) == (MADE_UP, None, [])
+    assert encounter(_state(), {}, dice, {}) == (MADE_UP, None, [])
     assert dice.log == []
 
 
@@ -226,6 +228,31 @@ def test_an_always_table_never_makes_an_encounter_up() -> None:
     always = {"mereward": Table(ROWS, always=True)}
     sources = {encounter(_state(), always, Dice(seed), {})[0] for seed in range(30)}
     assert sources == {TABLE}
+
+
+def test_a_book_encounter_comes_up_once_then_the_gm_makes_one_up() -> None:
+    always = {"mereward": Table(ROWS, always=True)}
+    state = _state()
+    texts = []
+    for seed in range(len(ROWS)):
+        source, text, met = encounter(state, always, Dice(seed), {})
+        assert source == TABLE and len(met) == 1
+        texts.append(text)
+        state.campaign = encounter_mark(state, met).value
+    assert sorted(texts) == sorted(r.text for r in ROWS)  # each row once
+    assert sorted(state.campaign[MET]) == [f"mereward#{i}" for i in range(len(ROWS))]
+    dice = Dice(1)
+    assert encounter(state, always, dice, {}) == (MADE_UP, None, [])
+    assert dice.log == []
+
+
+def test_a_turn_records_the_book_encounter_it_used() -> None:
+    test = {"kind": "test", "actor": "pc", "params": {"attribute": "body"}}
+    for seed in range(12):
+        _, result = _turn(seed, test, _state(), encounters=MEETS)
+        source = result.event.resolution.details["encounter_source"]
+        met = (result.state.campaign or {}).get(MET, [])
+        assert len(met) == (1 if source == TABLE else 0)
 
 
 NAMED = """

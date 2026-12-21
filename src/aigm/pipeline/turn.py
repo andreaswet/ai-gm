@@ -2273,7 +2273,7 @@ class TurnPipeline:
             moves = []
             if report.location and report.location != new_state.scene.location:
                 # The rules may hold the party, such as foes in reach (#821).
-                if held := self._departure_refusal(new_state, report.location):
+                if held := self._departure_refusal(state, new_state, report.location):
                     dropped.append(DroppedDelta(report.raw, held))
                 # An open task where the turn began can block the way on (D-179).
                 elif way := way_refusal(state, new_state, report.location) or barrier_refusal(
@@ -2817,11 +2817,12 @@ class TurnPipeline:
         state, committed = self._apply_resolution(state, full.deltas[len(done) :], state.turn)
         return state, replace(full, deltas=[*done, *committed])
 
-    def _departure_refusal(self, state: GameState, to: str) -> str | None:
+    def _departure_refusal(self, before: GameState, state: GameState, to: str) -> str | None:
         """Why the rules keep the party from going to ``to`` on the narration alone."""
         if not isinstance(self.ruleset, Departures):
             return None
-        return self.ruleset.departure_refusal(state.to_json(), state.pcs(self.player_id), to)
+        pcs = state.pcs(self.player_id)
+        return self.ruleset.departure_refusal(before.to_json(), state.to_json(), pcs, to)
 
     def _call(
         self,

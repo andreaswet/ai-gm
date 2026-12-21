@@ -9,7 +9,9 @@ attributes plus a reserved ``"kind"`` key, keyed by entity id, so a ruleset read
 from __future__ import annotations
 
 import copy
+from collections.abc import Callable
 from dataclasses import dataclass, field
+from typing import Any
 
 from aigm.ruleset import JSON
 
@@ -19,6 +21,18 @@ ENTITY_KINDS = ("character", "place", "item", "faction", "job", "appointment")
 """Kinds a new entity may have. The pipeline admits a faction only when the player founds
 one (D-059)."""
 PLACE_SCALES = ("region", "location", "area")
+
+
+def copy_json[T](value: T) -> T:
+    """A deep copy of JSON-shaped data, several times faster than ``copy.deepcopy``
+    (issue #806). Anything that is not a dict, list or plain scalar falls back to it."""
+    if isinstance(value, dict):
+        return {key: copy_json(item) for key, item in value.items()}  # type: ignore[return-value]
+    if isinstance(value, list):
+        return [copy_json(item) for item in value]  # type: ignore[return-value]
+    if value is None or type(value) in (str, int, float, bool):
+        return value
+    return copy.deepcopy(value)
 
 
 @dataclass
@@ -42,7 +56,7 @@ class Entity:
             raise ValueError(f"attribute name {KIND_KEY!r} is reserved")
 
     def to_json(self) -> JSON:
-        return {KIND_KEY: self.kind, **copy.deepcopy(self.attrs)}
+        return {KIND_KEY: self.kind, **copy_json(self.attrs)}
 
     @property
     def scale(self) -> str | None:
@@ -58,7 +72,7 @@ class Entity:
 
     @classmethod
     def from_json(cls, entity_id: str, data: JSON) -> Entity:
-        attrs = copy.deepcopy(dict(data))
+        attrs = copy_json(dict(data))
         kind = attrs.pop(KIND_KEY, DEFAULT_KIND)
         return cls(id=entity_id, kind=kind, attrs=attrs)
 
@@ -156,15 +170,26 @@ class GameState:
         )
 
     def to_json(self) -> JSON:
+        return self._json(copy_json)
+
+    def view(self) -> JSON:
+        """:meth:`to_json`'s value without copying the entities' attributes, for code that
+        only reads it, such as ``Ruleset.validate_delta`` (issue #806). Its nested values
+        are this state's own: changing them changes the state."""
+        return self._json(lambda value: value)
+
+    def _json(self, copier: Callable[[Any], Any]) -> JSON:
         return {
             "turn": self.turn,
             **({"has_map": True} if self.has_map and not self.beyond_map() else {}),
             **({"clock": self.clock} if self.clock else {}),
             **({"party": list(self.party)} if self.party else {}),
-            **({"fight": copy.deepcopy(self.fight)} if self.fight else {}),
-            **({"campaign": copy.deepcopy(self.campaign)} if self.campaign else {}),
+            **({"fight": copier(self.fight)} if self.fight else {}),
+            **({"campaign": copier(self.campaign)} if self.campaign else {}),
             "scene": self.scene.to_json(),
-            "entities": {eid: e.to_json() for eid, e in self.entities.items()},
+            "entities": {
+                eid: {KIND_KEY: e.kind, **copier(e.attrs)} for eid, e in self.entities.items()
+            },
         }
 
     @classmethod
@@ -178,9 +203,22 @@ class GameState:
             has_map=data.get("has_map", False),
             clock=int(data.get("clock", 0)),
             party=list(data.get("party", [])),
-            fight=copy.deepcopy(data["fight"]) if data.get("fight") else None,
-            campaign=copy.deepcopy(data["campaign"]) if data.get("campaign") else None,
+            fight=copy_json(data["fight"]) if data.get("fight") else None,
+            campaign=copy_json(data["campaign"]) if data.get("campaign") else None,
         )
 
     def copy(self) -> GameState:
-        return copy.deepcopy(self)
+        """A full, independent copy, as ``copy.deepcopy`` made: nothing is shared and no
+        check reruns. Copies JSON its own faster way (issue #806)."""
+        new = copy.copy(self)
+        new.entities = {}
+        for eid, entity in self.entities.items():
+            twin = copy.copy(entity)
+            twin.attrs = copy_json(entity.attrs)
+            new.entities[eid] = twin
+        new.scene = copy.copy(self.scene)
+        new.scene.present = list(self.scene.present)
+        new.party = list(self.party)
+        new.fight = copy_json(self.fight)
+        new.campaign = copy_json(self.campaign)
+        return new

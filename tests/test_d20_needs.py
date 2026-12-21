@@ -10,7 +10,7 @@ from aigm.core import GameState
 from aigm.core.delta import apply_delta
 from aigm.dice import Dice, Roll
 from aigm.ruleset import JSON, Action, Resolution, RulesPackError
-from aigm.rulesets.d20 import D20, DAY, SHIFT, STRETCH, _Changes
+from aigm.rulesets.d20 import D20, DAY, SHIFT, STRETCH, _Changes, needs
 from aigm.rulesets.d20.pack import load_rules_pack
 
 SAMPLE = Path(__file__).resolve().parents[1] / "playtests" / "rules" / "sample"
@@ -111,6 +111,28 @@ def test_a_famished_hero_eats_by_the_daily_meal_rules_at_once() -> None:
     assert not pc.get("items") and pc.get("famished") is None and pc["sick"]["ill"] is False
     assert "caught it" in brief and "no longer famished" in brief
     assert any("resists" in roll.label for roll in rolled.log)  # seeded and logged
+
+
+def test_a_famished_hero_who_eats_at_dawn_is_no_longer_famished() -> None:
+    # issue #801: the daily meal ends hunger and its death deadline, so rest heals again
+    famished = {"since": DAY, "dies": 3 * DAY}
+    state, lines = _pass(_state(clock=DAY, items={"Trail ration": 1}, famished=famished), DAY)
+    pc = state["entities"]["pc"]
+    assert "items" not in pc or pc["items"] == {}
+    assert pc["fed"] == 2 * DAY - 1 and pc.get("famished") is None
+    assert needs.no_healing(pc) == ()
+    state["entities"]["pc"]["hp"] = 5
+    rest = {"unit": "stretch", "interrupted": False, "reason": "quiet"}
+    rested = RULES.resolve(Action("rest", "pc", rest), state, Dice(1))
+    assert any(d.path == "hp" for d in rested.deltas)
+
+
+def test_a_famished_hero_without_enough_food_stays_famished_at_dawn() -> None:
+    famished = {"since": DAY}
+    state, lines = _pass(_state(clock=DAY, items={"Marsh greens": 1}, famished=famished), DAY)
+    pc = state["entities"]["pc"]
+    assert pc["items"] == {"Marsh greens": 1} and pc["famished"] == {"since": DAY}
+    assert lines == ["Wren has no food and goes hungry"]
 
 
 def test_a_bought_meal_feeds_for_the_day() -> None:

@@ -172,6 +172,7 @@ from aigm.pipeline.items import (
     Beaten,
     Gear,
     earned_by_rules,
+    got_by_rules,
     item_deltas,
     items_brief,
     spent_by_rules,
@@ -562,7 +563,7 @@ class TurnPrompts:
         *,
         intent: int = 14,
         narrator: int = 14,
-        extractor: int = 25,
+        extractor: int = 26,
         foe: int = 3,
         foe_choice: int = 3,
         sheet: int = 4,
@@ -2399,13 +2400,14 @@ class TurnPipeline:
         units = self.ruleset.coin_units() if isinstance(self.ruleset, Coins) else None
         spent = spent_by_rules(state, new_state, self._gear(state), self._gear(new_state))
         earned = earned_by_rules(state, new_state, units)  # nor paid twice
+        got = got_by_rules(state, new_state, self._gear(state), self._gear(new_state))
         beaten, gear = self._beaten(new_state), self._gear(new_state)
         # Here at the start of the turn: died since, or left behind as the party moved on.
         bodies = [e for e in was_here if e not in new_state.scene.present]
         special = used_up(new_state, self.ruleset)
         seen = new_state  # where finds lay before items moved, for naming them below
         moved, bad_items = item_deltas(
-            output, new_state, pcs, units, spent, earned, beaten, gear, bodies, special
+            output, new_state, pcs, units, spent, earned, beaten, gear, bodies, special, got
         )
         found = found_delta(new_state, claims, bad_items)  # only pieces the party got
         new_state = _apply_scene(self.ruleset, new_state, found, turn, extracted, dropped)

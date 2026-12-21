@@ -271,6 +271,8 @@ def _meal(rules: D20, changes: _Changes, eid: str, day: int, name: str, dice: Di
         return []  # a meal bought or eaten during the day just ended
     if eaten := _eat(rules, changes, eid, hunger.food, name, dice):
         changes.set(eid, "fed", day - 1)
+        if char.get("famished"):  # a real meal ends hunger and its death deadline (#801)
+            changes.set(eid, "famished", None)
         return eaten[1:]
     famished = char.get("famished")
     if famished and famished.get("dies") is not None and famished["dies"] <= day:

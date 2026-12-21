@@ -3132,3 +3132,60 @@ def test_an_open_question_gets_a_quiet_marker() -> None:
     marked = str(macro(turn, "Wren", open_question=True))
     assert '<p class="invite-note"><span aria-hidden="true">❦ </span>Yours to add' in marked
     assert "invite-note" not in str(macro(turn, "Wren"))
+
+
+def after_of(html: str) -> str:
+    match = re.search(r'name="after" value="(\d+)"', html)
+    assert match
+    return match[1]
+
+
+def test_a_resent_turn_form_plays_no_second_turn(client: TestClient) -> None:
+    # issue #800: a retried or double-pressed form names the turn its page showed
+    token = login(client)
+    play_url = create_campaign(client, token).headers["location"]
+    form = {"action": "I wait", "csrf": token, "after": after_of(client.get(play_url).text)}
+    first = client.post(f"{play_url}/turn", data=form, follow_redirects=False)
+    again = client.post(f"{play_url}/turn", data=form, follow_redirects=False)
+    assert first.status_code == again.status_code == 303
+    assert again.headers["location"].endswith("#latest-turn")
+    page = client.get(play_url).text
+    assert 'aria-label="Turn 1"' in page and 'aria-label="Turn 2"' not in page
+    # the same words sent from the fresh page are a new turn
+    fresh = {**form, "after": after_of(page)}
+    assert client.post(f"{play_url}/turn", data=fresh).status_code == 200
+    assert 'aria-label="Turn 2"' in client.get(play_url).text
+    pressed = client.post(
+        f"{play_url}/press", data={"button": "x", "csrf": token, "after": "0"},
+        follow_redirects=False,
+    )  # fmt: skip
+    assert pressed.status_code == 303  # a stale fight button plays nothing either
+
+
+def test_two_copies_of_one_turn_sent_at_once_play_one_turn(web_config: Path) -> None:
+    entered, finish = ThreadEvent(), ThreadEvent()
+
+    def providers(text: str) -> Providers:
+        if text == "I wait":
+            entered.set()
+            assert finish.wait(10)
+        return fake_providers(text)
+
+    with TestClient(
+        create_app(providers_factory=providers), base_url="https://testserver"
+    ) as client:
+        token = login(client)
+        play_url = create_campaign(client, token).headers["location"]
+        form = {"action": "I wait", "csrf": token, "after": after_of(client.get(play_url).text)}
+        post = {"data": form, "follow_redirects": False}
+        with ThreadPoolExecutor() as pool:
+            one = pool.submit(client.post, f"{play_url}/turn", **post)
+            try:
+                assert entered.wait(5)
+                two = pool.submit(client.post, f"{play_url}/turn", **post)
+            finally:
+                finish.set()
+            assert one.result(timeout=10).status_code == 303
+            assert two.result(timeout=10).status_code == 303
+        page = client.get(play_url).text
+        assert 'aria-label="Turn 1"' in page and 'aria-label="Turn 2"' not in page

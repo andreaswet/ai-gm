@@ -20,7 +20,7 @@ def _apply_checked(ruleset: Ruleset, state: GameState, delta: StateDelta) -> Gam
     ones inside a new or replaced entity.
     """
     check_value_depth(delta.value)  # before the ruleset or the attribute split recurse into it
-    current = state.to_json()
+    current = state.view()  # validation only reads; no copy per delta (issue #806)
     if not ruleset.validate_delta(delta, current):
         raise DeltaError("rejected by ruleset.validate_delta")
     for part in _attribute_deltas(delta):

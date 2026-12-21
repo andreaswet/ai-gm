@@ -359,6 +359,7 @@ from aigm.ruleset import (
     JSON,
     Action,
     Choice,
+    ClockUnit,
     Coins,
     CompelledTurns,
     DeclinedChoices,
@@ -1729,34 +1730,9 @@ class TurnPipeline:
         dropped: list[DroppedDelta] = []
 
         # 3. Apply resolution deltas
-        new_state = state.copy()
-        new_state.turn = turn
-        for part in (resolution, *(extra for _, extra in also)):
-            if part is not None and (shut := part.details.get("shut")):
-                dropped.append(DroppedDelta({"location": shut["location"]}, shut["reason"]))
-        if resolution is not None:
-            new_state, committed = self._apply_resolution(new_state, resolution.deltas, turn)
-            resolution = replace(resolution, deltas=committed)
-        parts: list[Resolution] = []
-        for _, extra in also:  # the other characters' results (issue 164)
-            new_state, committed = self._apply_resolution(new_state, extra.deltas, turn)
-            parts.append(replace(extra, deltas=committed))
-        if resolution is not None and parts:  # saved in order, so a reopened campaign restores them
-            deltas = [*resolution.deltas, *(d for part in parts for d in part.deltas)]
-            resolution = replace(resolution, deltas=deltas)
-
+        new_state, resolution, parts = self._apply_results(state, resolution, also, turn, dropped)
         rules_location = new_state.scene.location
-        # Every place the rules moved the party to this turn, in order (D-184).
-        ruled_arrivals = [
-            d.value
-            for part in (resolution, *parts)
-            if part is not None
-            for d in part.deltas
-            if d.target == SCENE_TARGET
-            and d.path == "location"
-            and d.op == "set"
-            and isinstance(d.value, str)
-        ]
+        ruled_arrivals = _ruled_arrivals((resolution, *parts))
         # A refused action leaves the fight and the hero's turn as they were (D-133);
         # decided before upkeep, whose own resolution must not count as the action's.
         refused = (intent_error is not None or resolution_failed) and resolution is None
@@ -2560,16 +2536,9 @@ class TurnPipeline:
 
         # 6g. Groups' standing from deeds code keeps (#766), then the record of what
         # changed, from what code applied this turn (D-195).
-        attacked = any(
-            done is not None and ("attack" in done.details or "attacks" in done.details)
-            for done in (resolution, *parts)
+        new_state = self._record_changes(
+            state, new_state, (resolution, *parts), clock_units, turn, extracted, dropped
         )
-        deeds = stale_days(state, new_state) + deed_deltas(state, new_state, attacked)
-        new_state = _apply_scene(self.ruleset, new_state, deeds, turn, extracted, dropped)
-        if clock_units:
-            day = plan_day(new_state, clock_units)
-            logged = change_deltas(state, new_state, plans_of(new_state, self.hidden_plan), day)
-            new_state = _apply_scene(self.ruleset, new_state, logged, turn, extracted, dropped)
 
         # 7. Persist: entities from the validated state only, then the event
         event = Event(
@@ -2744,6 +2713,60 @@ class TurnPipeline:
         if notes:  # the action's notes and upkeep's both reach the narrator
             merged["notes"] = notes
         return state, replace(resolution, deltas=[*resolution.deltas, *committed], details=merged)
+
+    def _apply_results(
+        self,
+        state: GameState,
+        resolution: Resolution | None,
+        also: Sequence[tuple[Action, Resolution]],
+        turn: int,
+        dropped: list[DroppedDelta],
+    ) -> tuple[GameState, Resolution | None, list[Resolution]]:
+        """Step 3: a copy of ``state`` for turn ``turn`` with the lead's resolution, then the
+        others' (issue 164), applied in order. Returns it, the lead's resolution carrying
+        every committed delta in that order, so a reopened campaign restores them, and the
+        others' resolutions with their own. A shut way goes on ``dropped``."""
+        new_state = state.copy()
+        new_state.turn = turn
+        for part in (resolution, *(extra for _, extra in also)):
+            if part is not None and (shut := part.details.get("shut")):
+                dropped.append(DroppedDelta({"location": shut["location"]}, shut["reason"]))
+        if resolution is not None:
+            new_state, committed = self._apply_resolution(new_state, resolution.deltas, turn)
+            resolution = replace(resolution, deltas=committed)
+        parts: list[Resolution] = []
+        for _, extra in also:
+            new_state, committed = self._apply_resolution(new_state, extra.deltas, turn)
+            parts.append(replace(extra, deltas=committed))
+        if resolution is not None and parts:
+            deltas = [*resolution.deltas, *(d for part in parts for d in part.deltas)]
+            resolution = replace(resolution, deltas=deltas)
+        return new_state, resolution, parts
+
+    def _record_changes(
+        self,
+        before: GameState,
+        state: GameState,
+        results: Sequence[Resolution | None],
+        clock_units: tuple[ClockUnit, ...],
+        turn: int,
+        extracted: list[StateDelta],
+        dropped: list[DroppedDelta],
+    ) -> GameState:
+        """Step 6g: groups' standing from deeds code keeps (#766), then, on a ruleset with a
+        clock, the record of what changed since ``before`` (D-195). Applied like any scene
+        delta, onto ``extracted`` or ``dropped``."""
+        attacked = any(
+            done is not None and ("attack" in done.details or "attacks" in done.details)
+            for done in results
+        )
+        deeds = stale_days(before, state) + deed_deltas(before, state, attacked)
+        state = _apply_scene(self.ruleset, state, deeds, turn, extracted, dropped)
+        if clock_units:
+            day = plan_day(state, clock_units)
+            logged = change_deltas(before, state, plans_of(state, self.hidden_plan), day)
+            state = _apply_scene(self.ruleset, state, logged, turn, extracted, dropped)
+        return state
 
     def _apply_resolution(
         self, state: GameState, deltas: list[StateDelta], turn: int
@@ -2940,6 +2963,20 @@ def _felt(state: GameState, eid: str) -> str | None:
 def _provider_role(role: str) -> str:
     """The provider a role's call goes to: the GM roles use the intent model (D-045)."""
     return "intent" if role in GM_ROLES else role
+
+
+def _ruled_arrivals(results: Sequence[Resolution | None]) -> list[str]:
+    """Every place the rules moved the party to this turn, in order (D-184)."""
+    return [
+        d.value
+        for part in results
+        if part is not None
+        for d in part.deltas
+        if d.target == SCENE_TARGET
+        and d.path == "location"
+        and d.op == "set"
+        and isinstance(d.value, str)
+    ]
 
 
 def _changed_entities(before: GameState, after: GameState) -> list[Entity]:

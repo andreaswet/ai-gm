@@ -131,7 +131,7 @@ def test_a_student_who_dies_during_the_week_learns_no_school() -> None:
     rolled = Scripted(3)
     result = _act(state, "learn_school", rolled, school="Emberlore", teacher="mags")
     sets = _sets(result)
-    assert not result.success and "dies before their study is done" in result.summary
+    assert not result.success and "dies before the study is done" in result.summary
     assert sets[("pc", "dead")] is True and ("pc", "skills") not in sets
     assert ("pc", study.TALENT_SCHOOLS) not in sets
     assert not any("roll" in roll.label for roll in rolled.log)

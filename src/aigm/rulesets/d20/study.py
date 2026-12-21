@@ -130,7 +130,7 @@ def record_spell(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolut
         raise IntentError(f"{who} has no grimoire to write in")
     changes = _Changes(state)
     details = rules._elapse(state, changes, SHIFT, dice, action.actor)
-    if died := _died(changes, action.actor, details, [], f"{name} is not written down"):
+    if died := _died(changes, action.actor, details, [], f"{name} is not written down", "writing"):
         return died
     changes.set(action.actor, UNRECORDED, [s for s in unrecorded(char) if s != name])
     return Resolution(
@@ -138,12 +138,14 @@ def record_spell(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolut
     )
 
 
-def _died(changes: _Changes, actor: str, details: JSON, slip: list, lost: str) -> Resolution | None:
+def _died(
+    changes: _Changes, actor: str, details: JSON, slip: list, lost: str, task: str = "study"
+) -> Resolution | None:
     """A student who died while the study time passed learns nothing (issue #799)."""
     if not changes[actor].get("dead"):
         return None
     who = changes.name(actor)
-    summary = f"{who} dies before their study is done: {lost}"
+    summary = f"{who} dies before the {task} is done: {lost}"
     return Resolution(False, summary, changes.deltas, {**details, "slip": slip})
 
 

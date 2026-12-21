@@ -150,10 +150,17 @@ def encounter(
         (n,) = dice.roll(1, 2, label=BACKGROUND + "encounter source")
         if n == 2:
             return MADE_UP, None, []
-    picked: list[Row] = []
-    text = roll_table(replace(table, rows=left), tables, dice, "encounter table", picked)
-    met = [f"{region}#{i}" for i, r in enumerate(table.rows) if any(p is r for p in picked)]
-    return TABLE, text, met
+    times = 1
+    if table.times > 1:
+        (times,) = dice.roll(1, table.times, label=BACKGROUND + "encounter table times")
+    texts, met = [], []
+    for _ in range(min(times, len(left))):  # no row twice, even in one roll
+        picked: list[Row] = []
+        one = replace(table, rows=left, times=1)
+        texts.append(roll_table(one, tables, dice, "encounter table", picked))
+        left = tuple(r for r in left if r is not picked[0])
+        met += [f"{region}#{i}" for i, r in enumerate(table.rows) if r is picked[0]]
+    return TABLE, "; ".join(texts), met
 
 
 def encounter_mark(state: GameState, met: Sequence[str]) -> StateDelta:

@@ -246,6 +246,13 @@ def test_a_book_encounter_comes_up_once_then_the_gm_makes_one_up() -> None:
     assert dice.log == []
 
 
+def test_a_table_rolled_more_than_once_never_repeats_a_row() -> None:
+    twice = {"mereward": Table(ROWS[:1], times=2, always=True)}
+    for seed in range(10):
+        source, text, met = encounter(_state(), twice, Dice(seed), {})
+        assert (source, text, met) == (TABLE, ROWS[0].text, ["mereward#0"])
+
+
 def test_a_turn_records_the_book_encounter_it_used() -> None:
     test = {"kind": "test", "actor": "pc", "params": {"attribute": "body"}}
     for seed in range(12):

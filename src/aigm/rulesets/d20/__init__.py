@@ -3458,6 +3458,7 @@ class D20:
                 target_name = changes.name(target)
                 low = fights.is_prone(fight, target)
                 boons = [f"{target_name} is prone"] if low else []
+                boons += self._rally(fight, changes, foe.id)  # D-208
                 if area_row is None:
                     roll = self._foe_roll(
                         char, boons, dice, name, f"{name} extra attack", found=records(state)
@@ -6295,8 +6296,9 @@ class D20:
         """A foe strikes a rider's mount (issue #413): its attack roll, then the weapon's
         damage on the mount, which can't parry or dodge."""
         char, name = changes[eid], changes.name(eid)
+        rally = self._rally(fight, changes, eid)  # D-208
         roll = self._foe_roll(
-            char, [], dice, name, f"{name} attack on a mount", found=changes.found
+            char, rally, dice, name, f"{name} attack on a mount", found=changes.found
         )
         weapon = self._wielded(char) or self.pack.weapons.get(self.pack.unarmed or "")
         if not roll.success or weapon is None:

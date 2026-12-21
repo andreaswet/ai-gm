@@ -9,9 +9,11 @@ from itertools import groupby, product
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from aigm.coins import COINS
 from aigm.core import Event
 from aigm.memory import MemoryStore
 from aigm.pipeline import DroppedDelta, TurnPrompts
+from aigm.pipeline.items import ITEMS
 from aigm.session import (
     CampaignSession,
     EntityView,
@@ -178,6 +180,26 @@ def _provider_factory(config: Path) -> ProvidersFactory:
     return lambda _line: providers
 
 
+def _equip(session: CampaignSession, scenario: Scenario) -> None:
+    """Make the scenario's hero with the creator, then give the items and coins its story
+    assumes (#834), all before turn 1."""
+    if scenario.hero is not None and (pc := session.creating()) is not None:
+        for step, choice in scenario.hero:
+            session.create_step(pc, "choose", step, choice)
+        session.create_step(pc, "roll_rest")
+        session.create_step(pc, "finish")
+    if not scenario.items and not scenario.coins:
+        return
+    state = session._state
+    attrs = state.entities[session._player_id].attrs
+    for key, more in ((ITEMS, scenario.items), (COINS, scenario.coins)):
+        held = attrs.setdefault(key, {})
+        for name, count in (more or {}).items():
+            held[name] = held.get(name, 0) + count
+    with session._open() as store:
+        store.replace_initial_state(state)
+
+
 def _run(
     scenario: Scenario, run: int, factory: ProvidersFactory, prompts: TurnPrompts | None = None
 ) -> tuple[RunReport, Exception | None]:
@@ -194,7 +216,9 @@ def _run(
             rules_pack=scenario.rules,
             data_dir=data_directory(default=scenario.path.parent),
             start=scenario.start,
+            build=scenario.hero is not None,
         )
+        _equip(session, scenario)
         if prompts is not None:
             session._prompts = prompts
         turns = []

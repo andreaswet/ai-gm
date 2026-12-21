@@ -68,6 +68,13 @@ class Scenario:
     """Rules pack ID, for rulesets that use one (D-024)."""
     start: str | None = None
     """A start in the setting: the place and people the GM set up before turn 1 (D-077)."""
+    hero: tuple[tuple[str, str], ...] | None = None
+    """Creator choices (step ID, choice) for a ruleset with a creator; the rest is rolled.
+    ``None`` keeps the plain stand-in character."""
+    items: Mapping[str, int] | None = None
+    """What the hero carries from the start, on top of their kit (#834)."""
+    coins: Mapping[str, int] | None = None
+    """The hero's coins from the start, by coin name (#834)."""
 
 
 def load_scenarios(path: Path) -> tuple[Scenario, ...]:
@@ -84,7 +91,11 @@ def load_scenario(path: Path) -> Scenario:
         with path.open("rb") as source:
             data = tomllib.load(source)
         _only_keys(
-            data, ("name", "ruleset", "player", "seed", "turns", "setting", "rules", "start")
+            data,
+            (
+                *("name", "ruleset", "player", "seed", "turns", "setting", "rules", "start"),
+                *("hero", "items", "coins"),
+            ),
         )
         name = _text(data.get("name"), "name")
         ruleset = _text(data.get("ruleset"), "ruleset")
@@ -109,6 +120,9 @@ def load_scenario(path: Path) -> Scenario:
             _text(data["setting"], "setting").strip() if "setting" in data else None,
             _text(data["rules"], "rules").strip() if "rules" in data else None,
             _text(data["start"], "start").strip() if "start" in data else None,
+            _hero(data["hero"]) if "hero" in data else None,
+            _counts(data["items"], "items") if "items" in data else None,
+            _counts(data["coins"], "coins") if "coins" in data else None,
         )
     except ValueError as exc:
         raise ValueError(f"{path}: {exc}") from exc
@@ -187,6 +201,23 @@ def _only_keys(data: dict[str, object], keys: tuple[str, ...]) -> None:
     unknown = sorted(data.keys() - set(keys))
     if unknown:
         raise ValueError(f"unexpected field(s): {', '.join(unknown)}")
+
+
+def _hero(value: object) -> tuple[tuple[str, str], ...]:
+    if not isinstance(value, dict) or not all(
+        isinstance(k, str) and isinstance(v, str) and v.strip() for k, v in value.items()
+    ):
+        raise ValueError("hero must be a table of creator step = choice")
+    return tuple(value.items())
+
+
+def _counts(value: object, field: str) -> dict[str, int]:
+    if not isinstance(value, dict) or not value:
+        raise ValueError(f"{field} must be a table of name = count")
+    for key, count in value.items():
+        if not key.strip() or type(count) is not int or count < 1:
+            raise ValueError(f"{field} counts must be whole numbers of at least 1")
+    return dict(value)
 
 
 def _text(value: object, field: str) -> str:

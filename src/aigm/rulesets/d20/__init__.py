@@ -741,8 +741,19 @@ class _Changes:
         return entity_title(self[entity_id]) or entity_id
 
     def set(self, entity_id: str, path: str, value: object) -> None:
-        if path == "dead" and value is True and not self[entity_id].get("dead"):
-            self.set(entity_id, "died_at", self.clock)  # for bringing back the dead (D-101)
+        if path == "dead" and value is True:
+            self.kill(entity_id)
+            return
+        self._put(entity_id, path, value)
+
+    def kill(self, entity_id: str, at: int | None = None) -> None:
+        """Dead, timed for bringing back the dead (D-101): now, or ``at`` for a death partway
+        through a stretch of passing time (issue #802). A second death keeps the first time."""
+        if not self[entity_id].get("dead"):
+            self._put(entity_id, "died_at", self.clock if at is None else at)
+        self._put(entity_id, "dead", True)
+
+    def _put(self, entity_id: str, path: str, value: object) -> None:
         self[entity_id][path] = value
         self.deltas.append(StateDelta("set", entity_id, path, value))
 

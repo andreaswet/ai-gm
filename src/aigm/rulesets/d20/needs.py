@@ -283,7 +283,7 @@ def _meal(rules: D20, changes: _Changes, eid: str, day: int, name: str, dice: Di
         return eaten[1:]
     famished = char.get("famished")
     if famished and famished.get("dies") is not None and famished["dies"] <= day:
-        changes.set(eid, "dead", True)
+        changes.kill(eid, max(changes.clock, famished["dies"]))
         return [f"{name} dies of hunger"]
     record = famished or {"since": day}
     hp = max(0, char.get("hp", 0) - hunger.damage)
@@ -308,7 +308,7 @@ def _cold(rules: D20, changes: _Changes, eid: str, end: int, dice: Dice) -> list
         if char.get("dead"):
             break
         if char.get("hp", 0) == 0 and chill.get("failed"):
-            changes.set(eid, "dead", True)
+            changes.kill(eid, chill["next"])
             lines.append(f"{name} freezes to death")
             break
         nxt = {**chill, "next": chill["next"] + chill["every"]}

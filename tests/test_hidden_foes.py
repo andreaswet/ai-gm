@@ -70,7 +70,12 @@ def _with_boss(boss_hp: int, **rook: object) -> dict:
 def test_a_foe_breaks_when_its_leader_is_down() -> None:
     out = _turn(_with_boss(0, foe_breaks="leader"), None, Dice(1))
     assert {"name": "Rook", "how": "flee", "reason": "its leader is down"} in out.details["gave_up"]
-    steady = _turn(_with_boss(8, foe_breaks="leader"), None, Dice(1))
+    from aigm.rulesets.d20 import monsters
+
+    assert not monsters.cowardly({"foe_breaks": "leader", "cowardly": True, "hp": 1, "max_hp": 8})
+    steady_state = _with_boss(8, foe_breaks="leader", cowardly=True)
+    steady_state["entities"]["rook"]["hp"] = 3  # badly hurt, but its leader stands
+    steady = _turn(steady_state, None, Dice(1))
     assert "Rook" not in [g["name"] for g in steady.details.get("gave_up", [])]
     # The setting's breaking point is applied by code, not put to the AI's morale pick.
     state = _with_boss(0, foe_breaks="leader")
@@ -144,3 +149,14 @@ def test_a_hidden_start_foe_is_not_shown_in_the_scene(tmp_path: Path) -> None:
     assert "Lurker" in [v.name for v in game.scene_snapshot().present]
     game._state.fight = {"fighters": [], "joining": [lurker], "late": {lurker: 2}}
     assert "Lurker" not in [v.name for v in game.scene_snapshot().present]
+
+
+def test_a_slow_foe_springing_out_keeps_its_first_card(monkeypatch: pytest.MonkeyPatch) -> None:
+    from test_d20_fight import _attack, _fight_delta
+    from test_d20_fight import _state as _fresh
+
+    monkeypatch.setattr(D20, "_slow", lambda self, char: char.get("name") == "Imp")
+    state = _fresh()
+    state["entities"]["imp"][START_JOINS] = 2
+    fight = _fight_delta(_attack(state, "orc", "imp")).value
+    assert fight["cards"]["imp"] == 1

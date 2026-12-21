@@ -4270,13 +4270,16 @@ class D20:
                 after = (
                     None if result else (fights.next_round(fight, dice) if round_over else fight)
                 )
-                if after is not None and after.get("sprung"):  # a hidden foe (D-208)
+                sprung = (after or {}).get("sprung", [])
+                if after is not None and sprung:  # a hidden foe (D-208)
                     details["sprung"] = [changes.name(e) for e in after["sprung"]]
                     for e in after["sprung"]:  # hidden only in its first fight
                         changes.set(e, START_JOINS, None)
                     after = {k: v for k, v in after.items() if k != "sprung"}  # said once
                 if after is not None and round_over:  # D-140
-                    slow = [e for e in after["fighters"] if self._slow(changes[e])]
+                    slow = [  # a foe springing out keeps its first card (D-208)
+                        e for e in after["fighters"] if self._slow(changes[e]) and e not in sprung
+                    ]
                     after = fights.slow_cards(after, slow, dice)
                 for pc in pcs if after is None else ():  # a fight's sharpening wears off
                     sharp = changes[pc].get(crafts.SHARP)

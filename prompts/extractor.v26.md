@@ -236,8 +236,9 @@ in `from`, and for `gained` the `id` of whoever gave or paid it in `from`. Chang
 Use the item's name as the character's or the place's items list shows it.
 Worn armor and the weapon in hand are not items here, except when `taken` from
 a beaten foe. Coins are items too: the coin's name as the character's coins
-show it, such as `silver`, and the number of coins as `count`; a payment is
-`given` to whoever is paid. Code keeps items and coins and makes change; never
+show it, such as `silver`, and the number of coins as `count`. A player
+character's payment is `given` to whoever is paid; a payment or gift to them from
+someone else is one `gained` row with `from`, never also a `given` row. Code keeps items and coins and makes change; never
 write `items`, `coins` or `borrowed` yourself.
 
 ## Jobs

@@ -282,9 +282,24 @@ def item_deltas(
             return "gained from: someone present who is not a player character"
         return None
 
+    def what(name: object) -> str:
+        """An item's or a coin's name for matching two rows of one transfer."""
+        text = " ".join(name.split()).lower() if isinstance(name, str) else ""
+        return coin(text, units) or text
+
+    # A transfer from someone else is one ``gained`` row; a matching ``given`` is the same.
+    paid_in = {
+        (r.get("from"), r.get("id"), what(r.get("item")))
+        for r in rows
+        if isinstance(r, dict) and r.get("change") == "gained" and r.get("from") is not None
+    }
+
     for row in rows:
         data = row if isinstance(row, dict) else {}
         eid, name, change = data.get("id"), data.get("item"), data.get("change")
+        if change == "given" and eid not in pcs and (eid, data.get("to"), what(name)) in paid_in:
+            bad.append((row, "the same transfer is already reported as gained"))
+            continue
         count, to, source = data.get("count", 1), data.get("to"), data.get("from")
         name = " ".join(name.split()) if isinstance(name, str) else ""
         taken = unspent.get(eid, {}).get(name.lower(), 0) if isinstance(eid, str) else 0

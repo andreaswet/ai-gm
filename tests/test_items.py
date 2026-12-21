@@ -199,3 +199,17 @@ def test_items_the_rules_gave_are_not_given_again() -> None:
     rows = [{"id": "pc", "item": "Rope", "change": "gained"}]
     deltas, bad = item_deltas({"items": rows}, after, ["pc"], None, got=got)
     assert deltas == [] and bad == [(rows[0], "the rules already gave it")]
+
+
+def test_a_transfer_reported_from_both_sides_moves_once() -> None:
+    """Codex on PR 829: the payer's ``given`` row and the payee's ``gained`` row are one."""
+    state = _state()
+    state.entities["osk"].attrs = {**state.entities["osk"].attrs, "coins": {"silver": 10}}
+    rows = [
+        {"id": "pc", "item": "silver", "change": "gained", "count": 4, "from": "osk"},
+        {"id": "osk", "item": "silver coins", "change": "given", "count": 4, "to": "pc"},
+    ]
+    deltas, bad = item_deltas({"items": rows}, state, ["pc"], {"silver": 1})
+    assert bad == [(rows[1], "the same transfer is already reported as gained")]
+    changed = {d.target: d.value for d in deltas}
+    assert changed == {"pc": {"silver": 4}, "osk": {"silver": 6}}

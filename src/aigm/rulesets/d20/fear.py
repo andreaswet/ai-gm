@@ -55,7 +55,7 @@ def read_table(raw: JSON | None, conditions: dict[str, str]) -> tuple[FearRow, .
 
 
 def action_specs(rules: D20) -> list[JSON]:
-    from aigm.rulesets.d20 import _action_spec
+    from aigm.rulesets.d20.schema import _action_spec
 
     if not rules.pack.fear:
         return []

@@ -61,7 +61,7 @@ def _carries(char: JSON, item: str) -> bool:
 
 
 def schema(rules: D20) -> list[JSON]:
-    from aigm.rulesets.d20 import _action_spec
+    from aigm.rulesets.d20.schema import _action_spec
 
     animals = [k for k, m in rules.pack.mounts.items() if m.riders and not m.pullers]
     if rules.pack.riding is None or not animals:

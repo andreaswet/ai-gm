@@ -89,6 +89,30 @@ def test_famished_heal_nothing_and_eat_food_as_soon_as_they_have_it() -> None:
     assert "Wren eats a Trail ration and is no longer famished." in RULES.narration_brief(result)
 
 
+def _upkeep(items: dict[str, int], *dice: int) -> tuple[JSON, str, Dice]:
+    state = _state(clock=DAY, items=items, famished={"since": DAY})
+    rolled = Scripted(*dice)
+    result = RULES.upkeep(state, rolled)
+    brief = RULES.narration_brief(result) if result else ""
+    return _apply(state, result)["entities"]["pc"], brief, rolled
+
+
+def test_a_famished_hero_eats_by_the_daily_meal_rules_at_once() -> None:
+    # issue #803: cooked first, two raw plants make a meal, raw meat risks disease
+    pc, brief, _ = _upkeep({"Raw meat": 1, "Trail ration": 1})
+    assert pc["items"] == {"Raw meat": 1} and pc.get("famished") is None
+    assert "Wren eats a Trail ration and is no longer famished." in brief
+    pc, brief, _ = _upkeep({"Marsh greens": 1})
+    assert pc["items"] == {"Marsh greens": 1} and pc["famished"] == {"since": DAY}
+    pc, brief, _ = _upkeep({"Marsh greens": 2})
+    assert not pc.get("items") and pc.get("famished") is None
+    assert "Wren eats two Marsh greens raw" in brief and "no longer famished" in brief
+    pc, brief, rolled = _upkeep({"Raw meat": 1}, 20, 1)  # loses the open roll
+    assert not pc.get("items") and pc.get("famished") is None and pc["sick"]["ill"] is False
+    assert "caught it" in brief and "no longer famished" in brief
+    assert any("resists" in roll.label for roll in rolled.log)  # seeded and logged
+
+
 def test_a_famished_hero_who_eats_at_dawn_is_no_longer_famished() -> None:
     # issue #801: the daily meal ends hunger and its death deadline, so rest heals again
     famished = {"since": DAY, "dies": 3 * DAY}

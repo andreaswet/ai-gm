@@ -167,8 +167,8 @@ def fed(changes: _Changes, eid: str) -> None:
         changes.set(eid, "famished", None)
 
 
-def upkeep(rules: D20, state: JSON, changes: _Changes) -> list[str]:
-    """Someone famished who has food eats it at once."""
+def upkeep(rules: D20, state: JSON, changes: _Changes, dice: Dice) -> list[str]:
+    """Someone famished who has a day's food eats it at once, by the daily meal's rules (#803)."""
     hunger = rules.pack.hunger
     lines: list[str] = []
     if hunger is None:
@@ -176,10 +176,14 @@ def upkeep(rules: D20, state: JSON, changes: _Changes) -> list[str]:
     for eid, char in state["entities"].items():
         if char.get("dead") or not char.get("famished"):
             continue
-        if food := _carried(changes, eid, hunger.food):
-            _use(changes, eid, food)
+        name = changes.name(eid)
+        if eaten := _eat(rules, changes, eid, hunger.food, name, dice):
             fed(changes, eid)
-            lines.append(f"{changes.name(eid)} eats a {food} and is no longer famished")
+            food, *told = eaten
+            if told := [line for line in told if line]:
+                lines += [*told, f"{name} is no longer famished"]
+            else:
+                lines.append(f"{name} eats a {food} and is no longer famished")
     return lines
 
 
@@ -236,7 +240,8 @@ def _eat(
     rules: D20, changes: _Changes, eid: str, food: tuple[str, ...], name: str, dice: Dice
 ) -> list[str]:
     """Eat a day's food, cooked first (issue #375): two raw plant rations make a day's food,
-    and raw meat risks the pack's raw-food disease. Empty when there is not enough."""
+    and raw meat risks the pack's raw-food disease. The item eaten, then what to tell;
+    empty when there is not enough."""
     from aigm.rulesets.d20 import _items
 
     def raw(item: str) -> str | None:
@@ -254,14 +259,14 @@ def _eat(
     _use(changes, eid, pick)
     if raw(pick) == "plant":
         _use(changes, eid, pick)
-        return ["ate", f"{name} eats two {pick} raw"]
+        return [pick, f"{name} eats two {pick} raw"]
     sickness = rules.pack.food.raw_disease if rules.pack.food else None
     if raw(pick) == "meat" and sickness and rules.pack.disease:
         from aigm.rulesets.d20.hazards import expose
 
         result = expose(rules, changes, eid, sickness, dice)
-        return ["ate", f"{name} eats {pick} raw", result.get("line", "")]
-    return ["ate"]
+        return [pick, f"{name} eats {pick} raw", result.get("line", "")]
+    return [pick]
 
 
 def _meal(rules: D20, changes: _Changes, eid: str, day: int, name: str, dice: Dice) -> list[str]:

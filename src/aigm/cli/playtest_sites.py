@@ -112,23 +112,31 @@ def map_checks(
     return tuple(results)
 
 
+_MODES = {
+    "water": ("by sea", "by water", "by ship", "sail"),
+    "land": ("overland", "by land", "on foot", "walk", "ride"),
+}
+"""Words after a distance that say how it is travelled."""
+
+
 def _ways_told(
     state: GameState, atlas: Atlas | None, narration: str
 ) -> list[tuple[str, str, bool]]:
-    """For each place the narration gives a distance to, code's length and whether the
-    narration gave it. A distance (a number with the map's unit) belongs to the place named
-    nearest it in the same sentence."""
+    """For each place the narration gives a distance to, code's length and whether every
+    distance given matches it. A distance (a number with the map's unit) belongs to the
+    place named nearest it in the same sentence; words such as "by sea" or "overland"
+    right after it name the way, which must be one code has."""
     if atlas is None:
         return []
-    names: dict[str, tuple[str, list[str]]] = {}
+    names: dict[str, tuple[str, dict[str, float]]] = {}
     for e in state.entities.values():
         name = entity_title(e.attrs) if e.kind == "place" else None
         route = route_to(state, atlas, e.id) if name else None
-        legs = [route[m] for m in ("water", "land") if route and route.get(m)]
+        legs = {m: float(route[m]["length"]) for m in ("water", "land") if route and route.get(m)}
         if name and legs:
-            names[name.casefold()] = (name, [f"{leg['length']:g}" for leg in legs])
+            names[name.casefold()] = (name, legs)
     units = {w.unit.casefold() for w in atlas.maps.values()}
-    given: dict[str, list[str]] = {}
+    given: dict[str, list[bool]] = {}
     for sentence in re.split(r"(?<=[.!?])\s+", narration.casefold()):
         spots = [
             (m.start(), key)
@@ -140,8 +148,12 @@ def _ways_told(
         for unit in units:
             for m in re.finditer(rf"(?<![\w.])(\d+(?:\.\d+)?)\s*{re.escape(unit)}\b", sentence):
                 _, key = min(spots, key=lambda spot: abs(spot[0] - m.start()))
-                given.setdefault(key, []).append(m.group(1))
+                after = sentence[m.end() : m.end() + 20]
+                modes = [mode for mode, words in _MODES.items() if any(w in after for w in words)]
+                legs = names[key][1]
+                wanted = [legs.get(mode) for mode in modes] if modes else list(legs.values())
+                given.setdefault(key, []).append(float(m.group(1)) in wanted)
     return [
-        (names[key][0], " or ".join(names[key][1]), all(n in names[key][1] for n in said))
-        for key, said in given.items()
+        (names[key][0], " or ".join(f"{n:g} {m}" for m, n in names[key][1].items()), all(oks))
+        for key, oks in given.items()
     ]

@@ -146,8 +146,10 @@ def _named(state: GameState, name: str) -> str | None:
     return None
 
 
-def with_route(action: Action, state: GameState, atlas: Atlas | None) -> Action:
-    """``action`` with the way to the place its ``to`` names, when both ends are on a map."""
+def with_route(action: Action, state: GameState, atlas: Atlas | None) -> Action | None:
+    """``action`` with the way to the place its ``to`` names, when both ends are on a map;
+    ``None`` when it heads for a vague lead from the place nearest it, where the spot is
+    found by searching in the story, not by a trip (D-217)."""
     to = action.params.get("to")
     if action.route is not None:
         return action  # a pressed or replayed action keeps the way it was given
@@ -159,9 +161,7 @@ def with_route(action: Action, state: GameState, atlas: Atlas | None) -> Action:
         if landing is None:
             return action
         if landing in {p.id for p in state.place_chain(state.scene.location)}:
-            # Already there: finding the spot is a search in the story, not a trip.
-            params = {k: v for k, v in action.params.items() if k not in ("to", "km")}
-            return replace(action, params=params)
+            return None  # already there: finding the spot is a search in the story, no trip
         params = {**action.params, "to": landing}
         return replace(action, params=params, route=route_to(state, atlas, landing))
     return replace(action, route=route) if route is not None else action

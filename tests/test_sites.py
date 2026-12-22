@@ -214,8 +214,8 @@ def test_setting_out_for_a_vague_lead_puts_in_at_the_nearest_known_place(
     assert action.params["to"] == "thorn_landing"  # not the hoard: its spot is unknown
     assert action.route is not None and action.route["to"] == "thorn_landing"
     there = replace(state, scene=Scene(location="thorn_landing"))
-    onward = with_route(Action("travel", "pc", {"to": "Pirate Hoard", "km": 9}), there, pack.atlas)
-    assert "to" not in onward.params and "km" not in onward.params and onward.route is None
+    for kind in ("travel", "sail"):  # a search in the story, for any ruleset's trip
+        assert with_route(Action(kind, "pc", {"to": "Pirate Hoard"}), there, pack.atlas) is None
     far = {k: v for k, v in made.value.items() if k != "kind"} | {
         AREA: {"hex": [7, 6], "radius": 2}
     }

@@ -532,3 +532,15 @@ def test_standing_tilts_persuasion_and_haggling_rolls() -> None:
         _action("Pleading", trader="ash"), _state(ash=_liked(-80)), ScriptedDice(5, 5)
     )
     assert ["Bane", "Ash dislikes you"] in haggle.details["slip"]
+
+
+def test_a_failed_sneak_makes_noise() -> None:
+    """D-220: the pack's sneak skill, failed outside a fight, sets ``noise``."""
+    sneak = RS.pack.sneak_skill
+    assert sneak is not None
+    failed = RS.resolve(_action(sneak), _state(), ScriptedDice(19))
+    assert not failed.success and failed.details["noise"] == 1
+    worst = RS.resolve(_action(sneak), _state(), ScriptedDice(20))
+    assert worst.details["noise"] == 2
+    other = RS.resolve(_action("Climbing"), _state(), ScriptedDice(19))
+    assert "noise" not in other.details

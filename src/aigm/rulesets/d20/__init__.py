@@ -454,11 +454,12 @@ def _rolled(target: int, kept: int) -> D20Roll:
     return D20Roll(target, (kept,), kept, success)
 
 
-def _setback(result: Resolution, state: JSON) -> Resolution:
+def _setback(result: Resolution, state: JSON, sneak: str | None = None) -> Resolution:
     """``result`` with its ``setback`` for the rolls that stand (D-187): 1 for a failed roll
     outside a fight, 2 when any of its rolls (the actor's, a group member's, each fear test,
-    each roll of a cooking or a camp) is a demon, none otherwise, so a push sets it anew."""
-    details = {k: v for k, v in result.details.items() if k != "setback"}
+    each roll of a cooking or a camp) is a demon, none otherwise, so a push sets it anew.
+    A failed roll of the ``sneak`` skill also makes the same ``noise`` (D-220)."""
+    details = {k: v for k, v in result.details.items() if k not in ("setback", "noise")}
     rows = [r for key in ("group", "fear") for r in details.get(key) or [] if isinstance(r, dict)]
     kept = [details.get("roll"), *(details.get("rolled") or [])]
     kept += [r["roll"] for r in rows if "roll" in r]
@@ -466,6 +467,8 @@ def _setback(result: Resolution, state: JSON) -> Resolution:
     if rolled and not result.success and not state.get("fight"):
         demon = details.get("natural") == NATURAL_FAILURE or NATURAL_FAILURE in kept
         details["setback"] = 2 if demon else 1
+        if sneak is not None and details.get("skill") == sneak:
+            details["noise"] = details["setback"]
     return result if details == result.details else replace(result, details=details)
 
 
@@ -1118,7 +1121,9 @@ class D20:
             now = _applied(state, result.deltas)["entities"].get(action.actor) or {}
             if gone := kit.tidy(now, action.actor):
                 result = replace(result, deltas=[*result.deltas, *gone])
-        return experience.on_roll(self, action, state, _setback(result, state))
+        return experience.on_roll(
+            self, action, state, _setback(result, state, self.pack.sneak_skill)
+        )
 
     def _injury_hurts(
         self, action: Action, state: JSON, result: Resolution, dice: Dice
@@ -1971,7 +1976,9 @@ class D20:
         if action.kind in ("end_session", "train"):
             return experience.choose(self, action, resolution, pick, state, dice)
         chosen = self._choose(action, resolution, pick, state, dice)
-        return experience.on_roll(self, action, state, _setback(chosen, state))
+        return experience.on_roll(
+            self, action, state, _setback(chosen, state, self.pack.sneak_skill)
+        )
 
     def _choose(
         self, action: Action, resolution: Resolution, pick: Pick, state: JSON, dice: Dice
@@ -2056,7 +2063,11 @@ class D20:
         if action.kind == "fear" and "fear_pending" in resolution.details:
             return _setback(fear.continue_fear(self, resolution, state, dice), state)
         if action.kind == "npc_cast" and answers.ANSWER in resolution.details:
-            return _setback(answers.choose(self, action, resolution, None, state, dice), state)
+            return _setback(
+                answers.choose(self, action, resolution, None, state, dice),
+                state,
+                self.pack.sneak_skill,
+            )
         return None
 
     def resolve_compelled(self, action: Action, state: JSON, dice: Dice) -> Resolution | None:

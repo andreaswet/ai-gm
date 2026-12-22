@@ -10,7 +10,16 @@ from aigm.core.hexes import distance
 from aigm.core.state import Scene
 from aigm.dice import BACKGROUND, Dice
 from aigm.llm.prompts import load_fragment
-from aigm.pipeline.charts import AREA, LEAD, NEAR_NAME, VAGUE, locate, map_brief
+from aigm.pipeline.charts import (
+    AREA,
+    LEAD,
+    NEAR_NAME,
+    VAGUE,
+    locate,
+    map_brief,
+    route_to,
+    with_route,
+)
 from aigm.pipeline.sites import (
     FALSE_LEADS,
     LEARNED,
@@ -24,6 +33,7 @@ from aigm.pipeline.sites import (
     site_deltas,
     vague_sites,
 )
+from aigm.ruleset import Action
 from aigm.session.settings import SettingPack, load_setting_pack
 
 SALTREACH = Path(__file__).parent.parent / "playtests" / "settings" / "saltreach"
@@ -191,3 +201,14 @@ def test_the_circle_is_never_on_the_spot_and_the_rolls_stay_hidden(pack: Setting
         made = deltas[0].value
         assert made[AREA]["hex"] != made["at"]["hex"]
         assert all(roll.label.startswith(BACKGROUND) for roll in dice.log)
+
+
+def test_setting_out_for_a_vague_lead_goes_to_its_island(pack: SettingPack) -> None:
+    state = _state(pack)
+    (made,) = _made([_site("Pirate Hoard", "cache", "Thornkey", "vague")], state, pack, 4)
+    state = apply_delta(state, made)
+    action = with_route(Action("travel", "pc", {"to": "Pirate Hoard"}), state, pack.atlas)
+    assert action.params["to"] == "thornkey"  # not the hoard: its spot is still unknown
+    assert action.route is not None and action.route["to"] == "thornkey"
+    area = route_to(state, pack.atlas, "pirate_hoard")  # type: ignore[arg-type]
+    assert area is not None and action.route["water"] == area["water"]

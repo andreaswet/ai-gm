@@ -136,6 +136,12 @@ def with_route(action: Action, state: GameState, atlas: Atlas | None) -> Action:
     if atlas is None or not isinstance(to, str) or (place := _named(state, to)) is None:
         return action
     route = route_to(state, atlas, place)
+    if vague(state, place):  # only the area is known: the party goes there, not to the spot
+        inside = state.entities[place].attrs.get("inside")
+        if not isinstance(inside, str) or inside not in state.entities:
+            return action
+        params = {**action.params, "to": inside}
+        return replace(action, params=params, route={**route, "to": inside} if route else None)
     return replace(action, route=route) if route is not None else action
 
 

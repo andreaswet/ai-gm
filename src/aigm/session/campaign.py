@@ -1372,6 +1372,7 @@ class CampaignSession:
             pipeline.threats = self.setting.threats
             pipeline.waypoints = self.setting.waypoints
             pipeline.pack_places = frozenset(p.id for p in self.setting.places)
+            pipeline.atlas = self.setting.atlas
         return pipeline
 
     def refusal(self, turn: int) -> str | None:

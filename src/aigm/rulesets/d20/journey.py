@@ -349,7 +349,7 @@ def travel(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
         raise IntentError(f"name the terrain: {', '.join(rule.terrain)}")
     trip = changes[actor].get(JOURNEY)
     if params.get("km") is not None or params.get("to") is not None:
-        km = params.get("km")
+        km = _mapped_km(action.route) or params.get("km")  # the map's distance first (D-217)
         if type(km) is not int or km < 1 or not str(params.get("to") or "").strip():
             raise StoryOnly("a new journey needs where to and its distance in km")
         to = str(params["to"]).strip()
@@ -462,6 +462,19 @@ def travel(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
     return Resolution(
         success, ". ".join(line.rstrip(".") for line in lines), changes.deltas, details
     )
+
+
+KM_PER = {"km": 1.0, "miles": 1.609344}
+"""Map units a journey's length can be read in."""
+
+
+def _mapped_km(route: JSON | None) -> int | None:
+    """The overland length of the way the setting's map gives, in whole km, or ``None``."""
+    land = (route or {}).get("land")
+    factor = KM_PER.get(str((route or {}).get("unit", "")).lower())
+    if not isinstance(land, dict) or factor is None:
+        return None
+    return max(1, round(land["length"] * factor))
 
 
 def encounter(rules: D20, dice: Dice, slip: list[list[str]], when: str) -> str | None:

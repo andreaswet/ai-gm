@@ -40,6 +40,7 @@ from aigm.core import (
 )
 from aigm.core.board import Board, board_for_place, describe, generic_board
 from aigm.core.names import entity_title
+from aigm.core.worldmap import Atlas
 from aigm.dice import BACKGROUND, Dice
 from aigm.llm import (
     Completion,
@@ -90,6 +91,7 @@ from aigm.pipeline.bonds import (
     bonds_brief,
 )
 from aigm.pipeline.changes import change_deltas, ending_brief, return_brief
+from aigm.pipeline.charts import map_brief, with_route
 from aigm.pipeline.companions import bond, companion_deltas, travelling_companions
 from aigm.pipeline.crimes import crime_deltas, crimes_brief
 from aigm.pipeline.deaths import dead, death_deltas
@@ -489,6 +491,8 @@ class TurnPrompts:
     rumors: str = field(default_factory=lambda: load_fragment("rumors", 1))
     """How to offer a rumor, added to the narrator's brief with one rumor (D-127)."""
     leads: str = field(default_factory=lambda: load_fragment("leads", 1))
+    map: str = field(default_factory=lambda: load_fragment("map", 1))
+    """The map's distances and headings, added to the narrator's brief (D-217)."""
     """How to name the places the party's leads go to, added to the narrator's brief (D-177)."""
     encounter: str = field(default_factory=lambda: load_fragment("encounter", 2))
     """An encounter from the setting's table, added to the narrator's brief (D-128)."""
@@ -745,6 +749,8 @@ class TurnPipeline:
     """The setting's free secrets, not tied to a place (D-195)."""
     adventure_kinds: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     """The setting's own words for an adventure's kind, added to the general lists (D-195)."""
+    atlas: Atlas | None = None
+    """The setting's world maps that code reads its geography from (D-217)."""
 
     def run(
         self,
@@ -891,6 +897,8 @@ class TurnPipeline:
         board = self._fight_board(state, foes, dice, data, turn)
         if action is not None and board is not None:
             action = replace(action, board=board)
+        if action is not None:
+            action = with_route(action, state, self.atlas)  # the way there by the map (D-217)
 
         who = action.actor if action is not None else acting
         plan = _Plan(actor, pressed, pcs, data, action, foes, acting, surprise, board)
@@ -2028,6 +2036,7 @@ class TurnPipeline:
         rumor = offered_rumor(new_state, self.rumors, new_state.pcs(self.player_id))
         brief += rumors_brief(new_state, rumor, self.prompts.rumors)
         brief += leads_brief(new_state, lead_sites(new_state, self.rumors), self.prompts.leads)
+        brief += map_brief(new_state, self.atlas, self.prompts.map, player_input)
         tellers = [e for e in new_state.scene.present if e not in pcs_now]
         plan_text, plan_offer = plan_brief(
             new_state, plans, tellers, self.prompts.plan, quiet=quiet

@@ -1,0 +1,74 @@
+"""What the setting's map tells the game master, worked out by code (D-217)."""
+
+from pathlib import Path
+
+import pytest
+
+from aigm.core import Entity, GameState
+from aigm.core.state import Scene
+from aigm.llm.prompts import load_fragment
+from aigm.pipeline.charts import map_brief, route_to, with_route
+from aigm.ruleset import Action
+from aigm.rulesets.d20.journey import _mapped_km
+from aigm.session.settings import SettingPack, load_setting_pack
+
+GUIDE = load_fragment("map", 1)
+SALTREACH = Path(__file__).parent.parent / "playtests" / "settings" / "saltreach"
+
+
+@pytest.fixture(scope="module")
+def pack() -> SettingPack:
+    return load_setting_pack(SALTREACH)
+
+
+def _state(pack: SettingPack, at: str) -> GameState:
+    entities = {p.id: Entity(p.id, p.kind, dict(p.attrs)) for p in pack.places}
+    return GameState(entities=entities, scene=Scene(location=at))
+
+
+def test_the_brief_says_where_the_party_is_and_what_lies_near(pack: SettingPack) -> None:
+    brief = map_brief(_state(pack, "gullhaven"), pack.atlas, GUIDE)
+    assert "The party is at Gullhaven on The Saltreach (forest, on the coast, Gull Island)" in brief
+    assert "- Thorn Landing: east, 150 miles by sea (6 hexes)." in brief
+
+
+def test_the_same_question_gets_the_same_answer(pack: SettingPack) -> None:
+    state = _state(pack, "gullhaven")
+    asked = "How far is it to Thorn Landing?"
+    assert map_brief(state, pack.atlas, GUIDE, asked) == map_brief(state, pack.atlas, GUIDE, asked)
+
+
+def test_no_brief_off_the_map(pack: SettingPack) -> None:
+    state = _state(pack, "gullhaven")
+    state.add(Entity("far", "place", {"name": "Far Port", "scale": "region", "beyond": True}))
+    state.scene = Scene(location="far")
+    assert map_brief(state, pack.atlas, GUIDE) == ""
+    assert map_brief(_state(pack, "gullhaven"), None, GUIDE) == ""
+
+
+def test_a_ship_in_harbour_is_found_through_its_harbour(pack: SettingPack) -> None:
+    state = _state(pack, "gullhaven")
+    ship = {"name": "The Gull", "scale": "area", "inside": "gullhaven"}
+    state.add(Entity("gull", "place", ship))
+    state.scene = Scene(location="gull")
+    route = route_to(state, pack.atlas, "thorn_landing")  # type: ignore[arg-type]
+    assert route is not None and route["water"]["hexes"] == 6
+    assert route["water"]["heading"] == "east" and route["land"] is None
+
+
+def test_an_action_bound_for_a_mapped_place_carries_the_way(pack: SettingPack) -> None:
+    state = _state(pack, "gullhaven")
+    action = with_route(Action("sail", "ann", {"to": "Thorn Landing"}), state, pack.atlas)
+    assert action.route is not None and action.route["to"] == "thorn_landing"
+    assert action.route["water"]["length"] == 150.0
+    unknown = Action("sail", "ann", {"to": "Atlantis"})
+    assert with_route(unknown, state, pack.atlas) is unknown
+
+
+def test_a_journey_reads_the_maps_overland_length_in_km() -> None:
+    leg = {"hexes": 2, "length": 50.0, "heading": "east", "passes": []}
+    assert _mapped_km({"unit": "miles", "land": leg}) == 80
+    assert _mapped_km({"unit": "km", "land": leg}) == 50
+    assert _mapped_km({"unit": "leagues", "land": leg}) is None
+    assert _mapped_km({"unit": "miles", "land": None}) is None
+    assert _mapped_km(None) is None

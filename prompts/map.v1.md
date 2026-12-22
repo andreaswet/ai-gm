@@ -1,0 +1,1 @@
+The map (D-217). Code worked out these distances and headings from the setting's map: use them whenever anyone says how far a place is or which way it lies, and don't make up others. The party is at $place on $map$where.

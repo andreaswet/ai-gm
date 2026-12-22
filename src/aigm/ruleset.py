@@ -96,6 +96,12 @@ class Action:
     board: JSON | None = field(default=None, kw_only=True)
     """The square-grid board a fight that begins this turn is fought on (D-120), as
     ``aigm.core.board.Board.to_json`` gives it; set by the pipeline, ``None`` without one."""
+    route: JSON | None = field(default=None, kw_only=True)
+    """The way to the place ``params["to"]`` names, worked out by code from the setting's
+    map (D-217); set by the pipeline, ``None`` when either end is on no map. Keys: ``to``
+    (place ID), ``unit``, ``hex_size``, and ``water`` and ``land``, each ``None`` or
+    ``{"hexes", "length", "heading", "passes"}``. A ruleset takes a journey's length from
+    it instead of the model's."""
 
 
 @dataclass(frozen=True)

@@ -16,6 +16,7 @@ from collections.abc import Collection
 
 from aigm.core import SCENE_TARGET, GameState
 from aigm.pipeline.intent import WAITING_FOE, _words, loose_id
+from aigm.pipeline.sent_away import KEPT_AWAY, kept_away
 from aigm.ruleset import JSON, START_FOE, StateDelta
 
 ARRIVALS = "arrivals"
@@ -99,6 +100,8 @@ def arrival_deltas(
                 bad.append((row, "the dead don't arrive"))
             elif known in state.scene.present or known in back:
                 bad.append((row, "already in the scene"))
+            elif kept_away(state, known):  # D-228
+                bad.append((row, KEPT_AWAY))
             elif made >= TURN_MAX:
                 bad.append((row, f"at most {TURN_MAX} beings arrive in a turn"))
             else:

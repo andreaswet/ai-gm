@@ -65,7 +65,10 @@ class Lcc:
         p1, p2, p0 = (math.radians(p[k]) for k in ("lat_1", "lat_2", "lat_0"))
         m1, m2 = self._m(p1), self._m(p2)
         t1, t2, t0 = self._t(p1), self._t(p2), self._t(p0)
-        self.n = (math.log(m1) - math.log(m2)) / (math.log(t1) - math.log(t2))
+        if math.isclose(p1, p2):  # one standard parallel (tangent cone)
+            self.n = math.sin(p1)
+        else:
+            self.n = (math.log(m1) - math.log(m2)) / (math.log(t1) - math.log(t2))
         self.f = m1 / (self.n * t1**self.n)
         self.rho0 = self.A * self.f * t0**self.n
 

@@ -2,6 +2,7 @@
 
 import importlib.util
 import json
+import math
 import tomllib
 from pathlib import Path
 
@@ -144,3 +145,12 @@ def _inverse(proj, x: float, y: float) -> tuple[float, float]:  # noqa: ANN001
         lon += (x - fx) / 100000
         lat += (y - fy) / 111000
     return lon, lat
+
+
+def test_lcc_with_one_standard_parallel() -> None:
+    lcc = _script().Lcc("+proj=lcc +lat_1=18 +lat_2=18 +lat_0=18 +lon_0=-75 +ellps=WGS84")
+    x, y = lcc.forward(-75, 18)
+    assert abs(x) < 1e-6 and abs(y) < 1e-6
+    # true scale along the standard parallel: 0.01 degrees east is m(18) * a * angle
+    x1, _ = lcc.forward(-74.99, 18)
+    assert abs(x1 - lcc._m(math.radians(18)) * lcc.A * math.radians(0.01)) < 0.01

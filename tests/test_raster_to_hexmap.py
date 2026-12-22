@@ -65,6 +65,16 @@ def test_a_made_up_island_becomes_land_with_its_name_and_port(tmp_path: Path) ->
                     "coordinates": [[ring], [_square(lon + 0.6, lat + 0.3, 0.001)]],
                 },
             },
+            {  # a bank in narrow strips that only cover a hex together
+                "properties": {"name": "Split Bank", "kind": "bank"},
+                "geometry": {
+                    "type": "MultiPolygon",
+                    "coordinates": [
+                        [_box(lon - 0.3 + 0.04 * i, lat + 0.5, lon - 0.26 + 0.04 * i, lat + 0.8)]
+                        for i in range(15)
+                    ],
+                },
+            },
             {  # a reef line running far past the map's edges
                 "properties": {"name": "Long Reef", "kind": "reef"},
                 "geometry": {"type": "LineString", "coordinates": [[lon - 9, lat], [lon + 9, lat]]},
@@ -91,10 +101,14 @@ def test_a_made_up_island_becomes_land_with_its_name_and_port(tmp_path: Path) ->
         world.land((c, r)).type == "reef" for c in range(world.width) for r in range(world.height)
     )
     features = {f.name: f for f in world.features}
-    assert set(features) == {"Made Isle", "Long Reef", "Ring Bank", "Twin Cays"}
+    assert set(features) == {"Made Isle", "Long Reef", "Ring Bank", "Twin Cays", "Split Bank"}
     assert features["Twin Cays"].hexes > features["Made Isle"].hexes  # the islet counts too
     assert spot in features["Made Isle"].hexes and features["Long Reef"].hexes
     assert spot not in features["Ring Bank"].hexes and features["Ring Bank"].hexes
+
+
+def _box(west: float, south: float, east: float, north: float) -> list[list[float]]:
+    return [[west, south], [east, south], [east, north], [west, north]]
 
 
 def _square(lon: float, lat: float, half: float) -> list[list[float]]:

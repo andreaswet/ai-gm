@@ -185,12 +185,14 @@ def convert(grid_dir: Path, outlines: Path, places: Path, name: str) -> str:
     map_rows = ["".join(char_at(c * height + r) for c in range(width)) for r in range(height)]
 
     features = []
+    pixels = np.bincount(key, minlength=size)
     for item in json.loads(outlines.read_text())["features"]:
         props, geometry = item["properties"], item["geometry"]
         fname, kind = props.get("name"), props.get("kind")
         if not fname or not kind:
             continue
         found: set[tuple[int, int]] = set()
+        bank = np.zeros(size, dtype=np.int64)
         if geometry["type"] == "Point":
             x, y = proj.forward(*geometry["coordinates"])
             reach = float(props.get("radius_km", 25)) * 1000
@@ -221,14 +223,8 @@ def convert(grid_dir: Path, outlines: Path, places: Path, name: str) -> str:
                 hole_ring = [proj.forward(lon, lat) for lon, lat in hole]
                 inside &= ~_inside(xs[r0:r1, c0:c1], ys[r0:r1, c0:c1], hole_ring)
             sub = hc[r0:r1, c0:c1], hr[r0:r1, c0:c1]
-            if kind == "bank":
-                k = (sub[0] * height + sub[1])[inside]
-                counts = np.bincount(k, minlength=size)
-                total = np.bincount(key, minlength=size)
-                found |= {
-                    (int(i) // height, int(i) % height)
-                    for i in np.nonzero(counts >= BANK_SHARE * np.maximum(total, 1))[0]
-                }
+            if kind == "bank":  # share of each hex, summed over all of the bank's parts
+                bank += np.bincount((sub[0] * height + sub[1])[inside], minlength=size)
                 continue
             pick = inside & layer["land"][r0:r1, c0:c1]
             if not pick.any():  # no land pixel: the hexes it covers
@@ -237,6 +233,9 @@ def convert(grid_dir: Path, outlines: Path, places: Path, name: str) -> str:
                 found |= {(int(c), int(r)) for c, r in zip(sub[0][pick], sub[1][pick], strict=True)}
             else:  # smaller than a pixel: its middle's hex, for each part of a group
                 found |= set(_hex_of(hexes, sum(rx) / len(rx), sum(ry) / len(ry)))
+        if bank.any():
+            covered = np.nonzero(bank >= BANK_SHARE * np.maximum(pixels, 1))[0]
+            found |= {(int(i) // height, int(i) % height) for i in covered}
         found = {(c, r) for c, r in found if 0 <= c < width and 0 <= r < height}
         if found:
             features.append((fname, kind, sorted(found)))

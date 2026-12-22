@@ -34,7 +34,8 @@ def locate(state: GameState, atlas: Atlas, place_id: str) -> tuple[WorldMap, Hex
     at = entity.attrs.get(AT) if entity is not None else None
     if isinstance(at, dict) and (world := atlas.maps.get(str(at.get("map")))) is not None:
         spot = at.get("hex")
-        if isinstance(spot, list) and len(spot) == 2 and world.inside((spot[0], spot[1])):
+        whole = isinstance(spot, list) and len(spot) == 2
+        if whole and all(type(n) is int for n in spot) and world.inside((spot[0], spot[1])):
             return world, (spot[0], spot[1])
     return None
 
@@ -80,12 +81,12 @@ def route_to(state: GameState, atlas: Atlas, place_id: str) -> JSON | None:
     here, there = here_on_map(state, atlas), locate(state, atlas, place_id)
     if here is None or there is None or here[2] == place_id:
         return None
-    (world, start, from_id), (other, end) = here, there
+    (world, start, _), (other, end) = here, there
     out: JSON = {"to": place_id, "unit": world.unit, "hex_size": world.hex_size}
     for mode, by_water in (("water", True), ("land", False)):
         if world.id == other.id:
             out[mode] = _leg(world, start, end, by_water=by_water)
-        elif (length := atlas.travel(from_id, place_id, by_water=by_water)) is not None:
+        elif (length := atlas.travel_between(here[:2], there, by_water=by_water)) is not None:
             hexes = round(length / world.hex_size)
             out[mode] = {"hexes": hexes, "length": length, "heading": None, "passes": []}
         else:

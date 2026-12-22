@@ -202,6 +202,12 @@ class Atlas:
         a, b = self.where(start), self.where(end)
         if a is None or b is None:
             return None
+        return self.travel_between(a, b, by_water=by_water)
+
+    def travel_between(
+        self, a: tuple[WorldMap, Hex], b: tuple[WorldMap, Hex], *, by_water: bool
+    ) -> float | None:
+        """:meth:`travel` between two spots, each a map and a hex."""
         (map_a, at_a), (map_b, at_b) = a, b
         if map_a.id == map_b.id:
             route = map_a.route(at_a, at_b, by_water=by_water)

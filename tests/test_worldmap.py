@@ -105,6 +105,8 @@ def test_two_maps_join_through_a_link() -> None:
     assert north.links == (Link("south", (3, 0), (0, 0), 100.0),)
     assert atlas.travel("port", "cove", by_water=True) == 30 + 100 + 20
     assert atlas.travel("cove", "port", by_water=True) is None  # no link back named
+    # A spot on no pack place, such as a site made in play, goes the same way.
+    assert atlas.travel_between((north, (0, 0)), (south, (2, 0)), by_water=True) == 150
 
 
 @pytest.mark.parametrize(

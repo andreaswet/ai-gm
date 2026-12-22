@@ -231,10 +231,11 @@ def convert(grid_dir: Path, outlines: Path, places: Path, name: str) -> str:
                 }
                 continue
             pick = inside & layer["land"][r0:r1, c0:c1]
-            if not pick.any():  # too small for the land grid: its middle's hex
-                pick = inside if inside.any() else np.zeros_like(inside)
-            found |= {(int(c), int(r)) for c, r in zip(sub[0][pick], sub[1][pick], strict=True)}
-            if not found:
+            if not pick.any():  # no land pixel: the hexes it covers
+                pick = inside
+            if pick.any():
+                found |= {(int(c), int(r)) for c, r in zip(sub[0][pick], sub[1][pick], strict=True)}
+            else:  # smaller than a pixel: its middle's hex, for each part of a group
                 found |= set(_hex_of(hexes, sum(rx) / len(rx), sum(ry) / len(ry)))
         found = {(c, r) for c, r in found if 0 <= c < width and 0 <= r < height}
         if found:

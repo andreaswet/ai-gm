@@ -56,10 +56,17 @@ def test_the_way_check_wants_code_s_length_for_each_place_named(pack: SettingPac
     route = route_to(state, pack.atlas, "thorn_landing")
     assert route is not None
     length = f"{route['water']['length']:g}"
-    told = map_checks((Check("way", True),), state, pack.atlas, f"Thorn Landing is {length} miles.")
-    wrong = map_checks((Check("way", True),), state, pack.atlas, "Thorn Landing is 3 miles off.")
-    none = map_checks((Check("way", True),), state, pack.atlas, "The sea is calm.")
-    assert [r.passed for r in (*told, *wrong, *none)] == [True, False, False]
+    home = f"{route_to(state, pack.atlas, 'thornkey')['water']['length']:g}"  # type: ignore[index]
+    cases = {
+        f"Thorn Landing is {length} miles off.": True,
+        "Thorn Landing is 3 miles off.": False,
+        f"Thorn Landing is 3 miles off, and a berth costs {length} pence.": False,
+        f"Thornkey lies {length} miles east, Thorn Landing {home} miles.": length == home,
+        "The sea is calm, and Thorn Landing is quiet.": False,
+    }
+    for narration, passed in cases.items():
+        (result,) = map_checks((Check("way", True),), state, pack.atlas, narration)
+        assert result.passed is passed, narration
 
 
 def test_map_checks_are_left_out_of_the_scene_checks() -> None:

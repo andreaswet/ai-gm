@@ -83,8 +83,8 @@ def map_checks(
     checks: Sequence[Check], state: GameState, atlas: Atlas | None, narration: str
 ) -> tuple[CheckResult, ...]:
     """``sites``: at least this many places made in play. ``vague``: exactly this many
-    leads with only an area known. ``way``: every place the narration names that code
-    has a way to is given code's length (a narration that names none fails)."""
+    leads with only an area known. ``way``: every distance the narration gives to a
+    named place is code's length for it (a narration that gives none fails)."""
     made = [e for e in state.entities.values() if e.kind == "place" and AT in e.attrs]
     results = []
     for check in checks:
@@ -105,7 +105,9 @@ def map_checks(
             )
             passed = bool(told) and all(ok for _, _, ok in told)
             results.append(
-                CheckResult("way", text or "no place with a way named", passed == check.value)
+                CheckResult(
+                    "way", text or "no distance to a named place given", passed == check.value
+                )
             )
     return tuple(results)
 
@@ -113,19 +115,33 @@ def map_checks(
 def _ways_told(
     state: GameState, atlas: Atlas | None, narration: str
 ) -> list[tuple[str, str, bool]]:
+    """For each place the narration gives a distance to, code's length and whether the
+    narration gave it. A distance (a number with the map's unit) belongs to the place named
+    nearest it in the same sentence."""
     if atlas is None:
         return []
-    said = narration.casefold()
-    out = []
+    names: dict[str, tuple[str, list[str]]] = {}
     for e in state.entities.values():
         name = entity_title(e.attrs) if e.kind == "place" else None
-        if not name or not re.search(rf"(?<!\w){re.escape(name.casefold())}(?!\w)", said):
-            continue
-        route = route_to(state, atlas, e.id)
+        route = route_to(state, atlas, e.id) if name else None
         legs = [route[m] for m in ("water", "land") if route and route.get(m)]
-        if not legs:
+        if name and legs:
+            names[name.casefold()] = (name, [f"{leg['length']:g}" for leg in legs])
+    units = {w.unit.casefold() for w in atlas.maps.values()}
+    given: dict[str, list[str]] = {}
+    for sentence in re.split(r"(?<=[.!?])\s+", narration.casefold()):
+        spots = [
+            (m.start(), key)
+            for key in names
+            for m in re.finditer(rf"(?<!\w){re.escape(key)}(?!\w)", sentence)
+        ]
+        if not spots:
             continue
-        lengths = [f"{leg['length']:g}" for leg in legs]
-        ok = any(re.search(rf"(?<![\w.]){re.escape(n)}(?![\w.])", said) for n in lengths)
-        out.append((name, " or ".join(lengths), ok))
-    return out
+        for unit in units:
+            for m in re.finditer(rf"(?<![\w.])(\d+(?:\.\d+)?)\s*{re.escape(unit)}\b", sentence):
+                _, key = min(spots, key=lambda spot: abs(spot[0] - m.start()))
+                given.setdefault(key, []).append(m.group(1))
+    return [
+        (names[key][0], " or ".join(names[key][1]), any(n in names[key][1] for n in said))
+        for key, said in given.items()
+    ]

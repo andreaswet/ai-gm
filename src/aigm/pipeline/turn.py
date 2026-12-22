@@ -310,6 +310,7 @@ from aigm.pipeline.render import (
     fact_of,
 )
 from aigm.pipeline.returns import QUIET_SCHEMA, parted_deltas, return_deltas
+from aigm.pipeline.sent_away import keep_away, sent_away_deltas
 from aigm.pipeline.sites import (
     LEARNED,
     LEARNED_SCHEMA,
@@ -1842,6 +1843,10 @@ class TurnPipeline:
             rolled = None if resolution.details.get("refused") else resolution.success
         opened, way_text = met_deltas(intent_data, state, rolled)
         laid: list[StateDelta] = []
+        # Who the rules sent away this turn, after the foes' attacks, stays away while the
+        # party is here; marks for a place the party has left are cleared (D-228).
+        marks = sent_away_deltas(state, new_state, state.pcs(self.player_id))
+        new_state = _apply_scene(self.ruleset, new_state, marks, turn, laid, dropped)
         new_state = _apply_scene(self.ruleset, new_state, opened, turn, laid, dropped)
         new_state = _apply_scene(
             self.ruleset, new_state, gone_deltas(new_state), turn, laid, dropped
@@ -2428,14 +2433,16 @@ class TurnPipeline:
                 state.pcs(self.player_id),
                 travelling_companions(self.ruleset, new_state, output),
             )
+            presence = keep_away(presence, new_state, dropped)  # D-228
             new_state = _apply_scene(self.ruleset, new_state, presence, turn, extracted, dropped)
             # Everyone the narration shows is in the scene, made by code if need be (#725).
             # Only beings the extractor made: a group code cast is whole already (D-191).
             made = [e for e in new_state.entities if e not in told]
             shown, bad_shown = shown_deltas(report.raw, new_state, state.pcs(self.player_id), made)
             dropped += bad_shown
+            shown = keep_away(shown, new_state, dropped)
             new_state = _apply_scene(self.ruleset, new_state, shown, turn, extracted, dropped)
-            whole = together_deltas(cast, new_state, report.left)
+            whole = keep_away(together_deltas(cast, new_state, report.left), new_state, dropped)
             new_state = _apply_scene(self.ruleset, new_state, whole, turn, extracted, dropped)
         # The foes the setting keeps where the party now is, in the scene the first time
         # too (D-180), before code records where everyone present is (6c).

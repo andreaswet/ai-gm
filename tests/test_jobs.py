@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import shutil
+from pathlib import Path
 
 from aigm import registry
 from aigm.core import Entity, GameState, Scene, apply_delta
@@ -329,3 +331,51 @@ def test_someone_who_thinks_little_of_the_party_offers_no_job() -> None:
     state.entities["osk"].attrs["relationship"] = {"score": -45}
     state, bad = _apply(state, {"job_offers": [OFFER]})
     assert "job_1" not in state.entities and "think well enough" in bad[0][1]
+
+
+def test_a_hostile_first_meeting_bars_a_join_and_a_job_the_same_turn(tmp_path: Path) -> None:
+    """Codex on PR 862: the gates read standing as this turn's report leaves it (D-219)."""
+    from aigm.session import CampaignSession
+
+    sample = Path(__file__).resolve().parents[1] / "playtests" / "rules" / "sample"
+    data = tmp_path / "data"
+    shutil.copytree(sample, data / "rules" / "sample")
+    join = {"id": "osk", "agreed_by": "player", "approves": "honesty", "disapproves": "theft"}
+    join["goal"] = "see the sea"
+
+    def providers(text: str) -> Providers:
+        usage = Usage(0, 0, 0)
+        if text == "look":
+            osk = {"kind": "character", "name": "Osk"}
+            out = {
+                "deltas": [{"op": "create", "target": "osk", "path": "", "value": osk}],
+                "scene": {"came_along": [], "arrived": ["osk"]},
+            }
+        else:
+            out = {
+                "deltas": [],
+                "knows": [{"id": "osk", "how": "met", "first_meeting": "hostile"}],
+                "joins": [join],
+                "job_offers": [OFFER],
+            }
+        return Providers(
+            FakeProvider([Completion('{"kind":"freeform"}', usage)]),
+            FakeProvider([Completion("Osk glares.", usage)]),
+            FakeProvider([Completion(json.dumps(out), usage)]),
+        )
+
+    session = CampaignSession.create(
+        tmp_path / "c.sqlite3",
+        "d20",
+        "Wren",
+        4,
+        providers_factory=providers,
+        rules_pack="sample",
+        data_dir=data,
+    )
+    session.play_turn("look")
+    session.play_turn("I'll take the job")
+    osk = session._state.entities["osk"].attrs
+    assert osk["relationship"]["score"] < -19
+    assert not osk.get("companion")
+    assert not [e for e in session._state.entities.values() if e.kind == "job"]

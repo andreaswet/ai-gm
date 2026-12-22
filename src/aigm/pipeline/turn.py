@@ -36,6 +36,7 @@ from aigm.core import (
     NarratorInput,
     Scene,
     apply_delta,
+    apply_deltas,
     hexes,
 )
 from aigm.core.board import Board, board_for_place, describe, generic_board
@@ -2383,8 +2384,10 @@ class TurnPipeline:
         )
         dropped += [DroppedDelta(row, reason) for row, reason in bad_pieces]
         learned, bad = knowledge_deltas(output, new_state, pcs)
-        # Jobs people offer, accepted only in the player's own words (D-064).
-        work, bad_jobs = job_deltas(output, new_state, pcs, player_input, was_here)
+        # Jobs people offer, accepted only in the player's own words (D-064). The giver's
+        # standing counts as this turn's report leaves it, a first meeting too (D-219).
+        felt_now = apply_deltas(new_state, relation_deltas(output, new_state, pcs)[0])
+        work, bad_jobs = job_deltas(output, felt_now, pcs, player_input, was_here)
         # Promises both ways; a finished job's reward becomes one (D-079).
         done = [d.target for d in work if d.path == "status" and d.value == "done"]
         vows, broke, bad_vows = promise_deltas(
@@ -2403,7 +2406,7 @@ class TurnPipeline:
         # A group's standing moves with acts on it or its members (D-080).
         standing = group_deltas(acted, new_state, belonged)
         # Companions join by agreement and walk the reaction ladder (D-067).
-        bonds, bad_bonds = companion_deltas(output, new_state, pcs)
+        bonds, bad_bonds = companion_deltas(output, apply_deltas(new_state, felt), pcs)
         # Items change hands only through code (D-055, issue #271).
         units = self.ruleset.coin_units() if isinstance(self.ruleset, Coins) else None
         spent = spent_by_rules(state, new_state, self._gear(state), self._gear(new_state))

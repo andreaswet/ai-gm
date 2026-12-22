@@ -1492,7 +1492,7 @@ class CampaignSession:
         with self._open() as store:
             if self._ended():
                 raise CampaignEndedError
-            answer = self._pipeline(store, question).answer(self._state, question)
+            answer = self._pipeline(store, question).answer(self._state, question, _for_player)
             _answers[self.path.resolve()] = (self._state.turn, question, answer)
         return answer
 

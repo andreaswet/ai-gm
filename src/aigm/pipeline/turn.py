@@ -277,7 +277,7 @@ from aigm.pipeline.prepared import (
     rumors_heard_schema,
 )
 from aigm.pipeline.promises import intent_deltas, promise_deltas, with_acts
-from aigm.pipeline.questions import RECENT_ASKED, question_slots
+from aigm.pipeline.questions import RECENT_ASKED, Shown, question_slots
 from aigm.pipeline.relations import (
     group_deltas,
     groups_brief,
@@ -2650,16 +2650,17 @@ class TurnPipeline:
             refusal,
         )
 
-    def answer(self, state: GameState, question: str) -> str:
+    def answer(self, state: GameState, question: str, shown: Shown) -> str:
         """The GM's answer to a question asked outside the story (D-223): from what the
         character could know, by the cheap model. Not a turn: no dice, no clock, nothing
-        saved."""
+        saved. ``shown`` filters a sheet to what the player sees."""
         pcs = state.pcs(self.player_id)
         units = self.ruleset.coin_units() if isinstance(self.ruleset, Coins) else None
         slots = question_slots(
             state,
             pcs,
             question,
+            shown=shown,
             carried=items_brief(state, pcs, None, units, self._gear(state)),
             map_text=map_brief(state, self.atlas, self.prompts.map, question),
             story=story_and_turn(self.memory, state.turn)[0] if self.providers.summary else "",

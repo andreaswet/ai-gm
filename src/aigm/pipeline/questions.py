@@ -9,7 +9,8 @@ minds, secrets and hidden notes are never given to the model.
 from __future__ import annotations
 
 import json
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from typing import Any
 
 from aigm.core import Event, GameState, entity_title
 from aigm.pipeline.jobs import OPEN, jobs
@@ -27,12 +28,17 @@ def question_text(line: str) -> str | None:
     return text[len(QUESTION_MARK) :].strip()
 
 
-def _sheet(state: GameState, pcs: Sequence[str]) -> str:
+Shown = Callable[[dict[str, Any]], dict[str, Any]]
+"""A character's attributes as the player may see them on the Sheet page."""
+
+
+def _sheet(state: GameState, pcs: Sequence[str], shown: Shown) -> str:
     rows = []
     for eid in pcs:
         entity = state.entities.get(eid)
         if entity is not None:
-            rows.append(json.dumps({"id": eid, **entity.attrs}, sort_keys=True, default=str))
+            seen = shown(entity.attrs)
+            rows.append(json.dumps({"id": eid, **seen}, sort_keys=True, default=str))
     return "\n".join(rows) or "(none)"
 
 
@@ -68,16 +74,19 @@ def question_slots(
     pcs: Sequence[str],
     question: str,
     *,
+    shown: Shown,
     carried: str,
     map_text: str,
     story: str,
     recent: Sequence[Event],
 ) -> dict[str, str]:
-    """What the question prompt is filled with: only what the character could know."""
+    """What the question prompt is filled with: only what the character could know.
+    ``shown`` is the Sheet page's filter, so a taken-over companion's hidden notes and
+    people sheet stay out (D-032, D-068)."""
     lines = [f"Turn {e.turn}: {e.narration}" for e in recent if e.narration]
     return {
         "question": question,
-        "character": _sheet(state, pcs),
+        "character": _sheet(state, pcs, shown),
         "carried": carried.strip() or "(nothing)",
         "scene": _scene(state),
         "map": map_text.strip() or "(no map)",

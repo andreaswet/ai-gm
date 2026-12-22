@@ -12,6 +12,7 @@ from aigm.llm import Completion, FakeProvider, Usage
 from aigm.memory import MemoryStore
 from aigm.pipeline import Providers
 from aigm.pipeline.questions import question_slots, question_text
+from aigm.session.campaign import _for_player
 from aigm.web import create_app
 
 ANSWER = "Reedcross lies about a day of walking north, across the river."
@@ -25,17 +26,25 @@ def test_a_line_starting_with_a_question_mark_is_a_question() -> None:
 
 def test_the_answer_sees_names_but_never_minds_or_secrets() -> None:
     state = GameState(scene=Scene("mill", ["pc", "hob"]))
-    state.add(Entity("pc", "character", {"name": "Wren"}))
+    pc = {"name": "Wren", "notes": "Wren is a spy.", "sheet": {"secret": "owes the reeve"}}
+    state.add(Entity("pc", "character", pc))  # a companion taken over keeps these (#883)
     hob = {"name": "Hob", "label": "miller", "secrets": ["He cut the ropes."], "mind": "scared"}
     state.add(Entity("hob", "character", hob))
     state.add(Entity("mill", "place", {"name": "Mill"}))
     slots = question_slots(
-        state, ["pc"], "who cut the ropes?", carried="", map_text="", story="", recent=[]
+        state,
+        ["pc"],
+        "who cut the ropes?",
+        shown=_for_player,
+        carried="",
+        map_text="",
+        story="",
+        recent=[],
     )
     assert "Hob (miller)" in slots["scene"] and "At Mill" in slots["scene"]
-    assert all(
-        "cut the ropes." not in v and "scared" not in v for k, v in slots.items() if k != "question"
-    )
+    assert "Wren" in slots["character"]
+    hidden = ("cut the ropes.", "scared", "a spy", "owes the reeve")
+    assert all(h not in v for h in hidden for k, v in slots.items() if k != "question")
 
 
 def test_a_question_is_answered_without_playing_a_turn(web_config: Path) -> None:  # noqa: F811

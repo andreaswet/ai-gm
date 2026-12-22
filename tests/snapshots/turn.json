@@ -1737,6 +1737,7 @@
     }
    },
    "scene": {
+    "came_from": "road",
     "location": "mill",
     "present": [
      "pc",

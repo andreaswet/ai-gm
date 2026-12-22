@@ -1485,6 +1485,7 @@ class CampaignSession:
         Empty before the first one is written. No model call."""
         with self._open() as store:
             return latest_story(store, store.usage_totals().turns)
+
     def ask(self, question: str) -> str:
         """Answer a question to the GM outside the story (D-223): no turn, no dice, no time
         passes, nothing saved. Raises ``CompletionError`` if the model fails."""

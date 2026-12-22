@@ -207,8 +207,62 @@ if (viewport) {
   fitViewport();
 }
 
+// "Last time": the story so far after a break of six hours or more (#868, D-224). The
+// card stays through a reload until a turn is played; seen is kept as the player leaves.
+// Visits are kept for every campaign page, also before the first story so far exists, so
+// the first recap waits for a real break; a tab come back to after a break shows it too.
+const recap = document.querySelector("#recap");
+const recapKey = document.querySelector("[data-recap-key]")?.dataset.recapKey;
+const RECAP_BREAK = 6 * 60 * 60 * 1000;
+function recapMemory() {
+  try {
+    return JSON.parse(localStorage.getItem(`recap:${recapKey}`)) || {};
+  } catch {
+    return {};
+  }
+}
+function rememberRecap(memory) {
+  try {
+    localStorage.setItem(`recap:${recapKey}`, JSON.stringify(memory));
+  } catch {
+    // Private browsing can refuse storage: the card then shows only after a fresh load.
+  }
+}
+function recapDue(memory) {
+  const turn = recap ? Number(recap.dataset.recapTurn) : null;
+  const away = !memory.seen || Date.now() - memory.seen > RECAP_BREAK;
+  return Boolean(recap) && (memory.open === turn || away);
+}
+let recapShown = false;
+if (recapKey) {
+  recapShown = recapDue(recapMemory());
+  if (recap) recap.hidden = !recapShown;
+  const open = recapShown ? Number(recap.dataset.recapTurn) : null;
+  rememberRecap({ seen: Date.now(), open });
+  const leave = () => rememberRecap({ ...recapMemory(), seen: Date.now() });
+  window.addEventListener("pagehide", leave);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") {
+      leave();
+    } else if (recap && recap.hidden && recapDue({ ...recapMemory(), open: null })) {
+      recap.hidden = false;
+      rememberRecap({ seen: Date.now(), open: Number(recap.dataset.recapTurn) });
+      recap.scrollIntoView({ block: "start" });
+    }
+  });
+}
+if (recap) {
+  document.querySelector("#recap-close").addEventListener("click", () => {
+    recap.hidden = true;
+    rememberRecap({ seen: Date.now(), open: null });
+    document.querySelector("#latest-turn")?.focus();
+  });
+}
+
 const latest = document.querySelector("#latest-turn");
-if (latest && (!window.location.hash || window.location.hash === "#latest-turn")) {
+if (recapShown && (!window.location.hash || window.location.hash === "#latest-turn")) {
+  recap.scrollIntoView({ block: "start" });
+} else if (latest && (!window.location.hash || window.location.hash === "#latest-turn")) {
   latest.scrollIntoView({ block: "start" });
 }
 

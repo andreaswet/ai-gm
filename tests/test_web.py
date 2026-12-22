@@ -9,6 +9,7 @@ import zipfile
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
+from dataclasses import replace
 from html import unescape
 from io import BytesIO
 from pathlib import Path
@@ -3231,3 +3232,32 @@ def test_two_copies_of_one_turn_sent_at_once_play_one_turn(web_config: Path) -> 
             assert two.result(timeout=10).status_code == 303
         page = client.get(play_url).text
         assert 'aria-label="Turn 1"' in page and 'aria-label="Turn 2"' not in page
+
+
+def test_last_time_recap_is_ready_after_a_story_so_far(web_config: Path) -> None:
+    """#868: once a story so far exists, the play page carries a hidden "Last time" card
+    above the latest turn, which the page's script shows after a break (D-224)."""
+
+    def providers(text: str) -> Providers:
+        base = fake_providers(text)
+        story = Completion("You crossed the river and met Brenna.", Usage(0, 0, 0.0))
+        return replace(base, summary=FakeProvider([story]))
+
+    with TestClient(
+        create_app(providers_factory=providers), base_url="https://testserver"
+    ) as client:
+        token = login(client)
+        create_campaign(client, token)
+        client.post("/campaigns/first/turn", data={"action": "step 1", "csrf": token})
+        early = client.get("/campaigns/first").text
+        assert 'id="recap"' not in early  # no story yet
+        assert 'data-recap-key="first"' in early  # visits are kept from the start
+        for n in range(2, 6):
+            client.post("/campaigns/first/turn", data={"action": f"step {n}", "csrf": token})
+        page = client.get("/campaigns/first").text
+
+    card = page.split('<aside class="recap"', 1)[1].split("</aside>", 1)[0]
+    assert ' data-recap-turn="5" hidden>' in card
+    assert "Last time" in card and "You crossed the river and met Brenna." in card
+    assert "Play on" in card and "Your jobs" not in card  # no accepted job yet
+    assert page.index('<aside class="recap"') < page.index('id="latest-turn"')

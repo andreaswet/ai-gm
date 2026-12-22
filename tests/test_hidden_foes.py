@@ -193,6 +193,8 @@ def test_two_battle_shouts_last_until_each_shouter_s_next_turn() -> None:
     assert fight["rally"] == ["boss", "rook"]
     assert RS._rally(fight, changes, "rook") == ["Boss's battle shout"]
     assert RS._rally(fight, changes, "boss") == ["Rook's battle shout"]
+    changes.set("boss", "hp", 0)  # a fallen shouter's shout ends with it
+    assert RS._rally(fight, changes, "rook") == []
 
 
 def test_a_foe_still_hiding_is_left_out_of_the_narration() -> None:

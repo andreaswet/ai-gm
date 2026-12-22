@@ -4385,14 +4385,16 @@ class D20:
 
     def _rally(self, fight: JSON | None, changes: _Changes, eid: str) -> list[str]:
         """A boon from another fighter's battle shout on ``eid``'s side, still ringing
-        until the shouter's next turn (D-208)."""
+        until the shouter's next turn, or until the shouter falls (D-208)."""
         if fight is None:
             return []
         side = self._party(fight, eid, changes[eid])
         return [
             f"{changes.name(by)}'s battle shout"
             for by in fight.get("rally", [])
-            if by != eid and self._party(fight, by, changes[by]) == side
+            if by != eid
+            and self._party(fight, by, changes[by]) == side
+            and fights.can_fight(fight, by, changes[by])  # a fallen shouter's shout ends
         ]
 
     @staticmethod

@@ -135,7 +135,8 @@ def _ways_told(
         legs = {m: float(route[m]["length"]) for m in ("water", "land") if route and route.get(m)}
         if name and legs:
             names[name.casefold()] = (name, legs)
-    units = {w.unit.casefold() for w in atlas.maps.values()}
+    # The map's unit, singular or plural: "1 mile" and "150 miles" both count.
+    units = {re.escape(w.unit.casefold().removesuffix("s")) + "s?" for w in atlas.maps.values()}
     given: dict[str, list[bool]] = {}
     for sentence in re.split(r"(?<=[.!?])\s+", narration.casefold()):
         spots = [
@@ -146,7 +147,7 @@ def _ways_told(
         if not spots:
             continue
         for unit in units:
-            for m in re.finditer(rf"(?<![\w.])(\d+(?:\.\d+)?)\s*{re.escape(unit)}\b", sentence):
+            for m in re.finditer(rf"(?<![\w.])(\d+(?:\.\d+)?)\s*{unit}\b", sentence):
                 _, key = min(spots, key=lambda spot: abs(spot[0] - m.start()))
                 after = sentence[m.end() : m.end() + 20]
                 modes = [mode for mode, words in _MODES.items() if any(w in after for w in words)]

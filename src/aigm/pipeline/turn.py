@@ -54,6 +54,7 @@ from aigm.llm import (
 )
 from aigm.memory import EntityRecord, RetrievedMemory
 from aigm.pipeline.aims import aim_brief, foe_purposes_brief
+from aigm.pipeline.alert import alert_deltas, guarded_surprise
 from aigm.pipeline.apply import _apply_checked, _committed_delta
 from aigm.pipeline.appointments import (
     appointment_deltas,
@@ -883,6 +884,10 @@ class TurnPipeline:
             defender = action.actor if action and action.actor in state.entities else acting
             foes = start_foes_in(state, _parse_foes(data, state, defender, turn))
             surprise = _parse_surprise(data, state, pcs, foes, turn)
+            # A place on guard after noise changes who strikes first (D-220).
+            surprise = guarded_surprise(
+                state, self.ruleset.clock_units(), surprise, [f.id for f in foes], pcs
+            )
             if action is not None:
                 action = replace(action, foes=foes, surprise=surprise)
         else:
@@ -1821,6 +1826,14 @@ class TurnPipeline:
             if r is not None and r.details.get("setback") in (1, 2)
         ]  # the worst of everyone's rolls this turn, not their sum
         setback = max(setbacks, default=None)
+        noise = max(
+            (
+                r.details["noise"]
+                for r in (resolution, *parts)
+                if r is not None and r.details.get("noise") in (1, 2)
+            ),
+            default=None,
+        )  # a failed sneak (D-220)
         cost_text = ""
         if (
             setback is not None
@@ -1939,7 +1952,10 @@ class TurnPipeline:
             moved_on = plan_upkeep(new_state, plans, clock_units)
             new_state = _apply_scene(self.ruleset, new_state, moved_on, turn, laid, dropped)
             plans = plans_of(new_state, self.hidden_plan)
-        brief += threat_text + arrivals_brief(arrival_lines)
+        began = bool(foes) and not state.fight  # a fight began here this turn
+        alerted, alert_text = alert_deltas(new_state, units, noise, began)  # D-220
+        new_state = _apply_scene(self.ruleset, new_state, alerted, turn, laid, dropped)
+        brief += threat_text + alert_text + arrivals_brief(arrival_lines)
         omen = None
         if isinstance(intent_out, dict) and isinstance(intent_out.get("omen"), dict):
             if omen_open(state, self.omens, self.goal, units):

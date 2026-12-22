@@ -102,6 +102,13 @@ def test_pathfinding_gets_a_bane_without_a_chart_and_a_boon_with_a_far_glass() -
     ]
 
 
+def test_a_pathfinder_who_stays_behind_leaves_the_hero_to_find_the_way() -> None:
+    # A ferryman named as the pathfinder is not travelling: the hero leads (#874).
+    result = _go(_state(), Scripted(5, 5), terrain="open", pathfinder="osk", **_start())
+    assert ["Wren", "Tracking 5 against 12"] in result.details["slip"]
+    assert "12 km covered" in result.summary
+
+
 def test_a_natural_success_doubles_the_distance() -> None:
     result = _go(_state(items={"Chart": 1}), Scripted(1), terrain="open", **_start())
     assert result.details["km"] == 24 and "shortcut" in result.summary

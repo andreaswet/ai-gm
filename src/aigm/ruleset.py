@@ -100,6 +100,12 @@ class Action:
     board: JSON | None = field(default=None, kw_only=True)
     """The square-grid board a fight that begins this turn is fought on (D-120), as
     ``aigm.core.board.Board.to_json`` gives it; set by the pipeline, ``None`` without one."""
+    route: JSON | None = field(default=None, kw_only=True)
+    """The way to the place ``params["to"]`` names, worked out by code from the setting's
+    map (D-217); set by the pipeline, ``None`` when either end is on no map. Keys: ``to``
+    (place ID), ``unit``, ``hex_size``, and ``water`` and ``land``, each ``None`` or
+    ``{"hexes", "length", "heading", "passes"}``. A ruleset takes a journey's length from
+    it instead of the model's."""
 
 
 @dataclass(frozen=True)
@@ -806,6 +812,15 @@ class Departures(Protocol):
         away from the foes in reach, or ``None`` when nothing holds them (#837). The
         pipeline plays it when the player's words say the character leaves the fight."""
         ...
+
+
+@runtime_checkable
+class Travels(Protocol):
+    """Optional: whether the party is part way along a journey (D-217). The scene's place
+    is then where they set out from, not where they are, so the game gives no spot on the
+    world map until they arrive."""
+
+    def under_way(self, state: JSON) -> bool: ...
 
 
 @runtime_checkable

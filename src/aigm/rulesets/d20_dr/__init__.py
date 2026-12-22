@@ -1048,7 +1048,7 @@ class D20DR:
         if block.get("broken"):
             why = f"{changes.name(here)}'s crew has broken and takes no orders"
             return Resolution(False, why)
-        voyage.sail_day(self.pack.sea, changes, here, block, action.params, dice)
+        voyage.sail_day(self.pack.sea, changes, here, block, action.params, dice, action.route)
         summary = f"{changes.name(here)} sails for a day"
         return Resolution(True, summary, deltas=changes.deltas, details={"notes": changes.notes})
 

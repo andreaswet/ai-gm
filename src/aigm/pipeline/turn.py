@@ -41,6 +41,7 @@ from aigm.core import (
 )
 from aigm.core.board import Board, board_for_place, describe, generic_board
 from aigm.core.names import entity_title
+from aigm.core.worldmap import Atlas
 from aigm.dice import BACKGROUND, Dice
 from aigm.llm import (
     Completion,
@@ -92,6 +93,7 @@ from aigm.pipeline.bonds import (
     bonds_brief,
 )
 from aigm.pipeline.changes import change_deltas, ending_brief, return_brief
+from aigm.pipeline.charts import map_brief, with_route
 from aigm.pipeline.companions import bond, companion_deltas, travelling_companions
 from aigm.pipeline.crimes import crime_deltas, crimes_brief
 from aigm.pipeline.deaths import dead, death_deltas
@@ -386,6 +388,7 @@ from aigm.ruleset import (
     Sessions,
     StateDelta,
     StoryOnly,
+    Travels,
     UnknownTargetError,
 )
 
@@ -491,6 +494,8 @@ class TurnPrompts:
     rumors: str = field(default_factory=lambda: load_fragment("rumors", 1))
     """How to offer a rumor, added to the narrator's brief with one rumor (D-127)."""
     leads: str = field(default_factory=lambda: load_fragment("leads", 1))
+    map: str = field(default_factory=lambda: load_fragment("map", 1))
+    """The map's distances and headings, added to the narrator's brief (D-217)."""
     """How to name the places the party's leads go to, added to the narrator's brief (D-177)."""
     encounter: str = field(default_factory=lambda: load_fragment("encounter", 2))
     """An encounter from the setting's table, added to the narrator's brief (D-128)."""
@@ -747,6 +752,8 @@ class TurnPipeline:
     """The setting's free secrets, not tied to a place (D-195)."""
     adventure_kinds: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     """The setting's own words for an adventure's kind, added to the general lists (D-195)."""
+    atlas: Atlas | None = None
+    """The setting's world maps that code reads its geography from (D-217)."""
 
     def run(
         self,
@@ -897,6 +904,8 @@ class TurnPipeline:
         board = self._fight_board(state, foes, dice, data, turn)
         if action is not None and board is not None:
             action = replace(action, board=board)
+        if action is not None and not self._under_way(state):  # the way there by map (D-217)
+            action = with_route(action, state, self.atlas)
 
         who = action.actor if action is not None else acting
         plan = _Plan(actor, pressed, pcs, data, action, foes, acting, surprise, board)
@@ -2045,6 +2054,8 @@ class TurnPipeline:
         rumor = offered_rumor(new_state, self.rumors, new_state.pcs(self.player_id))
         brief += rumors_brief(new_state, rumor, self.prompts.rumors)
         brief += leads_brief(new_state, lead_sites(new_state, self.rumors), self.prompts.leads)
+        if not self._under_way(new_state):  # part way along, the scene is where they set out
+            brief += map_brief(new_state, self.atlas, self.prompts.map, player_input)
         tellers = [e for e in new_state.scene.present if e not in pcs_now]
         plan_text, plan_offer = plan_brief(
             new_state, plans, tellers, self.prompts.plan, quiet=quiet
@@ -2865,6 +2876,10 @@ class TurnPipeline:
         log.info("turn %d: %s leaves the fight: %s", turn, who, flight.kind)
         return flight
 
+    def _under_way(self, state: GameState) -> bool:
+        """The party is part way along a journey, so its spot on the map is unknown (D-217)."""
+        return isinstance(self.ruleset, Travels) and self.ruleset.under_way(state.to_json())
+
     def _departure_refusal(self, before: GameState, state: GameState, to: str) -> str | None:
         """Why the rules keep the party from going to ``to`` on the narration alone."""
         if not isinstance(self.ruleset, Departures):
@@ -2957,6 +2972,7 @@ def replay(
     player_id: str,
     retrieve_k: int = 8,
     names: Mapping[str, tuple[str, ...]] | None = None,
+    atlas: Atlas | None = None,
 ) -> TurnResult:
     """Re-run a stored turn from the state before it, its seed and its logged LLM output.
 
@@ -2966,7 +2982,9 @@ def replay(
     ``memory`` receives the replayed writes; pass a scratch store to leave the
     campaign untouched. The player's picks at a waiting roll are made again in
     order (D-038). Pass the setting's ``names``
-    to swap overused names as the turn did (#232).
+    to swap overused names as the turn did (#232), and its ``atlas`` so an action bound
+    for a place on the map takes the same way there (D-217); a pressed action keeps the
+    way it was stored with.
     """
     scripted: dict[str, list[Completion]] = {role: [] for role in (*ROLES, "sheet", SUMMARY, PREP)}
     for call in event.llm_calls:
@@ -2984,6 +3002,7 @@ def replay(
         providers = replace(providers, prep=FakeProvider(scripted[PREP]))
     pipeline = TurnPipeline(ruleset, providers, memory, prompts, player_id, retrieve_k)
     pipeline.names = names or {}
+    pipeline.atlas = atlas
     actor = event.action.actor if event.action else None
     if event.resolution is not None:
         details = event.resolution.details

@@ -292,3 +292,18 @@ def test_specialists_join_and_leave_and_lift_morale(rs):
     left = _apply(joined, _do(rs, joined, "crew_specialist", remove="purser"))
     assert _ship(left)["specialists"] == []
     assert not _do(rs, left, "crew_morale", Script(1, 1)).success
+
+
+def test_the_maps_route_sets_the_voyage(rs):
+    """A route worked out from the setting's map replaces the model's length (D-217)."""
+    state = _state(rs, food=5, water=5, rum=5)
+    route = {
+        "to": "rot",
+        "unit": "miles",
+        "hex_size": 25.0,
+        "water": {"hexes": 7, "length": 175.0, "heading": "north-west", "passes": []},
+        "land": None,
+    }
+    action = Action("sail", "ann", {"to": "Port Rot", "hexes": 2, "heading": "south"}, route=route)
+    day = rs.resolve(action, state, Script(2))
+    assert any("north-west toward Port Rot; 4 hex(es) to go" in n for n in day.details["notes"])

@@ -1,0 +1,155 @@
+"""What the setting's map tells the game master, worked out by code (D-217).
+
+Code finds the party on the setting's world maps through the place it stands in, and
+hands the narrator a few lines: where the party is, the places near it with the heading and
+the way there, and any place on the map the player named this turn. An action bound
+``to`` a place on the map carries the way there as :attr:`Action.route`, so a ruleset
+takes a voyage's or journey's length from code instead of the model (golden rule 7).
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import replace
+from string import Template
+
+from aigm.core import GameState, entity_title
+from aigm.core.hexes import Hex
+from aigm.core.worldmap import Atlas, WorldMap, heading
+from aigm.ruleset import JSON, Action
+
+NEAR = 8
+"""How many hexes away a place still counts as near."""
+MAX_LINES = 8
+"""The most places the brief lists."""
+
+
+def here_on_map(state: GameState, atlas: Atlas) -> tuple[WorldMap, Hex, str] | None:
+    """The map, hex and place the party is at: the most specific place of the scene's
+    chain that stands on a map. A region's hex only marks where its name goes, so a party
+    out in a region, such as a ship at sea on a voyage, has no known spot."""
+    for place in state.place_chain(state.scene.location):
+        if place.scale == "region":
+            return None
+        if (found := atlas.where(place.id)) is not None:
+            return found[0], found[1], place.id
+    return None
+
+
+def _leg(world: WorldMap, start: Hex, end: Hex, *, by_water: bool) -> JSON | None:
+    route = world.route(start, end, by_water=by_water)
+    if route is None:
+        return None
+    return {
+        "hexes": len(route.hexes) - 1,
+        "length": route.length,
+        "heading": heading(start, end),
+        "passes": list(route.passes),
+    }
+
+
+def route_to(state: GameState, atlas: Atlas, place_id: str) -> JSON | None:
+    """The way from the party to a place on the map, by water and by land, or ``None``
+    when the party or the place is on no map. Between two maps only lengths are known."""
+    here, there = here_on_map(state, atlas), atlas.where(place_id)
+    if here is None or there is None or here[2] == place_id:
+        return None
+    (world, start, from_id), (other, end) = here, there
+    out: JSON = {"to": place_id, "unit": world.unit, "hex_size": world.hex_size}
+    for mode, by_water in (("water", True), ("land", False)):
+        if world.id == other.id:
+            out[mode] = _leg(world, start, end, by_water=by_water)
+        elif (length := atlas.travel(from_id, place_id, by_water=by_water)) is not None:
+            hexes = round(length / world.hex_size)
+            out[mode] = {"hexes": hexes, "length": length, "heading": None, "passes": []}
+        else:
+            out[mode] = None
+    return out if out["water"] or out["land"] else None
+
+
+def _named(state: GameState, name: str) -> str | None:
+    """The place with this ID or name, if the game holds one."""
+    key = name.strip().casefold()
+    for entity in state.entities.values():
+        if entity.kind == "place" and key in (
+            entity.id.casefold(),
+            _title(state, entity.id).casefold(),
+        ):
+            return entity.id
+    return None
+
+
+def with_route(action: Action, state: GameState, atlas: Atlas | None) -> Action:
+    """``action`` with the way to the place its ``to`` names, when both ends are on a map."""
+    to = action.params.get("to")
+    if action.route is not None:
+        return action  # a pressed or replayed action keeps the way it was given
+    if atlas is None or not isinstance(to, str) or (place := _named(state, to)) is None:
+        return action
+    route = route_to(state, atlas, place)
+    return replace(action, route=route) if route is not None else action
+
+
+def _title(state: GameState, place_id: str) -> str:
+    entity = state.entities.get(place_id)
+    return (entity_title(entity.attrs) if entity else None) or place_id
+
+
+def _way(state: GameState, route: JSON, unit: str) -> str | None:
+    parts = []
+    for mode, words in (("water", "by sea"), ("land", "overland")):
+        leg = route.get(mode)
+        if not leg:
+            continue
+        text = f"{leg['length']:g} {unit} {words} ({leg['hexes']} hexes)"
+        if leg["passes"]:
+            text += ", passing " + ", ".join(leg["passes"])
+        parts.append(text)
+    if not parts:
+        return None
+    leg = route.get("water") or route.get("land")
+    toward = f"{leg['heading']}, " if leg and leg.get("heading") else ""
+    return f"- {_title(state, route['to'])}: {toward}" + "; or ".join(parts) + "."
+
+
+def map_brief(state: GameState, atlas: Atlas | None, guide: str, said: str = "") -> str:
+    """The narrator's map lines after ``guide``, the map prompt, or nothing when the party
+    is on no map (D-217)."""
+    if atlas is None or (here := here_on_map(state, atlas)) is None:
+        return ""
+    world, at, place_id = here
+    chain = {p.id for p in state.place_chain(state.scene.location)}
+    land = world.land(at)
+    where = [land.type] if land else []
+    if world.is_coast(at):
+        where.append("on the coast")
+    where += [f.name for f in world.features_at(at)]
+    text = Template(guide.strip()).safe_substitute(
+        place=_title(state, place_id),
+        map=world.name,
+        where=f" ({', '.join(where)})" if where else "",
+    )
+    lines = [text]
+    near = [pid for pid, _ in world.places_near(at, NEAR) if pid not in chain]
+    asked = _asked_about(state, atlas, said, chain)  # first, so the limit never drops them
+    listed = 0
+    for pid in dict.fromkeys([*asked, *near]):
+        if pid not in state.entities or listed >= MAX_LINES:
+            continue
+        route = route_to(state, atlas, pid)
+        if route is not None and (line := _way(state, route, world.unit)) is not None:
+            lines.append(line)
+            listed += 1
+    return "\n\n" + "\n".join(lines)
+
+
+def _asked_about(state: GameState, atlas: Atlas, said: str, skip: set[str]) -> list[str]:
+    """Places on a map the player named this turn, beyond those listed anyway."""
+    text = said.casefold()
+    found = []
+    for world in atlas.maps.values():
+        for pid in world.places:
+            name = _title(state, pid).casefold()
+            if pid not in skip and re.search(rf"\b{re.escape(name)}\b", text):
+                found.append(pid)
+    return found

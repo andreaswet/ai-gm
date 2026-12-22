@@ -126,6 +126,9 @@ characters.
   above the turn where play stopped: the story so far, then up to three accepted jobs,
   then "Play on". It scrolls with the story, never floats, and never takes focus on load
   (D-224). It is story content, so §4's 40% limit for open panels does not apply to it.
+- A line that starts with "?" asks the GM a question instead of playing a turn. The
+  answer shows under the latest turn as "You asked the GM", in the story column, until
+  the next turn; the composer's hint says so (D-223).
 - A campaign's pages show the tabs Play, Sheet and Map (when there is a map) and a
   cogwheel in the top bar, not the campaign's name. The cogwheel opens the settings
   menu: "All campaigns", then People and Story, then the settings (D-175).

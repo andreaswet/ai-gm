@@ -9,6 +9,7 @@ from aigm.core.hexes import FACINGS
 from aigm.core.names import initial
 from aigm.memory import OldCampaignError
 from aigm.pipeline.bonds import LEVELS as BOND_LEVELS
+from aigm.pipeline.questions import question_text
 from aigm.ruleset import IntentError, RulesPackError
 from aigm.session.campaign import (
     INTENT_ERROR_MESSAGE,
@@ -80,6 +81,7 @@ from aigm.session.settings import (
 )
 
 __all__ = [
+    "question_text",
     "MAX_PARTY",
     "OPENING_SCENE",
     "INTENT_ERROR_MESSAGE",

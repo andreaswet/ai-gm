@@ -70,6 +70,7 @@ from aigm.session import (
     load_setting,
     picture_slug,
     portrait_ids,
+    question_text,
     read_portrait,
     read_rules_picture,
     remove_portrait,
@@ -116,6 +117,8 @@ TESTING_COOKIE = "aigm_testing"
 """Browser cookie for testing mode (D-020): display only, for every campaign."""
 TESTING_SECONDS = 365 * 24 * 60 * 60
 LOG = logging.getLogger(__name__)
+QUESTION_LIMIT = 2000
+"""The longest question to the GM, in characters (D-223)."""
 PackInstaller = Callable[..., None]
 """Installs an uploaded pack ZIP: ``(source, data_dir, *, available_bytes)``."""
 Field = Annotated[str, Form()]
@@ -611,6 +614,7 @@ def create_app(
             latest=latest,
             usage=session.usage(),
             recap="" if session.ended else session.last_time(),  # "Last time" (#868)
+            asked=None if session.waiting() else session.asked(),  # D-223
             narrator=session.narrator_input(),
             scene=scene,
             # The place's description shows in the turn that arrived there, when that turn
@@ -1157,6 +1161,8 @@ def create_app(
                 action = "\n".join(f"{names[pc]}: {text}" for pc, text in given)
                 actor = given[0][0]
             text = action.strip()
+            if (question := question_text(text)) is not None:  # a question to the GM (D-223)
+                return ask_gm(request, name, session, action, question)
             if not 1 <= len(text) <= 8000:
                 return play_page(
                     request,
@@ -1185,6 +1191,36 @@ def create_app(
                     error="The turn could not be completed. Try again.",
                 )
         return after_turn(request, name, result)
+
+    def ask_gm(
+        request: Request, name: str, session: CampaignSession, action: str, question: str
+    ) -> Response:
+        """Answer a line that starts with "?" outside the story, then show the play page
+        with the answer under the latest turn. Nothing is played or saved (D-223)."""
+        if not 1 <= len(question) <= QUESTION_LIMIT:
+            return play_page(
+                request,
+                name,
+                session,
+                action=action,
+                status_code=400,
+                error=f"Write a question of up to {QUESTION_LIMIT:,} characters after the ?.",
+            )
+        try:
+            session.ask(question)
+        except CampaignEndedError as exc:
+            return play_page(request, name, session, status_code=409, error=str(exc))
+        except Exception as exc:  # provider SDK failures can cross this boundary too
+            LOG.warning("Question failed for campaign %s: %s", name, exc)
+            return play_page(
+                request,
+                name,
+                session,
+                action=action,
+                status_code=503,
+                error="The question could not be answered. Try again.",
+            )
+        return RedirectResponse(request.url_for("play", name=name).path + "#asked", status_code=303)
 
     @app.post("/campaigns/{name}/undo")
     def undo(request: Request, name: str, turn: Field = "", csrf: Field = "") -> Response:

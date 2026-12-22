@@ -811,6 +811,9 @@ _locks: dict[Path, threading.RLock] = {}
 _locks_guard = threading.Lock()
 _waiting: dict[Path, Waiting] = {}
 _refusals: dict[Path, tuple[int, str]] = {}
+_answers: dict[Path, tuple[int, str, str]] = {}
+"""The latest question to the GM per campaign: ``(turn, question, answer)``, shown until the
+next turn. Not saved: a question is not a turn (D-223)."""
 """The rules' reason for the latest refused turn, shown after the page reloads (#559)."""
 """Turns paused at a waiting roll, by campaign file. Kept in memory only, under the
 campaign's lock: a restart drops them and the player sends the action again (D-038)."""
@@ -1486,6 +1489,21 @@ class CampaignSession:
         Empty before the first one is written. No model call."""
         with self._open() as store:
             return latest_story(store, store.usage_totals().turns)
+
+    def ask(self, question: str) -> str:
+        """Answer a question to the GM outside the story (D-223): no turn, no dice, no time
+        passes, nothing saved. Raises ``CompletionError`` if the model fails."""
+        with self._open() as store:
+            if self._ended():
+                raise CampaignEndedError
+            answer = self._pipeline(store, question).answer(self._state, question, _for_player)
+            _answers[self.path.resolve()] = (self._state.turn, question, answer)
+        return answer
+
+    def asked(self) -> tuple[str, str] | None:
+        """The question asked since the latest turn and its answer, if this server saw it."""
+        kept = _answers.get(self.path.resolve())
+        return (kept[1], kept[2]) if kept and kept[0] == self._state.turn else None
 
     def usage(self) -> UsageView:
         """Turns played and model cost and tokens summed over the campaign."""

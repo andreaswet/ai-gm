@@ -212,6 +212,7 @@ from aigm.pipeline.minds import (
     people_brief,
     people_sheets,
 )
+from aigm.pipeline.mix import MIX_TURNS, play_mix
 from aigm.pipeline.names import rarer_names
 from aigm.pipeline.orders import (
     PERSUADED,
@@ -485,7 +486,7 @@ class TurnPrompts:
     sheet: PromptTemplate = field(default_factory=lambda: load_prompt("sheet", 4))
     sheet_more: PromptTemplate = field(default_factory=lambda: load_prompt("sheet_more", 3))
     summary: PromptTemplate = field(default_factory=lambda: load_prompt("summary", 1))
-    prep: PromptTemplate = field(default_factory=lambda: load_prompt("prep", 6))
+    prep: PromptTemplate = field(default_factory=lambda: load_prompt("prep", 7))
     """Writes the next adventure (D-195)."""
     secrets: str = field(default_factory=lambda: load_fragment("secrets", 1))
     """Unfound secrets that fit the scene, in the narrator's brief (#768)."""
@@ -2739,6 +2740,8 @@ class TurnPipeline:
         table = region_table(state, self.new_places)
         roll = roll_table(table, self.tables, dice, "new site") if table is not None else ""
         slots = prep_slots(state, self.hidden_plan, pcs, now, story, roll)
+        # What the player chose lately, as a weight for the next adventure (#869).
+        slots["play_mix"] = play_mix(self.memory.recent_events(MIX_TURNS)) or "(too early to tell)"
         messages = self.prompts.prep.render(**slots)
         kinds = kinds_with(self.adventure_kinds)
         try:

@@ -104,7 +104,7 @@ SNAPSHOT_CASES = [
     ),
     (
         "prep",
-        6,
+        7,
         {
             "today": "3",
             "party": "Wren",
@@ -119,6 +119,7 @@ SNAPSHOT_CASES = [
             "campaign_wanted": "2",
             "more_moves": "none",
             "site_roll": "Natural cave (Damp walls)",
+            "play_mix": "Of the last 20 turns: 4 fighting, 10 talking, 6 other things.",
             "player_facts": "- wren (Wren): Wren's father drowned in the mill race.",
         },
     ),
@@ -137,7 +138,7 @@ def test_only_the_loaded_prompt_versions_are_kept() -> None:
         "sheet.v4.md",
         "sheet_more.v3.md",
         "summary.v1.md",
-        "prep.v6.md",
+        "prep.v7.md",
         "changed.v1.md",
         "ending.v1.md",
         "secrets.v1.md",

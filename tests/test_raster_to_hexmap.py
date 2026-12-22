@@ -58,6 +58,14 @@ def test_a_made_up_island_becomes_land_with_its_name_and_port(tmp_path: Path) ->
                 "properties": {"name": None, "kind": "island"},
                 "geometry": {"type": "Polygon", "coordinates": [ring]},
             },
+            {  # a reef line running far past the map's edges
+                "properties": {"name": "Long Reef", "kind": "reef"},
+                "geometry": {"type": "LineString", "coordinates": [[lon - 9, lat], [lon + 9, lat]]},
+            },
+            {  # a bank around a deep hole where the island stands
+                "properties": {"name": "Ring Bank", "kind": "bank"},
+                "geometry": {"type": "Polygon", "coordinates": [_square(lon, lat, 0.4), ring]},
+            },
         ]
     }
     (tmp_path / "outlines.geojson").write_text(json.dumps(outlines))
@@ -74,8 +82,19 @@ def test_a_made_up_island_becomes_land_with_its_name_and_port(tmp_path: Path) ->
     assert any(
         world.land((c, r)).type == "reef" for c in range(world.width) for r in range(world.height)
     )
-    (isle,) = world.features
-    assert isle.name == "Made Isle" and spot in isle.hexes
+    features = {f.name: f for f in world.features}
+    assert set(features) == {"Made Isle", "Long Reef", "Ring Bank"}
+    assert spot in features["Made Isle"].hexes and features["Long Reef"].hexes
+    assert spot not in features["Ring Bank"].hexes and features["Ring Bank"].hexes
+
+
+def _square(lon: float, lat: float, half: float) -> list[list[float]]:
+    return [
+        [lon - half, lat - half],
+        [lon + half, lat - half],
+        [lon + half, lat + half],
+        [lon - half, lat + half],
+    ]
 
 
 def _inverse(proj, x: float, y: float) -> tuple[float, float]:  # noqa: ANN001

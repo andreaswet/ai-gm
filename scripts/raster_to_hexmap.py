@@ -217,6 +217,9 @@ def convert(grid_dir: Path, outlines: Path, places: Path, name: str) -> str:
             if c0 >= c1 or r0 >= r1:
                 continue
             inside = _inside(xs[r0:r1, c0:c1], ys[r0:r1, c0:c1], ring)
+            for hole in polygon[1:]:  # interior rings are not part of the shape
+                hole_ring = [proj.forward(lon, lat) for lon, lat in hole]
+                inside &= ~_inside(xs[r0:r1, c0:c1], ys[r0:r1, c0:c1], hole_ring)
             sub = hc[r0:r1, c0:c1], hr[r0:r1, c0:c1]
             if kind == "bank":
                 k = (sub[0] * height + sub[1])[inside]
@@ -233,6 +236,7 @@ def convert(grid_dir: Path, outlines: Path, places: Path, name: str) -> str:
             found |= {(int(c), int(r)) for c, r in zip(sub[0][pick], sub[1][pick], strict=True)}
             if not found:
                 found |= set(_hex_of(hexes, sum(rx) / len(rx), sum(ry) / len(ry)))
+        found = {(c, r) for c, r in found if 0 <= c < width and 0 <= r < height}
         if found:
             features.append((fname, kind, sorted(found)))
 

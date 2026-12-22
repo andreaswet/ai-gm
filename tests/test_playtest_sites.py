@@ -60,6 +60,7 @@ def test_the_way_check_wants_code_s_length_for_each_place_named(pack: SettingPac
     cases = {
         f"Thorn Landing is {length} miles off.": True,
         "Thorn Landing is 3 miles off.": False,
+        f"Thorn Landing is {length} miles off. Thorn Landing is 3 miles off.": False,
         f"Thorn Landing is 3 miles off, and a berth costs {length} pence.": False,
         f"Thornkey lies {length} miles east, Thorn Landing {home} miles.": length == home,
         "The sea is calm, and Thorn Landing is quiet.": False,

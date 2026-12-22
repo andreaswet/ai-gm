@@ -142,6 +142,6 @@ def _ways_told(
                 _, key = min(spots, key=lambda spot: abs(spot[0] - m.start()))
                 given.setdefault(key, []).append(m.group(1))
     return [
-        (names[key][0], " or ".join(names[key][1]), any(n in names[key][1] for n in said))
+        (names[key][0], " or ".join(names[key][1]), all(n in names[key][1] for n in said))
         for key, said in given.items()
     ]

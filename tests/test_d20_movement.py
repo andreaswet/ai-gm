@@ -183,8 +183,16 @@ def test_a_foe_in_reach_keeps_the_party_from_walking_off() -> None:
 
 
 def test_a_flight_from_a_foe_in_reach_is_moving_away() -> None:
-    """#837: a typed flight with a foe in reach is the move away, with its evade roll."""
+    """#837: a typed flight in a fight is the move away, with its evade roll in melee."""
     flight = RS.flight("pc", _state(0))
-    assert flight is not None and (flight.kind, flight.params) == ("move", {})
-    assert RS.flight("pc", _state(25)) is None  # nothing holds the character
+    assert flight is not None and (flight.kind, flight.params) == ("move", {"flee": True})
     assert RS.flight("pc", {**_state(0), "fight": None}) is None
+
+
+def test_a_flight_that_ends_out_of_reach_gets_away() -> None:
+    """D-227: moving away on a flight, out of every foe's reach, gets the party away."""
+    state = _state(0)
+    away = RS.resolve(RS.flight("pc", state), state, Dice(1))
+    assert away.details["escaped"] is True and "gets away" in away.summary
+    plain = RS.resolve(Action("move", "pc"), state, Dice(1))  # a step back, no flight
+    assert "escaped" not in plain.details

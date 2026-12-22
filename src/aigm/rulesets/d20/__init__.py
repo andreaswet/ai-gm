@@ -345,6 +345,10 @@ ABILITY = "ability:"
 """A push option that uses a ``free_push`` ability instead of a condition (D-108)."""
 CLOSE_SHOT = 2
 """Meters within which a shot at the target has a bane (issue #338)."""
+FLEE = "flee"
+"""A move's param: the player's words leave the fight (#837, D-227)."""
+ESCAPED = "escaped"
+"""A move's detail: the flight left the party out of every foe's reach (D-227)."""
 ACTIONS = (
     "test",
     "attack",
@@ -2584,7 +2588,10 @@ class D20:
         attacks: list[JSON] = []
         defence_slip: list[list[str]] = []
         foes = [f for f in action.foes if changes[f.id].get("kind") not in NOT_FIGHTERS]
-        if state.get("fight"):
+        escaped = not before and bool(details_in.get(ESCAPED))
+        if escaped:  # the party got out of every foe's reach: the fight is over (D-227)
+            foes = []
+        elif state.get("fight"):
             foes = self._newcomers(action, state, foes)
             if not foes:  # naming no foes doesn't end a fight (D-133)
                 foes = [Foe(e) for e in self._still_up(state)]
@@ -3611,7 +3618,7 @@ class D20:
                 changes.deltas.append(StateDelta("set", FIGHT_TARGET, "", after))
         elif existing and not before:
             # Nobody fights this turn: a fight left over from earlier is over.
-            details["outcome"] = "ended"
+            details["outcome"] = "escaped" if escaped else "ended"
             ids = [e for e in (*existing["pcs"], *existing["fighters"]) if e in state["entities"]]
             _come_to(changes, {e: changes[e] for e in ids})
             _fight_marks_end(changes, existing)
@@ -4440,11 +4447,15 @@ class D20:
             torn = _Changes(_applied(state, deltas))
             barb = kit.barb_hurt(self, torn, action.actor, True, harm)
             deltas = [*deltas, *torn.deltas]
+        party = [p for p in fight.get("pcs", [action.actor]) if p in chars]
+        if action.params.get(FLEE) and not toward:  # a flight out of reach gets away (D-227)
+            details[ESCAPED] = self._foe_in_reach({**state, "fight": fight}, party) is None
         return Resolution(
             not free,
             f"{name} {word} {target}{failed}"
             + (" behind their shield, using their action" if retreat else "")
-            + (f"; {barb}" if barb else ""),
+            + (f"; {barb}" if barb else "")
+            + (" and gets away" if details.get(ESCAPED) else ""),
             [*deltas, StateDelta("set", FIGHT_TARGET, "", fight)],
             {**details, "moved": meters + door, "dash": dash, "retreat": retreat},
         )
@@ -4953,9 +4964,13 @@ class D20:
         )
 
     def flight(self, actor: str, state: JSON) -> Action | None:
-        """Moving away from the foes, with the evade roll for leaving melee (D-035), while a
-        foe is in reach of ``actor`` (#837)."""
-        return Action("move", actor) if self._foe_in_reach(state, [actor]) else None
+        """Moving away from the foes, with the evade roll for leaving melee (D-035), for a
+        hero in the fight (#837). Out of every foe's reach after it, the party gets away and
+        the fight ends (D-227)."""
+        fight = state.get("fight")
+        if not fight or not self.pack.movement or actor not in fight.get("pcs", []):
+            return None
+        return Action("move", actor, {FLEE: True})
 
     def _foe_in_reach(self, state: JSON, pcs: list[str]) -> str | None:
         """A foe who can still fight and stands within its reach of one of ``pcs``."""
@@ -9137,6 +9152,11 @@ class D20:
             lines.append("The fight is over: every foe is down, gone or has given up.")
         elif details.get("outcome") == "ended":
             lines.append("The fight has ended: nobody is fighting now.")
+        elif details.get("outcome") == "escaped":
+            lines.append(
+                "The fight is over: the party got out of every foe's reach and away. "
+                "The foes don't follow this turn."
+            )
         elif details.get("outcome") == "lost":
             lines.append("The fight is over: nobody on the player's side can fight.")
         for quit in details.get("gave_up", []):

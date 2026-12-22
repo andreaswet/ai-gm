@@ -227,3 +227,43 @@ def test_a_typed_attack_ends_the_turn_so_the_next_one_is_not_refused(tmp_path: P
     assert second.intent_error is None
     assert "already used their action" not in (second.outcome or "")
     assert session._latest.action is not None and session._latest.action.kind == "attack"
+
+
+def test_a_flight_out_of_reach_ends_the_fight_and_the_party_leaves(tmp_path: Path) -> None:
+    """#876, D-227: a typed flight that leaves the party out of every foe's reach gets it
+    away. The fight ends there, so the move the story tells is not held by the foe."""
+
+    def providers(text: str) -> Providers:
+        if text != "run":
+            return _providers(text)
+        usage = Usage(0, 0, 0)
+        mill = {"kind": "place", "name": "Old Mill"}
+        extracted = {
+            "deltas": [{"op": "create", "target": "mill", "path": "", "value": mill}],
+            "scene": {"location": "mill", "came_along": []},
+        }
+        return Providers(
+            FakeProvider([Completion('{"kind":"freeform","foes":[],"leaves_fight":true}', usage)]),
+            FakeProvider([Completion("You run for the mill.", usage)]),
+            FakeProvider([Completion(json.dumps(extracted), usage)]),
+        )
+
+    data = tmp_path / "data"
+    shutil.copytree(SAMPLE, data / "rules" / "sample")
+    session = CampaignSession.create(
+        tmp_path / "c.sqlite3",
+        "d20",
+        "Wren",
+        4,
+        providers_factory=providers,
+        rules_pack="sample",
+        data_dir=data,
+    )
+    session.play_turn("look")
+    session.play_turn("fight")
+    view = session.play_turn("run")
+    assert view.outcome and "gets away" in view.outcome
+    assert "out of every foe's reach and away" in view.outcome
+    assert session._state.fight is None
+    assert session._state.scene.location == "mill"
+    assert "brute" not in session._state.scene.present

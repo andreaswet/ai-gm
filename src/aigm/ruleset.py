@@ -814,8 +814,10 @@ class Departures(Protocol):
 
     def flight(self, actor: str, state: JSON) -> Action | None:
         """The ruleset's action for ``actor`` getting away from the fight, such as moving
-        away from the foes in reach, or ``None`` when nothing holds them (#837). The
-        pipeline plays it when the player's words say the character leaves the fight."""
+        away from the foes, or ``None`` when it has none (#837). The pipeline plays it when
+        the player's words say the character leaves the fight; when the model picked an
+        action of the same kind, its params are added to that one. A flight that gets the
+        party away ends the fight in the ruleset (D-227)."""
         ...
 
 

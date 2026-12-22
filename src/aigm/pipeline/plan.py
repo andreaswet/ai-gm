@@ -7,7 +7,9 @@ the party saw and which news it heard, on the campaign record under ``plan``.
 - **Days, not turns.** Before each brief, every move whose day (counted from Day 1, in the
   ruleset's largest clock unit) has come is marked done. A move at the party's place, and
   the final move wherever the party is, comes "live": the narrator is offered it until the
-  extractor reports it shown or the party leaves.
+  extractor reports it shown or the party leaves. One that is not the final move counts as
+  shown after two turns on offer that were neither quiet nor in a fight, so a report that
+  missed it can't have the narrator replay it again and again (#836, D-211).
 - **Elsewhere.** A done move leaves its trace on its place, which the narrator sees there,
   and becomes news a person present may tell; the extractor marks it heard.
 - **Quiet scenes** (D-071) hold it back: the narrator is told to leave it out of a quiet
@@ -151,12 +153,21 @@ class Offer:
 
     live: tuple[str, ...] = ()
     news: str | None = None
+    lapse: tuple[str, ...] = ()
+    """Live moves that count as shown once offered on ``OFFERED_TURNS`` turns: not the
+    final one, and only on a turn neither quiet nor in a fight (#836, D-211)."""
+
+
+OFFERED_TURNS = 2
+"""A live move that is not the final one is offered on at most this many turns with no
+fight; then it counts as shown, so a missed report can't replay it for good (#836, D-211)."""
 
 
 def _record(state: GameState) -> JSON:
     record = (state.campaign or {}).get(PLAN)
     record = record if isinstance(record, dict) else {}
-    kept: JSON = {k: list(record.get(k, [])) for k in ("done", "live", "shown", "heard")}
+    keys = ("done", "live", "shown", "heard", "offered")
+    kept: JSON = {k: list(record.get(k, [])) for k in keys}
     for key in ("ended", "finished"):
         value = record.get(key)
         kept[key] = dict(value) if isinstance(value, dict) else {}
@@ -165,8 +176,8 @@ def _record(state: GameState) -> JSON:
 
 def _stored(record: JSON) -> JSON:
     """The record as saved: no ``ended`` or ``finished`` until a plan has ended, as before
-    D-195."""
-    return {k: v for k, v in record.items() if k not in ("ended", "finished") or v}
+    D-195, and no ``offered`` until a move was offered (#836, D-211)."""
+    return {k: v for k, v in record.items() if k not in ("ended", "finished", "offered") or v}
 
 
 def _set(state: GameState, record: JSON, plans: list[JSON] | None = None) -> StateDelta:
@@ -250,11 +261,17 @@ def _name(state: GameState, pid: str) -> str:
 
 
 def plan_brief(
-    state: GameState, plans: Sequence[Plan], tellers: Collection[str], guide: str
+    state: GameState,
+    plans: Sequence[Plan],
+    tellers: Collection[str],
+    guide: str,
+    *,
+    quiet: bool = False,
 ) -> tuple[str, Offer]:
     """Narrator context: the moves happening here, traces of done moves where the party is,
     one piece of news someone present may tell, and clues here; after ``guide``. One block
-    per plan, with at most one piece of news in all."""
+    per plan, with at most one piece of news in all. On a ``quiet`` turn or in a fight a
+    live move waits, so its turns on offer are not counted (#836, D-211)."""
     blocks: list[str] = []
     live_ids: list[str] = []
     news_id: str | None = None
@@ -265,7 +282,9 @@ def plan_brief(
         news_id = news_id or news
     if not blocks:
         return "", Offer()
-    offer = Offer(tuple(live_ids), news_id)
+    finals = {m.id for plan in plans for m in plan.moves if m.final}
+    lapse = () if quiet or state.fight else tuple(m for m in live_ids if m not in finals)
+    offer = Offer(tuple(live_ids), news_id, lapse)
     return f"\n{Template(guide).safe_substitute()}\n" + "\n".join(blocks), offer
 
 
@@ -332,7 +351,8 @@ def plan_deltas(
     report: object, state: GameState, offer: Offer
 ) -> tuple[list[StateDelta], list[tuple[object, str]]]:
     """Moves shown and news heard, as the extractor reports them, checked against what the
-    brief offered."""
+    brief offered. A move the report missed counts as shown after ``OFFERED_TURNS`` turns
+    on offer (#836, D-211)."""
     data = report if isinstance(report, dict) else {}
     record, bad = _record(state), []
     for key, allowed, into in (
@@ -345,6 +365,12 @@ def plan_deltas(
                 bad.append((row, f"{key} names only what the brief offered this turn"))
             elif row not in record[into]:
                 record[into].append(row)
+    for mid in offer.lapse:
+        if mid in record["shown"]:
+            continue
+        record["offered"].append(mid)
+        if record["offered"].count(mid) >= OFFERED_TURNS:
+            record["shown"].append(mid)
     return ([_set(state, record)] if record != _record(state) else []), bad
 
 

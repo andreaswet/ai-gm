@@ -84,9 +84,18 @@ class Scene:
     location: str | None = None
     present: list[str] = field(default_factory=list)
     summary: str = ""
+    came_from: str | None = None
+    """The place the party was at before it moved here, so the way back is known (D-192)."""
 
     def to_json(self) -> JSON:
-        return {"location": self.location, "present": list(self.present), "summary": self.summary}
+        data: JSON = {
+            "location": self.location,
+            "present": list(self.present),
+            "summary": self.summary,
+        }
+        if self.came_from is not None:
+            data["came_from"] = self.came_from
+        return data
 
     @classmethod
     def from_json(cls, data: JSON) -> Scene:
@@ -94,6 +103,7 @@ class Scene:
             location=data.get("location"),
             present=list(data.get("present", [])),
             summary=data.get("summary", ""),
+            came_from=data.get("came_from"),
         )
 
 

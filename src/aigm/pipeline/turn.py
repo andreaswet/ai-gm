@@ -2023,7 +2023,9 @@ class TurnPipeline:
         brief += rumors_brief(new_state, rumor, self.prompts.rumors)
         brief += leads_brief(new_state, lead_sites(new_state, self.rumors), self.prompts.leads)
         tellers = [e for e in new_state.scene.present if e not in pcs_now]
-        plan_text, plan_offer = plan_brief(new_state, plans, tellers, self.prompts.plan)
+        plan_text, plan_offer = plan_brief(
+            new_state, plans, tellers, self.prompts.plan, quiet=quiet
+        )
         brief += plan_text + task_text + return_text + errand_text
         changed_text, told = return_brief(new_state, self.prompts.changed)  # D-195
         new_state = _apply_scene(self.ruleset, new_state, told, turn, laid, dropped)

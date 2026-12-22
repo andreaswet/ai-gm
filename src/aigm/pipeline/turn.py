@@ -299,7 +299,18 @@ from aigm.pipeline.render import (
     _without_turns,
 )
 from aigm.pipeline.returns import QUIET_SCHEMA, parted_deltas, return_deltas
-from aigm.pipeline.sites import SITES, SITES_SCHEMA, site_deltas
+from aigm.pipeline.sites import (
+    LEARNED,
+    LEARNED_SCHEMA,
+    SITES,
+    SITES_SCHEMA,
+    false_brief,
+    false_leads,
+    learned_deltas,
+    open_leads,
+    site_deltas,
+    vague_sites,
+)
 from aigm.pipeline.stalls import (
     TALKING_SCHEMA,
     moves_brief,
@@ -506,6 +517,7 @@ class TurnPrompts:
     """How to offer a rumor, added to the narrator's brief with one rumor (D-127)."""
     leads: str = field(default_factory=lambda: load_fragment("leads", 1))
     map: str = field(default_factory=lambda: load_fragment("map", 1))
+    false_leads: str = field(default_factory=lambda: load_fragment("false_leads", 1))
     """The map's distances and headings, added to the narrator's brief (D-217)."""
     """How to name the places the party's leads go to, added to the narrator's brief (D-177)."""
     encounter: str = field(default_factory=lambda: load_fragment("encounter", 2))
@@ -585,7 +597,7 @@ class TurnPrompts:
         *,
         intent: int = 14,
         narrator: int = 14,
-        extractor: int = 27,
+        extractor: int = 28,
         foe: int = 3,
         foe_choice: int = 3,
         sheet: int = 4,
@@ -2068,7 +2080,9 @@ class TurnPipeline:
         brief += lore_brief(picked, self.prompts.lore)
         rumor = offered_rumor(new_state, self.rumors, new_state.pcs(self.player_id))
         brief += rumors_brief(new_state, rumor, self.prompts.rumors)
-        brief += leads_brief(new_state, lead_sites(new_state, self.rumors), self.prompts.leads)
+        leads = list(dict.fromkeys([*lead_sites(new_state, self.rumors), *open_leads(new_state)]))
+        brief += leads_brief(new_state, leads, self.prompts.leads)
+        brief += false_brief(new_state, false_leads(new_state), self.prompts.false_leads)
         if not self._under_way(new_state):  # part way along, the scene is where they set out
             brief += map_brief(new_state, self.atlas, self.prompts.map, player_input)
         tellers = [e for e in new_state.scene.present if e not in pcs_now]
@@ -2247,6 +2261,8 @@ class TurnPipeline:
             offered["rumors_heard"] = rumors_heard_schema(rumor)
         if self.atlas and here_on_map(new_state, self.atlas) and not self._under_way(new_state):
             offered[SITES] = SITES_SCHEMA
+        if vague_sites(new_state):  # D-217
+            offered[LEARNED] = LEARNED_SCHEMA
         if picked:  # lore the narrator saw may change for good (#43, D-173)
             offered[LORE_CHANGES] = LORE_CHANGE_SCHEMA
             last = extractor_messages[-1]
@@ -2438,6 +2454,10 @@ class TurnPipeline:
         made, bad_sites = site_deltas(output, new_state, atlas, dice)
         dropped += [DroppedDelta(row, reason) for row, reason in bad_sites]
         new_state = _apply_scene(self.ruleset, new_state, made, turn, extracted, dropped)
+        # A vague lead's spot told, or a made site reached (D-217).
+        sharpened, bad_spots = learned_deltas(output, new_state, atlas, narration)
+        dropped += [DroppedDelta(row, reason) for row, reason in bad_spots]
+        new_state = _apply_scene(self.ruleset, new_state, sharpened, turn, extracted, dropped)
         # Jobs people offer, accepted only in the player's own words (D-064). The giver's
         # standing counts as this turn's report leaves it, a first meeting too (D-219).
         felt_now = apply_deltas(new_state, relation_deltas(output, new_state, pcs)[0])
@@ -2963,6 +2983,7 @@ OPTIONAL_FIELDS: JSON = {
     "freed": FREED_SCHEMA,
     "rumors_heard": _RUMOR_ROWS,
     SITES: SITES_SCHEMA,
+    LEARNED: LEARNED_SCHEMA,
     LORE_CHANGES: LORE_CHANGE_SCHEMA,
     BARRIERS: BARRIER_SCHEMA,
 }

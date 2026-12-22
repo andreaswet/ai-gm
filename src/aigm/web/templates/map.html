@@ -38,7 +38,18 @@
       <img src="{{ picture }}" alt="Map of {{ campaign_map.name }}">
       {# On a phone a tap on the map, away from the dots, opens it full-screen to zoom (issue #453). #}
       <button class="map-full-open" type="button" data-opens="map-full" aria-haspopup="dialog" aria-label="Open the map full-screen"></button>
-      {% for point in campaign_map.points %}
+      {# Vague leads (D-217) first, as soft circles clipped to the picture, so a dot inside one stays on top. #}
+      {% set areas = campaign_map.points|selectattr("radius")|list %}
+      {% if areas %}
+      <div class="map-areas">
+        {% for point in areas %}
+        {% set goals = campaign_map.jobs.get(point.id, ()) %}
+        <a class="map-area" href="#map-place-{{ point.id }}" aria-label="{{ point.name }}, somewhere in this area{% if goals %}, job{% endif %}"
+           title="{{ point.name }} (somewhere in this area)" style="--x: {{ point.x }}%; --y: {{ point.y }}%; --r: {{ point.radius }}"></a>
+        {% endfor %}
+      </div>
+      {% endif %}
+      {% for point in campaign_map.points|rejectattr("radius") %}
         {% set goals = campaign_map.jobs.get(point.id, ()) %}
         <a class="map-dot{% if goals %} map-dot-job{% endif %}{% if point.made %} map-dot-made{% endif %}" href="#map-place-{{ point.id }}" aria-label="{{ point.name }}{% if goals %}, job{% endif %}"
            title="{{ point.name }}" style="--x: {{ point.x }}%; --y: {{ point.y }}%"></a>
@@ -55,10 +66,11 @@
     </dialog>
     {% if campaign_map.points %}
       <figcaption class="map-details">
-        <p class="section-note map-instructions">Choose a dot to read about a place.</p>
+        <p class="section-note map-instructions">Choose a dot{% if areas %} or a circle{% endif %} to read about a place.</p>
         {% for point in campaign_map.points %}
           <article class="map-place" id="map-place-{{ point.id }}" tabindex="-1"{% if point == campaign_map.marker %} data-current{% endif %}>
             <h2>{{ point.name }}</h2>
+            {% if point.radius %}<p class="map-place-area">Somewhere in this area</p>{% endif %}
             <p>{{ point.description }}</p>
             {% for goal in campaign_map.jobs.get(point.id, ()) %}<p class="map-job-goal">Job: {{ goal }}</p>{% endfor %}
           </article>

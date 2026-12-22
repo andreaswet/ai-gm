@@ -1,0 +1,1 @@
+Secret, for you only (D-217): code decided that what was promised at these places is false. Each place is real, but the thing told of isn't there, has moved, or is a trap. Never say so outright. Leave small signs a careful party can find, and when they get there, show it plainly.

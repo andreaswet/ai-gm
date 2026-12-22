@@ -337,7 +337,14 @@ the listed word nearest to what it is; a `description` of at most 40 words from
 the narration; and the `area` it lies in, as the narration gives it: the name
 of an island, reef or other feature on the map, or of a saved place it is near.
 Its ID is its name in lower case with underscores, so a job's `place` can name
-it. Leave `quest_sites` out when nobody told of a new place.
+it. Say which `lead` it is: `vague` when the teller gave only an area ("buried
+somewhere on Thornkey"), `exact` when they named the very place ("held at the old
+watchtower on the north point"). Put what the teller said, in at most 40 words,
+in `told`. Leave `quest_sites` out when nobody told of a new place.
+
+`spots_learned` is an optional field, open only when the message lists it. When
+the narration tells the party the exact spot of a place they knew only the area
+of, give its `site` ID and a `quote` of the narration's words that tell it.
 
 ## Things in the way
 

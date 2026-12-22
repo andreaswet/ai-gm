@@ -2799,7 +2799,7 @@ html:has(> body.web-play) { background: var(--leather-2); }
 }
 /* "Last time": the story so far after a break, in the story's own column (#868). */
 .web-play .recap { max-inline-size: var(--measure); margin-block: var(--space-3); padding: var(--space-3); border-inline-start: 3px solid var(--gold); border-radius: 0 var(--radius) var(--radius) 0; background: var(--facing-paper); color: var(--ink); }
-.web-play .recap .prose { font-size: 0.9375rem; font-style: normal; }
-.web-play .recap-jobs { margin: 0 0 var(--space-2); padding-inline-start: 1.25rem; }
+.web-play .recap .prose { margin-block-end: var(--space-2); font-size: 0.9375rem; font-style: normal; }
+.web-play .recap-jobs { margin: 0 0 var(--space-2); padding-inline-start: 1.25rem; font-size: 0.9375rem; }
 .web-play .recap-jobs span { display: block; }
 .web-play .recap .button { min-block-size: 2.75rem; }

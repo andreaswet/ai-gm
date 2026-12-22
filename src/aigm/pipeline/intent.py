@@ -44,6 +44,57 @@ LEAVES_SCHEMA: JSON = {
 }
 """Offered only in a fight: code plays the rules' own way out for a typed flight (#837)."""
 
+GOES_TO = "goes_to"
+HANDS_OVER = "hands_over"
+TRIES_SCHEMA: JSON = {
+    GOES_TO: {
+        "type": "string",
+        "description": "Only when the player's character tries to go to another place "
+        "this turn: that place's ID from the entities above, or its name. Leave out "
+        "otherwise.",
+    },
+    HANDS_OVER: {
+        "type": "array",
+        "description": "Only when the player's character tries this turn to pay, give, "
+        "lend, use up or drop coins or items they carry: one row each. Coins by the coin's "
+        "name, such as silver, with the number as count. Leave out otherwise.",
+        "items": {
+            "type": "object",
+            "required": ["id", "item", "change"],
+            "properties": {
+                "id": {"type": "string", "description": "The player character's ID."},
+                "item": {"type": "string"},
+                "change": {"enum": ["used", "dropped", "given", "lent"]},
+                "count": {"type": "integer", "minimum": 1},
+                "to": {"type": "string", "description": "For given or lent: who gets it."},
+            },
+        },
+    },
+}
+"""What the player tries that code rules on before the narrator tells it (D-222): a move
+to another place, and coins or items the character carries changing hands. What they find
+or are given is for the story to show, so the extractor alone reports it. Code runs the
+same checks the extractor's report gets; the extractor still records what the story shows."""
+
+
+def tried_move(data: Any, state: GameState) -> str | None:
+    """The saved place the intent says the player tries to go to, or ``None`` (D-222)."""
+    name = data.get(GOES_TO) if isinstance(data, dict) else None
+    places = [eid for eid, e in state.entities.items() if e.kind == "place"]
+    return loose_id(name, state, places)
+
+
+def tried_items(data: Any, pcs: Sequence[str]) -> list[JSON]:
+    """The intent's item rows for the player characters, in the extractor's own form: only
+    what they pay, give, lend, use up or drop."""
+    rows = data.get(HANDS_OVER) if isinstance(data, dict) else None
+    if not isinstance(rows, list):
+        return []
+    own = ("used", "dropped", "given", "lent")
+    return [
+        r for r in rows if isinstance(r, dict) and r.get("id") in pcs and r.get("change") in own
+    ]
+
 
 _ARTICLES = ("the ", "a ", "an ")
 

@@ -63,6 +63,12 @@ def told_refusals(bad: list[tuple[Any, str]]) -> list[str]:
     return lines
 
 
+def bookkeeping(reason: str) -> bool:
+    """Whether a refusal only keeps a change from counting twice, such as an item the rules
+    already used up: the change happened, so it is nothing to tell the player (D-222)."""
+    return reason.startswith(("the rules already ", "the same transfer is already "))
+
+
 COIN_CHANGES = ("gained", "used", "dropped", "given", "picked up", "taken")
 
 ITEMS_SCHEMA: JSON = {

@@ -2972,8 +2972,11 @@ class TurnPipeline:
             return action
         who = action.actor if action is not None and action.actor in pcs else acting
         flight = self.ruleset.flight(who, state.to_json())
-        if flight is None or (action is not None and action.kind == flight.kind):
-            return action  # nothing holds them, or the model already chose the way out
+        if flight is None:
+            return action  # nothing holds them
+        if action is not None and action.kind == flight.kind:
+            # The model already chose the way out, a dash say: it keeps it, as a flight.
+            return replace(action, params={**flight.params, **action.params})
         log.info("turn %d: %s leaves the fight: %s", turn, who, flight.kind)
         return flight
 

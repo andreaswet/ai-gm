@@ -725,11 +725,12 @@
         </div>
         <label class="visually-hidden" for="action">What do you do?</label>
         <div class="say-box">
-          <textarea id="action" name="action" rows="2" maxlength="8000" placeholder="What do you do?" required>{{ action }}</textarea>
+          <textarea id="action" name="action" rows="2" maxlength="8000" placeholder="What do you do?" aria-describedby="ask-hint" required>{{ action }}</textarea>
           <button class="button" type="submit">Send turn</button>
         </div>
         <p class="composer-foot">
-          <span class="enter-hint">Enter to send, Shift+Enter for a new line. Start with ? to ask the GM.</span>
+          <span class="enter-hint">Enter to send, Shift+Enter for a new line.</span>
+          <span class="ask-hint" id="ask-hint">Start with ? to ask the GM.</span>
           <span id="thinking" class="thinking" role="status"></span>
         </p>
       </form>

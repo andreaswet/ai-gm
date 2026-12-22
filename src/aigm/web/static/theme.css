@@ -826,7 +826,7 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 .turn { max-inline-size: var(--measure); }
 /* Focus lands on the new turn after a send so it is read out first; that is not a keyboard
    move, so no ring is drawn around the story (phones showed one after every turn). */
-#latest-turn:focus { outline: none; }
+#latest-turn:focus, #asked:focus { outline: none; }
 .turn + .ornament { margin-block: var(--space-4); }
 .turn p, .single-page .journal-entry, .prose.drop-cap { font-size: 1rem; line-height: 1.6; }
 /* The place a turn arrived at, in reading order before the narration (D-177). */
@@ -947,7 +947,7 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
   font-size: .8125rem;
 }
 @media not ((hover: hover) and (pointer: fine)) {
-  .enter-hint { visibility: hidden; }
+  .enter-hint { display: none; }
 }
 
 .sheet-heading {
@@ -2757,7 +2757,9 @@ html:has(> body.web-play) { background: var(--leather-2); }
 }
 .web-play .composer-tools:has(.button, .acts-note) { padding: var(--space-1) var(--space-2); }
 .web-play .composer-tools .button { min-block-size: 2.75rem; }
-.web-play .composer-foot:has(.thinking:empty) { display: none; }
+/* The foot always shows, so the hint for questions to the GM is seen (D-223); one line. */
+.web-play .composer-foot, .web-play .composer-foot:has(.thinking:empty) { display: flex; flex-wrap: wrap; justify-content: flex-start; column-gap: var(--space-2); }
+.web-play .composer-foot .thinking { margin-inline-start: auto; }
 .web-play .single-play:not(:has(.fight-panel)) .page-scene .page-look { text-align: center; font-style: italic; font-size: .95rem; }
 .web-play .fight-order .fight-name { overflow-wrap: break-word; hyphens: auto; }
 .web-play .roll-slip :is(.dmg, .no-dmg) { white-space: nowrap; }
@@ -2804,6 +2806,6 @@ html:has(> body.web-play) { background: var(--leather-2); }
 .web-play .recap-jobs span { display: block; }
 .web-play .recap .button { min-block-size: 2.75rem; }
 /* A question to the GM and its answer, under the latest turn; not a turn (D-223). */
-.web-play .asked { max-inline-size: var(--measure); margin-block: var(--space-3); padding: var(--space-3); border-inline-start: 3px solid var(--paper-edge); border-radius: 0 var(--radius) var(--radius) 0; background: var(--facing-paper); color: var(--ink); }
+.web-play .asked { max-inline-size: var(--measure); margin-block: var(--space-3); padding: var(--space-3); border-inline-start: 3px solid var(--muted); border-radius: 0 var(--radius) var(--radius) 0; background: var(--facing-paper); color: var(--ink); }
 .web-play .asked-question { margin-block: 0 var(--space-2); font-style: italic; }
 .web-play .asked .prose { margin: 0; font-size: 0.9375rem; font-style: normal; }

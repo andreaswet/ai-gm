@@ -1,0 +1,88 @@
+"""The map converter turns raster grids into a map file the game loads (#858)."""
+
+import importlib.util
+import json
+import tomllib
+from pathlib import Path
+
+import pytest
+
+from aigm.core.worldmap import parse_world_map
+
+np = pytest.importorskip("numpy")
+SCRIPT = Path(__file__).parent.parent / "scripts" / "raster_to_hexmap.py"
+CRS = "+proj=lcc +lat_1=12 +lat_2=24 +lat_0=18 +lon_0=-74.75 +datum=WGS84 +units=m"
+
+
+def _script():  # noqa: ANN202
+    spec = importlib.util.spec_from_file_location("raster_to_hexmap", SCRIPT)
+    module = importlib.util.module_from_spec(spec)  # type: ignore[arg-type]
+    spec.loader.exec_module(module)  # type: ignore[union-attr]
+    return module
+
+
+def test_a_made_up_island_becomes_land_with_its_name_and_port(tmp_path: Path) -> None:
+    script = _script()
+    proj = script.Lcc(CRS)
+    px, radius, h, w = 2000.0, 10000.0, 60, 80
+    ox, oy = proj.forward(-75.5, 18.5)
+    (tmp_path / "grid.json").write_text(json.dumps({"crs": CRS, "px_m": px, "origin": [ox, oy]}))
+    (tmp_path / "hex_layout.json").write_text(json.dumps({"corner_radius_m": radius}))
+    land = np.zeros((h, w), dtype=bool)
+    land[20:40, 30:50] = True  # a square island in the middle
+    reef = np.zeros((h, w), dtype=bool)
+    reef[45, :] = True  # a reef line to the south
+    for name, grid in {
+        "land": land,
+        "dem": np.where(land, 50.0, -500.0),
+        "shallow": np.zeros((h, w), dtype=bool),
+        "reef": reef,
+        "cover1716": np.where(land, 10, 80).astype(np.uint8),
+    }.items():
+        np.save(tmp_path / f"grid_{name}.npy", grid)
+    middle = (ox + 40 * px, oy - 30 * px)
+    lon, lat = _inverse(proj, *middle)
+    ring = [
+        [lon - 0.1, lat - 0.1],
+        [lon + 0.1, lat - 0.1],
+        [lon + 0.1, lat + 0.1],
+        [lon - 0.1, lat + 0.1],
+    ]
+    outlines = {
+        "features": [
+            {
+                "properties": {"name": "Made Isle", "kind": "island"},
+                "geometry": {"type": "Polygon", "coordinates": [ring]},
+            },
+            {
+                "properties": {"name": None, "kind": "island"},
+                "geometry": {"type": "Polygon", "coordinates": [ring]},
+            },
+        ]
+    }
+    (tmp_path / "outlines.geojson").write_text(json.dumps(outlines))
+    (tmp_path / "places.csv").write_text(f"id,lat,lon\nport,{lat},{lon}\n")
+    out = tmp_path / "made.toml"
+    out.write_text(
+        script.convert(tmp_path, tmp_path / "outlines.geojson", tmp_path / "places.csv", "Made")
+    )
+    errors: list[str] = []
+    world = parse_world_map("made", tomllib.loads(out.read_text()), errors)
+    assert errors == [] and world is not None
+    spot = world.places["port"]
+    assert not world.land(spot).water
+    assert any(
+        world.land((c, r)).type == "reef" for c in range(world.width) for r in range(world.height)
+    )
+    (isle,) = world.features
+    assert isle.name == "Made Isle" and spot in isle.hexes
+
+
+def _inverse(proj, x: float, y: float) -> tuple[float, float]:  # noqa: ANN001
+    """Longitude and latitude of a projected point, by search: the script only projects one way."""
+    lon, lat = -74.75, 18.0
+    for _ in range(60):
+        fx, fy = proj.forward(lon, lat)
+        lon += (x - fx) / 100000
+        lat += (y - fy) / 111000
+    return lon, lat

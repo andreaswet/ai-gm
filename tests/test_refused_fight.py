@@ -191,3 +191,39 @@ def test_leaving_a_fight_is_asked_only_in_a_fight() -> None:
 
     assert LEAVES in _intent_schema(extra=LEAVES_SCHEMA)["required"]
     assert LEAVES not in _intent_schema()["properties"]
+
+
+def test_a_typed_attack_ends_the_turn_so_the_next_one_is_not_refused(tmp_path: Path) -> None:
+    """#878, D-226: typed play has no End-turn button, so a typed attack ends the hero's
+    turn and the round goes on; the next typed attack is the next round's action."""
+
+    def providers(text: str) -> Providers:
+        if text != "hit":
+            return _providers(text)
+        usage = Usage(0, 0, 0)
+        return Providers(
+            FakeProvider([Completion('{"kind":"attack","params":{"target":"brute"}}', usage)]),
+            FakeProvider([Completion("You swing.", usage)]),
+            FakeProvider([Completion('{"deltas":[]}', usage)]),
+        )
+
+    data = tmp_path / "data"
+    shutil.copytree(SAMPLE, data / "rules" / "sample")
+    session = CampaignSession.create(
+        tmp_path / "c.sqlite3",
+        "d20",
+        "Wren",
+        4,
+        providers_factory=providers,
+        rules_pack="sample",
+        data_dir=data,
+    )
+    session.play_turn("look")
+    session.play_turn("fight")
+    first = session.play_turn("hit")
+    assert first.intent_error is None
+    assert (session._state.fight or {}).get("turn") is None  # no turn left going on
+    second = session.play_turn("hit")
+    assert second.intent_error is None
+    assert "already used their action" not in (second.outcome or "")
+    assert session._latest.action is not None and session._latest.action.kind == "attack"

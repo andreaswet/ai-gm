@@ -33,6 +33,11 @@ BREAK_POINTS = ("first_blood", "half", "leader", "never")
 START_JOINS = "start_joins"
 """The attribute holding the round in which a hidden start foe joins the fight (D-208)."""
 
+TYPED = "typed"
+"""Set on a resolution's details when the action came from the player's own words, not a
+button (D-226). Typed play has no End-turn button, so a ruleset may end a fight turn once
+its action is used."""
+
 FOE_DISTANCE_MAX = 100
 """The farthest a foe may start a fight from the party, in meters (#620)."""
 

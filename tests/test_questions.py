@@ -31,6 +31,9 @@ def test_the_answer_sees_names_but_never_minds_or_secrets() -> None:
     hob = {"name": "Hob", "label": "miller", "secrets": ["He cut the ropes."], "mind": "scared"}
     state.add(Entity("hob", "character", hob))
     state.add(Entity("mill", "place", {"name": "Mill"}))
+    job = {"giver": "hob", "asked": "Mend the wheel.", "goal": "Mend the wheel"}
+    job |= {"steps": [{"text": "Find a beam"}], "reward": "a sack of flour", "status": "accepted"}
+    state.add(Entity("job-1", "job", job))
     slots = question_slots(
         state,
         ["pc"],
@@ -43,6 +46,7 @@ def test_the_answer_sees_names_but_never_minds_or_secrets() -> None:
     )
     assert "Hob (miller)" in slots["scene"] and "At Mill" in slots["scene"]
     assert "Wren" in slots["character"]
+    assert "from Hob" in slots["jobs"] and "Reward promised: a sack of flour" in slots["jobs"]
     hidden = ("cut the ropes.", "scared", "a spy", "owes the reeve")
     assert all(h not in v for h in hidden for k, v in slots.items() if k != "question")
 

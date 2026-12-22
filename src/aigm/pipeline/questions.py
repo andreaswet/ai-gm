@@ -56,6 +56,7 @@ def _scene(state: GameState) -> str:
 
 
 def _jobs(state: GameState) -> str:
+    """Open jobs as the Jobs drawer shows them: who asked, what, the steps, the reward."""
     rows = []
     for job in jobs(state, OPEN).values():
         steps = "; ".join(
@@ -63,8 +64,12 @@ def _jobs(state: GameState) -> str:
             for s in job.get("steps", [])
             if isinstance(s, dict)
         )
+        giver = state.entities.get(str(job.get("giver", "")))
+        who = (entity_title(giver.attrs) if giver else None) or job.get("giver", "")
         rows.append(
-            f"- {job.get('goal', '')} ({job.get('status', '')}){': ' + steps if steps else ''}"
+            f"- {job.get('goal', '')} ({job.get('status', '')}, from {who}): "
+            f"{job.get('asked', '')} Steps: {steps or '(none)'}. "
+            f"Reward promised: {job.get('reward', '')}"
         )
     return "\n".join(rows) or "(none)"
 

@@ -10,6 +10,7 @@ A text-first AI game master that runs a campaign for one player over hundreds or
 2. **Long-term coherence.** NPCs remember the player, threads get paid off, consequences stick.
 3. **Any system.** Swapping the ruleset swaps the game; the engine stays the same.
 4. **Cheap to run.** Target: under ~$0.03 per turn on default models (tracked per turn).
+5. **Plays like a human GM.** The game runs a campaign as closely as it can to how a skilled human game master would: it decides what is true before it tells it, says no with a reason and another way, keeps the world moving when the player doesn't, and lets the player's choices and the dice decide what happens (D-221).
 
 ## Player experience (MVP)
 - Start a campaign: pick a ruleset and a setting pack, create a character.

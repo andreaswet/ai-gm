@@ -73,6 +73,7 @@ from aigm.pipeline.jobs import OPEN, STATUSES, jobs, next_step
 from aigm.pipeline.prepared import heard_rumors, start_goal, start_rumors
 from aigm.pipeline.relations import relationship, step
 from aigm.pipeline.sites import made_rumors
+from aigm.pipeline.story import latest_story
 from aigm.pipeline.threats import threat_line
 from aigm.ruleset import (
     JSON,
@@ -1478,6 +1479,12 @@ class CampaignSession:
             pages=max(1, -(-total // per_page)),
             total_turns=total,
         )
+
+    def last_time(self) -> str:
+        """The newest story so far (D-085), for the "Last time" recap on return (#868).
+        Empty before the first one is written. No model call."""
+        with self._open() as store:
+            return latest_story(store, store.usage_totals().turns)
 
     def usage(self) -> UsageView:
         """Turns played and model cost and tokens summed over the campaign."""

@@ -286,7 +286,10 @@ def action_specs(rules: D20) -> list[JSON]:
                             "description": "The player asks to push on past the day's normal "
                             "travel (a forced march).",
                         },
-                        "pathfinder": {"type": "string", "description": "Who leads the way."},
+                        "pathfinder": {
+                            "type": "string",
+                            "description": "Which traveller leads the way.",
+                        },
                         "long_stop": {
                             "type": "boolean",
                             "description": "A long stop on the road this shift.",
@@ -402,9 +405,9 @@ def travel(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
     if params.get("long_stop"):
         km //= 2
         lines.append("A long stop halves the distance")
-    guide = params.get("pathfinder") or actor
-    if guide not in party:
-        raise IntentError("the pathfinder must be one of the travellers")
+    guide = params.get("pathfinder")
+    if guide not in party:  # a ferryman or a local who points the way stays behind (#874)
+        guide = actor
     gname, gchar = names[guide], changes[guide]
     mapped = bool(state.get("has_map"))
     mishap, guided, shown = None, None, 0

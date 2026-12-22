@@ -610,6 +610,7 @@ def create_app(
             in_fight=session.in_fight(),
             latest=latest,
             usage=session.usage(),
+            recap="" if session.ended else session.last_time(),  # "Last time" (#868)
             narrator=session.narrator_input(),
             scene=scene,
             # The place's description shows in the turn that arrived there, when that turn

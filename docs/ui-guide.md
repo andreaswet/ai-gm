@@ -122,6 +122,10 @@ characters.
   moves under the buttons so the actions stay in view. Below 80rem the order is a one-line
   strip at the top of the panel (D-200).
 - Maps and boards open full-screen on a tap on a phone.
+- After a break of six hours or more, a "Last time" card sits in the story column just
+  above the turn where play stopped: the story so far, then up to three accepted jobs,
+  then "Play on". It scrolls with the story, never floats, and never takes focus on load
+  (D-224). It is story content, so §4's 40% limit for open panels does not apply to it.
 - A campaign's pages show the tabs Play, Sheet and Map (when there is a map) and a
   cogwheel in the top bar, not the campaign's name. The cogwheel opens the settings
   menu: "All campaigns", then People and Story, then the settings (D-175).

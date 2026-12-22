@@ -277,6 +277,7 @@ from aigm.pipeline.prepared import (
     rumors_heard_schema,
 )
 from aigm.pipeline.promises import intent_deltas, promise_deltas, with_acts
+from aigm.pipeline.questions import RECENT_ASKED, question_slots
 from aigm.pipeline.relations import (
     group_deltas,
     groups_brief,
@@ -488,6 +489,8 @@ class TurnPrompts:
     summary: PromptTemplate = field(default_factory=lambda: load_prompt("summary", 1))
     prep: PromptTemplate = field(default_factory=lambda: load_prompt("prep", 7))
     """Writes the next adventure (D-195)."""
+    question: PromptTemplate = field(default_factory=lambda: load_prompt("question", 1))
+    """Answers a question to the GM, outside the story (D-223)."""
     secrets: str = field(default_factory=lambda: load_fragment("secrets", 1))
     """Unfound secrets that fit the scene, in the narrator's brief (#768)."""
     secrets_report: str = field(default_factory=lambda: "\n\n" + load_fragment("secrets_report", 1))
@@ -2646,6 +2649,24 @@ class TurnPipeline:
             resolution.details.get("pre_rolls", 0) if resolution else 0,
             refusal,
         )
+
+    def answer(self, state: GameState, question: str) -> str:
+        """The GM's answer to a question asked outside the story (D-223): from what the
+        character could know, by the cheap model. Not a turn: no dice, no clock, nothing
+        saved."""
+        pcs = state.pcs(self.player_id)
+        units = self.ruleset.coin_units() if isinstance(self.ruleset, Coins) else None
+        slots = question_slots(
+            state,
+            pcs,
+            question,
+            carried=items_brief(state, pcs, None, units, self._gear(state)),
+            map_text=map_brief(state, self.atlas, self.prompts.map, question),
+            story=story_and_turn(self.memory, state.turn)[0] if self.providers.summary else "",
+            recent=self.memory.recent_events(RECENT_ASKED)[::-1],
+        )
+        completion = self.providers.intent.complete(self.prompts.question.render(**slots))
+        return " ".join(completion.text.split())
 
     def _people(
         self,

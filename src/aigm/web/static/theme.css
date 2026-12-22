@@ -2803,3 +2803,7 @@ html:has(> body.web-play) { background: var(--leather-2); }
 .web-play .recap-jobs { margin: 0 0 var(--space-2); padding-inline-start: 1.25rem; font-size: 0.9375rem; }
 .web-play .recap-jobs span { display: block; }
 .web-play .recap .button { min-block-size: 2.75rem; }
+/* A question to the GM and its answer, under the latest turn; not a turn (D-223). */
+.web-play .asked { max-inline-size: var(--measure); margin-block: var(--space-3); padding: var(--space-3); border-inline-start: 3px solid var(--paper-edge); border-radius: 0 var(--radius) var(--radius) 0; background: var(--facing-paper); color: var(--ink); }
+.web-play .asked-question { margin-block: 0 var(--space-2); font-style: italic; }
+.web-play .asked .prose { margin: 0; font-size: 0.9375rem; font-style: normal; }

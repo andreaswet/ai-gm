@@ -353,6 +353,13 @@
               {{ story_turn(waiting.turn, summary.player_name, dice=true) }}
             </article>
           {% endif %}
+          {% if asked %}
+          <aside class="asked" id="asked" aria-labelledby="asked-heading" tabindex="-1">
+            <h2 class="kicker" id="asked-heading">You asked the GM</h2>
+            <p class="asked-question">{{ asked[0] }}</p>
+            <p class="prose">{{ asked[1] }}</p>
+          </aside>
+          {% endif %}
           {% set loot = summary.loot %}
           {% if loot and not waiting and not ended and not turn_of %}
           <section class="finds" aria-label="Things to take">
@@ -722,7 +729,7 @@
           <button class="button" type="submit">Send turn</button>
         </div>
         <p class="composer-foot">
-          <span class="enter-hint">Enter to send, Shift+Enter for a new line</span>
+          <span class="enter-hint">Enter to send, Shift+Enter for a new line. Start with ? to ask the GM.</span>
           <span id="thinking" class="thinking" role="status"></span>
         </p>
       </form>

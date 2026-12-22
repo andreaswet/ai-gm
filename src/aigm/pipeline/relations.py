@@ -3,7 +3,7 @@
 The extractor names the kind of act and how the character knew of it; code turns that
 into a number from the constants below. A character's first meeting with the player sets
 where their score starts. At most one change per character per turn. The score shapes the
-story only, never the dice.
+story; it also gates joins and jobs and tilts social rolls (D-219).
 """
 
 from __future__ import annotations
@@ -12,13 +12,11 @@ from collections.abc import Collection, Mapping
 
 from aigm.core import GameState
 from aigm.core.names import entity_title
+from aigm.core.standing import NEUTRAL, RELATIONSHIP
 from aigm.pipeline.deaths import dead
 from aigm.pipeline.extraction import STANDING, world_faction
 from aigm.ruleset import JSON, StateDelta
 
-RELATIONSHIP = "relationship"
-"""A character's relationship with the player, kept by code: ``score``, recent ``lost``
-points, the ``last_help`` kind and whether a ``defining`` act was made."""
 LOW, HIGH = -100, 100
 STEPS = (
     ("Hostile", -70),
@@ -30,8 +28,6 @@ STEPS = (
     ("Close", HIGH),
 )
 """Each step and the highest score in it (the first takes everything up to -70)."""
-NEUTRAL = -19
-"""The lowest Neutral score."""
 
 FIRST_MEETINGS = {"afraid": -35, "hostile": -55, "wary": -15, "curious": 0, "welcoming": 10}
 """Where a score starts, by how the character first meets the player (D-067)."""

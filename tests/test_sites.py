@@ -8,7 +8,7 @@ from aigm.core import CAMPAIGN_TARGET, Entity, GameState
 from aigm.core.delta import apply_delta
 from aigm.core.hexes import distance
 from aigm.core.state import Scene
-from aigm.dice import Dice
+from aigm.dice import BACKGROUND, Dice
 from aigm.llm.prompts import load_fragment
 from aigm.pipeline.charts import AREA, LEAD, NEAR_NAME, VAGUE, locate, map_brief
 from aigm.pipeline.sites import (
@@ -121,7 +121,7 @@ def test_a_vague_rumor_shows_an_area_around_the_spot_not_the_spot(pack: SettingP
     (made,) = _made([_site("Pirate Hoard", "cache", "Thornkey", "vague")], state, pack, 4)
     spot, area = made.value["at"]["hex"], made.value[AREA]
     assert made.value[LEAD] == VAGUE and made.value[NEAR_NAME] == "Thornkey"
-    assert distance(tuple(spot), tuple(area["hex"])) < area["radius"]  # type: ignore[arg-type]
+    assert 0 < distance(tuple(spot), tuple(area["hex"])) < area["radius"]  # type: ignore[arg-type]
     state = apply_delta(state, made)
     known = locate(state, pack.atlas, "pirate_hoard", known=True)  # type: ignore[arg-type]
     assert known is not None and list(known[1]) == area["hex"]
@@ -181,3 +181,13 @@ def test_about_one_made_site_in_six_is_false_in_secret(pack: SettingPack) -> Non
     secret = false_leads(state)
     brief = false_brief(state, secret, load_fragment("false_leads", 1))
     assert (brief != "") is bool(secret)
+
+
+def test_the_circle_is_never_on_the_spot_and_the_rolls_stay_hidden(pack: SettingPack) -> None:
+    for seed in range(30):
+        dice = Dice(seed)
+        rows = {SITES: [_site("Pirate Hoard", "cache", "Thornkey", "vague")]}
+        deltas, _ = site_deltas(rows, _state(pack), pack.atlas, dice)
+        made = deltas[0].value
+        assert made[AREA]["hex"] != made["at"]["hex"]
+        assert all(roll.label.startswith(BACKGROUND) for roll in dice.log)

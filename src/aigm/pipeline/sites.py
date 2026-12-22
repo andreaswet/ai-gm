@@ -19,7 +19,7 @@ import re
 from aigm.core import CAMPAIGN_TARGET, GameState, display_name, entity_title
 from aigm.core.hexes import Hex, distance, neighbours
 from aigm.core.worldmap import Atlas, WorldMap
-from aigm.dice import Dice
+from aigm.dice import BACKGROUND, Dice
 from aigm.pipeline.appointments import _quoted
 from aigm.pipeline.charts import AREA, AT, EXACT, LEAD, NEAR_NAME, VAGUE, here_on_map, locate
 from aigm.ruleset import JSON, StateDelta
@@ -207,7 +207,7 @@ def site_deltas(
         if not free:
             bad.append((row, f"no free {kind} ground in that area: name another area"))
             continue
-        (pick,) = dice.roll(1, len(free), label=f"site for {name}")
+        (pick,) = dice.roll(1, len(free), label=BACKGROUND + f"site for {name}")
         spot = free[pick - 1]
         placed.setdefault(world.id, set()).add(spot)
         names.add(name.casefold())
@@ -226,15 +226,17 @@ def site_deltas(
                 (c, r)
                 for c in range(spot[0] - RADIUS + 1, spot[0] + RADIUS)
                 for r in range(spot[1] - RADIUS + 1, spot[1] + RADIUS)
-                if world.inside((c, r)) and distance(spot, (c, r)) < RADIUS
+                if world.inside((c, r)) and 0 < distance(spot, (c, r)) < RADIUS
             )
-            (mid,) = dice.roll(1, len(middles), label=f"area for {name}")
+            (mid,) = dice.roll(1, len(middles), label=BACKGROUND + f"area for {name}")
             value[AREA] = {"hex": list(middles[mid - 1]), "radius": RADIUS}
             value[NEAR_NAME] = area.strip()
         if (region := _region(state, atlas, world, spot)) is not None:
             value["inside"] = region
         deltas.append(StateDelta("create", sid, "", value))
-        if dice.roll(1, FALSE_ONE_IN, label=f"is {name} true")[0] == 1:  # secret (D-217)
+        if (
+            dice.roll(1, FALSE_ONE_IN, label=BACKGROUND + f"is {name} true")[0] == 1
+        ):  # secret (D-217)
             false.append(sid)
     if false:
         campaign = state.campaign or {}

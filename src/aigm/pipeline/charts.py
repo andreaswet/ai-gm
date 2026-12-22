@@ -99,21 +99,39 @@ def _leg(world: WorldMap, start: Hex, end: Hex, *, by_water: bool) -> JSON | Non
 
 def route_to(state: GameState, atlas: Atlas, place_id: str) -> JSON | None:
     """The way from the party to a place on the map, by water and by land, or ``None``
-    when the party or the place is on no map. Between two maps only lengths are known."""
+    when the party or the place is on no map. Between two maps only lengths are known.
+    A vague lead's way goes to the nearest point of its circle that can be reached,
+    starting from the middle."""
     here, there = here_on_map(state, atlas), locate(state, atlas, place_id, known=True)
     if here is None or there is None or here[2] == place_id:
         return None
-    (world, start, _), (other, end) = here, there
-    out: JSON = {"to": place_id, "unit": world.unit, "hex_size": world.hex_size}
-    for mode, by_water in (("water", True), ("land", False)):
-        if world.id == other.id:
-            out[mode] = _leg(world, start, end, by_water=by_water)
-        elif (length := atlas.travel_between(here[:2], there, by_water=by_water)) is not None:
-            hexes = round(length / world.hex_size)
-            out[mode] = {"hexes": hexes, "length": length, "heading": None, "passes": []}
-        else:
-            out[mode] = None
-    return out if out["water"] or out["land"] else None
+    (world, start, _), (other, middle) = here, there
+    ends = [middle]
+    area = state.entities[place_id].attrs.get(AREA) if vague(state, place_id) else None
+    if isinstance(area, dict) and type(area.get("radius")) is int:
+        r = area["radius"]
+        ends = sorted(
+            (
+                (c, w)
+                for c in range(middle[0] - r, middle[0] + r + 1)
+                for w in range(middle[1] - r, middle[1] + r + 1)
+                if other.inside((c, w)) and distance(middle, (c, w)) < r
+            ),
+            key=lambda h: (distance(middle, h), h),
+        )
+    for end in ends:
+        out: JSON = {"to": place_id, "unit": world.unit, "hex_size": world.hex_size}
+        for mode, by_water in (("water", True), ("land", False)):
+            if world.id == other.id:
+                out[mode] = _leg(world, start, end, by_water=by_water)
+            elif length := atlas.travel_between(here[:2], (other, end), by_water=by_water):
+                hexes = round(length / world.hex_size)
+                out[mode] = {"hexes": hexes, "length": length, "heading": None, "passes": []}
+            else:
+                out[mode] = None
+        if out["water"] or out["land"]:
+            return out
+    return None
 
 
 def _named(state: GameState, name: str) -> str | None:

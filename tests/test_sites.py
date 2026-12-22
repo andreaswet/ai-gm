@@ -33,7 +33,7 @@ from aigm.pipeline.sites import (
     site_deltas,
     vague_sites,
 )
-from aigm.ruleset import Action
+from aigm.ruleset import Action, StateDelta
 from aigm.session.settings import SettingPack, load_setting_pack
 
 SALTREACH = Path(__file__).parent.parent / "playtests" / "settings" / "saltreach"
@@ -212,3 +212,13 @@ def test_setting_out_for_a_vague_lead_goes_to_its_island(pack: SettingPack) -> N
     assert action.route is not None and action.route["to"] == "thornkey"
     area = route_to(state, pack.atlas, "pirate_hoard")  # type: ignore[arg-type]
     assert area is not None and action.route["water"] == area["water"]
+
+
+def test_a_vague_cove_inland_middle_still_gets_a_way_by_sea(pack: SettingPack) -> None:
+    state = _state(pack)
+    cove = {"kind": "place", "name": "Hidden Cove", "scale": "location", "type": "cove"}
+    cove |= {"at": {"map": "isles", "hex": [10, 4]}, LEAD: VAGUE, NEAR_NAME: "Thornkey"}
+    cove |= {AREA: {"hex": [11, 3], "radius": 2}, "inside": "thornkey"}
+    state = apply_delta(state, StateDelta("create", "hidden_cove", "", cove))
+    route = route_to(state, pack.atlas, "hidden_cove")  # type: ignore[arg-type]
+    assert route is not None and route["water"] is not None

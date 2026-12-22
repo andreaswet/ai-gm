@@ -117,3 +117,58 @@ def test_a_far_site_without_a_journey_is_stopped(tmp_path: Path) -> None:
     with session._open() as store:
         stopped = session._pipeline(store, "go")._stopped({"goes_to": "mill"}, state, state)
     assert stopped == ["Old Mill is another site on the map: getting there is a journey (travel)"]
+
+
+def test_a_task_done_this_turn_opens_the_way_before_the_ruling() -> None:
+    """Codex on PR 886: the ruling sees the task this turn's roll finished."""
+    from test_tasks import RS, TASKS, _waypoints
+
+    from aigm.pipeline import TurnPipeline, TurnPrompts
+
+    for seed in range(40):
+        intent = '{"kind":"freeform","task":"door","goes_to":"altar","foes":[],"surprise":[]}'
+        narrator = FakeProvider([Completion("You find the stair and go down.", USAGE)])
+        moved = {"deltas": [], "scene": {"location": "altar", "came_along": []}}
+        providers = Providers(
+            FakeProvider([Completion(intent, USAGE)]),
+            narrator,
+            FakeProvider([Completion(json.dumps(moved), USAGE)]),
+        )
+        with MemoryStore(":memory:") as memory:
+            pipeline = TurnPipeline(RS, providers, memory, TurnPrompts.load(), "pc")
+            after = pipeline.run(
+                "I search for the door and go on.", _waypoints(roll="Mending"), seed
+            ).state
+        if after.entities["tomb"].attrs[TASKS][0].get("progress"):
+            break
+    else:
+        raise AssertionError("no seed found the door")
+    assert after.scene.location == "altar"
+    assert STOPPED not in narrator.calls[0].messages[-1]["content"]
+
+
+def test_a_hidden_piece_taken_this_turn_opens_its_gate_before_the_ruling() -> None:
+    """Codex on PR 886: a piece gained where it lies counts at the gate, as it does for
+    the extractor's move, and is not refused as missing from the ground."""
+    from test_prepared import GATES, GOAL, RS, _goal_state
+
+    from aigm.pipeline import TurnPipeline, TurnPrompts
+
+    state = _goal_state("alderbank", ["alderbank"], carried=2)
+    state.entities["pc"].attrs["items"] = {"crown piece": 2}
+    state.scene.present = ["pc"]
+    intent = {
+        "kind": "freeform",
+        "goes_to": "reedcross",
+        "hands_over": [{"id": "pc", "item": "crown piece", "change": "picked up"}],
+    }
+    narrator = FakeProvider([Completion("You take it and cross.", USAGE)])
+    providers = Providers(
+        FakeProvider([Completion(json.dumps(intent), USAGE)]), narrator, FakeProvider([])
+    )
+    with MemoryStore(":memory:") as memory:
+        pipeline = TurnPipeline(RS, providers, memory, TurnPrompts.load(), "pc")
+        pipeline.goal, pipeline.gates = GOAL, GATES
+        assert pipeline._stopped(intent, state, state) == []
+        state.entities["pc"].attrs["items"] = {}
+        assert pipeline._stopped({"goes_to": "reedcross"}, state, state)  # still shut

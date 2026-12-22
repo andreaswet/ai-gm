@@ -1957,12 +1957,6 @@ class TurnPipeline:
         # 3d. An omen the GM asked for, at most once a game day (D-128).
         units = self.ruleset.clock_units()
         intent_out = next((_intent_data(c.text) for c in calls if c.role == "intent"), None)
-        # What the player tries that the rules don't allow is stopped before the telling,
-        # with its reason, so the story never shows it happen (D-222).
-        stopped = self._stopped(intent_out, state, new_state)
-        brief += ruled_brief(
-            [r for why in stopped if (r := _readable(why, new_state))], self.prompts.ruled
-        )
         # Someone the player knows may come back, once a game day (D-147).
         # Only an intent that answered "not quiet" lets it roll; a pressed button waits.
         quiet = not isinstance(intent_out, dict) or intent_out.get("quiet") is not False
@@ -2205,6 +2199,13 @@ class TurnPipeline:
             ask_about = subject(new_state, acting)
             if ask_about is not None:
                 brief += ask_brief(new_state, ask_about, self.prompts.detail)
+        # What the player tries that the rules don't allow is stopped before the telling,
+        # with its reason, so the story never shows it happen (D-222). After every change
+        # before the narration, such as a task done, so both checks see the same state.
+        stopped = self._stopped(intent_out, state, new_state)
+        brief += ruled_brief(
+            [r for why in stopped if (r := _readable(why, new_state))], self.prompts.ruled
+        )
         # Bonds between PCs, only while two share the scene (D-102, D-104).
         brief += bonds_brief(new_state, new_state.pcs(self.player_id))
         session = None
@@ -2996,15 +2997,27 @@ class TurnPipeline:
         coins or items changing hands. The same checks as the extractor's report."""
         pcs = state.pcs(self.player_id)
         why: list[str] = []
+        rows = tried_items(data, pcs)
+        if self.goal is not None:  # a hidden piece is gained where it lies (D-127)
+            piece = " ".join(self.goal.item.lower().split())
+            rows = [
+                {**r, "change": "gained"}
+                if " ".join(str(r.get("item", "")).lower().split()) == piece
+                and r.get("change") in ("picked up", "taken")
+                else r
+                for r in rows
+            ]
+        report, _, _ = piece_rows({ITEMS: rows}, state, self.goal, pcs, before.scene.location)
         to = tried_move(data, state)
         if to is not None and to != state.scene.location:
-            if refused := self._move_refusal(before, state, to):
+            gated = self._with_items(report, state, before.scene.location)
+            if refused := self._move_refusal(before, state, to, gated):
                 why.append(refused)
-        if rows := tried_items(data, pcs):
+        if rows:
             units = self.ruleset.coin_units() if isinstance(self.ruleset, Coins) else None
             gear_before, gear = self._gear(before), self._gear(state)
             _, bad = item_deltas(
-                {ITEMS: rows},
+                report,
                 state,
                 pcs,
                 units,

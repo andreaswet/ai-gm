@@ -41,3 +41,25 @@ name = "Marra Quill"
 label = "the tavern keeper"
 description = "A broad, sunburned tavern keeper who hears every rumour that comes ashore."
 home = "gullhaven"
+
+# Made-up examples for sparks (D-225): the AI reads a few rows for tone; none is rolled.
+[sparks]
+examples = ["sea_rumors", "port_folk"]
+
+[[tables]]
+id = "sea_rumors"
+rows = [
+  { text = "A pearl diver swears the old lighthouse keeper still signals ships that sank years ago." },
+  { text = "Two captains owe the same harbour master a debt, and only one ship may leave on the tide." },
+  { text = "Barrels of good wine wash up on the reef every new moon, and nobody claims them." },
+  { text = "A fisherman's net came up with a brass sextant engraved with a navy crest." },
+]
+
+[[tables]]
+id = "port_folk"
+rows = [
+  { text = "A rope maker with tar-black hands who hums sea shanties out of tune and lends money at fair rates." },
+  { text = "A retired gunner, deaf in one ear, who wants one last voyage to see his daughter." },
+  { text = "A sharp young clerk who copies charts for the governor and sells the spare copies." },
+]
+

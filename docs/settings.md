@@ -457,6 +457,21 @@ at = [5, 2]
 to = [0, 0]
 length = 50
 ```
+### Made-up people, rumors and quests
+
+With `[sparks]`, the AI makes up the people, rumors, jobs and sea quests of any
+place the pack wrote no rumors for (D-225). While someone present could tell a
+rumor or offer work, code hands it a few random pieces of the live world (a kind
+of quest, a place on the map, someone met, something that happened lately, the
+last quests made) so ideas vary. `examples` names the pack's own `[[tables]]`
+for the AI to learn the setting's range and tone from; a few rows are shown at a
+time and none is ever rolled.
+
+```toml
+[sparks]
+examples = ["sea_rumors", "port_folk"]
+```
+
 ### Lore
 
 A pack can hold lore, facts of its world, in a `lore` folder beside

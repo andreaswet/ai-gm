@@ -4,7 +4,7 @@ import logging
 import os
 import re
 import tomllib
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from threading import Lock
@@ -212,6 +212,9 @@ class SettingPack:
     """The setting's own words for an adventure's kind, by list (D-195)."""
     secrets: tuple[Secret, ...] = ()
     """Free secrets, not tied to a place; code keeps which are found (D-195)."""
+    sparks: tuple[str, ...] | None = None
+    """``None`` without sparks; else the named tables the AI reads as examples of the
+    setting's people, rumors, jobs and quests when it makes new ones, never rolled (D-225)."""
     warnings: tuple[str, ...] = ()
     atlas: Atlas | None = None
     """The pack's world maps that code reads its geography from (D-217); ``None`` without."""
@@ -536,6 +539,7 @@ def load_setting_pack(folder: Path) -> SettingPack:
     plan = _plan(data["plan"], state, errors) if "plan" in data else None
     adventure_kinds = _adventure_kinds(data.get("adventure_kinds", {}), errors)
     secrets = _secrets(data.get("secrets", []), errors)
+    sparks = _sparks(data.get("sparks"), tables, errors)
     in_order = data.get("rumors_in_order", False)
     if not isinstance(in_order, bool):
         errors.append("rumors_in_order must be true or false")
@@ -583,7 +587,23 @@ def load_setting_pack(folder: Path) -> SettingPack:
         secrets=secrets,
         warnings=_warnings(starts, rumors, plan, waypoints),
         atlas=atlas,
+        sparks=sparks,
     )
+
+
+def _sparks(raw: object, tables: Mapping[str, Table], errors: list[str]) -> tuple[str, ...] | None:
+    """Optional ``[sparks]``: the AI makes up people, rumors, jobs and quests where the pack
+    wrote no rumors, from a seed code picks, with ``examples``, named tables it reads for
+    range and tone (D-225)."""
+    if raw is None:
+        return None
+    examples = raw.get("examples", []) if isinstance(raw, dict) else None
+    if not isinstance(examples, list) or not all(isinstance(t, str) for t in examples):
+        errors.append("sparks must be a table with examples, a list of table IDs")
+        return None
+    if unknown := [t for t in examples if t not in tables]:
+        errors.append(f"sparks examples name no table {', '.join(unknown)}")
+    return tuple(examples)
 
 
 def _atlas(folder: Path, files: object, place_ids: list[str], errors: list[str]) -> Atlas | None:

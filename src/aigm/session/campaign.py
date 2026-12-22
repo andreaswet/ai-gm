@@ -1361,6 +1361,7 @@ class CampaignSession:
         if self.setting is not None:
             pipeline.names = self.setting.names
             pipeline.job_examples = self.setting.job_examples
+            pipeline.sparks = self.setting.sparks
             pipeline.boards = self.setting.boards
             pipeline.place_notes = self.setting.place_notes
             party = len(self._state.pcs(self._player_id))

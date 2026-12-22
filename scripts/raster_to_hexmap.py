@@ -60,7 +60,11 @@ class Lcc:
     A, E = 6378137.0, math.sqrt(0.00669437999014)
 
     def __init__(self, crs: str) -> None:
-        p = {k: float(v) for k, v in re.findall(r"\+(lat_1|lat_2|lat_0|lon_0)=([-\d.]+)", crs)}
+        p = {
+            k: float(v)
+            for k, v in re.findall(r"\+(lat_1|lat_2|lat_0|lon_0|x_0|y_0)=([-\d.eE+]+)", crs)
+        }
+        self.x0, self.y0 = p.get("x_0", 0.0), p.get("y_0", 0.0)
         self.lon0 = math.radians(p["lon_0"])
         p1, p2, p0 = (math.radians(p[k]) for k in ("lat_1", "lat_2", "lat_0"))
         m1, m2 = self._m(p1), self._m(p2)
@@ -82,7 +86,7 @@ class Lcc:
     def forward(self, lon: float, lat: float) -> tuple[float, float]:
         rho = self.A * self.f * self._t(math.radians(lat)) ** self.n
         theta = self.n * (math.radians(lon) - self.lon0)
-        return rho * math.sin(theta), self.rho0 - rho * math.cos(theta)
+        return self.x0 + rho * math.sin(theta), self.y0 + self.rho0 - rho * math.cos(theta)
 
 
 class Hexes:

@@ -154,3 +154,9 @@ def test_lcc_with_one_standard_parallel() -> None:
     # true scale along the standard parallel: 0.01 degrees east is m(18) * a * angle
     x1, _ = lcc.forward(-74.99, 18)
     assert abs(x1 - lcc._m(math.radians(18)) * lcc.A * math.radians(0.01)) < 0.01
+
+
+def test_lcc_applies_false_easting_and_northing() -> None:
+    lcc = _script().Lcc(CRS + " +x_0=500000 +y_0=1000000")
+    x, y = lcc.forward(-74.75, 18)
+    assert abs(x - 500000) < 1e-6 and abs(y - 1000000) < 1e-6

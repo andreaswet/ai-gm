@@ -147,13 +147,15 @@ def _ways_told(
         if not spots:
             continue
         for unit in units:
-            for m in re.finditer(rf"(?<![\w.])(\d+(?:\.\d+)?)\s*{unit}\b", sentence):
+            for m in re.finditer(
+                rf"(?<![\w.,])((?:\d{{1,3}}(?:,\d{{3}})+|\d+)(?:\.\d+)?)\s*{unit}\b", sentence
+            ):
                 _, key = min(spots, key=lambda spot: abs(spot[0] - m.start()))
                 after = sentence[m.end() : m.end() + 20]
                 modes = [mode for mode, words in _MODES.items() if any(w in after for w in words)]
                 legs = names[key][1]
                 wanted = [legs.get(mode) for mode in modes] if modes else list(legs.values())
-                given.setdefault(key, []).append(float(m.group(1)) in wanted)
+                given.setdefault(key, []).append(float(m.group(1).replace(",", "")) in wanted)
     return [
         (names[key][0], " or ".join(f"{n:g} {m}" for m, n in names[key][1].items()), all(oks))
         for key, oks in given.items()

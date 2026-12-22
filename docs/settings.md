@@ -367,6 +367,9 @@ job_examples = ["clear a lair", "hunt a beast", "lay a ghost to rest"]
   first turn and get their sheet from the rules pack then. An optional
   `distance` (0 to 100 meters) puts them that far away when the fight begins,
   such as archers on a ledge; without it they start in melee.
+  An optional `joins` (1 to 5) keeps a foe hidden until that fight round; it
+  then strikes first, by surprise (D-208). `breaks = "leader"` makes foes flee
+  once a foe marked `leader` on their side is down (D-208).
 - A start may say **`solo = true`** when it is written for one hero (D-156).
   The new-campaign form marks it "One hero only", and a campaign with more
   than one character name can't use it.

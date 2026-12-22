@@ -279,8 +279,10 @@ MONSTER_EFFECTS = (
     "frozen",
     "blind",
     "curse",
+    "rally",
 )
-"""What a row of a monster's attack table does besides its damage (D-107, D-111, D-113)."""
+"""What a row of a monster's attack table does besides its damage (D-107, D-111, D-113);
+``rally`` gives its side's attacks a boon until its next turn (D-208)."""
 ANY_CONDITION = "any"
 """A row's ``condition`` that lets the victim take one they don't have yet (D-107)."""
 MONSTER_ROWS = 6

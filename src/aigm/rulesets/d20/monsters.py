@@ -250,7 +250,7 @@ def cowardly(char: JSON) -> bool:
     """A cowardly foe flees once it is down to half its HP (half its flock); a foe the
     setting gave a breaking point flees at that point (D-198)."""
     top, hp = char.get("max_hp", 0), char.get("hp", 0)
-    if char.get(BREAKS) == "never":
+    if char.get(BREAKS) in ("never", "leader"):  # "leader": only when its leader falls
         return False
     if char.get(BREAKS) == "first_blood":  # the setting says when this foe breaks (D-198)
         return 0 < hp < top

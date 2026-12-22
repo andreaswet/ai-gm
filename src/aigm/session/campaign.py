@@ -74,6 +74,7 @@ from aigm.pipeline.relations import relationship, step
 from aigm.pipeline.threats import threat_line
 from aigm.ruleset import (
     JSON,
+    START_JOINS,
     AbilityLists,
     AbilityRow,
     AttackRecord,
@@ -1511,6 +1512,7 @@ class CampaignSession:
         extra = self.ruleset if isinstance(self.ruleset, ExtraBars) else None
 
         fighters = _fighters(state)
+        fight = state.fight if isinstance(state.fight, dict) else {}
 
         def view(eid: str) -> EntityView:
             entity = state.entities.get(eid)
@@ -1527,7 +1529,13 @@ class CampaignSession:
             )
 
         def shown(eid: str) -> bool:
-            """The dead leave the bar once they are out of the fight (issue #537)."""
+            """The dead leave the bar once they are out of the fight (issue #537). A start
+            foe hiding until a later round stays off it before play starts and while the
+            fight keeps it waiting (``late``), until it springs out (D-208)."""
+            entity = state.entities.get(eid)
+            if entity is not None and entity.attrs.get(START_JOINS):
+                if eid in fight.get("late", {}) or (state.turn == 0 and not fight):
+                    return False
             return eid in pcs or eid in fighters or not dead(state, eid)
 
         return SceneSnapshot(

@@ -75,6 +75,13 @@ def test_a_made_up_island_becomes_land_with_its_name_and_port(tmp_path: Path) ->
                     ],
                 },
             },
+            {  # a sound that takes in a little of the island's shore
+                "properties": {"name": "Wide Sound", "kind": "sound"},
+                "geometry": {
+                    "type": "Polygon",
+                    "coordinates": [_box(lon, lat - 0.5, lon + 0.6, lat)],
+                },
+            },
             {  # a reef line running far past the map's edges
                 "properties": {"name": "Long Reef", "kind": "reef"},
                 "geometry": {"type": "LineString", "coordinates": [[lon - 9, lat], [lon + 9, lat]]},
@@ -101,7 +108,16 @@ def test_a_made_up_island_becomes_land_with_its_name_and_port(tmp_path: Path) ->
         world.land((c, r)).type == "reef" for c in range(world.width) for r in range(world.height)
     )
     features = {f.name: f for f in world.features}
-    assert set(features) == {"Made Isle", "Long Reef", "Ring Bank", "Twin Cays", "Split Bank"}
+    assert set(features) == {
+        "Made Isle",
+        "Long Reef",
+        "Ring Bank",
+        "Twin Cays",
+        "Split Bank",
+        "Wide Sound",
+    }
+    sound = features["Wide Sound"].hexes
+    assert len(sound) > 10  # its open water, not only the shore hexes
     assert features["Twin Cays"].hexes > features["Made Isle"].hexes  # the islet counts too
     assert spot in features["Made Isle"].hexes and features["Long Reef"].hexes
     assert spot not in features["Ring Bank"].hexes and features["Ring Bank"].hexes

@@ -226,9 +226,11 @@ def convert(grid_dir: Path, outlines: Path, places: Path, name: str) -> str:
             if kind == "bank":  # share of each hex, summed over all of the bank's parts
                 bank += np.bincount((sub[0] * height + sub[1])[inside], minlength=size)
                 continue
-            pick = inside & layer["land"][r0:r1, c0:c1]
-            if not pick.any():  # no land pixel: the hexes it covers
-                pick = inside
+            pick = inside
+            if any(word in kind for word in ("island", "cay")):  # land: its land pixels
+                pick = inside & layer["land"][r0:r1, c0:c1]
+                if not pick.any():  # no land pixel: the hexes it covers
+                    pick = inside
             if pick.any():
                 found |= {(int(c), int(r)) for c, r in zip(sub[0][pick], sub[1][pick], strict=True)}
             else:  # smaller than a pixel: its middle's hex, for each part of a group

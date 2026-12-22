@@ -185,6 +185,7 @@ from aigm.pipeline.items import (
     Told,
     bookkeeping,
     carried,
+    coin,
     earned_by_rules,
     got_by_rules,
     item_deltas,
@@ -3054,7 +3055,30 @@ class TurnPipeline:
                 used_up(state, self.ruleset),
                 got_by_rules(before, state, gear_before, gear),
             )
-            why += [r for _, r in bad if (isinstance(r, Told) or not moves) and not bookkeeping(r)]
+            # What could still come to hand this turn (lying here or where the move ends, or
+            # with someone present) may be got first: not carrying it is not sure (D-222).
+            holders = [*(p for p in (state.scene.location, to) if p), *state.scene.present]
+
+            def could_get(row: Any) -> bool:
+                name = " ".join(str(row.get("item", "")).lower().split())
+                unit = coin(name, units or {})
+                for eid in holders:
+                    attrs = state.entities[eid].attrs if eid in state.entities else {}
+                    if eid == row.get("id"):
+                        continue
+                    if unit and purse(attrs, units or {}):
+                        return True
+                    if any(" ".join(k.lower().split()) == name for k in carried(attrs)):
+                        return True
+                return False
+
+            why += [
+                r
+                for row, r in bad
+                if (isinstance(r, Told) or not moves)
+                and not bookkeeping(r)
+                and not (isinstance(r, Told) and could_get(row))
+            ]
         return list(dict.fromkeys(why))
 
     def _departure_refusal(self, before: GameState, state: GameState, to: str) -> str | None:

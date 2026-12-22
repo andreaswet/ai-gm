@@ -258,3 +258,23 @@ def test_a_payment_the_rules_already_took_is_not_stopped() -> None:
         pipeline = TurnPipeline(rules, providers, memory, TurnPrompts.load(), "pc")
         assert pipeline._stopped(paid, before, after) == []
         assert pipeline._stopped(paid, after, after)  # with no trade this turn: four marks
+
+
+def test_what_could_come_to_hand_this_turn_is_not_stopped() -> None:
+    """Codex on PR 886: picking up the rope here and giving it away may both happen."""
+    from test_paths import _state
+
+    from aigm import registry
+    from aigm.pipeline import TurnPipeline, TurnPrompts
+
+    state = _state("tomb")
+    state.add(Entity("keeper", "character", {"name": "Keeper"}))
+    state.scene.present.append("keeper")
+    give = {"hands_over": [{"id": "pc", "item": "rope", "change": "given", "to": "keeper"}]}
+    rules = registry.load("d20", SAMPLE)
+    with MemoryStore(":memory:") as memory:
+        providers = Providers(FakeProvider([]), FakeProvider([]), FakeProvider([]))
+        pipeline = TurnPipeline(rules, providers, memory, TurnPrompts.load(), "pc")
+        assert pipeline._stopped(give, state, state) == ["pc doesn't carry 1 rope"]
+        state.entities["tomb"].attrs["items"] = {"rope": 1}
+        assert pipeline._stopped(give, state, state) == []

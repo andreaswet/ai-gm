@@ -3578,19 +3578,9 @@ class D20:
                         e for e in after["fighters"] if self._slow(changes[e]) and e not in sprung
                     ]
                     after = fights.slow_cards(after, slow, dice)
-                for pc in pcs if after is None else ():  # a fight's sharpening wears off
-                    sharp = changes[pc].get(crafts.SHARP)
-                    if isinstance(sharp, dict) and sharp.get("used"):
-                        changes.set(pc, crafts.SHARP, None)
                 if after is None:
                     _fight_marks_end(changes, fight)
-                for pc in pcs:  # a frenzy ends with the fight or at 0 HP (D-093)
-                    mad = changes[pc].get("frenzy")
-                    if mad and (after is None or changes[pc].get("hp") == 0):
-                        changes.set(pc, "frenzy", None)
-                        tired = getattr(self.pack.abilities.get(mad), "after", None)
-                        if tired and tired not in changes[pc].get("conditions", []):
-                            changes.set(pc, "conditions", [*changes[pc]["conditions"], tired])
+                self._fight_effects_end(changes, pcs, ended=after is None)
                 if after is not None and round_over:  # round-start abilities (D-093)
                     after, readied, lines = abilities.round_start(
                         self.pack.abilities, fight, after, {e: changes[e] for e in pcs}, dice
@@ -3622,6 +3612,7 @@ class D20:
             ids = [e for e in (*existing["pcs"], *existing["fighters"]) if e in state["entities"]]
             _come_to(changes, {e: changes[e] for e in ids})
             _fight_marks_end(changes, existing)
+            self._fight_effects_end(changes, [p for p in pcs if p in state["entities"]])
             pending = self._fates(
                 changes, existing, chosen, ask, [*existing.get("log", [])], details
             )
@@ -4111,6 +4102,21 @@ class D20:
         """A free ability that works once a turn (D-140)."""
         if ability in fights.turn_used(fight, actor)["free"]:
             raise IntentError(f"{ability} can be used only once a turn")
+
+    def _fight_effects_end(self, changes: _Changes, pcs: list[str], ended: bool = True) -> None:
+        """What wears off when a fight ends: a used sharpening, and a frenzy with its after
+        effect (D-093). A frenzy also ends at 0 HP while the fight goes on."""
+        for pc in pcs if ended else ():
+            sharp = changes[pc].get(crafts.SHARP)
+            if isinstance(sharp, dict) and sharp.get("used"):
+                changes.set(pc, crafts.SHARP, None)
+        for pc in pcs:
+            mad = changes[pc].get("frenzy")
+            if mad and (ended or changes[pc].get("hp") == 0):
+                changes.set(pc, "frenzy", None)
+                tired = getattr(self.pack.abilities.get(mad), "after", None)
+                if tired and tired not in changes[pc].get("conditions", []):
+                    changes.set(pc, "conditions", [*changes[pc]["conditions"], tired])
 
     def _turn_after(
         self, fight: JSON, action: Action, resolution: Resolution | None, changes: _Changes

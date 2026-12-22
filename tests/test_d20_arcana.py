@@ -121,6 +121,19 @@ def test_death_is_timed() -> None:
     assert changes["pc"]["died_at"] == 7
 
 
+def test_a_death_in_passing_time_counts_from_when_it_happened() -> None:
+    # issue #802: dead at round 3 of a skip that started at 0; power 1 allows one round
+    changes = _Changes(_state())
+    changes.kill("pc", 3 * ROUND)
+    assert changes["pc"]["died_at"] == 3 * ROUND
+    for clock, raised in ((4 * ROUND, True), (4 * ROUND + 1, False)):
+        state = _state()
+        state["clock"] = clock
+        state["entities"]["kerri"]["died_at"] = 3 * ROUND
+        result = _cast(state, Scripted(5), "Turn back the tide", target="kerri", power=1)
+        assert (_sets(result).get(("kerri", "dead"), True) is None) is raised
+
+
 def test_a_spell_bound_into_an_item_is_cast_with_the_users_wp_and_no_roll() -> None:
     state = _state()
     knot = _cast(state, Scripted(5), "Knot the current", item="Sea glass", bound_spell="Tide shell",

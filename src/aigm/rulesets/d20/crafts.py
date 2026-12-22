@@ -421,7 +421,7 @@ def sharp_cut(char: JSON, weapon: str | None) -> int:
 
 
 def action_specs(rules: D20) -> list[JSON]:
-    from aigm.rulesets.d20 import _action_spec
+    from aigm.rulesets.d20.schema import _action_spec
 
     pack = rules.pack
     smashers = [n for n, a in pack.abilities.items() if smash_dice(a)]

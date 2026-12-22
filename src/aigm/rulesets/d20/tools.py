@@ -68,7 +68,7 @@ def time_fields(rules: D20) -> JSON:
 
 
 def mend_schema(rules: D20) -> list[JSON]:
-    from aigm.rulesets.d20 import _action_spec
+    from aigm.rulesets.d20.schema import _action_spec
 
     torn = sorted({t for r in rules.pack.items.values() for t in r.mends})
     if not torn or rules.pack.crafting_skill is None:

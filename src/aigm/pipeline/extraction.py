@@ -168,7 +168,18 @@ def _parse_delta(proposal: Any) -> tuple[StateDelta | None, str | None]:
         return None, f"op {op!r} not allowed for the extractor"
     if not isinstance(target, str) or not target or not isinstance(path, str):
         return None, "target and path must be strings"
-    return StateDelta(op, target, path, proposal.get("value")), None
+    value = proposal.get("value")
+    if path == "name" and _placeholder(value):
+        return None, "a name is words the story gave, not a placeholder"
+    if not path and isinstance(value, dict) and _placeholder(value.get("name")):
+        value = {k: v for k, v in value.items() if k != "name"}  # keep the rest of them
+    return StateDelta(op, target, path, value), None
+
+
+def _placeholder(name: object) -> bool:
+    """A model's stand-in where a name goes, such as ``__skip__``: an underscore or no
+    letter at all. People with no name yet go by their label (D-025)."""
+    return isinstance(name, str) and ("_" in name or not any(c.isalpha() for c in name))
 
 
 def check_extracted(
@@ -217,8 +228,9 @@ def check_extracted(
         if delta.path.split(".")[0] in CODE_ONLY:
             return f"{delta.path!r} is kept by code"
         entity = state.entities.get(delta.target)
-        if entity is not None and entity.kind == "place" and delta.path.split(".")[0] == "items":
-            return "items left at a place are kept by code; report them in the items list"
+        if entity is not None and delta.path.split(".")[0] == "items":
+            # Carried items too: the items list checks who has what (golden rule 7).
+            return f"items {entity.kind}s hold are kept by code; report them in the items list"
         is_character = entity is not None and entity.kind == "character"
         texts = {delta.path: value} if is_character and delta.path in TEXT_LIMITS else {}
         home = value if is_character and delta.path == HOME else None

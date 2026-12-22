@@ -106,7 +106,7 @@ def read_disease(
 
 
 def action_specs(rules: D20) -> list[JSON]:
-    from aigm.rulesets.d20 import _action_spec
+    from aigm.rulesets.d20.schema import _action_spec
 
     targets = {
         "type": "array",
@@ -381,7 +381,7 @@ def elapse(rules: D20, state: JSON, changes: _Changes, end: int, dice: Dice) -> 
         pack = rules.pack.disease
         while pack and (sick := changes[eid].get("sick")) and sick["next"] <= end:
             if sick.get("dies") is not None and sick["dies"] <= sick["next"]:
-                changes.set(eid, "dead", True)
+                changes.kill(eid, max(changes.clock, sick["dies"]))
                 lines.append(f"{name} dies of the {sick['disease']}")
                 break
             nxt = {**sick, "next": sick["next"] + DAY, "carer": None}

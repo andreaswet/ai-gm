@@ -84,6 +84,22 @@ def test_one_that_names_no_place_bars_the_way_on() -> None:
     assert barrier_refusal(before, now, "cellar") is not None  # a place made this turn
 
 
+def test_the_way_back_stays_open_unless_an_obstacle_names_it() -> None:
+    # D-192: the party can always go back the way it came. In the d20 evening a crossing
+    # that was shut kept the hero on the dock for 45 turns, even from the forge she came from.
+    state = _state()
+    state.scene.location = "town"
+    state = apply_delta(state, StateDelta("set", "@scene", "location", "road"))
+    assert state.scene.came_from == "town"
+    assert state.to_json()["scene"]["came_from"] == "town"
+    assert GameState.from_json(state.to_json()).scene.came_from == "town"
+    before = _kept(state, {"what": "no ferry crossing", "past": "find the barge"})
+    assert barrier_refusal(before, before, "town") is None  # back the way it came
+    assert barrier_refusal(before, before, "inn") is not None  # still not on past it
+    named = _kept(state, {**GUARD, "bars": "town"})
+    assert barrier_refusal(named, named, "town") is not None
+
+
 def test_bad_reports_are_refused_with_a_reason() -> None:
     state = _kept(_state(), GUARD)
     rows = [

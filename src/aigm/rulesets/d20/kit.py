@@ -534,7 +534,7 @@ def attack_fields(rules: D20) -> JSON:
 
 def specs(rules: D20) -> list[JSON]:
     """Actions for a barbed shot's line, when the pack has one."""
-    from aigm.rulesets.d20 import _action_spec
+    from aigm.rulesets.d20.schema import _action_spec
 
     if not any(r.shot is not None and r.shot.barbed for r in rules.pack.items.values()):
         return []

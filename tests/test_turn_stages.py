@@ -1,0 +1,100 @@
+"""Stages taken out of ``TurnPipeline._finish`` (issue #805), checked on their own."""
+
+from __future__ import annotations
+
+import pytest
+
+from aigm import registry
+from aigm.core import Entity, GameState, Scene
+from aigm.core.delta import SCENE_TARGET
+from aigm.llm import FakeProvider
+from aigm.memory import MemoryStore
+from aigm.pipeline import Providers, TurnPipeline, TurnPrompts
+from aigm.pipeline.intent import FREEFORM
+from aigm.pipeline.turn import DroppedDelta, TurnError, _ruled_arrivals
+from aigm.ruleset import Action, Resolution, StateDelta
+
+RS = registry.load("simple_d6")
+
+
+def _state() -> GameState:
+    state = GameState(scene=Scene("inn", ["pc", "mo"]), turn=3)
+    state.add(Entity("inn", "place", {"name": "The Inn", "scale": "location"}))
+    state.add(Entity("yard", "place", {"name": "The Yard", "scale": "location"}))
+    state.add(Entity("pc", "character", {"name": "Ash", "hp": 5}))
+    state.add(Entity("mo", "character", {"name": "Mo", "hp": 4}))
+    return state
+
+
+@pytest.fixture
+def pipeline():  # type: ignore[no-untyped-def]
+    with MemoryStore(":memory:") as memory:
+        providers = Providers(FakeProvider([]), FakeProvider([]), FakeProvider([]))
+        yield TurnPipeline(RS, providers, memory, TurnPrompts.load(), "pc")
+
+
+def test_apply_results_applies_the_lead_then_the_others_in_order(pipeline) -> None:  # type: ignore[no-untyped-def]
+    state = _state()
+    before = state.to_json()
+    lead = Resolution(True, "hit", [StateDelta("set", "pc", "hp", 3)], {})
+    other = Resolution(
+        True,
+        "moved",
+        [StateDelta("set", "mo", "hp", 2), StateDelta("set", SCENE_TARGET, "location", "yard")],
+        {"shut": {"location": "cellar", "reason": "locked"}},
+    )
+    dropped: list[DroppedDelta] = []
+    new, resolution, parts = pipeline._apply_results(
+        state, lead, [(Action(FREEFORM, "mo"), other)], 4, dropped
+    )
+    assert state.to_json() == before  # the old state is left alone
+    assert new.turn == 4 and new.scene.location == "yard"
+    assert new.entities["pc"].attrs["hp"] == 3 and new.entities["mo"].attrs["hp"] == 2
+    assert resolution is not None
+    assert resolution.deltas == [*lead.deltas, *other.deltas]  # saved in order
+    assert [p.deltas for p in parts] == [other.deltas]
+    assert dropped == [DroppedDelta({"location": "cellar"}, "locked")]
+    assert _ruled_arrivals((resolution, *parts)) == ["yard", "yard"]
+
+
+def test_apply_results_without_a_resolution_only_moves_the_turn(pipeline) -> None:  # type: ignore[no-untyped-def]
+    new, resolution, parts = pipeline._apply_results(_state(), None, [], 4, [])
+    assert resolution is None and parts == []
+    assert new.to_json() == {**_state().to_json(), "turn": 4}
+
+
+def test_apply_results_stops_the_turn_on_a_bad_ruleset_delta(pipeline) -> None:  # type: ignore[no-untyped-def]
+    bad = Resolution(False, "oops", [StateDelta("set", "pc", "hp", -1)], {})
+    with pytest.raises(TurnError):
+        pipeline._apply_results(_state(), bad, [], 4, [])
+
+
+def test_ruled_arrivals_keeps_only_scene_moves_in_order() -> None:
+    first = Resolution(True, "", [StateDelta("set", SCENE_TARGET, "location", "a")], {})
+    second = Resolution(
+        True,
+        "",
+        [
+            StateDelta("set", "pc", "location", "x"),
+            StateDelta("set", SCENE_TARGET, "location", "b"),
+        ],
+        {},
+    )
+    assert _ruled_arrivals((None, first, second)) == ["a", "b"]
+
+
+def test_record_changes_drops_a_stale_goal_day_and_leaves_a_quiet_turn_alone(pipeline) -> None:  # type: ignore[no-untyped-def]
+    before = _state()
+    group = {"name": "Guild", "standing": 0, "goal": "rule", "goal_day": 9}
+    before.add(Entity("guild", "faction", dict(group)))
+    quiet = before.copy()
+    extracted: list[StateDelta] = []
+    dropped: list[DroppedDelta] = []
+    same = pipeline._record_changes(before, quiet, (None,), (), 4, extracted, dropped)
+    assert same.to_json() == before.to_json() and extracted == [] and dropped == []
+
+    after = before.copy()
+    after.entities["guild"].attrs["goal"] = "trade"
+    new = pipeline._record_changes(before, after, (None,), (), 4, extracted, dropped)
+    assert "goal_day" not in new.entities["guild"].attrs
+    assert extracted == [StateDelta("remove", "guild", "goal_day", None)]

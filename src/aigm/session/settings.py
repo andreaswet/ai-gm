@@ -12,6 +12,7 @@ from threading import Lock
 from aigm.core.board import Board, BoardError, parse_board
 from aigm.core.delta import DeltaError, validate_place
 from aigm.core.state import PLACE_SCALES, Entity, GameState
+from aigm.core.worldmap import Atlas, check_atlas, parse_world_map
 from aigm.pipeline.free_secrets import Secret
 from aigm.pipeline.intent import START_FOE
 from aigm.pipeline.items import NAME_LIMIT
@@ -212,6 +213,8 @@ class SettingPack:
     secrets: tuple[Secret, ...] = ()
     """Free secrets, not tied to a place; code keeps which are found (D-195)."""
     warnings: tuple[str, ...] = ()
+    atlas: Atlas | None = None
+    """The pack's world maps that code reads its geography from (D-217); ``None`` without."""
     """Load-time warnings: too few ways into a site, a start with no opening (D-195)."""
 
     @property
@@ -541,6 +544,7 @@ def load_setting_pack(folder: Path) -> SettingPack:
         if unknown := [rid for rid in chosen.rumors if rid not in rumor_ids]:
             errors.append(f"{chosen.id}: rumors names no rumor {', '.join(unknown)}")
     lore = load_lore(folder, errors)
+    atlas = _atlas(folder, data.get("maps", []), [p.id for p in places], errors)
     if errors:
         raise SettingPackError(f"Setting {folder.name!r}", tuple(errors))
     assert name is not None
@@ -578,7 +582,35 @@ def load_setting_pack(folder: Path) -> SettingPack:
         adventure_kinds=adventure_kinds,
         secrets=secrets,
         warnings=_warnings(starts, rumors, plan, waypoints),
+        atlas=atlas,
     )
+
+
+def _atlas(folder: Path, files: object, place_ids: list[str], errors: list[str]) -> Atlas | None:
+    """Optional ``maps``: the pack's world map files, each a TOML file in the pack folder
+    whose name without ``.toml`` is the map's ID (D-217)."""
+    if not isinstance(files, list) or not all(isinstance(f, str) for f in files):
+        errors.append("maps must be a list of map file names")
+        return None
+    maps = {}
+    for name in files:
+        path = folder / name
+        if Path(name).name != name or not name.endswith(".toml") or path.is_symlink():
+            errors.append(f"map file {name!r} must be a .toml file inside the pack folder")
+            continue
+        try:
+            with path.open("rb") as file:
+                data = tomllib.load(file)
+        except (OSError, ValueError) as exc:
+            errors.append(f"map file {name!r}: {exc}")
+            continue
+        if (world := parse_world_map(path.stem, data, errors)) is not None:
+            maps[world.id] = world
+    if not maps:
+        return None
+    atlas = Atlas(maps)
+    check_atlas(atlas, place_ids, errors)
+    return atlas
 
 
 def _secrets(rows: object, errors: list[str]) -> tuple[Secret, ...]:

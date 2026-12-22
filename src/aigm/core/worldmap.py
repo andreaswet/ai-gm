@@ -1,0 +1,370 @@
+"""World maps from a setting pack, and the geography code works out on them (D-217).
+
+A world map is a grid of flat-topped hexes, laid out as :mod:`aigm.core.hexes` lays out
+boards: ``(column, row)`` from the top left, counted from 0, odd columns half a hex lower.
+Each character of ``rows`` names a land type from ``lands``; a land type says whether it is
+water and what a step into it costs. Named features (islands, reefs, channels) cover hexes,
+and the pack's places stand on hexes. One setting may hold several maps, joined by links
+the pack names.
+
+Core knows only this format and the geometry; what a land type is called and how fast a
+ship or a walker goes is the pack's and the ruleset's. The AI never reads the map picture:
+code hands it distances, headings and what lies along the way.
+"""
+
+from __future__ import annotations
+
+import heapq
+import math
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field
+
+from aigm.core.hexes import Hex, bearing, distance, neighbours
+
+MAX_SIDE = 400
+"""At most 400 hexes a side, so a route search stays quick."""
+MAX_COST = 9
+HEADINGS = (
+    "north",
+    "north-east",
+    "east",
+    "south-east",
+    "south",
+    "south-west",
+    "west",
+    "north-west",
+)
+
+
+@dataclass(frozen=True)
+class Land:
+    type: str
+    """The pack's word for it: ``sea``, ``shallows``, ``reef``, ``forest``."""
+    water: bool = False
+    """Ships sail it; walkers can't."""
+    cost: int = 1
+    """What a step into it costs a route, from 1 to ``MAX_COST``: a reef costs more, so
+    routes go round it when they can."""
+
+
+@dataclass(frozen=True)
+class Feature:
+    name: str
+    kind: str
+    """The pack's word: ``island``, ``reef``, ``channel``, ``bay``."""
+    hexes: frozenset[Hex]
+
+
+@dataclass(frozen=True)
+class Link:
+    """A way from a hex at one map's edge to a hex on another map, of a set length."""
+
+    to_map: str
+    at: Hex
+    to: Hex
+    length: float
+    """In the maps' shared unit."""
+
+
+@dataclass(frozen=True)
+class Route:
+    hexes: tuple[Hex, ...]
+    """Every hex from start to end, both included."""
+    length: float
+    """In the map's unit, counting each step as one hex across."""
+    passes: tuple[str, ...]
+    """Named features along the way, in order, not counting where it starts and ends."""
+
+
+@dataclass(frozen=True)
+class WorldMap:
+    id: str
+    name: str
+    rows: tuple[str, ...]
+    lands: Mapping[str, Land]
+    hex_size: float
+    """How far it is across one hex, in ``unit``."""
+    unit: str
+    features: tuple[Feature, ...] = ()
+    places: Mapping[str, Hex] = field(default_factory=dict)
+    """The pack's places on this map, by place ID."""
+    links: tuple[Link, ...] = ()
+
+    @property
+    def width(self) -> int:
+        return len(self.rows[0])
+
+    @property
+    def height(self) -> int:
+        return len(self.rows)
+
+    def inside(self, h: Hex) -> bool:
+        return 0 <= h[0] < self.width and 0 <= h[1] < self.height
+
+    def land(self, h: Hex) -> Land | None:
+        return self.lands[self.rows[h[1]][h[0]]] if self.inside(h) else None
+
+    def is_water(self, h: Hex) -> bool:
+        land = self.land(h)
+        return land is not None and land.water
+
+    def is_coast(self, h: Hex) -> bool:
+        """A land hex with water next to it."""
+        land = self.land(h)
+        return land is not None and not land.water and any(map(self.is_water, neighbours(h)))
+
+    def features_at(self, h: Hex) -> tuple[Feature, ...]:
+        return tuple(f for f in self.features if h in f.hexes)
+
+    def feature(self, name: str) -> Feature | None:
+        key = name.casefold()
+        return next((f for f in self.features if f.name.casefold() == key), None)
+
+    def places_near(self, h: Hex, hexes: int) -> list[tuple[str, int]]:
+        """Places within ``hexes`` of ``h`` as the crow flies, nearest first."""
+        near = [(pid, distance(h, at)) for pid, at in self.places.items()]
+        return sorted(((p, d) for p, d in near if d <= hexes), key=lambda pd: (pd[1], pd[0]))
+
+    def route(self, start: Hex, end: Hex, *, by_water: bool) -> Route | None:
+        """The cheapest way from ``start`` to ``end``, by water (a ship) or by land (on
+        foot), or ``None`` when there is none. Either end may be of the other kind, so a
+        ship leaves from a port on the coast, but the way between goes through the right
+        kind: two ports side by side are not a voyage across the land between them."""
+        if not (self.inside(start) and self.inside(end)):
+            return None
+        best = {start: 0}
+        came: dict[Hex, Hex] = {}
+        queue = [(0, start)]
+        while queue:
+            cost, here = heapq.heappop(queue)
+            if here == end:
+                break
+            if cost > best[here]:
+                continue
+            for step in neighbours(here):
+                land = self.land(step)
+                if land is None:
+                    continue
+                if land.water != by_water and (step != end or self.is_water(here) != by_water):
+                    continue  # the other kind only as the last step, out of the right kind
+                total = cost + land.cost
+                if total < best.get(step, total + 1):
+                    best[step], came[step] = total, here
+                    heapq.heappush(queue, (total, step))
+        if end not in best:
+            return None
+        path = [end]
+        while path[-1] != start:
+            path.append(came[path[-1]])
+        path.reverse()
+        ends = {f.name for h in (start, end) for f in self.features_at(h)}
+        passed: list[str] = []
+        for h in path[1:-1]:
+            for f in self.features_at(h):
+                if f.name not in ends and f.name not in passed:
+                    passed.append(f.name)
+        return Route(tuple(path), (len(path) - 1) * self.hex_size, tuple(passed))
+
+
+def heading(start: Hex, end: Hex) -> str | None:
+    """The compass heading from ``start`` to ``end`` in eight words; ``None`` if the same."""
+    if start == end:
+        return None
+    return HEADINGS[round(bearing(start, end) / 45) % 8]
+
+
+@dataclass(frozen=True)
+class Atlas:
+    """A setting's maps, by map ID."""
+
+    maps: Mapping[str, WorldMap]
+
+    def where(self, place_id: str) -> tuple[WorldMap, Hex] | None:
+        for world in self.maps.values():
+            if place_id in world.places:
+                return world, world.places[place_id]
+        return None
+
+    def travel(self, start: str, end: str, *, by_water: bool) -> float | None:
+        """How far it is from one place to another along the way, in the maps' unit: on one
+        map by its route, between two maps through one link the pack names. ``None`` when
+        either place is on no map or no way is known."""
+        a, b = self.where(start), self.where(end)
+        if a is None or b is None:
+            return None
+        (map_a, at_a), (map_b, at_b) = a, b
+        if map_a.id == map_b.id:
+            route = map_a.route(at_a, at_b, by_water=by_water)
+            return route.length if route else None
+        lengths = []
+        for link in map_a.links:
+            if link.to_map != map_b.id:
+                continue
+            there = map_a.route(at_a, link.at, by_water=by_water)
+            onward = map_b.route(link.to, at_b, by_water=by_water)
+            if there and onward:
+                lengths.append(there.length + link.length + onward.length)
+        return min(lengths, default=None)
+
+
+def parse_world_map(map_id: str, data: Mapping[str, object], errors: list[str]) -> WorldMap | None:
+    """A checked world map from a pack's map file, or ``None`` with ``errors`` added."""
+    label = f"map {map_id}"
+    before = len(errors)
+    name = data.get("name")
+    if not isinstance(name, str) or not name.strip():
+        errors.append(f"{label}: name is required")
+    hex_size, unit = data.get("hex_size"), data.get("unit")
+    if not _number(hex_size) or hex_size <= 0:  # type: ignore[operator]
+        errors.append(f"{label}: hex_size must be a number above 0")
+    if not isinstance(unit, str) or not unit.strip():
+        errors.append(f"{label}: unit is required, such as miles")
+    lands = _lands(data.get("lands"), label, errors)
+    rows = data.get("rows")
+    if (
+        not isinstance(rows, list)
+        or not rows
+        or not all(isinstance(r, str) and r for r in rows)
+        or len({len(r) for r in rows}) != 1
+    ):
+        errors.append(f"{label}: rows must be text rows of equal length")
+        return None
+    if len(rows) > MAX_SIDE or len(rows[0]) > MAX_SIDE:
+        errors.append(f"{label}: a map is at most {MAX_SIDE} hexes a side")
+    if unknown := sorted({c for r in rows for c in r} - set(lands)):
+        errors.append(f"{label}: rows use characters with no land type: {unknown}")
+    size = (len(rows[0]), len(rows))
+    features = [
+        f
+        for i, row in enumerate(_tables(data, "features", label, errors), 1)
+        if (f := _feature(row, f"{label} feature {i}", size, errors)) is not None
+    ]
+    places: dict[str, Hex] = {}
+    raw_places = data.get("places", {})
+    if not isinstance(raw_places, dict):
+        errors.append(f"{label}: places must give each place ID its hex")
+    else:
+        for pid, at in raw_places.items():
+            if (h := _hex(at, f"{label} place {pid}", size, errors)) is not None:
+                places[str(pid)] = h
+    links = [
+        link
+        for i, row in enumerate(_tables(data, "links", label, errors), 1)
+        if (link := _link(row, f"{label} link {i}", size, errors)) is not None
+    ]
+    if len(errors) > before:
+        return None
+    assert isinstance(name, str) and isinstance(unit, str)
+    return WorldMap(
+        map_id,
+        name.strip(),
+        tuple(rows),
+        lands,
+        float(hex_size),  # type: ignore[arg-type]
+        unit.strip(),
+        tuple(features),
+        places,
+        tuple(links),
+    )
+
+
+def check_atlas(atlas: Atlas, place_ids: Iterable[str], errors: list[str]) -> None:
+    """Every map's places are the pack's, none stands on two maps, links reach real maps
+    and their hexes, and maps that link share a unit."""
+    known = set(place_ids)
+    seen: dict[str, str] = {}
+    for world in atlas.maps.values():
+        for pid in world.places:
+            if pid not in known:
+                errors.append(f"map {world.id}: places names no place {pid!r}")
+            elif pid in seen:
+                errors.append(f"place {pid} is on two maps, {seen[pid]} and {world.id}")
+            seen.setdefault(pid, world.id)
+        for link in world.links:
+            other = atlas.maps.get(link.to_map)
+            if other is None:
+                errors.append(f"map {world.id}: a link names no map {link.to_map!r}")
+            elif not other.inside(link.to):
+                errors.append(f"map {world.id}: a link's to hex is off map {other.id}")
+            elif other.unit != world.unit:
+                errors.append(f"maps {world.id} and {other.id} link but use different units")
+
+
+def _number(value: object) -> bool:
+    """A finite number, not a flag: TOML allows ``nan`` and ``inf``."""
+    return not isinstance(value, bool) and isinstance(value, int | float) and math.isfinite(value)
+
+
+def _tables(data: Mapping[str, object], key: str, label: str, errors: list[str]) -> list[dict]:
+    rows = data.get(key, [])
+    if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
+        errors.append(f"{label}: {key} must be a list of tables")
+        return []
+    return rows
+
+
+def _lands(raw: object, label: str, errors: list[str]) -> dict[str, Land]:
+    if not isinstance(raw, dict) or not raw:
+        errors.append(f"{label}: lands must give each map character its land type")
+        return {}
+    lands: dict[str, Land] = {}
+    for char, row in raw.items():
+        if len(char) != 1 or char.isspace():
+            errors.append(f"{label}: land key {char!r} must be one character")
+            continue
+        if not isinstance(row, dict) or not isinstance(row.get("type"), str):
+            errors.append(f"{label}: land {char!r} needs a type")
+            continue
+        water, cost = row.get("water", False), row.get("cost", 1)
+        if not isinstance(water, bool):
+            errors.append(f"{label}: land {char!r} water must be true or false")
+        elif type(cost) is not int or not 1 <= cost <= MAX_COST:
+            errors.append(f"{label}: land {char!r} cost must be a whole number 1 to {MAX_COST}")
+        else:
+            lands[char] = Land(row["type"].strip(), water, cost)
+    return lands
+
+
+def _hex(raw: object, label: str, size: tuple[int, int], errors: list[str]) -> Hex | None:
+    if (
+        isinstance(raw, list)
+        and len(raw) == 2
+        and all(type(n) is int for n in raw)
+        and 0 <= raw[0] < size[0]
+        and 0 <= raw[1] < size[1]
+    ):
+        return raw[0], raw[1]
+    errors.append(f"{label}: a hex is [column, row] on the map, counted from 0")
+    return None
+
+
+def _feature(row: dict, label: str, size: tuple[int, int], errors: list[str]) -> Feature | None:
+    name, kind, raw = row.get("name"), row.get("kind"), row.get("hexes")
+    if not isinstance(name, str) or not name.strip() or not isinstance(kind, str):
+        errors.append(f"{label}: needs a name and a kind")
+        return None
+    if not isinstance(raw, list) or not raw:
+        errors.append(f"{label}: needs the hexes it covers")
+        return None
+    hexes = [_hex(h, f"{label} ({name})", size, errors) for h in raw]
+    if any(h is None for h in hexes):
+        return None
+    return Feature(name.strip(), kind.strip(), frozenset(h for h in hexes if h is not None))
+
+
+def _link(row: dict, label: str, size: tuple[int, int], errors: list[str]) -> Link | None:
+    to_map, length = row.get("to_map"), row.get("length")
+    at = _hex(row.get("at"), label, size, errors)
+    to = row.get("to")
+    if not isinstance(to_map, str) or not to_map:
+        errors.append(f"{label}: to_map must name a map")
+        return None
+    if not _number(length) or length < 0:  # type: ignore[operator]
+        errors.append(f"{label}: length must be a number of 0 or more")
+        return None
+    if not (isinstance(to, list) and len(to) == 2 and all(type(n) is int for n in to)):
+        errors.append(f"{label}: to is [column, row] on the other map")
+        return None
+    if at is None:
+        return None
+    return Link(to_map, at, (to[0], to[1]), float(length))

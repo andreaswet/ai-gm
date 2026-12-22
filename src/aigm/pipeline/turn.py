@@ -156,6 +156,8 @@ from aigm.pipeline.free_secrets import (
 from aigm.pipeline.groups import deed_deltas, goal_upkeep, stale_days
 from aigm.pipeline.intent import (
     FREEFORM,
+    LEAVES,
+    LEAVES_SCHEMA,
     _intent_data,
     _intent_schema,
     _parse_action,
@@ -172,6 +174,7 @@ from aigm.pipeline.items import (
     Beaten,
     Gear,
     earned_by_rules,
+    got_by_rules,
     item_deltas,
     items_brief,
     spent_by_rules,
@@ -359,9 +362,11 @@ from aigm.ruleset import (
     JSON,
     Action,
     Choice,
+    ClockUnit,
     Coins,
     CompelledTurns,
     DeclinedChoices,
+    Departures,
     FailureCosts,
     FightBoards,
     Foe,
@@ -560,7 +565,7 @@ class TurnPrompts:
         *,
         intent: int = 14,
         narrator: int = 14,
-        extractor: int = 25,
+        extractor: int = 26,
         foe: int = 3,
         foe_choice: int = 3,
         sheet: int = 4,
@@ -838,6 +843,8 @@ class TurnPipeline:
                         # The player may answer last turn's question with a detail (D-201).
                         **(DETAIL_SCHEMA if open_about(state, turn) else {}),
                         **(YIELD_SCHEMA if state.fight and law_here(state, self.ruleset) else {}),
+                        # Running from a fight takes the rules' own way out (#837).
+                        **(LEAVES_SCHEMA if self._flees_offered(state) else {}),
                         **(ignored_schema(state) or {}),
                         **(
                             {"new_place": NEW_PLACE_SCHEMA}
@@ -869,6 +876,8 @@ class TurnPipeline:
                 log.warning("turn %d: refused a task: %s", turn, tried)
             elif tried is not None:
                 action = tried[1]
+            if isinstance(data, dict) and data.get(LEAVES) is True:
+                action = self._flight(action, acting, pcs, state, turn)
             # Foes fight the acting player; an unknown actor becomes freeform below.
             defender = action.actor if action and action.actor in state.entities else acting
             foes = start_foes_in(state, _parse_foes(data, state, defender, turn))
@@ -1729,34 +1738,9 @@ class TurnPipeline:
         dropped: list[DroppedDelta] = []
 
         # 3. Apply resolution deltas
-        new_state = state.copy()
-        new_state.turn = turn
-        for part in (resolution, *(extra for _, extra in also)):
-            if part is not None and (shut := part.details.get("shut")):
-                dropped.append(DroppedDelta({"location": shut["location"]}, shut["reason"]))
-        if resolution is not None:
-            new_state, committed = self._apply_resolution(new_state, resolution.deltas, turn)
-            resolution = replace(resolution, deltas=committed)
-        parts: list[Resolution] = []
-        for _, extra in also:  # the other characters' results (issue 164)
-            new_state, committed = self._apply_resolution(new_state, extra.deltas, turn)
-            parts.append(replace(extra, deltas=committed))
-        if resolution is not None and parts:  # saved in order, so a reopened campaign restores them
-            deltas = [*resolution.deltas, *(d for part in parts for d in part.deltas)]
-            resolution = replace(resolution, deltas=deltas)
-
+        new_state, resolution, parts = self._apply_results(state, resolution, also, turn, dropped)
         rules_location = new_state.scene.location
-        # Every place the rules moved the party to this turn, in order (D-184).
-        ruled_arrivals = [
-            d.value
-            for part in (resolution, *parts)
-            if part is not None
-            for d in part.deltas
-            if d.target == SCENE_TARGET
-            and d.path == "location"
-            and d.op == "set"
-            and isinstance(d.value, str)
-        ]
+        ruled_arrivals = _ruled_arrivals((resolution, *parts))
         # A refused action leaves the fight and the hero's turn as they were (D-133);
         # decided before upkeep, whose own resolution must not count as the action's.
         refused = (intent_error is not None or resolution_failed) and resolution is None
@@ -2045,7 +2029,9 @@ class TurnPipeline:
         brief += rumors_brief(new_state, rumor, self.prompts.rumors)
         brief += leads_brief(new_state, lead_sites(new_state, self.rumors), self.prompts.leads)
         tellers = [e for e in new_state.scene.present if e not in pcs_now]
-        plan_text, plan_offer = plan_brief(new_state, plans, tellers, self.prompts.plan)
+        plan_text, plan_offer = plan_brief(
+            new_state, plans, tellers, self.prompts.plan, quiet=quiet
+        )
         brief += plan_text + task_text + return_text + errand_text
         changed_text, told = return_brief(new_state, self.prompts.changed)  # D-195
         new_state = _apply_scene(self.ruleset, new_state, told, turn, laid, dropped)
@@ -2295,8 +2281,11 @@ class TurnPipeline:
             # The move goes first: who is left behind depends on whether it applied.
             moves = []
             if report.location and report.location != new_state.scene.location:
+                # The rules may hold the party, such as foes in reach (#821).
+                if held := self._departure_refusal(state, new_state, report.location):
+                    dropped.append(DroppedDelta(report.raw, held))
                 # An open task where the turn began can block the way on (D-179).
-                if way := way_refusal(state, new_state, report.location) or barrier_refusal(
+                elif way := way_refusal(state, new_state, report.location) or barrier_refusal(
                     state, new_state, report.location
                 ):
                     dropped.append(DroppedDelta(report.raw, way))
@@ -2419,13 +2408,14 @@ class TurnPipeline:
         units = self.ruleset.coin_units() if isinstance(self.ruleset, Coins) else None
         spent = spent_by_rules(state, new_state, self._gear(state), self._gear(new_state))
         earned = earned_by_rules(state, new_state, units)  # nor paid twice
+        got = got_by_rules(state, new_state, self._gear(state), self._gear(new_state))
         beaten, gear = self._beaten(new_state), self._gear(new_state)
         # Here at the start of the turn: died since, or left behind as the party moved on.
         bodies = [e for e in was_here if e not in new_state.scene.present]
         special = used_up(new_state, self.ruleset)
         seen = new_state  # where finds lay before items moved, for naming them below
         moved, bad_items = item_deltas(
-            output, new_state, pcs, units, spent, earned, beaten, gear, bodies, special
+            output, new_state, pcs, units, spent, earned, beaten, gear, bodies, special, got
         )
         found = found_delta(new_state, claims, bad_items)  # only pieces the party got
         new_state = _apply_scene(self.ruleset, new_state, found, turn, extracted, dropped)
@@ -2560,16 +2550,9 @@ class TurnPipeline:
 
         # 6g. Groups' standing from deeds code keeps (#766), then the record of what
         # changed, from what code applied this turn (D-195).
-        attacked = any(
-            done is not None and ("attack" in done.details or "attacks" in done.details)
-            for done in (resolution, *parts)
+        new_state = self._record_changes(
+            state, new_state, (resolution, *parts), clock_units, turn, extracted, dropped
         )
-        deeds = stale_days(state, new_state) + deed_deltas(state, new_state, attacked)
-        new_state = _apply_scene(self.ruleset, new_state, deeds, turn, extracted, dropped)
-        if clock_units:
-            day = plan_day(new_state, clock_units)
-            logged = change_deltas(state, new_state, plans_of(new_state, self.hidden_plan), day)
-            new_state = _apply_scene(self.ruleset, new_state, logged, turn, extracted, dropped)
 
         # 7. Persist: entities from the validated state only, then the event
         event = Event(
@@ -2745,6 +2728,60 @@ class TurnPipeline:
             merged["notes"] = notes
         return state, replace(resolution, deltas=[*resolution.deltas, *committed], details=merged)
 
+    def _apply_results(
+        self,
+        state: GameState,
+        resolution: Resolution | None,
+        also: Sequence[tuple[Action, Resolution]],
+        turn: int,
+        dropped: list[DroppedDelta],
+    ) -> tuple[GameState, Resolution | None, list[Resolution]]:
+        """Step 3: a copy of ``state`` for turn ``turn`` with the lead's resolution, then the
+        others' (issue 164), applied in order. Returns it, the lead's resolution carrying
+        every committed delta in that order, so a reopened campaign restores them, and the
+        others' resolutions with their own. A shut way goes on ``dropped``."""
+        new_state = state.copy()
+        new_state.turn = turn
+        for part in (resolution, *(extra for _, extra in also)):
+            if part is not None and (shut := part.details.get("shut")):
+                dropped.append(DroppedDelta({"location": shut["location"]}, shut["reason"]))
+        if resolution is not None:
+            new_state, committed = self._apply_resolution(new_state, resolution.deltas, turn)
+            resolution = replace(resolution, deltas=committed)
+        parts: list[Resolution] = []
+        for _, extra in also:
+            new_state, committed = self._apply_resolution(new_state, extra.deltas, turn)
+            parts.append(replace(extra, deltas=committed))
+        if resolution is not None and parts:
+            deltas = [*resolution.deltas, *(d for part in parts for d in part.deltas)]
+            resolution = replace(resolution, deltas=deltas)
+        return new_state, resolution, parts
+
+    def _record_changes(
+        self,
+        before: GameState,
+        state: GameState,
+        results: Sequence[Resolution | None],
+        clock_units: tuple[ClockUnit, ...],
+        turn: int,
+        extracted: list[StateDelta],
+        dropped: list[DroppedDelta],
+    ) -> GameState:
+        """Step 6g: groups' standing from deeds code keeps (#766), then, on a ruleset with a
+        clock, the record of what changed since ``before`` (D-195). Applied like any scene
+        delta, onto ``extracted`` or ``dropped``."""
+        attacked = any(
+            done is not None and ("attack" in done.details or "attacks" in done.details)
+            for done in results
+        )
+        deeds = stale_days(before, state) + deed_deltas(before, state, attacked)
+        state = _apply_scene(self.ruleset, state, deeds, turn, extracted, dropped)
+        if clock_units:
+            day = plan_day(state, clock_units)
+            logged = change_deltas(before, state, plans_of(state, self.hidden_plan), day)
+            state = _apply_scene(self.ruleset, state, logged, turn, extracted, dropped)
+        return state
+
     def _apply_resolution(
         self, state: GameState, deltas: list[StateDelta], turn: int
     ) -> tuple[GameState, list[StateDelta]]:
@@ -2789,6 +2826,32 @@ class TurnPipeline:
             raise TurnError(f"ruleset {self.ruleset.id!r} changed the action's deltas")
         state, committed = self._apply_resolution(state, full.deltas[len(done) :], state.turn)
         return state, replace(full, deltas=[*done, *committed])
+
+    def _flees_offered(self, state: GameState) -> bool:
+        """Whether the intent step is asked if the character leaves the fight (#837)."""
+        return bool(state.fight) and isinstance(self.ruleset, Departures)
+
+    def _flight(
+        self, action: Action | None, acting: str, pcs: list[str], state: GameState, turn: int
+    ) -> Action | None:
+        """The rules' own way out of the fight for a typed flight, in place of ``action``
+        (#837). A player who runs, walks or travels off while a foe is in reach moves away
+        from it, with its evade roll (D-035), instead of a freeform turn or a journey."""
+        if not state.fight or not isinstance(self.ruleset, Departures):
+            return action
+        who = action.actor if action is not None and action.actor in pcs else acting
+        flight = self.ruleset.flight(who, state.to_json())
+        if flight is None or (action is not None and action.kind == flight.kind):
+            return action  # nothing holds them, or the model already chose the way out
+        log.info("turn %d: %s leaves the fight: %s", turn, who, flight.kind)
+        return flight
+
+    def _departure_refusal(self, before: GameState, state: GameState, to: str) -> str | None:
+        """Why the rules keep the party from going to ``to`` on the narration alone."""
+        if not isinstance(self.ruleset, Departures):
+            return None
+        pcs = state.pcs(self.player_id)
+        return self.ruleset.departure_refusal(before.to_json(), state.to_json(), pcs, to)
 
     def _call(
         self,
@@ -2940,6 +3003,20 @@ def _felt(state: GameState, eid: str) -> str | None:
 def _provider_role(role: str) -> str:
     """The provider a role's call goes to: the GM roles use the intent model (D-045)."""
     return "intent" if role in GM_ROLES else role
+
+
+def _ruled_arrivals(results: Sequence[Resolution | None]) -> list[str]:
+    """Every place the rules moved the party to this turn, in order (D-184)."""
+    return [
+        d.value
+        for part in results
+        if part is not None
+        for d in part.deltas
+        if d.target == SCENE_TARGET
+        and d.path == "location"
+        and d.op == "set"
+        and isinstance(d.value, str)
+    ]
 
 
 def _changed_entities(before: GameState, after: GameState) -> list[Entity]:

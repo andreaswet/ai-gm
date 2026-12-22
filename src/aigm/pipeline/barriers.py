@@ -214,9 +214,11 @@ def barrier_refusal(before: GameState, now: GameState, to: str) -> str | None:
     """Why the party can't move to ``to``: an open obstacle where the turn began (D-192).
     ``now`` holds this turn's changes, so one dealt with this turn bars nothing. One that
     names a place bars that place and all inside it; another bars the way on as a blocking
-    task does (D-179): a new place, or another place beside this one."""
+    task does (D-179): a new place, or another place beside this one. The way back, to the
+    place the party came from, stays open unless an obstacle names it."""
     if to not in now.entities:
         return None
+    back = to == before.scene.came_from
     goes = {p.id for p in now.place_chain(to)}
     for place in before.place_chain(before.scene.location):
         for row in _rows(now, place.id):
@@ -224,6 +226,10 @@ def barrier_refusal(before: GameState, now: GameState, to: str) -> str | None:
                 continue
             around = place.attrs.get("inside")
             onward = to not in before.entities or (around in goes and to != around)
-            if row["bars"] in goes if "bars" in row else (place.id not in goes and onward):
+            if (
+                row["bars"] in goes
+                if "bars" in row
+                else (place.id not in goes and onward and not back)
+            ):
                 return f"something is in the way: {row['what']}"
     return None

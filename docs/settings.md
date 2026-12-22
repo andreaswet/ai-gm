@@ -419,6 +419,44 @@ When a running campaign is opened, it copies in every pack place and person whos
 ID it does not have yet. It never changes places it already has, so renaming or
 rewriting an old place in the pack only affects new campaigns. Don't reuse an
 old ID for a new place. The game reads the pack without modifying it.
+
+### World maps the game reads
+
+A picture is only for the player. To let code work out distances, headings and
+routes (D-217), list map files in `setting.toml`: `maps = ["isles.toml"]`. Each
+file is a hex grid; its name without `.toml` is the map's ID. A pack may have
+several maps, one per region, joined by links.
+
+```toml
+name = "The Sample Isles"
+hex_size = 25          # across one hex
+unit = "miles"
+rows = [               # one character per hex, flat-topped, odd columns half a hex lower
+  "~~~~~~",
+  "~ff,%~",
+  "~~~~~~",
+]
+
+[lands]                # what each character is; water hexes are sailed, others walked
+"~" = { type = "sea", water = true }
+"," = { type = "shallows", water = true }
+"%" = { type = "reef", water = true, cost = 4 }   # routes go round when they can
+"f" = { type = "forest" }
+
+[[features]]           # named islands, reefs, channels; hexes are [column, row] from 0
+name = "Gull Island"
+kind = "island"
+hexes = [[1, 1], [2, 1]]
+
+[places]               # the pack's places on this map
+gull_harbour = [2, 1]
+
+[[links]]              # optional: a way to another map of the same unit
+to_map = "south"
+at = [5, 2]
+to = [0, 0]
+length = 50
+```
 ### Lore
 
 A pack can hold lore, facts of its world, in a `lore` folder beside

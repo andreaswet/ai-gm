@@ -127,6 +127,35 @@ def test_a_live_move_stays_offered_until_shown_and_the_final_one_finds_the_party
     assert offer.live == ("end",) and "comes to a head" in text and "hard choice" in text
 
 
+def test_a_missed_live_move_counts_as_shown_after_two_turns_on_offer() -> None:
+    # #836: the extractor never reported the opening event, so it was replayed on turns 21
+    # and 59 of the d20 evening. Quiet turns and fights don't count; the final move waits.
+    state = _state()
+    state.clock = DAY
+    state = _upkeep(state)
+    for quiet in (True, True):
+        _, offer = plan_brief(state, (PLAN_,), [], GUIDE, quiet=quiet)
+        assert plan_deltas({}, state, offer) == ([], [])
+    state.fight = {"round": 1}
+    _, offer = plan_brief(state, (PLAN_,), [], GUIDE)
+    assert offer.lapse == () and plan_deltas({}, state, offer) == ([], [])
+    state.fight = None
+    _, offer = plan_brief(state, (PLAN_,), [], GUIDE)
+    (delta,), _ = plan_deltas({}, state, offer)
+    state.campaign = delta.value
+    assert plan_brief(state, (PLAN_,), [], GUIDE)[1].live == ("fire",)  # one turn: still there
+    (delta,), _ = plan_deltas({}, state, offer)
+    state.campaign = delta.value
+    text, offer = plan_brief(state, (PLAN_,), [], GUIDE)
+    assert offer.live == () and "left behind: The mill is burned." in text
+    state.scene = Scene("inn", ["pc"])
+    state.clock = 4 * DAY
+    state = _upkeep(state)
+    for _ in range(3):
+        _, offer = plan_brief(state, (PLAN_,), [], GUIDE)
+        assert offer.live == ("end",) and offer.lapse == ()
+
+
 def test_a_pack_plan_loads_and_bad_ones_are_refused(tmp_path: Path) -> None:
     folder = tmp_path / "vale"
     folder.mkdir()

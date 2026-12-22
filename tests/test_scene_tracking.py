@@ -112,7 +112,9 @@ def test_npc_who_comes_along_or_leaves(tmp_path: Path) -> None:
     session = new_session(tmp_path)
     for text in ("I enter the library", "Ines follows me to the pier"):
         session.play_turn(text)
-    assert scene_of(session) == Scene("pier", ["player", "ines"], scene_of(session).summary)
+    assert scene_of(session) == Scene(
+        "pier", ["player", "ines"], scene_of(session).summary, came_from="library"
+    )
 
     session.play_turn("Ines walks off")
     assert scene_of(session).location == "pier"

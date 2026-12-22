@@ -203,7 +203,7 @@ def learn_school(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolut
 
 def schema(rules: D20) -> list[JSON]:
     """The study actions, when the pack has spells."""
-    from aigm.rulesets.d20 import _action_spec
+    from aigm.rulesets.d20.schema import _action_spec
 
     pack = rules.pack
     if pack.magic is None or not pack.spells:

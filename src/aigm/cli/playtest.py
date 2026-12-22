@@ -29,6 +29,7 @@ from aigm.session import (
 )
 
 from .playtest_scenario import CheckResult, Scenario, evaluate_checks, load_scenarios
+from .playtest_sites import QuestPlace, map_checks, quest_places, spark_picks, variety
 from .playtest_style import STYLE_KINDS, TurnStyle, evaluate_style, repeated_phrases
 
 DEFAULT_MAX_TURNS = 150
@@ -65,6 +66,8 @@ class TurnReport:
     """Why the rules refused or held the player's action, as the player is told (#837)."""
     result: str | None = None
     """The rules' result on a turn with no dice, such as an action already used (#837)."""
+    sparks: tuple[str, ...] = ()
+    """The quest kind and setting code leaned the AI towards this turn (D-225, #857)."""
 
 
 @dataclass(frozen=True)
@@ -106,6 +109,10 @@ class RunReport:
     average_cost_turns_51_60_usd: float | None
     cost_share_by_role_percent: dict[str, float]
     entity_count: int
+    quest_places: tuple[QuestPlace, ...] = ()
+    """Places code put on the map in play (D-217, #857)."""
+    variety: dict[str, object] | None = None
+    """How varied the made-up quests were, when any were made or sparked (#857)."""
 
 
 @dataclass(frozen=True)
@@ -230,6 +237,9 @@ def _run(
         earlier_cast: dict[int, tuple[EntityView, ...]] = {}
         earlier_sentences: set[str] = set()
         spent: dict[str | None, set[str]] = {}
+        first_seen: dict[str, int] = {}
+        sparks: list[str] = []
+        atlas = session.setting.atlas if session.setting is not None else None
         for turn in scenario.turns:
             try:
                 result = session.play_turn(turn.say)
@@ -245,6 +255,11 @@ def _run(
             )
             known_ids = {entity.id for entity in scene.entities}
             event = _latest_event(session.path)
+            state = session._state
+            for entity_id in state.entities:
+                first_seen.setdefault(entity_id, result.turn)
+            picked = spark_picks(event.rolls)
+            sparks.extend(picked)
             # `rolled` checks the player's own action; foes' attacks roll too (D-033).
             rolled = bool(result.player_rolled)
             fighters = dict.fromkeys((*((scene.player,) if scene.player else ()), *scene.present))
@@ -262,7 +277,8 @@ def _run(
                         rolled=rolled,
                         earlier_cast=earlier_cast,
                         narration=result.narration,
-                    ),
+                    )
+                    + map_checks(turn.checks, state, atlas, result.narration),
                     evaluate_style(
                         result.narration, scenario.player, scene, earlier_sentences, spent
                     ),
@@ -278,9 +294,11 @@ def _run(
                     ),
                     result.intent_error,
                     None if result.rolls else result.outcome,
+                    picked,
                 )
             )
             earlier_cast[scene.turn] = scene.present
+        places = quest_places(session._state, first_seen)
     run_turns = tuple(turns)
     totals = _totals(run_turns)
     role_costs = dict.fromkeys(("intent", "narrator", "extractor"), 0.0)
@@ -304,6 +322,8 @@ def _run(
             for role, cost in role_costs.items()
         },
         entity_count=len(known_ids),
+        quest_places=places,
+        variety=variety(places, sparks) if places or sparks else None,
     )
     return report, error
 
@@ -419,6 +439,13 @@ def _markdown(report: Report) -> str:
             f"**Share of total cost** · {shares}\n\n"
             f"**Entities at end** · {run.entity_count}"
         )
+        if run.quest_places:
+            sections.append(_places_markdown(run.quest_places))
+        if run.variety:
+            sections.append(
+                "**Variety**\n\n"
+                + "\n".join(f"- {key}: {value}" for key, value in run.variety.items())
+            )
     for scenario in report.scenarios:
         sections.append(
             f"## {scenario.scenario} · Scenario totals\n\n"
@@ -461,6 +488,8 @@ def _turn_markdown(turn: TurnReport) -> str:
         text += f"\n\n**Result** · {turn.result}"
     if turn.refused:
         text += f"\n\n**Refused** · {turn.refused}"
+    if turn.sparks:
+        text += f"\n\n**Sparks** · {', '.join(turn.sparks)}"
     if turn.checks:
         text += "\n\n**State checks**\n\n" + "\n".join(map(_check_line, turn.checks))
     text += "\n\n**Rejected**\n\n" + ("\n".join(map(_rejected_line, turn.rejected)) or "None")
@@ -472,6 +501,19 @@ def _turn_markdown(turn: TurnReport) -> str:
         text
         + f"\n\n**Narrator style**\n\n- Length: {style.words} words ({length_status})\n"
         + "\n".join(map(_check_line, style.checks))
+    )
+
+
+def _places_markdown(places: tuple[QuestPlace, ...]) -> str:
+    rows = "\n".join(
+        f"| {p.turn or '—'} | {p.name} | {p.type or '—'} | {p.lead}{' (false)' if p.false else ''} "
+        f"| {p.near or '—'} | {list(p.hex) if p.hex else '—'} | {p.told.replace('|', '/') or '—'} |"
+        for p in places
+    )
+    return (
+        "**Quest places made in play**\n\n"
+        "| Turn | Name | Type | Lead | Near | Hex | Told |\n"
+        "| ---: | --- | --- | --- | --- | --- | --- |\n" + rows
     )
 
 

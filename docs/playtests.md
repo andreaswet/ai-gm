@@ -27,6 +27,19 @@ turn 24 going through the leave-melee rule, and Brenna returning on turn 40 with
 and the apples remembered. In the **Play-test** workflow, choose `evening-d20.toml` and
 **1** run.
 
+## Rumours and leads at sea
+
+Run [sea-rumours.toml](../playtests/sea-rumours.toml) after changes to the map, quest
+places or made-up quests (D-217, D-225). It uses the made-up Saltreach islands and the
+d20_dr sample rules. Gullhaven has no written rumours, so its people, rumours and jobs are
+made up in play. Read it for: a quest place on the map from the turn it is told, a vague
+rumour that shows an area until it sharpens, distances that match code and stay the same
+when asked twice, and the voyage to Thorn Landing. The report ends each run with a table
+of the quest places made and a **Variety** summary: their types and areas, the quest kinds
+code leaned towards (**Sparks** on each turn), and how often a kind came twice running.
+In the **Play-test** workflow, choose `sea-rumours.toml` and **1** run; use **3** runs to
+compare variety across seeds.
+
 ## The 60-turn evening (Simple d6)
 
 Run [evening.toml](../playtests/evening.toml) as a cheaper check of the story side alone,
@@ -118,6 +131,9 @@ Entity searches look for substrings in the ID, name or label, with whole words f
 | `rolled` | `true` when the player's action rolled at least one die, `false` when it rolled none. Foes' attacks don't count. |
 | `hurt` | `true` when the player's HP is below their maximum, `false` when it is full. |
 | `down` | Each phrase matches a known entity with 0 HP. |
+| `sites` | At least this many places have been put on the map in play (D-217). |
+| `vague` | Exactly this many leads still show only an area, not the spot. |
+| `way` | `true` when every place the narration names that code has a way to is given code's length for it, in water or land. A narration that names no such place fails. |
 
 See [smoke.toml](../playtests/smoke.toml) for scene checks,
 [rolls.toml](../playtests/rolls.toml) for roll checks and

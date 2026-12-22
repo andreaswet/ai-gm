@@ -95,6 +95,8 @@ say = "Wait."
             "inside.any must be a non-empty list",
         ),
         (HEADER + "[[turns]]\nsay = 'Wait.'\nlocaton = 'cellar'\n", "locaton"),
+        (HEADER + "[[turns]]\nsay = 'Wait.'\nsites = -1\n", "sites must be a non-negative"),
+        (HEADER + "[[turns]]\nsay = 'Wait.'\nway = 1\n", "way must be a boolean"),
         (HEADER.replace('"simple_d6"', '"missing"'), "unknown ruleset"),
         (HEADER.replace("seed = 3", "seed = true"), "seed must be an integer"),
     ],

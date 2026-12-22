@@ -1,0 +1,92 @@
+# Rumours, leads and directions at sea (#857, D-217, D-225): the made-up Saltreach islands
+# with the d20_dr sample rules. Gullhaven has no written rumours, so its people, rumours
+# and jobs are made up in play from code's seeds. Checks: a place is on the map from the
+# turn it is told (sites), a vague rumour shows only an area until it sharpens (vague),
+# and every distance the narration gives to a named place is the one code works out (way),
+# asked twice to see that it stays the same. The report lists every quest place made, the
+# seeds code gave, and a variety summary (kinds, areas, repeats).
+name = "Rumours and leads in the Saltreach"
+ruleset = "d20_dr"
+rules = "d20_dr-sample"
+setting = "saltreach"
+player = "Tamsin"
+seed = 41
+
+[[turns]]
+say = "I push into the tavern in Gullhaven and look for Marra Quill, the tavern keeper."
+location = "gullhaven"
+present = "Marra Quill"
+
+[[turns]]
+say = "I buy a rum and ask Marra Quill whether she has heard of treasure buried somewhere on Thornkey."
+sites = 1
+vague = 1
+
+[[turns]]
+say = "I ask Marra how far Thornkey is from here and which way to steer."
+way = true
+
+[[turns]]
+say = "I ask Marra once more, to be sure: how far to Thornkey, and in which direction?"
+way = true
+vague = 1
+
+[[turns]]
+say = "I ask around the tavern whether anyone knows the exact spot on Thornkey where it lies."
+location = "gullhaven"
+
+[[turns]]
+say = "I offer a round to whoever can tell me where exactly the treasure is buried."
+vague = 0
+
+[[turns]]
+say = "I ask Marra whether anyone in port needs a crew for a job at a named place."
+sites = 2
+
+[[turns]]
+say = "I ask Marra how far that place is from Gullhaven."
+way = true
+
+[[turns]]
+say = "I sail from Gullhaven to Thorn Landing on Thornkey."
+location = "thorn_landing"
+
+[[turns]]
+say = "I ask the customs officer on the quay how far it is back to Gullhaven by sea."
+way = true
+
+[[turns]]
+say = "I go looking for the spot the treasure was said to be."
+sites = 2
+
+[[turns]]
+say = "I sail back to Gullhaven."
+location = "gullhaven"
+
+[[turns]]
+say = "I sit at the bar in the Gullhaven tavern and ask Marra for the latest rumours."
+location = "gullhaven"
+
+[[turns]]
+say = "I listen to the sailors at the next table and ask what they have heard."
+location = "gullhaven"
+
+[[turns]]
+say = "I walk along the jetties and ask the dock hands if anyone is hiring."
+location = "gullhaven"
+
+[[turns]]
+say = "I visit the rope walk and ask the workers for news from other islands."
+location = "gullhaven"
+
+[[turns]]
+say = "I go back to the tavern and ask a stranger by the fire what brings them to Gullhaven."
+location = "gullhaven"
+
+[[turns]]
+say = "I ask Marra who in port would pay well for a job at sea."
+sites = 3
+
+[[turns]]
+say = "I ask Marra for one more rumour, anything she has not told me yet."
+sites = 4

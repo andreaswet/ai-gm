@@ -24,8 +24,13 @@ CHECK_KINDS = (
     "hurt",
     "down",
     "mentions",
+    "sites",
+    "vague",
+    "way",
 )
-FLAG_KINDS = ("rolled", "hurt")
+FLAG_KINDS = ("rolled", "hurt", "way")
+MAP_KINDS = ("sites", "vague", "way")
+"""Checks on the map, evaluated from the game state by ``playtest_sites`` (#857)."""
 
 type Phrase = str | tuple[str, ...]
 
@@ -144,9 +149,9 @@ def _load_turn(number: int, data: object) -> ScenarioTurn:
                     raise ValueError(f"{kind} must be a boolean")
                 checks.append(Check(kind, value))
                 continue
-            if kind == "regions":
+            if kind in ("regions", "sites", "vague"):
                 if type(value) is not int or value < 0:
-                    raise ValueError("regions must be a non-negative integer")
+                    raise ValueError(f"{kind} must be a non-negative integer")
                 checks.append(Check(kind, value))
                 continue
             if kind == "inside":
@@ -243,6 +248,8 @@ def evaluate_checks(
     results = []
     for check in checks:
         value = check.value
+        if check.kind in MAP_KINDS:
+            continue  # needs the game state: see playtest_sites.map_checks
         if isinstance(value, Returning):
             first_cast = earlier_cast.get(value.turn, ()) if earlier_cast is not None else ()
             results.append(_returning(value, first_cast, scene))

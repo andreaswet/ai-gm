@@ -14,6 +14,7 @@ from collections.abc import Collection
 
 from aigm.core import SCENE_TARGET, GameState
 from aigm.core.names import entity_title
+from aigm.core.standing import COLD, cold
 from aigm.pipeline.deaths import dead
 from aigm.ruleset import JSON, Ruleset, StateDelta
 
@@ -146,6 +147,8 @@ def companion_deltas(
             bad.append((row, "nobody joins during a fight"))
         elif row.get("agreed_by") not in pcs:
             bad.append((row, "agreed_by must name the player character who agreed"))
+        elif cold(state.entities[eid].attrs):  # standing counts (D-219)
+            bad.append((row, COLD))
         elif not all(
             isinstance(v, str) and v.strip() and len(v.split()) <= LINE_LIMIT
             for v in lines.values()

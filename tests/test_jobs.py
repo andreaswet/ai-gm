@@ -321,3 +321,11 @@ def test_a_bad_step_row_does_not_block_a_failure() -> None:
     }
     state, bad = _apply(state, report)
     assert state.entities["job_1"].attrs["status"] == "failed" and len(bad) == 1
+
+
+def test_someone_who_thinks_little_of_the_party_offers_no_job() -> None:
+    """D-219: a giver below Neutral is refused."""
+    state = _state()
+    state.entities["osk"].attrs["relationship"] = {"score": -45}
+    state, bad = _apply(state, {"job_offers": [OFFER]})
+    assert "job_1" not in state.entities and "think well enough" in bad[0][1]

@@ -1291,6 +1291,10 @@ class D20:
                 return refused
             if hard := monsters.persuasion_bane(self, skill, entities[opponent["id"]]):
                 banes.append(hard)  # D-109
+        other = opponent["id"] if opponent is not None else params.get("trader")
+        other = entities.get(other) if isinstance(other, str) else None
+        liked, disliked = trade.standing_tilt(self, skill, other)
+        boons, banes = [*boons, *liked], [*banes, *disliked]
         passive = params.get("passive") is True
         group = self._group(params.get("group"), state, taken, opponent, passive)
         taken += tuple(group)

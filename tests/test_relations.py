@@ -184,3 +184,13 @@ def test_a_turn_changes_the_score_the_people_tab_shows_it_and_replay_matches(
             player_id=session._player_id,
         )
     assert result.state.entities["brannoc"].attrs == session._state.entities["brannoc"].attrs
+
+
+def test_the_rules_thresholds_sit_on_step_edges() -> None:
+    """D-219's lines match the steps the player sees."""
+    from aigm.core.standing import DISLIKES, LIKES
+    from aigm.core.standing import NEUTRAL as LOWEST_NEUTRAL
+
+    assert step(LIKES) == "Friendly" and step(LIKES - 1) == "Warm"
+    assert step(DISLIKES) == "Unfriendly" and step(DISLIKES + 1) == "Wary"
+    assert step(LOWEST_NEUTRAL) == "Neutral" and step(LOWEST_NEUTRAL - 1) == "Wary"

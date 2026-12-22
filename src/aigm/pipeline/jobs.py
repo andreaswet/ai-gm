@@ -21,6 +21,7 @@ from string import Template
 
 from aigm.core import GameState
 from aigm.core.names import entity_title
+from aigm.core.standing import COLD, cold
 from aigm.pipeline.extraction import JOB, _names
 from aigm.ruleset import JSON, StateDelta
 
@@ -136,6 +137,8 @@ def _offer(
         return "a job's giver must be present"
     if giver in givers:
         return "the giver already has an open job"
+    if cold(person.attrs):  # standing counts (D-219)
+        return COLD
     texts = {key: _text(row.get(key), key) for key in ("asked", "goal", "reward")}
     if bad := [key for key, text in texts.items() if text is None]:
         return f"{', '.join(bad)} must be text within {JOB} word limits"

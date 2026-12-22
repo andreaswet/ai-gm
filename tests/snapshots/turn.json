@@ -234,7 +234,8 @@
      6,
      2,
      3
-    ]
+    ],
+    "typed": true
    },
    "success": true,
    "summary": "Ash attacks a goblin scout: hit for 1 damage"

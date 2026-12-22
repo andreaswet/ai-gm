@@ -390,6 +390,7 @@ from aigm.pipeline.treasure import (
 from aigm.pipeline.wants import want_deltas
 from aigm.ruleset import (
     JSON,
+    TYPED,
     Action,
     Choice,
     ClockUnit,
@@ -1096,6 +1097,9 @@ class TurnPipeline:
                 resolution_failed = True
         if intent_error is not None:
             log.warning("turn %d: intent failure, %s, in %r", turn, intent_error, action)
+        if pressed is None and resolution is not None and (foes or state.fight):
+            # Typed words, not a button: the ruleset may end the fight turn after it (D-226).
+            resolution = replace(resolution, details={**resolution.details, TYPED: True})
         first_actor = action.actor if action is not None else None
         if intent_error is not None or resolution_failed or story_only:
             action = None

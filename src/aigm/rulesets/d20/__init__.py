@@ -119,6 +119,7 @@ from aigm.ruleset import (
     JSON,
     START_FOE,
     START_JOINS,
+    TYPED,
     AbilityRow,
     Action,
     AttackRecord,
@@ -4152,6 +4153,8 @@ class D20:
             return None
         if used["action"] and self._left({**fight, "turn": used}, actor, char) <= 0:
             return None
+        if used["action"] and details.get(TYPED):
+            return None  # typed words have no End-turn button: the action ends it (D-226)
         return used
 
     def _foe_roll(

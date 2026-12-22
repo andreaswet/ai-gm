@@ -96,10 +96,12 @@ def test_an_upkeep_result_does_not_turn_a_refusal_into_an_action(tmp_path: Path)
 
 def test_the_extractor_cannot_walk_the_party_out_of_a_fight(tmp_path: Path) -> None:
     """#821: a foe in reach holds the party; a move the narration reports is refused."""
+    told: list[Providers] = []
 
     def providers(text: str) -> Providers:
         if text != "run":
-            return _providers(text)
+            told.append(_providers(text))
+            return told[-1]
         usage = Usage(0, 0, 0)
         mill = {"kind": "place", "name": "Old Mill"}
         extracted = {
@@ -131,6 +133,16 @@ def test_the_extractor_cannot_walk_the_party_out_of_a_fight(tmp_path: Path) -> N
     assert session._state.scene.location == where
     assert "brute" in session._state.scene.present
     assert session._state.fight is not None
+    # The story said she ran: the next turn's narrator is told why she didn't (#867).
+    with MemoryStore(tmp_path / "c.sqlite3") as store:
+        (last,) = store.recent_events(1)
+    assert len(last.refused) == 1
+    assert last.refused[0].startswith("brute is still within reach in the fight")
+    assert "evade roll" in last.refused[0]
+
+    session.play_turn("wait")
+    brief = told[-1].narrator.calls[-1].messages[-1]["content"]
+    assert "did not allow, so it did not happen: brute is still within reach" in brief
 
 
 def test_a_typed_flight_moves_away_with_the_evade_roll(tmp_path: Path) -> None:

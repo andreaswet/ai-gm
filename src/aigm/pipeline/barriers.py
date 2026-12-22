@@ -231,5 +231,6 @@ def barrier_refusal(before: GameState, now: GameState, to: str) -> str | None:
                 if "bars" in row
                 else (place.id not in goes and onward and not back)
             ):
-                return f"something is in the way: {row['what']}"
+                past = f"; what gets past it: {row['past']}" if row.get("past") else ""
+                return f"something is in the way: {row['what']}{past}"
     return None

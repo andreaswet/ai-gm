@@ -1,0 +1,1 @@
+Last turn's story showed something the game did not allow, so it did not happen: $lines. Show how things stand now in a sentence, with that reason as part of the story, without blaming the player, then go on with this turn.

@@ -182,6 +182,7 @@ from aigm.pipeline.items import (
     item_deltas,
     items_brief,
     spent_by_rules,
+    told_refusals,
 )
 from aigm.pipeline.jobs import job_deltas, jobs_brief
 from aigm.pipeline.law import (
@@ -410,6 +411,14 @@ GM_ROLES = ("foe",)
 _SHAPE_WORDS = re.compile(r"\b(IDs?|lists?|objects?|must be|whole number)\b", re.IGNORECASE)
 
 
+def refused_brief(last: Event | None, template: str) -> str:
+    """The narrator's line for what code refused last turn that the story may have shown
+    happening, so this turn sets it right (#867). Empty when nothing was refused."""
+    if last is None or not last.refused:
+        return ""
+    return "\n" + Template(template).safe_substitute(lines="; ".join(last.refused))
+
+
 def _readable(reason: str, state: GameState) -> str | None:
     """A ruleset's refusal for the player: each entity ID in it replaced by its name.
 
@@ -509,6 +518,8 @@ class TurnPrompts:
     piece: str = field(default_factory=lambda: load_fragment("piece", 1))
     """How to handle a hidden piece at its site, added to the narrator's brief (D-127)."""
     shut: str = field(default_factory=lambda: load_fragment("shut", 1))
+    refused: str = field(default_factory=lambda: load_fragment("refused", 1))
+    """What code refused last turn that the story may have shown (#867)."""
     """The places still shut to the party, added to the narrator's brief (D-127)."""
     find: str = field(default_factory=lambda: load_fragment("find", 1))
     """A special find here still waiting for its name and history (D-134)."""
@@ -1752,6 +1763,7 @@ class TurnPipeline:
         defender = action.actor if action is not None else acting
         action_rolls = len(dice.log)
         dropped: list[DroppedDelta] = []
+        unseen: list[str] = []  # what the story may have shown that code refused (#867)
 
         # 3. Apply resolution deltas
         new_state, resolution, parts = self._apply_results(state, resolution, also, turn, dropped)
@@ -1895,6 +1907,7 @@ class TurnPipeline:
             names = [a.actor for a in (action, *(a for a, _ in also)) if a is not None]
             brief = "\n\n".join([brief, *(self.ruleset.narration_brief(r) for r in parts)])
             brief += _acting_pcs(new_state, names)
+        brief += refused_brief(recent[-1] if recent else None, self.prompts.refused)
         # 3c. An encounter the ruleset rolled: from the setting's table or made up (D-128).
         met: list[str] = []
         if any(r is not None and r.details.get("encounter") is True for r in (resolution, *parts)):
@@ -2315,11 +2328,13 @@ class TurnPipeline:
                 # The rules may hold the party, such as foes in reach (#821).
                 if held := self._departure_refusal(state, new_state, report.location):
                     dropped.append(DroppedDelta(report.raw, held))
+                    unseen.append(held)
                 # An open task where the turn began can block the way on (D-179).
                 elif way := way_refusal(state, new_state, report.location) or barrier_refusal(
                     state, new_state, report.location
                 ):
                     dropped.append(DroppedDelta(report.raw, way))
+                    unseen.append(way)
                 # A mission's waypoints are reached in order (D-184).
                 elif self.waypoints and (
                     skip := path_refusal(
@@ -2327,6 +2342,7 @@ class TurnPipeline:
                     )
                 ):
                     dropped.append(DroppedDelta(report.raw, skip))
+                    unseen.append(skip)
                 # A gated place stays shut until the party holds its items (D-127).
                 # Hidden pieces taken this turn count, as they come before the move.
                 elif self.gates and (
@@ -2338,6 +2354,7 @@ class TurnPipeline:
                     )
                 ):
                     dropped.append(DroppedDelta(report.raw, shut))
+                    unseen.append(shut)
                 else:
                     moves.append(StateDelta("set", SCENE_TARGET, "location", report.location))
             new_state = _apply_scene(self.ruleset, new_state, moves, turn, extracted, dropped)
@@ -2456,6 +2473,7 @@ class TurnPipeline:
         moved, bad_items = item_deltas(
             output, new_state, pcs, units, spent, earned, beaten, gear, bodies, special, got
         )
+        unseen += told_refusals(bad_items)
         found = found_delta(new_state, claims, bad_items)  # only pieces the party got
         new_state = _apply_scene(self.ruleset, new_state, found, turn, extracted, dropped)
         # Places remember the player's crimes, and who knows about them (D-083).
@@ -2604,6 +2622,7 @@ class TurnPipeline:
             rolls=list(dice.log),
             llm_calls=calls,
             extracted=extracted,
+            refused=[line for r in unseen if (line := _readable(r, new_state))],
         )
         usage = _total_usage(calls)
         self.memory.save_turn(

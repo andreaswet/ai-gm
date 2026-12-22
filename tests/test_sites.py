@@ -75,6 +75,7 @@ def test_two_sites_never_share_a_hex(pack: SettingPack) -> None:
         (_site("Gullhaven", "cove", "Thornkey"), "already kept"),
         (_site("Odd Spot", "castle", "Thornkey"), "listed type"),
         ({"name": "Bare"}, "listed type"),
+        (_site("Lost Camp", [], "Thornkey"), "listed type"),  # type: ignore[arg-type]
     ],
 )
 def test_bad_sites_are_refused(pack: SettingPack, row: dict, why: str) -> None:

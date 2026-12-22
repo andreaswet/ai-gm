@@ -146,7 +146,13 @@ def site_deltas(
         name, kind = str(data.get("name") or "").strip(), data.get("type")
         about, area = str(data.get("description") or "").strip(), data.get("area")
         sid = site_id(name)
-        if not name or not about or kind not in TYPES or not isinstance(area, str):
+        if (
+            not name
+            or not about
+            or not isinstance(kind, str)
+            or kind not in TYPES
+            or not isinstance(area, str)
+        ):
             bad.append((row, "a site needs a name, a listed type, a description and an area"))
             continue
         if name.casefold() in names or not sid or sid in state.entities:

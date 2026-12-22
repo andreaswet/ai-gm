@@ -1843,6 +1843,10 @@ class TurnPipeline:
             rolled = None if resolution.details.get("refused") else resolution.success
         opened, way_text = met_deltas(intent_data, state, rolled)
         laid: list[StateDelta] = []
+        # Who the rules sent away this turn, after the foes' attacks, stays away while the
+        # party is here; marks for a place the party has left are cleared (D-228).
+        marks = sent_away_deltas(state, new_state, state.pcs(self.player_id))
+        new_state = _apply_scene(self.ruleset, new_state, marks, turn, laid, dropped)
         new_state = _apply_scene(self.ruleset, new_state, opened, turn, laid, dropped)
         new_state = _apply_scene(
             self.ruleset, new_state, gone_deltas(new_state), turn, laid, dropped
@@ -2889,10 +2893,6 @@ class TurnPipeline:
         if resolution is not None and parts:
             deltas = [*resolution.deltas, *(d for part in parts for d in part.deltas)]
             resolution = replace(resolution, deltas=deltas)
-        if resolution is not None:  # who the rules sent away stays away while here (D-228)
-            marks = sent_away_deltas(state, new_state, state.pcs(self.player_id))
-            new_state, committed = self._apply_resolution(new_state, marks, turn)
-            resolution = replace(resolution, deltas=[*resolution.deltas, *committed])
         return new_state, resolution, parts
 
     def _record_changes(

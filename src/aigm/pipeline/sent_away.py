@@ -20,9 +20,9 @@ KEPT_AWAY = "the rules sent them away from here, and they don't come back while 
 
 
 def sent_away_deltas(before: GameState, after: GameState, pcs: Collection[str]) -> list[StateDelta]:
-    """Code's marks after the rules' step of a turn: anyone the rules took out of the scene
-    at the party's place is marked with it; a mark for another place is cleared, since the
-    party has been elsewhere since."""
+    """Code's marks once the rules have played, the foes' attacks included: anyone the
+    rules took out of the scene at the party's place is marked with it; a mark for another
+    place is cleared, since the party has been elsewhere since."""
     here = before.scene.location or ""  # a scene with no place yet is a place too
     deltas = [
         StateDelta("set", eid, SENT_AWAY, None)

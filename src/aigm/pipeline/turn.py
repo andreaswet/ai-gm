@@ -3036,8 +3036,8 @@ class TurnPipeline:
             if moves:  # who is there to take it is for the story; what they carry is not
                 rows = [
                     {**r, "change": "dropped", "to": None}
-                    if r.get("change") in ("given", "lent")
-                    else r
+                    if r.get("change") in ("given", "lent") and r.get("to") not in pcs
+                    else r  # the party goes together, so a hand-over inside it stands
                     for r in rows
                 ]
             gear_before, gear = self._gear(before), self._gear(state)

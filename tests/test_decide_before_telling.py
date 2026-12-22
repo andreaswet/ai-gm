@@ -212,6 +212,11 @@ def test_only_what_the_character_carries_is_ruled_after_a_move() -> None:
             lots = {**give, "change": change, "count": 5}
             (why,) = pipeline._stopped({"goes_to": "tomb", "hands_over": [lots]}, state, state)
             assert "doesn't carry 5 rope" in why
+        state.add(Entity("ash", "character", {"name": "Ash"}))
+        state.party = ["pc", "ash"]
+        state.scene.present.append("ash")
+        hand = [{**give, "to": "ash"}, {"id": "ash", "item": "rope", "change": "dropped"}]
+        assert pipeline._stopped({"goes_to": "tomb", "hands_over": hand}, state, state) == []
         pick = {"id": "pc", "item": "gold", "change": "picked up"}
         assert pipeline._stopped({"hands_over": [pick]}, state, state) == []
 

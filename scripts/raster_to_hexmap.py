@@ -256,11 +256,11 @@ def _toml(
     features: Iterable[tuple[str, str, list[tuple[int, int]]]],
     spots: dict[str, tuple[int, int]],
 ) -> str:
-    miles = round(2 * float(layout["corner_radius_m"]) * SQRT3 / 2 / MILES_M)
+    miles = round(float(layout["corner_radius_m"]) * SQRT3 / MILES_M, 3)  # across the flats
     out = [
         "# Made by scripts/raster_to_hexmap.py from private map data (D-217, #858).",
         f"name = {json.dumps(name)}",
-        f"hex_size = {miles}",
+        f"hex_size = {miles:g}",
         'unit = "miles"',
         "rows = [",
         *(f'  "{row}",' for row in rows),

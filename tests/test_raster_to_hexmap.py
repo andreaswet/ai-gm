@@ -84,6 +84,7 @@ def test_a_made_up_island_becomes_land_with_its_name_and_port(tmp_path: Path) ->
     errors: list[str] = []
     world = parse_world_map("made", tomllib.loads(out.read_text()), errors)
     assert errors == [] and world is not None
+    assert world.hex_size == round(radius * 3**0.5 / 1609.344, 3)  # fractional miles kept
     spot = world.places["port"]
     assert not world.land(spot).water
     assert any(

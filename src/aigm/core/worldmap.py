@@ -15,6 +15,7 @@ code hands it distances, headings and what lies along the way.
 from __future__ import annotations
 
 import heapq
+import math
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 
@@ -214,7 +215,7 @@ def parse_world_map(map_id: str, data: Mapping[str, object], errors: list[str]) 
     if not isinstance(name, str) or not name.strip():
         errors.append(f"{label}: name is required")
     hex_size, unit = data.get("hex_size"), data.get("unit")
-    if isinstance(hex_size, bool) or not isinstance(hex_size, int | float) or hex_size <= 0:
+    if not _number(hex_size) or hex_size <= 0:  # type: ignore[operator]
         errors.append(f"{label}: hex_size must be a number above 0")
     if not isinstance(unit, str) or not unit.strip():
         errors.append(f"{label}: unit is required, such as miles")
@@ -289,6 +290,11 @@ def check_atlas(atlas: Atlas, place_ids: Iterable[str], errors: list[str]) -> No
                 errors.append(f"maps {world.id} and {other.id} link but use different units")
 
 
+def _number(value: object) -> bool:
+    """A finite number, not a flag: TOML allows ``nan`` and ``inf``."""
+    return not isinstance(value, bool) and isinstance(value, int | float) and math.isfinite(value)
+
+
 def _tables(data: Mapping[str, object], key: str, label: str, errors: list[str]) -> list[dict]:
     rows = data.get(key, [])
     if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
@@ -353,7 +359,7 @@ def _link(row: dict, label: str, size: tuple[int, int], errors: list[str]) -> Li
     if not isinstance(to_map, str) or not to_map:
         errors.append(f"{label}: to_map must name a map")
         return None
-    if isinstance(length, bool) or not isinstance(length, int | float) or length < 0:
+    if not _number(length) or length < 0:  # type: ignore[operator]
         errors.append(f"{label}: length must be a number of 0 or more")
         return None
     if not (isinstance(to, list) and len(to) == 2 and all(type(n) is int for n in to)):

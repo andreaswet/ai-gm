@@ -113,6 +113,12 @@ def test_two_maps_join_through_a_link() -> None:
         ({"rows": ["~~", "~"]}, "equal length"),
         ({"rows": ["~?"]}, "no land type"),
         ({"hex_size": 0}, "hex_size"),
+        ({"hex_size": float("inf")}, "hex_size"),
+        ({"hex_size": float("nan")}, "hex_size"),
+        (
+            {"links": [{"to_map": "b", "at": [0, 0], "to": [0, 0], "length": float("inf")}]},
+            "length",
+        ),
         ({"lands": {"~": {"type": "sea", "cost": 0}}}, "cost"),
         ({"places": {"port": [9, 0]}}, "[column, row]"),
         ({"features": [{"name": "Isle", "kind": "island"}]}, "hexes it covers"),

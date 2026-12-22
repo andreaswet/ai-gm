@@ -66,3 +66,31 @@ situation = "Two bargemen are shoving the ferryman toward the water over an unpa
 place = "east_landing"
 people = ["osk_ferryman"]
 pace = "action"
+
+# A slow plan of its own, so the prep step writes no adventure while it runs (#839,
+# D-144): a written one closed the ferry and stranded the evening play-test. Its moves
+# come after the two days the play-tests cover, and none of them touches the ferry.
+[plan]
+who = "A Reedcross eel trader wants the marsh catch for himself and pays a reed-cutter to slash the village eel traps at night."
+
+[[plan.moves]]
+id = "traps_slashed"
+day = 4
+place = "mereward"
+what = "Someone slashes the village eel traps along the marsh channels in the night."
+trace = "Cut withy traps float in the reeds, and a broad boot print sinks into the mud."
+
+[[plan.moves]]
+id = "eels_cornered"
+day = 6
+place = "reedcross"
+what = "The eel trader buys up every eel at the Reedcross market and doubles the price."
+trace = "Empty eel tubs stand at every stall but one."
+
+[[plan.moves]]
+id = "cutter_caught"
+day = 8
+place = "mereward"
+what = "Villagers lie in wait by the traps and catch the reed-cutter with a knife in his hand."
+trace = "A trampled patch of reeds, and a knife stuck in a post."
+final = true

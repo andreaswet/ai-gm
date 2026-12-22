@@ -157,13 +157,15 @@ def with_route(action: Action, state: GameState, atlas: Atlas | None) -> Action 
         return action
     route = route_to(state, atlas, place)
     if vague(state, place):  # only the area is known: the party goes there, not to the spot
-        landing = _landing(state, atlas, place)
-        if landing is None:
-            return action
-        if landing in {p.id for p in state.place_chain(state.scene.location)}:
-            return None  # already there: finding the spot is a search in the story, no trip
-        params = {**action.params, "to": landing}
-        return replace(action, params=params, route=route_to(state, atlas, landing))
+        here = {p.id for p in state.place_chain(state.scene.location)}
+        modes = [m for m in ("water", "land") if route and route.get(m)]
+        for landing in _landings(state, atlas, place):
+            if landing in here:
+                return None  # already there: finding the spot is a search in the story
+            way = route_to(state, atlas, landing)
+            if way and modes and all(way.get(m) for m in modes):  # reached as the area is
+                return replace(action, params={**action.params, "to": landing}, route=way)
+        return action
     return replace(action, route=route) if route is not None else action
 
 
@@ -171,12 +173,13 @@ LANDING = 4
 """How far from a vague lead's middle a known place may be to put in at, in hexes."""
 
 
-def _landing(state: GameState, atlas: Atlas, place_id: str) -> str | None:
-    """Where the party goes for a vague lead: the known place on the map nearest the middle
-    of its circle, so the party keeps a spot on the map and the true spot stays unfound."""
+def _landings(state: GameState, atlas: Atlas, place_id: str) -> list[str]:
+    """Where the party may go for a vague lead, nearest first: the known places on the map
+    near the middle of its circle, so the party keeps a spot on the map and the true spot
+    stays unfound."""
     found = locate(state, atlas, place_id, known=True)
     if found is None:
-        return None
+        return []
     world, middle = found
     near = sorted(
         (distance(middle, h), pid)
@@ -187,7 +190,7 @@ def _landing(state: GameState, atlas: Atlas, place_id: str) -> str | None:
         and e.scale != "region"
         and distance(middle, h) <= LANDING
     )
-    return near[0][1] if near else None
+    return [pid for _, pid in near]
 
 
 def _title(state: GameState, place_id: str) -> str:

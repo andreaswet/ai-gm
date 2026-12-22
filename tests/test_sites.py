@@ -232,3 +232,18 @@ def test_a_vague_cove_inland_middle_still_gets_a_way_by_sea(pack: SettingPack) -
     state = apply_delta(state, StateDelta("create", "hidden_cove", "", cove))
     route = route_to(state, pack.atlas, "hidden_cove")  # type: ignore[arg-type]
     assert route is not None and route["water"] is not None
+
+
+def test_a_vague_lead_puts_in_only_where_the_area_is_reached_the_same_way(
+    pack: SettingPack,
+) -> None:
+    state = _state(pack)
+    rows = [_site("Old Shrine", "shrine", "Thornkey", "exact")]
+    state = apply_delta(state, _made(rows, state, pack, 5)[0])
+    (cove,) = _made([_site("Hidden Cove", "cove", "Thornkey", "vague")], state, pack, 5)
+    state = apply_delta(state, cove)
+    by_sea = route_to(state, pack.atlas, "hidden_cove")  # type: ignore[arg-type]
+    assert by_sea is not None and by_sea["water"] is not None
+    action = with_route(Action("sail", "pc", {"to": "Hidden Cove"}), state, pack.atlas)
+    assert action is not None and action.route is not None
+    assert action.route["water"] is not None  # an inland shrine is no landing by sea

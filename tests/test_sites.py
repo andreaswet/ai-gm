@@ -203,15 +203,21 @@ def test_the_circle_is_never_on_the_spot_and_the_rolls_stay_hidden(pack: Setting
         assert all(roll.label.startswith(BACKGROUND) for roll in dice.log)
 
 
-def test_setting_out_for_a_vague_lead_goes_to_its_island(pack: SettingPack) -> None:
+def test_setting_out_for_a_vague_lead_puts_in_at_the_nearest_known_place(
+    pack: SettingPack,
+) -> None:
     state = _state(pack)
     (made,) = _made([_site("Pirate Hoard", "cache", "Thornkey", "vague")], state, pack, 4)
     state = apply_delta(state, made)
     action = with_route(Action("travel", "pc", {"to": "Pirate Hoard"}), state, pack.atlas)
-    assert action.params["to"] == "thornkey"  # not the hoard: its spot is still unknown
-    assert action.route is not None and action.route["to"] == "thornkey"
-    area = route_to(state, pack.atlas, "pirate_hoard")  # type: ignore[arg-type]
-    assert area is not None and action.route["water"] == area["water"]
+    assert action.params["to"] == "thorn_landing"  # not the hoard: its spot is unknown
+    assert action.route is not None and action.route["to"] == "thorn_landing"
+    far = {k: v for k, v in made.value.items() if k != "kind"} | {
+        AREA: {"hex": [7, 6], "radius": 2}
+    }
+    state.entities["pirate_hoard"] = Entity("pirate_hoard", "place", far)
+    lost = with_route(Action("travel", "pc", {"to": "Pirate Hoard"}), state, pack.atlas)
+    assert lost.params["to"] == "Pirate Hoard" and lost.route is None  # nowhere known near
 
 
 def test_a_vague_cove_inland_middle_still_gets_a_way_by_sea(pack: SettingPack) -> None:

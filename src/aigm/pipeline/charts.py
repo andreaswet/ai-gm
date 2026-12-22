@@ -155,12 +155,35 @@ def with_route(action: Action, state: GameState, atlas: Atlas | None) -> Action:
         return action
     route = route_to(state, atlas, place)
     if vague(state, place):  # only the area is known: the party goes there, not to the spot
-        inside = state.entities[place].attrs.get("inside")
-        if not isinstance(inside, str) or inside not in state.entities:
+        landing = _landing(state, atlas, place)
+        if landing is None:
             return action
-        params = {**action.params, "to": inside}
-        return replace(action, params=params, route={**route, "to": inside} if route else None)
+        params = {**action.params, "to": landing}
+        return replace(action, params=params, route=route_to(state, atlas, landing))
     return replace(action, route=route) if route is not None else action
+
+
+LANDING = 4
+"""How far from a vague lead's middle a known place may be to put in at, in hexes."""
+
+
+def _landing(state: GameState, atlas: Atlas, place_id: str) -> str | None:
+    """Where the party goes for a vague lead: the known place on the map nearest the middle
+    of its circle, so the party keeps a spot on the map and the true spot stays unfound."""
+    found = locate(state, atlas, place_id, known=True)
+    if found is None:
+        return None
+    world, middle = found
+    near = sorted(
+        (distance(middle, h), pid)
+        for pid, h in places_on(state, atlas, world, known=True).items()
+        if pid != place_id
+        and not vague(state, pid)
+        and (e := state.entities.get(pid)) is not None
+        and e.scale != "region"
+        and distance(middle, h) <= LANDING
+    )
+    return near[0][1] if near else None
 
 
 def _title(state: GameState, place_id: str) -> str:

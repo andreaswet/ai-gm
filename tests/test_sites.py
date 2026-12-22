@@ -1,5 +1,6 @@
 """Quest sites the AI makes up, placed on the setting's map by code (D-217)."""
 
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -212,6 +213,9 @@ def test_setting_out_for_a_vague_lead_puts_in_at_the_nearest_known_place(
     action = with_route(Action("travel", "pc", {"to": "Pirate Hoard"}), state, pack.atlas)
     assert action.params["to"] == "thorn_landing"  # not the hoard: its spot is unknown
     assert action.route is not None and action.route["to"] == "thorn_landing"
+    there = replace(state, scene=Scene(location="thorn_landing"))
+    onward = with_route(Action("travel", "pc", {"to": "Pirate Hoard", "km": 9}), there, pack.atlas)
+    assert "to" not in onward.params and "km" not in onward.params and onward.route is None
     far = {k: v for k, v in made.value.items() if k != "kind"} | {
         AREA: {"hex": [7, 6], "radius": 2}
     }

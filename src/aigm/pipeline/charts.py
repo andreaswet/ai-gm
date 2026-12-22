@@ -158,6 +158,10 @@ def with_route(action: Action, state: GameState, atlas: Atlas | None) -> Action:
         landing = _landing(state, atlas, place)
         if landing is None:
             return action
+        if landing in {p.id for p in state.place_chain(state.scene.location)}:
+            # Already there: finding the spot is a search in the story, not a trip.
+            params = {k: v for k, v in action.params.items() if k not in ("to", "km")}
+            return replace(action, params=params)
         params = {**action.params, "to": landing}
         return replace(action, params=params, route=route_to(state, atlas, landing))
     return replace(action, route=route) if route is not None else action

@@ -180,3 +180,11 @@ def test_a_foe_in_reach_keeps_the_party_from_walking_off() -> None:
     beaten["entities"]["orc"]["hp"] = 0
     assert _refusal(beaten) is None
     assert _refusal({**_state(0), "fight": None}) is None
+
+
+def test_a_flight_from_a_foe_in_reach_is_moving_away() -> None:
+    """#837: a typed flight with a foe in reach is the move away, with its evade roll."""
+    flight = RS.flight("pc", _state(0))
+    assert flight is not None and (flight.kind, flight.params) == ("move", {})
+    assert RS.flight("pc", _state(25)) is None  # nothing holds the character
+    assert RS.flight("pc", {**_state(0), "fight": None}) is None

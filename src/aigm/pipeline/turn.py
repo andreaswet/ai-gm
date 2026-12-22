@@ -156,6 +156,8 @@ from aigm.pipeline.free_secrets import (
 from aigm.pipeline.groups import deed_deltas, goal_upkeep, stale_days
 from aigm.pipeline.intent import (
     FREEFORM,
+    LEAVES,
+    LEAVES_SCHEMA,
     _intent_data,
     _intent_schema,
     _parse_action,
@@ -841,6 +843,8 @@ class TurnPipeline:
                         # The player may answer last turn's question with a detail (D-201).
                         **(DETAIL_SCHEMA if open_about(state, turn) else {}),
                         **(YIELD_SCHEMA if state.fight and law_here(state, self.ruleset) else {}),
+                        # Running from a fight takes the rules' own way out (#837).
+                        **(LEAVES_SCHEMA if self._flees_offered(state) else {}),
                         **(ignored_schema(state) or {}),
                         **(
                             {"new_place": NEW_PLACE_SCHEMA}
@@ -872,6 +876,8 @@ class TurnPipeline:
                 log.warning("turn %d: refused a task: %s", turn, tried)
             elif tried is not None:
                 action = tried[1]
+            if isinstance(data, dict) and data.get(LEAVES) is True:
+                action = self._flight(action, acting, pcs, state, turn)
             # Foes fight the acting player; an unknown actor becomes freeform below.
             defender = action.actor if action and action.actor in state.entities else acting
             foes = start_foes_in(state, _parse_foes(data, state, defender, turn))
@@ -2820,6 +2826,25 @@ class TurnPipeline:
             raise TurnError(f"ruleset {self.ruleset.id!r} changed the action's deltas")
         state, committed = self._apply_resolution(state, full.deltas[len(done) :], state.turn)
         return state, replace(full, deltas=[*done, *committed])
+
+    def _flees_offered(self, state: GameState) -> bool:
+        """Whether the intent step is asked if the character leaves the fight (#837)."""
+        return bool(state.fight) and isinstance(self.ruleset, Departures)
+
+    def _flight(
+        self, action: Action | None, acting: str, pcs: list[str], state: GameState, turn: int
+    ) -> Action | None:
+        """The rules' own way out of the fight for a typed flight, in place of ``action``
+        (#837). A player who runs, walks or travels off while a foe is in reach moves away
+        from it, with its evade roll (D-035), instead of a freeform turn or a journey."""
+        if not state.fight or not isinstance(self.ruleset, Departures):
+            return action
+        who = action.actor if action is not None and action.actor in pcs else acting
+        flight = self.ruleset.flight(who, state.to_json())
+        if flight is None or (action is not None and action.kind == flight.kind):
+            return action  # nothing holds them, or the model already chose the way out
+        log.info("turn %d: %s leaves the fight: %s", turn, who, flight.kind)
+        return flight
 
     def _departure_refusal(self, before: GameState, state: GameState, to: str) -> str | None:
         """Why the rules keep the party from going to ``to`` on the narration alone."""

@@ -797,6 +797,12 @@ class Departures(Protocol):
         through the ruleset's own actions, such as moving away from the foes in reach."""
         ...
 
+    def flight(self, actor: str, state: JSON) -> Action | None:
+        """The ruleset's action for ``actor`` getting away from the fight, such as moving
+        away from the foes in reach, or ``None`` when nothing holds them (#837). The
+        pipeline plays it when the player's words say the character leaves the fight."""
+        ...
+
 
 @runtime_checkable
 class Sessions(Protocol):

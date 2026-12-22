@@ -131,3 +131,51 @@ def test_the_extractor_cannot_walk_the_party_out_of_a_fight(tmp_path: Path) -> N
     assert session._state.scene.location == where
     assert "brute" in session._state.scene.present
     assert session._state.fight is not None
+
+
+def test_a_typed_flight_moves_away_with_the_evade_roll(tmp_path: Path) -> None:
+    """#837: "I turn and run" in melee is moving away from the foes, with its evade roll
+    (D-035), whatever kind the intent model picked; with no foe in reach, nothing changes."""
+    flights = {
+        "run": '{"kind":"freeform","foes":[],"leaves_fight":true}',
+        "walk off": '{"kind":"travel","params":{"to":"the lane","km":1,"terrain":"open"},'
+        '"foes":[],"leaves_fight":true}',
+    }
+
+    def providers(text: str) -> Providers:
+        usage = Usage(0, 0, 0)
+        if text not in flights:
+            return _providers(text)
+        return Providers(
+            FakeProvider([Completion(flights[text], usage)]),
+            FakeProvider([Completion("You run.", usage)]),
+            FakeProvider([Completion('{"deltas":[]}', usage)]),
+        )
+
+    for n, text in enumerate(flights):  # each in a fight of its own, the foe in reach
+        data = tmp_path / f"data{n}"
+        shutil.copytree(SAMPLE, data / "rules" / "sample")
+        session = CampaignSession.create(
+            tmp_path / f"c{n}.sqlite3",
+            "d20",
+            "Wren",
+            4,
+            providers_factory=providers,
+            rules_pack="sample",
+            data_dir=data,
+        )
+        session.play_turn("look")
+        session.play_turn("fight")
+        view = session.play_turn(text)
+        assert view.intent_error is None
+        assert session._latest.action is not None and session._latest.action.kind == "move"
+        assert any("evad" in (roll.label or "").lower() for roll in view.rolls)
+        assert view.outcome and "moves away from the foes" in view.outcome
+
+
+def test_leaving_a_fight_is_asked_only_in_a_fight() -> None:
+    """The flight answer is required while it is offered, and offered only in a fight."""
+    from aigm.pipeline.intent import LEAVES, LEAVES_SCHEMA, _intent_schema
+
+    assert LEAVES in _intent_schema(extra=LEAVES_SCHEMA)["required"]
+    assert LEAVES not in _intent_schema()["properties"]

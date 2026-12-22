@@ -1583,6 +1583,53 @@
        },
        "type": "array"
       },
+      "goes_to": {
+       "description": "Only when the player's character tries to go to another place this turn: that place's ID from the entities above, or its name. Leave out otherwise.",
+       "type": "string"
+      },
+      "hands_over": {
+       "description": "Only when the player's character tries this turn to pay, give, lend, use up, drop, pick up or take coins or items: one row each. Coins by the coin's name, such as silver, with the number as count. Leave out otherwise.",
+       "items": {
+        "properties": {
+         "change": {
+          "enum": [
+           "used",
+           "dropped",
+           "given",
+           "picked up",
+           "taken",
+           "lent"
+          ]
+         },
+         "count": {
+          "minimum": 1,
+          "type": "integer"
+         },
+         "from": {
+          "description": "For taken: the beaten foe.",
+          "type": "string"
+         },
+         "id": {
+          "description": "The player character's ID.",
+          "type": "string"
+         },
+         "item": {
+          "type": "string"
+         },
+         "to": {
+          "description": "For given or lent: who gets it.",
+          "type": "string"
+         }
+        },
+        "required": [
+         "id",
+         "item",
+         "change"
+        ],
+        "type": "object"
+       },
+       "type": "array"
+      },
       "kind": {
        "description": "An action kind from the ruleset, or 'freeform'.",
        "type": "string"

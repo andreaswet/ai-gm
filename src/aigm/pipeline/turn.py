@@ -162,6 +162,7 @@ from aigm.pipeline.intent import (
     FREEFORM,
     LEAVES,
     LEAVES_SCHEMA,
+    TRIES_SCHEMA,
     _intent_data,
     _intent_schema,
     _parse_action,
@@ -172,9 +173,12 @@ from aigm.pipeline.intent import (
     loose_id,
     place_foe_deltas,
     start_foes_in,
+    tried_items,
+    tried_move,
     with_loose_target,
 )
 from aigm.pipeline.items import (
+    ITEMS,
     Beaten,
     Gear,
     earned_by_rules,
@@ -434,6 +438,13 @@ def refused_brief(last: Event | None, template: str) -> str:
     return "\n" + Template(template).safe_substitute(lines="; ".join(last.refused))
 
 
+def ruled_brief(lines: Sequence[str], template: str) -> str:
+    """The narrator's line for what code stopped this turn before the telling (D-222)."""
+    if not lines:
+        return ""
+    return "\n" + Template(template).safe_substitute(lines="; ".join(lines))
+
+
 def _readable(reason: str, state: GameState) -> str | None:
     """A ruleset's refusal for the player: each entity ID in it replaced by its name.
 
@@ -539,6 +550,8 @@ class TurnPrompts:
     """How to handle a hidden piece at its site, added to the narrator's brief (D-127)."""
     shut: str = field(default_factory=lambda: load_fragment("shut", 1))
     refused: str = field(default_factory=lambda: load_fragment("refused", 1))
+    ruled: str = field(default_factory=lambda: load_fragment("ruled", 1))
+    """What code stopped this turn before the narrator told it (D-222)."""
     """What code refused last turn that the story may have shown (#867)."""
     """The places still shut to the party, added to the narrator's brief (D-127)."""
     find: str = field(default_factory=lambda: load_fragment("find", 1))
@@ -887,6 +900,8 @@ class TurnPipeline:
                         # The player may answer last turn's question with a detail (D-201).
                         **(DETAIL_SCHEMA if open_about(state, turn) else {}),
                         **(YIELD_SCHEMA if state.fight and law_here(state, self.ruleset) else {}),
+                        # A move and coins or items, ruled before the telling (D-222).
+                        **TRIES_SCHEMA,
                         # Running from a fight takes the rules' own way out (#837).
                         **(LEAVES_SCHEMA if self._flees_offered(state) else {}),
                         **(ignored_schema(state) or {}),
@@ -1942,6 +1957,12 @@ class TurnPipeline:
         # 3d. An omen the GM asked for, at most once a game day (D-128).
         units = self.ruleset.clock_units()
         intent_out = next((_intent_data(c.text) for c in calls if c.role == "intent"), None)
+        # What the player tries that the rules don't allow is stopped before the telling,
+        # with its reason, so the story never shows it happen (D-222).
+        stopped = self._stopped(intent_out, state, new_state)
+        brief += ruled_brief(
+            [r for why in stopped if (r := _readable(why, new_state))], self.prompts.ruled
+        )
         # Someone the player knows may come back, once a game day (D-147).
         # Only an intent that answered "not quiet" lets it roll; a pressed button waits.
         quiet = not isinstance(intent_out, dict) or intent_out.get("quiet") is not False
@@ -2366,36 +2387,12 @@ class TurnPipeline:
             # The move goes first: who is left behind depends on whether it applied.
             moves = []
             if report.location and report.location != new_state.scene.location:
-                # The rules may hold the party, such as foes in reach (#821).
-                if held := self._departure_refusal(state, new_state, report.location):
-                    dropped.append(DroppedDelta(report.raw, held))
-                    unseen.append(held)
-                # An open task where the turn began can block the way on (D-179).
-                elif way := way_refusal(state, new_state, report.location) or barrier_refusal(
-                    state, new_state, report.location
-                ):
-                    dropped.append(DroppedDelta(report.raw, way))
-                    unseen.append(way)
-                # A mission's waypoints are reached in order (D-184).
-                elif self.waypoints and (
-                    skip := path_refusal(
-                        new_state, self.waypoints, self.pack_places, report.location
-                    )
-                ):
-                    dropped.append(DroppedDelta(report.raw, skip))
-                    unseen.append(skip)
-                # A gated place stays shut until the party holds its items (D-127).
-                # Hidden pieces taken this turn count, as they come before the move.
-                elif self.gates and (
-                    shut := gate_refusal(
-                        self._with_items(output, new_state, state.scene.location),
-                        self.gates,
-                        new_state.pcs(self.player_id),
-                        report.location,
-                    )
-                ):
-                    dropped.append(DroppedDelta(report.raw, shut))
-                    unseen.append(shut)
+                # Hidden pieces taken this turn count at a gate, as they come before the move.
+                gated = self._with_items(output, new_state, state.scene.location)
+                if why := self._move_refusal(state, new_state, report.location, gated):
+                    dropped.append(DroppedDelta(report.raw, why))
+                    if why not in stopped:  # told already, before the narration (D-222)
+                        unseen.append(why)
                 else:
                     moves.append(StateDelta("set", SCENE_TARGET, "location", report.location))
             new_state = _apply_scene(self.ruleset, new_state, moves, turn, extracted, dropped)
@@ -2518,7 +2515,7 @@ class TurnPipeline:
         moved, bad_items = item_deltas(
             output, new_state, pcs, units, spent, earned, beaten, gear, bodies, special, got
         )
-        unseen += told_refusals(bad_items)
+        unseen += [why for why in told_refusals(bad_items) if why not in stopped]
         found = found_delta(new_state, claims, bad_items)  # only pieces the party got
         new_state = _apply_scene(self.ruleset, new_state, found, turn, extracted, dropped)
         # Places remember the player's crimes, and who knows about them (D-083).
@@ -2973,6 +2970,54 @@ class TurnPipeline:
     def _under_way(self, state: GameState) -> bool:
         """The party is part way along a journey, so its spot on the map is unknown (D-217)."""
         return isinstance(self.ruleset, Travels) and self.ruleset.under_way(state.to_json())
+
+    def _move_refusal(
+        self, before: GameState, state: GameState, to: str, gated: GameState | None = None
+    ) -> str | None:
+        """Why the party can't go to ``to`` now, or ``None``: one set of checks for a move
+        the intent step tries (D-222) and one the extractor reports. Foes in reach hold the
+        party and far places need a journey (#821, #822), an open task or a barrier blocks
+        the way (D-179, D-192), a mission's waypoints come in order (D-184) and a gated
+        place stays shut until the party holds its items (D-127), checked on ``gated``
+        when given."""
+        if why := self._departure_refusal(before, state, to):
+            return why
+        if why := way_refusal(before, state, to) or barrier_refusal(before, state, to):
+            return why
+        if self.waypoints and (why := path_refusal(state, self.waypoints, self.pack_places, to)):
+            return why
+        if self.gates:
+            return gate_refusal(gated or state, self.gates, state.pcs(self.player_id), to)
+        return None
+
+    def _stopped(self, data: Any, before: GameState, state: GameState) -> list[str]:
+        """What the intent says the player tries this turn that code refuses, each with its
+        reason, before the narrator tells anything (D-222): a move to another place, and
+        coins or items changing hands. The same checks as the extractor's report."""
+        pcs = state.pcs(self.player_id)
+        why: list[str] = []
+        to = tried_move(data, state)
+        if to is not None and to != state.scene.location:
+            if refused := self._move_refusal(before, state, to):
+                why.append(refused)
+        if rows := tried_items(data, pcs):
+            units = self.ruleset.coin_units() if isinstance(self.ruleset, Coins) else None
+            gear_before, gear = self._gear(before), self._gear(state)
+            _, bad = item_deltas(
+                {ITEMS: rows},
+                state,
+                pcs,
+                units,
+                spent_by_rules(before, state, gear_before, gear),
+                earned_by_rules(before, state, units),
+                self._beaten(state),
+                gear,
+                (),
+                used_up(state, self.ruleset),
+                got_by_rules(before, state, gear_before, gear),
+            )
+            why += told_refusals(bad)
+        return list(dict.fromkeys(why))
 
     def _departure_refusal(self, before: GameState, state: GameState, to: str) -> str | None:
         """Why the rules keep the party from going to ``to`` on the narration alone."""

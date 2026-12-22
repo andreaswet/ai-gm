@@ -12,4 +12,6 @@
 
 **Why:** Andreas chose this on 2026-12-22 after the review "Does ai-gm run games like a human GM?". The narrator wrote first and code refused afterwards, so the story could say "you run to the mill" while the game kept the hero in the fight (PR 827's own note), or show a payment the hero couldn't afford. The d20 evening play-test refused 36 proposals in 60 turns. A human GM rules before speaking (D-221). This rules out a story and a game state that disagree.
 
+**How it is built (#870):** the intent step answers `goes_to` (a place) and `hands_over` (item and coin rows in the extractor's form). Code runs the move checks and the item checks on them after the rules' own result and before the narrator; refusals go into the brief with their reason. An allowed move or payment is still recorded from the extractor's report after the narration, with the same checks, so it is never applied twice. A reason told before the narration is not told again on the next turn (#867).
+
 **Status:** accepted

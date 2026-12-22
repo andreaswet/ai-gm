@@ -1,0 +1,119 @@
+"""Decide before telling: what the player tries is ruled on before the narrator writes
+(D-222, #870). A refused move or payment is in the narrator's brief with its reason."""
+
+from __future__ import annotations
+
+import json
+import shutil
+from pathlib import Path
+
+from aigm.core import Entity
+from aigm.llm import Completion, FakeProvider, Usage
+from aigm.memory import MemoryStore
+from aigm.pipeline import Providers
+from aigm.session import CampaignSession
+
+SAMPLE = Path(__file__).resolve().parents[1] / "playtests" / "rules" / "sample"
+STOPPED = "tried something this turn that the game does not allow, so it does not happen"
+USAGE = Usage(0, 0, 0)
+BRUTE = {"kind": "character", "label": "brute"}
+MILL = {"kind": "place", "name": "Old Mill", "scale": "location"}
+LOOK = {
+    "deltas": [
+        {"op": "create", "target": "brute", "path": "", "value": BRUTE},
+        {"op": "create", "target": "mill", "path": "", "value": MILL},
+    ],
+    "scene": {"came_along": [], "arrived": ["brute"]},
+}
+INTENTS = {
+    "fight": {"kind": "freeform", "foes": [{"id": "brute"}]},
+    "run": {"kind": "freeform", "foes": [], "goes_to": "the old mill"},
+    "pay": {
+        "kind": "freeform",
+        "hands_over": [
+            {"id": "player", "item": "crown", "count": 9999, "change": "given", "to": "brute"}
+        ],
+    },
+}
+EXTRACTED = {
+    "look": LOOK,
+    # The narration tells the run anyway: the extractor's net refuses it again (D-222).
+    "run": {"deltas": [], "scene": {"location": "mill", "came_along": []}},
+}
+
+
+def _session(tmp_path: Path, told: list[Providers]) -> CampaignSession:
+    def providers(text: str) -> Providers:
+        told.append(
+            Providers(
+                FakeProvider([Completion(json.dumps(INTENTS.get(text, {})), USAGE)]),
+                FakeProvider([Completion("The brute glowers.", USAGE)]),
+                FakeProvider([Completion(json.dumps(EXTRACTED.get(text, {"deltas": []})), USAGE)]),
+            )
+        )
+        return told[-1]
+
+    data = tmp_path / "data"
+    shutil.copytree(SAMPLE, data / "rules" / "sample")
+    return CampaignSession.create(
+        tmp_path / "c.sqlite3",
+        "d20",
+        "Wren",
+        4,
+        providers_factory=providers,
+        rules_pack="sample",
+        data_dir=data,
+    )
+
+
+def _brief(told: list[Providers]) -> str:
+    return told[-1].narrator.calls[-1].messages[-1]["content"]
+
+
+def test_running_from_a_foe_in_reach_is_stopped_before_the_telling(tmp_path: Path) -> None:
+    told: list[Providers] = []
+    session = _session(tmp_path, told)
+    session.play_turn("look")
+    session.play_turn("fight")
+    where = session._state.scene.location
+
+    view = session.play_turn("run")
+    brief = _brief(told)
+    assert STOPPED in brief and "brute is still within reach in the fight" in brief
+    assert session._state.scene.location == where
+    assert session._state.fight is not None
+    with MemoryStore(tmp_path / "c.sqlite3") as store:
+        (last,) = store.recent_events(1)
+    assert last.refused == []  # told already, so the next turn doesn't tell it again
+    assert any("within reach" in d.reason for d in view.rejected)  # the net still refused
+
+
+def test_paying_more_coins_than_carried_is_stopped_before_the_telling(tmp_path: Path) -> None:
+    told: list[Providers] = []
+    session = _session(tmp_path, told)
+    session.play_turn("look")
+
+    session.play_turn("pay")
+    brief = _brief(told)
+    assert STOPPED in brief and "Wren doesn't carry 9999 crown" in brief
+
+
+def test_a_turn_that_tries_nothing_refused_has_no_stop_line(tmp_path: Path) -> None:
+    told: list[Providers] = []
+    session = _session(tmp_path, told)
+    session.play_turn("look")
+    assert STOPPED not in _brief(told)
+
+
+def test_a_far_site_without_a_journey_is_stopped(tmp_path: Path) -> None:
+    told: list[Providers] = []
+    session = _session(tmp_path, told)
+    session.play_turn("look")
+    state = session._state.copy()
+    ford = {"name": "Ford", "scale": "location", "position": {"x": 10, "y": 10}}
+    state.add(Entity("ford", "place", ford))
+    state.scene.location = "ford"
+    state.entities["mill"].attrs["position"] = {"x": 60, "y": 40}
+    with session._open() as store:
+        stopped = session._pipeline(store, "go")._stopped({"goes_to": "mill"}, state, state)
+    assert stopped == ["Old Mill is another site on the map: getting there is a journey (travel)"]

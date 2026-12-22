@@ -1,0 +1,1 @@
+The player's character tried something this turn that the game does not allow, so it does not happen: $lines. Show them stopped, with that reason as part of the story, without blaming the player, and tell only what does happen.

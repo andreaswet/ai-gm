@@ -127,7 +127,8 @@ class WorldMap:
     def route(self, start: Hex, end: Hex, *, by_water: bool) -> Route | None:
         """The cheapest way from ``start`` to ``end``, by water (a ship) or by land (on
         foot), or ``None`` when there is none. Either end may be of the other kind, so a
-        ship leaves from a port on the coast."""
+        ship leaves from a port on the coast, but the way between goes through the right
+        kind: two ports side by side are not a voyage across the land between them."""
         if not (self.inside(start) and self.inside(end)):
             return None
         best = {start: 0}
@@ -141,8 +142,10 @@ class WorldMap:
                 continue
             for step in neighbours(here):
                 land = self.land(step)
-                if land is None or (land.water != by_water and step != end):
+                if land is None:
                     continue
+                if land.water != by_water and (step != end or self.is_water(here) != by_water):
+                    continue  # the other kind only as the last step, out of the right kind
                 total = cost + land.cost
                 if total < best.get(step, total + 1):
                     best[step], came[step] = total, here

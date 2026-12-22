@@ -71,6 +71,15 @@ def test_no_route_by_water_between_inland_hexes() -> None:
     assert found.route((0, 0), (2, 2), by_water=False) is not None
 
 
+def test_land_neighbours_are_no_voyage() -> None:
+    found = world(["fff", "fff", "fff"])
+    assert found.route((1, 1), (1, 2), by_water=True) is None
+    coast = world(["~ff", "~ff"])
+    route = coast.route((1, 0), (1, 1), by_water=True)
+    assert route is not None and len(route.hexes) > 2
+    assert all(coast.is_water(h) for h in route.hexes[1:-1])
+
+
 def test_headings_use_eight_compass_words() -> None:
     assert heading((2, 2), (2, 0)) == "north"
     assert heading((2, 2), (2, 4)) == "south"

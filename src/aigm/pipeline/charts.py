@@ -26,8 +26,11 @@ MAX_LINES = 8
 
 def here_on_map(state: GameState, atlas: Atlas) -> tuple[WorldMap, Hex, str] | None:
     """The map, hex and place the party is at: the most specific place of the scene's
-    chain that stands on a map."""
+    chain that stands on a map. A region's hex only marks where its name goes, so a party
+    out in a region, such as a ship at sea on a voyage, has no known spot."""
     for place in state.place_chain(state.scene.location):
+        if place.scale == "region":
+            return None
         if (found := atlas.where(place.id)) is not None:
             return found[0], found[1], place.id
     return None

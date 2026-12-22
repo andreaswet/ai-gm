@@ -95,3 +95,12 @@ def test_a_stored_action_keeps_its_route(pack: SettingPack) -> None:
     stored = action_from_json(action_to_json(action))
     assert stored.route == action.route
     assert with_route(stored, state, None) is stored
+
+
+def test_a_ship_out_at_sea_has_no_spot_on_the_map(pack: SettingPack) -> None:
+    state = _state(pack, "gullhaven")
+    ship = {"name": "The Gull", "scale": "area", "inside": "gull_island"}
+    state.add(Entity("gull", "place", ship))
+    state.scene = Scene(location="gull")
+    assert map_brief(state, pack.atlas, GUIDE) == ""
+    assert route_to(state, pack.atlas, "thorn_landing") is None  # type: ignore[arg-type]

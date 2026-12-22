@@ -39,6 +39,7 @@ LAST_PLACE = "last_place"
 CODE_ONLY = (
     LAST_PLACE,
     "alert",  # a place's alert after noise (D-220)
+    "at",  # a made place's spot on a world map, picked by code (D-217)
     FOE_PURPOSE,
     FOE_BREAKS,
     "founder",

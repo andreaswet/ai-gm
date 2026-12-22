@@ -12,8 +12,9 @@ from aigm.llm import Completion, FakeProvider, Usage
 from aigm.llm.prompts import load_fragment
 from aigm.memory import MemoryStore
 from aigm.pipeline import Providers, TurnPipeline, TurnPrompts
-from aigm.pipeline.charts import map_brief, route_to, with_route
-from aigm.ruleset import Action
+from aigm.pipeline.charts import locate, map_brief, route_to, with_route
+from aigm.pipeline.extraction import check_extracted
+from aigm.ruleset import Action, StateDelta
 from aigm.rulesets.d20.journey import _mapped_km
 from aigm.session.settings import SettingPack, load_setting_pack
 
@@ -157,3 +158,18 @@ def test_no_new_route_while_the_party_is_part_way_along(pack: SettingPack, under
         pipeline.atlas = pack.atlas
         pipeline.run("We turn for Thorn Landing.", state, 1)
     assert seen and (seen[0].route is None) is under_way
+
+
+def test_a_made_spot_must_be_whole_numbers_on_the_map(pack: SettingPack) -> None:
+    state = _state(pack, "gullhaven")
+    for spot in (["one", 0], [1.5, 2], [99, 99], [3]):
+        place = {"name": "Odd", "scale": "location", "at": {"map": "isles", "hex": spot}}
+        state.entities["odd"] = Entity("odd", "place", place)
+        assert locate(state, pack.atlas, "odd") is None  # type: ignore[arg-type]
+    assert map_brief(state, pack.atlas, GUIDE) != ""
+
+
+def test_the_extractor_cannot_place_a_spot_on_the_map(pack: SettingPack) -> None:
+    place = {"kind": "place", "name": "Cove", "scale": "location", "at": {"map": "isles"}}
+    made = StateDelta("create", "cove", "", place)
+    assert "kept by code" in (check_extracted(made, _state(pack, "gullhaven"), ["pc"]) or "")

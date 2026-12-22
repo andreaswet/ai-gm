@@ -101,6 +101,16 @@ class WorldMap:
     def inside(self, h: Hex) -> bool:
         return 0 <= h[0] < self.width and 0 <= h[1] < self.height
 
+    def percent(self, h: Hex) -> tuple[float, float]:
+        """Where a hex's centre lies on a picture that shows exactly this grid, as
+        percentages across and down, as pack places give their position."""
+        col, row = h
+        across = 1.5 * self.width + 0.5
+        down = math.sqrt(3) * (self.height + 0.5)
+        x = 1.5 * col + 1
+        y = math.sqrt(3) * (row + 0.5 * (col & 1) + 0.5)
+        return round(100 * x / across, 2), round(100 * y / down, 2)
+
     def land(self, h: Hex) -> Land | None:
         return self.lands[self.rows[h[1]][h[0]]] if self.inside(h) else None
 
@@ -192,6 +202,12 @@ class Atlas:
         a, b = self.where(start), self.where(end)
         if a is None or b is None:
             return None
+        return self.travel_between(a, b, by_water=by_water)
+
+    def travel_between(
+        self, a: tuple[WorldMap, Hex], b: tuple[WorldMap, Hex], *, by_water: bool
+    ) -> float | None:
+        """:meth:`travel` between two spots, each a map and a hex."""
         (map_a, at_a), (map_b, at_b) = a, b
         if map_a.id == map_b.id:
             route = map_a.route(at_a, at_b, by_water=by_water)

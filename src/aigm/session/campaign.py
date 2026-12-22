@@ -62,6 +62,7 @@ from aigm.pipeline import (
     turn_seed,
 )
 from aigm.pipeline.bonds import LINE_WORDS, bonds_of, set_bond
+from aigm.pipeline.charts import AT, locate
 from aigm.pipeline.companions import BOND, COMPANION
 from aigm.pipeline.deaths import dead
 from aigm.pipeline.details import FACTS, open_about
@@ -363,6 +364,9 @@ class MapPoint:
     description: str
     x: float
     y: float
+    made: bool = False
+    """Put on the map in play (D-217): the picture prints no name for it, so its dot
+    stays shown on a map whose dots are hidden (D-103)."""
 
 
 @dataclass(frozen=True)
@@ -1623,6 +1627,27 @@ class CampaignSession:
     def board_picture(self, board_id: str) -> tuple[bytes, str] | None:
         return self.setting.read_board_picture(board_id) if self.setting is not None else None
 
+    def _points(self, holder: str | None, state: GameState) -> dict[str, MapPoint]:
+        """The plotted places on one map: the pack's, and on the setting's own map the
+        places made in play that code put on its world map (D-217)."""
+        points = self._map_points.get(holder, {})
+        atlas = self.setting.atlas if self.setting is not None else None
+        if holder is not None or atlas is None or len(atlas.maps) != 1:
+            return points  # a picture lines up with one grid only
+        (world,) = atlas.maps.values()
+        made = dict(points)
+        for entity in state.entities.values():
+            found = locate(state, atlas, entity.id) if entity.kind == "place" else None
+            if found is not None and entity.id not in made and AT in entity.attrs:
+                made[entity.id] = MapPoint(
+                    entity.id,
+                    entity_title(entity.attrs) or entity.id,
+                    entity.place_description or "",
+                    *world.percent(found[1]),
+                    made=True,
+                )
+        return made
+
     def map_view(self, *, whole: bool = False) -> MapView | None:
         """The map of the site the party is at, or the setting's map when there is none or
         ``whole`` asks for it (D-030, D-130), with its plotted places and current marker."""
@@ -1664,7 +1689,7 @@ class CampaignSession:
         if site is None and setting.picture is None:
             return None
         shown = None if site is None or (whole and setting.picture is not None) else site
-        points = self._map_points.get(shown.id if shown else None, {})
+        points = self._points(shown.id if shown else None, self._state)
         marker = next((points[place.id] for place in chain if place.id in points), None)
         if shown is None:
             other = entity_title(site.attrs) or site.id if site is not None else None
@@ -1700,7 +1725,7 @@ class CampaignSession:
             return None
         here = state.place_chain(state.scene.location)
         site = next((p.id for p in here if p.id in setting.place_maps), None)
-        whole = self._map_points.get(None, {}) if setting.picture is not None else {}
+        whole = self._points(None, state) if setting.picture is not None else {}
         for p in state.place_chain(place):
             if site is not None and p.id in self._map_points.get(site, {}):
                 return p.id, False

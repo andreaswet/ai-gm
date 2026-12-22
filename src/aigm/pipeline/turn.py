@@ -26,6 +26,7 @@ from dataclasses import asdict, dataclass, field, replace
 from string import Template
 from typing import Any, Protocol
 
+from aigm.coins import purse
 from aigm.core import (
     SCENE_TARGET,
     DeltaError,
@@ -183,6 +184,7 @@ from aigm.pipeline.items import (
     Gear,
     Told,
     bookkeeping,
+    carried,
     earned_by_rules,
     got_by_rules,
     item_deltas,
@@ -3021,7 +3023,16 @@ class TurnPipeline:
                 gated = self._with_items({ITEMS: [claim]}, state, before.scene.location)
             if refused := self._move_refusal(before, state, to, gated):
                 why.append(refused)
-        if rows := tried_items(data, pcs):
+        units = self.ruleset.coin_units() if isinstance(self.ruleset, Coins) else None
+
+        def holdings(world: GameState, eid: str) -> tuple[object, object]:
+            attrs = world.entities[eid].attrs if eid in world.entities else {}
+            return carried(attrs), purse(attrs, units or {})
+
+        # A character whose coins or items the rules changed this turn, such as a purchase,
+        # has paid already: their rows are left to the extractor's net.
+        traded = {eid for eid in pcs if holdings(before, eid) != holdings(state, eid)}
+        if rows := [r for r in tried_items(data, pcs) if r.get("id") not in traded]:
             if moves:  # who is there to take it is for the story; what they carry is not
                 rows = [
                     {**r, "change": "dropped", "to": None}
@@ -3029,7 +3040,6 @@ class TurnPipeline:
                     else r
                     for r in rows
                 ]
-            units = self.ruleset.coin_units() if isinstance(self.ruleset, Coins) else None
             gear_before, gear = self._gear(before), self._gear(state)
             _, bad = item_deltas(
                 {ITEMS: rows},

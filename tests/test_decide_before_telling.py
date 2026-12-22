@@ -233,3 +233,23 @@ def test_an_item_the_rules_used_up_is_not_stopped() -> None:
         providers = Providers(FakeProvider([]), FakeProvider([]), FakeProvider([]))
         pipeline = TurnPipeline(rules, providers, memory, TurnPrompts.load(), "pc")
         assert pipeline._stopped(used, before, after) == []
+
+
+def test_a_payment_the_rules_already_took_is_not_stopped() -> None:
+    """Codex on PR 886: a purchase the rules resolved has paid; the ruling leaves it be."""
+    from test_paths import _state
+
+    from aigm import registry
+    from aigm.pipeline import TurnPipeline, TurnPrompts
+
+    before = _state("path")
+    before.entities["pc"].attrs["coins"] = {"mark": 10}
+    after = before.copy()
+    after.entities["pc"].attrs["coins"] = {"mark": 4}  # the rules took six for the lanterns
+    paid = {"hands_over": [{"id": "pc", "item": "mark", "count": 6, "change": "given"}]}
+    rules = registry.load("d20", SAMPLE)
+    with MemoryStore(":memory:") as memory:
+        providers = Providers(FakeProvider([]), FakeProvider([]), FakeProvider([]))
+        pipeline = TurnPipeline(rules, providers, memory, TurnPrompts.load(), "pc")
+        assert pipeline._stopped(paid, before, after) == []
+        assert pipeline._stopped(paid, after, after)  # with no trade this turn: four marks

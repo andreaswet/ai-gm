@@ -4865,6 +4865,22 @@ class D20:
         (D-035); once no foe is in reach, the party may leave."""
         if far := journey.far_off(self, before, state, to):
             return far
+        foe = self._foe_in_reach(state, pcs)
+        if foe is None:
+            return None
+        name = entity_title(state["entities"][foe]) or foe
+        return (
+            f"{name} is still within reach in the fight: leaving takes moving "
+            "away from the foes in reach, with its evade roll, first"
+        )
+
+    def flight(self, actor: str, state: JSON) -> Action | None:
+        """Moving away from the foes, with the evade roll for leaving melee (D-035), while a
+        foe is in reach of ``actor`` (#837)."""
+        return Action("move", actor) if self._foe_in_reach(state, [actor]) else None
+
+    def _foe_in_reach(self, state: JSON, pcs: list[str]) -> str | None:
+        """A foe who can still fight and stands within its reach of one of ``pcs``."""
         fight, chars = state.get("fight"), state["entities"]
         if not fight or fights.outcome(fight, chars, fight.get("pcs", [])) is not None:
             return None
@@ -4874,11 +4890,7 @@ class D20:
                 if char is None or not fights.can_fight(fight, foe, char):
                     continue
                 if fights.distance(fight, foe, pc) <= self._foe_reach(char):
-                    name = entity_title(char) or foe
-                    return (
-                        f"{name} is still within reach in the fight: leaving takes moving "
-                        "away from the foes in reach, with its evade roll, first"
-                    )
+                    return foe
         return None
 
     def _weapon(self, char: JSON) -> Weapon | None:

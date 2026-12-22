@@ -33,6 +33,17 @@ FREEFORM = "freeform"
 
 _NOT_JSON = object()
 
+LEAVES = "leaves_fight"
+LEAVES_SCHEMA: JSON = {
+    LEAVES: {
+        "type": "boolean",
+        "description": "True when the player's character tries to get away from the fight "
+        "this turn: runs, flees, backs off, or walks or travels somewhere else; false "
+        "otherwise.",
+    }
+}
+"""Offered only in a fight: code plays the rules' own way out for a typed flight (#837)."""
+
 
 _ARTICLES = ("the ", "a ", "an ")
 
@@ -125,7 +136,7 @@ def _intent_schema(
             "kind",
             "foes",
             "surprise",
-            *(k for k in ("quiet", "talking", "touches_find") if k in (extra or {})),
+            *(k for k in ("quiet", "talking", "touches_find", LEAVES) if k in (extra or {})),
         ],
         "properties": {
             "kind": {

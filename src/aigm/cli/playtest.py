@@ -61,6 +61,10 @@ class TurnReport:
     rejected: tuple[DroppedDelta, ...]
     health: tuple[str, ...] = ()
     """HP of the player and of everyone present who has HP, as "Name (id) 7/10"."""
+    refused: str | None = None
+    """Why the rules refused or held the player's action, as the player is told (#837)."""
+    result: str | None = None
+    """The rules' result on a turn with no dice, such as an action already used (#837)."""
 
 
 @dataclass(frozen=True)
@@ -272,6 +276,8 @@ def _run(
                         for entity in fighters
                         if entity.health is not None
                     ),
+                    result.intent_error,
+                    None if result.rolls else result.outcome,
                 )
             )
             earlier_cast[scene.turn] = scene.present
@@ -451,6 +457,10 @@ def _turn_markdown(turn: TurnReport) -> str:
             f"{dice.attribute or 'Unknown attribute'} · {dice.odds} · {rolls}"
             f"\n\n**Result** · {dice.result or 'No recorded result'}"
         )
+    elif turn.result:
+        text += f"\n\n**Result** · {turn.result}"
+    if turn.refused:
+        text += f"\n\n**Refused** · {turn.refused}"
     if turn.checks:
         text += "\n\n**State checks**\n\n" + "\n".join(map(_check_line, turn.checks))
     text += "\n\n**Rejected**\n\n" + ("\n".join(map(_rejected_line, turn.rejected)) or "None")

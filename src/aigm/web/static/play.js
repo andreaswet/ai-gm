@@ -207,8 +207,48 @@ if (viewport) {
   fitViewport();
 }
 
+// "Last time": the story so far after a break of six hours or more (#868, D-224). The
+// card stays through a reload until a turn is played; seen is kept as the player leaves.
+const recap = document.querySelector("#recap");
+const RECAP_BREAK = 6 * 60 * 60 * 1000;
+function recapMemory() {
+  try {
+    return JSON.parse(localStorage.getItem(`recap:${recap.dataset.recapKey}`)) || {};
+  } catch {
+    return {};
+  }
+}
+function rememberRecap(memory) {
+  try {
+    localStorage.setItem(`recap:${recap.dataset.recapKey}`, JSON.stringify(memory));
+  } catch {
+    // Private browsing can refuse storage: the card then shows only after a fresh load.
+  }
+}
+let recapShown = false;
+if (recap) {
+  const memory = recapMemory();
+  const turn = Number(recap.dataset.recapTurn);
+  const away = !memory.seen || Date.now() - memory.seen > RECAP_BREAK;
+  recapShown = memory.open === turn || away;
+  recap.hidden = !recapShown;
+  rememberRecap({ seen: Date.now(), open: recapShown ? turn : null });
+  const leave = () => rememberRecap({ ...recapMemory(), seen: Date.now() });
+  window.addEventListener("pagehide", leave);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") leave();
+  });
+  document.querySelector("#recap-close").addEventListener("click", () => {
+    recap.hidden = true;
+    rememberRecap({ seen: Date.now(), open: null });
+    document.querySelector("#latest-turn")?.focus();
+  });
+}
+
 const latest = document.querySelector("#latest-turn");
-if (latest && (!window.location.hash || window.location.hash === "#latest-turn")) {
+if (recapShown && (!window.location.hash || window.location.hash === "#latest-turn")) {
+  recap.scrollIntoView({ block: "start" });
+} else if (latest && (!window.location.hash || window.location.hash === "#latest-turn")) {
   latest.scrollIntoView({ block: "start" });
 }
 

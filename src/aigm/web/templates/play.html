@@ -3,6 +3,21 @@
 {% from "_dice_panel.html" import dice_panel %}
 {% from "_roll_show.html" import roll_show %}
 {% from "_portrait.html" import portrait_controls, profile_opener, person_profile with context %}
+{% macro last_time() %}{% if recap %}
+            {% set mine = summary.jobs|selectattr("status", "equalto", "accepted")|sort(attribute="pinned", reverse=true)|list %}
+            <aside class="recap" id="recap" aria-labelledby="recap-heading" data-recap-key="{{ name }}" data-recap-turn="{{ summary.turn }}" hidden>
+              <h2 class="kicker" id="recap-heading">Last time</h2>
+              <p class="prose">{{ recap }}</p>
+              {% if mine %}
+              <h3 class="kicker">Your jobs</h3>
+              <ul class="recap-jobs">
+                {% for job in mine[:3] %}<li><strong>{{ job.goal }}</strong>{% if job.pinned and job.next_step %} <span>Next: {{ job.next_step }}</span>{% endif %}</li>{% endfor %}
+              </ul>
+              {% if mine|length > 3 %}<p class="muted">{{ mine|length - 3 }} more in Jobs.</p>{% endif %}
+              {% endif %}
+              <button class="button secondary" type="button" id="recap-close">Play on</button>
+            </aside>
+{% endif %}{% endmacro %}
 {% macro game_time(scene) %}<span class="game-time">{% if scene.clock_part and scene.clock_part[1] <= 6 %}<span class="time-marks" aria-hidden="true">{% for n in range(1, scene.clock_part[1] + 1) %}<i{% if n <= scene.clock_part[0] %} class="past"{% endif %}></i>{% endfor %}</span>{% endif %}{{ scene.clock }}</span>{% endmacro %}
 {% macro health_bar(entity) %}
   {% if entity.health is not none %}
@@ -326,12 +341,14 @@
           {% endif %}
           {% for turn in history %}
             {% if not loop.first %}<div class="ornament" aria-hidden="true"><span class="imprint"></span></div>{% endif %}
+            {% if loop.last and not waiting %}{{ last_time() }}{% endif %}
             <article class="turn" aria-label="Turn {{ turn.turn }}"{% if loop.last and not waiting %} id="latest-turn" tabindex="-1"{% endif %}>
               {{ story_turn(turn, summary.player_name, dice=true, open_question=loop.last and not waiting and summary.open_question) }}
             </article>
           {% endfor %}
           {% if waiting %}
             {% if history %}<div class="ornament" aria-hidden="true"><span class="imprint"></span></div>{% endif %}
+            {{ last_time() }}
             <article class="turn waiting-turn" aria-label="Turn {{ waiting.turn.turn }}, waiting" id="latest-turn" tabindex="-1">
               {{ story_turn(waiting.turn, summary.player_name, dice=true) }}
             </article>

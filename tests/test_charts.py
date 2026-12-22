@@ -1,5 +1,6 @@
 """What the setting's map tells the game master, worked out by code (D-217)."""
 
+import json
 from pathlib import Path
 
 import pytest
@@ -131,3 +132,28 @@ def test_no_brief_while_the_party_is_part_way_along(pack: SettingPack, under_way
         pipeline.run("We walk on.", state, 1)
     told = "\n".join(m["content"] for m in narrator.calls[0].messages)
     assert ("The map (D-217)" in told) is not under_way
+
+
+@pytest.mark.parametrize("under_way", [False, True])
+def test_no_new_route_while_the_party_is_part_way_along(pack: SettingPack, under_way: bool) -> None:
+    usage = Usage(0, 0, 0.0)
+    intent = {"kind": "travel", "actor": "pc", "params": {"to": "thorn_landing"}}
+    providers = Providers(
+        FakeProvider([Completion(json.dumps(intent), usage)]),
+        FakeProvider([Completion("The gulls cry.", usage)]),
+        FakeProvider([Completion('{"deltas": []}', usage)]),
+    )
+    state = _state(pack, "gullhaven")
+    state.add(Entity("pc", "character", {"name": "Wren"}))
+    state.scene = Scene("gullhaven", ["pc"])
+    state.party = ["pc"]
+    rules = registry.load("simple_d6")
+    rules.under_way = lambda state: under_way  # type: ignore[attr-defined]
+    seen: list[Action] = []
+    resolve = rules.resolve
+    rules.resolve = lambda action, *rest: seen.append(action) or resolve(action, *rest)  # type: ignore[method-assign]
+    with MemoryStore(":memory:") as memory:
+        pipeline = TurnPipeline(rules, providers, memory, TurnPrompts.load(), "pc")
+        pipeline.atlas = pack.atlas
+        pipeline.run("We turn for Thorn Landing.", state, 1)
+    assert seen and (seen[0].route is None) is under_way

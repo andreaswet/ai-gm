@@ -898,8 +898,8 @@ class TurnPipeline:
         board = self._fight_board(state, foes, dice, data, turn)
         if action is not None and board is not None:
             action = replace(action, board=board)
-        if action is not None:
-            action = with_route(action, state, self.atlas)  # the way there by the map (D-217)
+        if action is not None and not self._under_way(state):  # the way there by map (D-217)
+            action = with_route(action, state, self.atlas)
 
         who = action.actor if action is not None else acting
         plan = _Plan(actor, pressed, pcs, data, action, foes, acting, surprise, board)
@@ -2037,10 +2037,7 @@ class TurnPipeline:
         rumor = offered_rumor(new_state, self.rumors, new_state.pcs(self.player_id))
         brief += rumors_brief(new_state, rumor, self.prompts.rumors)
         brief += leads_brief(new_state, lead_sites(new_state, self.rumors), self.prompts.leads)
-        travelling = isinstance(self.ruleset, Travels) and self.ruleset.under_way(
-            new_state.to_json()
-        )
-        if not travelling:  # part way along, the scene's place is where they set out
+        if not self._under_way(new_state):  # part way along, the scene is where they set out
             brief += map_brief(new_state, self.atlas, self.prompts.map, player_input)
         tellers = [e for e in new_state.scene.present if e not in pcs_now]
         plan_text, plan_offer = plan_brief(
@@ -2859,6 +2856,10 @@ class TurnPipeline:
             return action  # nothing holds them, or the model already chose the way out
         log.info("turn %d: %s leaves the fight: %s", turn, who, flight.kind)
         return flight
+
+    def _under_way(self, state: GameState) -> bool:
+        """The party is part way along a journey, so its spot on the map is unknown (D-217)."""
+        return isinstance(self.ruleset, Travels) and self.ruleset.under_way(state.to_json())
 
     def _departure_refusal(self, before: GameState, state: GameState, to: str) -> str | None:
         """Why the rules keep the party from going to ``to`` on the narration alone."""

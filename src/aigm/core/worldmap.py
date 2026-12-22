@@ -101,6 +101,16 @@ class WorldMap:
     def inside(self, h: Hex) -> bool:
         return 0 <= h[0] < self.width and 0 <= h[1] < self.height
 
+    def percent(self, h: Hex) -> tuple[float, float]:
+        """Where a hex's centre lies on a picture that shows exactly this grid, as
+        percentages across and down, as pack places give their position."""
+        col, row = h
+        across = 1.5 * self.width + 0.5
+        down = math.sqrt(3) * (self.height + 0.5)
+        x = 1.5 * col + 1
+        y = math.sqrt(3) * (row + 0.5 * (col & 1) + 0.5)
+        return round(100 * x / across, 2), round(100 * y / down, 2)
+
     def land(self, h: Hex) -> Land | None:
         return self.lands[self.rows[h[1]][h[0]]] if self.inside(h) else None
 

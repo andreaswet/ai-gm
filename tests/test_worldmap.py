@@ -140,3 +140,11 @@ def test_a_pack_map_must_name_the_packs_places(tmp_path: Path) -> None:
     (pack / "isles.toml").write_text(isle + "nowhere = [0, 0]\n", encoding="utf-8")
     with pytest.raises(SettingPackError, match="names no place 'nowhere'"):
         load_setting_pack(pack)
+
+
+def test_a_hex_maps_to_a_spot_on_a_picture_of_the_grid() -> None:
+    found = world(["~~~~", "~~~~"])
+    left, top = found.percent((0, 0))
+    right, bottom = found.percent((3, 1))
+    assert 0 < left < 20 and 0 < top < 40
+    assert 80 < right < 100 and 60 < bottom < 100

@@ -14,14 +14,40 @@ from dataclasses import replace
 from string import Template
 
 from aigm.core import GameState, entity_title
-from aigm.core.hexes import Hex
+from aigm.core.hexes import Hex, distance
 from aigm.core.worldmap import Atlas, WorldMap, heading
 from aigm.ruleset import JSON, Action
 
+AT = "at"
+"""A made place's spot on a world map: ``{"map": map ID, "hex": [column, row]}`` (D-217)."""
 NEAR = 8
 """How many hexes away a place still counts as near."""
 MAX_LINES = 8
 """The most places the brief lists."""
+
+
+def locate(state: GameState, atlas: Atlas, place_id: str) -> tuple[WorldMap, Hex] | None:
+    """Where a place stands: on a pack map, or where code put a place made in play."""
+    if (found := atlas.where(place_id)) is not None:
+        return found
+    entity = state.entities.get(place_id)
+    at = entity.attrs.get(AT) if entity is not None else None
+    if isinstance(at, dict) and (world := atlas.maps.get(str(at.get("map")))) is not None:
+        spot = at.get("hex")
+        if isinstance(spot, list) and len(spot) == 2 and world.inside((spot[0], spot[1])):
+            return world, (spot[0], spot[1])
+    return None
+
+
+def places_on(state: GameState, atlas: Atlas, world: WorldMap) -> dict[str, Hex]:
+    """The game's places on one map: the pack's and those made in play."""
+    out = {pid: h for pid, h in world.places.items() if pid in state.entities}
+    for entity in state.entities.values():
+        if entity.kind == "place" and entity.id not in out:
+            found = locate(state, atlas, entity.id)
+            if found is not None and found[0].id == world.id:
+                out[entity.id] = found[1]
+    return out
 
 
 def here_on_map(state: GameState, atlas: Atlas) -> tuple[WorldMap, Hex, str] | None:
@@ -31,7 +57,7 @@ def here_on_map(state: GameState, atlas: Atlas) -> tuple[WorldMap, Hex, str] | N
     for place in state.place_chain(state.scene.location):
         if place.scale == "region":
             return None
-        if (found := atlas.where(place.id)) is not None:
+        if (found := locate(state, atlas, place.id)) is not None:
             return found[0], found[1], place.id
     return None
 
@@ -51,7 +77,7 @@ def _leg(world: WorldMap, start: Hex, end: Hex, *, by_water: bool) -> JSON | Non
 def route_to(state: GameState, atlas: Atlas, place_id: str) -> JSON | None:
     """The way from the party to a place on the map, by water and by land, or ``None``
     when the party or the place is on no map. Between two maps only lengths are known."""
-    here, there = here_on_map(state, atlas), atlas.where(place_id)
+    here, there = here_on_map(state, atlas), locate(state, atlas, place_id)
     if here is None or there is None or here[2] == place_id:
         return None
     (world, start, from_id), (other, end) = here, there
@@ -130,7 +156,15 @@ def map_brief(state: GameState, atlas: Atlas | None, guide: str, said: str = "")
         where=f" ({', '.join(where)})" if where else "",
     )
     lines = [text]
-    near = [pid for pid, _ in world.places_near(at, NEAR) if pid not in chain]
+    spots = places_on(state, atlas, world)
+    near = [
+        pid
+        for pid, _ in sorted(
+            ((p, distance(at, h)) for p, h in spots.items() if distance(at, h) <= NEAR),
+            key=lambda pd: (pd[1], pd[0]),
+        )
+        if pid not in chain
+    ]
     asked = _asked_about(state, atlas, said, chain)  # first, so the limit never drops them
     listed = 0
     for pid in dict.fromkeys([*asked, *near]):
@@ -148,7 +182,7 @@ def _asked_about(state: GameState, atlas: Atlas, said: str, skip: set[str]) -> l
     text = said.casefold()
     found = []
     for world in atlas.maps.values():
-        for pid in world.places:
+        for pid in places_on(state, atlas, world):
             name = _title(state, pid).casefold()
             if pid not in skip and re.search(rf"\b{re.escape(name)}\b", text):
                 found.append(pid)

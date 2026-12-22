@@ -764,6 +764,35 @@ def test_upload_installs_a_setting_with_a_world_map(client: TestClient, tmp_path
     assert {file.name for file in root.iterdir()} == {"setting.toml", "isles.toml"}
 
 
+def test_a_place_made_in_play_shows_on_a_map_with_hidden_dots(
+    client: TestClient, tmp_path: Path
+) -> None:
+    token = login(client)
+    pack = tmp_path / "campaigns" / "settings" / "saltreach"
+    shutil.copytree(SETTING_SAMPLE.parent / "saltreach", pack)
+    shutil.copy(SETTING_SAMPLE / "map.png", pack / "map.png")
+    manifest = (pack / "setting.toml").read_text()
+    head = 'maps = ["isles.toml"]\n'
+    (pack / "setting.toml").write_text(
+        manifest.replace(head, head + 'picture = "map.png"\ndots = false\n', 1)
+    )
+    form = {"csrf": token, "name": "isles", "ruleset": "simple_d6", "character": "Rowan"}
+    made = client.post("/campaigns", data={**form, "setting": "saltreach"}, follow_redirects=False)
+    assert made.status_code == 303, made.text
+    with closing(sqlite3.connect(tmp_path / "campaigns" / "isles.sqlite3")) as db, db:
+        (raw,) = db.execute("SELECT initial_state FROM campaign").fetchone()
+        state = json.loads(raw)
+        cove = {"kind": "place", "name": "Smugglers' Cove", "scale": "area", "type": "cove"}
+        cove |= {"inside": "thornkey", "at": {"map": "isles", "hex": [11, 2]}}
+        state["entities"]["smugglers_cove"] = cove
+        db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
+    page = client.get("/campaigns/isles/map?whole=true").text
+    assert "data-hidden-dots" in page
+    assert re.findall(r'class="map-dot map-dot-made" href="#map-place-(\w+)"', page) == [
+        "smugglers_cove"
+    ]
+
+
 def test_upload_reports_all_manifest_problems(client: TestClient, tmp_path: Path) -> None:
     token = login(client)
     manifest = """

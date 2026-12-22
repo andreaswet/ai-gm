@@ -1425,7 +1425,8 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 .map-marker { pointer-events: none; }
 /* A place an open job leads to (issue #585): a ring around its dot, explained in the header. */
 .map-dot-job::before { box-shadow: 0 0 0 1px var(--binding), 0 0 0 3px var(--on-binding), 0 0 0 5px var(--binding); }
-.map-picture[data-hidden-dots] .map-dot-job:not(:hover, :focus-visible, :active)::before { opacity: 1; }
+/* A place made in play (D-217) has no name on the picture, so its dot always shows. */
+.map-picture[data-hidden-dots] :is(.map-dot-job, .map-dot-made):not(:hover, :focus-visible, :active)::before { opacity: 1; }
 .map-job-goal { font-weight: 600; }
 .map-pin {
   display: inline-block;

@@ -93,7 +93,7 @@ from aigm.pipeline.bonds import (
     bonds_brief,
 )
 from aigm.pipeline.changes import change_deltas, ending_brief, return_brief
-from aigm.pipeline.charts import map_brief, with_route
+from aigm.pipeline.charts import here_on_map, map_brief, with_route
 from aigm.pipeline.companions import bond, companion_deltas, travelling_companions
 from aigm.pipeline.crimes import crime_deltas, crimes_brief
 from aigm.pipeline.deaths import dead, death_deltas
@@ -297,6 +297,7 @@ from aigm.pipeline.render import (
     _without_turns,
 )
 from aigm.pipeline.returns import QUIET_SCHEMA, parted_deltas, return_deltas
+from aigm.pipeline.sites import SITES, SITES_SCHEMA, site_deltas
 from aigm.pipeline.stalls import (
     TALKING_SCHEMA,
     moves_brief,
@@ -572,7 +573,7 @@ class TurnPrompts:
         *,
         intent: int = 14,
         narrator: int = 14,
-        extractor: int = 26,
+        extractor: int = 27,
         foe: int = 3,
         foe_choice: int = 3,
         sheet: int = 4,
@@ -2230,6 +2231,8 @@ class TurnPipeline:
             extractor_messages[-1] = {**last, "content": last["content"] + self.prompts.errand}
         if rumor is not None:  # only when the brief offered one (D-127)
             offered["rumors_heard"] = rumors_heard_schema(rumor)
+        if self.atlas and here_on_map(new_state, self.atlas) and not self._under_way(new_state):
+            offered[SITES] = SITES_SCHEMA
         if picked:  # lore the narrator saw may change for good (#43, D-173)
             offered[LORE_CHANGES] = LORE_CHANGE_SCHEMA
             last = extractor_messages[-1]
@@ -2411,6 +2414,12 @@ class TurnPipeline:
         )
         dropped += [DroppedDelta(row, reason) for row, reason in bad_pieces]
         learned, bad = knowledge_deltas(output, new_state, pcs)
+        # Places told of for a job or a rumor, put on the map by code (D-217), so a job
+        # below may lead to one.
+        atlas = None if self._under_way(new_state) else self.atlas
+        made, bad_sites = site_deltas(output, new_state, atlas, dice)
+        dropped += [DroppedDelta(row, reason) for row, reason in bad_sites]
+        new_state = _apply_scene(self.ruleset, new_state, made, turn, extracted, dropped)
         # Jobs people offer, accepted only in the player's own words (D-064). The giver's
         # standing counts as this turn's report leaves it, a first meeting too (D-219).
         felt_now = apply_deltas(new_state, relation_deltas(output, new_state, pcs)[0])
@@ -2931,6 +2940,7 @@ OPTIONAL_FIELDS: JSON = {
     "errands": ERRAND_SCHEMA,
     "freed": FREED_SCHEMA,
     "rumors_heard": _RUMOR_ROWS,
+    SITES: SITES_SCHEMA,
     LORE_CHANGES: LORE_CHANGE_SCHEMA,
     BARRIERS: BARRIER_SCHEMA,
 }

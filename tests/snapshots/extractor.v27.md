@@ -254,7 +254,7 @@ them in five lists, and leave each out when nothing like it happened:
   (what was promised, or "nothing said"). A promise is not payment: coins or
   items change hands only in `items`, when the story shows them handed over.
   Add `place` (a place ID from Existing entities) only when the job clearly
-  leads to that saved place.
+  leads to that saved place, or the ID a new site in `quest_sites` gets.
   Add `quote` only when the player's input this turn already agrees to it.
 - `job_accepted`: the player's input this turn agrees to an offered job. Give
   the `job` ID and `quote`: the player's exact words that agree. Narration alone
@@ -326,6 +326,18 @@ crime there. Each entry has the `place` ID, the whole new `line` of what people
 there say about the player now, in at most 25 words, and why: a `deed` in at
 most 15 words, or the `crime` number from that place's `crimes`. Code keeps the
 place's `talk`; never write it yourself.
+
+## Places told of
+
+`quest_sites` is an optional field, open only when the message lists it. Fill it
+when a person tells the party of a place for a job or a rumor that the game
+doesn't hold yet: a cove, a wreck, a camp. Don't create such a place yourself;
+code puts it on the map. One entry each, at most three: its `name`; its `type`,
+the listed word nearest to what it is; a `description` of at most 40 words from
+the narration; and the `area` it lies in, as the narration gives it: the name
+of an island, reef or other feature on the map, or of a saved place it is near.
+Its ID is its name in lower case with underscores, so a job's `place` can name
+it. Leave `quest_sites` out when nobody told of a new place.
 
 ## Things in the way
 

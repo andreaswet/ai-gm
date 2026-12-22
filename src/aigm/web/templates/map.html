@@ -40,7 +40,7 @@
       <button class="map-full-open" type="button" data-opens="map-full" aria-haspopup="dialog" aria-label="Open the map full-screen"></button>
       {% for point in campaign_map.points %}
         {% set goals = campaign_map.jobs.get(point.id, ()) %}
-        <a class="map-dot{% if goals %} map-dot-job{% endif %}" href="#map-place-{{ point.id }}" aria-label="{{ point.name }}{% if goals %}, job{% endif %}"
+        <a class="map-dot{% if goals %} map-dot-job{% endif %}{% if point.made %} map-dot-made{% endif %}" href="#map-place-{{ point.id }}" aria-label="{{ point.name }}{% if goals %}, job{% endif %}"
            title="{{ point.name }}" style="--x: {{ point.x }}%; --y: {{ point.y }}%"></a>
       {% endfor %}
       {% if campaign_map.marker %}

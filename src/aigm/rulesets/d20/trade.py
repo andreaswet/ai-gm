@@ -40,7 +40,7 @@ def standing_tilt(rules: D20, skill: str, other: object) -> tuple[list[str], lis
     social = {rules.pack.trade.skill, rules.pack.npc.persuasion if rules.pack.npc else None}
     if skill not in social - {None} or not isinstance(other, dict):
         return [], []
-    score, name = standing(other), entity_title(other) or "they"
+    score, name = standing(other), entity_title(other) or "someone"
     if score is not None and score >= LIKES:
         return [f"{name} thinks well of you"], []
     if score is not None and score <= DISLIKES:

@@ -172,3 +172,49 @@ def test_a_hidden_piece_taken_this_turn_opens_its_gate_before_the_ruling() -> No
         assert pipeline._stopped(intent, state, state) == []
         state.entities["pc"].attrs["items"] = {}
         assert pipeline._stopped({"goes_to": "reedcross"}, state, state)  # still shut
+
+
+def test_places_the_rules_reached_this_turn_count_for_the_ruling() -> None:
+    """Codex on PR 886: the ruling sees the trail as the extractor's check does (D-184)."""
+    from test_paths import KNOWN, _Moves, _state
+
+    from aigm.pipeline import TurnPipeline, TurnPrompts
+    from aigm.pipeline.paths import Waypoint
+
+    climb = {"kind": "test", "actor": "pc", "params": {"skill": "Climbing"}, "goes_to": "altar"}
+    extracted = {"deltas": [], "scene": {"location": "altar", "came_along": []}}
+    narrator = FakeProvider([Completion("You climb on.", USAGE)])
+    providers = Providers(
+        FakeProvider([Completion(json.dumps(climb), USAGE)]),
+        narrator,
+        FakeProvider([Completion(json.dumps(extracted), USAGE)]),
+    )
+    with MemoryStore(":memory:") as memory:
+        pipeline = TurnPipeline(_Moves(), providers, memory, TurnPrompts.load(), "pc")
+        pipeline.waypoints = {"altar": Waypoint("tomb", 1)}
+        pipeline.pack_places = KNOWN
+        result = pipeline.run("I climb over the ledge to the altar.", _state("tomb"), 3)
+    assert result.state.scene.location == "altar"
+    assert STOPPED not in narrator.calls[0].messages[-1]["content"]
+
+
+def test_a_pickup_is_checked_where_an_allowed_move_ends() -> None:
+    """Codex on PR 886: the items step runs where the party ends up, so the ruling does."""
+    from test_paths import _state
+
+    from aigm import registry
+    from aigm.pipeline import TurnPipeline, TurnPrompts
+
+    state = _state("path")
+    state.entities["tomb"].attrs["items"] = {"rope": 1}
+    intent = {
+        "goes_to": "tomb",
+        "hands_over": [{"id": "pc", "item": "rope", "change": "picked up"}],
+    }
+    rules = registry.load("d20", SAMPLE)
+    with MemoryStore(":memory:") as memory:
+        providers = Providers(FakeProvider([]), FakeProvider([]), FakeProvider([]))
+        pipeline = TurnPipeline(rules, providers, memory, TurnPrompts.load(), "pc")
+        assert pipeline._stopped(intent, state, state) == []
+        intent["goes_to"] = "vault"  # no rope there
+        assert pipeline._stopped(intent, state, state) == ["there is no rope here to pick up"]

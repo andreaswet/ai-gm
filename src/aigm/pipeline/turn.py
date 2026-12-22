@@ -2202,7 +2202,7 @@ class TurnPipeline:
         # What the player tries that the rules don't allow is stopped before the telling,
         # with its reason, so the story never shows it happen (D-222). After every change
         # before the narration, such as a task done, so both checks see the same state.
-        stopped = self._stopped(intent_out, state, new_state)
+        stopped = self._stopped(intent_out, state, new_state, ruled_arrivals)
         brief += ruled_brief(
             [r for why in stopped if (r := _readable(why, new_state))], self.prompts.ruled
         )
@@ -2991,10 +2991,19 @@ class TurnPipeline:
             return gate_refusal(gated or state, self.gates, state.pcs(self.player_id), to)
         return None
 
-    def _stopped(self, data: Any, before: GameState, state: GameState) -> list[str]:
+    def _stopped(
+        self, data: Any, before: GameState, state: GameState, arrivals: Sequence[str] = ()
+    ) -> list[str]:
         """What the intent says the player tries this turn that code refuses, each with its
         reason, before the narrator tells anything (D-222): a move to another place, and
-        coins or items changing hands. The same checks as the extractor's report."""
+        coins or items changing hands. The same checks as the extractor's report, on the
+        same state: the trail with the places the rules reached this turn (``arrivals``,
+        D-184), and items checked where an allowed move ends."""
+        if self.waypoints:
+            walked = state.copy()
+            for delta in trail_deltas(state, before.scene.location, *arrivals):
+                walked = apply_delta(walked, delta)
+            state = walked
         pcs = state.pcs(self.player_id)
         why: list[str] = []
         rows = tried_items(data, pcs)
@@ -3013,6 +3022,10 @@ class TurnPipeline:
             gated = self._with_items(report, state, before.scene.location)
             if refused := self._move_refusal(before, state, to, gated):
                 why.append(refused)
+            else:  # the items step runs where the party ends up
+                state = state.copy()
+                state.scene = replace(state.scene, location=to)
+                report = piece_rows({ITEMS: rows}, state, self.goal, pcs, before.scene.location)[0]
         if rows:
             units = self.ruleset.coin_units() if isinstance(self.ruleset, Coins) else None
             gear_before, gear = self._gear(before), self._gear(state)

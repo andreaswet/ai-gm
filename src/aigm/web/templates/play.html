@@ -5,7 +5,7 @@
 {% from "_portrait.html" import portrait_controls, profile_opener, person_profile with context %}
 {% macro last_time() %}{% if recap %}
             {% set mine = summary.jobs|selectattr("status", "equalto", "accepted")|sort(attribute="pinned", reverse=true)|list %}
-            <aside class="recap" id="recap" aria-labelledby="recap-heading" data-recap-key="{{ name }}" data-recap-turn="{{ summary.turn }}" hidden>
+            <aside class="recap" id="recap" aria-labelledby="recap-heading" data-recap-turn="{{ summary.turn }}" hidden>
               <h2 class="kicker" id="recap-heading">Last time</h2>
               <p class="prose">{{ recap }}</p>
               {% if mine %}
@@ -330,7 +330,7 @@
         </details>
         {% endif %}
         {% if summary %}
-        <section class="story" aria-label="Latest turns">
+        <section class="story" aria-label="Latest turns" data-recap-key="{{ name }}">
           {% if not history or history[0].turn == 1 %}
             {% set opening = summary.scene %}<p class="drop-cap prose">{% if opening[1:2] == " " %}{{ opening[0] }}<span class="cap-space"> </span>{{ opening[2:] }}{% else %}{{ opening }}{% endif %}</p>
             {% if first_moves and not waiting %}

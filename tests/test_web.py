@@ -3249,7 +3249,9 @@ def test_last_time_recap_is_ready_after_a_story_so_far(web_config: Path) -> None
         token = login(client)
         create_campaign(client, token)
         client.post("/campaigns/first/turn", data={"action": "step 1", "csrf": token})
-        assert 'id="recap"' not in client.get("/campaigns/first").text  # no story yet
+        early = client.get("/campaigns/first").text
+        assert 'id="recap"' not in early  # no story yet
+        assert 'data-recap-key="first"' in early  # visits are kept from the start
         for n in range(2, 6):
             client.post("/campaigns/first/turn", data={"action": f"step {n}", "csrf": token})
         page = client.get("/campaigns/first").text

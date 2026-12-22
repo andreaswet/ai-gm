@@ -3003,8 +3003,9 @@ class TurnPipeline:
         reason, before the narrator tells anything (D-222): a move to another place, and
         coins or items the player's characters pay, give, lend, use up or drop. Only what
         is sure to be refused: the same checks as the extractor's report, on the same state
-        (the trail with the places the rules reached this turn, ``arrivals``, D-184), and
-        what depends on the story's telling stays with the extractor's net."""
+        (the trail with the places the rules reached this turn, ``arrivals``, D-184). For
+        items that is not carrying enough of something that can't come to hand this turn;
+        who is there to take it depends on the story's telling and stays with the net."""
         if self.waypoints:
             walked = state.copy()
             for delta in trail_deltas(state, before.scene.location, *arrivals):
@@ -3012,10 +3013,8 @@ class TurnPipeline:
             state = walked
         pcs = state.pcs(self.player_id)
         why: list[str] = []
-        moves = False
         to = tried_move(data, state)
         if to is not None and to != state.scene.location:
-            moves = True
             # A piece hidden here or where the turn began may be taken on the way, which
             # can open a gate (D-127): only a gate that stays shut even then is refused.
             gated = None
@@ -3034,13 +3033,14 @@ class TurnPipeline:
         # has paid already: their rows are left to the extractor's net.
         traded = {eid for eid in pcs if holdings(before, eid) != holdings(state, eid)}
         if rows := [r for r in tried_items(data, pcs) if r.get("id") not in traded]:
-            if moves:  # who is there to take it is for the story; what they carry is not
-                rows = [
-                    {**r, "change": "dropped", "to": None}
-                    if r.get("change") in ("given", "lent") and r.get("to") not in pcs
-                    else r  # the party goes together, so a hand-over inside it stands
-                    for r in rows
-                ]
+            # Who is there to take it is for the story to show (someone may arrive, or be
+            # where the move ends); what the character carries is not.
+            rows = [
+                {**r, "change": "dropped", "to": None}
+                if r.get("change") in ("given", "lent") and r.get("to") not in pcs
+                else r  # the party goes together, so a hand-over inside it stands
+                for r in rows
+            ]
             gear_before, gear = self._gear(before), self._gear(state)
             _, bad = item_deltas(
                 {ITEMS: rows},
@@ -3075,9 +3075,7 @@ class TurnPipeline:
             why += [
                 r
                 for row, r in bad
-                if (isinstance(r, Told) or not moves)
-                and not bookkeeping(r)
-                and not (isinstance(r, Told) and could_get(row))
+                if isinstance(r, Told) and not bookkeeping(r) and not could_get(row)
             ]
         return list(dict.fromkeys(why))
 

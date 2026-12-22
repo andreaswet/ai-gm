@@ -191,8 +191,8 @@ def test_places_the_rules_reached_this_turn_count_for_the_ruling() -> None:
 
 
 def test_only_what_the_character_carries_is_ruled_after_a_move() -> None:
-    """Codex on PR 886: a refusal that is not about carrying is told too, but after a move
-    who is there to take a payment is for the story; finds and gifts are never ruled."""
+    """Codex on PR 886: who is there to take a payment is for the story, here or after a
+    move; carrying enough is ruled either way; finds and gifts are never ruled."""
     from test_paths import _state
 
     from aigm import registry
@@ -205,8 +205,8 @@ def test_only_what_the_character_carries_is_ruled_after_a_move() -> None:
     with MemoryStore(":memory:") as memory:
         providers = Providers(FakeProvider([]), FakeProvider([]), FakeProvider([]))
         pipeline = TurnPipeline(rules, providers, memory, TurnPrompts.load(), "pc")
-        here = pipeline._stopped({"hands_over": [give]}, state, state)
-        assert len(here) == 1 and "rope" not in here[0]  # nobody here to take it
+        # Nobody here to take it: someone may come, so that is for the story (Codex).
+        assert pipeline._stopped({"hands_over": [give]}, state, state) == []
         assert pipeline._stopped({"goes_to": "tomb", "hands_over": [give]}, state, state) == []
         for change in ("used", "given"):  # Codex on PR 886: a payment there too
             lots = {**give, "change": change, "count": 5}

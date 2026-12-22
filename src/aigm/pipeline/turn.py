@@ -182,6 +182,7 @@ from aigm.pipeline.items import (
     Beaten,
     Gear,
     Told,
+    bookkeeping,
     earned_by_rules,
     got_by_rules,
     item_deltas,
@@ -3021,6 +3022,13 @@ class TurnPipeline:
             if refused := self._move_refusal(before, state, to, gated):
                 why.append(refused)
         if rows := tried_items(data, pcs):
+            if moves:  # who is there to take it is for the story; what they carry is not
+                rows = [
+                    {**r, "change": "dropped", "to": None}
+                    if r.get("change") in ("given", "lent")
+                    else r
+                    for r in rows
+                ]
             units = self.ruleset.coin_units() if isinstance(self.ruleset, Coins) else None
             gear_before, gear = self._gear(before), self._gear(state)
             _, bad = item_deltas(
@@ -3036,9 +3044,7 @@ class TurnPipeline:
                 used_up(state, self.ruleset),
                 got_by_rules(before, state, gear_before, gear),
             )
-            # After a move, who is there to take it is for the story to show; what the
-            # character carries is not.
-            why += [r for _, r in bad if isinstance(r, Told) or not moves]
+            why += [r for _, r in bad if (isinstance(r, Told) or not moves) and not bookkeeping(r)]
         return list(dict.fromkeys(why))
 
     def _departure_refusal(self, before: GameState, state: GameState, to: str) -> str | None:

@@ -208,8 +208,28 @@ def test_only_what_the_character_carries_is_ruled_after_a_move() -> None:
         here = pipeline._stopped({"hands_over": [give]}, state, state)
         assert len(here) == 1 and "rope" not in here[0]  # nobody here to take it
         assert pipeline._stopped({"goes_to": "tomb", "hands_over": [give]}, state, state) == []
-        lots = {"id": "pc", "item": "rope", "change": "used", "count": 5}
-        (why,) = pipeline._stopped({"goes_to": "tomb", "hands_over": [lots]}, state, state)
-        assert "doesn't carry 5 rope" in why
+        for change in ("used", "given"):  # Codex on PR 886: a payment there too
+            lots = {**give, "change": change, "count": 5}
+            (why,) = pipeline._stopped({"goes_to": "tomb", "hands_over": [lots]}, state, state)
+            assert "doesn't carry 5 rope" in why
         pick = {"id": "pc", "item": "gold", "change": "picked up"}
         assert pipeline._stopped({"hands_over": [pick]}, state, state) == []
+
+
+def test_an_item_the_rules_used_up_is_not_stopped() -> None:
+    """Codex on PR 886: the rules' own use of an item is not a refusal to tell."""
+    from test_paths import _state
+
+    from aigm import registry
+    from aigm.pipeline import TurnPipeline, TurnPrompts
+
+    before = _state("path")
+    before.entities["pc"].attrs["items"] = {"bandage": 1}
+    after = before.copy()
+    after.entities["pc"].attrs["items"] = {}  # the rules' treatment used it
+    used = {"hands_over": [{"id": "pc", "item": "bandage", "change": "used"}]}
+    rules = registry.load("d20", SAMPLE)
+    with MemoryStore(":memory:") as memory:
+        providers = Providers(FakeProvider([]), FakeProvider([]), FakeProvider([]))
+        pipeline = TurnPipeline(rules, providers, memory, TurnPrompts.load(), "pc")
+        assert pipeline._stopped(used, before, after) == []

@@ -4,9 +4,13 @@ from pathlib import Path
 
 import pytest
 
+from aigm import registry
 from aigm.core import Entity, GameState
 from aigm.core.state import Scene
+from aigm.llm import Completion, FakeProvider, Usage
 from aigm.llm.prompts import load_fragment
+from aigm.memory import MemoryStore
+from aigm.pipeline import Providers, TurnPipeline, TurnPrompts
 from aigm.pipeline.charts import map_brief, route_to, with_route
 from aigm.ruleset import Action
 from aigm.rulesets.d20.journey import _mapped_km
@@ -104,3 +108,26 @@ def test_a_ship_out_at_sea_has_no_spot_on_the_map(pack: SettingPack) -> None:
     state.scene = Scene(location="gull")
     assert map_brief(state, pack.atlas, GUIDE) == ""
     assert route_to(state, pack.atlas, "thorn_landing") is None  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("under_way", [False, True])
+def test_no_brief_while_the_party_is_part_way_along(pack: SettingPack, under_way: bool) -> None:
+    usage = Usage(0, 0, 0.0)
+    narrator = FakeProvider([Completion("The gulls cry.", usage)])
+    providers = Providers(
+        FakeProvider([Completion('{"kind":"freeform"}', usage)]),
+        narrator,
+        FakeProvider([Completion('{"deltas": []}', usage)]),
+    )
+    state = _state(pack, "gullhaven")
+    state.add(Entity("pc", "character", {"name": "Wren"}))
+    state.scene = Scene("gullhaven", ["pc"])
+    state.party = ["pc"]
+    rules = registry.load("simple_d6")
+    rules.under_way = lambda state: under_way  # type: ignore[attr-defined]
+    with MemoryStore(":memory:") as memory:
+        pipeline = TurnPipeline(rules, providers, memory, TurnPrompts.load(), "pc")
+        pipeline.atlas = pack.atlas
+        pipeline.run("We walk on.", state, 1)
+    told = "\n".join(m["content"] for m in narrator.calls[0].messages)
+    assert ("The map (D-217)" in told) is not under_way

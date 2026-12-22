@@ -456,3 +456,9 @@ def test_a_narrated_arrival_at_another_town_is_refused(tmp_path: Path) -> None:
     )
     session.play_turn("I go to Reedcross")
     assert session._state.scene.location == "alderbank"
+
+
+def test_a_party_part_way_along_is_under_way() -> None:
+    assert RS.under_way(_state()) is False
+    assert RS.under_way(_state(journey={"to": "Fenmouth", "km": 50, "done": 12})) is True
+    assert RS.under_way(_state(journey=None)) is False

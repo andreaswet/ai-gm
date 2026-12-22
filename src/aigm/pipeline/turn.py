@@ -386,6 +386,7 @@ from aigm.ruleset import (
     Sessions,
     StateDelta,
     StoryOnly,
+    Travels,
     UnknownTargetError,
 )
 
@@ -2036,7 +2037,11 @@ class TurnPipeline:
         rumor = offered_rumor(new_state, self.rumors, new_state.pcs(self.player_id))
         brief += rumors_brief(new_state, rumor, self.prompts.rumors)
         brief += leads_brief(new_state, lead_sites(new_state, self.rumors), self.prompts.leads)
-        brief += map_brief(new_state, self.atlas, self.prompts.map, player_input)
+        travelling = isinstance(self.ruleset, Travels) and self.ruleset.under_way(
+            new_state.to_json()
+        )
+        if not travelling:  # part way along, the scene's place is where they set out
+            brief += map_brief(new_state, self.atlas, self.prompts.map, player_input)
         tellers = [e for e in new_state.scene.present if e not in pcs_now]
         plan_text, plan_offer = plan_brief(
             new_state, plans, tellers, self.prompts.plan, quiet=quiet

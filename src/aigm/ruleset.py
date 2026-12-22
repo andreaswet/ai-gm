@@ -811,6 +811,15 @@ class Departures(Protocol):
 
 
 @runtime_checkable
+class Travels(Protocol):
+    """Optional: whether the party is part way along a journey (D-217). The scene's place
+    is then where they set out from, not where they are, so the game gives no spot on the
+    world map until they arrive."""
+
+    def under_way(self, state: JSON) -> bool: ...
+
+
+@runtime_checkable
 class Sessions(Protocol):
     """Optional: the play session a player character is in, counted from 1, or ``None``
     when the rules keep no sessions (D-099). Bond scenes come at most once a session."""

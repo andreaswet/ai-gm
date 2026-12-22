@@ -1,0 +1,43 @@
+# A made-up island setting for map tests and the sea play-test (D-217). No published content.
+name = "The Saltreach"
+start = "gullhaven"
+maps = ["isles.toml"]
+
+[[places]]
+id = "saltreach"
+name = "The Saltreach"
+scale = "region"
+description = "A warm sea of green islands, reefs and small harbours, where every captain trades in rumours."
+
+[[places]]
+id = "gull_island"
+name = "Gull Island"
+scale = "region"
+description = "A forested island loud with seabirds, its only harbour on the eastern shore."
+
+[[places]]
+id = "gullhaven"
+name = "Gullhaven"
+scale = "location"
+inside = "gull_island"
+description = "A harbour town of tarred jetties, a rope walk and a tavern full of sailors between ships."
+
+[[places]]
+id = "thornkey"
+name = "Thornkey"
+scale = "region"
+description = "A hilly island of thorn scrub and goat paths, east across the reef."
+
+[[places]]
+id = "thorn_landing"
+name = "Thorn Landing"
+scale = "location"
+inside = "thornkey"
+description = "A stone quay below the hills, with a customs shed and a handful of fishers' huts."
+
+[[people]]
+id = "marra_quill"
+name = "Marra Quill"
+label = "the tavern keeper"
+description = "A broad, sunburned tavern keeper who hears every rumour that comes ashore."
+home = "gullhaven"

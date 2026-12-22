@@ -751,6 +751,19 @@ def test_upload_setting_installs_and_lists_pack(client: TestClient, tmp_path: Pa
     assert {file.name for file in (root / "brackenreach").iterdir()} == {"setting.toml", "map.png"}
 
 
+def test_upload_installs_a_setting_with_a_world_map(client: TestClient, tmp_path: Path) -> None:
+    token = login(client)
+    saltreach = SETTING_SAMPLE.parent / "saltreach"
+    payload = BytesIO()
+    with zipfile.ZipFile(payload, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        for name in ("setting.toml", "isles.toml"):
+            archive.write(saltreach / name, f"saltreach/{name}")
+    uploaded = _upload_setting(client, token, payload.getvalue())
+    assert uploaded.status_code == 303, uploaded.text
+    root = tmp_path / "campaigns" / "settings" / "saltreach"
+    assert {file.name for file in root.iterdir()} == {"setting.toml", "isles.toml"}
+
+
 def test_upload_reports_all_manifest_problems(client: TestClient, tmp_path: Path) -> None:
     token = login(client)
     manifest = """

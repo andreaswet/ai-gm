@@ -6,6 +6,8 @@ import pytest
 
 from aigm.cli.playtest import _equip
 from aigm.cli.playtest_scenario import load_scenario
+from aigm.pipeline.plan import written_plans
+from aigm.pipeline.prep import prep_due
 from aigm.session import CampaignSession, fake_providers
 
 ROOT = Path(__file__).parents[1] / "playtests"
@@ -57,3 +59,27 @@ def test_bad_hero_items_and_coins_are_refused(tmp_path: Path, extra: str, messag
     bad.write_text(HEAD + extra + TURN, encoding="utf-8")
     with pytest.raises(ValueError, match=message):
         load_scenario(bad)
+
+
+def test_the_d20_evening_starts_with_the_pack_plan_and_no_prep(tmp_path: Path) -> None:
+    """The setting's own slow plan holds the prep step off, so no written adventure can
+    close the ferry before the scripted crossings (#839)."""
+    scenario = load_scenario(ROOT / "evening-d20.toml")
+    session = CampaignSession.create(
+        tmp_path / "c.sqlite3",
+        scenario.ruleset,
+        scenario.player,
+        scenario.seed,
+        providers_factory=fake_providers,
+        setting_id=scenario.setting,
+        rules_pack=scenario.rules,
+        data_dir=ROOT,
+        build=True,
+    )
+    plan = session.setting.plan
+    assert plan is not None
+    assert not [w for w in session.setting.warnings if "plan" in w]
+    assert written_plans(session._state) == []
+    assert not prep_due(session._state, plan, 1)
+    # Its first move comes after the two days the evening covers.
+    assert min(move.day for move in plan.moves) > 2

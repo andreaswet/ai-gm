@@ -147,9 +147,9 @@ def test_a_task_done_this_turn_opens_the_way_before_the_ruling() -> None:
     assert STOPPED not in narrator.calls[0].messages[-1]["content"]
 
 
-def test_a_hidden_piece_taken_this_turn_opens_its_gate_before_the_ruling() -> None:
-    """Codex on PR 886: a piece gained where it lies counts at the gate, as it does for
-    the extractor's move, and is not refused as missing from the ground."""
+def test_a_gate_a_hidden_piece_here_could_open_is_not_stopped() -> None:
+    """Codex on PR 886: the third piece may be taken on the way in, which opens the gate,
+    so the ruling leaves that move to the extractor's check (D-127)."""
     from test_prepared import GATES, GOAL, RS, _goal_state
 
     from aigm.pipeline import TurnPipeline, TurnPrompts
@@ -157,19 +157,11 @@ def test_a_hidden_piece_taken_this_turn_opens_its_gate_before_the_ruling() -> No
     state = _goal_state("alderbank", ["alderbank"], carried=2)
     state.entities["pc"].attrs["items"] = {"crown piece": 2}
     state.scene.present = ["pc"]
-    intent = {
-        "kind": "freeform",
-        "goes_to": "reedcross",
-        "hands_over": [{"id": "pc", "item": "crown piece", "change": "picked up"}],
-    }
-    narrator = FakeProvider([Completion("You take it and cross.", USAGE)])
-    providers = Providers(
-        FakeProvider([Completion(json.dumps(intent), USAGE)]), narrator, FakeProvider([])
-    )
+    providers = Providers(FakeProvider([]), FakeProvider([]), FakeProvider([]))
     with MemoryStore(":memory:") as memory:
         pipeline = TurnPipeline(RS, providers, memory, TurnPrompts.load(), "pc")
         pipeline.goal, pipeline.gates = GOAL, GATES
-        assert pipeline._stopped(intent, state, state) == []
+        assert pipeline._stopped({"goes_to": "reedcross"}, state, state) == []
         state.entities["pc"].attrs["items"] = {}
         assert pipeline._stopped({"goes_to": "reedcross"}, state, state)  # still shut
 
@@ -198,23 +190,26 @@ def test_places_the_rules_reached_this_turn_count_for_the_ruling() -> None:
     assert STOPPED not in narrator.calls[0].messages[-1]["content"]
 
 
-def test_a_pickup_is_checked_where_an_allowed_move_ends() -> None:
-    """Codex on PR 886: the items step runs where the party ends up, so the ruling does."""
+def test_only_what_the_character_carries_is_ruled_after_a_move() -> None:
+    """Codex on PR 886: a refusal that is not about carrying is told too, but after a move
+    who is there to take a payment is for the story; finds and gifts are never ruled."""
     from test_paths import _state
 
     from aigm import registry
     from aigm.pipeline import TurnPipeline, TurnPrompts
 
     state = _state("path")
-    state.entities["tomb"].attrs["items"] = {"rope": 1}
-    intent = {
-        "goes_to": "tomb",
-        "hands_over": [{"id": "pc", "item": "rope", "change": "picked up"}],
-    }
+    state.entities["pc"].attrs["items"] = {"rope": 1}
+    give = {"id": "pc", "item": "rope", "change": "given", "to": "keeper"}
     rules = registry.load("d20", SAMPLE)
     with MemoryStore(":memory:") as memory:
         providers = Providers(FakeProvider([]), FakeProvider([]), FakeProvider([]))
         pipeline = TurnPipeline(rules, providers, memory, TurnPrompts.load(), "pc")
-        assert pipeline._stopped(intent, state, state) == []
-        intent["goes_to"] = "vault"  # no rope there
-        assert pipeline._stopped(intent, state, state) == ["there is no rope here to pick up"]
+        here = pipeline._stopped({"hands_over": [give]}, state, state)
+        assert len(here) == 1 and "rope" not in here[0]  # nobody here to take it
+        assert pipeline._stopped({"goes_to": "tomb", "hands_over": [give]}, state, state) == []
+        lots = {"id": "pc", "item": "rope", "change": "used", "count": 5}
+        (why,) = pipeline._stopped({"goes_to": "tomb", "hands_over": [lots]}, state, state)
+        assert "doesn't carry 5 rope" in why
+        pick = {"id": "pc", "item": "gold", "change": "picked up"}
+        assert pipeline._stopped({"hands_over": [pick]}, state, state) == []

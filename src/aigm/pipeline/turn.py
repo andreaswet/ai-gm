@@ -181,6 +181,7 @@ from aigm.pipeline.items import (
     ITEMS,
     Beaten,
     Gear,
+    Told,
     earned_by_rules,
     got_by_rules,
     item_deltas,
@@ -2996,9 +2997,10 @@ class TurnPipeline:
     ) -> list[str]:
         """What the intent says the player tries this turn that code refuses, each with its
         reason, before the narrator tells anything (D-222): a move to another place, and
-        coins or items changing hands. The same checks as the extractor's report, on the
-        same state: the trail with the places the rules reached this turn (``arrivals``,
-        D-184), and items checked where an allowed move ends."""
+        coins or items the player's characters pay, give, lend, use up or drop. Only what
+        is sure to be refused: the same checks as the extractor's report, on the same state
+        (the trail with the places the rules reached this turn, ``arrivals``, D-184), and
+        what depends on the story's telling stays with the extractor's net."""
         if self.waypoints:
             walked = state.copy()
             for delta in trail_deltas(state, before.scene.location, *arrivals):
@@ -3006,31 +3008,23 @@ class TurnPipeline:
             state = walked
         pcs = state.pcs(self.player_id)
         why: list[str] = []
-        rows = tried_items(data, pcs)
-        if self.goal is not None:  # a hidden piece is gained where it lies (D-127)
-            piece = " ".join(self.goal.item.lower().split())
-            rows = [
-                {**r, "change": "gained"}
-                if " ".join(str(r.get("item", "")).lower().split()) == piece
-                and r.get("change") in ("picked up", "taken")
-                else r
-                for r in rows
-            ]
-        report, _, _ = piece_rows({ITEMS: rows}, state, self.goal, pcs, before.scene.location)
+        moves = False
         to = tried_move(data, state)
         if to is not None and to != state.scene.location:
-            gated = self._with_items(report, state, before.scene.location)
+            moves = True
+            # A piece hidden here or where the turn began may be taken on the way, which
+            # can open a gate (D-127): only a gate that stays shut even then is refused.
+            gated = None
+            if self.goal is not None and pcs:
+                claim = {"id": pcs[0], "item": self.goal.item, "change": "gained"}
+                gated = self._with_items({ITEMS: [claim]}, state, before.scene.location)
             if refused := self._move_refusal(before, state, to, gated):
                 why.append(refused)
-            else:  # the items step runs where the party ends up
-                state = state.copy()
-                state.scene = replace(state.scene, location=to)
-                report = piece_rows({ITEMS: rows}, state, self.goal, pcs, before.scene.location)[0]
-        if rows:
+        if rows := tried_items(data, pcs):
             units = self.ruleset.coin_units() if isinstance(self.ruleset, Coins) else None
             gear_before, gear = self._gear(before), self._gear(state)
             _, bad = item_deltas(
-                report,
+                {ITEMS: rows},
                 state,
                 pcs,
                 units,
@@ -3042,7 +3036,9 @@ class TurnPipeline:
                 used_up(state, self.ruleset),
                 got_by_rules(before, state, gear_before, gear),
             )
-            why += told_refusals(bad)
+            # After a move, who is there to take it is for the story to show; what the
+            # character carries is not.
+            why += [r for _, r in bad if isinstance(r, Told) or not moves]
         return list(dict.fromkeys(why))
 
     def _departure_refusal(self, before: GameState, state: GameState, to: str) -> str | None:

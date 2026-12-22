@@ -72,3 +72,26 @@ def test_a_journey_reads_the_maps_overland_length_in_km() -> None:
     assert _mapped_km({"unit": "leagues", "land": leg}) is None
     assert _mapped_km({"unit": "miles", "land": None}) is None
     assert _mapped_km(None) is None
+
+
+def test_a_place_asked_about_comes_first(pack: SettingPack) -> None:
+    import aigm.pipeline.charts as charts
+
+    state = _state(pack, "gullhaven")
+    limit = charts.MAX_LINES
+    charts.MAX_LINES = 1
+    try:
+        brief = map_brief(state, pack.atlas, GUIDE, "Is Thorn Landing far?")
+    finally:
+        charts.MAX_LINES = limit
+    assert "- Thorn Landing:" in brief
+
+
+def test_a_stored_action_keeps_its_route(pack: SettingPack) -> None:
+    from aigm.core.events import action_from_json, action_to_json
+
+    state = _state(pack, "gullhaven")
+    action = with_route(Action("sail", "ann", {"to": "Thorn Landing"}), state, pack.atlas)
+    stored = action_from_json(action_to_json(action))
+    assert stored.route == action.route
+    assert with_route(stored, state, None) is stored

@@ -71,6 +71,8 @@ def action_to_json(a: Action) -> JSON:
     data: JSON = {"kind": a.kind, "actor": a.actor, "params": a.params}
     if a.foes:
         data["foes"] = [_foe_to_json(f) for f in a.foes]
+    if a.route is not None:
+        data["route"] = a.route  # the map's way there, so a replay sails as far (D-217)
     return data
 
 
@@ -83,6 +85,7 @@ def action_from_json(d: JSON) -> Action:
             Foe(f["id"], f.get("danger"), f.get("creature"), f.get("kind"), f.get("distance", 0))
             for f in d.get("foes", [])
         ),
+        route=dict(d["route"]) if isinstance(d.get("route"), dict) else None,
     )
 
 

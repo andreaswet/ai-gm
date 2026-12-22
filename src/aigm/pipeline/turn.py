@@ -2947,6 +2947,7 @@ def replay(
     player_id: str,
     retrieve_k: int = 8,
     names: Mapping[str, tuple[str, ...]] | None = None,
+    atlas: Atlas | None = None,
 ) -> TurnResult:
     """Re-run a stored turn from the state before it, its seed and its logged LLM output.
 
@@ -2956,7 +2957,9 @@ def replay(
     ``memory`` receives the replayed writes; pass a scratch store to leave the
     campaign untouched. The player's picks at a waiting roll are made again in
     order (D-038). Pass the setting's ``names``
-    to swap overused names as the turn did (#232).
+    to swap overused names as the turn did (#232), and its ``atlas`` so an action bound
+    for a place on the map takes the same way there (D-217); a pressed action keeps the
+    way it was stored with.
     """
     scripted: dict[str, list[Completion]] = {role: [] for role in (*ROLES, "sheet", SUMMARY, PREP)}
     for call in event.llm_calls:
@@ -2974,6 +2977,7 @@ def replay(
         providers = replace(providers, prep=FakeProvider(scripted[PREP]))
     pipeline = TurnPipeline(ruleset, providers, memory, prompts, player_id, retrieve_k)
     pipeline.names = names or {}
+    pipeline.atlas = atlas
     actor = event.action.actor if event.action else None
     if event.resolution is not None:
         details = event.resolution.details

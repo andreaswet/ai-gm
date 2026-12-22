@@ -79,6 +79,8 @@ def _named(state: GameState, name: str) -> str | None:
 def with_route(action: Action, state: GameState, atlas: Atlas | None) -> Action:
     """``action`` with the way to the place its ``to`` names, when both ends are on a map."""
     to = action.params.get("to")
+    if action.route is not None:
+        return action  # a pressed or replayed action keeps the way it was given
     if atlas is None or not isinstance(to, str) or (place := _named(state, to)) is None:
         return action
     route = route_to(state, atlas, place)
@@ -126,9 +128,9 @@ def map_brief(state: GameState, atlas: Atlas | None, guide: str, said: str = "")
     )
     lines = [text]
     near = [pid for pid, _ in world.places_near(at, NEAR) if pid not in chain]
-    asked = _asked_about(state, atlas, said, set(near) | chain)
+    asked = _asked_about(state, atlas, said, chain)  # first, so the limit never drops them
     listed = 0
-    for pid in [*asked, *near]:
+    for pid in dict.fromkeys([*asked, *near]):
         if pid not in state.entities or listed >= MAX_LINES:
             continue
         route = route_to(state, atlas, pid)

@@ -20,18 +20,37 @@ from aigm.ruleset import JSON, Action
 
 AT = "at"
 """A made place's spot on a world map: ``{"map": map ID, "hex": [column, row]}`` (D-217)."""
+LEAD, VAGUE, EXACT = "lead", "vague", "exact"
+"""A made place's lead: a vague rumor names only an area, an exact lead the place (D-217)."""
+AREA = "lead_area"
+"""A vague lead's soft circle: ``{"hex": [column, row], "radius": hexes}``, its centre off
+the true spot, so the circle never gives the spot away."""
+NEAR_NAME = "lead_near"
+"""The area a vague lead names, as the teller put it."""
 NEAR = 8
 """How many hexes away a place still counts as near."""
 MAX_LINES = 8
 """The most places the brief lists."""
 
 
-def locate(state: GameState, atlas: Atlas, place_id: str) -> tuple[WorldMap, Hex] | None:
-    """Where a place stands: on a pack map, or where code put a place made in play."""
+def vague(state: GameState, place_id: str) -> bool:
+    """Whether the party knows only the area a place lies in (D-217)."""
+    entity = state.entities.get(place_id)
+    return entity is not None and entity.attrs.get(LEAD) == VAGUE
+
+
+def locate(
+    state: GameState, atlas: Atlas, place_id: str, *, known: bool = False
+) -> tuple[WorldMap, Hex] | None:
+    """Where a place stands: on a pack map, or where code put a place made in play. With
+    ``known``, as far as the party knows: a vague lead's area centre, not its spot."""
     if (found := atlas.where(place_id)) is not None:
         return found
     entity = state.entities.get(place_id)
     at = entity.attrs.get(AT) if entity is not None else None
+    if known and entity is not None and vague(state, place_id):
+        area = entity.attrs.get(AREA)
+        at = {**at, "hex": area.get("hex")} if isinstance(area, dict) and at else None
     if isinstance(at, dict) and (world := atlas.maps.get(str(at.get("map")))) is not None:
         spot = at.get("hex")
         whole = isinstance(spot, list) and len(spot) == 2
@@ -40,12 +59,15 @@ def locate(state: GameState, atlas: Atlas, place_id: str) -> tuple[WorldMap, Hex
     return None
 
 
-def places_on(state: GameState, atlas: Atlas, world: WorldMap) -> dict[str, Hex]:
-    """The game's places on one map: the pack's and those made in play."""
+def places_on(
+    state: GameState, atlas: Atlas, world: WorldMap, *, known: bool = False
+) -> dict[str, Hex]:
+    """The game's places on one map: the pack's and those made in play (with ``known``, as
+    far as the party knows, see :func:`locate`)."""
     out = {pid: h for pid, h in world.places.items() if pid in state.entities}
     for entity in state.entities.values():
         if entity.kind == "place" and entity.id not in out:
-            found = locate(state, atlas, entity.id)
+            found = locate(state, atlas, entity.id, known=known)
             if found is not None and found[0].id == world.id:
                 out[entity.id] = found[1]
     return out
@@ -78,7 +100,7 @@ def _leg(world: WorldMap, start: Hex, end: Hex, *, by_water: bool) -> JSON | Non
 def route_to(state: GameState, atlas: Atlas, place_id: str) -> JSON | None:
     """The way from the party to a place on the map, by water and by land, or ``None``
     when the party or the place is on no map. Between two maps only lengths are known."""
-    here, there = here_on_map(state, atlas), locate(state, atlas, place_id)
+    here, there = here_on_map(state, atlas), locate(state, atlas, place_id, known=True)
     if here is None or there is None or here[2] == place_id:
         return None
     (world, start, _), (other, end) = here, there
@@ -136,7 +158,11 @@ def _way(state: GameState, route: JSON, unit: str) -> str | None:
         return None
     leg = route.get("water") or route.get("land")
     toward = f"{leg['heading']}, " if leg and leg.get("heading") else ""
-    return f"- {_title(state, route['to'])}: {toward}" + "; or ".join(parts) + "."
+    pid = route["to"]
+    if vague(state, pid):  # only the area is known: the way goes to its middle
+        near = state.entities[pid].attrs.get(NEAR_NAME) or "its area"
+        toward = f"somewhere around {near}, {toward}"
+    return f"- {_title(state, pid)}: {toward}" + "; or ".join(parts) + "."
 
 
 def map_brief(state: GameState, atlas: Atlas | None, guide: str, said: str = "") -> str:
@@ -157,7 +183,7 @@ def map_brief(state: GameState, atlas: Atlas | None, guide: str, said: str = "")
         where=f" ({', '.join(where)})" if where else "",
     )
     lines = [text]
-    spots = places_on(state, atlas, world)
+    spots = places_on(state, atlas, world, known=True)
     near = [
         pid
         for pid, _ in sorted(
@@ -183,7 +209,7 @@ def _asked_about(state: GameState, atlas: Atlas, said: str, skip: set[str]) -> l
     text = said.casefold()
     found = []
     for world in atlas.maps.values():
-        for pid in places_on(state, atlas, world):
+        for pid in places_on(state, atlas, world, known=True):
             name = _title(state, pid).casefold()
             if pid not in skip and re.search(rf"\b{re.escape(name)}\b", text):
                 found.append(pid)

@@ -62,7 +62,7 @@ from aigm.pipeline import (
     turn_seed,
 )
 from aigm.pipeline.bonds import LINE_WORDS, bonds_of, set_bond
-from aigm.pipeline.charts import AT, locate
+from aigm.pipeline.charts import AREA, AT, locate, vague
 from aigm.pipeline.companions import BOND, COMPANION
 from aigm.pipeline.deaths import dead
 from aigm.pipeline.details import FACTS, open_about
@@ -72,6 +72,7 @@ from aigm.pipeline.items import ITEMS, carried
 from aigm.pipeline.jobs import OPEN, STATUSES, jobs, next_step
 from aigm.pipeline.prepared import heard_rumors, start_goal, start_rumors
 from aigm.pipeline.relations import relationship, step
+from aigm.pipeline.sites import made_rumors
 from aigm.pipeline.threats import threat_line
 from aigm.ruleset import (
     JSON,
@@ -367,6 +368,8 @@ class MapPoint:
     made: bool = False
     """Put on the map in play (D-217): the picture prints no name for it, so its dot
     stays shown on a map whose dots are hidden (D-103)."""
+    radius: float = 0.0
+    """A vague lead's soft circle, in percent of the picture's width, or 0 for a dot."""
 
 
 @dataclass(frozen=True)
@@ -1636,15 +1639,19 @@ class CampaignSession:
             return points  # a picture lines up with one grid only
         (world,) = atlas.maps.values()
         made = dict(points)
+        column = world.percent((1, 0))[0] - world.percent((0, 0))[0]
         for entity in state.entities.values():
-            found = locate(state, atlas, entity.id) if entity.kind == "place" else None
+            place = entity.kind == "place"
+            found = locate(state, atlas, entity.id, known=True) if place else None
             if found is not None and entity.id not in made and AT in entity.attrs:
+                area = entity.attrs.get(AREA) if vague(state, entity.id) else None
                 made[entity.id] = MapPoint(
                     entity.id,
                     entity_title(entity.attrs) or entity.id,
                     entity.place_description or "",
                     *world.percent(found[1]),
                     made=True,
+                    radius=column * area["radius"] if isinstance(area, dict) else 0.0,
                 )
         return made
 
@@ -1820,7 +1827,10 @@ class CampaignSession:
             party=tuple(self._party(state)) if state.party else (),
             player_id=lead,
             jobs=self._job_views(state),
-            rumors=tuple(heard_rumors(state, self.setting.rumors if self.setting else ())),
+            rumors=(
+                *heard_rumors(state, self.setting.rumors if self.setting else ()),
+                *made_rumors(state),
+            ),
             abilities=self._abilities(state, waiting),
             bonds=_bond_views(state),
             loot=loot_view(state, self.ruleset, state.pcs(self._player_id), lead),

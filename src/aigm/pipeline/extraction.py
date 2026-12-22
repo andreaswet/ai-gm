@@ -40,6 +40,11 @@ CODE_ONLY = (
     LAST_PLACE,
     "alert",  # a place's alert after noise (D-220)
     "at",  # a made place's spot on a world map, picked by code (D-217)
+    "lead",  # a made place's lead and what was told of it (D-217)
+    "lead_area",
+    "lead_near",
+    "lead_found",
+    "lead_told",
     FOE_PURPOSE,
     FOE_BREAKS,
     "founder",

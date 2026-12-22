@@ -1423,6 +1423,25 @@ textarea { min-block-size: var(--space-8); resize: vertical; }
 .map-dot:is(:hover, :focus-visible, :active)::before { background: var(--red); }
 .map-picture[data-hidden-dots] .map-dot:not(:hover, :focus-visible, :active)::before { opacity: 0; }
 .map-marker { pointer-events: none; }
+/* Vague leads (D-217): soft circles over the areas they name, their middles off the spot,
+   clipped to the picture and under every dot. */
+.map-areas { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.map-area {
+  pointer-events: auto;
+  position: absolute;
+  left: var(--x);
+  top: var(--y);
+  inline-size: calc(var(--r) * 2%);
+  min-inline-size: 2.75rem;
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+  border: 2px dashed var(--binding);
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--binding) 12%, transparent);
+  -webkit-tap-highlight-color: transparent;
+}
+.map-area:is(:hover, :focus-visible, :active) { border-color: var(--red); }
+.map-place-area { font-style: italic; }
 /* A place an open job leads to (issue #585): a ring around its dot, explained in the header. */
 .map-dot-job::before { box-shadow: 0 0 0 1px var(--binding), 0 0 0 3px var(--on-binding), 0 0 0 5px var(--binding); }
 /* A place made in play (D-217) has no name on the picture, so its dot always shows. */

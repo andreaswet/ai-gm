@@ -785,12 +785,25 @@ def test_a_place_made_in_play_shows_on_a_map_with_hidden_dots(
         cove = {"kind": "place", "name": "Smugglers' Cove", "scale": "area", "type": "cove"}
         cove |= {"inside": "thornkey", "at": {"map": "isles", "hex": [11, 2]}}
         state["entities"]["smugglers_cove"] = cove
+        hoard = {"kind": "place", "name": "Pirate Hoard", "scale": "location", "type": "cache"}
+        hoard |= {"at": {"map": "isles", "hex": [10, 4]}, "lead": "vague", "lead_near": "Thornkey"}
+        hoard |= {"lead_area": {"hex": [11, 4], "radius": 2}}
+        hoard["lead_told"] = "Gold, somewhere on Thornkey."
+        state["entities"]["pirate_hoard"] = hoard
         db.execute("UPDATE campaign SET initial_state = ?", (json.dumps(state),))
     page = client.get("/campaigns/isles/map?whole=true").text
     assert "data-hidden-dots" in page
     assert re.findall(r'class="map-dot map-dot-made" href="#map-place-(\w+)"', page) == [
         "smugglers_cove"
     ]
+    assert re.findall(r'class="map-area" href="#map-place-(\w+)"', page) == ["pirate_hoard"]
+    assert 'aria-label="Pirate Hoard, somewhere in this area"' in page
+    assert "Choose a dot or a circle" in page and "Somewhere in this area</p>" in page
+    play = client.get("/campaigns/isles").text
+    assert (
+        "Points to Pirate Hoard, somewhere around Thornkey</p><p>Gold, somewhere on Thornkey.</p>"
+        in play
+    )
 
 
 def test_upload_reports_all_manifest_problems(client: TestClient, tmp_path: Path) -> None:

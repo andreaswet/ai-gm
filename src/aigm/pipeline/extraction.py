@@ -38,6 +38,7 @@ LAST_PLACE = "last_place"
 """A character's last known place, kept by code only (D-032, golden rule 7)."""
 CODE_ONLY = (
     LAST_PLACE,
+    "alert",  # a place's alert after noise (D-220)
     FOE_PURPOSE,
     FOE_BREAKS,
     "founder",

@@ -38,14 +38,15 @@ def level(state: GameState, units: Sequence[ClockUnit]) -> int:
 
 
 def alert_deltas(
-    before: GameState, after: GameState, units: Sequence[ClockUnit], noise: object
+    after: GameState, units: Sequence[ClockUnit], noise: object, fight_began: bool
 ) -> tuple[list[StateDelta], str]:
     """This turn's rise at the party's place, and the narrator's line while it is above 0.
-    ``noise`` is the ruleset's (1 or 2); a fight beginning here this turn adds 1."""
+    ``noise`` is the ruleset's (1 or 2); a fight beginning here this turn adds 1, even one
+    that ended the same turn."""
     place = after.scene.location
     if place not in after.entities or after.entities[place].kind != "place":
         return [], ""
-    rise = (noise if noise in (1, 2) else 0) + (1 if after.fight and not before.fight else 0)
+    rise = (noise if noise in (1, 2) else 0) + (1 if fight_began else 0)
     now = min(TOP, level(after, units) + rise)
     deltas = []
     if rise:

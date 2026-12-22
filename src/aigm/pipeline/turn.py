@@ -1952,7 +1952,8 @@ class TurnPipeline:
             moved_on = plan_upkeep(new_state, plans, clock_units)
             new_state = _apply_scene(self.ruleset, new_state, moved_on, turn, laid, dropped)
             plans = plans_of(new_state, self.hidden_plan)
-        alerted, alert_text = alert_deltas(state, new_state, units, noise)  # D-220
+        began = bool(foes) and not state.fight  # a fight began here this turn
+        alerted, alert_text = alert_deltas(new_state, units, noise, began)  # D-220
         new_state = _apply_scene(self.ruleset, new_state, alerted, turn, laid, dropped)
         brief += threat_text + alert_text + arrivals_brief(arrival_lines)
         omen = None

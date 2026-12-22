@@ -15,6 +15,7 @@ from aigm.pipeline.items import (
     got_by_rules,
     item_deltas,
     spent_by_rules,
+    told_refusals,
 )
 from aigm.ruleset import StateDelta
 from aigm.session import CampaignSession
@@ -75,6 +76,24 @@ def test_proposals_for_items_not_carried_or_people_not_here_are_refused() -> Non
     )
     assert changed == {} and len(bad) == 6
     assert "doesn't carry" in bad[0][1]
+    # Only what the story may have shown reaches the player, not the report's slips (#867).
+    assert told_refusals(bad) == [bad[0][1], bad[1][1]]
+
+
+def test_coins_not_carried_and_finds_from_nowhere_are_told() -> None:
+    """#867: a payment the hero can't afford and money from no one are lines for the
+    next turn's narrator."""
+    _, bad = _apply(
+        _state(),
+        [
+            {"id": "pc", "item": "silver", "change": "given", "to": "osk", "count": 5},
+            {"id": "pc", "item": "Gold idol", "change": "gained", "count": 3},
+        ],
+    )
+    assert told_refusals(bad) == [
+        "pc doesn't carry 5 silver",
+        "Gold idol came from no one and wasn't lying there, so it wasn't gained",
+    ]
 
 
 def _rules_ate_one() -> tuple[GameState, GameState]:

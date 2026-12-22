@@ -69,7 +69,8 @@ def test_a_reported_obstacle_is_kept_on_the_partys_place() -> None:
 def test_it_bars_the_place_it_names_and_all_inside_it() -> None:
     before = _kept(_state(), {**GUARD, "bars": "town"})
     assert barrier_refusal(before, before, "town") == (
-        "something is in the way: the toll guard at the gate"
+        "something is in the way: the toll guard at the gate; "
+        "what gets past it: pay the toll or talk him round"
     )
     assert barrier_refusal(before, before, "inn") is not None
     assert barrier_refusal(before, before, "vale") is None  # back out is always open

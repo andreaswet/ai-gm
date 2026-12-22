@@ -19,6 +19,7 @@ the others, so only the total worth must cover it.
 from __future__ import annotations
 
 from collections.abc import Callable, Collection, Mapping
+from typing import Any
 
 from aigm.coins import COINS, purse
 from aigm.coins import pay as _pay
@@ -41,6 +42,27 @@ NOWHERE = (
     "nothing comes from nowhere: name who gave it in from, or pick it up where it lies "
     "(one ordinary item a turn may be gained with no giver, never coins)"
 )
+
+
+class Told(str):
+    """A refusal the player would notice: the story may have shown it happen (#867)."""
+
+
+def told_refusals(bad: list[tuple[Any, str]]) -> list[str]:
+    """The item refusals worth telling the player, each a plain line (#867): what a
+    character didn't carry, what wasn't there to pick up, and gains with no source.
+    Refusals of the report's form are the extractor's slips, not the player's."""
+    lines: list[str] = []
+    for row, reason in bad:
+        if reason == NOWHERE:
+            item = row.get("item") if isinstance(row, dict) else None
+            what = item if isinstance(item, str) and item.strip() else "it"
+            lines.append(f"{what} came from no one and wasn't lying there, so it wasn't gained")
+        elif isinstance(reason, Told):
+            lines.append(str(reason))
+    return lines
+
+
 COIN_CHANGES = ("gained", "used", "dropped", "given", "picked up", "taken")
 
 ITEMS_SCHEMA: JSON = {
@@ -350,7 +372,7 @@ def item_deltas(
             elif change == "taken":  # the very coins they carry, no change made
                 theirs = coins(source)
                 if theirs.get(unit, 0) < count:
-                    bad.append((row, f"{_title(state, source)} doesn't carry {count} {unit}"))
+                    bad.append((row, Told(f"{_title(state, source)} doesn't carry {count} {unit}")))
                 else:
                     theirs[unit] -= count
                     if not theirs[unit]:
@@ -359,7 +381,7 @@ def item_deltas(
             elif change == "picked up":
                 key = lying(unit)
                 if key is None or held(place).get(key, 0) < count:
-                    bad.append((row, f"there are no {count} {unit} here to pick up"))
+                    bad.append((row, Told(f"there are no {count} {unit} here to pick up")))
                 else:
                     move(place, None, key, count)
                     mine[unit] = mine.get(unit, 0) + count
@@ -376,7 +398,7 @@ def item_deltas(
                     _pay(coins(source), unit, count - paid, units)
                     mine[unit] = mine.get(unit, 0) + count - paid
             elif not _pay(mine, unit, count, units):
-                bad.append((row, f"{eid} doesn't carry {count} {unit}"))
+                bad.append((row, Told(f"{eid} doesn't carry {count} {unit}")))
             elif change == "given":
                 theirs = coins(to)
                 theirs[unit] = theirs.get(unit, 0) + count
@@ -392,7 +414,7 @@ def item_deltas(
             mine[key] = mine.get(key, 0) + count
         elif change == "picked up":
             if place is None or held(place).get(_key(held(place), name), 0) < count:
-                bad.append((row, f"there is no {name} here to pick up"))
+                bad.append((row, Told(f"there is no {name} here to pick up")))
             else:
                 move(place, eid, name, count)
         elif change == "taken":
@@ -400,7 +422,7 @@ def item_deltas(
             bag = min(count, held(source).get(_key(held(source), name), 0))
             offs = on(source).get(slot, [])  # one delta per copy: off their hands or back
             if bag + len(offs) < count:
-                bad.append((row, f"{_title(state, source)} doesn't carry {count} {name}"))
+                bad.append((row, Told(f"{_title(state, source)} doesn't carry {count} {name}")))
             else:
                 key = move(source, eid, name, bag) if bag else slot
                 if worn_count := count - bag:
@@ -410,7 +432,7 @@ def item_deltas(
                     key = _key(mine, key)
                     mine[key] = mine.get(key, 0) + worn_count
         elif held(eid).get(_key(held(eid), name), 0) < count:
-            bad.append((row, f"{eid} doesn't carry {count} {name}"))
+            bad.append((row, Told(f"{eid} doesn't carry {count} {name}")))
         elif change == "returned":
             loan = next(
                 (

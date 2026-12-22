@@ -91,6 +91,21 @@ def test_schema_is_at_the_current_version(tmp_path: Path) -> None:
         assert store.usage_totals() == UsageTotals()
 
 
+def test_a_version_9_save_gets_the_refused_column(tmp_path: Path) -> None:
+    """#867: version 9 files open and keep what code refused on each turn."""
+    path = tmp_path / "campaign.sqlite"
+    with MemoryStore(path):
+        pass
+    with closing(sqlite3.connect(path)) as connection, connection:
+        connection.execute("ALTER TABLE events DROP COLUMN refused")
+        connection.execute("PRAGMA user_version = 9")
+    with MemoryStore(path) as store:
+        store.save_event(Event(turn=1, seed=1, refused=["the gate is shut"]))
+        assert store.recent_events(1)[0].refused == ["the gate is shut"]
+    with closing(sqlite3.connect(path)) as connection:
+        assert connection.execute("PRAGMA user_version").fetchone() == (SCHEMA_VERSION,)
+
+
 @pytest.mark.parametrize("version", [1, 3, 6, SCHEMA_VERSION + 1])
 @pytest.mark.parametrize("require_campaign", [False, True])
 def test_a_save_from_another_version_is_refused_clearly(

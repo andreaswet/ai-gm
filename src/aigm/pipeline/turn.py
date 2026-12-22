@@ -297,6 +297,7 @@ from aigm.pipeline.render import (
     _render_scene,
     _turn_line,
     _without_turns,
+    fact_of,
 )
 from aigm.pipeline.returns import QUIET_SCHEMA, parted_deltas, return_deltas
 from aigm.pipeline.sites import (
@@ -311,6 +312,7 @@ from aigm.pipeline.sites import (
     site_deltas,
     vague_sites,
 )
+from aigm.pipeline.sparks import spark_brief
 from aigm.pipeline.stalls import (
     TALKING_SCHEMA,
     moves_brief,
@@ -518,6 +520,8 @@ class TurnPrompts:
     leads: str = field(default_factory=lambda: load_fragment("leads", 1))
     map: str = field(default_factory=lambda: load_fragment("map", 1))
     false_leads: str = field(default_factory=lambda: load_fragment("false_leads", 1))
+    sparks: str = field(default_factory=lambda: load_fragment("sparks", 1))
+    spark_examples: str = field(default_factory=lambda: load_fragment("spark_examples", 1))
     """The map's distances and headings, added to the narrator's brief (D-217)."""
     """How to name the places the party's leads go to, added to the narrator's brief (D-177)."""
     encounter: str = field(default_factory=lambda: load_fragment("encounter", 2))
@@ -761,6 +765,9 @@ class TurnPipeline:
     """The setting's tables for a new place, by region place ID (D-167)."""
     tables: Mapping[str, Table] = field(default_factory=dict)
     """The setting's named tables, which rows and tables may lead on to (D-167)."""
+    sparks: Sequence[str] | None = None
+    """``None`` without sparks; else the named tables read as examples when the AI makes
+    up people, rumors and quests where the pack wrote no rumors (D-225)."""
     asks: Mapping[str, Sequence[Asked]] = field(default_factory=dict)
     """Named tables the GM may ask for, by region place ID (D-186)."""
     omens: Sequence[Row] = ()
@@ -2065,6 +2072,20 @@ class TurnPipeline:
         )
         due_text = appointments_brief(new_state, self.ruleset.clock_units())
         brief += job_text + due_text
+        if self.sparks is not None:  # a seed from the live world for new ideas (D-225)
+            lately = [f for e in self.memory.recent_events(RECENT_TURNS) if (f := fact_of(e))]
+            brief += spark_brief(
+                new_state,
+                self.rumors,
+                self.atlas,
+                self.tables,
+                self.sparks,
+                lately,
+                new_state.pcs(self.player_id),
+                dice,
+                self.prompts.sparks,
+                self.prompts.spark_examples,
+            )
         units = self.ruleset.coin_units() if isinstance(self.ruleset, Coins) else None
         pcs_now = new_state.pcs(self.player_id)
         brief += items_brief(

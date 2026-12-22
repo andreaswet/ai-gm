@@ -11,4 +11,4 @@
 
 **Why:** Andreas agreed on 2026-12-22 to use the book's Jobs and Quests and Rumors tables, "primarily as a source of inspiration, rather than being strictly limited to those two pages". An AI left to choose keeps picking the same few ideas; a roll gives variety, as D-167 found for new places. This rules out treating a roll as a script the AI must follow.
 
-**Status:** accepted
+**Status:** superseded by D-225

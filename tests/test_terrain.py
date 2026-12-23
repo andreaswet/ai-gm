@@ -40,6 +40,11 @@ def test_open_water_is_one_straight_line() -> None:
     assert sea.path((3, 4), (6, 8)) == ((3, 4), (6, 8))
 
 
+def test_a_long_slanting_way_is_as_short_as_it_looks() -> None:
+    sea = chart(*["~" * 300] * 200)
+    assert sea.path(at(2, 3), at(290, 190)) == (at(2, 3), at(290, 190))
+
+
 def test_a_way_goes_through_a_strait_one_cell_wide() -> None:
     wall = ["~" * 12 + "f" + "~" * 12 for _ in range(40)]
     assert chart(*wall).path(at(2, 2), at(22, 2)) is None
@@ -66,6 +71,13 @@ def test_a_way_goes_round_a_wide_stretch_of_costly_water() -> None:
     sea = chart(*["~" * 100] * 20, *[bank] * 60, *["~" * 100] * 20)
     way = sea.path(at(10, 50), at(90, 50))
     assert way is not None and at(30, 19) in way and at(69, 19) in way  # along its north side
+
+
+def test_a_way_from_reef_to_reef_goes_by_the_open_water_beside_it() -> None:
+    sea = chart("~" * 25, "~" * 25, "%" * 25, "~" * 25, "~" * 25)
+    way = sea.path(at(1, 2), at(23, 2))
+    assert way is not None and len(way) == 4
+    assert {y // 10 for _, y in way[1:-1]} < {1, 3}
 
 
 def test_ways_on_random_charts_never_touch_land() -> None:

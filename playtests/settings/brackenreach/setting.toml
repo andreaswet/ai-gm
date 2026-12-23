@@ -47,6 +47,24 @@ description = "A stooped ferryman with tar-black hands who poles the flatboat ac
 notes = "Wants to retire before the spring floods."
 home = "east_landing"
 
+# The smith and the cutpurse the evening play-tests meet: who is in the world is the
+# game's to decide, never the player's words (D-077), so the pack holds them (#924).
+[[people]]
+id = "brenna_smith"
+name = "Brenna"
+label = "the smith"
+description = "The village smith, broad and soot-streaked, with an old burn scar across her left hand."
+notes = "Works the small forge at the top of the Alderbank lane from morning to dusk. Honest: keeps what she is asked to keep and hands it back."
+home = "alderbank"
+
+[[people]]
+id = "boardwalk_cutpurse"
+name = "Hesk"
+label = "the cutpurse"
+description = "A lean man in a wet leather coat, with a short knotted club."
+notes = "Robs lone travellers at the far bend of the Reedcross boardwalk, well past the market stalls. Never shows himself at the landing or among the stalls."
+home = "reedcross"
+
 [rarer_names]
 Elara = ["Ysolde", "Brenna", "Maud"]
 Kael = ["Osric", "Tamsin", "Wulf"]

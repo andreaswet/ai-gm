@@ -77,6 +77,7 @@ from aigm.pipeline.story import latest_story
 from aigm.pipeline.threats import threat_line
 from aigm.ruleset import (
     JSON,
+    ONWARD,
     START_JOINS,
     AbilityLists,
     AbilityRow,
@@ -2032,12 +2033,15 @@ class CampaignSession:
         actor = event.action.actor if event.action is not None else None
         actor = (resolution.details.get("actor") if resolution else None) or actor
         known = self._state.entities.get(actor) if isinstance(actor, str) else None
+        results = [resolution] if resolution else []  # then a trip after a getaway (D-227)
+        for row in resolution.details.get(ONWARD, []) if resolution else []:
+            results.append(Resolution(row["success"], row["summary"], [], row["details"]))
         return TurnView(
             turn=event.turn,
             actor_name=entity_title(known.attrs) if known else None,
             player_input=event.player_input,
             narration=event.narration,
-            outcome=self.ruleset.narration_brief(resolution) if resolution else None,
+            outcome="\n".join(map(self.ruleset.narration_brief, results)) if results else None,
             rolls=tuple(
                 RollView(roll.label or "Roll", roll.sides, tuple(roll.results))
                 for roll in event.rolls
@@ -2054,7 +2058,9 @@ class CampaignSession:
             attacks=(player_attack, *foe_attacks) if player_attack else foe_attacks,
             combat_test=combat_test,
             slip=slip,
-            cards=tuple(self.ruleset.roll_cards(resolution)) if resolution and event.rolls else (),
+            cards=tuple(c for r in results for c in self.ruleset.roll_cards(r))
+            if event.rolls
+            else (),
             item_changes=self._item_changes.get(event.turn, ()),
         )
 

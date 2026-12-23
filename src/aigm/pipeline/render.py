@@ -264,7 +264,7 @@ def _fact_line(event: Event, *, spoken: bool = False) -> str:
 def _hit_line(hit: EventRecord | EntityRecord) -> str:
     if isinstance(hit, EventRecord):
         return _fact_line(hit.event)
-    return f"- {_entity_line(hit)}"
+    return f"- {_entity_line(hit, describe=True)}"
 
 
 # Display names for the narrator input breakdown, in display order.
@@ -338,8 +338,11 @@ def _narrator_input(
     )
 
 
-def _entity_line(record: EntityRecord) -> str:
+def _entity_line(record: EntityRecord, *, describe: bool = False) -> str:
     """One entity for the narrator, with its proper name and label marked (D-025).
+
+    ``describe`` keeps a place's description. A place found by search may be outside the
+    scene's place chain, and a bare name let the narrator make up where it lies (#921).
 
     ``name: none yet`` tells the narrator that the label is only a description,
     so a character asked for their name can give one. Entities without a label,
@@ -353,7 +356,8 @@ def _entity_line(record: EntityRecord) -> str:
     hidden = (*marked, "sheet", "crimes")
     attrs = {k: v for k, v in entity.attrs.items() if k not in hidden}
     if entity.kind == "place":
-        attrs.pop("description", None)  # Place descriptions are supplied in the scene chain.
+        if not describe:  # the scene chain already describes the party's own place
+            attrs.pop("description", None)
         if entity.scale is not None:
             attrs["scale"] = entity.scale
     marks = []

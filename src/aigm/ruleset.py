@@ -14,6 +14,10 @@ from aigm.dice import Dice
 
 JSON = dict[str, Any]
 
+ITEM_NAMES = "item_names"
+"""The attribute holding what the story calls items kept under a rules name: the item's
+name to the story's, such as rations bought as a bag of apples (#923)."""
+
 START_FOE = "start_foe"
 """The attribute holding a start foe's kind from the rules pack (D-129)."""
 
@@ -32,6 +36,10 @@ BREAK_POINTS = ("first_blood", "half", "leader", "never")
 
 START_JOINS = "start_joins"
 """The attribute holding the round in which a hidden start foe joins the fight (D-208)."""
+
+ONWARD = "onward"
+"""On the details of a flight that got the party away: the trip played after it on the same
+turn, as rows of its ``success``, ``summary`` and ``details`` (D-227, #922)."""
 
 TYPED = "typed"
 """Set on a resolution's details when the action came from the player's own words, not a

@@ -391,6 +391,7 @@ from aigm.pipeline.treasure import (
 from aigm.pipeline.wants import want_deltas
 from aigm.ruleset import (
     JSON,
+    ONWARD,
     TYPED,
     Action,
     Choice,
@@ -1817,8 +1818,6 @@ class TurnPipeline:
 
         # 3. Apply resolution deltas
         new_state, resolution, parts = self._apply_results(state, resolution, also, turn, dropped)
-        rules_location = new_state.scene.location
-        ruled_arrivals = _ruled_arrivals((resolution, *parts))
         # A refused action leaves the fight and the hero's turn as they were (D-133);
         # decided before upkeep, whose own resolution must not count as the action's.
         refused = (intent_error is not None or resolution_failed) and resolution is None
@@ -1837,6 +1836,23 @@ class TurnPipeline:
                 dice,
                 dropped,
             )
+
+        # 3b'. The party got away from the fight: the trip the player asked for goes ahead
+        # on the same turn (D-227, #922).
+        onward = self._onward(intent_data, action, acting, state, new_state)
+        trip = self._resolve_also([onward], new_state, [], dice, turn) if onward else []
+        if trip and resolution is not None:
+            new_state, _, went = self._apply_results(new_state, None, trip, turn, dropped)
+            also, parts = [*also, *trip], [*parts, *went]
+            deltas = [*resolution.deltas, *(d for part in went for d in part.deltas)]
+            # The trip's result and roll are kept with the turn, for its line and roll card.
+            kept = [
+                {"success": r.success, "summary": r.summary, "details": r.details} for r in went
+            ]
+            details = {**resolution.details, ONWARD: kept}
+            resolution = replace(resolution, deltas=deltas, details=details)
+        rules_location = new_state.scene.location
+        ruled_arrivals = _ruled_arrivals((resolution, *parts))
 
         # What was in the way and this action got past, opened by code (D-192); someone
         # who held a way and died this turn holds it no more.
@@ -1960,7 +1976,8 @@ class TurnPipeline:
         if parts:
             names = [a.actor for a in (action, *(a for a, _ in also)) if a is not None]
             brief = "\n\n".join([brief, *(self.ruleset.narration_brief(r) for r in parts)])
-            brief += _acting_pcs(new_state, names)
+            if len(set(names)) > 1:  # one hero's flight and trip are both "you"
+                brief += _acting_pcs(new_state, names)
         brief += refused_brief(recent[-1] if recent else None, self.prompts.refused)
         # 3c. An encounter the ruleset rolled: from the setting's table or made up (D-128).
         met: list[str] = []
@@ -2988,6 +3005,25 @@ class TurnPipeline:
             return replace(action, params={**flight.params, **action.params})
         log.info("turn %d: %s leaves the fight: %s", turn, who, flight.kind)
         return flight
+
+    def _onward(
+        self,
+        data: Any,
+        action: Action | None,
+        acting: str,
+        before: GameState,
+        state: GameState,
+    ) -> Action | None:
+        """The trip the intent model chose on a turn the player also ran from the fight:
+        code played the flight in its place (#837), and the party got away (D-227)."""
+        if not before.fight or state.fight or action is None or not isinstance(data, dict):
+            return None
+        meant = _parse_action(data, acting) if data.get(LEAVES) is True else None
+        if meant is None or meant.kind == action.kind:
+            return None
+        if not isinstance(meant.params.get("to"), str):
+            return None  # another try at getting away, not a trip
+        return with_route(replace(meant, actor=action.actor), state, self.atlas)
 
     def _under_way(self, state: GameState) -> bool:
         """The party is part way along a journey, so its spot on the map is unknown (D-217)."""

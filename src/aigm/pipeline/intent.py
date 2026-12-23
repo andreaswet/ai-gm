@@ -39,7 +39,8 @@ LEAVES_SCHEMA: JSON = {
         "type": "boolean",
         "description": "True when the player's character tries to get away from the fight "
         "this turn: runs, flees, backs off, or walks or travels somewhere else; false "
-        "otherwise.",
+        "otherwise. When they are heading for another place, still choose the action that "
+        "takes them there: code plays the getaway first, then the trip.",
     }
 }
 """Offered only in a fight: code plays the rules' own way out for a typed flight (#837)."""

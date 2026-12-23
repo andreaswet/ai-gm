@@ -116,6 +116,7 @@ from aigm.ruleset import (
     BREAK_POINTS,
     CREATURE_WORDS,
     DANGER_WORDS,
+    ITEM_NAMES,
     JSON,
     START_FOE,
     START_JOINS,
@@ -297,6 +298,7 @@ CODE_ONLY = (
     gear.AT_HAND,
     gear.RECALLED,
     trade.BARGAIN,
+    ITEM_NAMES,
     trade.PAID_CARE,
     trade.DRINKS,
     trade.GROOMED,
@@ -4917,6 +4919,7 @@ class D20:
         poisoned += kit.upkeep(self, state, changes, dice, harm)  # flames (D-140)
         equipment.don_tick(state, changes)
         lights.tidy(state, changes)
+        trade.tidy(state, changes)
         poisoned += needs.upkeep(self, state, changes, dice)
         for eid in self._downed(state) if rules else []:
             char, name = changes[eid], changes.name(eid)  # after bleeding this turn (D-140)

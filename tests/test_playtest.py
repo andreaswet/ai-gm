@@ -936,7 +936,6 @@ def test_evening_reports_returning_identity_and_cost_growth(
         56: "east_landing",
         59: "alderbank",
     }
-    brenna = character("smith_1", name="Brenna", label="smith with the burned left hand")
     goblin = character("goblin", label="scrawny goblin")
     intents, narrations, extractions = [], [], []
     for turn in range(1, 61):
@@ -948,8 +947,8 @@ def test_evening_reports_returning_identity_and_cost_growth(
         if turn == 4:
             # A place named after her is not a second Brenna.
             forge = {"kind": "place", "name": "Brenna's Forge", "scale": "location"}
-            deltas += [brenna, {"op": "create", "target": "brenna_forge", "value": forge}]
-            scene["arrived"] = ["smith_1"]
+            deltas.append({"op": "create", "target": "brenna_forge", "value": forge})
+            scene["arrived"] = ["brenna_smith"]  # the pack's smith (#924)
         if turn == 22:
             deltas.append(goblin)
             scene["arrived"] = ["goblin"]
@@ -962,7 +961,7 @@ def test_evening_reports_returning_identity_and_cost_growth(
         if turn == 26:
             intent = {"kind": "rest"}
         if turn == 40:
-            scene["arrived"] = ["smith_1"]
+            scene["arrived"] = ["brenna_smith"]
             if duplicate:
                 # The original is present, so a simple presence check would pass.
                 deltas.append(character("smith_2", label="smith with the burned hand"))
@@ -996,7 +995,7 @@ def test_evening_reports_returning_identity_and_cost_growth(
     _, returning, mentions = run["turns"][39]["checks"]
     assert mentions == {"kind": "mentions", "text": "key", "passed": True}
     assert returning["kind"] == "returning" and returning["passed"] is not duplicate
-    assert "from turn 4 · then smith_1" in returning["text"]
+    assert "from turn 4 · then brenna_smith" in returning["text"]
     assert ("smith_2" in returning["text"]) is duplicate
     assert run["totals"]["checks_passed"] == run["totals"]["checks_total"] - int(duplicate)
     assert run["average_cost_turns_1_10_usd"] == pytest.approx(0.01)
@@ -1004,7 +1003,7 @@ def test_evening_reports_returning_identity_and_cost_growth(
     assert run["cost_share_by_role_percent"] == pytest.approx(
         {"intent": 100 * 0.06 / 0.7, "narrator": 100 * 0.46 / 0.7, "extractor": 100 * 0.18 / 0.7}
     )
-    assert run["entity_count"] == 9 + int(duplicate)  # the pack's ferryman, the forge
+    assert run["entity_count"] == 10 + int(duplicate)  # the pack's three people, the forge
     markdown = (out / "report.md").read_text(encoding="utf-8")
     assert "| Turns 1–10 | Turns 51–60 |" in markdown
     assert "| $0.010000 | $0.020000 |" in markdown

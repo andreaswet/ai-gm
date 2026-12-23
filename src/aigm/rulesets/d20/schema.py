@@ -642,6 +642,11 @@ def _trade_actions(pack: RulesPack) -> list[JSON]:
         "price_reason": {"type": "string"},
     }
     buying: JSON = {
+        "called": {
+            "type": "string",
+            "description": "What the player calls the goods when the listed item only "
+            "stands for them, such as 'a bag of hard apples' bought as rations.",
+        },
         "maker": {"type": "boolean", "description": "True when the trader makes it."},
         "special_order": {
             "type": "boolean",

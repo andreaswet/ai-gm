@@ -343,6 +343,8 @@ form.addEventListener("submit", (event) => {
     busy = true;
     main.textContent = "The GM is telling the story…";
     main.setAttribute("aria-busy", "true");
+    find(".sea-says").textContent = main.textContent;
+    find(".sea-hint").textContent = "";
     return; // a turn, played as if typed
   }
   event.preventDefault();

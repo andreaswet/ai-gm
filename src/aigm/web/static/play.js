@@ -262,6 +262,12 @@ if (recap) {
 const latest = document.querySelector("#latest-turn");
 if (recapShown && (!window.location.hash || window.location.hash === "#latest-turn")) {
   recap.scrollIntoView({ block: "start" });
+} else if (window.location.hash === "#fight-board" && document.querySelector("#fight-board")) {
+  // A move by button that leaves the hero to act: the board is the result (D-244).
+  const board = document.querySelector("#fight-board");
+  board.focus({ preventScroll: true });
+  board.scrollIntoView({ block: "start" });
+  board.querySelector(".b-current")?.closest(".board-scroll").scrollIntoView({ block: "nearest" });
 } else if (latest && (!window.location.hash || window.location.hash === "#latest-turn")) {
   latest.scrollIntoView({ block: "start" });
 }
@@ -284,18 +290,39 @@ if (actingNow) {
   strip.scrollLeft = Math.max(0, actingNow.offsetLeft - strip.offsetLeft - 8);
 }
 
-// A large fight board scrolls inside its frame: start with whoever acts now in the middle.
+// A large fight board scrolls inside its frame: start with whoever acts now in the middle, on
+// every floor. The column letters and row numbers stay in view.
 document.querySelectorAll(".board-scroll").forEach((frame) => {
-  if (frame.scrollWidth <= frame.clientWidth && frame.scrollHeight <= frame.clientHeight) return;
-  frame.tabIndex = 0; // the arrow keys can move it
-  frame.setAttribute("role", "group");
-  frame.setAttribute("aria-label", "Fight board, scrolls");
-  const actor = frame.querySelector(".b-current") ?? frame.querySelector(".b-party");
-  if (!actor) return;
-  const box = frame.getBoundingClientRect();
-  const spot = actor.getBoundingClientRect();
-  frame.scrollLeft += spot.left + spot.width / 2 - box.left - box.width / 2;
-  frame.scrollTop += spot.top + spot.height / 2 - box.top - box.height / 2;
+  const picture = frame.querySelector("svg");
+  const label = frame.dataset.label ?? "Fight board, scrolls";
+  const [columns, rows, corner] = ["cols", "rows", "corner"].map((part) => frame.querySelector(`.b-${part}`));
+  frame.addEventListener("scroll", () => {
+    if (!columns) return;
+    const scale = picture.viewBox.baseVal.width / picture.getBoundingClientRect().width;
+    const [left, top] = [frame.scrollLeft * scale, frame.scrollTop * scale];
+    columns.setAttribute("transform", `translate(0 ${top})`);
+    rows.setAttribute("transform", `translate(${left} 0)`);
+    corner.setAttribute("transform", `translate(${left} ${top})`);
+    columns.classList.toggle("is-moved", frame.scrollTop > 0);
+    rows.classList.toggle("is-moved", frame.scrollLeft > 0);
+    corner.classList.toggle("is-moved", left > 0 || top > 0);
+  });
+  function centre() {
+    if (frame.scrollWidth <= frame.clientWidth && frame.scrollHeight <= frame.clientHeight) return;
+    frame.tabIndex = 0; // the arrow keys can move it
+    frame.setAttribute("role", "group");
+    frame.setAttribute("aria-label", label);
+    const actor = frame.querySelector(".b-focus") ?? frame.querySelector(".b-party");
+    if (!actor) return;
+    const box = frame.getBoundingClientRect();
+    const spot = actor.getBoundingClientRect();
+    frame.scrollLeft += spot.left + spot.width / 2 - box.left - box.width / 2;
+    frame.scrollTop += spot.top + spot.height / 2 - box.top - box.height / 2;
+  }
+  centre();
+  // A folded floor has no size until it is opened for the first time.
+  const fold = frame.closest(".board-floor:not([open])");
+  fold?.addEventListener("toggle", centre, { once: true });
 });
 
 // After each result a phone shows the story first: the fight panel starts folded to its one

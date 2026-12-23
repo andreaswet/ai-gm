@@ -41,6 +41,7 @@ from aigm.session import (
     RULES_ERROR_MESSAGE,
     SETTING_UPLOAD_LIMIT,
     WAITING_MESSAGE,
+    BoardView,
     CampaignBusyError,
     CampaignEndedError,
     CampaignSession,
@@ -82,7 +83,7 @@ from aigm.session import (
     rules_pictures,
     save_portrait,
 )
-from aigm.web.board import board_svg, board_tags, hex_svg, plain_svg
+from aigm.web.board import board_floors, board_legend, board_list, board_tags, hex_svg, plain_svg
 
 from .auth import COOKIE_NAME, SESSION_SECONDS, Auth
 from .devnotes import (
@@ -599,10 +600,12 @@ def create_app(
             request,
             "play.html",
             board=board,
-            board_svg=board_svg(board, art, faces) if board is not None else None,
+            board_floors=board_floors(board, art, faces) if board is not None else [],
             hex_svg=hex_svg(sea) if sea is not None else None,
             hex_note=sea.note if sea is not None else "",
             board_tags=board_tags(board.board) if board is not None else [],
+            board_legend=board_legend(board.board) if board is not None else [],
+            board_list=board_list(board.board) if board is not None else [],
             name=name,
             summary=summary,
             history=history,
@@ -1149,13 +1152,15 @@ def create_app(
             status_code=503 if storage is None else 507,
         )
 
-    def after_turn(request: Request, name: str, result: object) -> Response:
+    def after_turn(
+        request: Request, name: str, result: object, show: str = "latest-turn"
+    ) -> Response:
         location = request.url_for("play", name=name).path
         if isinstance(result, TurnView) and result.intent_error == RULES_ERROR_MESSAGE:
             location += f"?rules_turn={result.turn}"
         elif isinstance(result, TurnView) and result.intent_error:
             location += f"?intent_turn={result.turn}"
-        return RedirectResponse(f"{location}#latest-turn", status_code=303)
+        return RedirectResponse(f"{location}#{show}", status_code=303)
 
     def already_played(session: CampaignSession, after: str) -> bool:
         """A turn form names the turn its page showed (issue #800). Sent again once a turn
@@ -1374,6 +1379,7 @@ def create_app(
             if already_played(session, after):
                 return after_turn(request, name, None)
             party = {pc for pc, _, _ in session.summary().party}
+            before = session.board_view()
             try:
                 result = session.press_turn(
                     button, option or None, actor if actor in party else None
@@ -1393,7 +1399,12 @@ def create_app(
                     status_code=503,
                     error="The turn could not be completed. Try again.",
                 )
-        return after_turn(request, name, result)
+            only_walked = (
+                isinstance(result, TurnView)
+                and not result.rolls
+                and _walked(before, session.board_view())
+            )
+        return after_turn(request, name, result, "fight-board" if only_walked else "latest-turn")
 
     @app.post("/campaigns/{name}/choose")
     def choose(
@@ -1428,6 +1439,14 @@ def create_app(
         return after_turn(request, name, result)
 
     return app
+
+
+def _walked(before: BoardView | None, after: BoardView | None) -> bool:
+    """Whether whoever acted now stands on another square and still acts (D-244)."""
+    if before is None or after is None:
+        return False
+    now = {m.id: m.square for m in after.markers if m.current}
+    return any(m.current and now.get(m.id, m.square) != m.square for m in before.markers)
 
 
 def main() -> None:

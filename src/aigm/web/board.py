@@ -1,6 +1,7 @@
 """The fight board as an SVG picture for the play page (D-120).
 
-The grid comes from the board's text; colours come from the page's theme through CSS
+Each floor is its own picture, the highest on top of the page (#933). The grid comes from the
+board's text; colours come from the page's theme through CSS
 classes, so the light and dark themes both work. With artwork, the picture is drawn under
 the squares and only walls' outlines, the reachable squares and the markers go on top.
 """
@@ -8,58 +9,326 @@ the squares and only walls' outlines, the reachable squares and the markers go o
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
+from collections import Counter
+from collections.abc import Iterator, Mapping
+from dataclasses import dataclass
 
 from markupsafe import Markup, escape
 
-from aigm.session import FACINGS, Board, BoardView, HexView, column_name, square_name
+from aigm.session import (
+    FACINGS,
+    Board,
+    BoardView,
+    HexView,
+    Square,
+    at_floor,
+    column_name,
+    floor_of,
+    square_name,
+)
 
 CELL = 44
 EDGE = 24
 """Room for the column letters above and the row numbers to the left."""
 
 
-def board_svg(
+@dataclass(frozen=True)
+class FloorView:
+    """One floor of a board on the play page."""
+
+    svg: Markup
+    title: str
+    """What the floor's fold says: ``Floor 1 · height 4 · 3 here``."""
+    label: str
+    """Its name for a screen reader, when it scrolls."""
+    busy: bool
+    """Whether someone stands on it or can walk there: it starts open."""
+
+
+@dataclass(frozen=True)
+class _Frame:
+    """The part of a floor that is drawn: an upper floor is cropped to what is there."""
+
+    floor: int
+    left: int
+    top: int
+    width: int
+    height: int
+    base: int
+    """The height most squares of an upper floor have; the others show their number."""
+
+
+def board_floors(
     view: BoardView, picture_url: str | None = None, portraits: Mapping[str, str] | None = None
+) -> list[FloorView]:
+    """The board's floors, the highest first, as they lie above each other (#933)."""
+    out = []
+    for floor in range(view.board.top_floor, -1, -1):
+        frame = _frame(view.board, floor)
+        here = sum(floor_of(m.square) == floor for m in view.markers)
+        parts = [f"Floor {floor}" if floor else "Lowest floor"]
+        if frame.base:
+            parts.append(f"height {frame.base}")
+        parts.append(f"{here} here" if here else "no one here")
+        out.append(
+            FloorView(
+                board_svg(view, picture_url if not floor else None, portraits, frame),
+                " · ".join(parts),
+                f"Fight board, {parts[0].lower()}, scrolls"
+                if view.board.floors
+                else "Fight board, scrolls",
+                bool(here) or any(floor_of(sq) == floor for sq in view.reach),
+            )
+        )
+    return out
+
+
+def _frame(board: Board, floor: int) -> _Frame:
+    if not floor:
+        return _Frame(0, 0, 0, board.width, board.height, 0)
+    squares = [
+        (x, y)
+        for y in range(board.height)
+        for x in range(board.width)
+        if board.char(at_floor(x, y, floor)) is not None
+    ] or [(0, 0)]
+    xs, ys = [x for x, _ in squares], [y for _, y in squares]
+    levels = Counter(board.level(at_floor(x, y, floor)) for x, y in squares)
+    left, top = min(xs), min(ys)
+    base = levels.most_common(1)[0][0]
+    return _Frame(floor, left, top, max(xs) - left + 1, max(ys) - top + 1, base)
+
+
+def board_svg(
+    view: BoardView,
+    picture_url: str | None = None,
+    portraits: Mapping[str, str] | None = None,
+    frame: _Frame | None = None,
 ) -> Markup:
-    """The board with its markers, the current actor ringed and reachable squares shaded.
+    """One floor of the board with its markers, the current actor ringed and reachable
+    squares shaded.
 
     ``portraits`` maps a marker's id to its uploaded portrait's URL (D-153): that marker
     shows the picture, with its mark as a small badge so look-alikes stay apart."""
     portraits = portraits or {}
     board = view.board
-    width, height = board.width * CELL, board.height * CELL
+    frame = frame or _frame(board, 0)
+    width, height = frame.width * CELL + EDGE, frame.height * CELL + EDGE
+    ids = f"-{frame.floor}" if frame.floor else ""  # each floor is its own picture
+    style = f"--cols: {frame.width}"
+    if frame.floor:  # squares as large as on the lowest floor
+        style += f"; --wide: {board.width}; --share: {width / (board.width * CELL + EDGE):.4f}"
+    rim = 3 if board.edges or board.floors else 0  # room for a line on the board's own edge
+    markers = [(i, m) for i, m in enumerate(view.markers) if floor_of(m.square) == frame.floor]
     parts = [
-        f'<svg class="board-svg" style="--cols: {board.width}" '
-        f'viewBox="0 0 {width + EDGE} {height + EDGE}" '
-        f'role="img" aria-labelledby="board-title board-desc">',
-        f'<title id="board-title">{escape(board.name)}</title>',
-        f'<desc id="board-desc">{escape(_description(view))}</desc>',
-        _patterns(),
+        f'<svg class="board-svg" style="{style}" '
+        f'viewBox="0 0 {width + rim} {height + rim}" '
+        f'role="img" aria-labelledby="board-title{ids} board-desc{ids}">',
+        f'<title id="board-title{ids}">{escape(board.name)}'
+        f"{f', floor {frame.floor}' if frame.floor else ''}</title>",
+        f'<desc id="board-desc{ids}">{escape(_description(view, frame))}</desc>',
+        _patterns(ids),
+        f'<g transform="translate({EDGE - frame.left * CELL} {EDGE - frame.top * CELL})">',
+        _focus(view),
     ]
-    for x in range(board.width):
-        parts.append(
-            f'<text class="b-label" x="{EDGE + x * CELL + CELL / 2}" y="{EDGE - 7}" '
-            f'text-anchor="middle">{column_name(x)}</text>'
-        )
-    for y in range(board.height):
-        parts.append(
-            f'<text class="b-label" x="{EDGE - 6}" y="{EDGE + y * CELL + CELL / 2 + 4}" '
-            f'text-anchor="end">{y + 1}</text>'
-        )
-    parts.append(f'<g transform="translate({EDGE} {EDGE})">')
     if picture_url is not None:
         parts.append(
-            f'<image href="{escape(picture_url)}" x="0" y="0" width="{width}" '
-            f'height="{height}" preserveAspectRatio="none"/>'
+            f'<image href="{escape(picture_url)}" x="0" y="0" width="{board.width * CELL}" '
+            f'height="{board.height * CELL}" preserveAspectRatio="none"/>'
         )
-    parts.extend(_squares(board, view, art=picture_url is not None))
+    parts.extend(_squares(board, view, picture_url is not None, frame.floor, ids))
+    parts.extend(_lines(board, frame.floor))
+    parts.extend(_things(board, frame.floor))
     parts.extend(
         _marker(m.mark, m.square, m.party, m.current, m.name, portraits.get(m.id), index)
-        for index, m in enumerate(view.markers)
+        for index, m in markers
     )
-    parts.append("</g></svg>")
+    parts.extend(
+        f'<text class="b-height" x="{sq[0] * CELL + 4}" y="{sq[1] * CELL + 15}">'
+        f"{board.level(sq)}</text>"
+        for sq in _numbered(board, frame)
+    )
+    parts.append("</g>")
+    # The letters and numbers come last: on a scrolled board they stay in view, on a band.
+    parts.append(f'<g class="b-cols"><rect class="b-band" width="{width}" height="{EDGE}"/>')
+    parts.extend(
+        f'<text class="b-label" x="{EDGE + x * CELL + CELL / 2}" y="{EDGE - 7}" '
+        f'text-anchor="middle">{column_name(frame.left + x)}</text>'
+        for x in range(frame.width)
+    )
+    parts.append(f'</g><g class="b-rows"><rect class="b-band" width="{EDGE}" height="{height}"/>')
+    parts.extend(
+        f'<text class="b-label" x="{EDGE - 6}" y="{EDGE + y * CELL + CELL / 2 + 4}" '
+        f'text-anchor="end">{frame.top + y + 1}</text>'
+        for y in range(frame.height)
+    )
+    parts.append(f'</g><rect class="b-band b-corner" width="{EDGE}" height="{EDGE}"/></svg>')
     return Markup("".join(parts))
+
+
+def _focus(view: BoardView) -> str:
+    """An unseen square where the action is, so every floor can scroll to the same spot."""
+    who = next((m for m in view.markers if m.current), None)
+    who = who or next((m for m in view.markers if m.party), None)
+    if who is None:
+        return ""
+    x, y = who.square[0] * CELL, who.square[1] * CELL
+    return f'<rect class="b-focus" x="{x}" y="{y}" width="{CELL}" height="{CELL}" fill="none"/>'
+
+
+def _floor_squares(board: Board, floor: int) -> Iterator[Square]:
+    for y in range(board.height):
+        for x in range(board.width):
+            square = at_floor(x, y, floor)
+            if board.char(square) is not None:
+                yield square
+
+
+def _numbered(board: Board, frame: _Frame) -> list[Square]:
+    """The open squares whose height isn't the usual one on this floor."""
+    return [
+        sq
+        for sq in _floor_squares(board, frame.floor)
+        if board.is_open(sq) and board.level(sq) != frame.base
+    ]
+
+
+# What each kind of thing looks like, drawn once here for both the board and its legend. The
+# rules' kinds have a mark each; any other name gets the last one.
+EDGE_MARKS = {
+    "wall": '<path class="b-line b-thick" d="M0 0H44"/>',
+    "half_wall": '<path class="b-line b-thick" stroke-dasharray="7 4" d="M0 0H44"/>',
+    "rail": '<path class="b-line" d="M0 0H44"/><circle class="b-dot" cx="5" cy="0" r="4"/>'
+    '<circle class="b-dot" cx="39" cy="0" r="4"/>',
+    "door": '<path class="b-line b-thick" d="M0 0H9M35 0H44"/>'
+    '<rect class="b-door-leaf b-ringed" x="9" y="-4" width="26" height="8" rx="2"/>',
+    "window": '<path class="b-line b-thick" d="M0 0H9M35 0H44"/>'
+    '<path class="b-line" d="M9 -2.5H35M9 2.5H35"/>',
+    "": '<path class="b-line b-soft" d="M0 0H44"/>',
+}
+THING_MARKS = {
+    "wall": '<rect class="b-shape b-thick" x="6" y="6" width="32" height="32" rx="2"/>'
+    '<path class="b-shape b-thick" d="M7 7L37 37M37 7L7 37"/>',
+    "half_wall": '<rect class="b-shape b-thick" x="6" y="6" width="32" height="32" rx="3"/>',
+    "tree": '<circle class="b-shape" cx="22" cy="22" r="18"/>'
+    '<circle class="b-dot" cx="22" cy="22" r="4"/>',
+    "bush": '<circle class="b-shape" cx="22" cy="22" r="18" stroke-dasharray="4 4"/>',
+    "": '<path class="b-shape" d="M22 4L40 22L22 40L4 22Z"/>',
+}
+STEPS = '<path class="b-step" d="M8 9H29M8 17H29M8 25H36M8 33H36"/>'
+UP, DOWN = "M37 17V4M32.5 8.5L37 4L41.5 8.5", "M37 4V17M32.5 12.5L37 17L41.5 12.5"
+
+
+def _look(marks: Mapping[str, str], board: Board, name: str) -> str:
+    kind = board.kind(name) or ""
+    return kind if kind in marks else ""
+
+
+def _lines(board: Board, floor: int) -> list[str]:
+    """What stands on the lines between squares, the ledges and a floor's own edge."""
+    ledges, rims = [], []
+    for square in _floor_squares(board, floor):
+        x, y = square[0] * CELL, square[1] * CELL
+        for dx, dy, line in (
+            (0, -1, f"M{x} {y}h{CELL}"),
+            (-1, 0, f"M{x} {y}v{CELL}"),
+            (0, 1, f"M{x} {y + CELL}h{CELL}"),
+            (1, 0, f"M{x + CELL} {y}v{CELL}"),
+        ):
+            other = at_floor(square[0] + dx, square[1] + dy, floor)
+            if board.char(other) is None:
+                rims.append(line)
+            elif dx + dy < 0 and _is_ledge(board, square, other):
+                ledges.append(line)
+    out = [f'<path class="b-ledge" d="{"".join(ledges)}"/>'] if ledges else []
+    if floor and rims:
+        out.append(f'<path class="b-rim" d="{"".join(rims)}"/>')
+    for (square, side), name in board.edges.items():
+        if floor_of(square) == floor:
+            turn = " rotate(90)" if side == "w" else ""
+            out.append(
+                f'<g transform="translate({square[0] * CELL} {square[1] * CELL}){turn}">'
+                f"<title>{escape(_words(name))}</title>"
+                f"{EDGE_MARKS[_look(EDGE_MARKS, board, name)]}</g>"
+            )
+    return out
+
+
+def _is_ledge(board: Board, a: Square, b: Square) -> bool:
+    """Whether the ground jumps two levels or more between two squares side by side."""
+    return board.is_open(a) and board.is_open(b) and abs(board.level(a) - board.level(b)) > 1
+
+
+def _things(board: Board, floor: int) -> list[str]:
+    """The objects on this floor, and the ends of its ladders and stairs."""
+    marks = [
+        (sq, THING_MARKS[_look(THING_MARKS, board, thing.name)])
+        for sq, thing in board.objects.items()
+    ]
+    for link in board.links:
+        for here, there in ((link.a, link.b), (link.b, link.a)):
+            rise = board.level(there) - board.level(here)
+            arrow = (UP if rise >= 0 else "") + (DOWN if rise <= 0 else "")
+            marks.append((here, f'{STEPS}<path class="b-line" d="{arrow}"/>'))
+    return [
+        f'<g transform="translate({sq[0] * CELL} {sq[1] * CELL})" pointer-events="none">{mark}</g>'
+        for sq, mark in marks
+        if floor_of(sq) == floor
+    ]
+
+
+def _words(name: str) -> str:
+    return name.replace("_", " ")
+
+
+def board_legend(board: Board) -> list[tuple[Markup, str]]:
+    """The marks this board uses beyond its grounds, each with the names that share it."""
+
+    def picture(mark: str, drop: int = 0) -> Markup:
+        moved = f'<g transform="translate(0 {drop})">{mark}</g>'
+        return Markup(  # noqa: S704 - only the fixed marks above
+            f'<svg class="b-marks key-mark" viewBox="-2 -2 48 48" aria-hidden="true">{moved}</svg>'
+        )
+
+    floors = range(board.top_floor + 1)
+    squares = [sq for n in floors for sq in _floor_squares(board, n)]
+    out = []
+    if any(_numbered(board, _frame(board, n)) for n in floors):
+        out.append((Markup('<b class="key-number">3</b>'), "height in half squares"))
+    if any(
+        _is_ledge(board, sq, other)
+        for sq in squares
+        for other in (
+            at_floor(sq[0] - 1, sq[1], floor_of(sq)),
+            at_floor(sq[0], sq[1] - 1, floor_of(sq)),
+        )
+        if board.char(other) is not None
+    ):
+        out.append((picture('<path class="b-ledge" d="M0 0H44"/>', 22), "ledge"))
+    if board.floors:
+        out.append((picture('<path class="b-rim" d="M0 0H44"/>', 22), "edge of the floor"))
+    things = [thing.name for thing in board.objects.values()]
+    for marks, names, drop in ((EDGE_MARKS, board.edges.values(), 22), (THING_MARKS, things, 0)):
+        for look, mark in marks.items():
+            shared = sorted({_words(n) for n in names if _look(marks, board, n) == look})
+            if shared:
+                out.append((picture(mark, drop), ", ".join(shared)))
+    if board.links:
+        names = ", ".join(sorted({_words(link.name) for link in board.links}))
+        out.append((picture(f'{STEPS}<path class="b-line" d="{UP}"/>'), names))
+    return out
+
+
+def board_list(board: Board) -> list[tuple[str, str]]:
+    """Every object, ladder and stair by name, with its squares."""
+    found: dict[str, list[str]] = {}
+    for sq, thing in sorted(board.objects.items(), key=lambda t: (floor_of(t[0]), t[0][1], t[0])):
+        hp = f" ({thing.hp} HP)" if thing.hp is not None else ""
+        found.setdefault(_words(thing.name), []).append(square_name(sq) + hp)
+    for link in board.links:
+        way = f"{square_name(link.a)} to {square_name(link.b)}"
+        found.setdefault(_words(link.name), []).append(way)
+    return [(name, ", ".join(places)) for name, places in sorted(found.items())]
 
 
 def plain_svg(board: Board) -> Markup:
@@ -72,52 +341,64 @@ def plain_svg(board: Board) -> Markup:
         ".b-ascent{fill:#cbb994}.b-tag{fill:#e2d3b0}.b-grid{stroke:#b9a782;stroke-width:1;"
         "fill:none}</style>",
     ]
-    parts.extend(_squares(board, None, art=False))
+    parts.extend(_squares(board, None, False))
     parts.append("</svg>")
     return Markup("".join(parts))
 
 
-def _squares(board: Board, view: BoardView | None, art: bool) -> list[str]:
+def _squares(
+    board: Board, view: BoardView | None, art: bool, floor: int = 0, ids: str = ""
+) -> list[str]:
     out = []
-    for y, row in enumerate(board.rows):
-        for x, char in enumerate(row):
-            tag = board.tag((x, y))
-            kind = "wall" if char == "#" else tag if tag in ("door", "ascent") else "open"
-            cls = f"b-{kind}" + (" b-tag" if tag not in (None, "door", "ascent") else "")
-            if art:  # the picture alone shows the walls
-                cls = "b-art-wall" if kind == "wall" else "b-art"
-            title = f"<title>{square_name((x, y))}{f': {escape(tag)}' if tag else ''}</title>"
-            px, py = x * CELL, y * CELL
+    ways: dict[Square, list[str]] = {}
+    for link in board.links:
+        ways.setdefault(link.a, []).append(f"{_words(link.name)} to {square_name(link.b)}")
+        ways.setdefault(link.b, []).append(f"{_words(link.name)} to {square_name(link.a)}")
+    for square in _floor_squares(board, floor):
+        tag, ground = board.tag(square), board.kind(board.tag(square))
+        kind = "wall" if board.char(square) == "#" else tag if tag in ("door", "ascent") else "open"
+        cls = f"b-{kind}" + (" b-tag" if tag not in (None, "door", "ascent") else "")
+        if art:  # the picture alone shows the walls
+            cls = "b-art-wall" if kind == "wall" else "b-art"
+        facts = [_words(tag)] if tag else []
+        if kind != "wall" and (level := board.level(square)):
+            facts.append(f"height {level}")
+        if (thing := board.objects.get(square)) is not None:
+            facts.append(_words(thing.name) + (f" ({thing.hp} HP)" if thing.hp else ""))
+        facts += ways.get(square, [])
+        title = (
+            f"<title>{square_name(square)}{': ' if facts else ''}{escape(', '.join(facts))}</title>"
+        )
+        px, py = square[0] * CELL, square[1] * CELL
+        out.append(
+            f'<rect class="{cls}" x="{px}" y="{py}" width="{CELL}" height="{CELL}">{title}</rect>'
+        )
+        if ground in ("rough", "water") and not art:
+            pattern = "b-hatch" if ground == "rough" else "b-waves"
             out.append(
-                f'<rect class="{cls}" x="{px}" y="{py}" width="{CELL}" height="{CELL}">'
-                f"{title}</rect>"
+                f'<rect x="{px}" y="{py}" width="{CELL}" height="{CELL}" '
+                f'fill="url(#{pattern}{ids})" pointer-events="none"/>'
             )
-            if tag == "rough" and not art:
-                out.append(
-                    f'<rect x="{px}" y="{py}" width="{CELL}" height="{CELL}" fill="url(#b-hatch)"/>'
-                )
-            if kind == "door" and not art:
-                out.append(
-                    f'<rect class="b-door-leaf" x="{px + 8}" y="{py + CELL / 2 - 5}" '
-                    f'width="{CELL - 16}" height="10" rx="2"/>'
-                )
-            if kind == "ascent" and not art:
-                out.extend(
-                    f'<line class="b-step" x1="{px + 8}" x2="{px + CELL - 8}" '
-                    f'y1="{py + i}" y2="{py + i}"/>'
-                    for i in range(9, CELL - 4, 8)
-                )
-            if view is not None and (x, y) in view.reach:
-                out.append(
-                    f'<rect class="b-reach" x="{px}" y="{py}" width="{CELL}" height="{CELL}"/>'
-                )
-            out.append(f'<rect class="b-grid" x="{px}" y="{py}" width="{CELL}" height="{CELL}"/>')
+        if kind == "door" and not art:
+            out.append(
+                f'<rect class="b-door-leaf" x="{px + 8}" y="{py + CELL / 2 - 5}" '
+                f'width="{CELL - 16}" height="10" rx="2"/>'
+            )
+        if kind == "ascent" and not art:
+            out.extend(
+                f'<line class="b-step" x1="{px + 8}" x2="{px + CELL - 8}" '
+                f'y1="{py + i}" y2="{py + i}"/>'
+                for i in range(9, CELL - 4, 8)
+            )
+        if view is not None and square in view.reach:
+            out.append(f'<rect class="b-reach" x="{px}" y="{py}" width="{CELL}" height="{CELL}"/>')
+        out.append(f'<rect class="b-grid" x="{px}" y="{py}" width="{CELL}" height="{CELL}"/>')
     return out
 
 
 def _marker(
     mark: str,
-    square: tuple[int, int],
+    square: Square,
     party: bool,
     current: bool,
     name: str,
@@ -161,25 +442,33 @@ def _marker(
     return f'<g class="b-marker">{title}{ring}{picture}{badge}</g>'
 
 
-def _patterns() -> str:
+def _patterns(ids: str = "") -> str:
     return (
-        '<defs><pattern id="b-hatch" width="8" height="8" patternUnits="userSpaceOnUse" '
+        f'<defs><pattern id="b-hatch{ids}" width="8" height="8" patternUnits="userSpaceOnUse" '
         'patternTransform="rotate(45)"><line class="b-hatch" x1="0" y1="0" x2="0" y2="8"/>'
+        f'</pattern><pattern id="b-waves{ids}" width="22" height="11" '
+        'patternUnits="userSpaceOnUse"><path class="b-wave" d="M0 6q5.5 -5 11 0t11 0"/>'
         "</pattern></defs>"
     )
 
 
-def _description(view: BoardView) -> str:
+def _description(view: BoardView, frame: _Frame) -> str:
     where = "; ".join(
         f"{m.name} at {square_name(m.square)}{' (acting now)' if m.current else ''}"
         for m in view.markers
+        if floor_of(m.square) == frame.floor
     )
-    return f"{view.board.width} by {view.board.height} squares of {view.size} {view.unit}. {where}."
+    size = f"{frame.width} by {frame.height} squares of {view.size} {view.unit}."
+    return f"{size} {where}." if where or not frame.floor else size
 
 
-def board_tags(board: Board) -> list[str]:
-    """The terrain tags this board uses, for the legend."""
-    return sorted(set(board.tags.values()))
+def board_tags(board: Board) -> list[tuple[str, str]]:
+    """The names of this board's grounds and how each is drawn, for the legend."""
+    looks = {"rough": "rough", "water": "water"}
+    return [
+        (_words(tag), looks.get(board.kind(tag) or "", "tag"))
+        for tag in sorted(set(board.tags.values()))
+    ]
 
 
 HEX = 22

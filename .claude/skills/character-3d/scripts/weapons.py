@@ -22,7 +22,8 @@ COLOURS = {"steel": "#c9ccd0", "steel_dark": "#8e939b", "gold": "#d08f3e", "leat
 def blade(length, wide, thick, point, base=0.0, curve_back=0.0):
     """A blade with a flat diamond section: rows of eight points from hilt to tip."""
     g = []
-    ts = [0, 0.12, 0.3, 0.5, 0.7, 1 - point, 1 - point * 0.55, 1 - point * 0.22, 1]
+    ts = [1 - point, 1 - point * 0.55, 1 - point * 0.22, 1]
+    ts = sorted(ts + [t for t in (0, 0.12, 0.3, 0.5, 0.7) if min(abs(t - q) for q in ts) > 0.02])
     for t in ts:
         k = 1.0 if t <= 1 - point else math.sqrt(max((1 - t) / point, 0)) * 0.9 + 0.1 * (1 - t) / point
         w, h = wide * (1 - 0.16 * t) * max(k, 0.02), thick * (1 - 0.35 * t) * max(k, 0.10)
@@ -30,7 +31,8 @@ def blade(length, wide, thick, point, base=0.0, curve_back=0.0):
         for x, y in ((0, -1), (0.55, -0.62), (1, 0), (0.55, 0.62), (0, 1), (-0.55, 0.62), (-1, 0), (-0.55, -0.62)):
             g.append(c + vec(x * h, y * w, 0))
     v = np.array(g)
-    return v, facing(v, grid_faces(len(ts), 8, closed=True), (0, curve_back * 0.3, base + length / 2))
+    f = np.concatenate([grid_faces(len(ts), 8, closed=True), [[3, 2, 1, 0], [7, 4, 3, 0], [7, 6, 5, 4]]])  # and the lower end shut
+    return v, facing(v, f, (0, curve_back * 0.3, base + length / 2))
 
 
 def sword(fig, c, length=0.78, wide=0.026, grip=0.105, guard=0.105, name="sword"):
@@ -131,7 +133,7 @@ def arrow(fig, c, length=0.74):
     z = np.linspace(0, length, 5)
     fig.add("shaft", *tube(np.c_[0 * z, 0 * z, z], np.full((5, 2), 0.0042), 6, up=(0, 1, 0)), Flat(c["wood"]))
     v, f = blade(0.055, 0.011, 0.003, 0.9, base=length)
-    fig.add("head", v, f, Flat(c["steel_dark"]), metal=1.0, rough=0.4, sharp=20)
+    fig.add("head", v, f, Flat(c["steel_dark"]), metal=1.0, rough=0.4, sharp=20, density=4)
     for a in (90, 210, 330):
         d = vec(math.cos(math.radians(a)), math.sin(math.radians(a)), 0)
         w = np.cross(d, (0, 0, 1)) * 0.0012
@@ -149,7 +151,7 @@ def make(name, out, colours=None):
     KINDS[name](fig, {**COLOURS, **(colours or {})})
     os.makedirs(out, exist_ok=True)
     top = max(p.v[:, 2].max() for p in fig.parts)
-    o, scale = figure.assemble(fig, name, top, size=256, occlude=False, folder=out)
+    o, scale = figure.assemble(fig, name, top, size=512, occlude=False, folder=out)
     names = sorted({m for p in fig.parts for m in p.morphs})
     if names:
         base = np.concatenate([p.v for p in fig.parts])

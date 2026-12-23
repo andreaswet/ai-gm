@@ -29,3 +29,4 @@ First version. Built from the lessons of the first human, mallard and wolfkin (s
 - Feet and capes sank into the ground in the fall.
 - A move could keep something of the one before: a hurt face while walking, bent toes, a turned body. Every move now sets every bone and the whole face, and the Godot check lists what one leaves unset.
 - After a turn the figure faced the wrong way. The facts file now says how far each move turns it.
+- The heads of the spear and the arrow were folded over themselves, with red and brown streaks along the edge.

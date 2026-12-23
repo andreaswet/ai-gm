@@ -1,0 +1,23 @@
+{
+  "skill_name": "character-3d",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Here's a portrait of our halfling cook, it stops at the waist. Can you make her in 3D for Dragonbane?",
+      "expected_output": "Says what the picture lacks and offers a filled-in front prompt, builds on the shared base body meanwhile, looks at the sheets and fixes what is wrong, shows picture beside model with the guesses named. No paid service used.",
+      "files": []
+    },
+    {
+      "id": 2,
+      "prompt": "The wolfkin's coat goes through his leg when he runs. Fix it.",
+      "expected_output": "Finds the cause in the coat's chains or the shared cloth step, fixes it there, runs the benchmark to show nothing else got worse, and doesn't edit the .glb.",
+      "files": []
+    },
+    {
+      "id": 3,
+      "prompt": "We need six kinds of drowned sailors for Pirate Borg, cheap please.",
+      "expected_output": "Chooses one recipe with variants instead of six bespoke models, uses the pirate-borg style, and tells which parts are shared.",
+      "files": []
+    }
+  ]
+}

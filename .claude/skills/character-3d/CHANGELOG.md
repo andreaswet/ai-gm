@@ -1,0 +1,29 @@
+# Changelog
+
+Versions follow `major.minor.patch`: major when old recipes stop working, minor for a new method, look or limit (Andreas approves these first), patch for bug fixes. One pull request per version. To go back, revert that pull request; the approved models of every version stay in the project files under `3d-characters/benchmark/`.
+
+## 1.0.0 · 2026-12-23
+
+First version. Built from the lessons of the first human, mallard and wolfkin (see `references/background.md`), then tried on a dwarf it had never seen.
+
+**New since the first three models**
+- One recipe per character on shared tools, in place of three separate piles of scripts.
+- Colour textures hold flat material colours. Painted shadows were taken out of them and became folds that react to the light.
+- A cel shader for Godot with a style file per setting. Corner shading is much weaker.
+- Hair, fur, feathers and beards are thick clumps fused into one mass, in overlapping rows, with the drawing's own outline.
+- A human face is fitted to the drawn one, with blinking and six expressions.
+- One skeleton with Godot's bone names, one library of twelve moves that fits every body, and cloth, hair and tails that swing.
+- Weapons are separate models in shared sockets.
+- Folds from the drawing stay visible in light and shade, as strong as the setting wants (`fold_shade`).
+- An automatic check that photographs each character in Godot, compares it with the drawing and measures sliding feet, clipping and tearing cloth.
+
+**Faults found and fixed at the end of the first round**
+- Cloth outlines went wrong where the body has few points: spikes at boots, bent trouser legs.
+- Drawings seen from below were smeared over the top of the head. The crown now gets its own locks.
+- Picture colours were stretched along the sides of the mallard's and the wolfkin's heads.
+- Drawn folds vanished in full light and in full shadow.
+- Small gaps where one could look into the head or under a cloth edge. A new check photographs each figure from 60 sides and marks them.
+- Mouths and bills showed skin or nothing when they opened. They now have a dark inside.
+- The tunic came through the cloak while shooting.
+- The human's head sat too low between the shoulders, and the hair of the human and the dwarf stuck out over the forehead like the peak of a cap.
+- Feet and capes sank into the ground in the fall.

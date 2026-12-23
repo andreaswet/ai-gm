@@ -1,0 +1,15 @@
+config_version=5
+
+[application]
+config/name="Character check"
+config/features=PackedStringArray("4.6", "GL Compatibility")
+
+[importer_defaults]
+scene={"import_script/path": "res://character_import.gd", "meshes/generate_lods": true, "gltf/embedded_image_handling": 2}
+
+[rendering]
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+lights_and_shadows/directional_shadow/size=4096
+lights_and_shadows/directional_shadow/soft_shadow_filter_quality=2
+anti_aliasing/quality/msaa_3d=2

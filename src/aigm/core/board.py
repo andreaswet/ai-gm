@@ -479,6 +479,13 @@ def can_stand(board: Board, square: Square, ways: Ways = PLAIN) -> bool:
     return thing is None or board.kind(thing.name) not in ways.solid
 
 
+def beside(board: Board, square: Square, ways: Ways = PLAIN) -> list[Square]:
+    """The squares next to this one, on any floor, where a creature can stand."""
+    x, y = square[:2]
+    found = [sq for dx, dy in _STEPS for sq in column(board, x + dx, y + dy)]
+    return [sq for sq in found if apart(board, sq, square) <= 1 and can_stand(board, sq, ways)]
+
+
 def _price(board: Board, ways: Ways, *names: str | None) -> int:
     """Steps for a move past all of these: the hardest one counts, they don't add up."""
     return max(ways.cost.get(board.kind(name) or "", 1) for name in names)
@@ -532,7 +539,8 @@ def _next(
             continue
         to = link.b if square == link.a else link.a
         if to not in taken and can_stand(board, to, ways):
-            yield to, _price(board, ways, link.name, board.tag(to))
+            thing = board.objects.get(to)
+            yield to, _price(board, ways, link.name, board.tag(to), thing.name if thing else None)
 
 
 def _spread(

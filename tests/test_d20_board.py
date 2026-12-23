@@ -227,6 +227,21 @@ def test_a_wall_between_two_squares_keeps_blows_out() -> None:
         RS.resolve(Action("attack", "pc", {"target": "orc"}), state, Dice(1))
 
 
+def test_the_way_to_someone_on_the_floor_above_goes_by_the_ladder() -> None:
+    loft = {
+        "floors": [{"grid": ".......\n.......\n.......", "heights": ["4444444"] * 3}],
+        "links": {"ladder": [["C2", "C2/1"]]},
+    }
+    state = _yard(**loft)
+    state["fight"] = fights._with_at(state["fight"], "orc", (1, 1, 1))  # right above the hero
+    moved = RS.resolve(RS.press("pc", "move_in", "orc", state), state, Dice(1))
+    assert fights.at(_fight(moved), "pc") == (2, 1, 1) and moved.details["moved"] == 4
+    struck = RS.resolve(Action("attack", "pc", {"target": "orc"}), state, Dice(1))
+    assert fights.at(_fight(struck), "pc") == (2, 1, 1)
+    foe = fights.with_distance(state["fight"], "orc", 0, stride=10)
+    assert fights.at(foe, "orc") == (2, 1)
+
+
 def test_the_page_gets_the_squares_the_hero_can_still_reach() -> None:
     state = _yard(objects=[{"at": "C2", "name": "half_wall"}])
     data, _ = RS.fight_board(state) or ({}, {})

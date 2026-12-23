@@ -130,6 +130,12 @@ def test_a_ledge_needs_a_way_up() -> None:
     assert reach(board("PF", heights="02"), (0, 0), 3, ways=climbers)[(1, 0)] == 3
 
 
+def test_a_link_onto_hard_ground_costs_what_the_ground_does() -> None:
+    steps = board(objects=[{"at": "F1", "name": "mud"}], links={"stairs": [["A1", "F1"]]})
+    assert reach(steps, (0, 0), 2, ways=WAYS)[(5, 0)] == 2
+    assert (5, 0) not in reach(steps, (0, 0), 1, ways=WAYS)
+
+
 def test_paths_between_floors_use_the_ladder() -> None:
     hold = ship()
     walk = path(hold, (0, 0), {(0, 0, 1)}, ways=WAYS)

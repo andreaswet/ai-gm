@@ -2884,7 +2884,7 @@ class D20:
                 if shot is not None and apart > 2 * shot and stride:
                     # A shooter comes only as close as its range (issue #339).
                     apart = max(shot, apart - stride)
-                    fight = fights.with_distance(fight, foe.id, apart)
+                    fight = fights.with_distance(fight, foe.id, apart, stride=stride)
                     apart = fights.distance(fight, foe.id)  # walls may keep it farther (D-120)
                     moves.append({"name": name, "meters": apart})
                     log.append(f"{name} moves in, now {apart} m away")
@@ -2920,7 +2920,7 @@ class D20:
                     if stride:  # a long-reach row attacks from its reach (D-115)
                         far = monsters.row_reach(self, char)
                         apart = max(far if far > self.pack.reach else 0, apart - stride)
-                        fight = fights.with_distance(fight, foe.id, apart)
+                        fight = fights.with_distance(fight, foe.id, apart, stride=stride)
                         apart = fights.distance(fight, foe.id)  # D-120
                         moves.append({"name": name, "meters": apart})
                         log.append(
@@ -4370,6 +4370,7 @@ class D20:
         up = self._foes_up(state)
         if toward is not None and toward not in up:
             raise IntentError(f"{toward!r} is not a foe to move toward")
+        stride = meters
         if toward is not None:
             meters = min(meters, fights.distance(fight, toward, action.actor))  # never past
             if meters <= 0:
@@ -4387,7 +4388,7 @@ class D20:
             except ValueError as exc:
                 raise IntentError(f"{name} can't move to {to.upper()}: {exc}") from None
         elif fights.at(fight, action.actor) is not None:  # on a board the character walks
-            walked = self._walk(fight, action.actor, toward, meters)
+            walked = self._walk(fight, action.actor, toward, meters, stride)
         if walked is not None:
             if walked == fight:
                 raise IntentError(f"{name} has no free square to move to")
@@ -4481,12 +4482,12 @@ class D20:
         )
 
     @staticmethod
-    def _walk(fight: JSON, eid: str, toward: str | None, meters: int) -> JSON:
+    def _walk(fight: JSON, eid: str, toward: str | None, meters: int, stride: int) -> JSON:
         """The fight with ``eid`` walked ``meters`` on the board: toward a foe, or away from
-        the nearest ones (D-120)."""
+        the nearest ones (D-120). ``stride`` is all the movement left, for a way round."""
         if toward is not None:
             apart = fights.distance(fight, toward, eid)
-            return fights.with_distance(fight, toward, apart - meters, walker=eid)
+            return fights.with_distance(fight, toward, apart - meters, walker=eid, stride=stride)
         return fights.with_distance(fight, eid, fights.distance(fight, eid) + meters)
 
     @staticmethod
@@ -6298,7 +6299,11 @@ class D20:
                 return fell  # a fall on rough ground: the same (issue #411)
             # Movement is not an action: close in with the movement left, then strike.
             steps = min(apart, movement)
-            fight = fights.with_distance(fight, target, apart - steps, walker=action.actor)
+            stood = fight
+            fight = fights.with_distance(
+                fight, target, apart - steps, walker=action.actor, stride=movement
+            )
+            steps = max(steps, fights.walked(stood, fight, action.actor))
             if fights.distance(fight, target, action.actor) > reach:  # walls in the way (D-120)
                 raise IntentError(f"{foe_name} is out of reach")
             state = {**state, "fight": fight}

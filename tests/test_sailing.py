@@ -544,6 +544,16 @@ def test_a_start_gives_the_party_its_own_ship(tmp_path: Path) -> None:
     assert view is not None and not view.refusal  # it can sail at once
     crew = [game._state.entities[pc].attrs for pc in game._pcs()]
     assert [(c["own_ship"], c["captain"]) for c in crew] == [("gull", True), ("gull", False)]
+    game.stop_ship(Order("thorn_landing"), 0, 5 * HOUR)
+    game.set_bond(*game._pcs(), "Close", "Bo once pulled me out of the harbour.")
+    again = CampaignSession.open(game.path, providers_factory=fake_providers, data_dir=data)
+    assert again._state.to_json() == game._state.to_json()
+    with again._open() as store:
+        saved = {e.entity.id: e for e in store.retrieve(game._state.scene, "", 0).scene_entities}
+    assert "at" in saved["gull"].entity.attrs  # the records are as they stand now
+    again.undo_turn(0)
+    assert again.sea_view() == view  # what was sailed is undone, and the bond stays
+    assert any(bond[4].startswith("Bo once") for bond in again.summary().bonds)
     game.play_turn("We cast off.")
     view = game.sea_view()
     assert view is not None and not view.refusal and view.facts[0] == ("Food", "9 days")

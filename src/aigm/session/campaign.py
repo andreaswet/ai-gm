@@ -1205,7 +1205,10 @@ class CampaignSession:
             delta = set_bond(self._state, pc, other, level, line)
             if not self._state.turn:
                 self._state = apply_recorded_delta(self._state, delta)
-                store.replace_initial_state(self._state)
+                # The start is as it was before anything was sailed (D-238).
+                store.replace_initial_state(apply_recorded_delta(store.load_campaign()[3], delta))
+                if self._latest is not None:
+                    store.save_legs(self._latest, self._state.entities.values())
                 return
             turn = self._state.turn + 1
             after = apply_recorded_delta(self._state.copy(), delta)

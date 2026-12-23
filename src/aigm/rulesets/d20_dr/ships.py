@@ -12,8 +12,9 @@ the ship types under ``[ships.<id>]``:
   one third, then 1. Left out, the guns make one attack.
 - ``traits``: what sets a type apart in a sea fight: ``winds_of_hell`` (the wind never
   slows it), ``undead_fortitude`` (a DR test to stay at 1 HP instead of 0), ``terrifying``
-  (the party's crew takes no crew action until it passes a morale test) and ``monster`` (a
-  sea beast: it closes in and rams, and dies at 0 HP). ``crew_min``, ``crew_max`` and
+  (the party's crew takes no crew action until it passes a morale test), ``monster`` (a sea
+  beast: it closes in and rams, and dies at 0 HP) and ``never_yields`` (its crew never tests
+  morale, so it never surrenders; nor does a ``monster``). ``crew_min``, ``crew_max`` and
   ``cargo`` may be left out (0) for beasts.
 - ``wind`` (with the wind rules): ``normal``, ``close`` (full speed close to the wind) or
   ``none`` (not moved by the wind at all); ``oars``: hexes it can always move, wind or not.
@@ -79,7 +80,7 @@ KEYS = frozenset(
 )
 MODIFIER_RANGE = (-6, 6)
 WIND_KINDS = ("normal", "close", "none")
-TRAITS = ("winds_of_hell", "undead_fortitude", "terrifying", "monster")
+TRAITS = ("winds_of_hell", "undead_fortitude", "terrifying", "monster", "never_yields")
 
 
 @dataclass(frozen=True)

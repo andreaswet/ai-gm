@@ -153,7 +153,10 @@ def with_loose_target(action: Action, state: GameState) -> Action:
 
 
 def _intent_schema(
-    environments: Sequence[str] = (), omen: JSON | None = None, extra: JSON | None = None
+    environments: Sequence[str] = (),
+    omen: JSON | None = None,
+    extra: JSON | None = None,
+    asked: JSON | None = None,
 ) -> JSON:
     """The shape every intent answer must have, whatever the ruleset.
 
@@ -163,7 +166,8 @@ def _intent_schema(
     Whether an action is legal is still decided by ``ruleset.resolve``.
 
     ``environments`` are the kinds of fight board the setting offers when a fight here
-    would need one (D-120); the ``board`` field is offered only then. ``omen`` is the
+    would need one (D-120); the ``board`` field is offered only then. ``asked`` holds the
+    fields the GM fills for a map that code makes (D-245). ``omen`` is the
     ``omen`` field's schema, offered only while the GM may ask for an omen (D-128).
     ``extra`` holds more fields offered this turn, such as giving up to the law (D-143)
     or a task here (D-145).
@@ -173,9 +177,10 @@ def _intent_schema(
             "type": "object",
             "description": "Only when a fight begins this turn: as game master, the kind "
             "of ground it is fought on, for the fight board.",
-            "required": ["environment", "reason"],
+            "required": ["environment", *(asked or {}), "reason"],
             "properties": {
                 "environment": {"enum": list(environments)},
+                **(asked or {}),
                 "reason": {"type": "string"},
             },
         }

@@ -107,7 +107,7 @@ from itertools import accumulate
 from pathlib import Path
 from typing import Any
 
-from aigm.core.board import Board, Square, parse_square
+from aigm.core.board import Board, Square, Ways, parse_square
 from aigm.core.delta import CAMPAIGN_TARGET, CLOCK_TARGET, FIGHT_TARGET, SCENE_TARGET
 from aigm.core.names import entity_label, entity_name, entity_title
 from aigm.dice import BACKGROUND, Dice
@@ -9028,6 +9028,10 @@ class D20:
 
     def roll_cards(self, resolution: Resolution) -> list[RollCard]:
         return roll_cards(resolution)
+
+    def board_ways(self) -> Ways:
+        """What the names on a board do in a fight (D-245)."""
+        return fights.WAYS
 
     def fight_board(self, state: JSON) -> tuple[JSON, dict[str, Square]] | None:
         """The board of the fight in progress and where everyone in it stands (D-120)."""

@@ -41,6 +41,7 @@ from aigm.core import (
     hexes,
 )
 from aigm.core.board import Board, board_for_place, describe, generic_board
+from aigm.core.mapmaker import Kind, ask_schema, make_map, read_ask
 from aigm.core.names import entity_title
 from aigm.core.worldmap import Atlas
 from aigm.dice import BACKGROUND, Dice
@@ -94,7 +95,7 @@ from aigm.pipeline.bonds import (
     bonds_brief,
 )
 from aigm.pipeline.changes import change_deltas, ending_brief, return_brief
-from aigm.pipeline.charts import here_on_map, map_brief
+from aigm.pipeline.charts import here_on_map, map_brief, spot_names
 from aigm.pipeline.companions import bond, companion_deltas, travelling_companions
 from aigm.pipeline.crimes import crime_deltas, crimes_brief
 from aigm.pipeline.deaths import dead, death_deltas
@@ -423,6 +424,9 @@ from aigm.ruleset import (
 )
 
 log = logging.getLogger(__name__)
+
+OTHER = "other"
+"""The kind of ground the GM names when no map that code can make fits the scene (D-245)."""
 PAID = "_paid"
 """Marks a ruled row that pays someone outside the party (D-222, #892)."""
 REASON_WORDS = 25
@@ -773,6 +777,8 @@ class TurnPipeline:
     """The setting's own kinds of job (D-064)."""
     boards: Sequence[Board] = ()
     """The setting's fight boards (D-120)."""
+    place_kinds: Sequence[Kind] = ()
+    """The kinds of place code makes fight maps of (D-245)."""
     place_notes: Mapping[str, str] = field(default_factory=dict)
     """The setting's hidden GM notes by place ID (D-127)."""
     place_foes: Mapping[str, Sequence[Entity]] = field(default_factory=dict)
@@ -934,6 +940,7 @@ class TurnPipeline:
                         # A trap whose tell was shown springs when the find is touched (D-196).
                         **touches_schema(state),
                     },
+                    ask_schema(kinds) if (kinds := self._kinds(state)) else None,
                 ),
             )
             data = _intent_data(intent.text)
@@ -969,7 +976,7 @@ class TurnPipeline:
             # A button press: the ruleset already made the action, so there is no intent step.
             acting, foes, surprise = pressed.actor, start_foes_in(state, pressed.foes), ()
             action = replace(pressed, foes=foes) if foes != pressed.foes else pressed
-        board = self._fight_board(state, foes, dice, data, turn)
+        board = self._fight_board(state, foes, surprise, dice, data, turn)
         if action is not None and board is not None:
             action = replace(action, board=board)
         if action is not None and not self._under_way(state):  # the way there by map (D-217)
@@ -1765,33 +1772,88 @@ class TurnPipeline:
         return lambda holder: rules.worn_gear(holder, plain)
 
     def _environments(self, state: GameState) -> list[str]:
-        """The generic boards' environments the AI as GM may name, when a fight here would
-        need one: no fight yet, and no board for this place (D-120)."""
+        """The kinds of ground the AI as GM may name, when a fight here would need a board:
+        no fight yet, and no board for this place (D-120). They are the generic boards'
+        environments and the kinds of map code can make here (D-245)."""
         if state.fight is not None or self._place_board(state) is not None:
             return []
-        return sorted({b.environment for b in self.boards if b.environment is not None})
+        made = {kind.id for kind in self._kinds(state)}
+        ready = {b.environment for b in self.boards if b.environment is not None}
+        return [*sorted(made | ready), *([OTHER] if made else [])]
+
+    def _kinds(self, state: GameState) -> list[Kind]:
+        """The kinds of place whose maps code can make where the party is (D-245)."""
+        if not self.place_kinds or not isinstance(self.ruleset, FightBoards):
+            return []
+        if state.fight is not None or self.ruleset.board_ways() is None:
+            return []
+        if self._place_board(state) is not None:
+            return []
+        names = spot_names(state, self.atlas)
+        return [kind for kind in self.place_kinds if not kind.fits or kind.fits & names]
 
     def _place_board(self, state: GameState) -> Board | None:
         chain = [place.id for place in state.place_chain(state.scene.location)]
         return board_for_place(self.boards, chain)
 
     def _fight_board(
-        self, state: GameState, foes: Sequence[Foe], dice: Dice, data: Any, turn: int
+        self,
+        state: GameState,
+        foes: Sequence[Foe],
+        surprise: Sequence[str],
+        dice: Dice,
+        data: Any,
+        turn: int,
     ) -> JSON | None:
-        """The board a fight that begins now is fought on: the place's, else one of the
-        environment the AI as GM named (D-040, D-120); ``None`` when a fight is already on,
-        nobody fights or the setting has no board."""
-        if not foes or state.fight is not None or not self.boards:
+        """The board a fight that begins now is fought on: the place's, else one that code
+        makes of the kind the AI as GM named, else a ready one of that environment (D-040,
+        D-120, D-245); ``None`` when a fight is already on, nobody fights or there is none."""
+        if not foes or state.fight is not None:
             return None
         board = self._place_board(state)
         if board is None:
             named = data.get("board") if isinstance(data, dict) else None
-            environment = named.get("environment") if isinstance(named, dict) else None
+            named = named if isinstance(named, dict) else {}
+            environment = named.get("environment")
             if environment is not None and environment not in self._environments(state):
                 log.warning("turn %d: refused board environment %r", turn, environment)
                 environment = None
-            board = generic_board(self.boards, environment, dice)
+            kinds = self._kinds(state)
+            if environment is None and kinds:  # nobody said, as when a button starts it
+                environment = kinds[dice.roll(1, len(kinds), "board")[0] - 1].id
+            for kind in kinds:
+                if kind.id == environment:
+                    board = self._made_board(kind, state, foes, surprise, dice, named, turn)
+            if board is None:
+                board = generic_board(self.boards, environment, dice)
         return board.to_json() if board is not None else None
+
+    def _made_board(
+        self,
+        kind: Kind,
+        state: GameState,
+        foes: Sequence[Foe],
+        surprise: Sequence[str],
+        dice: Dice,
+        named: Mapping[str, Any],
+        turn: int,
+    ) -> Board | None:
+        """A map made for this fight (D-245). Whoever strikes by surprise is the side that
+        ambushes, whatever the AI as GM wrote."""
+        assert isinstance(self.ruleset, FightBoards)
+        ways = self.ruleset.board_ways()
+        if ways is None:
+            return None
+        if surprise:
+            side = "foes" if any(f.id in surprise for f in foes) else "party"
+            named = {**named, "start": f"{side}_ambush"}
+        fighting = [
+            pc
+            for pc in state.pcs(self.player_id)
+            if pc in state.scene.present and state.entities[pc].attrs.get("dead") is not True
+        ]
+        sides = (max(len(fighting), 1), len(foes))
+        return make_map(kind, read_ask(kind, named, turn), sides, ways, dice)
 
     def _finish(
         self,

@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 from aigm.dice import Dice, Roll
 
 if TYPE_CHECKING:
-    from aigm.core.board import Square
+    from aigm.core.board import Square, Ways
 
 JSON = dict[str, Any]
 
@@ -686,6 +686,11 @@ class FightBoards(Protocol):
     ``None`` without a board fight."""
 
     def fight_board(self, state: JSON) -> tuple[JSON, dict[str, Square]] | None: ...
+
+    def board_ways(self) -> Ways | None:
+        """What the names on a board do to walking and sight, so that code can make and
+        check a fair map before the fight (D-245); ``None`` when fights here use no board."""
+        ...
 
 
 @runtime_checkable

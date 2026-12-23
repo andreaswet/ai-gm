@@ -15,7 +15,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from aigm.core import CLOCK_TARGET, hexes
-from aigm.core.board import Square, parse_square, square_name
+from aigm.core.board import Square, Ways, parse_square, square_name
 from aigm.core.state import IN_SIGHT_OF
 from aigm.dice import Dice
 from aigm.ruleset import (
@@ -67,7 +67,7 @@ from aigm.rulesets.d20_dr import (
     yard,
 )
 from aigm.rulesets.d20_dr.gear import FoeAttack, Weapon
-from aigm.rulesets.d20_dr.ground import UNIT, Ground, begin, next_round
+from aigm.rulesets.d20_dr.ground import UNIT, Ground, begin, next_round, ways
 from aigm.rulesets.d20_dr.magic import Effect
 from aigm.rulesets.d20_dr.pack import ABILITIES, RulesPack, load_rules_pack
 from aigm.rulesets.d20_dr.sea import HEADINGS, STORES, Sea
@@ -674,6 +674,11 @@ class D20DR:
                                     "description": "Roll for changing winds this round, "
                                     "when the story calls for it.",
                                 },
+                                "black_flag": {
+                                    "type": "boolean",
+                                    "description": "The party raises the black flag as the "
+                                    "fight starts, to frighten the enemy crew.",
+                                },
                                 "moves": {"type": "array", "items": {"enum": list(seafight.MOVES)}},
                                 "orders": {
                                     "type": "array",
@@ -1201,6 +1206,9 @@ class D20DR:
         return Resolution(True, f"{who} takes command of {name}", deltas=changes.deltas)
 
     def _own(self, changes: Changes, ship: str, pcs: list[str], captain: str) -> None:
+        block = changes[ship].get("ship") or {}
+        if block.get("broken") and changes[captain].get("own_ship") != ship:
+            changes.set(ship, "ship", {**block, "broken": False})  # a prize has a new crew
         for pc in pcs:
             if pc in changes:
                 changes.set(pc, "own_ship", ship)
@@ -1674,6 +1682,8 @@ class D20DR:
                 raise IntentError(f"{changes.name(enemy)} has already sunk")
             if enemy_block.get("boarded"):
                 raise IntentError(f"{changes.name(enemy)} is lashed to another ship")
+            if enemy_block.get("broken"):
+                raise IntentError(f"{changes.name(enemy)} has surrendered: there is no fight")
             env = params.get("environment")
             fight_now = seafight.start(
                 sea, here, [enemy], pcs, env if isinstance(env, str) else None, dice
@@ -1683,6 +1693,10 @@ class D20DR:
         sail.fight["aboard"] = {here: pcs}
         if started and any("terrifying" in sail.traits(f) for f in sail.fight["foes"]):
             sail.fight["terrified"] = True  # until the crew passes a morale test
+        if started and params.get("black_flag") is True:
+            changes.notes.append(f"{changes.name(here)} raises the black flag.")
+            for foe in sail.fight["foes"]:
+                sail.falter(foe, "the black flag")
         weathered = False  # the weather's harm stands whatever the party then orders
         if sea.wind and "wind" in sail.fight:
             weathered = True
@@ -2343,6 +2357,10 @@ class D20DR:
         phase: str = "after",
     ) -> FoeTurn | None:
         return None  # foes attack the acting character
+
+    def board_ways(self) -> Ways | None:
+        """What the names on a board do in a land fight; ``None`` in a pack without a grid."""
+        return ways(self.pack.movement) if self.pack.movement is not None else None
 
     def fight_board(self, state: JSON) -> tuple[JSON, dict[str, Square]] | None:
         """The board of a land fight and where everyone still in it stands (D-120, D-236)."""

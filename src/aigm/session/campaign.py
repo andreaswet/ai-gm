@@ -1399,6 +1399,7 @@ class CampaignSession:
             pipeline.job_examples = self.setting.job_examples
             pipeline.sparks = self.setting.sparks
             pipeline.boards = self.setting.boards
+            pipeline.place_kinds = self.setting.place_kinds
             pipeline.place_notes = self.setting.place_notes
             party = len(self._state.pcs(self._player_id))
             pipeline.place_foes = _waiting_foes(self.setting, party)

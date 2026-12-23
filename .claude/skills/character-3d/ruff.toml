@@ -1,0 +1,13 @@
+# These scripts are mostly tables of numbers and one-line shape formulas. At the project's 100
+# characters every table would become one number per line, so this folder gets its own width.
+extend = "../../../pyproject.toml"
+line-length = 200
+
+[format]
+skip-magic-trailing-comma = true
+
+[lint]
+ignore = ["E501", "E731", "B905"]
+
+[lint.isort]
+split-on-trailing-comma = false

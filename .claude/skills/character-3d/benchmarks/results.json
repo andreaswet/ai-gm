@@ -1,0 +1,63 @@
+{
+ "version": "1.0.0",
+ "characters": {
+  "dwarf": {
+   "megabytes": 5.9,
+   "triangles": 29989,
+   "texture_fill": 0.37,
+   "face_miss": 3.73,
+   "holes, %": 0.035,
+   "seconds": 66,
+   "worst_slide_mm": 1.5,
+   "worst_sink_mm": 3.9,
+   "worst_poke_percent": 2.79,
+   "worst_tear_mm": 139,
+   "failed": 0
+  },
+  "human": {
+   "megabytes": 5.3,
+   "triangles": 29986,
+   "texture_fill": 0.41,
+   "face_miss": 2.72,
+   "holes, %": 0.023,
+   "seconds": 52,
+   "worst_slide_mm": 0.3,
+   "worst_sink_mm": 4.0,
+   "worst_poke_percent": 4.25,
+   "worst_tear_mm": 129,
+   "failed": 0
+  },
+  "mallard": {
+   "megabytes": 5.8,
+   "triangles": 29978,
+   "texture_fill": 0.46,
+   "outline_front": 0.898,
+   "outline_back": 0.91,
+   "colour_front": 5.3,
+   "colour_back": 6.3,
+   "holes, %": 0.002,
+   "seconds": 63,
+   "worst_slide_mm": 5.8,
+   "worst_sink_mm": 3.6,
+   "worst_poke_percent": 2.52,
+   "worst_tear_mm": 34,
+   "failed": 0
+  },
+  "wolfkin": {
+   "megabytes": 5.7,
+   "triangles": 29974,
+   "texture_fill": 0.41,
+   "outline_front": 0.923,
+   "outline_back": 0.934,
+   "colour_front": 7.3,
+   "colour_back": 5.2,
+   "holes, %": 0.0,
+   "seconds": 57,
+   "worst_slide_mm": 24.1,
+   "worst_sink_mm": 4.8,
+   "worst_poke_percent": 6.4,
+   "worst_tear_mm": 86,
+   "failed": 0
+  }
+ }
+}

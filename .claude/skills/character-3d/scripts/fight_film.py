@@ -6,7 +6,8 @@ storyboard: {"place": glb, "hide": [name starts], "seconds": 12, "lamps": [...],
   "stops": [[second, how long]],                      a short freeze when a blow lands
   "cameras": [[from second, {fight_camera settings}]],
   "actors": [{"built": folder, "held": "sword", "acts": [[second, move, {"at": [x, z], "yaw": degrees, "to": [x, z]}]]}]}
-Paths in it start from --built, or else from where the storyboard lies. See benchmarks/fight.json.
+Paths in it start from --built, or else from where the storyboard lies. Weapons are taken from the folder "weapons"
+beside the character's folder. See benchmarks/fight.json.
 The first act and the first camera start at 0. A move that ends hands over to "guard", or to the one named in "then".
 "to" walks or runs there at the speed the move was made for; "face" is the way to look afterwards.
 """
@@ -30,8 +31,7 @@ class Actor:
         name = os.path.basename(os.path.normpath(folder))
         self.info = json.load(open(f"{folder}/{name}.json"))
         self.path = os.path.abspath(f"{folder}/{name}.glb")
-        weapons = a.get("weapons", os.path.join(folder, "..", "weapons"))
-        self.held = {("LeftGrip" if a["held"] == "bow" else "RightGrip"): os.path.abspath(f"{weapons}/{a['held']}.glb")}
+        self.held = {("LeftGrip" if a["held"] == "bow" else "RightGrip"): os.path.abspath(f"{folder}/../weapons/{a['held']}.glb")}
         self.line = self.plan(a["acts"])
 
     def plan(self, acts):

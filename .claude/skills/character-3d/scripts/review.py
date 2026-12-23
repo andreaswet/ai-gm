@@ -44,7 +44,7 @@ def bend(t):
 
 
 class Review:
-    def __init__(self, folder, style, place=None, held=None, weapons=None):
+    def __init__(self, folder, style, place=None, held=None):
         self.folder, self.name = folder, os.path.basename(os.path.normpath(folder))
         self.info = json.load(open(f"{folder}/{self.name}.json"))
         self.glb = os.path.abspath(f"{folder}/{self.name}.glb")
@@ -52,8 +52,8 @@ class Review:
         os.makedirs(self.out + "/raw", exist_ok=True)
         look = json.load(open(style or style_file(self.info["style"])))
         self.scene = dict(style=look["shader"], **look["light"])
-        self.weapons = weapons or os.path.join(folder, "..", "weapons")
-        self.held, self.place = held or self.info["held"], place
+        self.weapons = os.path.join(folder, "..", "weapons")
+        self.held, self.place = held or self.info["held"], place and os.path.abspath(place)
         self.h = self.info["height"]
 
     def raw(self, n):

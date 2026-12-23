@@ -178,7 +178,10 @@ def _attack(
     state.add(Entity("pc", "character", RS.new_character({"name": "Wren"})))
     orc = {"name": "Orc", "hp": 6, "max_hp": 6, "attack": 20, "damage": 2}
     state.add(Entity("orc", "character", orc))
-    state.party = ["pc"]
+    state.add(Entity("away", "character", RS.new_character({"name": "Ash"})))
+    state.add(Entity("lost", "character", {**RS.new_character({"name": "Fen"}), "dead": True}))
+    state.scene.present.append("lost")
+    state.party = ["pc", "away", "lost"]
     intent = {"kind": "freeform", "foes": [{"id": "orc"}], "surprise": list(surprise)}
     gm = FakeProvider([Completion(json.dumps({**intent, "board": board}), Usage(0, 0, 0.0))])
     narrator = FakeProvider([Completion("Steel rings.", Usage(0, 0, 0.0))] * 3)
@@ -201,6 +204,11 @@ def test_a_fight_here_is_fought_on_a_made_map() -> None:
     assert offered["environment"] == {"enum": ["hall", "orchard", "woods", "other"]}
     assert offered["features"]["items"] == {"enum": ["press", "shed"]}
     assert offered.keys() - {"environment", "reason"} == ask_schema([ORCHARD]).keys()
+
+
+def test_only_those_who_fight_get_a_start_square() -> None:
+    board, _ = _attack("orchard_farm", {"environment": "orchard", "reason": "x"})
+    assert board is not None and [len(side) for side in board["starts"].values()] == [1, 1]
 
 
 def test_a_kind_that_does_not_fit_the_place_is_neither_offered_nor_made() -> None:

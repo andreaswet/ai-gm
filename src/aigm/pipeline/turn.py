@@ -1847,8 +1847,12 @@ class TurnPipeline:
         if surprise:
             side = "foes" if any(f.id in surprise for f in foes) else "party"
             named = {**named, "start": f"{side}_ambush"}
-        party = len(state.pcs(self.player_id))
-        sides = (max(party, 1), len(foes))
+        fighting = [
+            pc
+            for pc in state.pcs(self.player_id)
+            if pc in state.scene.present and state.entities[pc].attrs.get("dead") is not True
+        ]
+        sides = (max(len(fighting), 1), len(foes))
         return make_map(kind, read_ask(kind, named, turn), sides, ways, dice)
 
     def _finish(

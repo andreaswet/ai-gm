@@ -20,4 +20,4 @@
 
 **Not decided here (for later):** tapping a square to move; light radius per square; a tool that drafts a grid from a map picture.
 
-**Status:** accepted
+**Status:** accepted; partly superseded by D-236 (code-made maps, floors, places that stay)

@@ -18,4 +18,4 @@
 
 **Why:** The book gives each character movement plus one action, in any order, and lets the movement be split. Ending the turn on Move made attack-then-retreat impossible and wasted moves. Keeping the used parts in code (golden rule 7) makes every press replayable from its seed and keeps the core rules-agnostic: the pipeline only sees that the same character's turn comes again. The cost is one more press (Done) and one more narration when a character acts without moving. This rules out the player ordering a whole turn in one go, and the AI deciding when a turn ends.
 
-**Status:** proposed
+**Status:** proposed; partly superseded by D-236 (one narration per press)

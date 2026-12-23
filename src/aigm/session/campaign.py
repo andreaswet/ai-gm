@@ -573,6 +573,8 @@ class SessionSummary:
     player characters first, then the place here, then other places by name (D-201)."""
     open_question: bool = False
     """Whether the latest turn ended with a question that invites a detail (D-201)."""
+    sailed: tuple[str, ...] = ()
+    """What the party sailed before its first turn, a line for each stretch (D-238)."""
 
 
 @dataclass(frozen=True)
@@ -1471,7 +1473,7 @@ class CampaignSession:
         """The most recent turn, or None before the first turn."""
         with self._open():
             latest = self._latest
-        return None if latest is None else self._view(latest)
+        return None if latest is None or latest.turn == 0 else self._view(latest)
 
     def latest_rolls(self) -> TurnRolls | None:
         """The dice rolled on the most recent turn, or None before the first turn."""
@@ -1767,8 +1769,9 @@ class CampaignSession:
         atlas = self.setting.atlas if self.setting is not None else None
         legs = self._latest.legs if self._latest is not None else ()
         refusal = ""
-        if self._state.turn == 0:
-            refusal = "The story has not begun yet"
+        party = self._state.party or [self._player_id]
+        if any(CREATION in self._state.entities[pc].attrs for pc in party):
+            refusal = "The characters are not ready yet"
         elif self._ended():
             refusal = "The campaign has ended"
         elif self._waiting_turn() is not None:
@@ -1808,9 +1811,9 @@ class CampaignSession:
         with self._open() as store:
             sea = self._ready_sea(clock)
             passage, _ = sea.passage(order, self._campaign_seed, until)
-            assert self._latest is not None  # an order is refused before the first turn
             state, leg, touched = sea.sailed(passage)
-            event = replace(self._latest, legs=[*self._latest.legs, leg])
+            latest = self._latest or Event(0, self._campaign_seed)  # before the first turn
+            event = replace(latest, legs=[*latest.legs, leg])
             store.save_legs(event, [state.entities[eid] for eid in touched])
             self._state, self._latest = state, event
             self._changed_past()
@@ -1908,7 +1911,8 @@ class CampaignSession:
         return people[::-1]
 
     def summary(self) -> SessionSummary:
-        with self._open():
+        with self._open() as store:
+            opening = store.opening()
             state = self._state
             waiting = self._waiting_turn() is not None
         lead = state.pcs(self._player_id)[0]  # a successor leads once the first fell (#406)
@@ -1943,6 +1947,7 @@ class CampaignSession:
             gear=self._gear(state),
             details=_details(state, state.pcs(self._player_id)),
             open_question=open_about(state, state.turn + 1) is not None,
+            sailed=_sailed(opening) if opening else (),
         )
 
     def _gear_label(self, button: str, actor: str | None) -> str:
@@ -2038,17 +2043,17 @@ class CampaignSession:
             if self._waiting_turn() is not None:
                 raise TurnWaitingError
             last = self._state.turn
-            if last == 0 or (turn is not None and turn != last):
-                raise LookupError("There is no such turn to undo.")
             latest = self._latest
-            if legs is not None and (latest is None or len(latest.legs) != legs):
+            if latest is None or (turn is not None and turn != last):
+                raise LookupError("There is no such turn to undo.")
+            if legs is not None and len(latest.legs) != legs:
                 raise LookupError("There is no such voyage to undo.")
-            if latest is not None and latest.legs:
+            if latest.legs:
                 return self._undo_leg(store, latest)
             touched = store.written_on(last)  # the records the undone turn wrote
             seen = dict.fromkeys(touched, 0)
             before = store.load_campaign()[3]
-            for event in store.iter_events():
+            for event in store.iter_events(after_turn=-1):
                 if event.turn == last:
                     break
                 old = {eid: _dump(before, eid) for eid in touched}
@@ -2067,7 +2072,7 @@ class CampaignSession:
     def _undo_leg(self, store: MemoryStore, latest: Event) -> None:
         *kept, undone = latest.legs
         before = store.load_campaign()[3]
-        for event in store.iter_events():
+        for event in store.iter_events(after_turn=-1):
             _replay(before, replace(event, legs=kept) if event.turn == latest.turn else event)
         touched = {d.target for d in undone.resolution.deltas} & before.entities.keys()
         entities = [before.entities[eid] for eid in sorted(touched)]
@@ -2078,15 +2083,17 @@ class CampaignSession:
     def _catch_up(self, store: MemoryStore) -> None:
         """Apply turns committed since this session last looked, in order."""
         state = None  # one copy for all the new turns, so a bad record leaves ours as it was
-        for event in store.iter_events(after_turn=self._state.turn):
+        after = -1 if self._latest is None else self._state.turn
+        for event in store.iter_events(after_turn=after):
             if state is None:
                 state = self._state.copy()
             party = state.party or [self._player_id]
             before = {pc: carried(state.entities[pc].attrs) for pc in party}
-            _replay(state, event)
+            _replay_turn(state, event)
             self._item_changes[event.turn] = _item_changes(state, before)
             self._latest = event
-            self._record_location(state)
+            self._record_location(state)  # where it was played, not where the ship then went
+            _replay_legs(state, event)
         if state is not None:
             self._state = state
 
@@ -2158,8 +2165,13 @@ class CampaignSession:
             if event.rolls
             else (),
             item_changes=self._item_changes.get(event.turn, ()),
-            sailed=tuple(" ".join(passage_text(leg.resolution)) for leg in event.legs),
+            sailed=_sailed(event),
         )
+
+
+def _sailed(event: Event) -> tuple[str, ...]:
+    """What was sailed after a turn, a line for each stretch."""
+    return tuple(" ".join(passage_text(leg.resolution)) for leg in event.legs)
 
 
 def _waiting_foes(setting: SettingPack, party: int) -> dict[str, list[Entity]]:
@@ -2180,11 +2192,19 @@ def _replayed(state: GameState, event: Event) -> GameState:
 def _replay(state: GameState, event: Event) -> None:
     """Apply ``event``'s logged deltas to ``state`` itself, as reopening a campaign does.
     One copy per delta made a long campaign slow to open (issue #322)."""
+    _replay_turn(state, event)
+    _replay_legs(state, event)
+
+
+def _replay_turn(state: GameState, event: Event) -> None:
     for delta in event.resolution.deltas if event.resolution else ():
         apply_recorded_in_place(state, delta)
     for delta in event.extracted:
         apply_recorded_in_place(state, delta)
     state.turn = event.turn
+
+
+def _replay_legs(state: GameState, event: Event) -> None:
     for leg in event.legs:
         for delta in leg.resolution.deltas:
             apply_recorded_in_place(state, delta)

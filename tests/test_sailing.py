@@ -16,10 +16,12 @@ from aigm.core import Entity, GameState, apply_delta
 from aigm.core.state import Scene
 from aigm.core.terrain import distance
 from aigm.dice import Dice
+from aigm.llm.fake import FakeProvider
 from aigm.llm.prompts import load_fragment
 from aigm.pipeline.apply import _apply_checked
 from aigm.pipeline.charts import here_on_map, map_brief
 from aigm.pipeline.passages import berth, course, helm_of, passages_brief, ship_spot, with_way
+from aigm.pipeline.turn import Providers
 from aigm.ruleset import Action, IntentError, StateDelta
 from aigm.rulesets.d20_dr import D20DR, with_rules_pack
 from aigm.rulesets.d20_dr.sheet import DAY, HOUR
@@ -452,9 +454,43 @@ def test_an_order_that_cannot_be_sailed_is_refused(game: CampaignSession) -> Non
     ):
         with pytest.raises(IntentError, match=why):
             game.plot(order, clock)
+
+
+def test_a_new_campaign_sails_before_its_first_turn(game: CampaignSession, tmp_path: Path) -> None:
     game.undo_turn()
-    with pytest.raises(IntentError, match="not begun"):
-        game.plot(Order("thorn_landing"), 0)
+    start, view = game._state.to_json(), game.sea_view()
+    assert game.latest() is None and view is not None and not view.refusal
+    first = game.stop_ship(Order("thorn_landing"), view.clock, view.clock + 5 * HOUR)
+    middle = game._state.to_json()
+    game.stop_ship(Order(), view.clock + 5 * HOUR, view.clock + 9 * HOUR)
+    data = tmp_path / "data"
+    again = _open(game, data)
+    assert again._state.to_json() == game._state.to_json() and again.sea_view() == game.sea_view()
+    assert again.latest() is None and again.history() == []  # still not a turn
+    assert len(again.summary().sailed) == 2 and again.summary().sailed[0] == " ".join(first)
+    before = again._state.to_json()
+
+    with again._open() as store:
+        brief = passages_brief(store.opening(), "$lines")
+    assert brief.count("- The Gull sails ") == 2
+    models: list[Providers] = []
+    again._providers_factory = lambda line: models.append(fake_providers(line)) or models[-1]
+    again.play_turn("I ask the crew how it went.")
+    for model in (models[0].intent, models[0].narrator):  # both hear of the voyage
+        assert isinstance(model, FakeProvider)
+        assert "toward Thorn Landing." in json.dumps(model.calls[0].messages)
+    played = _open(game, data)
+    assert played.latest().sailed == () and len(played.summary().sailed) == 2  # type: ignore[union-attr]
+    assert played._state.to_json() == again._state.to_json()
+
+    played.undo_turn(1, legs=0)
+    assert played._state.to_json() == before and played.latest() is None
+    played.undo_turn(0, legs=2)
+    assert played._state.to_json() == middle == _open(game, data)._state.to_json()
+    played.undo_turn(0, legs=1)
+    assert played._state.to_json() == start == _open(game, data)._state.to_json()
+    with pytest.raises(LookupError):
+        played.undo_turn(0, legs=0)
 
 
 def test_the_next_turn_hears_of_the_voyage(game: CampaignSession) -> None:
@@ -492,6 +528,8 @@ def test_a_start_gives_the_party_its_own_ship(tmp_path: Path) -> None:
         )
 
     made = begin("made.sqlite3", build=True)  # heroes made step by step keep the ship too
+    unmade = made.sea_view()
+    assert unmade is None or unmade.refusal == "The characters are not ready yet"
     for pc in made._pcs():
         for action in ("start_over", "roll_rest", "finish"):
             made.create_step(pc, action)
@@ -503,7 +541,7 @@ def test_a_start_gives_the_party_its_own_ship(tmp_path: Path) -> None:
 
     game = begin("a.sqlite3")
     view = game.sea_view()
-    assert view is not None and view.refusal == "The story has not begun yet"
+    assert view is not None and not view.refusal  # it can sail at once
     crew = [game._state.entities[pc].attrs for pc in game._pcs()]
     assert [(c["own_ship"], c["captain"]) for c in crew] == [("gull", True), ("gull", False)]
     game.play_turn("We cast off.")

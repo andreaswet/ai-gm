@@ -413,7 +413,7 @@ def test_sailing_on_the_map(server: str, browser: object, size: str) -> None:
         rules_pack="sea",
         data_dir=data,
         start="own_ship",
-    ).play_turn("I look out over the harbour.")
+    )
     width, height = SIZES[size]
     page = browser.new_page(viewport={"width": width, "height": height})
     if size == "desktop":  # sailing works in a browser that blocks storage

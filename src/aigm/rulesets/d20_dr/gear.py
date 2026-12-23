@@ -11,7 +11,8 @@
   ``backfire`` damage dice and/or ``broken``, ``text``).
 - ``[foes.<kind>]``: a foe sheet (D-054 for this ruleset): ``hp``, ``morale`` (none =
   never breaks), ``armor``, ``dr_to_hit``, ``dr_to_defend``, ``per_round`` attacks, the
-  ``attacks`` rows (``name``, ``damage``, ``gun``, ``area``, ``on_hit``, ``text``),
+  ``attacks`` rows (``name``, ``damage``, ``gun``, ``range`` in feet, ``area``, ``on_hit``,
+  ``text``),
   ``creature``, ``leader``, ``rise``, ``terrify``, ``text``.
 - Weapons may have an ``on_hit`` row too. Conditions, ``on_hit``, ``rise`` and ``terrify``:
   see :mod:`aigm.rulesets.d20_dr.effects`.
@@ -87,6 +88,8 @@ class FoeAttack:
     area: bool = False
     """It strikes every player character present, each defending on their own."""
     on_hit: OnHit | None = None
+    range: int = 0
+    """Feet it goes on a fight board; 0: as the weapon of its name, else see ``ground``."""
 
 
 @dataclass(frozen=True)
@@ -208,6 +211,7 @@ def _foe(kind: str, row: dict[str, Any], conditions: dict[str, Condition]) -> Fo
             text=str(a.get("text", "")),
             area=_bool(a, "area", where),
             on_hit=read_on_hit(a.get("on_hit"), f"{where}.attacks", conditions),
+            range=_int(a, "range", where),
         )
         for a in row["attacks"]
     )

@@ -435,6 +435,7 @@ class BoardView:
     """The squares the character whose turn it is can still walk to this turn."""
     size: int
     picture: bool
+    unit: str = "m"
 
 
 @dataclass(frozen=True)
@@ -1662,7 +1663,8 @@ class CampaignSession:
             and self.setting is not None
             and any(b.id == board.id and b.picture for b in self.setting.boards)
         )
-        return BoardView(board, tuple(markers), reach_squares, int(data.get("size", 2)), picture)
+        size, unit = int(data.get("size", 2)), str(data.get("unit", "m"))
+        return BoardView(board, tuple(markers), reach_squares, size, picture, unit)
 
     def board_picture(self, board_id: str) -> tuple[bytes, str] | None:
         return self.setting.read_board_picture(board_id) if self.setting is not None else None

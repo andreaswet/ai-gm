@@ -11,9 +11,13 @@ from typing import TYPE_CHECKING
 from aigm.core.names import entity_title
 from aigm.ruleset import JSON, Action, Bar, Button, Foe, IntentError, Panel, PanelRow
 from aigm.rulesets.d20_dr import effects, fight, sheet
+from aigm.rulesets.d20_dr.ground import UNIT, Ground
+from aigm.rulesets.d20_dr.sheet import Changes
 
 if TYPE_CHECKING:
     from aigm.rulesets.d20_dr import D20DR
+
+Options = tuple[tuple[str, str], ...]
 
 
 def luck_bar(char: JSON) -> tuple[Bar, ...]:
@@ -89,7 +93,45 @@ def _treat_button(rules: D20DR, actor: str, state: JSON) -> Button | None:
     )
 
 
-def buttons(rules: D20DR, actor: str, state: JSON) -> tuple[Button, ...]:
+def _in_reach(rules: D20DR, ground: Ground, actor: str, state: JSON, foes: Options) -> Options:
+    """The foes the character can attack this turn: a shot from here, a blow after walking."""
+    changes = Changes(state)
+    char = changes[actor]
+    limit = fight.hand_feet(rules.pack, ground.move, char)
+    weapon = fight.weapon_in_hand(rules.pack, char)
+    shoots = weapon is not None and weapon.ranged
+    spots = [None] if shoots else ground.spots(actor, rules.steps_left(changes, ground, actor))
+    return tuple(
+        f for f in foes if any(ground.in_range(actor, f[0], limit, spot) for spot in spots)
+    )
+
+
+def _move_buttons(
+    rules: D20DR, ground: Ground, actor: str, state: JSON, foes: Options
+) -> tuple[Button, Button]:
+    char = state["entities"][actor]
+    who = entity_title(char) or actor
+    held = fight.held(rules.pack, char, int(state.get("clock", 0)))
+    why = (
+        f"{who} is {held} and can't move."
+        if held
+        else ""
+        if ground.left(actor)
+        else f"{who} has no movement left this turn."
+    )
+    far = tuple(f for f in foes if ground.feet(actor, f[0]))
+    near = why or ("" if far else "Every foe is already close.")
+    return (
+        Button("move_in", "Move closer", not near, near, far or foes),
+        Button("move_away", "Move away", not why, why),
+    )
+
+
+def buttons(
+    rules: D20DR, actor: str, state: JSON, ground: Ground | None = None
+) -> tuple[Button, ...]:
+    """The actor's buttons in a fight. On a board (``ground``) moving doesn't end the turn,
+    so there is a button that does."""
     chars = state["entities"]
     char = chars[actor]
     clock = int(state.get("clock", 0))
@@ -100,8 +142,20 @@ def buttons(rules: D20DR, actor: str, state: JSON) -> tuple[Button, ...]:
     if up:
         label = f"Attack with the {weapon.name}" if weapon else "Attack"
         reason = f"The {weapon.name} is not loaded" if unloaded and weapon else ""
-        out.append(Button("attack", label, not reason, reason, up, group="attack"))
-        if weapon is not None and weapon.close is not None and not unloaded:
+        targets = up
+        if ground is not None and not reason:
+            targets = _in_reach(rules, ground, actor, state, up)
+            if not targets:
+                shoots = weapon is not None and weapon.ranged
+                reason = (
+                    "No foe is in range and in sight: move closer first."
+                    if shoots
+                    else "No foe is within reach this turn: move closer first."
+                )
+        out.append(Button("attack", label, not reason, reason, targets or up, group="attack"))
+        if ground is not None:  # code knows who is close, so one attack button is enough
+            out.extend(_move_buttons(rules, ground, actor, state, up))
+        elif weapon is not None and weapon.close is not None and not unloaded:
             out.append(
                 Button(
                     "attack_close", f"Fire the {weapon.name} up close", options=up, group="attack"
@@ -123,6 +177,8 @@ def buttons(rules: D20DR, actor: str, state: JSON) -> tuple[Button, ...]:
     treat = _treat_button(rules, actor, state)
     if treat is not None:
         out.append(treat)
+    if ground is not None:
+        out.append(Button("end_turn", "End turn"))
     return tuple(out)
 
 
@@ -134,19 +190,40 @@ def panel(rules: D20DR, actor: str, state: JSON) -> Panel | None:
         return None  # a sea fight is played by ship turns (D-124)
     clock = int(state.get("clock", 0))
     fight_now = person_fight(state)
-    ids = [*party_here(state, actor), *((fight_now or {}).get("foes") or ())]
+    party = party_here(state, actor)
+    ground = rules.ground(Changes(state), fight_now, party)
+    ids = [*party, *((fight_now or {}).get("foes") or ())]
+
+    up = ground.standing() if ground is not None else {}
+
+    def detail(eid: str) -> str:
+        """How they are; on a board also how far each is from the actor, and what the actor
+        can still walk."""
+        word = state_word(rules, chars[eid], clock)
+        if ground is None or eid not in up:
+            return word
+        word = word.removeprefix("standing, ")  # a condition says enough, and rows are short
+        if eid != actor:
+            away = ground.feet(actor, eid)
+            return f"{word}, {away} {UNIT} away" if away else word
+        if fight.held(rules.pack, chars[eid], clock):
+            return word
+        return f"{word}, {ground.left(actor) * ground.move.square} {UNIT} left to move"
+
     rows = tuple(
         PanelRow(
             eid,
             entity_title(chars[eid]) or eid,
-            state_word(rules, chars[eid], clock),
+            detail(eid),
             rules.health(chars[eid]),
         )
         for eid in dict.fromkeys(ids)
         if isinstance(chars.get(eid), dict)
     )
     if fight_now:
-        return Panel(f"Round {fight_now.get('round', 1)}", rows, buttons(rules, actor, state))
+        return Panel(
+            f"Round {fight_now.get('round', 1)}", rows, buttons(rules, actor, state, ground)
+        )
     treat = _treat_button(rules, actor, state)
     if treat is None:
         return None
@@ -167,6 +244,8 @@ def press(rules: D20DR, actor: str, button: str, option: str | None, state: JSON
     if button in ("attack", "attack_close"):
         params: JSON = {"target": option, "close": button == "attack_close"}
         return Action("attack", actor, params, foes)
+    if button in ("move_in", "move_away"):
+        return Action("move", actor, {"toward": option} if button == "move_in" else {}, foes)
     if button.startswith("rest_"):
         return Action("rest", actor, {"length": button.removeprefix("rest_")}, foes)
     if button == "treat":

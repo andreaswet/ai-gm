@@ -8,7 +8,8 @@
   them easier to hit), ``damage`` (added to what their attacks deal), ``soak`` (dice
   taken off each hit on them, on top of armor), ``fixed_dr`` (they attack and defend
   at this DR), ``fragile`` (it ends when they attack or are hurt), ``attacks`` (how
-  many attacks they make in a turn) and ``fight_only`` (it ends with the fight). A
+  many attacks they make in a turn), ``no_move`` (they can't walk on a fight board) and
+  ``fight_only`` (it ends with the fight). A
   negative ``dr`` makes every test easier.
 - An ``on_hit`` row on a weapon or a foe's attack: the one hit tests ``ability`` against
   ``dr`` (a creature rolls a plain d20) or suffers ``condition`` (for ``rounds``, or until
@@ -46,6 +47,7 @@ class Condition:
     fragile: bool = False
     attacks: int = 0
     fight_only: bool = False
+    no_move: bool = False
 
 
 @dataclass(frozen=True)
@@ -93,6 +95,7 @@ def read_conditions(data: dict[str, Any]) -> dict[str, Condition]:
             soak=soak,
             fragile=row.get("fragile") is True,
             fight_only=row.get("fight_only") is True,
+            no_move=row.get("no_move") is True,
             **numbers,
         )
     return out

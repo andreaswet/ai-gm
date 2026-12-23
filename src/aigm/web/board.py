@@ -174,7 +174,7 @@ def _description(view: BoardView) -> str:
         f"{m.name} at {square_name(m.square)}{' (acting now)' if m.current else ''}"
         for m in view.markers
     )
-    return f"{view.board.width} by {view.board.height} squares of {view.size} m. {where}."
+    return f"{view.board.width} by {view.board.height} squares of {view.size} {view.unit}. {where}."
 
 
 def board_tags(board: Board) -> list[str]:

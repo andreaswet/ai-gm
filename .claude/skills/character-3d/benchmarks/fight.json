@@ -13,7 +13,7 @@
   "actors": [
     {"built": "human", "held": "sword", "acts": [[0, "guard", {"at": [-2.3, 0], "yaw": 90}], [0.8, "hit"], [2.7, "run", {"to": [-1.45, 0], "face": 90}], [3.05, "attack", {"yaw": 90}], [9.2, "idle", {"yaw": 60}]]},
     {"built": "wolfkin", "held": "spear", "acts": [[0, "guard", {"at": [0, 0], "yaw": -90}], [0.5, "attack"], [3.35, "hit"], [5.55, "hit"], [6.95, "die"]]},
-    {"built": "dwarf", "held": "axe", "acts": [[0, "guard", {"at": [3.0, -1.7], "yaw": -60}], [3.9, "run", {"to": [0.80, -0.80], "face": -45}], [5.2, "attack", {"yaw": -45}], [9.4, "idle", {"yaw": 60}]]},
+    {"built": "dwarf", "held": "axe", "acts": [[0, "guard", {"at": [3.0, -1.7], "yaw": -60}], [3.6, "run", {"to": [0.80, -0.80], "face": -45}], [5.2, "attack", {"yaw": -45}], [9.4, "idle", {"yaw": 60}]]},
     {"built": "mallard", "held": "short_sword", "acts": [[0, "guard", {"at": [2.7, 1.45], "yaw": -110}], [4.5, "run", {"to": [0.95, 0.55], "face": -120}], [6.0, "heavy_attack", {"yaw": -120}], [9.0, "idle", {"yaw": -40}]]}
   ]
 }

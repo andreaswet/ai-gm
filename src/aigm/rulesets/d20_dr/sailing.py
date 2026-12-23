@@ -12,16 +12,19 @@ midnight; and the encounter die is thrown for the calendar day, from dice seeded
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from itertools import accumulate, pairwise
 
+from aigm.core.state import IN_SIGHT_OF
 from aigm.core.terrain import Point, along, bearing, distance
 from aigm.dice import Dice, Roll
 from aigm.ruleset import JSON, Passage, Resolution, StateDelta
 from aigm.rulesets.d20_dr import sheet, voyage, yard
+from aigm.rulesets.d20_dr.pets import free_id
 from aigm.rulesets.d20_dr.sea import HEADINGS, Sea
 from aigm.rulesets.d20_dr.sheet import DAY, HOUR, Changes
+from aigm.rulesets.d20_dr.ships import ShipType
 
 COURSE = "course"
 AT = "at"
@@ -75,15 +78,46 @@ def _run(sea: Sea, held: JSON, block: JSON, course: JSON, clock: int) -> _Run:
     )
 
 
-def _met(sea: Sea, seed: int, ship: str, day: int) -> tuple[list[Roll], int | None]:
-    """The encounter die of a calendar day, and the clock time something is met, if at all."""
+def _met(sea: Sea, seed: int, ship: str, day: int) -> tuple[Dice, int | None]:
+    """The dice of a calendar day with its encounter die thrown, and the clock time something
+    is met, if at all."""
     text = f"{seed}:{ship}:sea:{day}"
     dice = Dice(int.from_bytes(hashlib.sha256(text.encode()).digest()[:8], "big") >> 1)
     (rolled,) = dice.roll(1, sea.encounter, label="sea encounter")
     if rolled != 1:
-        return dice.log, None
+        return dice, None
     (hour,) = dice.roll(1, DAY // HOUR, label="hour of the encounter")
-    return dice.log, day * DAY + hour * HOUR
+    return dice, day * DAY + hour * HOUR
+
+
+def _meet(
+    sea: Sea, types: Mapping[str, ShipType], changes: Changes, ship: str, held: JSON, dice: Dice
+) -> str:
+    """What is met (D-246): a meeting of the pack's that the party hasn't had, in words for
+    the game master, or "" when none is left. Its ships become places in sight of ``ship``."""
+    fleet = [changes[eid].get("ship") for eid in changes.ids()]  # any ship the party has had
+    had = {m for block in fleet if isinstance(block, dict) for m in block.get("met", [])}
+    rows = [m for m in sea.meetings if m.id not in had]
+    seen = False
+    words = ""
+    if rows:
+        (n,) = dice.roll(1, sum(m.weight for m in rows), label="what is met")
+        reach = accumulate(m.weight for m in rows)
+        row = next(m for m, top in zip(rows, reach, strict=True) if n <= top)
+        held["met"] = [*held.get("met", []), row.id]
+        made = []
+        for kind, number in row.ships:
+            count = max(1, sheet.roll(dice, number, f"number of {types[kind].name}"))
+            for i in range(count):
+                eid = free_id(changes, kind)
+                label = types[kind].name + (f" {i + 1}" if count > 1 else "")
+                place = {"kind": "place", "scale": "area", "label": label, IN_SIGHT_OF: ship}
+                changes.create(eid, {**place, "ship": {"type": kind}})
+                made.append(f"{label} ({eid})")
+                seen = seen or "monster" not in types[kind].traits
+        words = row.text + (f" Its ships: {', '.join(made)}." if made else "")
+    changes.notes.append("A sail is sighted." if seen else "Something happens at sea.")
+    return words
 
 
 def ahead(course: JSON | None) -> tuple[Point, ...]:
@@ -130,6 +164,7 @@ def sail(
     seed: int,
     until: int | None = None,
     aboard: Sequence[str] = (),
+    types: Mapping[str, ShipType] | None = None,
 ) -> Passage:
     """Sail to the first event or to ``until``; see :meth:`aigm.ruleset.Sails.sail`. When
     someone ``aboard`` bleeds to death, that is an event too."""
@@ -137,11 +172,14 @@ def sail(
     yard.stamp(changes, ship)
     if changes[ship].pop("inside", None) is not None:
         changes.deltas.append(StateDelta("remove", ship, "inside"))  # out of every land's region
+    for eid in changes.ids():
+        if changes[eid].get(IN_SIGHT_OF) == ship:  # what was met falls behind
+            changes.deltas.append(StateDelta("remove", eid, IN_SIGHT_OF))
     held = dict(changes[ship].get("ship") or {})
     run = _run(sea, held, {**block, **held}, course, start)
     rolls: list[Roll] = []
     facts = []
-    stop = "ordered"
+    stop, met = "ordered", ""
     dying = [due for eid in aboard if (due := sheet.dies_at(changes[eid])) and due > start]
     last = min(t for t in (until, *dying) if t is not None) if dying else until
     while stop == "ordered" and (last is None or run.clock < last):
@@ -153,9 +191,7 @@ def sail(
             stop = "event"
         if now % HOUR:
             continue
-        thrown, at = _met(sea, seed, ship, (now - 1) // DAY) if sea.encounter else ([], None)
-        if at == now or (at is None and now % DAY == 0):
-            rolls += thrown  # shown once the day's die is settled, so it gives nothing away
+        dice, at = _met(sea, seed, ship, (now - 1) // DAY) if sea.encounter else (Dice(0), None)
         if now % DAY == 0:
             if out := voyage.use_stores(held):
                 stop = "arrived" if run.arrived else "event"
@@ -163,7 +199,9 @@ def sail(
             facts.append((now, voyage.stores_left(held)))
         if at == now:
             stop = "met"
-            notes.append("Something is met at sea.")
+            met = _meet(sea, types or {}, changes, ship, held, dice)
+        if at == now or (at is None and now % DAY == 0):
+            rolls += dice.log  # shown once the day's die is settled, so it gives nothing away
 
     way: list[Point] = [(x, y) for x, y in course["way"]]
     spot = along(way, run.done // DAY)
@@ -188,8 +226,9 @@ def sail(
     changes.tick(run.clock - start)
     sheet.bleed_out(changes, aboard)
     marks = [*run.marks, (run.clock, run.done)]
+    details = {"notes": notes, "stop": stop, **({"met": met} if met else {})}
     return Passage(
-        Resolution(True, summary, deltas=changes.deltas, details={"notes": notes, "stop": stop}),
+        Resolution(True, summary, deltas=changes.deltas, details=details),
         tuple(rolls),
         run.clock,
         stop,

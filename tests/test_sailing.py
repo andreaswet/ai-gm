@@ -211,16 +211,83 @@ def test_the_encounter_die_is_thrown_for_the_day_and_kept_quiet_until_it_settles
     for seed in range(30):
         _, done = _sail(rules, state, held, seed)
         if done.stop == "met":
-            assert [r.label for r in done.rolls][-1] == "hour of the encounter"
-            hour = done.rolls[-1].results[0]
+            labels = [r.label for r in done.rolls]
+            thrown = labels[labels.index("hour of the encounter") - 1 :]
+            assert thrown[2] == "what is met"
+            hour = done.rolls[-len(thrown) + 1].results[0]
             assert done.clock % DAY == hour * HOUR % DAY
             early, before = _sail(rules, state, held, seed, done.clock - 1)
             assert before.rolls == done.rolls[: len(before.rolls)]
-            assert len(before.rolls) == len(done.rolls) - 2
+            assert len(before.rolls) == len(done.rolls) - len(thrown)
             assert _sail(rules, early, early.entities["gull"].attrs["ship"]["course"], seed)[1].stop
             break
     else:
         pytest.fail("no day met anything")
+
+
+def test_the_day_picks_what_is_met_and_its_ships_are_real(pack: SettingPack, rules: D20DR) -> None:
+    state = _state(pack, rules)
+    corner = pack.atlas.maps["isles"].point((13, 0))  # type: ignore[union-attr]
+    held = _course(pack, rules, state, None, corner, (100000, 100000), corner)
+    seen = set()
+    for seed in range(60):
+        after, done = _sail(rules, state, held, seed)
+        if done.stop != "met":
+            continue
+        cut, _ = _sail(rules, state, held, seed, done.clock // 2)  # a stop changes nothing
+        again, _ = _sail(rules, cut, cut.entities["gull"].attrs["ship"]["course"], seed)
+        assert again.to_json() == after.to_json()
+        gull = after.entities["gull"].attrs["ship"]
+        (row,) = gull["met"]
+        seen.add(row)
+        sighted = after.places_in_sight(after.place_chain("gull"))
+        meeting = next(m for m in rules.pack.sea.meetings if m.id == row)  # type: ignore[union-attr]
+        assert done.resolution.details["met"].startswith(meeting.text)
+        assert {e.attrs["ship"]["type"] for e in sighted} == {k for k, _ in meeting.ships}
+        sail = "A sail is sighted." in done.resolution.details["notes"]
+        assert sail == (row in ("trader", "fishers"))
+        assert meeting.text not in " ".join(done.resolution.details["notes"])
+        for ship in sighted:  # it can be fought, and falls behind when the party sails on
+            turn = Action("ship_turn", "ann", {"target": ship.id, "moves": ["ahead"], "orders": []})
+            if row == "trader":
+                assert rules.resolve(turn, after.to_json(), Dice(1)).deltas
+        gone, _ = _sail(rules, after, gull["course"], seed, done.clock + 1)
+        assert not gone.places_in_sight(gone.place_chain("gull"))
+        assert all(e.id in gone.entities for e in sighted)
+    assert seen == {"trader", "fishers", "wreckage", "beast"}
+
+
+def test_a_ship_met_and_taken_sails_on_from_where_it_was_met(
+    pack: SettingPack, rules: D20DR
+) -> None:
+    state = _state(pack, rules)
+    corner = pack.atlas.maps["isles"].point((13, 0))  # type: ignore[union-attr]
+    held = _course(pack, rules, state, None, corner, (100000, 100000), corner)
+    for seed in range(60):
+        after, done = _sail(rules, state, held, seed)
+        if "cog-1" in after.entities:
+            break
+    after.scene.location = "cog-1"
+    taken = rules.resolve(Action("take_command", "ann"), after.to_json(), Dice(1))
+    for delta in taken.deltas:
+        after = _apply_checked(rules, after, delta)
+    helm = helm_of(rules, after, pack.atlas)
+    assert helm is not None and helm.ship == "cog-1" and pack.atlas is not None
+    assert helm.point == tuple(after.entities["gull"].attrs["at"]["point"])
+    assert ship_spot(after, pack.atlas, helm) == (pack.atlas.maps["isles"], helm.point)
+    assert not after.places_in_sight(after.place_chain("cog-1"))
+
+
+def test_nothing_is_met_twice(pack: SettingPack, rules: D20DR) -> None:
+    state = _state(pack, rules)
+    every = [m.id for m in rules.pack.sea.meetings]  # type: ignore[union-attr]
+    state.entities["gull"].attrs["ship"]["met"] = every[1:]
+    old = {"scale": "area", "ship": {"type": "cog", "met": every[:1]}}
+    state.entities["old"] = Entity("old", "place", old)  # a ship the party had before
+    corner = pack.atlas.maps["isles"].point((13, 0))  # type: ignore[union-attr]
+    held = _course(pack, rules, state, None, corner, (100000, 100000), corner)
+    met = [d for s in range(30) if (d := _sail(rules, state, held, s)[1]).stop == "met"]
+    assert met and all("met" not in d.resolution.details for d in met)  # the GM's to make up
 
 
 def test_turning_at_sea_starts_from_the_exact_spot(pack: SettingPack, rules: D20DR) -> None:
@@ -501,7 +568,7 @@ def test_a_new_campaign_sails_before_its_first_turn(game: CampaignSession, tmp_p
 def test_the_next_turn_hears_of_the_voyage(game: CampaignSession) -> None:
     clock = game.sea_view().clock  # type: ignore[union-attr]
     game.stop_ship(Order("thorn_landing"), clock, clock + 5 * HOUR)
-    brief = passages_brief(game._latest, load_fragment("sailed", 2))
+    brief = passages_brief(game._latest, load_fragment("sailed", 3))
     assert "- The Gull sails " in brief and "toward Thorn Landing." in brief
     assert passages_brief(None, "x") == ""
     game.play_turn("I ask the crew how it went.")
@@ -580,7 +647,9 @@ def test_a_meeting_waits_for_the_story(game: CampaignSession) -> None:
     end = game.voyage(Order("thorn_landing"), 0).track[-1][0]
     game.stop_ship(Order("thorn_landing"), 0, end)
     view = game.sea_view()
-    assert view is not None and view.stop == "met" and view.lines[-1] == "Something is met at sea."
+    assert view is not None and view.stop == "met"
+    assert view.lines[-1] in ("Something happens at sea.", "A sail is sighted.")
+    assert "What is met: " in passages_brief(game._latest, "$lines")
     assert view.tell.startswith("(At sea) Something is met on the way.")
     with pytest.raises(IntentError, match="the story goes on there"):
         game.plot(Order("thorn_landing"), end)

@@ -253,7 +253,7 @@ function offer() {
       button: "Back to the story",
       say: sea.tell,
       tells: true,
-      hint: "The GM tells what you meet.",
+      hint: "The GM tells what it is.",
     };
   if (sea.refusal)
     return {

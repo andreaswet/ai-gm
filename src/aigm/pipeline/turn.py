@@ -563,7 +563,7 @@ class TurnPrompts:
     """How to handle a hidden piece at its site, added to the narrator's brief (D-127)."""
     shut: str = field(default_factory=lambda: load_fragment("shut", 1))
     refused: str = field(default_factory=lambda: load_fragment("refused", 1))
-    sailed: str = field(default_factory=lambda: load_fragment("sailed", 2))
+    sailed: str = field(default_factory=lambda: load_fragment("sailed", 3))
     ruled: str = field(default_factory=lambda: load_fragment("ruled", 1))
     """What code stopped this turn before the narrator told it (D-222)."""
     """What code refused last turn that the story may have shown (#867)."""

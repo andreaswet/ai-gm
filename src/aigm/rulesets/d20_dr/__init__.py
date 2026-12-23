@@ -16,6 +16,7 @@ from pathlib import Path
 
 from aigm.core import CLOCK_TARGET, hexes
 from aigm.core.board import Square, parse_square, square_name
+from aigm.core.state import IN_SIGHT_OF
 from aigm.dice import Dice
 from aigm.ruleset import (
     DANGER_WORDS,
@@ -1176,6 +1177,12 @@ class D20DR:
             return Resolution(False, f"{who} is not aboard a ship")
         if state.get("fight"):
             return Resolution(False, f"{who} can't take command mid-fight")
+        near = changes[here].get(IN_SIGHT_OF)
+        if near in changes:  # met at sea: it lies where the ship it was met from does
+            for key in (sailing.AT, "inside"):
+                if key in changes[near]:
+                    changes.set(here, key, changes[near][key])
+            changes.deltas.append(StateDelta("remove", here, IN_SIGHT_OF))
         self._own(changes, here, self._pcs(state, action.actor), action.actor)
         name = changes.name(here)
         return Resolution(True, f"{who} takes command of {name}", deltas=changes.deltas)
@@ -1306,7 +1313,7 @@ class D20DR:
     def sail(self, state: JSON, course: JSON, seed: int, until: int | None = None) -> Passage:
         sea, changes, ship, block = self._under_sail(state)
         aboard = [eid for eid in state["scene"]["present"] if eid in changes]
-        return sailing.sail(sea, changes, ship, block, course, seed, until, aboard)
+        return sailing.sail(sea, changes, ship, block, course, seed, until, aboard, self.pack.ships)
 
     def arrival(self, state: JSON, course: JSON) -> int:
         sea, changes, _, block = self._under_sail(state)

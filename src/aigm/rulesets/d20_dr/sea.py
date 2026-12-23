@@ -15,11 +15,15 @@ The pack's ``[sea]`` table:
   ``storm`` with a ``damage`` roll), and ``text``.
 - Voyages and the crew (D-123): ``slow_headings`` (compass words) and ``slow`` (hexes a
   day lost on them, at least 1 a day left), ``encounter`` (die sides rolled each day at
-  sea; a 1 means the GM brings something in, D-119), ``out_of`` (crew skill change while
+  sea; a 1 means something is met), ``out_of`` (crew skill change while
   a store is out, such as ``{ food = -1, water = -3, rum = -5 }``), ``damaged`` (``[[pct,
   change], ...]``: crew skill change at or below that share of max HP, the lowest share
   that applies), ``short_handed`` (crew skill change below the least crew) and ``morale``
   (a morale roll of 2d6 + crew skill under this fails).
+- ``[sea.meetings.<id>]``: what may be met on a map with a chart (D-246), each once a
+  campaign: ``text`` (a few words for the GM), ``weight`` (default 1) and ``ships`` (how many
+  of each ship type, such as ``{ cog = 1, skiff = "d4" }``). With none left, the GM makes
+  something up.
 - ``hex``: how long one hex of a ship's speed is, in the setting map's unit, for sailing
   freely on a map with a chart (D-238). Left out, ships sail by the day on every map.
 - Repairs, careening, upgrades and the crew's spirits: see ``yard``.
@@ -258,6 +262,18 @@ class Sinking:
 
 
 @dataclass(frozen=True)
+class Meeting:
+    """Something met at sea, once a campaign (D-246)."""
+
+    id: str
+    text: str
+    """A few words for the game master."""
+    weight: int = 1
+    ships: tuple[tuple[str, Roll], ...] = ()
+    """How many ships of each type it brings."""
+
+
+@dataclass(frozen=True)
 class Sea:
     width: int = 16
     height: int = 12
@@ -272,6 +288,7 @@ class Sea:
     slow_headings: tuple[str, ...] = ()
     slow: int = 0
     encounter: int = 0
+    meetings: tuple[Meeting, ...] = ()
     hex: int = 0
     out_of: tuple[tuple[str, int], ...] = ()
     damaged: tuple[tuple[int, int], ...] = ()
@@ -340,7 +357,7 @@ def read(data: Mapping[str, Any]) -> Sea | None:
         raise ValueError(f"{where}.wind must be true or false")
     if sea.get("wind") and not winds:
         raise ValueError(f"{where}: the wind rules need a [[sea.winds]] table")
-    crew = _crew(sea, where)
+    crew = _crew(sea, where, data.get("ships", {}))
     return Sea(
         **numbers,
         **crew,
@@ -366,6 +383,20 @@ HEADINGS = (
 STORES = ("food", "water", "rum")
 
 
+def _meetings(sea: Mapping[str, Any], types: Mapping[str, Any]) -> tuple[Meeting, ...]:
+    out = []
+    for mid, row in sea.get("meetings", {}).items():
+        at = f"sea.meetings.{mid}"
+        if not isinstance(row, dict) or not str(row.get("text", "")).strip():
+            raise ValueError(f"{at} needs a text")
+        met = row.get("ships", {})
+        if not isinstance(met, dict) or any(k not in types for k in met):
+            raise ValueError(f"{at}.ships gives a number by ship type")
+        ships = tuple((k, roll_of(n, f"{at}.ships.{k}")) for k, n in met.items())
+        out.append(Meeting(mid, str(row["text"]), _int(row, "weight", at, 1, 1), ships))
+    return tuple(out)
+
+
 def _int(sea: Mapping[str, Any], key: str, where: str, default: int, low: int = -99) -> int:
     value = sea.get(key, default)
     if type(value) is not int or value < low:
@@ -373,7 +404,7 @@ def _int(sea: Mapping[str, Any], key: str, where: str, default: int, low: int = 
     return value
 
 
-def _crew(sea: Mapping[str, Any], where: str) -> dict[str, Any]:
+def _crew(sea: Mapping[str, Any], where: str, types: Mapping[str, Any]) -> dict[str, Any]:
     slow = sea.get("slow_headings", [])
     if not isinstance(slow, list) or any(h not in HEADINGS for h in slow):
         raise ValueError(f"{where}.slow_headings must list compass words: {', '.join(HEADINGS)}")
@@ -392,6 +423,7 @@ def _crew(sea: Mapping[str, Any], where: str) -> dict[str, Any]:
         "slow_headings": tuple(slow),
         "slow": _int(sea, "slow", where, 0, 0),
         "encounter": _int(sea, "encounter", where, 0, 0),
+        "meetings": _meetings(sea, types),
         "hex": _int(sea, "hex", where, 0, 0),
         "out_of": tuple(out_of.items()),
         "damaged": tuple(sorted((int(p), int(c)) for p, c in damaged)),

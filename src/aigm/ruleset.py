@@ -576,6 +576,69 @@ class GearSlots(Protocol):
 
 
 @dataclass(frozen=True)
+class GearFact:
+    """One number of a thing on the Inventory page. ``better`` compares it with ``than``, the
+    same number of what is worn or held in its place now: 1 better, -1 worse."""
+
+    label: str
+    value: str
+    better: int = 0
+    than: str = ""
+
+
+@dataclass(frozen=True)
+class GearItem:
+    """One thing on the Inventory page (D-248): its ``group`` in the pack, one number or word
+    for its tile (``stat``), a ``state`` such as broken, and what may be done with it now."""
+
+    name: str
+    count: int = 1
+    group: str = ""
+    kind: str = ""
+    stat: str = ""
+    state: str = ""
+    facts: tuple[GearFact, ...] = ()
+    text: str = ""
+    moves: tuple[Button, ...] = ()
+    """The main move first. A button's id goes to :meth:`Ruleset.press`; its options are who
+    a thing can be given to."""
+
+
+@dataclass(frozen=True)
+class GearPlace:
+    """A place on the body, such as the head: what is there, or the words for nothing."""
+
+    id: str
+    item: GearItem | None
+    empty: str
+
+
+@dataclass(frozen=True)
+class GearPage:
+    """Everything a character wears, holds and carries, for the Inventory page (D-248)."""
+
+    body: tuple[GearPlace, ...]
+    pack: tuple[GearItem, ...]
+    load: Bar | None = None
+    """How many things they carry, of the most they can. ``ease`` is how many cost nothing,
+    and ``note`` says so, or what carrying more costs them now."""
+    ease: int = 0
+    note: str = ""
+
+    @property
+    def over(self) -> bool:
+        return self.load is not None and self.load.current > self.ease
+
+
+@runtime_checkable
+class Inventory(Protocol):
+    """Optional: an Inventory page of its own, for a ruleset that knows what sits where on
+    the body (D-248). Its buttons are the ones ``press`` knows as ``gear:...``."""
+
+    def gear_page(self, actor: str, state: JSON) -> GearPage: ...
+
+
+@dataclass(frozen=True)
 class AbilityRow:
     """One line of the Abilities drawer (D-093): what the ability costs and does, and its
     Use button when it is used on its own. ``note`` says how else it is used, such as on a

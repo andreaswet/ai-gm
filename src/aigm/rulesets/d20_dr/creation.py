@@ -34,6 +34,7 @@ class's own numbers are used. Rows may roll a further ``table`` as usual.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -123,6 +124,16 @@ class Creation:
     def offered(self) -> list[str]:
         """The classes a player may pick or roll."""
         return [k.id for k in self.classes.values() if not k.hidden]
+
+    def told(self, item: str) -> str:
+        """What a starting gear table adds to an item's name: the words in brackets, or what
+        it is for."""
+        for name in self.gear:
+            for row in self.tables[name].rows:
+                if row.silver is None and item.lower() in (i.lower() for i in row.items):
+                    found = re.search(r"\((?!pg)([^)]+)\)|\b(for .+?)(?= or one of|$)", row.text)
+                    return next(g for g in found.groups() if g) if found else ""
+        return ""
 
     def main(self) -> list[str]:
         """The classes an optional class's row rolls among."""

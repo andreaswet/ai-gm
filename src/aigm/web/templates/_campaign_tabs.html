@@ -2,5 +2,7 @@
   <a href="{{ url_for('play', name=name).path }}"{% if active_tab == "play" %} aria-current="page"{% endif %}>Play</a>
   {# The sheet is a drawer on the play page; this tab opens it from anywhere (D-175). #}
   <a href="{{ url_for('play', name=name).path }}#sheet" data-open-sheet>Sheet</a>
+  {# Only where the ruleset knows what sits on the body (D-248). #}
+  {% if has_inventory %}<a href="{{ url_for('inventory', name=name).path }}"{% if active_tab == "inventory" %} aria-current="page"{% endif %}>Inventory</a>{% endif %}
   {% if has_map %}<a href="{{ url_for('campaign_map', name=name).path }}"{% if active_tab == "map" %} aria-current="page"{% endif %}>Map</a>{% endif %}
 </nav>

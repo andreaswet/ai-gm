@@ -34,6 +34,8 @@
 | Spot of tunic on the cloak | Layers collide | Order of `curtains`: inner first. Then the cloak stays off by itself |
 | Cloak like a tent when lying | Something pushes from below | Chains lose their push near the ground; check `hang` |
 | Feet slide in the game | Figure moved at another speed than the move was made for | Use `metres_per_second` |
+| A move keeps the turn, bent toes or face of the one before | Tracks that stand still were left out | Import with `animation/remove_immutable_tracks` off; `godot_check.py` lists what is left unset |
+| Figure swings back after a turn | The game didn't take over the turn | Use `turns`, see `moves.md` |
 | Hand not on the weapon | Second hand can't reach | Smaller `two`, or bring the right hand closer |
 | Arms through the belly | | `stance=dict(belly=0.06)` |
 

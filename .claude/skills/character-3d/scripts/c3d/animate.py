@@ -167,6 +167,7 @@ def animate(path, fig, weights, scale, clips, fps=30):
         checks = dict(
             seconds=c.length,
             metres_per_second=round(c.speed * leg * scale, 3),
+            turns=round(float(np.degrees(np.arctan2(*frames[-1][0]["Root"][[1, 0], 0]))), 1),
             hit=c.hit,
             loop=c.loop,
             slide_mm=round(slide * scale * 1000, 1),

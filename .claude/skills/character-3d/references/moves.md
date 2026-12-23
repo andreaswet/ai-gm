@@ -23,7 +23,7 @@ The key names are explained at the top of `scripts/c3d/moves.py`.
 | hit | 1.85 | 0.10 | |
 | die | 2.3 | 0.10 | |
 
-`speed` in the character's `.json` says how far walk and run go per second. The game must move the figure at exactly that speed, or its feet slide.
+`metres_per_second` in the character's `.json` says how far walk and run go. The game must move the figure at exactly that speed, or its feet slide. `turns` says how far a move leaves the figure turned (90 to the left, -90 to the right): while the next move fades in, the game turns the figure itself by that much, evenly, or it swings back. `plan` and `state` in `scripts/fight_film.py` show how.
 
 ## Add or change a move
 

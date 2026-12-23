@@ -7,7 +7,8 @@ storyboard: {"place": glb, "hide": [name starts], "seconds": 12, "lamps": [...],
   "cameras": [[from second, {fight_camera settings}]],
   "actors": [{"built": folder, "held": "sword", "acts": [[second, move, {"at": [x, z], "yaw": degrees, "to": [x, z]}]]}]}
 Paths in it start from --built, or else from where the storyboard lies. See benchmarks/fight.json.
-A move that ends hands over to "guard"; "to" walks or runs there at the speed the move was made for.
+A move that ends hands over to "guard"; "to" walks or runs there at the speed the move was made for; "face" is the
+way to look afterwards.
 """
 
 import json
@@ -44,15 +45,19 @@ class Actor:
             line.append(step)
             end = t + m["seconds"]
             after = acts[i + 1][0] if i + 1 < len(acts) else 1e9
+            way = yaw + m["turns"]  # the figure takes over the turn as the move fades out
+            if m["turns"] and end > after:
+                raise SystemExit(f"{clip} at {t} s needs {m['seconds']} s before the next move")
             if "to" in o:
                 there = o["to"]
-                way = math.atan2(there[0] - at[0], there[1] - at[1])
+                way = math.degrees(math.atan2(there[0] - at[0], there[1] - at[1]))
                 end = t + math.dist(at, there) / m["metres_per_second"]
                 if end > after:  # the next move cuts the walk short, and starts from where the feet are
                     k = (after - t) / (end - t)
                     there, end = [a + (b - a) * k for a, b in zip(at, there)], after
-                step.update(to=there, end=end, yaw=math.degrees(way))
-                at, yaw = there, o.get("face", math.degrees(way))
+                step.update(to=there, end=end, yaw=way)
+                at = there
+            yaw = o.get("face", way)
             if end < after and (not m["loop"] and clip != "die" or "to" in o):
                 line.append(dict(t=end, clip=o.get("then", "guard"), at=at, yaw=yaw, to=None))
         return line
@@ -67,7 +72,7 @@ class Actor:
         out = dict(clip=s["clip"], time=self.moment(s["clip"], t - s["t"]), yaw=s["yaw"], morphs={})
         at = s["at"]
         if s["to"]:
-            k = min((t - s["t"]) / (s["end"] - s["t"]), 1)
+            k = min((t - s["t"]) / max(s["end"] - s["t"], 1e-6), 1)
             at = [at[0] + (s["to"][0] - at[0]) * k, at[1] + (s["to"][1] - at[1]) * k]
         out["at"] = [at[0], 0, at[1]]
         if i and t - s["t"] < FADE:

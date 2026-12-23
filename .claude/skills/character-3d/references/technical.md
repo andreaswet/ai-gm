@@ -28,7 +28,7 @@ Hard edges and hidden places cut the surface into islands. Faces get about three
 
 ## Into Godot
 
-Copy into the project: `godot/toon.gdshader`, `outline.gdshader`, `look.gd`, `character_import.gd`, and the setting's style file as `res://style.json`. In `project.godot`, `[importer_defaults]` names the import script. Then every `.glb` gets on import:
+Copy into the project: `godot/toon.gdshader`, `outline.gdshader`, `look.gd`, `character_import.gd`, and the setting's style file as `res://style.json`. Copy `[importer_defaults]` from our `project.godot` too: it names the import script and keeps every track. Then every `.glb` gets on import:
 
 - the setting's shader in place of the standard material,
 - looping idle, guard, walk and run,

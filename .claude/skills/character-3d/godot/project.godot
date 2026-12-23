@@ -5,7 +5,7 @@ config/name="Character check"
 config/features=PackedStringArray("4.6", "GL Compatibility")
 
 [importer_defaults]
-scene={"import_script/path": "res://character_import.gd", "meshes/generate_lods": true, "gltf/embedded_image_handling": 2}
+scene={"import_script/path": "res://character_import.gd", "meshes/generate_lods": true, "gltf/embedded_image_handling": 2, "animation/remove_immutable_tracks": false}
 
 [rendering]
 renderer/rendering_method="gl_compatibility"

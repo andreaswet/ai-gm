@@ -32,7 +32,7 @@ func _load(path: String) -> Node3D:
 		if err != OK:
 			push_error("cannot open %s: %s" % [path, err])
 			quit(1)
-		cache[path] = doc.generate_scene(state)
+		cache[path] = doc.generate_scene(state, 30, false, false)  # keep still tracks: they undo the move before
 	return cache[path].duplicate()
 
 

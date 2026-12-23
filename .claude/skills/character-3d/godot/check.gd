@@ -21,19 +21,25 @@ func _initialize() -> void:
 				missing.append(b)
 		var mesh: MeshInstance3D = s.find_children("*", "MeshInstance3D", true, false)[0]
 		var loops := []
-		var faceless := []  # moves that would keep the look of the move they cut off
+		var sets := {}  # what each move sets: bones and face shapes
+		var all := {}
 		for a in ap.get_animation_list():
 			var move := ap.get_animation(a)
 			if move.loop_mode != Animation.LOOP_NONE:
 				loops.append(a)
-			var looks := range(move.get_track_count()).filter(func(i): return move.track_get_type(i) == Animation.TYPE_BLEND_SHAPE)
-			if looks.size() < mesh.mesh.get_blend_shape_count():
-				faceless.append(a)
+			sets[a] = range(move.get_track_count()).map(func(i): return "%s %d" % [move.track_get_path(i), move.track_get_type(i)])
+			for x in sets[a]:
+				all[x] = true
+		var keeps := {}  # what a move leaves as the move before it had it
+		for a in sets:
+			var lacks := all.keys().filter(func(x): return x not in sets[a])
+			if lacks:
+				keeps[a] = lacks
 		var data := RenderingServer.mesh_get_surface(mesh.mesh.get_rid(), 0)
 		var levels := [data["index_count"] / 3]
 		for l in data.get("lods", []):
 			levels.append(l["index_data"].size() / (6 if data["vertex_count"] < 65536 else 12))
-		out[n] = {"bones": sk.get_bone_count(), "missing": missing, "moves": ap.get_animation_list(), "loops": loops, "faceless": faceless, "meshes": s.find_children("*", "MeshInstance3D", true, false).size(), "surfaces": mesh.mesh.get_surface_count(), "face_shapes": mesh.mesh.get_blend_shape_count(), "grips": s.find_child("RightHeld", true, false) != null and s.find_child("LeftHeld", true, false) != null, "capsule": [s.get_node("Body/Shape").shape.radius, s.get_node("Body/Shape").shape.height], "levels": levels, "texture": mesh.get_surface_override_material(0).get_shader_parameter("colour_map").get_class()}
+		out[n] = {"bones": sk.get_bone_count(), "missing": missing, "moves": ap.get_animation_list(), "loops": loops, "keeps": keeps, "looks": all.keys().filter(func(x): return x.ends_with(" %d" % Animation.TYPE_BLEND_SHAPE)).size(), "meshes": s.find_children("*", "MeshInstance3D", true, false).size(), "surfaces": mesh.mesh.get_surface_count(), "face_shapes": mesh.mesh.get_blend_shape_count(), "grips": s.find_child("RightHeld", true, false) != null and s.find_child("LeftHeld", true, false) != null, "capsule": [s.get_node("Body/Shape").shape.radius, s.get_node("Body/Shape").shape.height], "levels": levels, "texture": mesh.get_surface_override_material(0).get_shader_parameter("colour_map").get_class()}
 		s.free()
 	# a full fight: twenty figures, each playing its own move, seen by the fight camera
 	var world := Node3D.new()

@@ -16,6 +16,7 @@ from aigm.core import Entity, GameState, Scene
 from aigm.core.board import Board, BoardError, parse_board
 from aigm.core.mapmaker import HIGH, STARTS, Ask, ask_schema, check_map, make_map, parse_kind
 from aigm.core.mapmaker import read_ask as read
+from aigm.core.sight import look
 from aigm.dice import Dice
 from aigm.llm import Completion, FakeProvider, Usage
 from aigm.memory import MemoryStore
@@ -97,6 +98,21 @@ def test_no_map_when_nothing_fits() -> None:
     kind = parse_kind("bare", {**data, "layouts": [bare], "scatter": {}, "pieces": {}})
     dice = Dice(1)
     assert make_map(kind, Ask(), (3, 3), WAYS, dice) is None and len(dice.log) == 1
+
+
+def test_an_ambush_is_hidden_from_everyone_on_the_other_side() -> None:
+    for start in ("party_ambush", "foes_hold"):
+        for seed in range(6):
+            board = _made(Ask(start), seed)
+            assert board is not None
+            foes_hide = start.startswith("foes")
+            hiding, others = board.starts(foes_hide), board.starts(not foes_hide)
+            seen = [
+                sq
+                for sq in hiding
+                if any(look(board, o, sq, WAYS).state == "clear" for o in others)
+            ]
+            assert 2 * len(seen) <= len(hiding)
 
 
 def test_a_check_names_what_is_wrong() -> None:

@@ -546,6 +546,11 @@ def _check_sides(board: Board, ask: Ask, sides: tuple[int, int], ways: Ways) -> 
         problems.append("the high ground is not where it was asked for")
     if not {*party, *foes} <= _walked(board, party[0], ways):
         problems.append("the sides can't reach each other")
+
+    def open_to(others: Sequence[Square]) -> Callable[[Square], bool]:
+        """Whether any of ``others`` sees all of whoever stands on a square."""
+        return lambda sq: any(look(board, o, sq, ways).state == "clear" for o in others)
+
     for name, own, other in (("party", party, foes), ("foes", foes, party)):
         hides = [
             sq
@@ -554,7 +559,7 @@ def _check_sides(board: Board, ask: Ask, sides: tuple[int, int], ways: Ways) -> 
         ]
         if len(hides) < min(len(own), 3):
             problems.append(f"nothing for the {name} to hide behind")
-        elif ask.start.startswith(name) and 2 * len(set(own) & set(hides)) < len(own):
+        elif ask.start.startswith(name) and 2 * sum(map(open_to(other), own)) > len(own):
             problems.append(f"the {name} stand in the open")
     return problems
 

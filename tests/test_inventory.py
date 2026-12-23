@@ -1,4 +1,4 @@
-"""The Inventory page (D-248): what a hero wears and carries, and moving it."""
+"""The Inventory page (D-250): what a hero wears and carries, and moving it."""
 
 import json
 import re

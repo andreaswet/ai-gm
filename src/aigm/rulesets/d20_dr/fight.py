@@ -145,7 +145,7 @@ def dr_for(
 
 def load(pack: RulesPack, char: JSON, clock: int) -> tuple[int, int]:
     """How many things weigh the character down, and how many they carry with ease. Hats,
-    clothing and a gun's shot weigh nothing (D-248)."""
+    clothing and a gun's shot weigh nothing (D-250)."""
     held = char.get("items")
     free = {n.lower() for n in (*pack.gear.hats, *pack.gear.armor, pack.gear.shot)}
     count = sum(

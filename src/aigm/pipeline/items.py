@@ -323,7 +323,7 @@ def item_deltas(
             theirs = held(target)
             other = _key(theirs, key)
             theirs[other] = theirs.get(other, 0) + count
-            for field in (ITEM_NAMES, ITEM_WEAR):  # these go with the goods (#923, D-248)
+            for field in (ITEM_NAMES, ITEM_WEAR):  # these go with the goods (#923, D-250)
                 if key in notes(source, field):
                     notes(target, field).setdefault(other, notes(source, field)[key])
         if key not in mine:

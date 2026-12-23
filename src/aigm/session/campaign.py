@@ -2104,7 +2104,7 @@ class CampaignSession:
     def move_gear(
         self, actor: str, button: str, option: str | None = None, count: int = 1
     ) -> str | TurnView | WaitingView:
-        """Do what a button on the Inventory page says (D-248). In a fight it plays a turn;
+        """Do what a button on the Inventory page says (D-250). In a fight it plays a turn;
         otherwise code alone does it at once, saves it with the latest turn, and what was
         done comes back in a line. Raises ``IntentError`` when it can't be done, and for
         anyone but a player character or any button but that page's."""
@@ -2148,11 +2148,11 @@ class CampaignSession:
 
     @property
     def has_inventory(self) -> bool:
-        """Whether the ruleset gives its heroes an Inventory page (D-248)."""
+        """Whether the ruleset gives its heroes an Inventory page (D-250)."""
         return isinstance(self.ruleset, Inventory)
 
     def inventory(self) -> InventoryView | None:
-        """The Inventory page of each hero, or ``None`` when the ruleset has none (D-248)."""
+        """The Inventory page of each hero, or ``None`` when the ruleset has none (D-250)."""
         if not isinstance(self.ruleset, Inventory):
             return None
         with self._open() as store:

@@ -1,4 +1,4 @@
-# D-248 · A full-screen Inventory page, where the ruleset knows the body
+# D-250 · A full-screen Inventory page, where the ruleset knows the body
 
 **Date:** 2026-12-23
 

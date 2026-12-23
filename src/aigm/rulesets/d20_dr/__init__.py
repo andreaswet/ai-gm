@@ -1183,7 +1183,7 @@ class D20DR:
         return worn.move(self, action, state, changes)
 
     def gear_page(self, actor: str, state: JSON) -> GearPage:
-        """What the character wears, holds and carries, for the Inventory page (D-248)."""
+        """What the character wears, holds and carries, for the Inventory page (D-250)."""
         return worn.page(self, actor, state)
 
     def _take_command(

@@ -1,4 +1,4 @@
-"""What the ruleset alone does between two turns, kept with the latest one (D-238, D-248)."""
+"""What the ruleset alone does between two turns, kept with the latest one (D-238, D-250)."""
 
 from __future__ import annotations
 

@@ -58,7 +58,7 @@
     radial-gradient(circle at 12% 8%, #a0742e1f 0 3rem, transparent 7rem),
     radial-gradient(circle at 90% 96%, #a0742e1a 0 4rem, transparent 10rem),
     url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3'/><feColorMatrix values='0 0 0 0 .35 0 0 0 0 .25 0 0 0 0 .12 0 0 0 .14 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
-  /* The Inventory page is a ship's wall with a sail hung over it (D-248). */
+  /* The Inventory page is a ship's wall with a sail hung over it (D-250). */
   --wall: url("items/wall-light.webp");
   --wall-shade: linear-gradient(#e6eeeef2, #e6eeee00 9rem 55%, #16262a8c);
   --wall-text: 0 0 .6rem #eef4f4, 0 0 .2rem #eef4f4;

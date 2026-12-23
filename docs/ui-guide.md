@@ -31,7 +31,7 @@ Each panel, card and sheet uses the same order, top to bottom:
 Within a sheet, the fixed order is: health (HP, WP, conditions), attributes in
 one row, skills, abilities, weapons, then anything else. Settings and
 uploads go last. Items and coins are the sheet's Items tab (D-175). Where the ruleset
-says what sits on the body, they have a page of their own instead, Inventory (D-248): what
+says what sits on the body, they have a page of their own instead, Inventory (D-250): what
 is worn on the left, the pack in the middle, the chosen thing and its buttons on the
 right. Where the ruleset gives slots (issue #582), the tab shows one line per item under its slot in the ruleset's words (such as worn, in hand, at hand, pack), then
 coins; the load is in the sheet's top band. A weapon in hand or at hand carries its Take in hand or Put away button
@@ -155,7 +155,7 @@ characters.
 - A line that starts with "?" asks the GM a question instead of playing a turn. The
   answer shows under the latest turn as "You asked the GM", in the story column, until
   the next turn; the composer's hint says so (D-223).
-- A campaign's pages show the tabs Play, Sheet, Inventory (when the ruleset has one, D-248)
+- A campaign's pages show the tabs Play, Sheet, Inventory (when the ruleset has one, D-250)
   and Map (when there is a map) and a
   cogwheel in the top bar, not the campaign's name. The cogwheel opens the settings
   menu: "All campaigns", then People and Story, then the settings (D-175).
@@ -187,7 +187,7 @@ characters.
 - The play page is an open book on leather (D-190): grain and a gilt double
   rule on the pages, the player's words as a red rubric, rolls as a tinted slip,
   framed upright portraits in one gilt frame (D-203). Words that sit on the leather use `--on-leather`.
-- The Inventory page is a sail hung on a ship's wall (D-248). Its surfaces, brass and cloth
+- The Inventory page is a sail hung on a ship's wall (D-250). Its surfaces, brass and cloth
   are tokens of their own at the top of `theme.css`, and its item and figure pictures are in
   one folder, `static/items/`, so either can be replaced without touching the page.
 - Check every changed screen in both themes.
@@ -202,7 +202,7 @@ characters.
   press, focus goes to the latest turn, so its result is read out first.
   Two exceptions: a press that only walked, with the hero still to act and no dice rolled,
   goes to the fight board (D-244); and a change on the Inventory page needs no turn, so focus
-  stays on the thing and a status line says what changed (D-248).
+  stays on the thing and a status line says what changed (D-250).
 - Headings sit outside clickable fold summaries.
 - Respect reduced motion.
 

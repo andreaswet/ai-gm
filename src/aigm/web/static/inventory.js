@@ -1,4 +1,4 @@
-// The Inventory page (D-248). Everything works without this file: things are links and moves
+// The Inventory page (D-250). Everything works without this file: things are links and moves
 // are forms. This chooses a thing at once, moves things without leaving the page, and adds
 // the keyboard, dragging and the mark on things that are new.
 const hold = () => document.getElementById("hold");

@@ -1,4 +1,4 @@
-"""What a d20_dr character wears, holds and carries, for the Inventory page (D-248).
+"""What a d20_dr character wears, holds and carries, for the Inventory page (D-250).
 
 Three places on the body: a hat on the head, clothes or armor on the chest, a weapon in
 hand. Moving a thing rolls no dice. In a fight only a weapon or a hat can change, and that

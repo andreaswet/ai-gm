@@ -1,4 +1,4 @@
-"""Which picture in ``static/items/`` shows a thing, by the words in its name (D-248).
+"""Which picture in ``static/items/`` shows a thing, by the words in its name (D-250).
 
 The pictures are plain period objects, not one per item of a game. The first row with a word
 of the name wins, so particular things stand before general ones; a name with none of the

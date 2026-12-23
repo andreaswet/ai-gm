@@ -23,7 +23,7 @@ name to the story's, such as rations bought as a bag of apples (#923)."""
 
 ITEM_WEAR = "item_wear"
 """The attribute holding how worn a carried thing is, by its name, in the ruleset's own
-terms. It goes where the thing goes, so dropping and picking up repairs nothing (D-248)."""
+terms. It goes where the thing goes, so dropping and picking up repairs nothing (D-250)."""
 
 START_FOE = "start_foe"
 """The attribute holding a start foe's kind from the rules pack (D-129)."""
@@ -592,7 +592,7 @@ class GearFact:
 
 @dataclass(frozen=True)
 class GearItem:
-    """One thing on the Inventory page (D-248): its ``group`` in the pack, one number or word
+    """One thing on the Inventory page (D-250): its ``group`` in the pack, one number or word
     for its tile (``stat``), a ``state`` such as broken, and what may be done with it now."""
 
     name: str
@@ -619,7 +619,7 @@ class GearPlace:
 
 @dataclass(frozen=True)
 class GearPage:
-    """Everything a character wears, holds and carries, for the Inventory page (D-248)."""
+    """Everything a character wears, holds and carries, for the Inventory page (D-250)."""
 
     body: tuple[GearPlace, ...]
     pack: tuple[GearItem, ...]
@@ -637,7 +637,7 @@ class GearPage:
 @runtime_checkable
 class Inventory(Protocol):
     """Optional: an Inventory page of its own, for a ruleset that knows what sits where on
-    the body (D-248). Its buttons are the ones ``press`` knows as ``gear:...``."""
+    the body (D-250). Its buttons are the ones ``press`` knows as ``gear:...``."""
 
     def gear_page(self, actor: str, state: JSON) -> GearPage: ...
 

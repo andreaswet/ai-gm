@@ -685,7 +685,7 @@ def create_app(
         say: str = "",
     ) -> Response:
         """The play page. ``say`` is a line to start the text box with, such as a thing to
-        use from the Inventory page (D-248)."""
+        use from the Inventory page (D-250)."""
         with open_campaign(existing_campaign_path(name)) as session:
             if (pc := session.creating()) is not None:  # characters first (#223)
                 return RedirectResponse(
@@ -1439,7 +1439,7 @@ def create_app(
         error: str = "",
         status_code: int = 200,
     ) -> Response:
-        """One hero's Inventory page (D-248). ``item`` is the thing chosen: a place on the
+        """One hero's Inventory page (D-250). ``item`` is the thing chosen: a place on the
         body, or the name of a thing in the pack."""
         view = session.inventory()
         if view is None:

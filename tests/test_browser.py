@@ -533,7 +533,7 @@ def test_sailing_on_the_map(server: str, browser: object, size: str) -> None:
 
 @pytest.mark.parametrize("size", list(SIZES))
 def test_the_inventory_page(server: str, browser: object, size: str) -> None:
-    """Choose, wear, undo, drag and drop some of a stack without leaving the page (D-248)."""
+    """Choose, wear, undo, drag and drop some of a stack without leaving the page (D-250)."""
     data = Path(os.environ["AIGM_DATA_DIR"])
     session = CampaignSession.create(
         data / f"gear-{size}.sqlite3",

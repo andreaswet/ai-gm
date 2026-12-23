@@ -1,4 +1,4 @@
-"""What the Inventory page shows of each hero (D-248)."""
+"""What the Inventory page shows of each hero (D-250)."""
 
 from __future__ import annotations
 

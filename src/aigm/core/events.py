@@ -28,7 +28,7 @@ class LLMCall:
 @dataclass(frozen=True)
 class Leg:
     """What the ruleset alone resolved between two turns: a stretch travelled (D-238), or
-    with ``gear`` a thing moved on the Inventory page (D-248)."""
+    with ``gear`` a thing moved on the Inventory page (D-250)."""
 
     resolution: Resolution
     rolls: tuple[Roll, ...] = ()
@@ -65,7 +65,7 @@ class Event:
     """What code refused that the story may have shown, for the next turn (#867)."""
     legs: list[Leg] = field(default_factory=list)
     """What the party travelled, and the gear they moved, after this turn and before the
-    next one, in order (D-238, D-248)."""
+    next one, in order (D-238, D-250)."""
 
     @property
     def sailed(self) -> list[Leg]:

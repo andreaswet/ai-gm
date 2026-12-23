@@ -4352,7 +4352,8 @@ class D20:
             return replace(stuck, details={**stuck.details, "stuck": meters})
         if fell := self._footing(action, state, dice, meters):
             return fell
-        toward = action.params.get("toward")
+        # A flight moves away from every foe, whatever the model named to run toward (D-227).
+        toward = None if action.params.get(FLEE) else action.params.get("toward")
         up = self._foes_up(state)
         if toward is not None and toward not in up:
             raise IntentError(f"{toward!r} is not a foe to move toward")

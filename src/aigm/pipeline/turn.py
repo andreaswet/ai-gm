@@ -421,6 +421,8 @@ from aigm.ruleset import (
 )
 
 log = logging.getLogger(__name__)
+PAID = "_paid"
+"""Marks a ruled row that pays someone outside the party (D-222, #892)."""
 REASON_WORDS = 25
 """Most words kept of the AI as GM's reason for a foe's decision (issue #316)."""
 
@@ -3050,7 +3052,7 @@ class TurnPipeline:
             # Who is there to take it is for the story to show (someone may arrive, or be
             # where the move ends); what the character carries is not.
             rows = [
-                {**r, "change": "dropped", "to": None}
+                {**r, "change": "dropped", "to": None, PAID: True}
                 if r.get("change") in ("given", "lent") and r.get("to") not in pcs
                 else r  # the party goes together, so a hand-over inside it stands
                 for r in rows
@@ -3086,10 +3088,25 @@ class TurnPipeline:
                         return True
                 return False
 
+            def unknown_coin(row: Any) -> bool:
+                # A name that is no coin of the game and nothing anyone here carries may be
+                # the story's word for coins the payer has ("a copper" for a penny): not sure.
+                name = " ".join(str(row.get("item", "")).lower().split())
+                eid = row.get("id")
+                attrs = state.entities[eid].attrs if eid in state.entities else {}
+                if not row.get(PAID):
+                    return False  # only a payment to someone; used or dropped gear is sure
+                if not units or coin(name, units) or not purse(attrs, units):
+                    return False
+                return not any(" ".join(k.lower().split()) == name for k in carried(attrs))
+
             why += [
                 r
                 for row, r in bad
-                if isinstance(r, Told) and not bookkeeping(r) and not could_get(row)
+                if isinstance(r, Told)
+                and not bookkeeping(r)
+                and not could_get(row)
+                and not unknown_coin(row)
             ]
         return list(dict.fromkeys(why))
 

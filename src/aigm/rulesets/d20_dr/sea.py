@@ -20,6 +20,8 @@ The pack's ``[sea]`` table:
   change], ...]``: crew skill change at or below that share of max HP, the lowest share
   that applies), ``short_handed`` (crew skill change below the least crew) and ``morale``
   (a morale roll of 2d6 + crew skill under this fails).
+- ``hex``: how long one hex of a ship's speed is, in the setting map's unit, for sailing
+  freely on a map with a chart (D-238). Left out, ships sail by the day on every map.
 - Repairs, careening, upgrades and the crew's spirits: see ``yard``.
 - ``[sea.specialists.<id>]``: crew who change how a ship does: ``name``, ``text``,
   ``orders`` (extra crew actions a round, even one already taken), ``morale`` (added to
@@ -270,6 +272,7 @@ class Sea:
     slow_headings: tuple[str, ...] = ()
     slow: int = 0
     encounter: int = 0
+    hex: int = 0
     out_of: tuple[tuple[str, int], ...] = ()
     damaged: tuple[tuple[int, int], ...] = ()
     short_handed: int = 0
@@ -389,6 +392,7 @@ def _crew(sea: Mapping[str, Any], where: str) -> dict[str, Any]:
         "slow_headings": tuple(slow),
         "slow": _int(sea, "slow", where, 0, 0),
         "encounter": _int(sea, "encounter", where, 0, 0),
+        "hex": _int(sea, "hex", where, 0, 0),
         "out_of": tuple(out_of.items()),
         "damaged": tuple(sorted((int(p), int(c)) for p, c in damaged)),
         "short_handed": _int(sea, "short_handed", where, 0),

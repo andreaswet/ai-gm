@@ -249,6 +249,20 @@ class MemoryStore:
                 self._write_entity(entity, event.turn)
             self._write_event(event, tokens, cost, narrator_input)
 
+    def save_legs(self, event: Event, entities: Iterable[Entity]) -> None:
+        """Save what was travelled after the latest turn, ``event`` (D-238), and the
+        records as they stand after it, in one transaction."""
+        with self._connection:
+            latest = self._connection.execute("SELECT MAX(turn) FROM events").fetchone()[0]
+            if latest != event.turn:
+                raise ValueError("Campaign turn is out of date. Reopen the campaign.")
+            legs = json.dumps([leg.to_json() for leg in event.legs]) if event.legs else None
+            self._connection.execute(
+                "UPDATE events SET legs = ? WHERE turn = ?", (legs, event.turn)
+            )
+            for entity in entities:
+                self._write_entity(entity, event.turn)
+
     def written_on(self, turn: int) -> list[str]:
         """The IDs of the records last written on ``turn``."""
         rows = self._connection.execute(
@@ -449,7 +463,8 @@ def _read_event(row: sqlite3.Row) -> EventRecord:
     data = dict(row)
     for field in ("action", "resolution", "rolls", "llm_calls", "extracted"):
         data[field] = json.loads(data[field])
-    data["refused"] = json.loads(data["refused"]) if data.get("refused") else []
+    for field in ("refused", "legs"):
+        data[field] = json.loads(data[field]) if data.get(field) else []
     return EventRecord(Event.from_json(data), tokens=row["tokens"], cost=row["cost"])
 
 

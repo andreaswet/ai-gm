@@ -10,7 +10,7 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Protocol, runtime_checkable
 
-from aigm.dice import Dice
+from aigm.dice import Dice, Roll
 
 JSON = dict[str, Any]
 
@@ -836,6 +836,68 @@ class Travels(Protocol):
     world map until they arrive."""
 
     def under_way(self, state: JSON) -> bool: ...
+
+
+@dataclass(frozen=True)
+class Helm:
+    """The party's ship as it lies now, for a map with a chart (D-238)."""
+
+    ship: str
+    """Its place ID."""
+    point: tuple[int, int] | None
+    """Where it is on the chart out at sea, or ``None`` in port."""
+    port: str | None
+    """The place it lies at, in port."""
+    course: JSON | None
+    """The course it holds, as :meth:`Sails.sail` takes it, or ``None``."""
+    ahead: tuple[tuple[int, int], ...] = ()
+    """What is left of that course: the ship's spot, the turns still to come and the end."""
+    facts: tuple[tuple[str, str], ...] = ()
+    """What the player sees beside the map, as (label, value), such as the food left."""
+    refusal: str = ""
+    """Why it can't sail now, in the player's words, or empty when it can."""
+
+
+@dataclass(frozen=True)
+class Passage:
+    """How a ship sailed a course, up to what stopped it (D-238)."""
+
+    resolution: Resolution
+    rolls: tuple[Roll, ...]
+    clock: int
+    """When it stopped."""
+    stop: str
+    """Why: ``arrived``, ``met`` (someone or something is met), ``event`` (anything else the
+    player should know at once) or ``ordered`` (the time asked for)."""
+    track: tuple[tuple[int, int, int], ...]
+    """Where it was: (clock, x, y) at the start, at each turn of the way and change of pace,
+    and at the end. Between two of them it goes at an even pace."""
+
+
+@runtime_checkable
+class Sails(Protocol):
+    """Optional: ships that sail freely on a map with a chart (D-238). Code outside plans
+    the way round land; the ruleset knows how fast the ship goes and what happens on the way.
+
+    A voyage cut into many passages must end exactly as one sailed through, so nothing may
+    depend on where a passage starts: dice come from ``seed`` and the day, not from the turn.
+
+    A course is ``map`` (its ID), ``way`` (points on its chart), ``to`` (the place ID at the
+    end, or ``None`` for open water), ``unit`` (the map's unit: its name, and its length in
+    the chart's decimetres) and ``done``, the ruleset's own count of how far along it is."""
+
+    def helm(self, state: JSON) -> Helm | None:
+        """The party's own ship, or ``None`` when it has none."""
+        ...
+
+    def sail(self, state: JSON, course: JSON, seed: int, until: int | None = None) -> Passage:
+        """Sail ``course`` from now to the first event, or to the clock time ``until`` when
+        that comes first. Raises :class:`IntentError` when the ship can't sail."""
+        ...
+
+    def arrival(self, state: JSON, course: JSON) -> int:
+        """The clock time ``course`` would take the ship to its end, if nothing stops it."""
+        ...
 
 
 @runtime_checkable

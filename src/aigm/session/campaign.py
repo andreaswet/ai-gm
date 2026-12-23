@@ -93,6 +93,7 @@ from aigm.ruleset import (
     GearSlots,
     GearView,
     HexBoards,
+    IntentError,
     ItemHints,
     Panel,
     Pick,
@@ -107,6 +108,7 @@ from aigm.ruleset import (
     TreasureDeck,
 )
 from aigm.session.loot import FindView, LootView, carried_finds, loot_view
+from aigm.session.sailing import CourseView, Order, Sea, SeaView, VoyageView, passage_text
 from aigm.session.settings import (
     CARD,
     START_KEY,
@@ -215,6 +217,8 @@ class TurnView:
     """Rows the ruleset adds to the roll slip, such as each boon with its reason (D-037)."""
     cards: tuple[RollCard, ...] = ()
     """The dice panel's cards for this turn's rolls (D-065)."""
+    sailed: tuple[str, ...] = ()
+    """What the party sailed after this turn, before the next one (D-238), oldest first."""
     item_changes: tuple[ItemChange, ...] = ()
     """What the party gained or lost this turn, from the deltas code applied (issue #283)."""
     actor_name: str | None = None
@@ -1743,6 +1747,62 @@ class CampaignSession:
             name, tuple(points.values()), marker, True, shown.id, other, jobs=marks(points)
         )
 
+    # --- sailing freely (D-238) ---
+
+    def _sea(self) -> Sea | None:
+        atlas = self.setting.atlas if self.setting is not None else None
+        return Sea.of(self.ruleset, self._state, atlas)
+
+    def _ready_sea(self, clock: int) -> Sea:
+        """The ship ready for an order given at ``clock``. Raises :class:`IntentError` when it
+        can't sail or the game has moved on since."""
+        if self._ended():
+            raise CampaignEndedError
+        if self._waiting_turn() is not None:
+            raise TurnWaitingError
+        sea = self._sea()
+        if sea is None:
+            raise IntentError("the party has no ship to sail here")
+        if self._state.clock != clock:
+            raise IntentError("the game has moved on; load the map again")
+        return sea
+
+    def sea_view(self) -> SeaView | None:
+        """The party's ship on the setting's map, or ``None`` when it can't sail freely."""
+        with self._open():
+            sea = self._sea()
+            return sea.view() if sea is not None else None
+
+    def plot(self, order: Order, clock: int) -> CourseView:
+        """The course an order means. Nothing is sailed or saved."""
+        with self._open():
+            return self._ready_sea(clock).plot(order)
+
+    def voyage(self, order: Order, clock: int) -> VoyageView:
+        """The voyage an order leads to, up to its first event. Nothing is saved until the
+        browser has played it and :meth:`stop_ship` is told when it stopped."""
+        with self._open():
+            return self._ready_sea(clock).voyage(order, self._campaign_seed)
+
+    def stop_ship(self, order: Order, clock: int, until: int) -> tuple[str, ...]:
+        """Sail an order from ``clock`` to ``until`` and save it with the latest turn. No
+        model is called. Returns what happened, in plain sentences."""
+        with self._open() as store:
+            sea = self._ready_sea(clock)
+            passage, _ = sea.passage(order, self._campaign_seed, until)
+            assert self._latest is not None  # an order is refused before the first turn
+            state, leg, touched = sea.sailed(passage)
+            event = replace(self._latest, legs=[*self._latest.legs, leg])
+            store.save_legs(event, [state.entities[eid] for eid in touched])
+            self._state, self._latest = state, event
+            self._changed_past()
+            return passage_text(passage.resolution)
+
+    def _changed_past(self) -> None:
+        """Tell other sessions of this campaign that a saved turn changed, so they replay."""
+        key = self.path.resolve()
+        _undos[key] = self._undos = _undos.get(key, 0) + 1
+
     def pin_job(self, job: str) -> None:
         """Pin an accepted job on top of the Jobs drawer, or unpin with ``""`` (issue #585).
         Kept beside the story, not in it (D-172). Raises ``ValueError`` for any other job."""
@@ -1949,17 +2009,24 @@ class CampaignSession:
         self._undos = _undos.get(self.path.resolve(), 0)
         self._catch_up(store)
 
-    def undo_turn(self, turn: int | None = None) -> None:
+    def undo_turn(self, turn: int | None = None, legs: int | None = None) -> None:
         """Take back the latest turn (D-085): delete it, put back the records it wrote,
         and rebuild the state from the turns before it. ``turn``, if given, must be the
-        latest turn, so a repeated request doesn't undo two. Raises
-        :class:`TurnWaitingError` while a roll waits, and ``LookupError`` with no turn."""
+        latest turn, so a repeated request doesn't undo two. When the party sailed since
+        that turn, the latest passage is taken back instead (D-238); ``legs``, if given, must
+        be how many there are. Raises :class:`TurnWaitingError` while a roll waits, and
+        ``LookupError`` with no turn."""
         with self._open() as store:
             if self._waiting_turn() is not None:
                 raise TurnWaitingError
             last = self._state.turn
             if last == 0 or (turn is not None and turn != last):
                 raise LookupError("There is no such turn to undo.")
+            latest = self._latest
+            if legs is not None and (latest is None or len(latest.legs) != legs):
+                raise LookupError("There is no such voyage to undo.")
+            if latest is not None and latest.legs:
+                return self._undo_leg(store, latest)
             touched = store.written_on(last)  # the records the undone turn wrote
             seen = dict.fromkeys(touched, 0)
             before = store.load_campaign()[3]
@@ -1978,6 +2045,17 @@ class CampaignSession:
             _undos[key] = _undos.get(key, 0) + 1
             _refusals.pop(key, None)
             self._restart(store)
+
+    def _undo_leg(self, store: MemoryStore, latest: Event) -> None:
+        *kept, undone = latest.legs
+        before = store.load_campaign()[3]
+        for event in store.iter_events():
+            _replay(before, replace(event, legs=kept) if event.turn == latest.turn else event)
+        touched = {d.target for d in undone.resolution.deltas} & before.entities.keys()
+        entities = [before.entities[eid] for eid in sorted(touched)]
+        store.save_legs(replace(latest, legs=kept), entities)
+        self._changed_past()
+        self._restart(store)
 
     def _catch_up(self, store: MemoryStore) -> None:
         """Apply turns committed since this session last looked, in order."""
@@ -2062,6 +2140,7 @@ class CampaignSession:
             if event.rolls
             else (),
             item_changes=self._item_changes.get(event.turn, ()),
+            sailed=tuple(" ".join(passage_text(leg.resolution)) for leg in event.legs),
         )
 
 
@@ -2088,6 +2167,9 @@ def _replay(state: GameState, event: Event) -> None:
     for delta in event.extracted:
         apply_recorded_in_place(state, delta)
     state.turn = event.turn
+    for leg in event.legs:
+        for delta in leg.resolution.deltas:
+            apply_recorded_in_place(state, delta)
 
 
 def _dump(state: GameState, eid: str) -> str | None:

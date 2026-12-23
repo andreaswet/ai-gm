@@ -1,0 +1,213 @@
+"""The Map tab's side of sailing freely: a course, a voyage to play back, what to save (D-238).
+
+The browser sends an *order* (where to, by way of which points) and shows what the server
+worked out. It never says where the ship is: only when the player stopped it.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass, field, replace
+from itertools import pairwise
+
+from aigm.core import GameState, Leg, entity_title
+from aigm.core.clock import clock_label
+from aigm.core.terrain import Point, distance
+from aigm.core.worldmap import Atlas, WorldMap
+from aigm.pipeline.apply import _apply_checked, _committed_delta
+from aigm.pipeline.charts import places_on, vague
+from aigm.pipeline.passages import berth, course, helm_of, ship_spot
+from aigm.ruleset import JSON, Helm, IntentError, Passage, Resolution, Ruleset, Sails
+
+Spot = tuple[float, float]
+"""Percent across and down the map picture."""
+MOST_POINTS = 20
+"""The most points a player may put on the way."""
+
+
+@dataclass(frozen=True)
+class Order:
+    """What the player asks of the ship. With neither ``to`` nor ``via``, it holds the course
+    it has."""
+
+    to: str | None = None
+    """A place ID, or ``None`` for the last point of ``via``."""
+    via: tuple[Spot, ...] = ()
+
+
+@dataclass(frozen=True)
+class SeaView:
+    """The party's ship as the Map tab shows it."""
+
+    ship: str
+    clock: int
+    """The game's clock, which the browser sends back so a stale page can't sail."""
+    time: str
+    at: Spot
+    port: str | None
+    """The place it lies at, by name, or ``None`` at sea."""
+    facts: tuple[tuple[str, str], ...]
+    refusal: str
+    ports: tuple[str, ...]
+    """The IDs of the places on this map it can sail to."""
+    held: CourseView | None = None
+    """The course it holds, if any."""
+
+
+@dataclass(frozen=True)
+class CourseView:
+    line: tuple[Spot, ...]
+    """From the ship to the end of the course."""
+    bound: str | None
+    """The place at its end, by name."""
+    length: int
+    unit: str
+    arrival: str
+    """The game time it gets there, if nothing stops it."""
+    hours: int
+
+
+@dataclass(frozen=True)
+class VoyageView:
+    """A voyage up to its first event, for the browser to play back."""
+
+    course: CourseView
+    track: tuple[tuple[int, float, float, str], ...]
+    """(clock, x, y, game time) at each mark of the way."""
+    stop: str
+    """Why it ended (:attr:`aigm.ruleset.Passage.stop`)."""
+    lines: tuple[str, ...]
+    """What happened, in plain sentences."""
+
+
+@dataclass(frozen=True)
+class Sea:
+    """The party's ship on its chart, ready to take an order."""
+
+    ruleset: Ruleset
+    state: GameState
+    atlas: Atlas
+    helm: Helm
+    world: WorldMap
+    here: Point
+    json: JSON = field(repr=False)
+
+    @classmethod
+    def of(cls, ruleset: Ruleset, state: GameState, atlas: Atlas | None) -> Sea | None:
+        helm = helm_of(ruleset, state, atlas)
+        spot = ship_spot(state, atlas, helm) if helm and atlas else None
+        if atlas is None or helm is None or spot is None or len(atlas.maps) != 1:
+            return None  # the picture lines up with one map only
+        if helm.ahead[:1] != (spot[1],):  # none, or the story has moved the ship off it
+            helm = replace(helm, course=None, ahead=())
+        return cls(ruleset, state, atlas, helm, *spot, state.to_json())
+
+    def _name(self, place: str | None) -> str | None:
+        entity = self.state.entities.get(place or "")
+        return (entity_title(entity.attrs) or entity.id) if entity else None
+
+    def _time(self, clock: int) -> str:
+        return clock_label(clock, self.ruleset.clock_units()) or ""
+
+    def view(self) -> SeaView:
+        """The ship as it lies, with the places it can be ordered to."""
+        held = self.helm.course
+        return SeaView(
+            self._name(self.helm.ship) or self.helm.ship,
+            self.state.clock,
+            self._time(self.state.clock),
+            self.world.point_percent(self.here),
+            self._name(self.helm.port),
+            self.helm.facts,
+            self.helm.refusal,
+            tuple(
+                p
+                for p in places_on(self.state, self.atlas, self.world, known=True)
+                if p not in (self.helm.ship, self.helm.port)
+                and self.state.entities[p].scale == "location"
+                and not vague(self.state, p)
+                and berth(self.state, self.atlas, p) is not None
+            ),
+            self.course_view(held, self.helm.ahead) if held and not self.helm.refusal else None,
+        )
+
+    def course(self, order: Order) -> JSON:
+        """The course an order means. Raises :class:`IntentError` when there is none."""
+        if self.state.turn == 0:
+            raise IntentError("the story has not begun yet")
+        if self.helm.refusal:
+            raise IntentError(self.helm.refusal)
+        if order.to is None and not order.via:
+            if self.helm.course is None:
+                raise IntentError("the ship has no course to hold")
+            return self.helm.course
+        if len(order.via) > MOST_POINTS:
+            raise IntentError(f"a course has at most {MOST_POINTS} points")
+        if order.to is not None and order.to not in self.state.entities:
+            raise IntentError("no such place")
+        points = [self.world.percent_point(x, y) for x, y in order.via]
+        found = course(self.state, self.atlas, self.helm, order.to, points)
+        if found is None:
+            raise IntentError("there is no way by sea to there")
+        return found
+
+    def course_view(self, held: JSON, ahead: Sequence[Point]) -> CourseView:
+        assert isinstance(self.ruleset, Sails)
+        arrival = self.ruleset.arrival(self.json, held)
+        hour = next((u.size for u in self.ruleset.clock_units() if u.name == "hour"), 1)
+        word, unit = held["unit"]
+        return CourseView(
+            tuple(map(self.world.point_percent, ahead)),
+            self._name(held["to"]),
+            round(sum(distance(a, b) for a, b in pairwise(ahead)) / unit),
+            word,
+            self._time(arrival),
+            max(1, round((arrival - self.state.clock) / hour)),
+        )
+
+    def plot(self, order: Order) -> CourseView:
+        """The course an order means, with nothing sailed."""
+        held = self.course(order)
+        return self.course_view(held, self._ahead(held))
+
+    def _ahead(self, held: JSON) -> Sequence[Point]:
+        return self.helm.ahead if held is self.helm.course else [(x, y) for x, y in held["way"]]
+
+    def passage(self, order: Order, seed: int, until: int | None = None) -> tuple[Passage, JSON]:
+        """Sail an order to its first event, or to ``until``, which must not lie past it."""
+        assert isinstance(self.ruleset, Sails)
+        held = self.course(order)
+        if until is not None and until <= self.state.clock:
+            raise IntentError("no time has passed")
+        sailed = self.ruleset.sail(self.json, held, seed, until)
+        if until is not None and sailed.clock < until:
+            raise IntentError("the ship stopped before that")
+        return sailed, held
+
+    def voyage(self, order: Order, seed: int) -> VoyageView:
+        """An order played to its first event, for the browser to show. Nothing is saved."""
+        sailed, held = self.passage(order, seed)
+        return VoyageView(
+            self.course_view(held, self._ahead(held)),
+            tuple(
+                (clock, *self.world.point_percent((x, y)), self._time(clock))
+                for clock, x, y in sailed.track
+            ),
+            sailed.stop,
+            passage_text(sailed.resolution),
+        )
+
+    def sailed(self, passage: Passage) -> tuple[GameState, Leg, list[str]]:
+        """The state after a passage, the record to keep, and the entities it changed."""
+        state, committed = self.state.copy(), []
+        for delta in passage.resolution.deltas:
+            state = _apply_checked(self.ruleset, state, delta)
+            committed.append(_committed_delta(state, delta))
+        touched = dict.fromkeys(d.target for d in committed if d.target in state.entities)
+        resolution = replace(passage.resolution, deltas=committed)
+        return state, Leg(resolution, passage.rolls), list(touched)
+
+
+def passage_text(resolution: Resolution) -> tuple[str, ...]:
+    """What happened on a passage, a plain sentence each."""
+    return (f"{resolution.summary}.", *resolution.details.get("notes", []))

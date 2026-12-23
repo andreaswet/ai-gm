@@ -95,6 +95,30 @@ def plan(changes: Changes, ship: str, block: JSON, params: JSON, route: JSON | N
     return {"to": place, "hexes": hexes, "done": 0, "heading": heading}
 
 
+def speed_on(sea: Sea, held: JSON, block: JSON, heading: str, clock: int) -> tuple[int, int]:
+    """The ship's speed in hexes a day on a heading, and what a foul hull takes of it."""
+    speed = block["speed"]
+    foul = yard.fouled(sea.repair, held, clock)
+    if foul:
+        speed = max(1, speed + foul)
+    speed += yard.boon(block, "speed", clock)
+    if heading in sea.slow_headings and sea.slow:
+        speed = max(1, speed - sea.slow)
+    return speed, foul
+
+
+def use_stores(held: JSON) -> list[str]:
+    """Take a day of each store from a ship's block; returns the ones that just ran out."""
+    out = []
+    for store in STORES:
+        left = held.get(store, 0)
+        left = left if type(left) is int else 0
+        held[store] = max(0, left - 1)
+        if left == 1:
+            out.append(store)
+    return out
+
+
 def sail_day(
     sea: Sea,
     changes: Changes,
@@ -108,22 +132,13 @@ def sail_day(
     trip = plan(changes, ship, block, params, route)
     notes, name = changes.notes, changes.name(ship)
     yard.stamp(changes, ship)
-    speed = block["speed"]
-    foul = yard.fouled(sea.repair, changes[ship].get("ship") or {}, changes.clock)
+    hull = changes[ship].get("ship") or {}
+    speed, foul = speed_on(sea, hull, block, trip["heading"], changes.clock)
     if foul:
-        speed = max(1, speed + foul)
         notes.append(f"A foul hull: speed {foul:+d} until careened.")
-    speed += yard.boon(block, "speed", changes.clock)
-    if trip["heading"] in sea.slow_headings and sea.slow:
-        speed = max(1, speed - sea.slow)
     trip["done"] = min(trip["hexes"], trip["done"] + speed)
     held = dict(changes[ship].get("ship") or {})
-    for store in STORES:
-        left = held.get(store, 0)
-        left = left if type(left) is int else 0
-        held[store] = max(0, left - 1)
-        if left == 1:
-            notes.append(f"The {store} has run out.")
+    notes += [f"The {store} has run out." for store in use_stores(held)]
     arrived = trip["done"] >= trip["hexes"]
     held[VOYAGE] = None if arrived else trip
     changes.set(ship, "ship", held)
@@ -133,7 +148,7 @@ def sail_day(
             changes.set(ship, "inside", trip["to"])  # the people aboard stay in the ship
         notes.append(f"{name} reaches {port}.")
     else:
-        _put_to_sea(changes, ship)
+        put_to_sea(changes, ship)
         left = trip["hexes"] - trip["done"]
         notes.append(
             f"{name} sails {speed} hex(es) {trip['heading']} toward {port}; {left} hex(es) to go."
@@ -146,7 +161,7 @@ def sail_day(
     return arrived
 
 
-def _put_to_sea(changes: Changes, ship: str) -> None:
+def put_to_sea(changes: Changes, ship: str) -> None:
     """Leaving port: the ship moves from its harbour out into the region around it."""
     port = changes[ship].get("inside")
     if not isinstance(port, str) or port not in changes:

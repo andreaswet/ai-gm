@@ -64,6 +64,7 @@ KEYS = frozenset(
         "sunk",
         "boarded",
         "voyage",
+        "course",
         "broken",
         "prize_at",
         "shared_at",
@@ -241,6 +242,8 @@ def _value_ok(key: str, value: object, types: Mapping[str, ShipType]) -> bool:
         return value is None or isinstance(value, str)
     if key == "voyage":
         return value is None or _voyage_ok(value)
+    if key == "course":
+        return value is None or _course_ok(value)
     if key in ("careened", "prize_at", "shared_at", "spirits"):
         return type(value) is int and value >= 0
     if key == "luck":
@@ -283,6 +286,30 @@ def _voyage_ok(value: object) -> bool:
         and 0 <= done <= hexes
         and hexes >= 1
         and value["heading"] in HEADINGS
+    )
+
+
+def _point(value: object) -> bool:
+    return isinstance(value, list) and len(value) == 2 and all(type(n) is int for n in value)
+
+
+def _course_ok(value: object) -> bool:
+    if not isinstance(value, dict) or set(value) != {"map", "way", "to", "unit", "done"}:
+        return False
+    way, unit = value["way"], value["unit"]
+    return (
+        isinstance(value["map"], str)
+        and isinstance(way, list)
+        and len(way) >= 2
+        and all(map(_point, way))
+        and (value["to"] is None or isinstance(value["to"], str))
+        and isinstance(unit, list)
+        and len(unit) == 2
+        and isinstance(unit[0], str)
+        and type(unit[1]) in (int, float)
+        and unit[1] > 0
+        and type(value["done"]) is int
+        and value["done"] >= 0
     )
 
 

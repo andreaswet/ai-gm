@@ -25,4 +25,4 @@
 
 **Gate:** before art is ordered, a phone test of one Godot fight scene (a 16 by 16 board with height and eight animated stand-in figures) must reach 30 frames a second on Andreas's iPhone and add under 15 MB to the download.
 
-**Status:** accepted
+**Status:** accepted; partly superseded by D-234 (the gate's phone limits)

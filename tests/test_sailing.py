@@ -282,7 +282,7 @@ def test_nothing_is_met_twice(pack: SettingPack, rules: D20DR) -> None:
     state = _state(pack, rules)
     every = [m.id for m in rules.pack.sea.meetings]  # type: ignore[union-attr]
     state.entities["gull"].attrs["ship"]["met"] = every[1:]
-    old = {"kind": "place", "scale": "area", "ship": {"type": "cog", "met": every[:1]}}
+    old = {"scale": "area", "ship": {"type": "cog", "met": every[:1]}}
     state.entities["old"] = Entity("old", "place", old)  # a ship the party had before
     corner = pack.atlas.maps["isles"].point((13, 0))  # type: ignore[union-attr]
     held = _course(pack, rules, state, None, corner, (100000, 100000), corner)

@@ -4,8 +4,9 @@ Reads a folder of whole-frame grids in a Lambert conformal conic projection (``g
 with the projection, origin and pixel size, and ``grid_<layer>.npy`` arrays: land, dem,
 shallow, reef, cover1716), the hex layout (``hex_layout.json``), named outlines (GeoJSON,
 longitude and latitude) and a CSV of pack place IDs with ``id,lat,lon``. Writes the TOML
-map file that ``aigm.core.worldmap`` loads. No map data lives in the repo: point it at the
-private files under ``AIGM_DATA_DIR``.
+map file that ``aigm.core.worldmap`` loads, and beside it the fine chart ships sail on
+(``.terrain``, D-238). No map data lives in the repo: point it at the private files under
+``AIGM_DATA_DIR``.
 
 Needs numpy, which the game itself does not: ``pip install numpy``.
 
@@ -18,6 +19,7 @@ import csv
 import json
 import math
 import re
+import zlib
 from collections.abc import Iterable
 from pathlib import Path
 
@@ -136,12 +138,58 @@ def _polygons(geometry: dict) -> list[list[list[list[float]]]]:
     return []
 
 
-def convert(grid_dir: Path, outlines: Path, places: Path, name: str) -> str:
+def chart(layer: dict[str, np.ndarray], cover: np.ndarray) -> np.ndarray:
+    """The map character of every pixel (D-238). Water that doesn't join the largest sea,
+    such as a lake, or lies outside the frame counts as marsh, so a ship can reach all the
+    water on the chart."""
+    land = layer["land"].astype(bool)
+    sea = _largest(~land & layer["inframe"].astype(bool) if "inframe" in layer else ~land)
+    cells = np.full(land.shape, ord("s"), dtype=np.uint8)
+    for cls, char in COVER.items():
+        cells[cover == cls] = ord(char)
+    cells[~land] = ord("w")
+    cells[sea] = ord("~")
+    cells[sea & layer["shallow"].astype(bool)] = ord(",")
+    cells[sea & layer["reef"].astype(bool)] = ord("%")
+    return cells
+
+
+def _largest(water: np.ndarray) -> np.ndarray:
+    """The largest body of ``water``, joined side to side."""
+    left, best = water.copy(), np.zeros_like(water)
+    while left.any():
+        body = np.zeros_like(water)
+        body[tuple(np.argwhere(left)[0])] = True
+        while True:
+            grown = body.copy()
+            for axis in (0, 1):
+                for flip in (1, -1):
+                    # Sweep the whole body across the grid, stopping at land.
+                    lines = np.moveaxis(grown, axis, 0)[::flip]
+                    open_ = np.moveaxis(left, axis, 0)[::flip]
+                    for i in range(1, len(lines)):
+                        lines[i] |= lines[i - 1] & open_[i]
+            if (grown == body).all():
+                break
+            body = grown
+        left &= ~body
+        if body.sum() > best.sum():
+            best = body
+        if best.sum() >= left.sum():
+            break
+    return best
+
+
+def convert(
+    grid_dir: Path, outlines: Path, places: Path, name: str, terrain: Path | None = None
+) -> str:
     grid = json.loads((grid_dir / "grid.json").read_text())
     layout = json.loads((grid_dir / "hex_layout.json").read_text())
     proj, px_m = Lcc(grid["crs"]), float(grid["px_m"])
     hexes = Hexes(tuple(grid["origin"]), float(layout["corner_radius_m"]))
     layer = {k: np.load(grid_dir / f"grid_{k}.npy") for k in ("land", "dem", "shallow", "reef")}
+    if (grid_dir / "grid_inframe.npy").is_file():
+        layer["inframe"] = np.load(grid_dir / "grid_inframe.npy")
     cover = np.load(grid_dir / "grid_cover1716.npy")
     h, w = layer["land"].shape
     cols = (np.arange(w) + 0.5) * px_m + hexes.ox
@@ -249,7 +297,12 @@ def convert(grid_dir: Path, outlines: Path, places: Path, name: str) -> str:
         if found:
             features.append((fname, kind, sorted(found)))
 
-    return _toml(name, layout, map_rows, features, spots)
+    fine = None
+    if terrain is not None:
+        cells = chart(layer, cover)
+        terrain.write_bytes(zlib.compress(cells.tobytes(), 9))
+        fine = (terrain.name, w, h, round(px_m), "".join(map(chr, np.unique(cells))))
+    return _toml(name, layout, map_rows, features, spots, fine)
 
 
 def _hex_of(hexes: Hexes, x: float, y: float) -> list[tuple[int, int]]:
@@ -263,6 +316,7 @@ def _toml(
     rows: list[str],
     features: Iterable[tuple[str, str, list[tuple[int, int]]]],
     spots: dict[str, tuple[int, int]],
+    fine: tuple[str, int, int, int, str] | None = None,
 ) -> str:
     miles = round(float(layout["corner_radius_m"]) * SQRT3 / MILES_M, 3)  # across the flats
     out = [
@@ -281,9 +335,20 @@ def _toml(
             + (f", cost = {cost}" if cost > 1 else "")
             + " }"
             for c, (t, wet, cost) in LANDS.items()
-            if any(c in row for row in rows)
+            if any(c in row for row in rows) or (fine and c in fine[4])
         ),
     ]
+    if fine:
+        file, width, height, cell, _ = fine
+        out += [
+            "",
+            "[terrain]",
+            f"file = {json.dumps(file)}",
+            f"width = {width}",
+            f"height = {height}",
+            f"cell_metres = {cell}",
+            f"unit_metres = {MILES_M}",
+        ]
     for fname, kind, found in features:
         hexes = ", ".join(f"[{c}, {r}]" for c, r in found)
         out += [
@@ -305,7 +370,9 @@ def main() -> None:
     parser.add_argument("out", type=Path)
     parser.add_argument("--name", default="World map")
     args = parser.parse_args()
-    args.out.write_text(convert(args.grid_dir, args.outlines, args.places, args.name))
+    terrain = args.out.with_suffix(".terrain")
+    made = convert(args.grid_dir, args.outlines, args.places, args.name, terrain)
+    args.out.write_text(made)
 
 
 if __name__ == "__main__":

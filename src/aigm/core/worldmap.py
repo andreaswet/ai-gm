@@ -19,11 +19,16 @@ import math
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 
-from aigm.core.hexes import Hex, bearing, distance, neighbours
+from aigm.core.hexes import Hex, bearing, distance, nearest, neighbours
+from aigm.core.terrain import DM, Point, Terrain
 
 MAX_SIDE = 400
 """At most 400 hexes a side, so a route search stays quick."""
 MAX_COST = 9
+MAX_CELLS = 16_000_000
+"""The most cells a map's chart may have, so it fits the server's memory."""
+NO_LAND = 255
+"""In a chart's cost table: a character that names no land type."""
 HEADINGS = (
     "north",
     "north-east",
@@ -89,6 +94,8 @@ class WorldMap:
     places: Mapping[str, Hex] = field(default_factory=dict)
     """The pack's places on this map, by place ID."""
     links: tuple[Link, ...] = ()
+    terrain: Terrain | None = None
+    """The fine chart the party's ship sails on, from exact point to exact point (D-238)."""
 
     @property
     def width(self) -> int:
@@ -110,6 +117,40 @@ class WorldMap:
         x = 1.5 * col + 1
         y = math.sqrt(3) * (row + 0.5 * (col & 1) + 0.5)
         return round(100 * x / across, 2), round(100 * y / down, 2)
+
+    @property
+    def _radius(self) -> float:
+        """From a hex's middle to a corner, in the chart's decimetres."""
+        assert self.terrain is not None
+        return self.hex_size * self.terrain.unit / math.sqrt(3)
+
+    def point(self, h: Hex) -> Point:
+        """The middle of a hex on the chart."""
+        col, row = h
+        down = math.sqrt(3) * (row + 0.5 * (col & 1))
+        return round(1.5 * col * self._radius), round(down * self._radius)
+
+    def hex_at(self, p: Point) -> Hex:
+        """The hex a point of the chart lies in, the nearest one at the map's edge."""
+        x, y = p[0] / self._radius, p[1] / self._radius
+        h = nearest(2 / 3 * x, math.sqrt(3) / 3 * y - x / 3)
+        return min(max(h[0], 0), self.width - 1), min(max(h[1], 0), self.height - 1)
+
+    def point_percent(self, p: Point) -> tuple[float, float]:
+        """Where a point of the chart lies on the picture, as :meth:`percent` gives a hex."""
+        across = (1.5 * self.width + 0.5) * self._radius
+        down = math.sqrt(3) * (self.height + 0.5) * self._radius
+        x, y = p[0] + self._radius, p[1] + math.sqrt(3) / 2 * self._radius
+        return round(100 * x / across, 3), round(100 * y / down, 3)
+
+    def percent_point(self, x: float, y: float) -> Point:
+        """The point of the chart at a spot on the picture, given in percent."""
+        across = (1.5 * self.width + 0.5) * self._radius
+        down = math.sqrt(3) * (self.height + 0.5) * self._radius
+        return (
+            round(x / 100 * across - self._radius),
+            round(y / 100 * down - math.sqrt(3) / 2 * self._radius),
+        )
 
     def land(self, h: Hex) -> Land | None:
         return self.lands[self.rows[h[1]][h[0]]] if self.inside(h) else None
@@ -282,6 +323,40 @@ def parse_world_map(map_id: str, data: Mapping[str, object], errors: list[str]) 
         places,
         tuple(links),
     )
+
+
+def parse_terrain(
+    data: object, lands: Mapping[str, Land], label: str, errors: list[str]
+) -> tuple[str, dict[str, object]] | None:
+    """A map file's checked ``[terrain]`` table (D-238): the chart's file name, and what a
+    :class:`Terrain` needs besides its cells. ``None`` with ``errors`` added when it's wrong."""
+    table = data if isinstance(data, dict) else {}
+    file, unit = table.get("file"), table.get("unit_metres")
+    sizes = [table.get(k) for k in ("width", "height", "cell_metres")]
+    if not isinstance(file, str) or not file:
+        errors.append(f"{label}: terrain needs the name of its file")
+    elif any(type(n) is not int or n < 1 for n in sizes) or not _number(unit) or unit <= 0:  # type: ignore[operator]
+        errors.append(
+            f"{label}: terrain needs width, height and cell_metres as whole numbers above 0, "
+            "and unit_metres, the length of the map's unit"
+        )
+    elif sizes[0] * sizes[1] > MAX_CELLS:  # type: ignore[operator]
+        errors.append(f"{label}: terrain has at most {MAX_CELLS} cells")
+    elif any(ord(char) > 127 for char in lands):
+        errors.append(f"{label}: a map with terrain uses plain ASCII land characters")
+    else:
+        costs = bytearray([NO_LAND]) * 256
+        for char, land in lands.items():
+            costs[ord(char)] = land.cost if land.water else 0
+        width, height, cell = sizes
+        return file, {
+            "width": width,
+            "height": height,
+            "cell": cell * DM,  # type: ignore[operator]
+            "unit": unit * DM,  # type: ignore[operator]
+            "costs": bytes(costs),
+        }
+    return None
 
 
 def check_atlas(atlas: Atlas, place_ids: Iterable[str], errors: list[str]) -> None:

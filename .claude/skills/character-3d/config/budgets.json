@@ -1,0 +1,21 @@
+{
+ "about": "Limits for one fighter. From D-235 and D-236, and measured in Godot 4.6.3 (see references/technical.md).",
+ "triangles": 30000,
+ "bones": 100,
+ "weights_per_point": 4,
+ "materials": 1,
+ "texture": 2048,
+ "texture_fill": 0.33,
+ "megabytes": 9,
+ "slide_mm": 5,
+ "slide_share_walking": 0.15,
+ "slide_mm_falling": 30,
+ "tear_mm": 150,
+ "sink_mm": 6,
+ "poke_percent": 8,
+ "holes_percent": 0.06,
+ "holes_percent_mouth": 0.2,
+ "outline_match": 0.9,
+ "colour_miss": 12,
+ "face_miss": 4.0
+}

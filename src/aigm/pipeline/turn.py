@@ -499,6 +499,8 @@ class Memory(Protocol):
 
     def recent_events(self, limit: int, offset: int = 0) -> list[Event]: ...
 
+    def opening(self) -> Event | None: ...
+
 
 @dataclass(frozen=True)
 class TurnPrompts:
@@ -877,6 +879,7 @@ class TurnPipeline:
                 recent="\n".join(
                     line for e in recent[-1:] for line in (_turn_line(e), *passage_lines(e))
                 )
+                or "\n".join(passage_lines(self.memory.opening()))
                 or "(none)",
                 people=people_brief(
                     state, pcs, logged_minds(recent[-1] if recent else None, state, pcs)
@@ -1985,7 +1988,8 @@ class TurnPipeline:
             if len(set(names)) > 1:  # one hero's flight and trip are both "you"
                 brief += _acting_pcs(new_state, names)
         brief += refused_brief(recent[-1] if recent else None, self.prompts.refused)
-        brief += passages_brief(recent[-1] if recent else None, self.prompts.sailed)
+        sailed = recent[-1] if recent else self.memory.opening()
+        brief += passages_brief(sailed, self.prompts.sailed)
         # 3c. An encounter the ruleset rolled: from the setting's table or made up (D-128).
         met: list[str] = []
         if any(r is not None and r.details.get("encounter") is True for r in (resolution, *parts)):

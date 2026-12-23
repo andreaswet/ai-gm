@@ -131,7 +131,8 @@ characters.
   map and the ship's panel sit side by side, so the whole map and the main button show without
   scrolling. One main button changes its words (Set sail, Pause, Sail on, Back to the story) and
   keeps the focus. Clicks plot, a drag moves the map, the wheel zooms. What was sailed shows
-  under the latest turn as "At sea", with earlier stretches folded. Points on the water and zoom
+  under the latest turn as "At sea", with earlier stretches folded; what was sailed before the
+  first turn shows under the opening, on the Play and Story tabs. Points on the water and zoom
   are for the desktop; a phone can sail from place to place. Points on the water are for the mouse
   only: they are extras, and a place's dot can be chosen with the keyboard.
 - After a break of six hours or more, a "Last time" card sits in the story column just

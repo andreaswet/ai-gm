@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_story_turn.html" import story_turn %}
+{% from "_story_turn.html" import at_sea, story_turn %}
 {% from "_dice_panel.html" import dice_panel %}
 {% from "_roll_show.html" import roll_show %}
 {% from "_portrait.html" import portrait_controls, profile_opener, person_profile with context %}
@@ -226,14 +226,15 @@
                 <button class="button secondary" type="submit">Take {{ thing.removesuffix(" (" ~ owner ~ ")") if owner else thing }}</button>
               </form>{% endmacro %}
 {% macro undo_fold() %}
+      {% set sailed = latest.sailed if latest else summary.sailed %}
       <details class="undo-turn">
-        <summary>{% if latest.sailed %}Undo the last stretch sailed{% else %}Undo last turn{% endif %}</summary>
+        <summary>{% if sailed %}Undo the last stretch sailed{% else %}Undo last turn{% endif %}</summary>
         <form method="post" action="{{ url_for('undo', name=name).path }}">
           <input type="hidden" name="csrf" value="{{ session.csrf }}">
-          <input type="hidden" name="turn" value="{{ latest.turn }}">
-          <input type="hidden" name="legs" value="{{ latest.sailed|length }}">
-          {% if latest.sailed %}
-          <p class="muted">This takes back the last stretch sailed: the ship goes back to where it was before it. Turn {{ latest.turn }} stays.</p>
+          <input type="hidden" name="turn" value="{{ latest.turn if latest else 0 }}">
+          <input type="hidden" name="legs" value="{{ sailed|length }}">
+          {% if sailed %}
+          <p class="muted">This takes back the last stretch sailed: the ship goes back to where it was before it.{% if latest %} Turn {{ latest.turn }} stays.{% endif %}</p>
           <button class="button secondary" type="submit">Yes, take back the last stretch</button>
           {% else %}
           <p class="muted">This takes back turn {{ latest.turn }} and everything it changed. Played again, it rolls the same dice.</p>
@@ -256,7 +257,7 @@
     </form>
   </li>
   {# On a phone Undo sits here, not under the text box where it was cut off (#451). #}
-  {% if latest and not waiting and not ended %}<li class="settings-undo">{{ undo_fold() }}</li>{% endif %}
+  {% if (latest or (summary and summary.sailed)) and not waiting and not ended %}<li class="settings-undo">{{ undo_fold() }}</li>{% endif %}
 {% endblock %}
 {% block page %}
   {% set rest_panel = panel and not turn_of and not in_fight %}
@@ -353,6 +354,7 @@
         <section class="story" aria-label="Latest turns" data-recap-key="{{ name }}">
           {% if not history or history[0].turn == 1 %}
             {% set opening = summary.scene %}<p class="drop-cap prose">{% if opening[1:2] == " " %}{{ opening[0] }}<span class="cap-space"> </span>{{ opening[2:] }}{% else %}{{ opening }}{% endif %}</p>
+            {{ at_sea(summary.sailed) }}
             {% if first_moves and not waiting %}
             <p class="section-note" id="first-moves">Say in your own words what {{ "your heroes do" if summary.party|length > 1 else "your hero does" }} first. For example: “I look around and take in the place.” “I ask the nearest person for news.” “I check my gear and set off.”</p>
             {% endif %}
@@ -757,7 +759,7 @@
           <span id="thinking" class="thinking" role="status"></span>
         </p>
       </form>
-      {% if latest %}{{ undo_fold() }}{% endif %}
+      {% if latest or (summary and summary.sailed) %}{{ undo_fold() }}{% endif %}
       {% endif %}
       {% if (waiting or ended) and summary %}
       {# No composer here, so Abilities, Dice and Data get their own row (D-175, D-190). #}

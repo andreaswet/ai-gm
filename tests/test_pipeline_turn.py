@@ -104,6 +104,9 @@ class SpyMemory:
     def recent_events(self, limit: int, offset: int = 0) -> list[Event]:
         return []
 
+    def opening(self) -> None:
+        return None
+
 
 def test_full_turn_end_to_end(tmp_path: Path) -> None:
     seed = _hit_seed()

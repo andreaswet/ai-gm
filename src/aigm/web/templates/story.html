@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_story_turn.html" import story_turn %}
+{% from "_story_turn.html" import at_sea, story_turn %}
 {% set campaign_title = name|replace("-", " ") %}
 {% set active_tab = "story" %}
 {% block title %}Story · {{ campaign_title }} · AI Game Master{% endblock %}
@@ -42,6 +42,7 @@
     {% if story.page == story.pages %}
       <h2>Opening</h2>
       <p class="drop-cap prose">{{ summary.scene }}</p>
+      {{ at_sea(summary.sailed) }}
     {% endif %}
   </div>
   {% if story.pages > 1 %}

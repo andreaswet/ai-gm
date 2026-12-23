@@ -24,6 +24,7 @@ from aigm.core.board import (
     apart,
     beside,
     free_start,
+    open_doors,
     path,
     reach,
 )
@@ -65,6 +66,7 @@ def ways(move: Movement) -> Ways:
         solid=frozenset({"wall", "half_wall", "tree"}),
         tall={"wall": 4, "door": 4, "window": 4, "tree": 4, "bush": 2, "half_wall": 1},
         thin=frozenset({"window", "tree", "bush"}),
+        opens={"door": "open_door"},
         cost=dict.fromkeys(HARD, move.slow),
     )
 
@@ -96,7 +98,8 @@ class Ground:
 
     def into(self, fight: JSON) -> JSON:
         at = {eid: list(square) for eid, square in self.at.items()}
-        return {**fight, "board": {**fight["board"], "at": at}, "moved": dict(self.moved)}
+        board = {**fight["board"], **self.board.to_json(), "at": at}
+        return {**fight, "board": board, "moved": dict(self.moved)}
 
     def standing(self) -> dict[str, Square]:
         return {eid: square for eid, square in self.at.items() if self._up(eid)}
@@ -108,9 +111,9 @@ class Ground:
         return foes, set(others.values())
 
     def place(self, ids: Collection[str]) -> None:
-        """Keep only ``ids`` on the board, and put each who is not on it yet on a free start
-        square of their side, or the nearest free square to one."""
-        self.at = {eid: square for eid, square in self.at.items() if eid in ids}
+        """Keep only ``ids`` and the fallen on the board, and put each who is not on it yet on
+        a free start square of their side, or the nearest free square to one."""
+        self.at = {e: square for e, square in self.at.items() if e in ids or not self._up(e)}
         for eid in dict.fromkeys(ids):
             if eid in self.at:
                 continue
@@ -159,6 +162,7 @@ class Ground:
         return {sq: n for sq, n in found.items() if sq not in occupied}
 
     def _go(self, eid: str, square: Square, steps: int) -> None:
+        self.board = open_doors(self.board, self.at[eid], square, self._others(eid)[0], self.ways)
         self.at[eid] = square
         self.moved[eid] = self.moved.get(eid, 0) + steps
 

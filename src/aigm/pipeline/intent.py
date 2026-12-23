@@ -157,6 +157,7 @@ def _intent_schema(
     omen: JSON | None = None,
     extra: JSON | None = None,
     asked: JSON | None = None,
+    fought: Sequence[str] = (),
 ) -> JSON:
     """The shape every intent answer must have, whatever the ruleset.
 
@@ -167,11 +168,18 @@ def _intent_schema(
 
     ``environments`` are the kinds of fight board the setting offers when a fight here
     would need one (D-120); the ``board`` field is offered only then. ``asked`` holds the
-    fields the GM fills for a map that code makes (D-245). ``omen`` is the
+    fields the GM fills for a map that code makes (D-245), and
+    ``fought`` the kinds of ground whose maps this place keeps (D-249). ``omen`` is the
     ``omen`` field's schema, offered only while the GM may ask for an omen (D-128).
     ``extra`` holds more fields offered this turn, such as giving up to the law (D-143)
     or a task here (D-145).
     """
+    ground: JSON = {"enum": list(environments)}
+    if fought:
+        ground["description"] = (
+            f"Fought on here before: {', '.join(fought)}. Name it again unless this fight is "
+            "in another spot."
+        )
     board: JSON = {
         "board": {
             "type": "object",
@@ -179,7 +187,7 @@ def _intent_schema(
             "of ground it is fought on, for the fight board.",
             "required": ["environment", *(asked or {}), "reason"],
             "properties": {
-                "environment": {"enum": list(environments)},
+                "environment": ground,
                 **(asked or {}),
                 "reason": {"type": "string"},
             },

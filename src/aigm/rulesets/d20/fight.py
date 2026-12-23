@@ -49,6 +49,7 @@ from aigm.core.board import (
     beside,
     can_stand,
     free_start,
+    open_doors,
     path,
     reach,
     square_name,
@@ -204,6 +205,7 @@ WAYS = Ways(
     solid=frozenset({"wall", "half_wall", "tree"}),
     tall={"wall": 4, "door": 4, "window": 4, "tree": 4, "bush": 2, "half_wall": 1},
     thin=frozenset({"window", "tree", "bush"}),
+    opens={"door": "open_door"},
 )
 """What the names on a board do (D-236). Anyone may step over a half wall or a rail between
 two squares: the book lets a short leap go without a roll."""
@@ -255,7 +257,11 @@ def _meters(fight: JSON, spot: Square, refs: list[Square]) -> int:
 
 
 def _with_at(fight: JSON, eid: str, spot: Square) -> JSON:
-    board = fight["board"]
+    board, was = fight["board"], at(fight, eid)
+    if was is not None and board.get("edges"):  # the doors on the way stay open
+        before = Board.from_json(board)
+        after = open_doors(before, was, spot, taken(fight, eid)[0], WAYS)
+        board = board if after is before else {**board, **after.to_json()}
     return {**fight, "board": {**board, "at": {**board.get("at", {}), eid: list(spot)}}}
 
 

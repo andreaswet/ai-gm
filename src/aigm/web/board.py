@@ -17,6 +17,7 @@ from markupsafe import Markup, escape
 
 from aigm.session import (
     FACINGS,
+    FALLEN,
     Board,
     BoardView,
     HexView,
@@ -24,6 +25,7 @@ from aigm.session import (
     at_floor,
     column_name,
     floor_of,
+    parse_square,
     square_name,
 )
 
@@ -202,6 +204,8 @@ EDGE_MARKS = {
     '<circle class="b-dot" cx="39" cy="0" r="4"/>',
     "door": '<path class="b-line b-thick" d="M0 0H9M35 0H44"/>'
     '<rect class="b-door-leaf b-ringed" x="9" y="-4" width="26" height="8" rx="2"/>',
+    "open_door": '<path class="b-line b-thick" d="M0 0H9M35 0H44"/>'
+    '<rect class="b-door-leaf b-ringed" x="5" y="-4" width="8" height="22" rx="2"/>',
     "window": '<path class="b-line b-thick" d="M0 0H9M35 0H44"/>'
     '<path class="b-line" d="M9 -2.5H35M9 2.5H35"/>',
     "": '<path class="b-line b-soft" d="M0 0H44"/>',
@@ -215,6 +219,10 @@ THING_MARKS = {
     "bush": '<circle class="b-shape" cx="22" cy="22" r="18" stroke-dasharray="4 4"/>',
     "": '<path class="b-shape" d="M22 4L40 22L22 40L4 22Z"/>',
 }
+BODY = (
+    '<circle class="b-line b-soft" cx="13" cy="22" r="4"/>'
+    '<path class="b-line b-soft" d="M17 22H27M21 16V28M27 22L36 17M27 22L36 27"/>'
+)
 STEPS = '<path class="b-step" d="M8 9H29M8 17H29M8 25H36M8 33H36"/>'
 UP, DOWN = "M37 17V4M32.5 8.5L37 4L41.5 8.5", "M37 4V17M32.5 12.5L37 17L41.5 12.5"
 
@@ -260,8 +268,9 @@ def _is_ledge(board: Board, a: Square, b: Square) -> bool:
 
 
 def _things(board: Board, floor: int) -> list[str]:
-    """The objects on this floor, and the ends of its ladders and stairs."""
-    marks = [
+    """The bodies and objects on this floor, and the ends of its ladders and stairs."""
+    marks = [(sq, BODY) for sq, _ in _bodies(board)]
+    marks += [
         (sq, THING_MARKS[_look(THING_MARKS, board, thing.name)])
         for sq, thing in board.objects.items()
     ]
@@ -275,6 +284,12 @@ def _things(board: Board, floor: int) -> list[str]:
         for sq, mark in marks
         if floor_of(sq) == floor
     ]
+
+
+def _bodies(board: Board) -> list[tuple[Square, str]]:
+    """Where the dead of earlier fights here lie, by name."""
+    fallen = [(parse_square(c.at), c.name or c.who) for c in board.changes if c.what == FALLEN]
+    return [(square, name) for square, name in fallen if square is not None]
 
 
 def _words(name: str) -> str:
@@ -313,6 +328,8 @@ def board_legend(board: Board) -> list[tuple[Markup, str]]:
             shared = sorted({_words(n) for n in names if _look(marks, board, n) == look})
             if shared:
                 out.append((picture(mark, drop), ", ".join(shared)))
+    if _bodies(board):
+        out.append((picture(BODY), "body"))
     if board.links:
         names = ", ".join(sorted({_words(link.name) for link in board.links}))
         out.append((picture(f'{STEPS}<path class="b-line" d="{UP}"/>'), names))
@@ -320,7 +337,7 @@ def board_legend(board: Board) -> list[tuple[Markup, str]]:
 
 
 def board_list(board: Board) -> list[tuple[str, str]]:
-    """Every object, ladder and stair by name, with its squares."""
+    """Every object, ladder, stair and body by name, with its squares."""
     found: dict[str, list[str]] = {}
     for sq, thing in sorted(board.objects.items(), key=lambda t: (floor_of(t[0]), t[0][1], t[0])):
         hp = f" ({thing.hp} HP)" if thing.hp is not None else ""
@@ -328,7 +345,11 @@ def board_list(board: Board) -> list[tuple[str, str]]:
     for link in board.links:
         way = f"{square_name(link.a)} to {square_name(link.b)}"
         found.setdefault(_words(link.name), []).append(way)
-    return [(name, ", ".join(places)) for name, places in sorted(found.items())]
+    lying: dict[str, list[str]] = {}
+    for sq, name in _bodies(board):
+        lying.setdefault(f"Body of {name}", []).append(square_name(sq))
+    rows = [*sorted(found.items()), *sorted(lying.items())]
+    return [(name, ", ".join(places)) for name, places in rows]
 
 
 def plain_svg(board: Board) -> Markup:
@@ -350,6 +371,7 @@ def _squares(
     board: Board, view: BoardView | None, art: bool, floor: int = 0, ids: str = ""
 ) -> list[str]:
     out = []
+    bodies = _bodies(board)
     ways: dict[Square, list[str]] = {}
     for link in board.links:
         ways.setdefault(link.a, []).append(f"{_words(link.name)} to {square_name(link.b)}")
@@ -365,6 +387,7 @@ def _squares(
             facts.append(f"height {level}")
         if (thing := board.objects.get(square)) is not None:
             facts.append(_words(thing.name) + (f" ({thing.hp} HP)" if thing.hp else ""))
+        facts += [f"body of {name}" for at, name in bodies if at == square]
         facts += ways.get(square, [])
         title = (
             f"<title>{square_name(square)}{': ' if facts else ''}{escape(', '.join(facts))}</title>"

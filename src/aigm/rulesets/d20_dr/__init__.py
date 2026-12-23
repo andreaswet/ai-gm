@@ -20,6 +20,7 @@ from aigm.core.state import IN_SIGHT_OF
 from aigm.dice import Dice
 from aigm.ruleset import (
     DANGER_WORDS,
+    ITEM_WEAR,
     JSON,
     TYPED,
     Action,
@@ -127,7 +128,7 @@ CODE_ONLY = (
     "broken_weapons",
     "armor_item",
     "hat_broken",
-    worn.WORN_TIERS,
+    ITEM_WEAR,
     "attacks",
     "per_round",
     "dr_to_hit",

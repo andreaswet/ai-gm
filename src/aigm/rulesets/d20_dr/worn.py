@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 
 from aigm.core.names import entity_title
 from aigm.ruleset import (
+    ITEM_WEAR,
     JSON,
     Action,
     Bar,
@@ -35,8 +36,6 @@ if TYPE_CHECKING:
 
 FIELDS = {"head": "hat", "chest": "armor_item", "hand": "weapon"}
 """The sheet's field for each place on the body."""
-WORN_TIERS = "armor_tiers"
-"""Armor taken off with tiers lost, by name, so that changing clothes repairs nothing."""
 GROUPS = ("Weapons", "Clothing", "Relics", "Gear")
 _SAID = re.compile(
     r"\btier \d|\bDR [+-]\d|-d?\d+ damage|\breload \d|\d' reach|\btwo-handed", re.IGNORECASE
@@ -63,7 +62,7 @@ def _tier(char: JSON, armor: Armor) -> int:
     """The tier the armor has now, on the body or put away."""
     if char.get("armor_item") == armor.name:
         return fight.tier(char)
-    kept = char.get(WORN_TIERS)
+    kept = char.get(ITEM_WEAR)
     left = kept.get(armor.name) if isinstance(kept, dict) else None
     return left if type(left) is int else armor.tier
 
@@ -331,12 +330,24 @@ def _bare(rules: D20DR, changes: Changes, eid: str, place: str) -> str:
     if place == "chest":
         armor = rules.pack.gear.armor.get(name)
         if armor is not None and fight.tier(char) < armor.tier:
-            kept = dict(char.get(WORN_TIERS) or {})
-            changes.set(eid, WORN_TIERS, {**kept, name: fight.tier(char)})
+            changes.set(eid, ITEM_WEAR, {**_worn_down(char), name: fight.tier(char)})
         changes.set(eid, "armor", 0)
     changes.set(eid, FIELDS[place], None)
     _add(changes, eid, name)
     return f"{name} put away"
+
+
+def _worn_down(char: JSON) -> dict[str, int]:
+    """The armor among an entity's things that lost tiers, with the tier it has left, so that
+    changing clothes repairs nothing."""
+    return dict(char.get(ITEM_WEAR) or {})
+
+
+def _forget_wear(changes: Changes, eid: str, item: str) -> None:
+    """The last of a thing left the pack, and how worn it was goes with it."""
+    kept = _worn_down(changes[eid])
+    if item in kept and not sheet.carries(changes[eid], item):
+        changes.set(eid, ITEM_WEAR, {k: t for k, t in kept.items() if k != item})
 
 
 def wear(rules: D20DR, changes: Changes, eid: str, asked: str) -> Resolution:
@@ -347,11 +358,13 @@ def wear(rules: D20DR, changes: Changes, eid: str, asked: str) -> Resolution:
     if key is None or found is None:
         return Resolution(False, f"{who} carries nothing called {asked!r} to wear or wield")
     place, gear = found
+    tier = _tier({**changes[eid], "armor_item": None}, gear) if isinstance(gear, Armor) else None
     sheet.use_item(changes, eid, key)
+    _forget_wear(changes, eid, key)
     before = _bare(rules, changes, eid, place)
     changes.set(eid, FIELDS[place], gear.name)
-    if isinstance(gear, Armor):
-        changes.set(eid, "armor", _tier({**changes[eid], "armor_item": None}, gear))
+    if tier is not None:
+        changes.set(eid, "armor", tier)
     now = f"{gear.name} in hand" if place == "hand" else f"{gear.name} on"
     said = {"done": ". ".join(p for p in (now, before) if p) + "."}
     verb = "takes the {} in hand" if place == "hand" else "puts on the {}"
@@ -378,10 +391,9 @@ def move(rules: D20DR, action: Action, state: JSON, changes: Changes) -> Resolut
         return Resolution(False, f"{changes.name(to)} can carry only {room} more")
     sheet.use_item(changes, eid, what, count)
     _add(changes, to, what, count)
-    tiers = changes[eid].get(WORN_TIERS)
-    if kind == "give" and isinstance(tiers, dict) and what in tiers:
-        changes.set(to, WORN_TIERS, {**(changes[to].get(WORN_TIERS) or {}), what: tiers[what]})
-        changes.set(eid, WORN_TIERS, {k: t for k, t in tiers.items() if k != what})
+    if what in (kept := _worn_down(changes[eid])):
+        changes.set(to, ITEM_WEAR, {**_worn_down(changes[to]), what: kept[what]})
+        _forget_wear(changes, eid, what)
     name = changes.name(to)
     line = f"Given to {name}: {said}." if kind == "give" else f"Dropped: {said}."
     verb = f"gives {name} {said}" if kind == "give" else f"drops {said}"

@@ -14,7 +14,8 @@ from fastapi.testclient import TestClient
 
 from aigm.core import Entity, GameState, Leg, apply_delta
 from aigm.dice import Dice
-from aigm.ruleset import GearItem, GearPage, IntentError, Resolution
+from aigm.pipeline.items import item_deltas
+from aigm.ruleset import ITEM_WEAR, GearItem, GearPage, IntentError, Resolution
 from aigm.rulesets.d20_dr import D20DR, with_rules_pack
 from aigm.session import CampaignSession, TurnWaitingError, fake_providers
 from aigm.session.inventory import HeroGear, sentence_with
@@ -121,6 +122,30 @@ def test_damaged_armor_stays_damaged_off_the_body_and_as_a_gift(rs: D20DR) -> No
     _press(rs, state, "gear:give:Ring vest", "bo")
     assert _thing(rs.gear_page("bo", state), "Ring vest").state == "Damaged"
     assert bo["items"] == {"Ring vest": 1}
+
+
+def test_dropping_and_picking_up_repairs_nothing(rs: D20DR) -> None:
+    state = _state(rs, items={"Ring vest": 1})
+    state["entities"]["ann"][ITEM_WEAR] = {"Ring vest": 1}
+    _press(rs, state, "gear:drop:Ring vest")
+    assert state["entities"]["quay"][ITEM_WEAR] == {"Ring vest": 1}
+    assert not state["entities"]["ann"][ITEM_WEAR]
+    report = {"items": [{"id": "bo", "item": "Ring vest", "change": "picked up"}]}
+    after = GameState.from_json(state)
+    deltas, bad = item_deltas(report, after, ["ann", "bo"])
+    assert not bad
+    for delta in deltas:
+        after = apply_delta(after, delta)
+    state = after.to_json()
+    assert _thing(rs.gear_page("bo", state), "Ring vest").state == "Damaged"
+    assert not state["entities"]["quay"]["items"] and not state["entities"]["quay"][ITEM_WEAR]
+
+
+def test_a_whole_one_of_the_same_armor_replaces_the_damaged_one(rs: D20DR) -> None:
+    state = _state(rs, items={"Ring vest": 1}, armor_item="Ring vest", armor=1)
+    _press(rs, state, "gear:wear:Ring vest")
+    ann = state["entities"]["ann"]
+    assert ann["armor"] == 2 and ann[ITEM_WEAR] == {"Ring vest": 1}
 
 
 def test_a_broken_hat_is_thrown_away(rs: D20DR) -> None:

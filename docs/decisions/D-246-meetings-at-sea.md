@@ -9,7 +9,7 @@
 - **The ships are places in the game,** made by code with their type's numbers, so the player can hail, chase or fight what the GM described, and it is the same ship afterwards.
 - **In sight, not here.** Such a ship carries `in_sight_of`, the party's ship. The models see it listed as a place in sight. When the party sails on, code takes that mark away; the ship itself stays in the game.
 - **The player isn't told by the map.** The Map tab says that a sail is sighted or that something happens. The rest is the GM's to show.
-- **Once a campaign.** The party's ship keeps what it has met. With no meeting left, the GM makes one up.
+- **Once a campaign.** The ship that met it keeps the record, and code looks at every ship's, so taking another ship starts nothing over. With no meeting left, the GM makes one up.
 
 **Why:** Andreas agreed on 2026-12-23 to go on with "ships, creatures and weather you meet on the way", because only then does sailing become more than a jump between two ports. Left to itself the GM meets the same few things and its ships have no numbers. This rules out ships that exist only in the narration, and a picked row acting as a script.
 

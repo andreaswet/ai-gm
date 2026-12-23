@@ -93,9 +93,10 @@ def _met(sea: Sea, seed: int, ship: str, day: int) -> tuple[Dice, int | None]:
 def _meet(
     sea: Sea, types: Mapping[str, ShipType], changes: Changes, ship: str, held: JSON, dice: Dice
 ) -> str:
-    """What is met (D-246): a meeting of the pack's that this ship hasn't had, in words for
+    """What is met (D-246): a meeting of the pack's that the party hasn't had, in words for
     the game master, or "" when none is left. Its ships become places in sight of ``ship``."""
-    had = held.get("met", [])
+    fleet = [changes[eid].get("ship") for eid in changes.ids()]  # any ship the party has had
+    had = {m for block in fleet if isinstance(block, dict) for m in block.get("met", [])}
     rows = [m for m in sea.meetings if m.id not in had]
     seen = False
     words = ""
@@ -103,7 +104,7 @@ def _meet(
         (n,) = dice.roll(1, sum(m.weight for m in rows), label="what is met")
         reach = accumulate(m.weight for m in rows)
         row = next(m for m, top in zip(rows, reach, strict=True) if n <= top)
-        held["met"] = [*had, row.id]
+        held["met"] = [*held.get("met", []), row.id]
         made = []
         for kind, number in row.ships:
             count = max(1, sheet.roll(dice, number, f"number of {types[kind].name}"))

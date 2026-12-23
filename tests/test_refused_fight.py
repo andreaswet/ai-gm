@@ -6,6 +6,8 @@ import json
 import shutil
 from pathlib import Path
 
+import pytest
+
 from aigm.llm import Completion, FakeProvider, Usage
 from aigm.memory import MemoryStore
 from aigm.pipeline import Providers
@@ -267,3 +269,60 @@ def test_a_flight_out_of_reach_ends_the_fight_and_the_party_leaves(tmp_path: Pat
     assert session._state.fight is None
     assert session._state.scene.location == "mill"
     assert "brute" not in session._state.scene.present
+
+
+@pytest.mark.parametrize("to", ["reedcross", None])
+def test_a_flight_toward_a_far_place_goes_on_as_the_journey(tmp_path: Path, to: str | None) -> None:
+    """#922, D-227: "I run for the ferry and cross" is the getaway, then the journey, on the
+    same turn; a flight with nowhere named ends at the getaway."""
+    trip = {"to": to, "km": 3, "terrain": "road", "reason": "over the river"}
+    params = trip if to else {"terrain": "road"}
+    intent = {"kind": "travel", "params": params, "foes": [], "leaves_fight": True}
+    told: list[Providers] = []
+
+    def providers(text: str) -> Providers:
+        if text != "run":
+            return _providers(text)
+        usage = Usage(0, 0, 0)
+        told.append(
+            Providers(
+                FakeProvider([Completion(json.dumps(intent), usage)]),
+                FakeProvider([Completion("You run, and cross the river.", usage)]),
+                FakeProvider([Completion('{"deltas":[]}', usage)]),
+            )
+        )
+        return told[-1]
+
+    data = tmp_path / "data"
+    shutil.copytree(SAMPLE, data / "rules" / "sample")
+    town = SAMPLE.parents[1] / "settings" / "brackenreach"
+    shutil.copytree(town, data / "settings" / "brackenreach")
+    path = tmp_path / "c.sqlite3"
+    session = CampaignSession.create(
+        path,
+        "d20",
+        "Wren",
+        4,
+        providers_factory=providers,
+        rules_pack="sample",
+        setting_id="brackenreach",
+        data_dir=data,
+    )
+    session.play_turn("look")
+    session.play_turn("fight")
+    clock = session._state.clock
+    view = session.play_turn("run")
+    assert session._state.fight is None
+    assert view.outcome and "gets away" in view.outcome
+    brief = told[-1].narrator.calls[-1].messages[-1]["content"]
+    assert "by name, never" not in brief.split("## Resolution brief")[1]
+    if to is None:
+        assert session._state.scene.location == "alderbank" and session._state.clock == clock
+        return
+    assert session._state.scene.location == "reedcross" and session._state.clock > clock
+    assert "brute" not in session._state.scene.present
+    assert "They reach Reedcross" in brief
+    # The saved turn holds the whole trip, so a reopened campaign stands in the same place.
+    reopened = CampaignSession.open(path, providers_factory=providers, data_dir=data)
+    assert reopened._state.scene.location == "reedcross"
+    assert reopened._state.clock == session._state.clock

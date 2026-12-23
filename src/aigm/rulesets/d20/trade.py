@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 from aigm import coins
 from aigm.core.names import entity_title
 from aigm.core.standing import DISLIKES, LIKES, standing
-from aigm.ruleset import JSON, Action, IntentError, Resolution, StateDelta
+from aigm.ruleset import ITEM_NAMES, JSON, Action, IntentError, Resolution, StateDelta
 from aigm.rulesets.d20 import kit
 
 if TYPE_CHECKING:
@@ -30,6 +30,8 @@ PAID_CARE = "paid_care"
 DRINKS = "drinks"
 """``{"shift": shift number, "count": drinks}`` for the drink limit."""
 GOOD, GREAT, NONE, OFF = "good", "great", "none", "off"
+CALLED_WORDS = 8
+"""The most words kept of what the story calls goods bought as a listed item."""
 PERCENT = (25, 400)
 """The range of a local price change the GM may set, in percent."""
 
@@ -127,6 +129,7 @@ def resolve(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
         factor *= 0.1 if poor else pack.trade.sell / 100
     total = ceil(base * count * factor) if buying else int(base * count * factor)
     mine = coins.purse(chars[actor], units)
+    called = ""
     deltas: list[StateDelta] = []
     items = dict(chars[actor].get("items") or {})
     if buying:
@@ -141,6 +144,16 @@ def resolve(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
             if full := kit.overfull(rules, items):  # special arrows need room (D-140)
                 raise IntentError(f"{who} has no room for them: {full}")
             deltas.append(StateDelta("set", actor, "items", items))
+            # Apples priced as a ration stay apples in the story (#923).
+            called = " ".join(str(params.get("called") or "").split()[:CALLED_WORDS])
+            before, held = chars[actor].get(ITEM_NAMES) or {}, chars[actor].get("items") or {}
+            names = {k: v for k, v in before.items() if held.get(k)}
+            if called and called.lower() != name.lower():
+                names[name] = called
+            else:
+                called = ""
+            if names != before:
+                deltas.append(StateDelta("set", actor, ITEM_NAMES, names))
     else:
         key = next((k for k in items if k.lower() == name.lower()), None)
         if key is None or items[key] < count:
@@ -153,7 +166,8 @@ def resolve(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
         deltas.append(StateDelta("set", actor, BARGAIN, None))
     details: JSON = {"price": coins.words(total, units)}
     verb = "buys" if buying else "sells"
-    summary = f"{who} {verb} {count} {name} {'from' if buying else 'to'} {them} for "
+    what = f"{name} ({called})" if called else name
+    summary = f"{who} {verb} {count} {what} {'from' if buying else 'to'} {them} for "
     summary += coins.words(total, units)
     if haggle in (GOOD, GREAT):
         summary += " after haggling"

@@ -14,6 +14,10 @@ from aigm.dice import Dice
 
 JSON = dict[str, Any]
 
+ITEM_NAMES = "item_names"
+"""The attribute holding what the story calls items kept under a rules name: the item's
+name to the story's, such as rations bought as a bag of apples (#923)."""
+
 START_FOE = "start_foe"
 """The attribute holding a start foe's kind from the rules pack (D-129)."""
 

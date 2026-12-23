@@ -8,7 +8,7 @@ from aigm.core import Entity, Scene, display_name, entity_title, initial
 from aigm.llm import Completion, FakeProvider, Usage
 from aigm.memory import EntityRecord, MemoryStore
 from aigm.pipeline import Providers, TurnPrompts
-from aigm.pipeline.render import _entity_line
+from aigm.pipeline.render import _entity_line, _hit_line
 from aigm.session import CampaignSession
 
 RS = registry.load("simple_d6")
@@ -141,3 +141,11 @@ def test_a_badge_initial_skips_a_leading_article() -> None:
     assert initial("An old woman") == "O"
     assert initial("The") == "T"  # a name that is only the word stays as it is
     assert initial("wren") == "W" and initial("") == ""
+
+
+def test_a_place_found_by_search_comes_with_its_description() -> None:
+    """#921: with only a name, the narrator put a dock on the wrong side of the river."""
+    dock = {"name": "East Landing", "description": "A ferry dock at the village's east edge."}
+    record = EntityRecord(Entity("east_landing", "place", dock), 1)
+    assert "east edge" in _hit_line(record)
+    assert "east edge" not in _entity_line(record)  # the scene chain describes the party's place

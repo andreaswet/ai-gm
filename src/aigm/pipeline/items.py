@@ -25,7 +25,7 @@ from aigm.coins import COINS, purse
 from aigm.coins import pay as _pay
 from aigm.core import GameState
 from aigm.core.names import entity_title
-from aigm.ruleset import JSON, StateDelta
+from aigm.ruleset import ITEM_NAMES, JSON, StateDelta
 
 ITEMS = "items"
 BORROWED = "borrowed"
@@ -496,7 +496,12 @@ def items_brief(
             continue
         cash = purse(entity.attrs, units) if units else {}
         own = list(gear(eid)) if gear else []
-        own += [f"{k} ({v})" if v > 1 else k for k, v in carried(entity.attrs).items()]
+        named = entity.attrs.get(ITEM_NAMES)
+        named = named if isinstance(named, dict) else {}
+        for k, v in carried(entity.attrs).items():
+            notes = [str(v)] if v > 1 else []
+            notes += [f"bought as {named[k]}"] if k in named else []
+            own.append(f"{k} ({', '.join(notes)})" if notes else k)
         own += [f"{v} {k}" for k, v in cash.items() if v > 0]
         held = ", ".join(own) if own else "nothing, and no coins"
         lines.append(f"\n{_title(state, eid)} carries: {held}.")

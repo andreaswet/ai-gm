@@ -7,7 +7,9 @@ from pathlib import Path
 import pytest
 
 from aigm import registry
+from aigm.core import Entity, GameState, Scene
 from aigm.dice import Dice, Roll
+from aigm.pipeline.items import items_brief
 from aigm.ruleset import Action, IntentError
 from aigm.rulesets.d20 import D20, trade
 
@@ -51,6 +53,23 @@ def test_buying_a_common_item_moves_coins_and_the_item() -> None:
     assert bought[("pc", "coins")] == {"mark": 4}  # 100 - 60
     assert bought[("osk", "coins")] == {"mark": 6}
     assert bought[("pc", "items")]["Lantern"] == 2
+
+
+def test_goods_bought_under_another_name_keep_it() -> None:
+    """#923: apples priced as rations are still apples when the player looks for them."""
+    result = _deal(_state(), item="Trail ration", called="a small bag of hard apples")
+    assert "buys 1 Trail ration (a small bag of hard apples) from Osk" in result.summary
+    bought = _set(result)
+    items, names = bought[("pc", "items")], bought[("pc", "item_names")]
+    assert items["Trail ration"] >= 1 and names == {"Trail ration": "a small bag of hard apples"}
+    pc = Entity("pc", "character", {"name": "Wren", "items": items, "item_names": names})
+    state = GameState(entities={"pc": pc}, scene=Scene(None, ["pc"], ""))
+    assert "bought as a small bag of hard apples" in items_brief(state, ["pc"])
+    # Another ration keeps the name; once they are all gone, the name goes too.
+    more = _set(_deal(_state(items=items, item_names=names), item="Trail ration"))
+    assert ("pc", "item_names") not in more
+    later = _set(_deal(_state(items={}, item_names=names), item="Trail ration"))
+    assert later[("pc", "item_names")] == {}
 
 
 def test_supply_and_coins_are_checked() -> None:

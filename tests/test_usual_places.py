@@ -24,8 +24,12 @@ USAGE = Usage(0, 0, 0.0)
 
 def test_the_pack_lists_people_with_a_home() -> None:
     pack = load_setting_pack(SAMPLE)
-    (osk,) = pack.people
+    osk, brenna, thief = pack.people
     assert osk.id == "osk_ferryman" and osk.kind == "character"
+    # The evening play-tests' smith and cutpurse are in the world, not made up by the
+    # player's words (D-077, #924).
+    assert (brenna.attrs["name"], brenna.attrs["home"]) == ("Brenna", "alderbank")
+    assert (thief.attrs["label"], thief.attrs["home"]) == ("the cutpurse", "reedcross")
     assert osk.attrs["home"] == "east_landing" and osk.attrs["notes"]
 
 

@@ -10,4 +10,4 @@
 
 **Why:** Andreas compared the looks and grid options on a test page and agreed on 2026-12-22. The Cozy look has the strongest land-against-sea contrast, which lighting, night and weather in 3D will only reduce. Hiding the hexes gives a painted-chart feel with no rules change, because voyages already count days, not hexes. This rules out, for now, a map with no hexes in the rules, where the ship's position is a point in miles; that would need a land and reef mask the code checks every course against.
 
-**Status:** accepted
+**Status:** look superseded by D-229; grid, fog of war and sea fights still accepted

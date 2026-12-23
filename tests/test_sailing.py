@@ -337,6 +337,17 @@ def test_a_faster_hunter_comes_up_and_a_slower_one_falls_behind(
             assert not after.places_in_sight(after.place_chain("gull"))
 
 
+def test_a_ship_that_falls_behind_leaves_the_map_when_it_is_lost(
+    pack: SettingPack, rules: D20DR
+) -> None:
+    state = _with(_state(pack, rules), "holds", (12, 0), "cog")
+    after, done = _sail(_calm(0, rules), state, _course(pack, rules, state, "gullhaven"))
+    ((_, track),) = done.others
+    assert "Other is lost from sight." in done.resolution.details["notes"]
+    assert track[-1][0] == HOUR < done.clock
+    assert not after.places_in_sight(after.place_chain("gull"))
+
+
 def test_the_party_can_run_down_a_slower_ship_and_not_a_faster_one(
     pack: SettingPack, rules: D20DR
 ) -> None:

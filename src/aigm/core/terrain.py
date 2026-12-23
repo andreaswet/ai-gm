@@ -72,11 +72,19 @@ class Terrain:
         return c is not None and self.costs[c[1] * self.width + c[0]] > 0
 
     def open(self, a: Point, b: Point) -> bool:
-        """Whether the straight line from ``a`` to ``b`` stays on water, looked at every
-        quarter of a cell."""
-        far = distance(a, b)
-        spots = range(0, far, max(1, self.cell // 4))
-        return self.is_water(b) and all(self.is_water(along((a, b), gone)) for gone in spots)
+        """Whether the straight line from ``a`` to ``b`` crosses only cells of water."""
+        (ax, ay), (bx, by) = sorted((a, b))
+        side, dx, dy = self.cell, bx - ax, by - ay
+        for column in range(ax // side, bx // side + 1):
+            edges = (max(ax, column * side), min(bx, (column + 1) * side)) if dx else (ax, ax)
+            rows = [(ay * dx + (x - ax) * dy) // (dx * side) for x in edges] if dx else []
+            top, bottom = sorted(rows or (ay // side, by // side))
+            for row in range(top, bottom + 1):
+                if not (0 <= column < self.width and 0 <= row < self.height):
+                    return False
+                if not self.costs[row * self.width + column]:
+                    return False
+        return True
 
     def berth(self, p: Point, reach: int) -> Point | None:
         """``p`` itself on water, else the middle of the water cell nearest to it, at most

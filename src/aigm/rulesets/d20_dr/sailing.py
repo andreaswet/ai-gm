@@ -213,7 +213,7 @@ class Voyage:
         for eid in changes.ids():
             if changes[eid].get(IN_SIGHT_OF) == ship and eid not in spotted:
                 others.forget(changes, eid, IN_SIGHT_OF)  # what was beside it falls behind
-        gone: list[Other] = []
+        gone: list[tuple[str, tuple[tuple[int, int, int], ...]]] = []
         rolls: list[Roll] = []
         facts = []
         stop, met = "ordered", ""
@@ -244,7 +244,7 @@ class Voyage:
                     others.forget(changes, other.id, IN_SIGHT_OF, SIGHTED)
                 else:
                     continue
-                gone.append(other)
+                gone.append((other.id, other.track(now)))
                 self.fleet.remove(other)
             day = (now - 1) // DAY
             dice, at = _met(sea, seed, ship, day) if sea.encounter else (Dice(0), None)
@@ -260,8 +260,8 @@ class Voyage:
                 rolls += dice.log  # shown once the day's die is settled, so it gives nothing away
 
         track = (*run.marks, (run.clock, *run.point))
-        seen = [(o.id, o.track(run.clock)) for o in (*gone, *self.fleet) if o.marks]
-        if self.quarry in gone:
+        seen = [*gone, *((o.id, o.track(run.clock)) for o in self.fleet if o.marks)]
+        if self.quarry is not None and self.quarry not in self.fleet:
             held[COURSE] = None
         summary = self._end(stop)
         changes.tick(run.clock - start)

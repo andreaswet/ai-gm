@@ -257,6 +257,27 @@ def test_the_day_picks_what_is_met_and_its_ships_are_real(pack: SettingPack, rul
     assert seen == {"trader", "fishers", "wreckage", "beast"}
 
 
+def test_a_ship_met_and_taken_sails_on_from_where_it_was_met(
+    pack: SettingPack, rules: D20DR
+) -> None:
+    state = _state(pack, rules)
+    corner = pack.atlas.maps["isles"].point((13, 0))  # type: ignore[union-attr]
+    held = _course(pack, rules, state, None, corner, (100000, 100000), corner)
+    for seed in range(60):
+        after, done = _sail(rules, state, held, seed)
+        if "cog-1" in after.entities:
+            break
+    after.scene.location = "cog-1"
+    taken = rules.resolve(Action("take_command", "ann"), after.to_json(), Dice(1))
+    for delta in taken.deltas:
+        after = _apply_checked(rules, after, delta)
+    helm = helm_of(rules, after, pack.atlas)
+    assert helm is not None and helm.ship == "cog-1" and pack.atlas is not None
+    assert helm.point == tuple(after.entities["gull"].attrs["at"]["point"])
+    assert ship_spot(after, pack.atlas, helm) == (pack.atlas.maps["isles"], helm.point)
+    assert not after.places_in_sight(after.place_chain("cog-1"))
+
+
 def test_nothing_is_met_twice(pack: SettingPack, rules: D20DR) -> None:
     state = _state(pack, rules)
     every = [m.id for m in rules.pack.sea.meetings]  # type: ignore[union-attr]

@@ -10,7 +10,6 @@ from aigm.core.board import (
     BoardError,
     board_for_place,
     generic_board,
-    line,
     parse_board,
     parse_square,
     path,
@@ -18,6 +17,7 @@ from aigm.core.board import (
     square_name,
     steps,
 )
+from aigm.core.sight import crossings
 from aigm.dice import Dice
 from aigm.session.settings import SettingPackError, load_setting_pack
 
@@ -53,7 +53,7 @@ def test_parses_a_board() -> None:
         ({"grid": "#P.Fx"}, "unknown characters: 'x'"),
         ({"grid": "#P.."}, "one P and one F"),
         ({"grid": ""}, "empty grid"),
-        ({"grid": "P" + "." * 26 + "F"}, "larger than"),
+        ({"grid": "P" + "." * 39 + "F"}, "larger than"),
         ({"tags": {"#": "rough"}}, "one new character"),
         ({"tags": {"r": "Rough"}}, "lowercase name"),
     ],
@@ -99,6 +99,10 @@ def test_reach_counts_steps_up_to_the_limit() -> None:
     found = reach(room(), (1, 1), 2)
     assert found[(1, 1)] == 0 and found[(3, 1)] == 2 and (4, 1) not in found
     assert (3, 2) not in found  # a wall
+
+
+def line(a: tuple[int, int], b: tuple[int, int]) -> list[tuple[int, int]]:
+    return [(c.x, c.y) for c in crossings(a, b)][1:-1]
 
 
 def test_line_lists_the_squares_between() -> None:

@@ -284,6 +284,20 @@ if (actingNow) {
   strip.scrollLeft = Math.max(0, actingNow.offsetLeft - strip.offsetLeft - 8);
 }
 
+// A large fight board scrolls inside its frame: start with whoever acts now in the middle.
+document.querySelectorAll(".board-scroll").forEach((frame) => {
+  if (frame.scrollWidth <= frame.clientWidth && frame.scrollHeight <= frame.clientHeight) return;
+  frame.tabIndex = 0; // the arrow keys can move it
+  frame.setAttribute("role", "group");
+  frame.setAttribute("aria-label", "Fight board, scrolls");
+  const actor = frame.querySelector(".b-current") ?? frame.querySelector(".b-party");
+  if (!actor) return;
+  const box = frame.getBoundingClientRect();
+  const spot = actor.getBoundingClientRect();
+  frame.scrollLeft += spot.left + spot.width / 2 - box.left - box.width / 2;
+  frame.scrollTop += spot.top + spot.height / 2 - box.top - box.height / 2;
+});
+
 // After each result a phone shows the story first: the fight panel starts folded to its one
 // summary line, and the player opens it for the buttons (#451).
 if (window.matchMedia("(max-width: 43rem)").matches) {

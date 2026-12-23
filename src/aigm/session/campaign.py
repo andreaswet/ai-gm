@@ -43,8 +43,7 @@ from aigm.core import (
     hexes,
     initial,
 )
-from aigm.core.board import Board
-from aigm.core.board import reach as board_reach
+from aigm.core.board import Board, Square
 from aigm.core.clock import clock_label, clock_part
 from aigm.core.delta import apply_recorded_delta, apply_recorded_in_place
 from aigm.core.hexes import HexBoard
@@ -403,7 +402,7 @@ class BoardMarker:
     mark: str
     """One or two characters drawn on the marker: an initial, or a number among look-alikes."""
     party: bool
-    square: tuple[int, int]
+    square: Square
     current: bool = False
 
 
@@ -432,7 +431,7 @@ class BoardView:
 
     board: Board
     markers: tuple[BoardMarker, ...]
-    reach: frozenset[tuple[int, int]]
+    reach: frozenset[Square]
     """The squares the character whose turn it is can still walk to this turn."""
     size: int
     picture: bool
@@ -1648,7 +1647,7 @@ class CampaignSession:
         }
         firsts = [initial(names[e]) for e in positions if e not in party and e in names]
         markers, counts = [], dict.fromkeys(firsts, 0)
-        left = data.get("left") or {}
+        reach = data.get("reach") or {}
         for eid, square in positions.items():
             if eid not in names:
                 continue
@@ -1656,15 +1655,8 @@ class CampaignSession:
             if eid not in party and firsts.count(mark) > 1:
                 counts[mark] += 1
                 mark = str(counts[mark])
-            markers.append(BoardMarker(eid, names[eid], mark, eid in party, square, eid in left))
-        reach_squares: frozenset[tuple[int, int]] = frozenset()
-        for eid, meters in left.items():
-            if eid in positions and isinstance(meters, int) and meters > 0:
-                foes = {sq for e, sq in positions.items() if e not in party}
-                taken = set(positions.values())
-                steps = meters // int(data.get("size", 2))
-                found = board_reach(board, positions[eid], steps, foes)
-                reach_squares = frozenset(sq for sq in found if sq not in taken)
+            markers.append(BoardMarker(eid, names[eid], mark, eid in party, square, eid in reach))
+        reach_squares = frozenset(tuple(sq) for found in reach.values() for sq in found)
         picture = (
             board.picture is not None
             and self.setting is not None

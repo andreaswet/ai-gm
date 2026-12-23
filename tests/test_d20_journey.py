@@ -490,6 +490,11 @@ def test_a_walk_inside_the_same_site_is_no_journey() -> None:
     assert not [d for d in walk.deltas if d.target == CLOCK_TARGET] and not walk.details["slip"]
     with pytest.raises(IntentError, match="forced march"):
         _go(state, Dice(1), to="Reedcross", km=1, reason="over the river")
+    # Codex on PR 894: a load too heavy still holds them on a short walk.
+    laden = copy.deepcopy(state)
+    laden["entities"]["p"]["items"] = {"Iron anvil": 3}
+    stuck = _go(laden, Scripted(20), to="East Landing", km=1, reason="down the lane")
+    assert not stuck.success and "location" not in {d.path for d in stuck.deltas}
     # Codex on PR 894: under way, the scene's place is where the journey began.
     state["entities"]["p"][journey.JOURNEY] = {"to": "Reedcross", "km": 30, "done": 12}
     state["entities"]["p"][journey.TRAVELLED] = {"day": 0, "shifts": 1}

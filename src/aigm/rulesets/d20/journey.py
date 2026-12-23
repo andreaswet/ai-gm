@@ -378,6 +378,9 @@ def travel(rules: D20, action: Action, state: JSON, dice: Dice) -> Resolution:
         place = _place(state, to)
         walk = None if trip else _short_walk(changes, state, place, party, names[actor])
         if walk is not None:  # under way, the scene's place is where the journey began
+            for eid in party:  # a load too heavy still holds them (Codex on PR 894)
+                if (stuck := rules._laden(eid, state, dice)) is not None:
+                    return stuck
             return walk
         trip = {"to": changes.name(place) if place else to, "km": km, "done": 0, "lost": False}
         if place:

@@ -17,4 +17,4 @@
 
 **Not decided here (for later):** a sea map tab with the ship's position; tapping a hex to move.
 
-**Status:** accepted
+**Status:** accepted; partly superseded by D-236 (where sea and deck boards come from)

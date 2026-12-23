@@ -1440,7 +1440,7 @@ def create_app(
 
 
 def _walked(before: BoardView | None, after: BoardView | None) -> bool:
-    """Whether whoever acted now stands on another square and still acts (D-242)."""
+    """Whether whoever acted now stands on another square and still acts (D-243)."""
     if before is None or after is None:
         return False
     now = {m.id: m.square for m in after.markers if m.current}

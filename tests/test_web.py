@@ -2833,7 +2833,7 @@ def test_a_plain_board_has_nothing_new_in_its_legend(client: TestClient, tmp_pat
 
 
 def test_a_press_that_only_walked_goes_to_the_board(client: TestClient, tmp_path: Path) -> None:
-    """The hero still acts, so the next step needs the board, not the story (D-242)."""
+    """The hero still acts, so the next step needs the board, not the story (D-243)."""
     _board_campaign(tmp_path)
     token = login(client)
 

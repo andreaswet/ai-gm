@@ -263,7 +263,7 @@ const latest = document.querySelector("#latest-turn");
 if (recapShown && (!window.location.hash || window.location.hash === "#latest-turn")) {
   recap.scrollIntoView({ block: "start" });
 } else if (window.location.hash === "#fight-board" && document.querySelector("#fight-board")) {
-  // A move by button that leaves the hero to act: the board is the result (D-242).
+  // A move by button that leaves the hero to act: the board is the result (D-243).
   const board = document.querySelector("#fight-board");
   board.focus({ preventScroll: true });
   board.scrollIntoView({ block: "start" });

@@ -4,7 +4,8 @@ The line runs from two levels above one creature's ground (its head) to two leve
 other's. Whatever reaches up to the line blocks it. Whatever reaches to one level below it,
 or to the line down to the target's feet, hides part of the target. So a half wall anywhere
 between two on level ground hides part of both, and from high up only one near the target
-does. Worked out in exact fractions, so a fight replays the same.
+does. An object the target stands in, such as a bush, hides part of it too, never all.
+Worked out in exact fractions, so a fight replays the same.
 What a name on the board hides comes from the ruleset, as :class:`aigm.core.board.Ways`.
 """
 
@@ -100,6 +101,9 @@ def look(
         else:
             beyond = way[1 if n == 0 else -2] if len(way) > 1 else None
             found = _through_floor(board, here, ray, a if n == 0 else b, beyond)
+            thing = board.objects.get(b) if n else None  # what the target stands in
+            if thing and _thing(board, thing.name, board.level(b), ray, ways) != CLEAR:
+                found = max(found, Sight("partly", _named(thing.name)), key=_badness)
         worst = max(worst, found, key=_badness)
         if n + 1 < len(way):
             found = _at_lines(board, here, way[n + 1], rays(here.leaves), ways)
@@ -116,12 +120,15 @@ def _behind(ray: Rays, base: int, top: int, by: str) -> Sight:
     return Sight("blocked" if ray.low <= top else "partly", by)
 
 
+def _named(name: str) -> str:
+    return ("an " if name[0] in "aeiou" else "a ") + name.replace("_", " ")
+
+
 def _thing(board: Board, name: str | None, base: int, ray: Rays, ways: Ways) -> Sight:
     kind = board.kind(name)
     if name is None or kind not in ways.tall:
         return CLEAR
-    words = ("an " if name[0] in "aeiou" else "a ") + name.replace("_", " ")
-    sight = _behind(ray, base, base + ways.tall[kind], words)
+    sight = _behind(ray, base, base + ways.tall[kind], _named(name))
     return Sight("partly", sight.by) if sight.state == "blocked" and kind in ways.thin else sight
 
 

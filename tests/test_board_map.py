@@ -182,6 +182,12 @@ def test_sight_past_edges_objects_and_higher_ground(more: dict, expected: str) -
     assert sees(board(**more), "A1", "F1") == expected == sees(board(**more), "F1", "A1")
 
 
+def test_what_the_target_stands_in_hides_part_of_it() -> None:
+    copse = board(objects=[{"at": "F1", "name": "tree"}])
+    assert sees(copse, "A1", "F1") == sees(copse, "E1", "F1") == "partly"
+    assert sees(copse, "F1", "A1") == "clear"  # looking out of it
+
+
 def test_someone_in_the_way_hides_part_of_the_target() -> None:
     assert sees(board(), "A1", "F1", ("C1",)) == "partly"
     assert sees(board(), "A1", "F1", ("A1", "F1")) == "clear"
